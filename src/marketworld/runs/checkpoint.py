@@ -19,8 +19,8 @@ from typing import Any, cast
 
 from marketworld.evaluation.metrics import EquityPoint
 from marketworld.market.accounting import (
-    AccountState,
     _CompactJournal,
+    AccountState,
     JournalEntry,
     JournalPosting,
     OrderReservation,
