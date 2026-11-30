@@ -25,7 +25,7 @@ from marketworld.scenarios.events import (
     ScenarioEventRegistry,
     default_scenario_event_registry,
 )
-from marketworld.storage.sqlite import SQLiteStore, StorageError
+from marketworld.storage.sqlite import SQLiteStore, StaleRunError, StorageError
 
 
 class GatewayError(Exception):
@@ -131,6 +131,7 @@ class RunManager:
         self._principals_by_digest: dict[bytes, ParticipantPrincipal] = {}
         self._receipts: dict[tuple[str, str, str], tuple[str, ActionReceipt]] = {}
         self._quarantined: set[str] = set()
+        self._heads: dict[str, int] = {}
         self._lock = RLock()
         if self._store is not None and recover:
             self._restore_from_store()
@@ -142,6 +143,7 @@ class RunManager:
             run = ExperimentRun(config)
             if self._store is not None:
                 self._store.create_run(config.run_id, self._config_payload(config))
+                self._heads[config.run_id] = 1
             self._runs[config.run_id] = run
             return run
 
@@ -163,8 +165,9 @@ class RunManager:
             digest = sha256(token.encode("utf-8")).digest()
             if self._store is not None:
                 try:
-                    self._store.register_participant(
-                        run_id, participant_id, digest, scopes, cash_minor, positions or {}
+                    self._heads[run_id] = self._store.register_participant(
+                        run_id, participant_id, digest, scopes, cash_minor, positions or {},
+                        expected_head=self._heads[run_id],
                     )
                 except Exception as exc:
                     self._quarantine(run, exc)
@@ -181,12 +184,13 @@ class RunManager:
             run.validate_scenario_event(event, self._scenario_registry)
             if self._store is not None:
                 try:
-                    self._store.record_event(
+                    self._heads[run_id] = self._store.record_event(
                         run_id,
                         run.current_tick,
                         "scenario_event_scheduled",
                         event.to_record(),
                         {"scheduled": True},
+                        expected_head=self._heads[run_id],
                     )
                 except Exception as exc:
                     self._quarantine(run, exc)
@@ -243,7 +247,9 @@ class RunManager:
 
     def get_run(self, run_id: str) -> ExperimentRun:
         with self._lock:
-            return self._run_for(run_id)
+            run = self._run_for(run_id)
+            self._check_fresh(run)
+            return run
 
     def authenticate(self, run_id: str, token: str) -> ParticipantPrincipal:
         if not token:
@@ -268,6 +274,7 @@ class RunManager:
         with self._lock:
             self._require_scope(principal, self.OBSERVATION_SCOPE)
             run = self._run_for(principal.run_id)
+            self._check_fresh(run)
             account = run.account(principal.participant_id)
             positions = tuple(
                 PositionObservation(
@@ -485,7 +492,7 @@ class RunManager:
                     for trade in receipt.trades
                 ]
                 try:
-                    self._store.record_action(
+                    self._heads[principal.run_id] = self._store.record_action(
                         principal.run_id,
                         principal.participant_id,
                         action_id,
@@ -497,6 +504,7 @@ class RunManager:
                         response,
                         trades,
                         run_status=run.status.value,
+                        expected_head=self._heads[principal.run_id],
                     )
                 except Exception as exc:
                     self._quarantine(run, exc)
@@ -511,6 +519,7 @@ class RunManager:
         for stored_run_raw in self._store.list_runs():
             stored_run = cast(dict[str, Any], stored_run_raw)
             run_id = str(stored_run["run_id"])
+            expected_head = int(stored_run["head_sequence"])
             if not self._store.verify_hash_chain(run_id):
                 raise StorageError(f"timeline hash chain is invalid for run {run_id}")
             config_data = cast(dict[str, Any], stored_run["config"])
@@ -692,6 +701,9 @@ class RunManager:
                     f"recovered tick mismatch for {run_id}: "
                     f"{run.current_tick} != {stored_run['current_tick']}"
                 )
+            if self._store.timeline_head_sequence(run_id) != expected_head:
+                raise StaleRunError(f"timeline changed during recovery for {run_id}")
+            self._heads[run_id] = expected_head
             self._runs[run_id] = run
 
     def _persist_transition(
@@ -704,13 +716,14 @@ class RunManager:
         if self._store is None:
             return
         try:
-            self._store.record_event(
+            self._heads[run.config.run_id] = self._store.record_event(
                 run.config.run_id,
                 run.current_tick,
                 event_type,
                 payload,
                 response,
                 run_status=run.status.value,
+                expected_head=self._heads[run.config.run_id],
             )
         except Exception as exc:
             self._quarantine(run, exc)
@@ -727,6 +740,7 @@ class RunManager:
                 {"reason": f"{type(error).__name__}: {error}"},
                 {"status": RunStatus.FAILED.value},
                 run_status=RunStatus.FAILED.value,
+                expected_head=self._heads[run.config.run_id],
             )
         except Exception as exc:
             self._quarantine(run, exc)
@@ -838,6 +852,16 @@ class RunManager:
             error_code=error_code,
             error_message=error_message,
         )
+
+    def _check_fresh(self, run: ExperimentRun) -> None:
+        """Detect a stale in-memory view before exposing an observation."""
+        if self._store is None:
+            return
+        run_id = run.config.run_id
+        if self._store.timeline_head_sequence(run_id) != self._heads[run_id]:
+            error = StaleRunError(f"stale timeline head for {run_id}; recover before use")
+            self._quarantine(run, error)
+            raise error
 
     def _run_for(self, run_id: str) -> ExperimentRun:
         if run_id in self._quarantined:
