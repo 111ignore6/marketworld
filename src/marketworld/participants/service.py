@@ -1,12 +1,13 @@
 """Participant credentials, observations, action receipts, and idempotency."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from secrets import token_urlsafe
 from threading import RLock
 
-from marketworld.market.accounting import AccountState, LedgerError
+from marketworld.market.accounting import LedgerError
 from marketworld.market.exchange import Cancellation
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
