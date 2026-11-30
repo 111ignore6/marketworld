@@ -770,7 +770,12 @@ def restore_run_state(
     registry: ScenarioEventRegistry,
     *,
     consume_state: bool = False,
-) -> ExperimentRun:
+ ) -> ExperimentRun:
+    """Restore a run; consume_state releases decoded JSON records in place.
+
+    The consuming mode is reserved for freshly decoded checkpoint payloads that
+    are not shared with callers. The default preserves the input mapping.
+    """
     data = _mapping(state, "checkpoint")
     if _integer(data.get("schema_version"), "checkpoint.schema_version", 1) != (
         CHECKPOINT_SCHEMA_VERSION
@@ -818,7 +823,7 @@ def restore_run_state(
     )
     if set(participant_ids) != account_participants:
         raise CheckpointError("checkpoint participants do not match ledger accounts")
-    run._participant_ids = set(participant_ids)
+    run._participant_ids = participant_ids
 
     scenario_ids_value = (
         data.pop("scenario_event_ids")
