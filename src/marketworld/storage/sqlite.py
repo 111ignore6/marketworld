@@ -882,7 +882,10 @@ class SQLiteStore:
                     response_json, event_hash, hash_version, created_at
                 ) VALUES (?, ?, ?, 'checkpoint_created', ?, ?, ?, 2, ?)
                 """,
-                (run_id, sequence, tick, payload_json, response_json, event_hash, self._timeline_now()),
+                (
+                    run_id, sequence, tick, payload_json, response_json,
+                    event_hash, self._timeline_now()
+                ),
             )
             connection.execute(
                 """
@@ -1245,10 +1248,10 @@ class SQLiteStore:
         try:
             digest = bytes.fromhex(value)
         except ValueError:
-            return b"\\x00" + value.encode("utf-8")
+            return b"\x00" + value.encode("utf-8")
         if len(digest) == 32 and digest.hex() == value:
-            return b"\\x01" + digest
-        return b"\\x00" + value.encode("utf-8")
+            return b"\x01" + digest
+        return b"\x00" + value.encode("utf-8")
 
     @staticmethod
     def _decode_request_hash(value: object) -> str | None:
@@ -1258,9 +1261,9 @@ class SQLiteStore:
             return value
         if not isinstance(value, bytes):
             raise StorageError("stored request hash has an unsupported type")
-        if len(value) == 33 and value[:1] == b"\\x01":
+        if len(value) == 33 and value[:1] == b"\x01":
             return value[1:].hex()
-        if value[:1] == b"\\x00":
+        if value[:1] == b"\x00":
             try:
                 return value[1:].decode("utf-8")
             except UnicodeDecodeError as exc:
@@ -1303,9 +1306,9 @@ class SQLiteStore:
             "price_ticks", "quantity", "expected_revision",
         }
         if event_type not in {"submit_order", "cancel_order"} or not set(payload).issubset(allowed):
-            return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+            return b"\x00" + cls._canonical_json(payload).encode("utf-8")
         if "action_type" in payload and payload["action_type"] != event_type:
-            return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+            return b"\x00" + cls._canonical_json(payload).encode("utf-8")
 
         flags = 0
         body = bytearray()
@@ -1315,7 +1318,7 @@ class SQLiteStore:
             if key in payload:
                 value = payload[key]
                 if not isinstance(value, str):
-                    return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+                    return b"\x00" + cls._canonical_json(payload).encode("utf-8")
                 raw = value.encode("utf-8")
                 flags |= flag
                 body.extend(cls._encode_uvarint(len(raw)))
@@ -1323,14 +1326,14 @@ class SQLiteStore:
         if "side" in payload:
             side = payload["side"]
             if not isinstance(side, str) or side not in {"buy", "sell"}:
-                return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+                return b"\x00" + cls._canonical_json(payload).encode("utf-8")
             flags |= 0x08
             body.append(0 if side == "buy" else 1)
         for key, flag in (("price_ticks", 0x10), ("quantity", 0x20)):
             if key in payload:
                 value = payload[key]
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                    return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+                    return b"\x00" + cls._canonical_json(payload).encode("utf-8")
                 flags |= flag
                 body.extend(cls._encode_uvarint(value))
         if "expected_revision" in payload:
@@ -1343,12 +1346,12 @@ class SQLiteStore:
                 or revision < 0
                 or revision >= 2**63 - 1
             ):
-                return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+                return b"\x00" + cls._canonical_json(payload).encode("utf-8")
             else:
                 encoded_revision = revision + 1
             flags |= 0x40
             body.extend(cls._encode_uvarint(encoded_revision))
-        return b"\\x01" + bytes((flags,)) + bytes(body)
+        return b"\x01" + bytes((flags,)) + bytes(body)
 
     @classmethod
     def _decode_action_payload(cls, event_type: str, blob: bytes) -> dict[str, object]:
