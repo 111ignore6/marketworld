@@ -37,3 +37,34 @@ All metrics are versioned under `marketworld-equity-v1`. The formulas and metric
 - No robustness score in this module: robustness requires a defined family of scenario variants and aggregation policy.
 
 Before formal leaderboard publication, the benchmark must define a canonical mark-to-market schedule, treatment of open positions at close, and fee/liability valuation policy.
+
+
+## Initial live portfolio valuation
+
+The backend now exposes a read-only `ExperimentRun.value_portfolio(participant_id)`
+returning the logical tick and an immutable portfolio valuation. The market lock
+binds all account balances and marks to one revision; the run lock binds the
+revision to a single logical tick. Valuation does not advance the clock, append a
+timeline record, scan trade history, or read order-book quotes.
+
+- Price unit `one-minor-unit-per-tick-v1`: consistent with existing settlement,
+  one price tick equals one currency minor unit per inventory unit.
+- Mark policy `last-trade-or-initial-v1`: latest executed trade, or the configured
+  initial price before the first execution. No quote-based fallback.
+- Equity = settled cash + sum of held quantity times mark. Reserved cash and
+  reserved inventory remain owned; settlement already includes fees.
+- Positive holdings without an available mark fail with `MissingMarkError`;
+  zero positions need no mark.
+- Each position includes mark source and last trade tick (null for an initial
+  reference). A trading halt does not erase an existing mark.
+- Output is canonical by instrument ID and uses integer arithmetic.
+  It requires only the participant's positions, O(p log p) due to sorting,
+  and no additional persistent bytes per trade or action.
+
+This is an initial accounting mark, NOT a liquidation-price estimate or a
+certified leaderboard valuation policy. Stale and thinly traded marks can be
+manipulated; final scoring must address that through a versioned common
+valuation policy and scenario design. Future work includes fixed-cadence
+durable samples, equal observation windows, and end-of-run valuation rules.
+The standalone evaluator accepts samples derived from this valuation; automatic
+sampling and persistence are not implemented by this change.
