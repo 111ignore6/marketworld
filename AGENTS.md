@@ -36,7 +36,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 | src/marketworld/market/ | 订单簿、撮合、账本、冻结资产、市场估值 | test_order_book.py、test_accounting.py、test_exchange.py、test_market.py、test_multi_instrument.py、test_valuation.py |
 | src/marketworld/runs/experiment.py | 实验生命周期、场景事件调度、权益采样 | test_experiment.py、test_equity_sampling.py |
 | src/marketworld/scenarios/ | 版本化事件定义、处理器、随机数流 | test_randomness.py、test_scenario_events.py |
-| src/marketworld/participants/service.py | 参赛凭证、观察、订单、幂等、写入保护、恢复 | test_persistence.py、test_write_fencing.py、test_replay_certification.py、test_api.py |
+| src/marketworld/participants/service.py | 参赛凭证、观察、订单、幂等、写入保护、恢复 | test_persistence.py、test_write_fencing.py、test_replay_certification.py、test_checkpoints.py、test_checkpoint_persistence.py、test_api.py |
 | src/marketworld/storage/sqlite.py | 数据库、事务、证据链、规范化成交、检查点存储原语 | test_storage.py、test_persistence.py、test_write_fencing.py |
 | src/marketworld/evaluation/metrics.py | 独立收益与风险指标 | test_evaluation.py、test_equity_sampling.py |
 | src/marketworld/api/app.py | 参赛 HTTP 接口 | test_api.py |
@@ -54,7 +54,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 
 已知未完成：
 - Plan–Record–Apply 尚未覆盖交易、撤单、推进和场景应用。已有完整回执比较和失败前缀恢复实现，但新故障注入测试尚未取得实际运行结果。
-- 检查点的数据库接口已经存在，但完整状态序列化、校验、从检查点恢复、独立归档尚未实现。
+- 检查点 v1 已实现 JSON/zlib 状态编解码、市场/订单簿/账本/随机流/事件队列/权益曲线恢复、SQLite 时间线锚定，以及只重放快照后缀。损坏快照会退回完整重放。当前是人工触发，不是自动周期调度；快照包含完整账本 journal，压缩体积与历史账务规模相关，尚需专门基准和保留策略。独立归档与外部签名锚定仍未实现。
 - 多进程 lease、fencing epoch、调度及接管还未实现；本轮保护仅避免基于旧序号的追加。
 - 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
 - 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
@@ -79,7 +79,7 @@ A. 先执行完整测试/静态检查，修复真实失败。重点执行 tests/
 
 B. Plan–Record–Apply：设计不可变 command plan、版本前置条件、预期结果及 apply 边界。禁止通过复制整个市场和历史日志来获得原子性。简单生命周期命令及其故障注入测试已实现（待执行验收）；下一步分阶段纳入订单、撤单、场景和采样。提交前/后异常、重复请求、接管与恢复均需有可复现测试。
 
-C. 检查点：定义包含订单簿优先级、订单去重状态、账户及预约、市场状态、时间、待执行事件、随机流状态、估值/采样状态的版本化格式。校验状态哈希并绑定时间线头；恢复时只重放后缀；验证全重放与检查点恢复的后续行为等价。不可使用不受信任的 pickle。比较压缩率、CPU 开销和恢复时间。
+C. 检查点 v1 已完成基础实现：`checkpoint-run` 通过 RunManager 生成版本化 JSON/zlib 快照，覆盖订单簿优先级、历史订单 ID、账户/预约/账本 journal、市场指标、逻辑时钟、待执行类型化事件、随机流、权益采样。SQLite 在同一事务中追加 `checkpoint_created` 锚点并保存 blob，锚点绑定前序时间线 hash 与 blob hash。恢复仍先验证完整 hash 链，再验证注册前缀、加载最近有效快照并重放后缀；快照损坏时回退完整重放。下一步做多快照/损坏/跨版本/大规模历史的性能与存储基准、自动周期策略、保留/清理策略。禁止 pickle。
 
 D. 多进程运行：先明确每 run 的所有权、续租、超时和接管协议，事务内验证 fencing epoch；不同 run 可独立执行。不要用简单 PID 文件作为可靠分布式租约。运行服务与 CLI 通过同一控制入口，避免并发直接写 DB。
 
