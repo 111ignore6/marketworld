@@ -8,6 +8,7 @@ from marketworld.runs.checkpoint import (
     CheckpointError,
     decode_checkpoint,
     encode_checkpoint,
+    restore_run_state,
 )
 from marketworld.runs.experiment import ExperimentConfig, ExperimentRun
 from marketworld.scenarios.events import (
@@ -171,3 +172,20 @@ def test_checkpoint_rejects_mismatched_live_order_and_reservation() -> None:
         match="reservations do not reconcile|reservation does not match",
     ):
         ExperimentRun.from_state(run.config, tampered, registry)
+
+
+def test_checkpoint_restore_consumes_decoded_records_without_changing_state() -> None:
+    original, registry = make_running_run()
+    expected = original.export_state()
+    decoded = decode_checkpoint(encode_checkpoint(expected))
+
+    restored = restore_run_state(
+        ExperimentRun,
+        original.config,
+        decoded,
+        registry,
+        consume_state=True,
+    )
+
+    assert restored.export_state() == expected
+    assert decoded == {}
