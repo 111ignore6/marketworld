@@ -108,4 +108,4 @@ H. 扩展性能基准到挂单、撤单、跨标的、事件密集、长运行�
 - 提交代码、测试、文档；不要自动合并 main，不要提交环境/数据库/密钥。
 - 每次交接报告只需一个文档：实际变更、提交号、测试结果（命令/环境/通过失败数量）、性能数据、仍有的问题及下一步最优任务。不要把规划写成已经实现。
 
-推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
+推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md，以及最新的 docs/iteration-checkpoint-scheduler-2026-12-01.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
