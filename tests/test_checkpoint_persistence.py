@@ -1,6 +1,8 @@
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
