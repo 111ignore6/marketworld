@@ -2,7 +2,7 @@
 
 import json
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -733,7 +733,7 @@ class RunManager:
         through_sequence: int,
         participant_records: dict[str, dict[str, Any]],
         fee_bps: int,
-    ):
+    ) -> Iterator[JournalEntry]:
         """Rebuild compact accounting entries from verified registration and fill rows."""
         assert self._store is not None
         if not 0 <= fee_bps <= 10_000:
