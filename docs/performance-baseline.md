@@ -250,3 +250,29 @@ The current sample suggests the matched workload's incremental database growth i
 At this size, SQLite WAL reached approximately 4.13–4.17 MB while the connection was open, even though the final main database files were below 4 MB. Always inspect main database, WAL and SHM together; the final closed-file footprint is not the same as peak live disk use.
 
 The next scale gate is the separate one-million-durable-action checkpoint/recovery profile. Larger resting-book, cancellation and multi-instrument profiles still need long-cycle measurements.
+
+
+### 10k workload-shape and 100k checkpoint stress sample
+
+The expanded `long-cycle-stress` workflow passed on GitHub-hosted Ubuntu, 2 vCPUs, Python 3.12.16 and SQLite 3.46.1 (run [#46509394248](https://github.com/111ignore6/marketworld/actions/runs/46509394248)). It ran a 100,000-action matched checkpoint/replay comparison plus 10k resting, cancel and four-instrument multi profiles.
+
+| Shape | Durable actions | Fills | Instruments | SQLite growth / action | Gateway throughput | P95 latency | Recovery | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Resting 10k | 10,000 | 0 | 1 | 294.91 B | 1,532 actions/s | 0.695 ms | 4.94 s | 51.94 MB |
+| Cancel 10k | 20,000 | 0 | 1 | 345.50 B | 1,834 actions/s | 0.669 ms | 7.62 s | 53.42 MB |
+| Multi 10k | 20,000 | 10,000 | 4 | 373.56 B | 1,180 actions/s | 1.079 ms | 14.27 s | 50.99 MB |
+
+All three profiles passed account/reservation invariants, hash-chain verification and restart recovery. The resting workload retained 10,000 open asks and 10,000 units of reserved seller inventory; the cancellation workload ended with zero reserved seller quantity; the multi workload distributed 10,000 matched pairs across four books.
+
+The 100,000-action matched profile produced the following recovery comparison:
+
+| Measurement | Checkpoint recovery | Full replay |
+|---|---:|---:|
+| Recovery time | 60.16 s | 77.44 s |
+| Simulation actions replayed | 50,000 | 100,000 |
+| Hash-chain verification | 8.36 s | 8.48 s |
+| Process peak RSS | 97.38 MB | 97.29 MB |
+
+Checkpoint creation took 6.08 s. The compressed snapshot was 115,562 bytes (579,843 bytes uncompressed), with 118,784 bytes of allocated SQLite page growth. Both recovery paths returned the exact same exported state at market revision 100,000. In this one shared-runner sample, checkpoint recovery reduced total recovery time by approximately 22.3% while replaying half as many simulation actions. Absolute timings vary by runner; the full hash chain remains verified on both paths.
+
+These results extend the narrow matched-order baseline, but do not certify hundreds of thousands of simultaneously resting orders, high participant counts, event-heavy scenarios, multi-run concurrency or Windows performance.
