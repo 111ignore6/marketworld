@@ -166,6 +166,11 @@ def test_storage_uses_wal_and_reports_allocated_size(tmp_path) -> None:
     assert stats["journal_mode"] == "wal"
     assert stats["schema_version"] == 3
     assert int(stats["allocated_bytes"]) > 0
+    assert int(stats["database_file_bytes"]) > 0
+    assert int(stats["total_file_bytes"]) >= int(stats["database_file_bytes"])
+    assert int(stats["freelist_bytes"]) == (
+        int(stats["freelist_count"]) * int(stats["page_size"])
+    )
     store.close()
 
 
@@ -294,3 +299,15 @@ def test_schema_v3_omits_duplicate_action_index_and_migrates_v2(tmp_path) -> Non
     assert "timeline_by_action" not in index_names
     assert migrated.verify_hash_chain("run-1") is True
     migrated.close()
+
+
+
+def test_in_memory_database_reports_no_filesystem_storage() -> None:
+    store = SQLiteStore(":memory:")
+    stats = store.database_stats()
+
+    assert stats["database_file_bytes"] == 0
+    assert stats["wal_file_bytes"] == 0
+    assert stats["shm_file_bytes"] == 0
+    assert stats["total_file_bytes"] == 0
+    store.close()

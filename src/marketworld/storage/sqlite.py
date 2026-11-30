@@ -758,14 +758,36 @@ class SQLiteStore:
             user_version = int(
                 self._connection.execute("PRAGMA user_version").fetchone()[0]
             )
+            if self.path == ":memory:":
+                database_file_bytes = 0
+                wal_file_bytes = 0
+                shm_file_bytes = 0
+            else:
+                database_file_bytes = self._file_size(Path(self.path))
+                wal_file_bytes = self._file_size(Path(f"{self.path}-wal"))
+                shm_file_bytes = self._file_size(Path(f"{self.path}-shm"))
         return {
             "page_count": page_count,
             "page_size": page_size,
             "allocated_bytes": page_count * page_size,
             "freelist_count": freelist_count,
+            "freelist_bytes": freelist_count * page_size,
+            "database_file_bytes": database_file_bytes,
+            "wal_file_bytes": wal_file_bytes,
+            "shm_file_bytes": shm_file_bytes,
+            "total_file_bytes": (
+                database_file_bytes + wal_file_bytes + shm_file_bytes
+            ),
             "journal_mode": journal_mode,
             "schema_version": user_version,
         }
+
+    @staticmethod
+    def _file_size(path: Path) -> int:
+        try:
+            return path.stat().st_size
+        except FileNotFoundError:
+            return 0
 
     def checkpoint_wal(self, mode: str = "PASSIVE") -> tuple[int, int, int]:
         if mode not in {"PASSIVE", "FULL", "RESTART", "TRUNCATE"}:

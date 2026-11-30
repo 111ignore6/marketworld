@@ -97,3 +97,8 @@ Timeline append previously read the next sequence with a `MAX(sequence)` query a
 The participant gateway no longer calls recursive `dataclasses.asdict` on every action receipt and then discards fields already stored in timeline columns. It constructs the compact response directly and converts only the normalized fill fields that must be written to `action_trades`. This avoids recursively copying the receipt's trade tuple and omits null optional fields from response JSON.
 
 The 1,000-pair / 2,000-action profile measured approximately 749.6 incremental database bytes per action after schema-v3 index removal and compact receipt storage, compared with approximately 845.8 bytes/action before receipt compaction. The 5,000-pair / 10,000-action profile measured approximately 752.4 bytes/action, compared with approximately 865.9 bytes/action before compaction. These correspond to roughly 11–13% lower incremental database growth in these workloads; broader workload families still need measurement.
+
+
+## Live SQLite storage telemetry
+
+`SQLiteStore.database_stats()` now reports both logical page allocation and actual filesystem sizes for the main database, WAL and SHM files, plus total live bytes and freelist bytes. This prevents the main database page count from being mistaken for the full live disk footprint while WAL is active. In-memory databases explicitly report zero filesystem bytes.
