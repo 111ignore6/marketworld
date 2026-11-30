@@ -102,3 +102,10 @@ The 1,000-pair / 2,000-action profile measured approximately 749.6 incremental d
 ## Live SQLite storage telemetry
 
 `SQLiteStore.database_stats()` now reports both logical page allocation and actual filesystem sizes for the main database, WAL and SHM files, plus total live bytes and freelist bytes. This prevents the main database page count from being mistaken for the full live disk footprint while WAL is active. In-memory databases explicitly report zero filesystem bytes.
+
+
+## Hash-chain predecessor storage
+
+The predecessor digest for timeline row `n` is exactly the event digest of row `n-1`. Storing both values duplicates 32 bytes per timeline row without adding independent evidence. New timeline writes therefore leave the legacy `previous_hash` column NULL. Readers derive the predecessor from the preceding row's `event_hash`; the hash calculation itself is unchanged.
+
+For compatibility, verification still checks the stored predecessor on older rows where it is non-NULL. It also explicitly requires contiguous sequence numbers, so deleting a row is detected even when new rows no longer persist the redundant predecessor field. The schema column remains temporarily for backwards compatibility; a future schema migration may remove it after all consumers have moved to the derived representation.

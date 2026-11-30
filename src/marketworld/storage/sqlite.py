@@ -254,12 +254,12 @@ class SQLiteStore:
                     """
                     INSERT INTO timeline(
                         run_id, sequence, tick, event_type, participant_id,
-                        payload_json, previous_hash, event_hash, hash_version, created_at
-                    ) VALUES (?, ?, 0, 'participant_registered', ?, ?, ?, ?, 2, ?)
+                        payload_json, event_hash, hash_version, created_at
+                    ) VALUES (?, ?, 0, 'participant_registered', ?, ?, ?, 2, ?)
                     """,
                     (
                         run_id, sequence, participant_id, payload_json,
-                        previous_hash, event_hash, now
+                        event_hash, now
                     ),
                 )
         except sqlite3.IntegrityError as exc:
@@ -356,13 +356,13 @@ class SQLiteStore:
                 INSERT INTO timeline(
                     run_id, sequence, tick, event_type, participant_id, action_id,
                     request_hash, payload_json, accepted, response_json,
-                    previous_hash, event_hash, hash_version, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    event_hash, hash_version, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     run_id, sequence, tick, action_type, participant_id, action_id,
                     request_hash, payload_json, int(accepted), response_json,
-                    previous_hash, event_hash, 2, self._now()
+                    event_hash, 2, self._now()
                 ),
             )
             for index, trade in enumerate(trades):
@@ -416,12 +416,12 @@ class SQLiteStore:
                 """
                 INSERT INTO timeline(
                     run_id, sequence, tick, event_type, payload_json,
-                    response_json, previous_hash, event_hash, hash_version, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    response_json, event_hash, hash_version, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     run_id, sequence, tick, event_type, payload_json, response_json,
-                    previous_hash, event_hash, 2, self._now()
+                    event_hash, 2, self._now()
                 ),
             )
             if run_status is not None:
@@ -565,6 +565,7 @@ class SQLiteStore:
                 )
                 next_trade = trade_cursor.fetchone()
 
+            previous_hash: bytes | None = None
             while rows := timeline_cursor.fetchmany(batch_size):
                 for row in rows:
                     sequence = int(row["sequence"])
@@ -598,16 +599,13 @@ class SQLiteStore:
                             if row["response_json"] is None
                             else json.loads(row["response_json"])
                         ),
-                        "previous_hash": (
-                            None
-                            if row["previous_hash"] is None
-                            else bytes(row["previous_hash"])
-                        ),
+                        "previous_hash": previous_hash,
                         "event_hash": bytes(row["event_hash"]),
                         "hash_version": row["hash_version"],
                     }
                     if include_trades:
                         record["trades"] = trades
+                    previous_hash = bytes(row["event_hash"])
                     yield record
 
             if next_trade is not None:
@@ -690,9 +688,13 @@ class SQLiteStore:
             )
             next_trade = trade_cursor.fetchone()
             previous_hash: bytes | None = None
+            expected_sequence = 1
 
             for row in timeline_cursor:
                 sequence = int(row["sequence"])
+                if sequence != expected_sequence:
+                    return False
+                expected_sequence += 1
                 trades: list[dict[str, object]] = []
                 while next_trade is not None and int(next_trade["sequence"]) < sequence:
                     return False
@@ -700,10 +702,12 @@ class SQLiteStore:
                     trades.append(self._trade_record(next_trade))
                     next_trade = trade_cursor.fetchone()
 
+                # Older schema-v2/v3 rows stored this redundant value. Verify it
+                # when present; new rows omit it and derive it from the prior hash.
                 stored_previous = (
                     None if row["previous_hash"] is None else bytes(row["previous_hash"])
                 )
-                if stored_previous != previous_hash:
+                if stored_previous is not None and stored_previous != previous_hash:
                     return False
 
                 event_type = str(row["event_type"])

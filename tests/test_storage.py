@@ -311,3 +311,35 @@ def test_in_memory_database_reports_no_filesystem_storage() -> None:
     assert stats["shm_file_bytes"] == 0
     assert stats["total_file_bytes"] == 0
     store.close()
+
+
+
+def test_new_timeline_rows_omit_redundant_predecessor_hash_but_derive_it_for_readers(
+    tmp_path,
+) -> None:
+    store = make_store(tmp_path)
+    store.record_event("run-1", 1, "advance", {"until_tick": 1}, {"current_tick": 1})
+
+    raw_predecessors = store._connection.execute(
+        "SELECT previous_hash FROM timeline ORDER BY sequence"
+    ).fetchall()
+    timeline = store.timeline("run-1")
+
+    assert all(row["previous_hash"] is None for row in raw_predecessors)
+    assert timeline[1]["previous_hash"] == timeline[0]["event_hash"]
+    assert store.verify_hash_chain("run-1") is True
+    store.close()
+
+
+def test_hash_chain_rejects_missing_timeline_sequence(tmp_path) -> None:
+    store = make_store(tmp_path)
+    store.record_event("run-1", 1, "advance", {"until_tick": 1}, {"current_tick": 1})
+    store.record_event("run-1", 2, "advance", {"until_tick": 2}, {"current_tick": 2})
+
+    with store.transaction() as connection:
+        connection.execute(
+            "DELETE FROM timeline WHERE run_id = ? AND sequence = 2", ("run-1",)
+        )
+
+    assert store.verify_hash_chain("run-1") is False
+    store.close()
