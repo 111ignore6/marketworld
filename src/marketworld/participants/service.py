@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from secrets import token_urlsafe
 from threading import RLock
-from typing import cast
+from typing import Any, cast
 
 from marketworld.market.accounting import LedgerError
 from marketworld.market.exchange import Cancellation
@@ -440,12 +440,13 @@ class RunManager:
 
     def _restore_from_store(self) -> None:
         assert self._store is not None
-        for stored_run in self._store.list_runs():
+        for stored_run_raw in self._store.list_runs():
+            stored_run = cast(dict[str, Any], stored_run_raw)
             run_id = str(stored_run["run_id"])
             if not self._store.verify_hash_chain(run_id):
                 raise StorageError(f"timeline hash chain is invalid for run {run_id}")
-            config_data = cast(dict[str, object], stored_run["config"])
-            instrument_data = cast(list[dict[str, object]], config_data["instruments"])
+            config_data = cast(dict[str, Any], stored_run["config"])
+            instrument_data = cast(list[dict[str, Any]], config_data["instruments"])
             instruments = tuple(self._instrument_from_record(item) for item in instrument_data)
             config = ExperimentConfig(
                 run_id=run_id,
@@ -456,7 +457,8 @@ class RunManager:
             )
             run = ExperimentRun(config)
 
-            for participant in self._store.participants_for_run(run_id):
+            for participant_raw in self._store.participants_for_run(run_id):
+                participant = cast(dict[str, Any], participant_raw)
                 participant_id = str(participant["participant_id"])
                 scopes = cast(list[str], participant["scopes"])
                 positions = cast(dict[str, int], participant["initial_positions"])
@@ -469,9 +471,10 @@ class RunManager:
                     ParticipantPrincipal(run_id, participant_id, frozenset(scopes))
                 )
 
-            for event in self._store.timeline(run_id):
+            for event_raw in self._store.timeline(run_id):
+                event = cast(dict[str, Any], event_raw)
                 event_type = str(event["event_type"])
-                payload = cast(dict[str, object], event["payload"])
+                payload = cast(dict[str, Any], event["payload"])
                 tick = int(event["tick"])
                 if event_type == "start":
                     run.start()
@@ -510,10 +513,13 @@ class RunManager:
                     )
 
                 action_id = event["action_id"]
-                participant_id = event["participant_id"]
-                if action_id is not None and participant_id is not None:
-                    record = self._store.action_record(
-                        run_id, str(participant_id), str(action_id)
+                event_participant_id = event["participant_id"]
+                if action_id is not None and event_participant_id is not None:
+                    record_raw = self._store.action_record(
+                        run_id, str(event_participant_id), str(action_id)
+                    )
+                    record = (
+                        None if record_raw is None else cast(dict[str, Any], record_raw)
                     )
                     if record is None:
                         raise StorageError(f"missing action record {action_id}")
@@ -524,7 +530,7 @@ class RunManager:
                         raise StorageError(f"market revision mismatch after action {action_id}")
                     if receipt.accepted_tick != tick or run.current_tick != tick:
                         raise StorageError(f"simulation tick mismatch after action {action_id}")
-                    key = (run_id, str(participant_id), str(action_id))
+                    key = (run_id, str(event_participant_id), str(action_id))
                     self._receipts[key] = (str(record["request_hash"]), receipt)
 
             stored_status = str(stored_run["status"])
@@ -587,7 +593,7 @@ class RunManager:
         }
 
     @staticmethod
-    def _instrument_from_record(record: Mapping[str, object]) -> InstrumentSpec:
+    def _instrument_from_record(record: Mapping[str, Any]) -> InstrumentSpec:
         initial_price = record["initial_price_ticks"]
         return InstrumentSpec(
             instrument_id=str(record["instrument_id"]),
@@ -599,9 +605,9 @@ class RunManager:
         )
 
     @staticmethod
-    def _receipt_from_record(record: Mapping[str, object]) -> ActionReceipt:
-        response = cast(dict[str, object], record["response"])
-        stored_trades = cast(list[dict[str, object]], record["trades"])
+    def _receipt_from_record(record: Mapping[str, Any]) -> ActionReceipt:
+        response = cast(dict[str, Any], record["response"])
+        stored_trades = cast(list[dict[str, Any]], record["trades"])
         trades = tuple(
             Trade(
                 trade_id=str(item["trade_id"]),
