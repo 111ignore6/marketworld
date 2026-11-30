@@ -170,20 +170,61 @@ class PortfolioLedger:
             cash_reserved_minor=reserve_amount,
         )
 
+    def validate_order_and_trades(self, order: Order, trades: tuple[Trade, ...]) -> None:
+        """Preflight one order and all resulting fills using only touched state.
+
+        The candidate ledger contains only accounts and reservations involved in
+        this action, not the full journal or every participant in the experiment.
+        """
+        account_ids = {order.participant_id}
+        reservation_ids = {order.order_id}
+        for trade in trades:
+            account_ids.update((trade.buyer_id, trade.seller_id))
+            reservation_ids.update((trade.buy_order_id, trade.sell_order_id))
+        try:
+            candidate_accounts = {
+                account_id: deepcopy(self._accounts[account_id])
+                for account_id in account_ids
+            }
+            candidate_reservations = {
+                order_id: deepcopy(self._reservations[order_id])
+                for order_id in reservation_ids
+                if order_id in self._reservations
+            }
+        except KeyError as exc:
+            raise LedgerInvariantError(f"preflight found missing state: {exc}") from exc
+        candidate = PortfolioLedger(self.fee_bps)
+        candidate._accounts = candidate_accounts
+        candidate._accounts["SYSTEM:FEES"] = deepcopy(self._accounts["SYSTEM:FEES"])
+        candidate._reservations = candidate_reservations
+        candidate.reserve_order(order)
+        for trade in trades:
+            candidate.settle_trade(trade)
+
+    def validate_release_order(self, order_id: str) -> None:
+        reservation = self._reservations.get(order_id)
+        if reservation is None:
+            raise LedgerError(f"no reservation for order {order_id}")
+        account = self._participant_account(reservation.participant_id)
+        if reservation.side is Side.BUY:
+            if account.reserved_cash_minor < reservation.cash_reserved_minor:
+                raise LedgerInvariantError("account cash reservation underflow")
+        elif (
+            account.reserved_positions.get(reservation.instrument_id, 0)
+            < reservation.remaining_quantity
+        ):
+            raise LedgerInvariantError("reserved inventory underflow")
+
     def release_order(self, order_id: str) -> int:
         """Release an unfilled order's remaining reservation; return released cash."""
-        try:
-            reservation = self._reservations.pop(order_id)
-        except KeyError as exc:
-            raise LedgerError(f"no reservation for order {order_id}") from exc
+        self.validate_release_order(order_id)
+        reservation = self._reservations.pop(order_id)
         account = self._participant_account(reservation.participant_id)
         released_cash = reservation.cash_reserved_minor
         if reservation.side is Side.BUY:
             account.reserved_cash_minor -= released_cash
         else:
-            current = account.reserved_positions.get(reservation.instrument_id, 0)
-            if current < reservation.remaining_quantity:
-                raise LedgerInvariantError("reserved inventory underflow")
+            current = account.reserved_positions[reservation.instrument_id]
             new_value = current - reservation.remaining_quantity
             if new_value:
                 account.reserved_positions[reservation.instrument_id] = new_value
@@ -276,8 +317,6 @@ class PortfolioLedger:
     def fee_for(self, notional_minor: int) -> int:
         if notional_minor < 0:
             raise ValueError("notional must be non-negative")
-        # Per-fill floor rounding ensures split-fill fees never exceed the
-        # fee reserved against the full limit-order notional.
         return (notional_minor * self.fee_bps) // 10_000
 
     @property

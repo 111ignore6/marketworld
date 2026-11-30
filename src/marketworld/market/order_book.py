@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from heapq import heappop, heappush
-from itertools import count
 
 from marketworld.market.models import Order, Side, Trade
 
@@ -25,30 +24,47 @@ class OrderBook:
         self._asks: list[tuple[int, int, str]] = []
         self._resting: dict[str, _RestingOrder] = {}
         self._seen_order_ids: set[str] = set()
-        self._sequence = count()
-        self._trade_sequence = count()
+        self._next_sequence = 0
+        self._next_trade_number = 0
 
-    def submit(self, order: Order) -> list[Trade]:
-        if order.instrument_id != self.instrument_id:
-            raise ValueError("order instrument does not match book")
-        if order.order_id in self._seen_order_ids:
-            raise ValueError(f"duplicate order id: {order.order_id}")
-        self._reject_self_cross(order)
+    def preview_trades(self, order: Order) -> tuple[Trade, ...]:
+        """Calculate fills without mutating the book.
 
-        self._seen_order_ids.add(order.order_id)
+        A small frontier heap walks the existing binary heap in priority order.
+        It visits only the best candidates needed to fill the incoming order,
+        avoiding a full order-book copy or sort for transaction preflight.
+        """
+        self._validate_order(order)
         opposing_side = Side.SELL if order.side is Side.BUY else Side.BUY
+        heap = self._heap(opposing_side)
+        frontier: list[tuple[tuple[int, int, str], int]] = []
+        if heap:
+            heappush(frontier, (heap[0], 0))
+
         remaining = order.quantity
         trades: list[Trade] = []
+        while frontier and remaining:
+            node, index = heappop(frontier)
+            left = index * 2 + 1
+            right = left + 1
+            if left < len(heap):
+                heappush(frontier, (heap[left], left))
+            if right < len(heap):
+                heappush(frontier, (heap[right], right))
 
-        while remaining:
-            resting = self._best_resting(opposing_side)
-            if resting is None or not self._crosses(order, resting.order):
+            _, sequence, resting_id = node
+            resting = self._resting.get(resting_id)
+            if resting is None or resting.sequence != sequence:
+                continue
+            if not self._crosses(order, resting.order):
                 break
-            self._pop_best(opposing_side)
+            if resting.order.participant_id == order.participant_id:
+                raise ValueError("self-trading is not permitted")
+
             quantity = min(remaining, resting.remaining)
             buy = order if order.side is Side.BUY else resting.order
             sell = resting.order if order.side is Side.BUY else order
-            trade_number = next(self._trade_sequence)
+            trade_number = self._next_trade_number + len(trades)
             trades.append(
                 Trade(
                     trade_id=f"{self.instrument_id}-{trade_number}",
@@ -63,17 +79,28 @@ class OrderBook:
                 )
             )
             remaining -= quantity
-            resting.remaining -= quantity
-            if resting.remaining:
-                self._push(resting)
-            else:
-                del self._resting[resting.order.order_id]
+        return tuple(trades)
 
+    def submit(self, order: Order) -> list[Trade]:
+        """Apply a previously previewable order and return its executions."""
+        trades = self.preview_trades(order)
+        remaining = order.quantity
+        for trade in trades:
+            resting_id = trade.sell_order_id if order.side is Side.BUY else trade.buy_order_id
+            resting = self._resting[resting_id]
+            resting.remaining -= trade.quantity
+            remaining -= trade.quantity
+            if resting.remaining == 0:
+                del self._resting[resting_id]
+
+        self._seen_order_ids.add(order.order_id)
+        self._next_trade_number += len(trades)
         if remaining:
-            resting_order = _RestingOrder(order, remaining, next(self._sequence))
+            resting_order = _RestingOrder(order, remaining, self._next_sequence)
+            self._next_sequence += 1
             self._resting[order.order_id] = resting_order
             self._push(resting_order)
-        return trades
+        return list(trades)
 
     def cancel(self, order_id: str) -> tuple[Order, int]:
         """Remove a live order and return its original order and remaining quantity."""
@@ -86,6 +113,12 @@ class OrderBook:
     def remaining_for(self, order_id: str) -> int | None:
         resting = self._resting.get(order_id)
         return None if resting is None else resting.remaining
+
+    def _validate_order(self, order: Order) -> None:
+        if order.instrument_id != self.instrument_id:
+            raise ValueError("order instrument does not match book")
+        if order.order_id in self._seen_order_ids:
+            raise ValueError(f"duplicate order id: {order.order_id}")
 
     def _heap(self, side: Side) -> list[tuple[int, int, str]]:
         return self._bids if side is Side.BUY else self._asks
@@ -106,26 +139,11 @@ class OrderBook:
             return resting
         return None
 
-    def _pop_best(self, side: Side) -> _RestingOrder | None:
-        resting = self._best_resting(side)
-        if resting is not None:
-            heappop(self._heap(side))
-        return resting
-
     @staticmethod
     def _crosses(incoming: Order, resting: Order) -> bool:
         if incoming.side is Side.BUY:
             return incoming.price_ticks >= resting.price_ticks
         return incoming.price_ticks <= resting.price_ticks
-
-    def _reject_self_cross(self, incoming: Order) -> None:
-        for resting in self._resting.values():
-            if (
-                resting.order.participant_id == incoming.participant_id
-                and resting.order.side is not incoming.side
-                and self._crosses(incoming, resting.order)
-            ):
-                raise ValueError("self-trading is not permitted")
 
     @property
     def best_bid(self) -> tuple[int, int] | None:
