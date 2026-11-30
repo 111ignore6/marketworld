@@ -17,6 +17,7 @@ def test_checkpoint_profile_compares_identical_recovery_states(tmp_path: Path) -
     assert isinstance(recovery, dict)
     assert isinstance(equivalence, dict)
 
+    assert report["profile_version"] == 5
     assert workload["actions"] == 12
     assert checkpoint["prefix_actions"] == 6
     assert checkpoint["suffix_actions"] == 6
@@ -34,6 +35,25 @@ def test_checkpoint_profile_compares_identical_recovery_states(tmp_path: Path) -
     assert full_replay["simulation_actions_replayed"] == 12
     assert isinstance(checkpointed["python_traced_peak_bytes"], int)
     assert isinstance(full_replay["python_traced_peak_bytes"], int)
+    for result in (checkpointed, full_replay):
+        assert result["sqlite_cache_size_pages"] == -32_000
+        assert result["sqlite_mmap_size_bytes"] == 0
+        assert result["sqlite_temp_store"] == 2
+        assert result["current_rss_after_recovery_bytes"] is None or (
+            isinstance(result["current_rss_after_recovery_bytes"], int)
+            and result["current_rss_after_recovery_bytes"] > 0
+        )
+        assert result["current_rss_after_gc_bytes"] is None or (
+            isinstance(result["current_rss_after_gc_bytes"], int)
+            and result["current_rss_after_gc_bytes"] > 0
+        )
+        assert result["current_rss_after_malloc_trim_bytes"] is None or (
+            isinstance(result["current_rss_after_malloc_trim_bytes"], int)
+            and result["current_rss_after_malloc_trim_bytes"] > 0
+        )
+        assert result["malloc_trim_returned_memory"] is None or isinstance(
+            result["malloc_trim_returned_memory"], bool
+        )
     assert checkpointed["process_peak_rss_bytes"] is None or (
         isinstance(checkpointed["process_peak_rss_bytes"], int)
         and checkpointed["process_peak_rss_bytes"] > 0
