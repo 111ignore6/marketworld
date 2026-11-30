@@ -3,6 +3,8 @@ from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig, RunStatus
 from marketworld.storage.sqlite import SQLiteStore, StorageError
+import json
+import sqlite3
 
 
 def make_config() -> ExperimentConfig:
@@ -115,5 +117,78 @@ def test_tampered_timeline_is_rejected_during_recovery(tmp_path) -> None:
         raise AssertionError("tampered timeline unexpectedly recovered")
     except StorageError as exc:
         assert "hash chain" in str(exc)
+    finally:
+        reopened.close()
+
+
+def test_participant_allocation_is_checked_against_registration_evidence(tmp_path) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    manager.register_participant("durable-run", "buyer", cash_minor=1000)
+    store.close()
+
+    connection = sqlite3.connect(path)
+    connection.execute(
+        "UPDATE participants SET initial_cash_minor = 2000 WHERE participant_id = ?",
+        ("buyer",),
+    )
+    connection.commit()
+    connection.close()
+
+    reopened = SQLiteStore(path)
+    try:
+        RunManager(reopened)
+        raise AssertionError("tampered participant allocation unexpectedly recovered")
+    except StorageError as exc:
+        assert "allocation evidence mismatch" in str(exc)
+    finally:
+        reopened.close()
+
+
+def test_run_configuration_is_checked_against_creation_evidence(tmp_path) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    store = SQLiteStore(path)
+    store.create_run(
+        "durable-run",
+        {
+            "run_id": "durable-run",
+            "seed": 2026,
+            "duration_ticks": 100,
+            "fee_bps": 0,
+            "instruments": [
+                {
+                    "instrument_id": "ACME",
+                    "name": "Acme Corp",
+                    "lot_size": 1,
+                    "min_price_ticks": 1,
+                    "max_price_ticks": 100000,
+                    "initial_price_ticks": 100,
+                }
+            ],
+        },
+    )
+    store.close()
+
+    connection = sqlite3.connect(path)
+    row = connection.execute(
+        "SELECT config_json FROM runs WHERE run_id = ?", ("durable-run",)
+    ).fetchone()
+    config_data = json.loads(row[0])
+    config_data["seed"] = 99
+    connection.execute(
+        "UPDATE runs SET config_json = ? WHERE run_id = ?",
+        (json.dumps(config_data, sort_keys=True, separators=(",", ":")), "durable-run"),
+    )
+    connection.commit()
+    connection.close()
+
+    reopened = SQLiteStore(path)
+    try:
+        RunManager(reopened)
+        raise AssertionError("tampered run configuration unexpectedly recovered")
+    except StorageError as exc:
+        assert "configuration evidence mismatch" in str(exc)
     finally:
         reopened.close()

@@ -95,7 +95,7 @@ def test_action_idempotency_and_normalized_trades(tmp_path) -> None:
     )
     record = store.action_record("run-1", "buyer", "action-1")
 
-    assert sequence == retry_sequence == 1
+    assert sequence == retry_sequence == 2
     assert record is not None
     assert record["accepted"] is True
     assert record["payload"] == payload
@@ -127,8 +127,8 @@ def test_timeline_hash_chain_covers_actions_and_advance_events(tmp_path) -> None
     )
 
     timeline = store.timeline("run-1")
-    assert [item["sequence"] for item in timeline] == [1, 2]
-    assert timeline[1]["previous_hash"] == timeline[0]["event_hash"]
+    assert [item["sequence"] for item in timeline] == [1, 2, 3]
+    assert timeline[2]["previous_hash"] == timeline[1]["event_hash"]
     assert store.verify_hash_chain("run-1") is True
     store.close()
 
@@ -164,6 +164,50 @@ def test_storage_uses_wal_and_reports_allocated_size(tmp_path) -> None:
     stats = store.database_stats()
 
     assert stats["journal_mode"] == "wal"
-    assert stats["schema_version"] == 1
+    assert stats["schema_version"] == 2
     assert int(stats["allocated_bytes"]) > 0
     store.close()
+
+
+def test_trade_rows_are_covered_by_timeline_hash(tmp_path) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    store = SQLiteStore(path)
+    store.create_run("run-1", config())
+    store.record_action(
+        "run-1",
+        "buyer",
+        "trade-action",
+        "submit_order",
+        1,
+        "trade-fingerprint",
+        {"order_id": "bid-1"},
+        True,
+        {"accepted": True},
+        [
+            {
+                "trade_id": "ACME-1",
+                "instrument_id": "ACME",
+                "buyer_id": "buyer",
+                "seller_id": "seller",
+                "price_ticks": 100,
+                "quantity": 1,
+                "buy_order_id": "bid-1",
+                "sell_order_id": "ask-1",
+                "executed_at": 1,
+            }
+        ],
+    )
+    assert store.verify_hash_chain("run-1") is True
+    store.close()
+
+    connection = sqlite3.connect(path)
+    connection.execute(
+        "UPDATE action_trades SET price_ticks = 101 WHERE run_id = ?",
+        ("run-1",),
+    )
+    connection.commit()
+    connection.close()
+
+    reopened = SQLiteStore(path)
+    assert reopened.verify_hash_chain("run-1") is False
+    reopened.close()
