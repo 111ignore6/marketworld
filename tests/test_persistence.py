@@ -4,7 +4,9 @@ import sqlite3
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
+from marketworld.market.models import Side
 from marketworld.runs.experiment import ExperimentConfig, RunStatus
+from marketworld.scenarios.events import ScenarioEvent
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 
 
@@ -193,3 +195,56 @@ def test_run_configuration_is_checked_against_creation_evidence(tmp_path) -> Non
         assert "configuration evidence mismatch" in str(exc)
     finally:
         reopened.close()
+
+
+
+def test_typed_scenario_event_is_durable_and_replayed_after_restart(tmp_path) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    first_store = SQLiteStore(path)
+    first_manager = RunManager(first_store)
+    first_manager.create_run(make_config())
+    buyer_token = first_manager.register_participant(
+        "durable-run", "buyer", cash_minor=10_000
+    )
+    first_manager.schedule_scenario_event(
+        "durable-run",
+        ScenarioEvent(
+            event_id="halt-acme-001",
+            event_type="market.trading_halt",
+            schema_version=1,
+            tick=5,
+            payload={
+                "instrument_id": "ACME",
+                "halted": True,
+                "reason": "scheduled volatility pause",
+            },
+        ),
+    )
+    first_manager.start_run("durable-run")
+    first_manager.advance_run("durable-run", until_tick=5)
+    before_restart = first_manager.get_run("durable-run").snapshot("ACME")
+    assert before_restart.trading_halted is True
+    assert before_restart.revision == 1
+    assert first_store.verify_hash_chain("durable-run") is True
+    first_store.close()
+
+    recovered_store = SQLiteStore(path)
+    recovered_manager = RunManager(recovered_store)
+    recovered_run = recovered_manager.get_run("durable-run")
+    after_restart = recovered_run.snapshot("ACME")
+    assert recovered_run.current_tick == 5
+    assert recovered_run.status is RunStatus.RUNNING
+    assert after_restart.trading_halted is True
+    assert after_restart.halt_reason == "scheduled volatility pause"
+    assert after_restart.revision == 1
+
+    buyer = recovered_manager.authenticate("durable-run", buyer_token)
+    blocked_receipt = recovered_manager.submit_order(
+        buyer, "blocked-after-restart", "blocked-bid", "ACME", Side.BUY, 99, 1
+    )
+    assert blocked_receipt.accepted is False
+    assert blocked_receipt.error_message == (
+        "instrument trading is halted: scheduled volatility pause"
+    )
+    assert recovered_store.verify_hash_chain("durable-run") is True
+    recovered_store.close()

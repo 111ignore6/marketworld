@@ -24,6 +24,8 @@ class MarketSnapshot:
     cumulative_volume: int
     cumulative_turnover_minor: int
     last_trade_tick: int | None
+    trading_halted: bool = False
+    halt_reason: str | None = None
 
 
 @dataclass(slots=True)
@@ -36,6 +38,8 @@ class _InstrumentState:
     cumulative_volume: int = 0
     cumulative_turnover_minor: int = 0
     last_trade_tick: int | None = None
+    trading_halted: bool = False
+    halt_reason: str | None = None
 
     @classmethod
     def create(cls, spec: InstrumentSpec) -> "_InstrumentState":
@@ -99,6 +103,10 @@ class Market:
         with self._lock:
             spec = self._spec_for(order.instrument_id)
             spec.validate_order(order)
+            state = self._state_for(order.instrument_id)
+            if state.trading_halted:
+                detail = f": {state.halt_reason}" if state.halt_reason else ""
+                raise ValueError(f"instrument trading is halted{detail}")
             trades = self._exchange.submit_order(order)
             for trade in trades:
                 self._states[trade.instrument_id].apply_trade(trade)
@@ -110,6 +118,26 @@ class Market:
             cancellation = self._exchange.cancel_order(order_id)
             self._revision += 1
             return cancellation
+
+    def set_trading_halt(
+        self, instrument_id: str, halted: bool, reason: str | None = None
+    ) -> None:
+        """Set an instrument-level trading halt without cancelling resting orders."""
+        if not isinstance(halted, bool):
+            raise ValueError("halted must be a boolean")
+        if halted and (reason is None or not reason.strip()):
+            raise ValueError("a non-empty reason is required when halting trading")
+        normalized_reason = reason.strip() if halted and reason is not None else None
+        with self._lock:
+            state = self._state_for(instrument_id)
+            if (
+                state.trading_halted == halted
+                and state.halt_reason == normalized_reason
+            ):
+                return
+            state.trading_halted = halted
+            state.halt_reason = normalized_reason
+            self._revision += 1
 
     def account(self, participant_id: str) -> AccountState:
         with self._lock:
@@ -131,6 +159,8 @@ class Market:
                 cumulative_volume=state.cumulative_volume,
                 cumulative_turnover_minor=state.cumulative_turnover_minor,
                 last_trade_tick=state.last_trade_tick,
+                trading_halted=state.trading_halted,
+                halt_reason=state.halt_reason,
             )
 
     def snapshots(self) -> tuple[MarketSnapshot, ...]:

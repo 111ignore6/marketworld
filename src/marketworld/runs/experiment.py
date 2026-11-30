@@ -11,6 +11,7 @@ from marketworld.market.exchange import Cancellation
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import Market, MarketSnapshot
 from marketworld.market.models import Order, Trade
+from marketworld.scenarios.events import ScenarioEvent, ScenarioEventRegistry
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.simulation.kernel import SimulationKernel
 
@@ -73,6 +74,7 @@ class ExperimentRun:
         self._random = SeededRandomStreams(config.seed)
         self._status = RunStatus.CREATED
         self._failure_reason: str | None = None
+        self._scenario_event_ids: set[str] = set()
         self._lock = RLock()
 
     @property
@@ -106,6 +108,7 @@ class ExperimentRun:
             self._market.register_participant(participant_id, cash_minor, positions)
 
     def schedule_event(self, tick: int, name: str, handler: RunEventHandler) -> int:
+        """Schedule an in-process callback; not durable and intended for tests only."""
         with self._lock:
             if self._status not in (RunStatus.CREATED, RunStatus.RUNNING):
                 raise RuntimeError("events can only be scheduled before or during a run")
@@ -114,6 +117,37 @@ class ExperimentRun:
             if not name:
                 raise ValueError("event name must be non-empty")
             return self._kernel.schedule(tick, name, lambda _: handler(self))
+
+    @property
+    def instrument_ids(self) -> tuple[str, ...]:
+        return self._market.instrument_ids
+
+    def validate_scenario_event(
+        self, event: ScenarioEvent, registry: ScenarioEventRegistry
+    ) -> None:
+        with self._lock:
+            if self._status not in (RunStatus.CREATED, RunStatus.RUNNING):
+                raise RuntimeError("events can only be scheduled before or during a run")
+            if event.tick > self.config.duration_ticks:
+                raise ValueError("event tick exceeds experiment duration")
+            if event.tick < self._kernel.now:
+                raise ValueError("cannot schedule an event in the past")
+            if event.event_id in self._scenario_event_ids:
+                raise ValueError(f"scenario event id already exists: {event.event_id}")
+            registry.validate(self, event)
+
+    def schedule_scenario_event(
+        self, event: ScenarioEvent, registry: ScenarioEventRegistry
+    ) -> int:
+        with self._lock:
+            self.validate_scenario_event(event, registry)
+            sequence = self._kernel.schedule(
+                event.tick,
+                f"{event.event_type}:{event.event_id}",
+                lambda _: registry.dispatch(self, event),
+            )
+            self._scenario_event_ids.add(event.event_id)
+            return sequence
 
     def start(self) -> None:
         with self._lock:
@@ -174,6 +208,14 @@ class ExperimentRun:
     def snapshot(self, instrument_id: str) -> MarketSnapshot:
         with self._lock:
             return self._market.snapshot(instrument_id)
+
+    def set_trading_halt(
+        self, instrument_id: str, halted: bool, reason: str | None = None
+    ) -> None:
+        """Apply a scenario-controlled instrument halt while the run is active."""
+        with self._lock:
+            self._require_status(RunStatus.RUNNING)
+            self._market.set_trading_halt(instrument_id, halted, reason)
 
     def account(self, participant_id: str) -> AccountState:
         with self._lock:

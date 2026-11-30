@@ -13,6 +13,11 @@ from marketworld.market.exchange import Cancellation
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
+from marketworld.scenarios.events import (
+    ScenarioEvent,
+    ScenarioEventRegistry,
+    default_scenario_event_registry,
+)
 from marketworld.runs.experiment import (
     AdvanceResult,
     ExperimentConfig,
@@ -103,14 +108,24 @@ class RunManager:
     action receipts, accepted-action timeline, and run transitions survive
     process restarts. Active state is rebuilt by replaying the verified timeline.
     Scenario callback closures are intentionally not persisted; production
-    scenarios will use versioned typed event definitions.
+    scenarios use versioned typed event definitions and a registered handler set.
     """
 
     OBSERVATION_SCOPE = "observation:read"
     TRADING_SCOPE = "market:trade"
 
-    def __init__(self, store: SQLiteStore | None = None, recover: bool = True) -> None:
+    def __init__(
+        self,
+        store: SQLiteStore | None = None,
+        recover: bool = True,
+        scenario_registry: ScenarioEventRegistry | None = None,
+    ) -> None:
         self._store = store
+        self._scenario_registry = (
+            default_scenario_event_registry()
+            if scenario_registry is None
+            else scenario_registry
+        )
         self._runs: dict[str, ExperimentRun] = {}
         self._principals_by_digest: dict[bytes, ParticipantPrincipal] = {}
         self._receipts: dict[tuple[str, str, str], tuple[str, ActionReceipt]] = {}
@@ -156,6 +171,30 @@ class RunManager:
                 run_id, participant_id, frozenset(scopes)
             )
             return token
+
+    def schedule_scenario_event(self, run_id: str, event: ScenarioEvent) -> None:
+        """Validate, persist, then enqueue a versioned scenario event."""
+        with self._lock:
+            run = self._run_for(run_id)
+            run.validate_scenario_event(event, self._scenario_registry)
+            if self._store is not None:
+                try:
+                    self._store.record_event(
+                        run_id,
+                        run.current_tick,
+                        "scenario_event_scheduled",
+                        event.to_record(),
+                        {"scheduled": True},
+                    )
+                except Exception as exc:
+                    raise StorageError("failed to persist scenario event") from exc
+            try:
+                run.schedule_scenario_event(event, self._scenario_registry)
+            except Exception as exc:
+                run.mark_failed(f"scenario event scheduling failure: {exc}")
+                if self._store is not None:
+                    self._persist_failure(run, exc)
+                raise
 
     def start_run(self, run_id: str) -> None:
         with self._lock:
@@ -503,6 +542,16 @@ class RunManager:
                             f"participant allocation evidence mismatch for {participant_id}"
                         )
                     seen_participant_events.add(participant_id)
+                elif event_type == "scenario_event_scheduled":
+                    try:
+                        scenario_event = ScenarioEvent.from_record(payload)
+                        run.schedule_scenario_event(
+                            scenario_event, self._scenario_registry
+                        )
+                    except Exception as exc:
+                        raise StorageError(
+                            f"cannot recover scenario event in run {run_id}"
+                        ) from exc
                 elif event_type == "start":
                     run.start()
                 elif event_type == "advance":

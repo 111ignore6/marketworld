@@ -68,3 +68,27 @@ def test_market_snapshots_cover_multiple_instruments() -> None:
 
     assert [item.instrument_id for item in snapshots] == ["ACME", "BETA"]
     assert [item.last_price_ticks for item in snapshots] == [100, 250]
+
+
+
+def test_trading_halt_blocks_new_orders_but_allows_cancellation() -> None:
+    market = Market([InstrumentSpec("ACME", "Acme Corp", initial_price_ticks=100)])
+    market.register_participant("buyer", cash_minor=10_000)
+    market.submit_order(make_order("resting-bid", "buyer", "ACME", Side.BUY, 100, 2, 0))
+
+    market.set_trading_halt("ACME", True, "scheduled volatility pause")
+    snapshot = market.snapshot("ACME")
+    assert snapshot.trading_halted is True
+    assert snapshot.halt_reason == "scheduled volatility pause"
+
+    with pytest.raises(ValueError, match="instrument trading is halted"):
+        market.submit_order(make_order("blocked-bid", "buyer", "ACME", Side.BUY, 99, 1, 0))
+
+    cancellation = market.cancel_order("resting-bid")
+    assert cancellation.remaining_quantity == 2
+    assert market.open_order_count == 0
+
+    market.set_trading_halt("ACME", False)
+    resumed = market.snapshot("ACME")
+    assert resumed.trading_halted is False
+    assert resumed.halt_reason is None

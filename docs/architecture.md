@@ -25,7 +25,7 @@ SQLite is the initial single-node authoritative store. WAL mode, foreign keys, b
 
 On restart, the run manager verifies the timeline hash chain, rebuilds the run from its immutable configuration and initial participant allocations, then replays state transitions and accepted actions in sequence. It verifies recovered ticks, market revisions, and receipt acceptance. This is deterministic replay, not a full-state snapshot per action.
 
-Scenario callback closures are not serializable and must not be used for persistent production runs. The scenario subsystem will use versioned typed event definitions so scheduled events can be persisted and replayed. Checkpoint acceleration and independent archive restore remain future work.
+Persistent scenario events use a typed envelope (event ID, event type, schema version, logical tick, canonical JSON payload) and an explicit handler registry. Scheduling is appended to the hash-chained timeline before the event is enqueued. Recovery rebuilds the event queue from those schedule records and deterministically dispatches handlers when the replay reaches the corresponding logical tick. The first built-in event is an instrument-level trading halt; it is visible in market snapshots, blocks new orders, and leaves cancellation available. Opaque callback closures remain non-durable and are retained only for isolated in-process tests. Handler semantics must remain deterministic and schema changes must increment the event schema version. Checkpoint acceleration and independent archive restore remain future work.
 
 ## Storage lifecycle
 
