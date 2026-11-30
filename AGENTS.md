@@ -34,7 +34,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 |---|---|---|
 | src/marketworld/simulation/ | 整数时钟、稳定事件排序 | test_clock.py、test_kernel.py |
 | src/marketworld/market/ | 订单簿、撮合、账本、冻结资产、市场估值 | test_order_book.py、test_accounting.py、test_exchange.py、test_market.py、test_multi_instrument.py、test_valuation.py |
-| src/marketworld/runs/experiment.py | 实验生命周期、场景事件调度、权益采样 | test_experiment.py、test_equity_sampling.py |
+| src/marketworld/runs/experiment.py | 实验生命周期、场景事件调度、权益采样 | test_experiment.py、test_equity_sampling.py |\n| src/marketworld/runs/checkpoint.py | 版本化状态快照、压缩编解码、状态不变量校验 | test_checkpoints.py、test_checkpoint_persistence.py |
 | src/marketworld/scenarios/ | 版本化事件定义、处理器、随机数流 | test_randomness.py、test_scenario_events.py |
 | src/marketworld/participants/service.py | 参赛凭证、观察、订单、幂等、写入保护、恢复 | test_persistence.py、test_write_fencing.py、test_replay_certification.py、test_checkpoints.py、test_checkpoint_persistence.py、test_api.py |
 | src/marketworld/storage/sqlite.py | 数据库、事务、证据链、规范化成交、检查点存储原语 | test_storage.py、test_persistence.py、test_write_fencing.py |
@@ -53,13 +53,13 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 最近的事务保护采用持久化 head_sequence 作为乐观写入栅栏。RunManager 从恢复时的持久化头开始，每次提交在同一个 BEGIN IMMEDIATE 事务内验证预期头。过期写入回滚；失败后隔离本地推测状态，不允许继续操作。此机制不是自动多进程所有权调度或完整的 Plan–Record–Apply。启动、暂停和恢复已改为先验证、持久化、再应用；启动使用不可变 StartPlan。重放复用在线指令执行器，比较完整回执、成交顺序、撤单结果、拒绝信息、推进结果，并按原始时间线恢复注册顺序。意外执行失败采用 last-committed-prefix-v1：记录最后提交的 tick 与尝试 tick，隔离本地推测状态，重启后仅恢复已提交前缀并标记失败。单个数据库目前仍只允许一个业务写入进程，禁止让 API 多 worker 与离线 CLI 同时写入。详见 docs/architecture.md。
 
 已知未完成：
-- Plan–Record–Apply 尚未覆盖交易、撤单、推进和场景应用。已有完整回执比较和失败前缀恢复实现，但新故障注入测试尚未取得实际运行结果。
+- Plan–Record–Apply 尚未覆盖交易、撤单、推进和场景应用。生命周期提交前/后故障、完整回执重放、部分事件失败与注册顺序的故障注入测试已通过 CI；交易路径仍需分阶段迁移。
 - 检查点 v1 已实现 JSON/zlib 状态编解码、市场/订单簿/账本/随机流/事件队列/权益曲线恢复、SQLite 时间线锚定，以及只重放快照后缀。损坏快照会退回完整重放。当前是人工触发，不是自动周期调度；快照包含完整账本 journal，压缩体积与历史账务规模相关，尚需专门基准和保留策略。独立归档与外部签名锚定仍未实现。
 - 多进程 lease、fencing epoch、调度及接管还未实现；本轮保护仅避免基于旧序号的追加。
 - 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
 - 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
 - 尚无完整情景库、背景交易主体、信息不对称机制、统一批量运行器、正式排行榜或前端。
-- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。尤其要先验证近期 valuation、sampling、write_fencing、replay_certification 改动。
+- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：commit `37da247`，Python 3.12，Ruff 与 mypy 通过，pytest 139 passed、1 warning，性能基准任务成功。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
 
 ## 5. 必须遵守的工程不变量
 
@@ -77,7 +77,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 
 A. 先执行完整测试/静态检查，修复真实失败。重点执行 tests/test_replay_certification.py：回执差异、成交、撤单、拒绝、推进、生命周期提交前后故障、应用失败、部分场景失败及注册顺序。检查 last-committed-prefix-v1 的失败恢复语义。
 
-B. Plan–Record–Apply：设计不可变 command plan、版本前置条件、预期结果及 apply 边界。禁止通过复制整个市场和历史日志来获得原子性。简单生命周期命令及其故障注入测试已实现（待执行验收）；下一步分阶段纳入订单、撤单、场景和采样。提交前/后异常、重复请求、接管与恢复均需有可复现测试。
+B. Plan–Record–Apply：设计不可变 command plan、版本前置条件、预期结果及 apply 边界。禁止通过复制整个市场和历史日志来获得原子性。简单生命周期命令及其故障注入测试已实现并通过 CI；下一步分阶段纳入订单、撤单、场景和采样。提交前/后异常、重复请求、接管与恢复均需有可复现测试。
 
 C. 检查点 v1 已完成基础实现：`checkpoint-run` 通过 RunManager 生成版本化 JSON/zlib 快照，覆盖订单簿优先级、历史订单 ID、账户/预约/账本 journal、市场指标、逻辑时钟、待执行类型化事件、随机流、权益采样。SQLite 在同一事务中追加 `checkpoint_created` 锚点并保存 blob，锚点绑定前序时间线 hash 与 blob hash。恢复仍先验证完整 hash 链，再验证注册前缀、加载最近有效快照并重放后缀；快照损坏时回退完整重放。下一步做多快照/损坏/跨版本/大规模历史的性能与存储基准、自动周期策略、保留/清理策略。禁止 pickle。
 
