@@ -67,6 +67,9 @@ def prepare_checkpointed_run(path: Path) -> tuple[dict[str, str], dict[str, obje
     assert checkpoint_sequence == store.timeline_head_sequence("checkpoint-durable")
     checkpoint = store.latest_checkpoint("checkpoint-durable")
     assert checkpoint is not None and checkpoint["valid"] is True
+    streamed = next(store.iter_recent_checkpoints("checkpoint-durable"), None)
+    assert streamed == checkpoint
+    assert store.recent_checkpoints("checkpoint-durable") == (checkpoint,)
     seller = manager.authenticate("checkpoint-durable", tokens["seller"])
     manager.cancel_order(seller, "cancel-after-checkpoint", "ask-1")
     manager.advance_run("checkpoint-durable", until_tick=10)
