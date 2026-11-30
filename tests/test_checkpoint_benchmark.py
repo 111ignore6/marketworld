@@ -22,6 +22,8 @@ def test_checkpoint_profile_compares_identical_recovery_states(tmp_path: Path) -
     assert checkpoint["suffix_actions"] == 6
     assert checkpoint["compressed_bytes"] > 0
     assert checkpoint["uncompressed_bytes"] >= checkpoint["compressed_bytes"]
+    assert isinstance(checkpoint["database_file_bytes_added"], int)
+    assert isinstance(checkpoint["allocated_page_bytes_added"], int)
     assert equivalence["exact_exported_state_match"] is True
 
     checkpointed = recovery["checkpointed"]
