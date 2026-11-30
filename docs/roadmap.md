@@ -12,6 +12,7 @@
 - [x] Shared cash and inventory reservations across instrument books.
 - [x] Order validation, cancellation, fees and settlement.
 - [x] Balanced accounting journal and adversarial matching tests.
+- [x] Columnar compact in-memory journal storage with lazy public record materialization.
 - [x] Multi-instrument portfolio and cross-instrument overcommit tests.
 
 ## M2 — participant contract
