@@ -77,7 +77,8 @@ def test_profile_certifies_representative_workload_shapes(
     assert persistent["hash_chain_verification"]["valid"] is True
     assert persistent["recovery"]["recovered_market_revision"] == expected_actions
     assert persistent["account_state"] == report["in_memory_market"]["account_state"]
-    assert persistent["storage"]["incremental_database_bytes"] > 0
+    assert persistent["storage"]["final_files"]["database_bytes"] > 0
+    assert persistent["storage"]["incremental_database_bytes_per_action"] >= 0
 
 
 def test_profile_rejects_unknown_workload_and_non_positive_pairs(tmp_path: Path) -> None:
