@@ -820,7 +820,7 @@ class RunManager:
             notional = price_ticks * quantity
             buyer_fee = (notional * fee_bps) // 10_000
             seller_fee = (notional * fee_bps) // 10_000
-            postings = (
+            trade_postings = (
                 JournalPosting(buyer_id, "CASH", -(notional + buyer_fee)),
                 JournalPosting(seller_id, "CASH", notional - seller_fee),
                 JournalPosting("SYSTEM:FEES", "CASH", buyer_fee + seller_fee),
@@ -832,7 +832,7 @@ class RunManager:
                 f"J{entry_sequence:012d}",
                 "trade_settlement",
                 trade_id,
-                postings,
+                trade_postings,
             )
 
     def _restore_checkpoint_candidate(
