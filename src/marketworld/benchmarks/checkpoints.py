@@ -13,6 +13,7 @@ hash chain; the comparison isolates the benefit of skipping simulation replay.
 from __future__ import annotations  # noqa: I001
 
 import argparse
+import gc
 import json
 import os
 import platform
@@ -43,7 +44,7 @@ from marketworld.storage.sqlite import SQLiteStore
 RUN_ID = "checkpoint-profile"
 INSTRUMENT_ID = "MW-CHECKPOINT"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 4
+PROFILE_VERSION = 5
 
 
 class _TimedSQLiteStore(SQLiteStore):
@@ -102,6 +103,33 @@ def _peak_rss_bytes() -> int | None:
     peak = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     # Linux and most BSDs report KiB; macOS reports bytes.
     return peak if sys.platform == "darwin" else peak * 1024
+
+
+def _current_rss_bytes() -> int | None:
+    """Read current resident memory on Linux without adding a runtime dependency."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        resident_pages = int(Path("/proc/self/statm").read_text().split()[1])
+        return resident_pages * int(os.sysconf("SC_PAGE_SIZE"))
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _malloc_trim() -> bool | None:
+    """Ask glibc to return free heap pages; diagnostic only, never production behavior."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL(None)
+        trim = libc.malloc_trim
+        trim.argtypes = [ctypes.c_size_t]
+        trim.restype = ctypes.c_int
+        return bool(trim(0))
+    except (AttributeError, OSError):
+        return None
 
 
 def _config() -> ExperimentConfig:
@@ -251,11 +279,17 @@ def _recover_database(database_path: Path) -> tuple[dict[str, object], str]:
         started = time.perf_counter_ns()
         manager = _CountingRunManager(store)
         recovery_elapsed_ns = time.perf_counter_ns() - started
-        _, peak_bytes = tracemalloc.get_traced_memory()
+        python_current_bytes, peak_bytes = tracemalloc.get_traced_memory()
         process_peak_rss_bytes = _peak_rss_bytes()
+        current_rss_after_recovery = _current_rss_bytes()
+        sqlite_stats = store.database_stats()
         if tracing_started:
             tracemalloc.stop()
             tracing_started = False
+        gc.collect()
+        current_rss_after_gc = _current_rss_bytes()
+        malloc_trim_returned = _malloc_trim()
+        current_rss_after_malloc_trim = _current_rss_bytes()
 
         run = manager.get_run(RUN_ID)
         if run.market_revision <= 0:
@@ -268,8 +302,16 @@ def _recover_database(database_path: Path) -> tuple[dict[str, object], str]:
                 "recovery_seconds": recovery_elapsed_ns / 1_000_000_000,
                 "hash_chain_verification_seconds": store.hash_verification_seconds,
                 "simulation_actions_replayed": manager.replayed_actions,
+                "python_traced_current_bytes": python_current_bytes,
                 "python_traced_peak_bytes": peak_bytes,
                 "process_peak_rss_bytes": process_peak_rss_bytes,
+                "current_rss_after_recovery_bytes": current_rss_after_recovery,
+                "current_rss_after_gc_bytes": current_rss_after_gc,
+                "malloc_trim_returned_memory": malloc_trim_returned,
+                "current_rss_after_malloc_trim_bytes": current_rss_after_malloc_trim,
+                "sqlite_cache_size_pages": sqlite_stats["cache_size_pages"],
+                "sqlite_mmap_size_bytes": sqlite_stats["mmap_size_bytes"],
+                "sqlite_temp_store": sqlite_stats["temp_store"],
                 "recovered_market_revision": run.market_revision,
                 "recovered_tick": run.current_tick,
                 "recovered_status": run.status.value,
