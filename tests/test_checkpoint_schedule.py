@@ -34,7 +34,7 @@ def test_automatic_checkpoint_waits_for_advance_boundary_and_resumes_after_resta
     store = SQLiteStore(database)
     manager = RunManager(store, checkpoint_interval_events=4)
     manager.create_run(make_config())
-    buyer_token = manager.register_participant(
+    manager.register_participant(
         "scheduled-checkpoint", "buyer", cash_minor=10_000
     )
     seller_token = manager.register_participant(
@@ -85,7 +85,8 @@ def test_automatic_checkpoint_waits_for_advance_boundary_and_resumes_after_resta
         second = reopened.latest_checkpoint("scheduled-checkpoint")
         assert second is not None and second["valid"] is True
         assert int(second["sequence"]) > first_sequence
-        assert recovered.checkpoint_status("scheduled-checkpoint")["events_since_checkpoint"] == 0
+        recovered_status = recovered.checkpoint_status("scheduled-checkpoint")
+        assert recovered_status["events_since_checkpoint"] == 0
         assert reopened.verify_hash_chain("scheduled-checkpoint") is True
     finally:
         reopened.close()
