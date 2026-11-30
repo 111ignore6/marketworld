@@ -1,5 +1,6 @@
 """Integer accounting, order reservations, and balanced journal entries."""
 
+from array import array
 from copy import deepcopy
 from dataclasses import dataclass, field
 
@@ -66,6 +67,91 @@ class OrderReservation:
     cash_reserved_minor: int
 
 
+class _CompactJournal:
+    """Columnar append-only journal storage with lazy public record materialization.
+
+    Account and asset names are dictionary-encoded once. Posting indexes and
+    signed deltas live in compact numeric arrays instead of one Python object
+    per posting. Iteration preserves the existing JournalEntry interface.
+    """
+
+    __slots__ = (
+        "_reasons",
+        "_reference_ids",
+        "_account_ids",
+        "_account_indexes",
+        "_asset_ids",
+        "_asset_indexes",
+        "_posting_offsets",
+        "_posting_accounts",
+        "_posting_assets",
+        "_posting_deltas",
+    )
+
+    def __init__(self) -> None:
+        self._reasons: list[str] = []
+        self._reference_ids: list[str] = []
+        self._account_ids: list[str] = []
+        self._account_indexes: dict[str, int] = {}
+        self._asset_ids: list[str] = []
+        self._asset_indexes: dict[str, int] = {}
+        self._posting_offsets = array("Q", [0])
+        self._posting_accounts = array("I")
+        self._posting_assets = array("I")
+        self._posting_deltas = array("q")
+
+    @staticmethod
+    def _intern(value: str, values: list[str], indexes: dict[str, int]) -> int:
+        index = indexes.get(value)
+        if index is None:
+            index = len(values)
+            indexes[value] = index
+            values.append(value)
+        return index
+
+    def append(self, entry: JournalEntry) -> None:
+        expected_id = f"J{len(self) + 1:012d}"
+        if entry.entry_id != expected_id:
+            raise LedgerInvariantError("journal entry sequence is not contiguous")
+        self._reasons.append(entry.reason)
+        self._reference_ids.append(entry.reference_id)
+        try:
+            for posting in entry.postings:
+                self._posting_accounts.append(
+                    self._intern(
+                        posting.account_id, self._account_ids, self._account_indexes
+                    )
+                )
+                self._posting_assets.append(
+                    self._intern(posting.asset, self._asset_ids, self._asset_indexes)
+                )
+                self._posting_deltas.append(posting.delta)
+            self._posting_offsets.append(len(self._posting_deltas))
+        except OverflowError as exc:
+            raise LedgerInvariantError(
+                "journal posting exceeds compact integer storage bounds"
+            ) from exc
+
+    def __len__(self) -> int:
+        return len(self._reasons)
+
+    def __iter__(self) -> Iterator[JournalEntry]:
+        for index, reason in enumerate(self._reasons):
+            start = self._posting_offsets[index]
+            end = self._posting_offsets[index + 1]
+            postings = tuple(
+                JournalPosting(
+                    self._account_ids[self._posting_accounts[position]],
+                    self._asset_ids[self._posting_assets[position]],
+                    self._posting_deltas[position],
+                )
+                for position in range(start, end)
+            )
+            yield JournalEntry(
+                f"J{index + 1:012d}", reason, self._reference_ids[index], postings
+            )
+
+
 class PortfolioLedger:
     """In-memory authoritative ledger; persistence is added in a later milestone.
 
@@ -83,7 +169,7 @@ class PortfolioLedger:
             "SYSTEM:FEES": AccountState("SYSTEM:FEES"),
         }
         self._reservations: dict[str, OrderReservation] = {}
-        self._journal: list[JournalEntry] = []
+        self._journal = _CompactJournal()
         self._entry_sequence = 0
 
     def register_account(
