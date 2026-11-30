@@ -210,6 +210,17 @@ def _unique_text_set(
     return result
 
 
+def _drain_mapping(
+    values: dict[str, object], consume: bool
+) -> Iterator[tuple[str, object]]:
+    """Iterate decoded mappings, optionally releasing each value as it is used."""
+    if consume:
+        while values:
+            yield values.popitem()
+    else:
+        yield from values.items()
+
+
 def _restore_ledger(
     value: object, instrument_ids: set[str], *, consume: bool = False
 ) -> PortfolioLedger:
@@ -760,6 +771,8 @@ def restore_run_state(
     config: ExperimentConfig,
     state: dict[str, object] | Any,
     registry: ScenarioEventRegistry,
+    *,
+    consume_state: bool = False,
 ) -> ExperimentRun:
     data = _mapping(state, "checkpoint")
     if _integer(data.get("schema_version"), "checkpoint.schema_version", 1) != (
@@ -780,7 +793,8 @@ def restore_run_state(
     if failure_reason is not None:
         raise CheckpointError("non-failed checkpoint cannot contain a failure reason")
 
-    kernel_data = _mapping(data.get("kernel"), "checkpoint.kernel")
+    kernel_value = data.pop("kernel") if consume_state else data.get("kernel")
+    kernel_data = _mapping(kernel_value, "checkpoint.kernel")
     now = _integer(kernel_data.get("now"), "kernel.now", 0)
     if now > config.duration_ticks:
         raise CheckpointError("checkpoint tick exceeds experiment duration")
@@ -790,11 +804,18 @@ def restore_run_state(
     next_sequence = _integer(kernel_data.get("next_sequence"), "kernel.next_sequence", 0)
     run = run_class(config)
     run._status = status
-    run._market = _restore_market(config, data.get("market"), now)
-    participant_ids_raw = _sequence(data.get("participant_ids"), "checkpoint.participant_ids")
-    participant_ids = [_text(item, "participant id") for item in participant_ids_raw]
-    if len(participant_ids) != len(set(participant_ids)):
-        raise CheckpointError("duplicate checkpoint participant id")
+    market_value = data.pop("market") if consume_state else data.get("market")
+    run._market = _restore_market(
+        config, market_value, now, consume=consume_state
+    )
+    participant_ids_value = (
+        data.pop("participant_ids")
+        if consume_state
+        else data.get("participant_ids")
+    )
+    participant_ids = _unique_text_set(
+        participant_ids_value, "checkpoint participant id", consume=consume_state
+    )
     account_participants = set(run._market._exchange._ledger._accounts).difference(
         {"SYSTEM:ISSUANCE", "SYSTEM:FEES"}
     )
@@ -802,13 +823,14 @@ def restore_run_state(
         raise CheckpointError("checkpoint participants do not match ledger accounts")
     run._participant_ids = set(participant_ids)
 
-    scenario_ids_raw = _sequence(
-        data.get("scenario_event_ids"), "checkpoint.scenario_event_ids"
+    scenario_ids_value = (
+        data.pop("scenario_event_ids")
+        if consume_state
+        else data.get("scenario_event_ids")
     )
-    scenario_ids = [_text(item, "scenario event id") for item in scenario_ids_raw]
-    if len(scenario_ids) != len(set(scenario_ids)):
-        raise CheckpointError("duplicate scenario event id")
-    run._scenario_event_ids = set(scenario_ids)
+    run._scenario_event_ids = _unique_text_set(
+        scenario_ids_value, "scenario event id", consume=consume_state
+    )
 
     kernel = SimulationKernel()
     kernel.now = now
@@ -816,22 +838,29 @@ def restore_run_state(
     kernel._next_sequence = next_sequence
     restored_events: list[ScheduledEvent] = []
     pending_map: dict[int, ScenarioEvent] = {}
-    event_sequences: set[int] = set()
-    for raw in _sequence(kernel_data.get("pending_events"), "kernel.pending_events"):
+    pending_event_ids: set[str] = set()
+    pending_value = (
+        kernel_data.pop("pending_events")
+        if consume_state
+        else kernel_data.get("pending_events")
+    )
+    pending_events = _sequence(pending_value, "kernel.pending_events")
+    for raw in _drain_records(pending_events, consume_state):
         item = _mapping(raw, "pending event")
         tick = _integer(item.get("tick"), "pending event tick", now)
         sequence = _integer(item.get("sequence"), "pending event sequence", 0)
         name = _text(item.get("name"), "pending event name")
-        if sequence >= next_sequence or sequence in event_sequences:
+        if sequence >= next_sequence or sequence in pending_map:
             raise CheckpointError("pending event sequence is invalid or duplicated")
+        event_value = item.pop("event") if consume_state else item.get("event")
         event = ScenarioEvent.from_record(
-            _mapping(item.get("event"), "pending event envelope")
+            _mapping(event_value, "pending event envelope")
         )
         if (
             event.tick != tick
             or name != f"{event.event_type}:{event.event_id}"
             or event.event_id not in run._scenario_event_ids
-            or event.event_id in {pending.event_id for pending in pending_map.values()}
+            or event.event_id in pending_event_ids
         ):
             raise CheckpointError("pending event does not match its checkpoint envelope")
         try:
@@ -852,20 +881,26 @@ def restore_run_state(
 
         restored_events.append(ScheduledEvent(tick, sequence, name, dispatch))
         pending_map[sequence] = event
-        event_sequences.add(sequence)
-    if event_sequences and max(event_sequences) >= next_sequence:
-        raise CheckpointError("kernel sequence cursor precedes a pending event")
+        pending_event_ids.add(event.event_id)
+        if consume_state:
+            item.clear()
     kernel._queue = restored_events
+    if consume_state:
+        kernel_data.clear()
     heapify(kernel._queue)
     run._kernel = kernel
     run._scenario_events_by_sequence = pending_map
 
-    random_data = _mapping(data.get("random"), "checkpoint.random")
+    random_value = data.pop("random") if consume_state else data.get("random")
+    random_data = _mapping(random_value, "checkpoint.random")
     if _integer(
         random_data.get("python_state_version"), "random.python_state_version", 1
     ) != Random.VERSION:
         raise CheckpointError("checkpoint Python random state version is unsupported")
-    streams = _mapping(random_data.get("streams"), "random.streams")
+    streams_value = (
+        random_data.pop("streams") if consume_state else random_data.get("streams")
+    )
+    streams = _mapping(streams_value, "random.streams")
     run._random = SeededRandomStreams(config.seed)
     for namespace, raw_state in streams.items():
         if not namespace or namespace.strip() != namespace:
@@ -875,18 +910,27 @@ def restore_run_state(
             generator.setstate(cast(tuple[Any, ...], _tuple_state(raw_state)))
         except (TypeError, ValueError) as exc:
             raise CheckpointError(f"invalid random state for stream {namespace}") from exc
+    if consume_state:
+        streams.clear()
+        random_data.clear()
 
     interval = config.equity_sample_interval_ticks
-    samples_raw = _mapping(data.get("equity_samples"), "checkpoint.equity_samples")
+    samples_value = (
+        data.pop("equity_samples")
+        if consume_state
+        else data.get("equity_samples")
+    )
+    samples_raw = _mapping(samples_value, "checkpoint.equity_samples")
     samples: dict[str, list[EquitySample]] = {}
     if interval is None and samples_raw:
         raise CheckpointError("checkpoint contains equity samples while sampling is disabled")
-    for participant_id, raw_samples in samples_raw.items():
+    for participant_id, raw_samples in _drain_mapping(samples_raw, consume_state):
         if participant_id not in run._participant_ids:
             raise CheckpointError("equity samples reference an unknown participant")
         participant_samples: list[EquitySample] = []
         previous_tick = -1
-        for raw in _sequence(raw_samples, "participant equity samples"):
+        raw_sample_values = _sequence(raw_samples, "participant equity samples")
+        for raw in _drain_records(raw_sample_values, consume_state):
             item = _mapping(raw, "equity sample")
             tick = _integer(item.get("tick"), "equity sample tick", 0)
             if (
@@ -910,6 +954,10 @@ def restore_run_state(
                 )
             )
             previous_tick = tick
+            if consume_state:
+                item.clear()
+        if consume_state:
+            participant_samples.reverse()
         if participant_samples and participant_samples[0].point.tick != 0:
             raise CheckpointError("equity curve must begin at tick zero")
         samples[participant_id] = participant_samples
@@ -927,6 +975,8 @@ def restore_run_state(
         raise CheckpointError("created run must not have an equity sampling cursor")
     run._equity_samples = samples
     run._next_equity_tick = next_equity_tick
+    if consume_state:
+        data.clear()
     return run
 
 
