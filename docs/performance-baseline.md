@@ -199,3 +199,6 @@ The same 100k-action profile was repeated at commit `86a7739506199bce738fd649df0
 ## Benchmark memory-accounting correction
 
 Checkpoint profile v4 fingerprints the compact exported state (include_journal=False) in both the prepared run and each recovery subprocess. The fingerprint includes the canonical digest of the complete journal, but the profiler no longer materializes a second Python object tree for every historical journal entry merely to compare final states. Exact entry-by-entry journal equivalence remains covered by the durable checkpoint persistence tests. This keeps benchmark overhead from dominating the memory profile at million-action scale.
+
+
+A third run at commit `ecd9644fea0fe7627d98558e53aad3484fd2004f` produced a 115,558-byte compressed / 579,843-byte uncompressed snapshot in 2.964 s. Checkpoint recovery took 28.64 s versus 35.02 s for full replay; it replayed 50,000 rather than 100,000 actions and produced the exact same compact exported state and journal digest. Process peak RSS was 100.46 MB for checkpoint recovery and 99.21 MB for full replay on this runner. Across the three post-change runs, checkpoint recovery was 27.69–30.50 s and full replay 35.02–38.16 s. Peak RSS varied from roughly 100 to 154 MB across runner instances, so use repeated same-run comparisons rather than a single absolute RSS value.
