@@ -607,7 +607,11 @@ class SQLiteStore:
         }
 
     def iter_timeline(
-        self, run_id: str, batch_size: int = 512, include_trades: bool = False
+        self,
+        run_id: str,
+        batch_size: int = 512,
+        include_trades: bool = False,
+        after_sequence: int = 0,
     ) -> Iterator[dict[str, object]]:
         """Yield timeline records in bounded batches.
 
@@ -617,6 +621,8 @@ class SQLiteStore:
         """
         if batch_size <= 0:
             raise ValueError("batch_size must be positive")
+        if after_sequence < 0:
+            raise ValueError("after_sequence must be non-negative")
         with self._lock:
             self._ensure_open()
             timeline_cursor = self._connection.execute(
@@ -624,9 +630,9 @@ class SQLiteStore:
                 SELECT sequence, tick, event_type, participant_id, action_id,
                        request_hash, payload_json, accepted, response_json,
                        previous_hash, event_hash, hash_version
-                FROM timeline WHERE run_id = ? ORDER BY sequence
+                FROM timeline WHERE run_id = ? AND sequence > ? ORDER BY sequence
                 """,
-                (run_id,),
+                (run_id, after_sequence),
             )
             trade_cursor: sqlite3.Cursor | None = None
             next_trade: sqlite3.Row | None = None
@@ -719,6 +725,100 @@ class SQLiteStore:
                 """,
                 (run_id, sequence, tick, compression, state_blob, state_hash, self._now()),
             )
+
+    def record_checkpoint(
+        self,
+        run_id: str,
+        tick: int,
+        run_status: str,
+        compression: str,
+        state_blob: bytes,
+        *,
+        expected_head: int,
+    ) -> int:
+        """Atomically append a checkpoint anchor and persist its state blob."""
+        if tick < 0 or not compression or not state_blob:
+            raise ValueError("checkpoint metadata and state blob must be non-empty")
+        state_hash = sha256(state_blob).digest()
+        with self.transaction() as connection:
+            sequence, previous_hash = self._next_timeline_position(
+                connection, run_id, expected_head
+            )
+            run_row = connection.execute(
+                "SELECT status, current_tick FROM runs WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+            if run_row is None:
+                raise StorageError(f"run not found: {run_id}")
+            if run_row["status"] != run_status or int(run_row["current_tick"]) != tick:
+                raise StaleRunError("checkpoint state does not match the durable run state")
+            base_hash = b"" if previous_hash is None else previous_hash
+            payload = {
+                "base_sequence": sequence - 1,
+                "base_hash": base_hash.hex(),
+                "tick": tick,
+                "compression": compression,
+                "state_hash": state_hash.hex(),
+                "state_size_bytes": len(state_blob),
+            }
+            response = {
+                "checkpoint_sequence": sequence,
+                "state_hash": state_hash.hex(),
+            }
+            payload_json = self._canonical_json(payload)
+            response_json = self._canonical_json(response)
+            event_hash = self._event_hash_v2(
+                previous_hash,
+                sequence,
+                tick,
+                "checkpoint_created",
+                payload_json,
+                None,
+                response_json,
+                None,
+            )
+            now = self._now()
+            connection.execute(
+                """
+                INSERT INTO timeline(
+                    run_id, sequence, tick, event_type, payload_json,
+                    response_json, event_hash, hash_version, created_at
+                ) VALUES (?, ?, ?, 'checkpoint_created', ?, ?, ?, 2, ?)
+                """,
+                (run_id, sequence, tick, payload_json, response_json, event_hash, now),
+            )
+            connection.execute(
+                """
+                INSERT INTO checkpoints(
+                    run_id, sequence, tick, compression, state_blob, state_hash, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (run_id, sequence, tick, compression, state_blob, state_hash, now),
+            )
+            connection.execute(
+                "UPDATE runs SET updated_at = ? WHERE run_id = ?",
+                (now, run_id),
+            )
+            return sequence
+
+    def timeline_record(
+        self, run_id: str, sequence: int, include_trades: bool = True
+    ) -> dict[str, object] | None:
+        """Fetch one timeline record by its exact sequence number."""
+        if sequence <= 0:
+            raise ValueError("timeline sequence must be positive")
+        record = next(
+            self.iter_timeline(
+                run_id,
+                batch_size=1,
+                include_trades=include_trades,
+                after_sequence=sequence - 1,
+            ),
+            None,
+        )
+        if record is None or int(record["sequence"]) != sequence:
+            return None
+        return record
 
     def latest_checkpoint(self, run_id: str) -> dict[str, object] | None:
         with self._lock:
