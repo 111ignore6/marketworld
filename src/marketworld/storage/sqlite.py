@@ -10,6 +10,9 @@ from pathlib import Path
 from threading import RLock
 
 
+DEFAULT_CHECKPOINT_RETENTION = 2
+
+
 class StorageError(RuntimeError):
     """Base class for persistence errors."""
 
@@ -743,12 +746,16 @@ class SQLiteStore:
         state_blob: bytes,
         *,
         expected_head: int,
-        retain_latest: int = 2,
+        retain_latest: int = DEFAULT_CHECKPOINT_RETENTION,
     ) -> int:
         """Atomically append a checkpoint and retain only the newest state blobs."""
         if tick < 0 or not compression or not state_blob:
             raise ValueError("checkpoint metadata and state blob must be non-empty")
-        if isinstance(retain_latest, bool) or not isinstance(retain_latest, int) or retain_latest < 1:
+        if (
+            isinstance(retain_latest, bool)
+            or not isinstance(retain_latest, int)
+            or retain_latest < 1
+        ):
             raise ValueError("retain_latest must be a positive integer")
         state_hash = sha256(state_blob).digest()
         with self.transaction() as connection:
