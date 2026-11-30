@@ -256,3 +256,79 @@ def test_checkpoint_retention_prunes_old_blobs_and_recovers_from_previous_valid_
         assert reopened.verify_hash_chain("checkpoint-durable")
     finally:
         reopened.close()
+
+
+def test_externalized_journal_recovery_reconstructs_multinstrument_fee_settlements(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "checkpoint-multi-instrument.sqlite3"
+    config = ExperimentConfig(
+        run_id="checkpoint-multi",
+        seed=713,
+        instruments=(
+            InstrumentSpec(
+                instrument_id="ACME",
+                name="Acme",
+                lot_size=1,
+                min_price_ticks=1,
+                max_price_ticks=10_000,
+                initial_price_ticks=100,
+            ),
+            InstrumentSpec(
+                instrument_id="BETA",
+                name="Beta",
+                lot_size=1,
+                min_price_ticks=1,
+                max_price_ticks=10_000,
+                initial_price_ticks=50,
+            ),
+        ),
+        duration_ticks=20,
+        fee_bps=137,
+    )
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(config)
+    buyer_token = manager.register_participant(
+        config.run_id, "buyer", cash_minor=100_000
+    )
+    seller_a_token = manager.register_participant(
+        config.run_id, "seller-a", positions={"ACME": 3}
+    )
+    seller_b_token = manager.register_participant(
+        config.run_id, "seller-b", positions={"BETA": 3}
+    )
+    manager.start_run(config.run_id)
+    buyer = manager.authenticate(config.run_id, buyer_token)
+    seller_a = manager.authenticate(config.run_id, seller_a_token)
+    seller_b = manager.authenticate(config.run_id, seller_b_token)
+
+    manager.submit_order(
+        seller_a, "ask-acme-1", "ask-acme-1", "ACME", Side.SELL, 100, 2
+    )
+    manager.submit_order(
+        buyer, "bid-acme-1", "bid-acme-1", "ACME", Side.BUY, 100, 2
+    )
+    manager.submit_order(
+        seller_b, "ask-beta-1", "ask-beta-1", "BETA", Side.SELL, 50, 1
+    )
+    manager.submit_order(
+        buyer, "bid-beta-1", "bid-beta-1", "BETA", Side.BUY, 50, 1
+    )
+    manager.submit_order(
+        seller_a, "ask-acme-resting", "ask-acme-resting",
+        "ACME", Side.SELL, 110, 1,
+    )
+    manager.checkpoint_run(config.run_id)
+    manager.cancel_order(seller_a, "cancel-after-multi-checkpoint", "ask-acme-resting")
+    expected = manager.get_run(config.run_id).export_state()
+    store.close()
+
+    reopened = SQLiteStore(path)
+    try:
+        recovered = RunManager(reopened).get_run(config.run_id)
+        assert recovered.export_state() == expected
+        assert recovered._market.journal == manager.get_run(config.run_id)._market.journal
+        assert recovered._market._exchange._ledger.fee_revenue_minor > 0
+    finally:
+        reopened.close()
