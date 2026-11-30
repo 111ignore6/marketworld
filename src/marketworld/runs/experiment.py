@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from random import Random
 from threading import RLock
-from typing import Self
+from typing import Self, cast
 
 from marketworld.evaluation.metrics import EquityPoint, EvaluationResult, evaluate_equity_curve
 from marketworld.market.accounting import AccountState
@@ -383,7 +383,7 @@ class ExperimentRun:
         """Restore a validated checkpoint without replaying its committed prefix."""
         from marketworld.runs.checkpoint import restore_run_state
 
-        return restore_run_state(cls, config, state, registry)
+        return cast(Self, restore_run_state(cls, config, state, registry))
 
     def _drain_current_tick_events(self) -> None:
         try:
