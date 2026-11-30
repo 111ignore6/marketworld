@@ -191,8 +191,11 @@ def _ledger_record(ledger: PortfolioLedger) -> dict[str, object]:
 def _drain_records(values: list[object], consume: bool) -> Iterator[object]:
     """Iterate records, optionally releasing each decoded JSON record as it is used."""
     if consume:
-        while values:
-            yield values.pop()
+        for index in range(len(values)):
+            raw = values[index]
+            values[index] = None
+            yield raw
+        values.clear()
     else:
         yield from values
 
@@ -335,7 +338,7 @@ def _restore_ledger(
     journal: list[JournalEntry] = []
     journal_balances: dict[tuple[str, str], int] = defaultdict(int)
     for offset, raw in enumerate(_drain_records(journal_raw, consume)):
-        entry_index = journal_count - offset if consume else offset + 1
+        entry_index = offset + 1
         item = _mapping(raw, "journal entry")
         postings_value = (
             item.pop("postings") if consume else item.get("postings")
@@ -358,8 +361,6 @@ def _restore_ledger(
             journal_balances[(account_id, asset)] += delta
             if consume:
                 posting.clear()
-        if consume:
-            postings.reverse()
         try:
             PortfolioLedger._validate_balanced(postings)
         except RuntimeError as exc:
@@ -377,9 +378,6 @@ def _restore_ledger(
         )
         if consume:
             item.clear()
-    if consume:
-        journal.reverse()
-
     entry_sequence = _integer(data.get("entry_sequence"), "ledger.entry_sequence", 0)
     if entry_sequence != len(journal):
         raise CheckpointError("ledger journal cursor does not match its entries")
