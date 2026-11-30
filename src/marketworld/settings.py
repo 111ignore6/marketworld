@@ -1,11 +1,8 @@
 """Runtime settings shared by the API and operator CLI."""
 
-from __future__ import annotations
-
 import os
 
-
-DEFAULT_CHECKPOINT_INTERVAL_EVENTS = 1_000
+from marketworld.runs.checkpoint import DEFAULT_CHECKPOINT_INTERVAL_EVENTS
 
 
 def checkpoint_interval_events_from_environment() -> int | None:
