@@ -110,7 +110,7 @@ CI 环境：GitHub-hosted Ubuntu，2 vCPU，Python 3.12.16，SQLite 3.46.1。数
 
 ### 5.1 多形态中等规模测试
 
-<badge>已通过</badge> [long-cycle-stress run #46509394248](https://github.com/111ignore6/marketworld/actions/runs/46509394248)
+**状态：已通过。** [long-cycle-stress run #46509394248](https://github.com/111ignore6/marketworld/actions/runs/46509394248)
 
 CI 环境：GitHub-hosted Ubuntu，2 vCPU，Python 3.12.16，SQLite 3.46.1。四个负载全部通过，artifact：`marketworld-long-cycle-stress-46509394248`。
 
