@@ -449,7 +449,7 @@ class RunManager:
                 )
             raise StorageError(f"unsupported action type {action_type!r}")
         except (ValueError, LedgerError, KeyError) as exc:
-            if run.status is RunStatus.FAILED:
+            if run.failure_reason is not None:
                 raise
             return self._rejected(
                 action_id, principal, action_type, tick, run.market_revision,
@@ -703,10 +703,12 @@ class RunManager:
                     fingerprint = self._request_fingerprint(payload)
                     if event["request_hash"] != fingerprint:
                         raise StorageError(f"request fingerprint mismatch for {action_id}")
-                    scopes = frozenset(participant_records[participant_id]["scopes"])
-                    if self.TRADING_SCOPE not in scopes:
+                    action_scopes = frozenset(
+                        cast(list[str], participant_records[participant_id]["scopes"])
+                    )
+                    if self.TRADING_SCOPE not in action_scopes:
                         raise StorageError(f"action scope mismatch for {action_id}")
-                    principal = ParticipantPrincipal(run_id, participant_id, scopes)
+                    principal = ParticipantPrincipal(run_id, participant_id, action_scopes)
                     recorded = self._receipt_from_record({**event, "run_id": run_id})
                     try:
                         actual = self._execute_action(run, principal, action_id, payload)
