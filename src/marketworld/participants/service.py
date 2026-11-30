@@ -1,14 +1,16 @@
-"""Participant credentials, observations, action receipts, and idempotency."""
+"""Participant gateway with durable idempotency and deterministic run recovery."""
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 from secrets import token_urlsafe
 from threading import RLock
+from typing import cast
 
 from marketworld.market.accounting import LedgerError
 from marketworld.market.exchange import Cancellation
+from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
 from marketworld.runs.experiment import (
@@ -17,6 +19,7 @@ from marketworld.runs.experiment import (
     ExperimentRun,
     RunStatus,
 )
+from marketworld.storage.sqlite import SQLiteStore, StorageError
 
 
 class GatewayError(Exception):
@@ -94,27 +97,34 @@ class ActionReceipt:
 
 
 class RunManager:
-    """In-memory run and participant gateway.
+    """Own runs, credentials, participant actions, and durable action receipts.
 
-    Credentials are stored only as SHA-256 digests. Idempotency receipts are
-    currently process-local; the service boundary is designed to move these
-    records into the transactional SQLite store in the persistence milestone.
+    With a SQLiteStore, run configuration, participant credential digests,
+    action receipts, accepted-action timeline, and run transitions survive
+    process restarts. Active state is rebuilt by replaying the verified timeline.
+    Scenario callback closures are intentionally not persisted; production
+    scenarios will use versioned typed event definitions.
     """
 
     OBSERVATION_SCOPE = "observation:read"
     TRADING_SCOPE = "market:trade"
 
-    def __init__(self) -> None:
+    def __init__(self, store: SQLiteStore | None = None, recover: bool = True) -> None:
+        self._store = store
         self._runs: dict[str, ExperimentRun] = {}
         self._principals_by_digest: dict[bytes, ParticipantPrincipal] = {}
         self._receipts: dict[tuple[str, str, str], tuple[str, ActionReceipt]] = {}
         self._lock = RLock()
+        if self._store is not None and recover:
+            self._restore_from_store()
 
     def create_run(self, config: ExperimentConfig) -> ExperimentRun:
         with self._lock:
             if config.run_id in self._runs:
                 raise ValueError(f"run already exists: {config.run_id}")
             run = ExperimentRun(config)
+            if self._store is not None:
+                self._store.create_run(config.run_id, self._config_payload(config))
             self._runs[config.run_id] = run
             return run
 
@@ -134,6 +144,14 @@ class RunManager:
             run.register_participant(participant_id, cash_minor, positions)
             token = token_urlsafe(32)
             digest = sha256(token.encode("utf-8")).digest()
+            if self._store is not None:
+                try:
+                    self._store.register_participant(
+                        run_id, participant_id, digest, scopes, cash_minor, positions or {}
+                    )
+                except Exception as exc:
+                    run.mark_failed(f"participant persistence failure: {exc}")
+                    raise
             self._principals_by_digest[digest] = ParticipantPrincipal(
                 run_id, participant_id, frozenset(scopes)
             )
@@ -141,13 +159,48 @@ class RunManager:
 
     def start_run(self, run_id: str) -> None:
         with self._lock:
-            self._run_for(run_id).start()
+            run = self._run_for(run_id)
+            run.start()
+            self._persist_transition(run, "start", {}, {"status": run.status.value})
+
+    def pause_run(self, run_id: str) -> None:
+        with self._lock:
+            run = self._run_for(run_id)
+            run.pause()
+            self._persist_transition(run, "pause", {}, {"status": run.status.value})
+
+    def resume_run(self, run_id: str) -> None:
+        with self._lock:
+            run = self._run_for(run_id)
+            run.resume()
+            self._persist_transition(run, "resume", {}, {"status": run.status.value})
 
     def advance_run(
         self, run_id: str, until_tick: int, max_events: int | None = None
     ) -> AdvanceResult:
         with self._lock:
-            return self._run_for(run_id).advance(until_tick, max_events)
+            run = self._run_for(run_id)
+            try:
+                result = run.advance(until_tick, max_events)
+            except Exception as exc:
+                if self._store is not None and run.status is RunStatus.FAILED:
+                    self._persist_failure(run, exc)
+                raise
+            if self._store is not None:
+                self._store.record_event(
+                    run_id,
+                    result.current_tick,
+                    "advance",
+                    {"until_tick": until_tick, "max_events": max_events},
+                    {
+                        "current_tick": result.current_tick,
+                        "events_executed": result.events_executed,
+                        "pending_events": result.pending_events,
+                        "status": result.status.value,
+                    },
+                    run_status=run.status.value,
+                )
+            return result
 
     def get_run(self, run_id: str) -> ExperimentRun:
         with self._lock:
@@ -159,6 +212,15 @@ class RunManager:
         digest = sha256(token.encode("utf-8")).digest()
         with self._lock:
             principal = self._principals_by_digest.get(digest)
+            if principal is None and self._store is not None:
+                stored = self._store.participant_by_token_hash(digest)
+                if stored is not None:
+                    principal = ParticipantPrincipal(
+                        str(stored["run_id"]),
+                        str(stored["participant_id"]),
+                        frozenset(cast(list[str], stored["scopes"])),
+                    )
+                    self._principals_by_digest[digest] = principal
             if principal is None or principal.run_id != run_id:
                 raise AuthenticationError("invalid bearer token")
             return principal
@@ -304,9 +366,15 @@ class RunManager:
             self._require_scope(principal, self.OBSERVATION_SCOPE)
             key = (principal.run_id, principal.participant_id, action_id)
             stored = self._receipts.get(key)
-            if stored is None:
-                raise ReceiptNotFoundError(f"receipt not found: {action_id}")
-            return stored[1]
+            if stored is not None:
+                return stored[1]
+            if self._store is not None:
+                record = self._store.action_record(*key)
+                if record is not None:
+                    receipt = self._receipt_from_record(record)
+                    self._receipts[key] = (str(record["request_hash"]), receipt)
+                    return receipt
+            raise ReceiptNotFoundError(f"receipt not found: {action_id}")
 
     def _idempotent(
         self,
@@ -329,10 +397,255 @@ class RunManager:
                         "Idempotency-Key was already used with a different request"
                     )
                 return existing[1]
+
+            if self._store is not None:
+                record = self._store.action_record(*key)
+                if record is not None:
+                    if record["request_hash"] != fingerprint:
+                        raise IdempotencyConflictError(
+                            "Idempotency-Key was already used with a different request"
+                        )
+                    receipt = self._receipt_from_record(record)
+                    self._receipts[key] = (fingerprint, receipt)
+                    return receipt
+
             run = self._run_for(principal.run_id)
-            receipt = execute(run)
+            try:
+                receipt = execute(run)
+            except Exception as exc:
+                if self._store is not None and run.status is RunStatus.FAILED:
+                    self._persist_failure(run, exc)
+                raise
+
+            if self._store is not None:
+                response = asdict(receipt)
+                trades = cast(list[dict[str, object]], response.pop("trades", []))
+                try:
+                    self._store.record_action(
+                        principal.run_id,
+                        principal.participant_id,
+                        action_id,
+                        receipt.action_type,
+                        receipt.accepted_tick,
+                        fingerprint,
+                        payload,
+                        receipt.accepted,
+                        response,
+                        trades,
+                        run_status=run.status.value,
+                    )
+                except Exception as exc:
+                    run.mark_failed(f"action persistence failure: {exc}")
+                    raise StorageError("failed to persist action and receipt") from exc
+
             self._receipts[key] = (fingerprint, receipt)
             return receipt
+
+    def _restore_from_store(self) -> None:
+        assert self._store is not None
+        for stored_run in self._store.list_runs():
+            run_id = str(stored_run["run_id"])
+            if not self._store.verify_hash_chain(run_id):
+                raise StorageError(f"timeline hash chain is invalid for run {run_id}")
+            config_data = cast(dict[str, object], stored_run["config"])
+            instrument_data = cast(list[dict[str, object]], config_data["instruments"])
+            instruments = tuple(self._instrument_from_record(item) for item in instrument_data)
+            config = ExperimentConfig(
+                run_id=run_id,
+                seed=int(config_data["seed"]),
+                instruments=instruments,
+                duration_ticks=int(config_data["duration_ticks"]),
+                fee_bps=int(config_data["fee_bps"]),
+            )
+            run = ExperimentRun(config)
+
+            for participant in self._store.participants_for_run(run_id):
+                participant_id = str(participant["participant_id"])
+                scopes = cast(list[str], participant["scopes"])
+                positions = cast(dict[str, int], participant["initial_positions"])
+                run.register_participant(
+                    participant_id,
+                    int(participant["initial_cash_minor"]),
+                    positions,
+                )
+                self._principals_by_digest[bytes(participant["token_hash"])] = (
+                    ParticipantPrincipal(run_id, participant_id, frozenset(scopes))
+                )
+
+            for event in self._store.timeline(run_id):
+                event_type = str(event["event_type"])
+                payload = cast(dict[str, object], event["payload"])
+                tick = int(event["tick"])
+                if event_type == "start":
+                    run.start()
+                elif event_type == "advance":
+                    max_events_value = payload.get("max_events")
+                    max_events = (
+                        None if max_events_value is None else int(max_events_value)
+                    )
+                    run.advance(int(payload["until_tick"]), max_events)
+                elif event_type == "pause":
+                    run.pause()
+                elif event_type == "resume":
+                    run.resume()
+                elif event_type == "failure":
+                    run.mark_failed(str(payload.get("reason", "recovered failed run")))
+                elif event_type in {"submit_order", "cancel_order"}:
+                    if bool(event["accepted"]):
+                        participant_id = str(event["participant_id"])
+                        if event_type == "submit_order":
+                            run.submit_order(
+                                Order(
+                                    str(payload["order_id"]),
+                                    participant_id,
+                                    str(payload["instrument_id"]),
+                                    Side(str(payload["side"])),
+                                    int(payload["price_ticks"]),
+                                    int(payload["quantity"]),
+                                    tick,
+                                )
+                            )
+                        else:
+                            run.cancel_order(str(payload["order_id"]))
+                else:
+                    raise StorageError(
+                        f"unsupported timeline event type {event_type!r} in run {run_id}"
+                    )
+
+                action_id = event["action_id"]
+                participant_id = event["participant_id"]
+                if action_id is not None and participant_id is not None:
+                    record = self._store.action_record(
+                        run_id, str(participant_id), str(action_id)
+                    )
+                    if record is None:
+                        raise StorageError(f"missing action record {action_id}")
+                    receipt = self._receipt_from_record(record)
+                    key = (run_id, str(participant_id), str(action_id))
+                    self._receipts[key] = (str(record["request_hash"]), receipt)
+
+            stored_status = str(stored_run["status"])
+            if stored_status == RunStatus.FAILED.value and run.status is not RunStatus.FAILED:
+                run.mark_failed("recovered failed run")
+            if run.status.value != stored_status:
+                raise StorageError(
+                    f"recovered status mismatch for {run_id}: "
+                    f"{run.status.value} != {stored_status}"
+                )
+            if run.current_tick != int(stored_run["current_tick"]):
+                raise StorageError(
+                    f"recovered tick mismatch for {run_id}: "
+                    f"{run.current_tick} != {stored_run['current_tick']}"
+                )
+            self._runs[run_id] = run
+
+    def _persist_transition(
+        self,
+        run: ExperimentRun,
+        event_type: str,
+        payload: Mapping[str, object],
+        response: Mapping[str, object],
+    ) -> None:
+        if self._store is None:
+            return
+        try:
+            self._store.record_event(
+                run.config.run_id,
+                run.current_tick,
+                event_type,
+                payload,
+                response,
+                run_status=run.status.value,
+            )
+        except Exception as exc:
+            run.mark_failed(f"run transition persistence failure: {exc}")
+            raise StorageError("failed to persist run transition") from exc
+
+    def _persist_failure(self, run: ExperimentRun, error: Exception) -> None:
+        if self._store is None:
+            return
+        self._store.record_event(
+            run.config.run_id,
+            run.current_tick,
+            "failure",
+            {"reason": f"{type(error).__name__}: {error}"},
+            {"status": RunStatus.FAILED.value},
+            run_status=RunStatus.FAILED.value,
+        )
+
+    @staticmethod
+    def _config_payload(config: ExperimentConfig) -> dict[str, object]:
+        return {
+            "run_id": config.run_id,
+            "seed": config.seed,
+            "duration_ticks": config.duration_ticks,
+            "fee_bps": config.fee_bps,
+            "instruments": [asdict(instrument) for instrument in config.instruments],
+        }
+
+    @staticmethod
+    def _instrument_from_record(record: Mapping[str, object]) -> InstrumentSpec:
+        initial_price = record["initial_price_ticks"]
+        return InstrumentSpec(
+            instrument_id=str(record["instrument_id"]),
+            name=str(record["name"]),
+            lot_size=int(record["lot_size"]),
+            min_price_ticks=int(record["min_price_ticks"]),
+            max_price_ticks=int(record["max_price_ticks"]),
+            initial_price_ticks=None if initial_price is None else int(initial_price),
+        )
+
+    @staticmethod
+    def _receipt_from_record(record: Mapping[str, object]) -> ActionReceipt:
+        response = cast(dict[str, object], record["response"])
+        stored_trades = cast(list[dict[str, object]], record["trades"])
+        trades = tuple(
+            Trade(
+                trade_id=str(item["trade_id"]),
+                instrument_id=str(item["instrument_id"]),
+                buyer_id=str(item["buyer_id"]),
+                seller_id=str(item["seller_id"]),
+                price_ticks=int(item["price_ticks"]),
+                quantity=int(item["quantity"]),
+                buy_order_id=str(item["buy_order_id"]),
+                sell_order_id=str(item["sell_order_id"]),
+                executed_at=int(item["executed_at"]),
+            )
+            for item in stored_trades
+        )
+        return ActionReceipt(
+            action_id=str(response["action_id"]),
+            run_id=str(response["run_id"]),
+            participant_id=str(response["participant_id"]),
+            action_type=str(response["action_type"]),
+            accepted=bool(response["accepted"]),
+            accepted_tick=int(response["accepted_tick"]),
+            market_revision=int(response["market_revision"]),
+            trades=trades,
+            cancelled_order_id=(
+                None
+                if response.get("cancelled_order_id") is None
+                else str(response["cancelled_order_id"])
+            ),
+            remaining_quantity=(
+                None
+                if response.get("remaining_quantity") is None
+                else int(response["remaining_quantity"])
+            ),
+            released_cash_minor=(
+                None
+                if response.get("released_cash_minor") is None
+                else int(response["released_cash_minor"])
+            ),
+            error_code=(
+                None if response.get("error_code") is None else str(response["error_code"])
+            ),
+            error_message=(
+                None
+                if response.get("error_message") is None
+                else str(response["error_message"])
+            ),
+        )
 
     def _rejected(
         self,
