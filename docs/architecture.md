@@ -34,4 +34,38 @@ Persistent scenario events use a typed envelope (event ID, event type, schema ve
 - Archive: immutable closed-run evidence and manifests.
 - Scratch: disposable derived data and test workspaces.
 
-The current implementation is single-process/single-writer per database file. Multi-process run ownership and leases are not yet implemented.
+## Write fencing and process boundaries
+
+The current deployment model remains one business writer per database file.
+SQLite WAL serializes transactions, but that alone does not protect two
+independently recovered in-memory simulations from committing conflicting actions.
+
+The run manager records the durable timeline head sequence when it creates or
+recovers a run. Recovery rejects a changed head at the end of replay. Each
+managed registration, scenario schedule, action, transition and failure record
+carries its expected head into the same BEGIN IMMEDIATE transaction as the
+append. The next sequence lookup checks that expectation before accepting an
+append or resolving an action duplicate. A stale writer cannot append a
+speculative receipt; registration changes roll back with the transaction.
+The manager quarantines uncertain in-memory state rather than serving it.
+Observations and get_run check for a changed durable head before returning;
+that is a point-in-time freshness check, not a cross-process snapshot lease.
+Historical durable receipt lookups remain available for resolving retries.
+
+No new schema column or per-event fencing record is required: the existing
+timeline sequence and transactionally maintained anchor are reused. Low-level
+storage methods retain optional expected_head for maintenance/tests; production
+state changes must use the manager, not those primitives. Direct database
+edits, rollback to a prior database image, and mutation through a previously
+returned ExperimentRun object are outside this fencing contract.
+
+A stale process must recover from durable evidence before accepting further
+writes. The participant HTTP API reports persistence errors as 503, without
+returning speculative success or internal storage error details. Do not retry
+with a different idempotency key if a prior outcome is uncertain.
+
+Do not run multiple Uvicorn workers or issue mutating offline CLI commands
+against the database while an API process owns it. Stop the API before
+offline CLI administration and restart it afterwards. The head check is a
+safety net, not a lease, scheduler, automatic takeover mechanism, or full
+plan-record-apply command protocol. Those remain explicit roadmap items.
