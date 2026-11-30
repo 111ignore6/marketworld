@@ -23,21 +23,34 @@
 
 ## M3 — evidence and persistence
 - [x] SQLite schema and versioned migration baseline.
-- [x] Atomic action, receipt, and normalized trade persistence.
+- [x] Atomic database transaction for action, receipt, and normalized trade records.
 - [x] Hash-chained run timeline.
 - [x] Process-restart recovery by deterministic replay.
+- [ ] Plan-record-apply command boundary for crash-safe state transitions.
 - [ ] Periodic checkpoint export/import and independent archive restore.
+- [ ] Streaming verification/replay and bounded in-memory history.
 - [ ] Multi-process run ownership and lease enforcement.
+- [ ] Durable timeline-head anchoring and exported run manifest.
 
-## M4 — scenarios and evaluation
+## M4 — scenarios, valuation and evaluation
 - [x] Seeded, domain-isolated RNG streams.
-- [ ] Explicit scenario configuration and versioned event definitions.
-- [ ] Information asymmetry, source reliability and noisy reports.
-- [ ] Manipulation, liquidity stress, regime changes and black-swan events.
-- [ ] Independent metrics and optional composite score.
+- [x] Initial versioned independent equity-curve metric calculator (standalone input; not yet connected to portfolio valuation).
+- [ ] Versioned scenario manifests and typed event definitions.
+- [ ] Persistent event scheduling, dispatch and restart recovery.
+- [ ] Explicit action-arbitration mode for concurrent participants.
+- [ ] Versioned instrument price units and portfolio mark policy.
+- [ ] Fixed-cadence equity recording and valuation audit trail.
+- [ ] Scenario information asymmetry, source reliability and noisy reports.
+- [ ] Manipulation, liquidity stress, regime changes and extreme-event families.
+- [ ] Optional composite score and scenario-family robustness aggregation.
 
-## M5 — productization
-- [x] Initial local operator CLI.
-- [ ] Operator UI and participant SDK.
-- [ ] Reproducible benchmark packs and leaderboard.
+## M5 — benchmark operations
+- [ ] Reproducible benchmark packs and participant protocol documentation.
+- [ ] Reference participant clients / SDKs.
+- [ ] Multi-dimensional leaderboard data contract.
+- [ ] Storage, memory, throughput and recovery certification.
 - [ ] Documented reference performance run.
+
+## Scope note
+
+The current development phase is backend-only. No frontend or operator UI work is planned until the simulation, evidence, valuation and evaluation contracts are stable.
