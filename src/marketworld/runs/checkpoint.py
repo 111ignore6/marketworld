@@ -383,22 +383,22 @@ def _restore_ledger(
                 raise CheckpointError("reconstructed journal sequence is not contiguous")
             if entry.reason not in {"account_opening", "trade_settlement"}:
                 raise CheckpointError("reconstructed journal contains an unknown reason")
-            postings = list(entry.postings)
-            if not postings:
+            externalized_postings = list(entry.postings)
+            if not externalized_postings:
                 raise CheckpointError("reconstructed journal entry has no postings")
-            for posting in postings:
-                if posting.account_id not in accounts:
+            for externalized_posting in externalized_postings:
+                if externalized_posting.account_id not in accounts:
                     raise CheckpointError(
-                        f"journal references unknown account {posting.account_id}"
+                        f"journal references unknown account {externalized_posting.account_id}"
                     )
-                if posting.asset != "CASH" and not (
-                    posting.asset.startswith("POSITION:")
-                    and posting.asset.removeprefix("POSITION:") in instrument_ids
+                if externalized_posting.asset != "CASH" and not (
+                    externalized_posting.asset.startswith("POSITION:")
+                    and externalized_posting.asset.removeprefix("POSITION:") in instrument_ids
                 ):
-                    raise CheckpointError(f"journal references unknown asset {posting.asset}")
-                journal_balances[(posting.account_id, posting.asset)] += posting.delta
+                    raise CheckpointError(f"journal references unknown asset {externalized_posting.asset}")
+                journal_balances[(externalized_posting.account_id, externalized_posting.asset)] += externalized_posting.delta
             try:
-                PortfolioLedger._validate_balanced(postings)
+                PortfolioLedger._validate_balanced(externalized_postings)
             except RuntimeError as exc:
                 raise CheckpointError("journal contains an unbalanced entry") from exc
             journal.append(entry)
@@ -419,10 +419,10 @@ def _restore_ledger(
             postings_raw = _sequence(postings_value, "journal postings")
             postings: list[JournalPosting] = []
             for posting_raw in _drain_records(postings_raw, consume):
-                posting = _mapping(posting_raw, "journal posting")
-                account_id = _text(posting.get("account_id"), "posting.account_id")
-                asset = _text(posting.get("asset"), "posting.asset")
-                delta = _integer(posting.get("delta"), "posting.delta")
+                posting_data = _mapping(posting_raw, "journal posting")
+                account_id = _text(posting_data.get("account_id"), "posting.account_id")
+                asset = _text(posting_data.get("asset"), "posting.asset")
+                delta = _integer(posting_data.get("delta"), "posting.delta")
                 if account_id not in accounts:
                     raise CheckpointError(f"journal references unknown account {account_id}")
                 if asset != "CASH" and not (
@@ -433,7 +433,7 @@ def _restore_ledger(
                 postings.append(JournalPosting(account_id, asset, delta))
                 journal_balances[(account_id, asset)] += delta
                 if consume:
-                    posting.clear()
+                    posting_data.clear()
             try:
                 PortfolioLedger._validate_balanced(postings)
             except RuntimeError as exc:
