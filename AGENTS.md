@@ -96,7 +96,7 @@ F. 确定公平实验协议：同样的初始资产、种子、决策窗口、�
 
 G. 统一运行器支持实验创建、接入、进度、完成、失败、恢复、结果导出。批次、随机种子、配置版本与环境记录必须可审计。独立评分、多维排行榜及可选综合分须等评估规则认证后再落地。
 
-H. 扩展性能基准到挂单、撤单、跨标的、事件密集、长运行、多 run。记录 P50/P95/P99 延迟、吞吐、RSS、数据库/WAL/SHM 文件大小、增量增长、恢复耗时。以相同机器和负载比较多次样本。不要仅凭 Python traced memory 断言进程总内存。历史基准见 docs/performance-baseline.md。
+H. profile v5 已提供 matched、resting、cancel、multi 四种小规模负载，并在 CI 记录 P50/P95/P99 延迟、吞吐、RSS、数据库/WAL/SHM 文件大小、增量增长和恢复耗时。下一步完成 100k 级 resting/cancel/multi 及 1m matched 认证，再扩展事件密集、高参与者、多 run、Windows。以相同机器和负载比较多次样本。不要仅凭 Python traced memory 断言进程总内存。历史与最新数据见 docs/performance-baseline.md 和 docs/iteration-workload-matrix-2026-12-01.md。
 
 ## 7. 验收与交付方式
 
@@ -108,4 +108,4 @@ H. 扩展性能基准到挂单、撤单、跨标的、事件密集、长运行�
 - 提交代码、测试、文档；不要自动合并 main，不要提交环境/数据库/密钥。
 - 每次交接报告只需一个文档：实际变更、提交号、测试结果（命令/环境/通过失败数量）、性能数据、仍有的问题及下一步最优任务。不要把规划写成已经实现。
 
-推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md，以及最新的 docs/iteration-checkpoint-scheduler-2026-12-01.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
+推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md，以及最新的 docs/iteration-workload-matrix-2026-12-01.md。检查点调度历史见 docs/iteration-checkpoint-scheduler-2026-12-01.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
