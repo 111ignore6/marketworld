@@ -158,6 +158,10 @@ class OrderBook:
         self._compact_if_needed(resting.order.side)
         return resting.order, resting.remaining
 
+    def owner_for(self, order_id: str) -> str | None:
+        resting = self._resting.get(order_id)
+        return None if resting is None else resting.order.participant_id
+
     def remaining_for(self, order_id: str) -> int | None:
         resting = self._resting.get(order_id)
         return None if resting is None else resting.remaining

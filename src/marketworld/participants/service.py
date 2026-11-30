@@ -374,7 +374,9 @@ class RunManager:
                     "stale_observation", "market revision no longer matches the observation"
                 )
             try:
-                cancellation: Cancellation = run.cancel_order(order_id)
+                cancellation: Cancellation = run.cancel_order(
+                    order_id, participant_id=principal.participant_id
+                )
                 return ActionReceipt(
                     action_id=action_id,
                     run_id=principal.run_id,
@@ -620,7 +622,9 @@ class RunManager:
                                     )
                                 )
                             else:
-                                run.cancel_order(str(payload["order_id"]))
+                                run.cancel_order(
+                                    str(payload["order_id"]), participant_id=participant_id
+                                )
                         except (ValueError, LedgerError, KeyError) as exc:
                             if accepted:
                                 raise StorageError(

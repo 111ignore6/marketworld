@@ -347,9 +347,12 @@ class SQLiteStore:
             payload_json = self._canonical_json(payload)
             response_json = self._canonical_json(response)
             trades_json = self._canonical_json(list(trades))
-            event_hash = self._event_hash_v2(
-                previous_hash, sequence, tick, action_type, payload_json,
-                int(accepted), response_json, trades_json
+            event_hash = self._action_hash_v3(
+                self._event_hash_v2(
+                    previous_hash, sequence, tick, action_type, payload_json,
+                    int(accepted), response_json, trades_json
+                ),
+                run_id, participant_id, action_id, request_hash,
             )
             connection.execute(
                 """
@@ -362,7 +365,7 @@ class SQLiteStore:
                 (
                     run_id, sequence, tick, action_type, participant_id, action_id,
                     request_hash, payload_json, int(accepted), response_json,
-                    event_hash, 2, self._now()
+                    event_hash, 3, self._now()
                 ),
             )
             for index, trade in enumerate(trades):
@@ -672,7 +675,8 @@ class SQLiteStore:
             timeline_cursor = self._connection.execute(
                 """
                 SELECT sequence, tick, event_type, payload_json, accepted,
-                       response_json, previous_hash, event_hash, hash_version
+                       response_json, previous_hash, event_hash, hash_version,
+                       participant_id, action_id, request_hash
                 FROM timeline WHERE run_id = ? ORDER BY sequence
                 """,
                 (run_id,),
@@ -726,7 +730,7 @@ class SQLiteStore:
                         accepted,
                         row["response_json"],
                     )
-                elif int(row["hash_version"]) == 2:
+                elif int(row["hash_version"]) in (2, 3):
                     trades_json = self._canonical_json(trades) if is_action else None
                     expected = self._event_hash_v2(
                         previous_hash,
@@ -738,6 +742,16 @@ class SQLiteStore:
                         row["response_json"],
                         trades_json,
                     )
+                    if int(row["hash_version"]) == 3:
+                        if not is_action or any(
+                            not isinstance(row[key], str) or not row[key]
+                            for key in ("participant_id", "action_id", "request_hash")
+                        ):
+                            return False
+                        expected = self._action_hash_v3(
+                            expected, run_id, row["participant_id"],
+                            row["action_id"], row["request_hash"],
+                        )
                 else:
                     return False
 
@@ -891,3 +905,17 @@ class SQLiteStore:
             (trades_json or "").encode("utf-8"),
         )
         return sha256(b"\x00".join(parts)).digest()
+
+    @staticmethod
+    def _action_hash_v3(
+        event_digest: bytes,
+        run_id: str,
+        participant_id: str,
+        action_id: str,
+        request_hash: str,
+    ) -> bytes:
+        """Bind normalized action identity without storing duplicate receipt fields."""
+        identity = SQLiteStore._canonical_json(
+            [run_id, participant_id, action_id, request_hash]
+        ).encode("utf-8")
+        return sha256(b"marketworld-action-v3\x00" + event_digest + identity).digest()

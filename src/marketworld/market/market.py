@@ -113,9 +113,11 @@ class Market:
             self._revision += 1
             return trades
 
-    def cancel_order(self, order_id: str) -> Cancellation:
+    def cancel_order(
+        self, order_id: str, *, participant_id: str | None = None
+    ) -> Cancellation:
         with self._lock:
-            cancellation = self._exchange.cancel_order(order_id)
+            cancellation = self._exchange.cancel_order(order_id, participant_id=participant_id)
             self._revision += 1
             return cancellation
 

@@ -343,3 +343,21 @@ def test_hash_chain_rejects_missing_timeline_sequence(tmp_path) -> None:
 
     assert store.verify_hash_chain("run-1") is False
     store.close()
+
+
+
+@pytest.mark.parametrize("column", ["participant_id", "action_id", "request_hash"])
+def test_v3_action_hash_binds_normalized_identity(tmp_path, column: str) -> None:
+    store = make_store(tmp_path)
+    store.record_action(
+        "run-1", "buyer", "action-1", "submit_order", 0,
+        "hash-a", {"order_id": "bid-1"}, False, {"accepted": False},
+    )
+    assert store.verify_hash_chain("run-1") is True
+    with store.transaction() as connection:
+        connection.execute(
+            f"UPDATE timeline SET {column} = ? WHERE run_id = ? AND sequence = 2",
+            ("changed", "run-1"),
+        )
+    assert store.verify_hash_chain("run-1") is False
+    store.close()

@@ -196,3 +196,36 @@ def test_cancel_order_returns_receipt_and_can_be_queried() -> None:
     assert cancelled.json()["accepted"] is True
     assert cancelled.json()["released_cash_minor"] == 200
     assert receipt.json() == cancelled.json()
+
+
+
+def test_participant_cannot_cancel_another_participants_order() -> None:
+    client, _, buyer_token, seller_token = make_client()
+    placed = client.post(
+        "/api/v1/runs/run-api/orders",
+        headers={**auth(buyer_token), "Idempotency-Key": "place-own"},
+        json={
+            "order_id": "protected-bid",
+            "instrument_id": "ACME",
+            "side": "buy",
+            "price_ticks": 100,
+            "quantity": 2,
+        },
+    )
+    assert placed.json()["accepted"] is True
+    denied = client.post(
+        "/api/v1/runs/run-api/orders/protected-bid/cancel",
+        headers={**auth(seller_token), "Idempotency-Key": "cancel-other"},
+        json={},
+    )
+    assert denied.status_code == 200
+    assert denied.json()["accepted"] is False
+    assert denied.json()["market_revision"] == placed.json()["market_revision"]
+    observation = client.get("/api/v1/runs/run-api/observation", headers=auth(buyer_token))
+    assert observation.json()["account"]["reserved_cash_minor"] == 200
+    allowed = client.post(
+        "/api/v1/runs/run-api/orders/protected-bid/cancel",
+        headers={**auth(buyer_token), "Idempotency-Key": "cancel-own"},
+        json={},
+    )
+    assert allowed.json()["accepted"] is True

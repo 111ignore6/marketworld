@@ -199,11 +199,13 @@ class ExperimentRun:
             self._drain_current_tick_events()
             return self._market.submit_order(order)
 
-    def cancel_order(self, order_id: str) -> Cancellation:
+    def cancel_order(
+        self, order_id: str, *, participant_id: str | None = None
+    ) -> Cancellation:
         with self._lock:
             self._require_status(RunStatus.RUNNING)
             self._drain_current_tick_events()
-            return self._market.cancel_order(order_id)
+            return self._market.cancel_order(order_id, participant_id=participant_id)
 
     def snapshot(self, instrument_id: str) -> MarketSnapshot:
         with self._lock:

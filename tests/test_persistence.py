@@ -381,3 +381,29 @@ def test_recovered_receipts_use_compact_response_and_normalized_timeline_fields(
     assert recovered_manager.receipt(recovered_buyer, "bid-action") == expected
     assert recovered_store.verify_hash_chain("durable-run") is True
     recovered_store.close()
+
+
+
+def test_rejected_cross_participant_cancel_replays_without_changing_order(tmp_path) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    buyer_token = manager.register_participant("durable-run", "buyer", cash_minor=1000)
+    seller_token = manager.register_participant("durable-run", "seller")
+    manager.start_run("durable-run")
+    buyer = manager.authenticate("durable-run", buyer_token)
+    seller = manager.authenticate("durable-run", seller_token)
+    assert manager.submit_order(buyer, "place", "bid", "ACME", Side.BUY, 100, 2).accepted
+    rejected = manager.cancel_order(seller, "deny", "bid")
+    assert rejected.accepted is False
+    store.close()
+
+    reopened = SQLiteStore(path)
+    recovered = RunManager(reopened)
+    buyer = recovered.authenticate("durable-run", buyer_token)
+    seller = recovered.authenticate("durable-run", seller_token)
+    assert recovered.receipt(seller, "deny") == rejected
+    assert recovered.observation(buyer).account.reserved_cash_minor == 200
+    assert recovered.cancel_order(buyer, "allow", "bid").accepted
+    reopened.close()

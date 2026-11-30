@@ -109,3 +109,10 @@ The 1,000-pair / 2,000-action profile measured approximately 749.6 incremental d
 The predecessor digest for timeline row `n` is exactly the event digest of row `n-1`. Storing both values duplicates 32 bytes per timeline row without adding independent evidence. New timeline writes therefore leave the legacy `previous_hash` column NULL. Readers derive the predecessor from the preceding row's `event_hash`; the hash calculation itself is unchanged.
 
 For compatibility, verification still checks the stored predecessor on older rows where it is non-NULL. It also explicitly requires contiguous sequence numbers, so deleting a row is detected even when new rows no longer persist the redundant predecessor field. The schema column remains temporarily for backwards compatibility; a future schema migration may remove it after all consumers have moved to the derived representation.
+
+
+## Integrity boundary after receipt compaction
+
+New action records use hash version 3, binding the run, participant, action ID and request fingerprint to the existing v2 event digest without increasing the digest size or duplicating receipt identity fields. Version 1 and 2 remain readable with their original verification semantics. Old hashes do not retroactively acquire v3 coverage; an independently anchored timeline head is still required to detect suffix truncation or an attacker rewriting the entire chain.
+
+Participant cancellation now checks live order ownership at the exchange boundary under the existing lock. Trusted internal callers can still cancel without a participant principal. Recovery enforces participant ownership for recorded cancellation commands; a legacy accepted unauthorized cancellation fails closed rather than being certified as valid.

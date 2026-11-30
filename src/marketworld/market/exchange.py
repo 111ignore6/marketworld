@@ -87,12 +87,17 @@ class Exchange:
                 self._live_order_instrument[order.order_id] = order.instrument_id
             return list(planned_trades)
 
-    def cancel_order(self, order_id: str) -> Cancellation:
+    def cancel_order(
+        self, order_id: str, *, participant_id: str | None = None
+    ) -> Cancellation:
         with self._lock:
             instrument_id = self._live_order_instrument.get(order_id)
             if instrument_id is None:
                 raise KeyError(f"no live order with id {order_id}")
             book = self._books[instrument_id]
+            if participant_id is not None and book.owner_for(order_id) != participant_id:
+                # Use the same error as a missing order; do not disclose another seat's order.
+                raise KeyError(f"no live order with id {order_id}")
             self._ledger.validate_release_order(order_id)
             order, remaining = book.cancel(order_id)
             released_cash = self._ledger.release_order(order_id)
