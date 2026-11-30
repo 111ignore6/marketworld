@@ -92,8 +92,9 @@ def _position_allocations(
 ) -> dict[str, int]:
     base, remainder = divmod(pairs, len(instrument_ids))
     return {
-        instrument_id: base + int(index < remainder)
+        instrument_id: quantity
         for index, instrument_id in enumerate(instrument_ids)
+        if (quantity := base + int(index < remainder)) > 0
     }
 
 
