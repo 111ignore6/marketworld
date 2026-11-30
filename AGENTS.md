@@ -60,7 +60,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 - 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
 - 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
 - 尚无完整情景库、背景交易主体、信息不对称机制、统一批量运行器、正式排行榜或前端。
-- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：commit `37da247`，Python 3.12，Ruff 与 mypy 通过，pytest 139 passed、1 warning，性能基准任务成功。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
+- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：commit `8932624`，Python 3.12，Ruff 与 mypy 通过，pytest 139 passed、1 warning，性能基准任务成功。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
 
 ## 5. 必须遵守的工程不变量
 
