@@ -90,6 +90,9 @@ def _parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--include-curve", action="store_true")
 
     commands.add_parser("list-runs", help="list stored experiments")
+    commands.add_parser(
+        "optimize-db", help="reclaim free SQLite pages and refresh planner statistics"
+    )
     return parser
 
 
@@ -101,6 +104,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     store = SQLiteStore(database_path)
     try:
+        if args.command == "optimize-db":
+            store.optimize()
+            output = {
+                "database_maintenance": "completed",
+                "database_stats": store.database_stats(),
+            }
+            print(json.dumps(output, indent=2, ensure_ascii=False))
+            return
+
         manager = RunManager(store)
         if args.command == "create-run":
             config = ExperimentConfig(
