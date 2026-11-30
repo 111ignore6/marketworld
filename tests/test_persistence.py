@@ -1,7 +1,7 @@
-import pytest
-
 import json
 import sqlite3
+
+import pytest
 
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
