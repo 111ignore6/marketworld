@@ -2,7 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from marketworld.benchmarks.profile import percentile, sqlite_file_sizes
+from marketworld.benchmarks.profile import (
+    percentile,
+    run_profile,
+    sqlite_file_sizes,
+)
 
 
 def test_percentile_uses_nearest_rank_for_latency_samples() -> None:
@@ -34,3 +38,50 @@ def test_sqlite_file_sizes_include_database_wal_and_shm(tmp_path: Path) -> None:
         "wal_bytes": 8,
         "shm_bytes": 3,
     }
+
+
+@pytest.mark.parametrize(
+    ("workload", "expected_actions", "expected_trades", "expected_reserved"),
+    [
+        ("matched", 8, 4, 0),
+        ("resting", 4, 0, 4),
+        ("cancel", 8, 0, 0),
+        ("multi", 8, 4, 0),
+    ],
+)
+def test_profile_certifies_representative_workload_shapes(
+    tmp_path: Path,
+    workload: str,
+    expected_actions: int,
+    expected_trades: int,
+    expected_reserved: int,
+) -> None:
+    report = run_profile(
+        tmp_path / f"{workload}.sqlite3",
+        pairs=4,
+        workload=workload,
+    )
+
+    assert report["workload"]["mode"] == workload
+    assert report["workload"]["actions"] == expected_actions
+    assert report["workload"]["expected_trades"] == expected_trades
+    assert report["workload"]["instrument_count"] == (4 if workload == "multi" else 1)
+
+    for profile_name in ("in_memory_market", "sqlite_gateway"):
+        profile = report[profile_name]
+        assert profile["actions"] == expected_actions
+        assert profile["trades"] == expected_trades
+        assert profile["account_state"]["seller_reserved_quantity"] == expected_reserved
+
+    persistent = report["sqlite_gateway"]
+    assert persistent["hash_chain_verification"]["valid"] is True
+    assert persistent["recovery"]["recovered_market_revision"] == expected_actions
+    assert persistent["account_state"] == report["in_memory_market"]["account_state"]
+    assert persistent["storage"]["incremental_database_bytes"] > 0
+
+
+def test_profile_rejects_unknown_workload_and_non_positive_pairs(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="workload must be one of"):
+        run_profile(tmp_path / "unknown.sqlite3", pairs=2, workload="unknown")
+    with pytest.raises(ValueError, match="positive integer"):
+        run_profile(tmp_path / "zero.sqlite3", pairs=0)
