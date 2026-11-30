@@ -825,7 +825,7 @@ class SQLiteStore:
             ),
             None,
         )
-        if record is None or int(record["sequence"]) != sequence:
+        if record is None or record["sequence"] != sequence:
             return None
         return record
 
