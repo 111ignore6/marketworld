@@ -189,3 +189,55 @@ def test_checkpoint_restore_consumes_decoded_records_without_changing_state() ->
 
     assert restored.export_state() == expected
     assert decoded == {}
+
+
+def test_externalized_journal_checkpoint_rebuilds_and_verifies_from_source() -> None:
+    original, registry = make_running_run()
+    expected = original.export_state()
+    externalized = original.export_state(include_journal=False)
+    market = externalized["market"]
+    assert isinstance(market, dict)
+    exchange = market["exchange"]
+    assert isinstance(exchange, dict)
+    ledger = exchange["ledger"]
+    assert isinstance(ledger, dict)
+    assert ledger["journal_externalized"] is True
+    assert "journal" not in ledger
+
+    with pytest.raises(CheckpointError, match="reconstruction source"):
+        restore_run_state(
+            ExperimentRun,
+            original.config,
+            deepcopy(externalized),
+            registry,
+            consume_state=True,
+        )
+
+    restored = restore_run_state(
+        ExperimentRun,
+        original.config,
+        deepcopy(externalized),
+        registry,
+        consume_state=True,
+        journal_source=iter(original._market.journal),
+    )
+    assert restored.export_state() == expected
+    assert restored._market.journal == original._market.journal
+
+    tampered = deepcopy(externalized)
+    tampered_market = tampered["market"]
+    assert isinstance(tampered_market, dict)
+    tampered_exchange = tampered_market["exchange"]
+    assert isinstance(tampered_exchange, dict)
+    tampered_ledger = tampered_exchange["ledger"]
+    assert isinstance(tampered_ledger, dict)
+    tampered_ledger["journal_digest"] = "0" * 64
+    with pytest.raises(CheckpointError, match="fingerprint"):
+        restore_run_state(
+            ExperimentRun,
+            original.config,
+            tampered,
+            registry,
+            consume_state=True,
+            journal_source=iter(original._market.journal),
+        )
