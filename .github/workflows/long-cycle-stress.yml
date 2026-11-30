@@ -2,15 +2,17 @@ name: long-cycle-stress
 
 on:
   push:
-    branches: ["work/clean-foundation"]
+    branches: ["work/**"]
     paths:
       - ".github/workflows/long-cycle-stress.yml"
       - "src/marketworld/market/accounting.py"
       - "src/marketworld/benchmarks/checkpoints.py"
+      - "src/marketworld/benchmarks/profile.py"
       - "src/marketworld/participants/service.py"
       - "src/marketworld/runs/checkpoint.py"
       - "src/marketworld/runs/experiment.py"
       - "src/marketworld/storage/sqlite.py"
+      - "tests/test_benchmark_profile.py"
       - "tests/test_checkpoint_persistence.py"
       - "tests/test_checkpoints.py"
   workflow_dispatch:
@@ -31,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: work/clean-foundation
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -58,10 +60,18 @@ jobs:
           python -m marketworld.benchmarks.checkpoints \
             --pairs "$PAIRS" \
             --json-output artifacts/long-cycle-checkpoint-profile.json
-      - name: Upload stress report
+      - name: Run medium-scale resting, cancellation and multi-instrument profiles
+        run: |
+          python -m marketworld.benchmarks.profile --pairs 10000 --workload resting \
+            --json-output artifacts/workload-resting-10k.json
+          python -m marketworld.benchmarks.profile --pairs 10000 --workload cancel \
+            --json-output artifacts/workload-cancel-10k.json
+          python -m marketworld.benchmarks.profile --pairs 10000 --workload multi \
+            --json-output artifacts/workload-multi-10k.json
+      - name: Upload stress reports
         uses: actions/upload-artifact@v4
         with:
           name: marketworld-long-cycle-stress-${{ github.run_id }}
-          path: artifacts/long-cycle-checkpoint-profile.json
+          path: artifacts/*.json
           if-no-files-found: error
           retention-days: 30
