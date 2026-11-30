@@ -166,5 +166,8 @@ def test_checkpoint_rejects_mismatched_live_order_and_reservation() -> None:
     reservations = ledger["reservations"]
     assert isinstance(reservations, list)
     reservations[0]["remaining_quantity"] += 1
-    with pytest.raises(CheckpointError, match="reservations do not reconcile|reservation does not match"):
+    with pytest.raises(
+        CheckpointError,
+        match="reservations do not reconcile|reservation does not match",
+    ):
         ExperimentRun.from_state(run.config, tampered, registry)
