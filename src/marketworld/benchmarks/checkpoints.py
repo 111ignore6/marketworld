@@ -43,7 +43,7 @@ from marketworld.storage.sqlite import SQLiteStore
 RUN_ID = "checkpoint-profile"
 INSTRUMENT_ID = "MW-CHECKPOINT"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 2
+PROFILE_VERSION = 3
 
 
 class _TimedSQLiteStore(SQLiteStore):
@@ -433,9 +433,11 @@ def run_checkpoint_profile(workdir: Path, pairs: int) -> dict[str, object]:
                 "checkpoint validation and state reconstruction."
             ),
             (
-                "The checkpoint includes the accounting journal. Its size therefore "
-                "grows with settled historical activity; this benchmark reports rather "
-                "than hides that cost."
+                "Durable checkpoints externalize the append-only accounting journal. "
+                "The snapshot stores current accounts, reservations and a canonical "
+                "journal digest; recovery rebuilds the journal by streaming verified "
+                "registration and normalized trade evidence from SQLite, then checks "
+                "the digest before accepting the snapshot."
             ),
             (
                 "Python traced memory excludes native SQLite allocations. Each recovery "
