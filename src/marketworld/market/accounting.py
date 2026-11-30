@@ -100,7 +100,9 @@ class PortfolioLedger:
             raise ValueError("initial cash must be non-negative")
         initial_positions = dict(positions or {})
         if any(not key or value < 0 for key, value in initial_positions.items()):
-            raise ValueError("initial positions must have non-empty ids and non-negative quantities")
+            raise ValueError(
+                "initial positions must have non-empty ids and non-negative quantities"
+            )
 
         account = AccountState(account_id, cash_minor, initial_positions)
         issuance = self._accounts["SYSTEM:ISSUANCE"]
