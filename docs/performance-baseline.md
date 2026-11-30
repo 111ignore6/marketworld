@@ -172,3 +172,22 @@ The complete hash-chain verification still runs on both paths. It took 0.115–0
 Checkpoint recovery used more Python-traced peak memory than full replay: approximately 2.11 MB versus 1.40 MB at 1,000 pairs, and 7.52 MB versus 5.22 MB at 5,000 pairs. Snapshot decompression and reconstruction temporarily coexist with the restored market and journal. This is a real trade-off, not a measurement to hide.
 
 The profile demonstrates a useful recovery improvement for this workload, but two CI samples are not enough to set a universal automatic interval. Repeat profiles and more realistic event/order-book workloads are still required. Full-chain verification and prefix validation remain explicit optimization targets; do not weaken evidence checks to improve these numbers.
+
+
+## 100k durable-action checkpoint with externalized accounting journal
+
+A 50,000 matched-pair run (100,000 durable participant actions and 50,000 trades) was executed on GitHub-hosted Ubuntu, 2 vCPUs, Python 3.12.16 and SQLite 3.46.1 at commit `578024b18fc46f2169f4b9592923183e6f27a96f`. The checkpoint was created after 50,000 prefix actions; recovery replayed the remaining 50,000 actions. The competing full-replay database contained identical timeline evidence and differed only in its deliberately corrupted checkpoint blob.
+
+| Measurement | Externalized checkpoint | Full replay |
+|---|---:|---:|
+| Recovery time | 27.69 s | 35.19 s |
+| Simulation actions replayed | 50,000 | 100,000 |
+| Process peak RSS | 153.8 MB | 153.8 MB |
+| Python traced peak | 18.81 MB | 18.44 MB |
+| Database files | 62.62 MB | 62.75 MB |
+
+The checkpoint was created in 3.045 s with a 1.24 MB Python-traced peak. Its compressed blob was 115,557 bytes (579,843 bytes uncompressed), compared with the pre-externalization 100k-action sample's 272,436 compressed bytes (10,594,093 bytes uncompressed). In those two single-run samples, the durable snapshot's uncompressed representation was approximately 94.5% smaller, compressed blob approximately 57.6% smaller, and creation time approximately 68.4% lower. The earlier and later runs were not repeated as a controlled benchmark series, so these ratios are indicative rather than guaranteed.
+
+Within the externalized run, checkpoint recovery was approximately 21.3% faster than full replay and skipped 50% of simulation actions, while both recovery paths reported the same process peak RSS. The exact exported state matched, including the fully reconstructed accounting journal. The result demonstrates that journal JSON no longer dominates checkpoint size or Python object-tree construction; it does not mean the full history is free. SQLite still stores the timeline and normalized trades, and recovery still verifies the complete hash chain and checkpoint prefix.
+
+The 100k-action workload is intentionally narrow: one instrument and two participants. Multi-instrument, cancellation-heavy, resting-book-heavy, event-heavy, high-participant-count, repeated-run and Windows profiles remain outstanding. Do not extrapolate the measured database growth or RSS to those workload families.
