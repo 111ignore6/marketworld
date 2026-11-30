@@ -60,8 +60,10 @@ class ExperimentRun:
 
     The run aggregate owns its market, logical event queue, and random streams.
     Participant actions are accepted only while running and must use the
-    current logical tick. Persistence and external authentication are separate
-    services introduced in later milestones.
+    current logical tick. Due scenario events at that tick are drained before
+    a participant action is applied, preserving deterministic causal ordering.
+    Persistence and external authentication are separate services introduced
+    in later milestones.
     """
 
     def __init__(self, config: ExperimentConfig) -> None:
@@ -140,8 +142,7 @@ class ExperimentRun:
             try:
                 executed = self._kernel.run(until=until_tick, max_events=max_events)
             except Exception as exc:
-                self._status = RunStatus.FAILED
-                self._failure_reason = f"{type(exc).__name__}: {exc}"
+                self._mark_failed(exc)
                 raise
             next_tick = self._kernel.next_event_tick
             if (
@@ -161,11 +162,13 @@ class ExperimentRun:
             self._require_status(RunStatus.RUNNING)
             if order.submitted_at != self._kernel.now:
                 raise ValueError("order submitted_at must equal the current simulation tick")
+            self._drain_current_tick_events()
             return self._market.submit_order(order)
 
     def cancel_order(self, order_id: str) -> Cancellation:
         with self._lock:
             self._require_status(RunStatus.RUNNING)
+            self._drain_current_tick_events()
             return self._market.cancel_order(order_id)
 
     def snapshot(self, instrument_id: str) -> MarketSnapshot:
@@ -180,6 +183,17 @@ class ExperimentRun:
         """Return an internal scenario RNG stream; never expose it through the participant API."""
         with self._lock:
             return self._random.stream(namespace)
+
+    def _drain_current_tick_events(self) -> None:
+        try:
+            self._kernel.run(until=self._kernel.now)
+        except Exception as exc:
+            self._mark_failed(exc)
+            raise
+
+    def _mark_failed(self, error: Exception) -> None:
+        self._status = RunStatus.FAILED
+        self._failure_reason = f"{type(error).__name__}: {error}"
 
     def _require_status(self, expected: RunStatus) -> None:
         if self._status is not expected:

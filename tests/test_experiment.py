@@ -109,6 +109,36 @@ def test_invalid_advance_request_does_not_fail_the_run() -> None:
     assert run.status is RunStatus.RUNNING
 
 
+def test_due_scenario_events_at_current_tick_run_before_participant_action() -> None:
+    run = make_run()
+    run.register_participant("buyer", cash_minor=1_000)
+    seen: list[str] = []
+    run.schedule_event(0, "opening-event", lambda _: seen.append("opening"))
+    run.start()
+
+    run.submit_order(Order("bid", "buyer", "ACME", Side.BUY, 100, 1, 0))
+
+    assert seen == ["opening"]
+    assert run.snapshot("ACME").best_bid == (100, 1)
+
+
+def test_due_scenario_event_failure_prevents_action_and_fails_run() -> None:
+    run = make_run()
+    run.register_participant("buyer", cash_minor=1_000)
+
+    def fail(_: ExperimentRun) -> None:
+        raise RuntimeError("scenario failed")
+
+    run.schedule_event(0, "broken-opening", fail)
+    run.start()
+
+    with pytest.raises(RuntimeError, match="scenario failed"):
+        run.submit_order(Order("bid", "buyer", "ACME", Side.BUY, 100, 1, 0))
+
+    assert run.status is RunStatus.FAILED
+    assert run.account("buyer").reserved_cash_minor == 0
+
+
 def test_event_can_schedule_same_tick_follow_up_deterministically() -> None:
     run = make_run()
     seen: list[str] = []
