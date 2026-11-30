@@ -38,6 +38,8 @@
 - [x] Deterministic 1k/5k checkpoint profile comparing creation cost, snapshot size, full-chain verification, suffix replay and exact restored-state equivalence.
 - [x] Configurable automatic checkpoint cadence at committed advance boundaries; no snapshot work on participant action paths.
 - [x] Consuming JSON restore, one-blob checkpoint reads, and incremental JSON-to-zlib checkpoint encoding.
+- [x] Durable checkpoint journal externalization: persist current ledger state plus an incremental digest; reconstruct historical postings from streamed registration and normalized trade evidence during restore.
+- [ ] Certify externalized-journal recovery memory and latency with the 100k durable-action stress profile.
 - [x] Isolated-process recovery peak-RSS measurement and manually triggered long-cycle stress workflow.
 - [ ] Independent archive restore and external checkpoint certification.
 - [ ] Certify 100k durable-action long-cycle profile and investigate the 64 MiB checkpoint boundary before attempting 1m actions.
