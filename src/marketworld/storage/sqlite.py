@@ -743,10 +743,13 @@ class SQLiteStore:
         state_blob: bytes,
         *,
         expected_head: int,
+        retain_latest: int = 2,
     ) -> int:
-        """Atomically append a checkpoint anchor and persist its state blob."""
+        """Atomically append a checkpoint and retain only the newest state blobs."""
         if tick < 0 or not compression or not state_blob:
             raise ValueError("checkpoint metadata and state blob must be non-empty")
+        if isinstance(retain_latest, bool) or not isinstance(retain_latest, int) or retain_latest < 1:
+            raise ValueError("retain_latest must be a positive integer")
         state_hash = sha256(state_blob).digest()
         with self.transaction() as connection:
             sequence, previous_hash = self._next_timeline_position(
@@ -804,6 +807,18 @@ class SQLiteStore:
                 """,
                 (run_id, sequence, tick, compression, state_blob, state_hash, now),
             )
+            # Timeline checkpoint markers remain immutable audit evidence. Only
+            # obsolete state blobs are pruned, in the same transaction as insert.
+            connection.execute(
+                """
+                DELETE FROM checkpoints
+                WHERE run_id = ? AND sequence NOT IN (
+                    SELECT sequence FROM checkpoints
+                    WHERE run_id = ? ORDER BY sequence DESC LIMIT ?
+                )
+                """,
+                (run_id, run_id, retain_latest),
+            )
             connection.execute(
                 "UPDATE runs SET updated_at = ? WHERE run_id = ?",
                 (now, run_id),
@@ -830,26 +845,40 @@ class SQLiteStore:
         return record
 
     def latest_checkpoint(self, run_id: str) -> dict[str, object] | None:
+        """Return the newest retained checkpoint blob, whether valid or corrupt."""
+        recent = self.recent_checkpoints(run_id, limit=1)
+        return recent[0] if recent else None
+
+    def recent_checkpoints(
+        self, run_id: str, limit: int = 2
+    ) -> tuple[dict[str, object], ...]:
+        """Return recent checkpoint blobs newest-first with their digest status."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("checkpoint limit must be a positive integer")
         with self._lock:
             self._ensure_open()
-            row = self._connection.execute(
+            rows = self._connection.execute(
                 """
                 SELECT sequence, tick, compression, state_blob, state_hash
-                FROM checkpoints WHERE run_id = ? ORDER BY sequence DESC LIMIT 1
+                FROM checkpoints WHERE run_id = ? ORDER BY sequence DESC LIMIT ?
                 """,
-                (run_id,),
-            ).fetchone()
-        if row is None:
-            return None
-        blob = bytes(row["state_blob"])
-        return {
-            "sequence": row["sequence"],
-            "tick": row["tick"],
-            "compression": row["compression"],
-            "state_blob": blob,
-            "state_hash": bytes(row["state_hash"]),
-            "valid": sha256(blob).digest() == bytes(row["state_hash"]),
-        }
+                (run_id, limit),
+            ).fetchall()
+        checkpoints: list[dict[str, object]] = []
+        for row in rows:
+            blob = bytes(row["state_blob"])
+            state_hash = bytes(row["state_hash"])
+            checkpoints.append(
+                {
+                    "sequence": row["sequence"],
+                    "tick": row["tick"],
+                    "compression": row["compression"],
+                    "state_blob": blob,
+                    "state_hash": state_hash,
+                    "valid": sha256(blob).digest() == state_hash,
+                }
+            )
+        return tuple(checkpoints)
 
     def verify_hash_chain(self, run_id: str) -> bool:
         """Verify the timeline, normalized fills, and local committed head."""
