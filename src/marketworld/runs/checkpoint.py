@@ -20,6 +20,7 @@ from typing import Any, cast
 from marketworld.evaluation.metrics import EquityPoint
 from marketworld.market.accounting import (
     AccountState,
+    _CompactJournal,
     JournalEntry,
     JournalPosting,
     OrderReservation,
@@ -335,7 +336,7 @@ def _restore_ledger(
 
     journal_value = data.pop("journal") if consume else data.get("journal")
     journal_raw = _sequence(journal_value, "ledger.journal")
-    journal: list[JournalEntry] = []
+    journal = _CompactJournal()
     journal_balances: dict[tuple[str, str], int] = defaultdict(int)
     for offset, raw in enumerate(_drain_records(journal_raw, consume)):
         entry_index = offset + 1
