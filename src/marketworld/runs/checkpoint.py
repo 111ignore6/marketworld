@@ -395,8 +395,12 @@ def _restore_ledger(
                     externalized_posting.asset.startswith("POSITION:")
                     and externalized_posting.asset.removeprefix("POSITION:") in instrument_ids
                 ):
-                    raise CheckpointError(f"journal references unknown asset {externalized_posting.asset}")
-                journal_balances[(externalized_posting.account_id, externalized_posting.asset)] += externalized_posting.delta
+                    raise CheckpointError(
+                        f"journal references unknown asset {externalized_posting.asset}"
+                    )
+                journal_balances[
+                    (externalized_posting.account_id, externalized_posting.asset)
+                ] += externalized_posting.delta
             try:
                 PortfolioLedger._validate_balanced(externalized_postings)
             except RuntimeError as exc:
