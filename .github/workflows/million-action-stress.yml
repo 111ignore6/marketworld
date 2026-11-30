@@ -5,6 +5,8 @@ on:
     branches: ["work/clean-foundation"]
     paths:
       - ".github/workflows/million-action-stress.yml"
+      - "src/marketworld/benchmarks/checkpoints.py"
+      - "src/marketworld/storage/sqlite.py"
   workflow_dispatch:
     inputs:
       pairs:
