@@ -39,6 +39,7 @@ from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.simulation.kernel import ScheduledEvent, SimulationKernel
 
 CHECKPOINT_SCHEMA_VERSION = 1
+DEFAULT_CHECKPOINT_INTERVAL_EVENTS = 1_000
 CHECKPOINT_COMPRESSION = "zlib-json-v1"
 MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024
 
