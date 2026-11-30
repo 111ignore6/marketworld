@@ -29,7 +29,11 @@
 - [x] Plan-record-apply boundary for start, pause and resume; immutable start preflight.
 - [x] Last-committed-prefix failure policy and quarantine of partially applied commands.
 - [ ] Extend plan-record-apply to orders, cancellations, scenario application and clock advance.
-- [ ] Periodic checkpoint export/import and independent archive restore.
+- [x] Versioned JSON/zlib checkpoint export/import for complete run state.
+- [x] Hash-anchored SQLite checkpoint marker and suffix-only simulation replay.
+- [x] Corrupt checkpoint fallback to verified full replay; opaque callback refusal.
+- [ ] Automatic checkpoint cadence, retention/compaction and independent archive restore.
+- [ ] Benchmark checkpoint size, compression CPU, full-chain verification and suffix recovery at scale.
 - [x] Streaming hash-chain verification and bounded-batch timeline replay.
 - [x] On-demand historical receipt loading instead of recovery-time receipt caching.
 - [x] Transactional expected-head write fencing and stale-manager quarantine.
