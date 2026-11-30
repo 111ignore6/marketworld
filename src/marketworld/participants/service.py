@@ -456,6 +456,17 @@ class RunManager:
             if self._store is not None:
                 response = asdict(receipt)
                 trades = cast(list[dict[str, object]], response.pop("trades", []))
+                # These values already have dedicated columns in the timeline.
+                # Keep only receipt-specific fields in response_json.
+                for redundant_field in (
+                    "action_id",
+                    "run_id",
+                    "participant_id",
+                    "action_type",
+                    "accepted",
+                    "accepted_tick",
+                ):
+                    response.pop(redundant_field, None)
                 try:
                     self._store.record_action(
                         principal.run_id,
@@ -617,9 +628,12 @@ class RunManager:
                     if response_raw is None or not isinstance(request_hash, str):
                         raise StorageError(f"action evidence is incomplete for {action_id}")
                     record = {
+                        "run_id": run_id,
                         "sequence": event["sequence"],
                         "tick": tick,
                         "event_type": event_type,
+                        "action_id": action_id,
+                        "participant_id": event_participant_id,
                         "request_hash": request_hash,
                         "payload": payload,
                         "accepted": bool(event["accepted"]),
@@ -729,12 +743,14 @@ class RunManager:
             for item in stored_trades
         )
         return ActionReceipt(
-            action_id=str(response["action_id"]),
-            run_id=str(response["run_id"]),
-            participant_id=str(response["participant_id"]),
-            action_type=str(response["action_type"]),
-            accepted=bool(response["accepted"]),
-            accepted_tick=int(response["accepted_tick"]),
+            action_id=str(record.get("action_id", response.get("action_id"))),
+            run_id=str(record.get("run_id", response.get("run_id"))),
+            participant_id=str(
+                record.get("participant_id", response.get("participant_id"))
+            ),
+            action_type=str(record.get("event_type", response.get("action_type"))),
+            accepted=bool(record.get("accepted", response.get("accepted"))),
+            accepted_tick=int(record.get("tick", response.get("accepted_tick"))),
             market_revision=int(response["market_revision"]),
             trades=trades,
             cancelled_order_id=(

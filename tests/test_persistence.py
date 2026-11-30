@@ -339,3 +339,54 @@ def test_recovery_does_not_query_or_cache_every_historical_receipt(
     assert recovered_manager.receipt(recovered_buyer, "bid-action") == expected_receipt
     assert original_action_record is SQLiteStore.action_record
     recovered_store.close()
+
+
+
+def test_recovered_receipts_use_compact_response_and_normalized_timeline_fields(
+    tmp_path,
+) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    buyer_token = manager.register_participant(
+        "durable-run", "buyer", cash_minor=10_000
+    )
+    seller_token = manager.register_participant(
+        "durable-run", "seller", positions={"ACME": 1}
+    )
+    manager.start_run("durable-run")
+    seller = manager.authenticate("durable-run", seller_token)
+    buyer = manager.authenticate("durable-run", buyer_token)
+    manager.submit_order(
+        seller, "ask-action", "ask-1", "ACME", Side.SELL, 100, 1
+    )
+    expected = manager.submit_order(
+        buyer, "bid-action", "bid-1", "ACME", Side.BUY, 100, 1
+    )
+
+    record = store.action_record("durable-run", "buyer", "bid-action")
+    assert record is not None
+    assert record["action_id"] == "bid-action"
+    assert record["participant_id"] == "buyer"
+    response = record["response"]
+    assert isinstance(response, dict)
+    assert set(response).isdisjoint(
+        {
+            "action_id",
+            "run_id",
+            "participant_id",
+            "action_type",
+            "accepted",
+            "accepted_tick",
+        }
+    )
+    assert manager.receipt(buyer, "bid-action") == expected
+    store.close()
+
+    recovered_store = SQLiteStore(path)
+    recovered_manager = RunManager(recovered_store)
+    recovered_buyer = recovered_manager.authenticate("durable-run", buyer_token)
+    assert recovered_manager.receipt(recovered_buyer, "bid-action") == expected
+    assert recovered_store.verify_hash_chain("durable-run") is True
+    recovered_store.close()

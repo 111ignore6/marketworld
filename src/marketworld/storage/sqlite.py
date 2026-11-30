@@ -497,8 +497,8 @@ class SQLiteStore:
             self._ensure_open()
             row = self._connection.execute(
                 """
-                SELECT sequence, tick, event_type, request_hash, payload_json,
-                       accepted, response_json
+                SELECT sequence, tick, event_type, participant_id, action_id,
+                       request_hash, payload_json, accepted, response_json
                 FROM timeline
                 WHERE run_id = ? AND participant_id = ? AND action_id = ?
                 """,
@@ -516,9 +516,12 @@ class SQLiteStore:
                 (run_id, row["sequence"]),
             ).fetchall()
         return {
+            "run_id": run_id,
             "sequence": row["sequence"],
             "tick": row["tick"],
             "event_type": row["event_type"],
+            "participant_id": row["participant_id"],
+            "action_id": row["action_id"],
             "request_hash": row["request_hash"],
             "payload": json.loads(row["payload_json"]),
             "accepted": bool(row["accepted"]),
