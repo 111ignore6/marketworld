@@ -194,3 +194,8 @@ The 100k-action workload is intentionally narrow: one instrument and two partici
 
 
 The same 100k-action profile was repeated at commit `86a7739506199bce738fd649df01b77636483287` on the same runner class. The compressed/uncompressed checkpoint sizes remained 115,566 / 579,843 bytes; checkpoint creation took 3.219 s. Checkpoint recovery took 30.50 s versus 38.16 s for full replay, with 153.96 MB process peak RSS on both paths and exact exported-state equality. Across these two post-change runs, checkpoint recovery took 27.69–30.50 s versus 35.19–38.16 s for full replay. This supports repeatability of the relative startup benefit for this narrow workload, while absolute timings still vary between runner instances.
+
+
+## Benchmark memory-accounting correction
+
+Checkpoint profile v4 fingerprints the compact exported state (include_journal=False) in both the prepared run and each recovery subprocess. The fingerprint includes the canonical digest of the complete journal, but the profiler no longer materializes a second Python object tree for every historical journal entry merely to compare final states. Exact entry-by-entry journal equivalence remains covered by the durable checkpoint persistence tests. This keeps benchmark overhead from dominating the memory profile at million-action scale.
