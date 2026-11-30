@@ -617,11 +617,27 @@ class RunManager:
         config: ExperimentConfig,
         participant_records: dict[str, dict[str, Any]],
     ) -> tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None:
-        """Load the newest checkpoint only when its anchor and prefix agree."""
+        """Try the newest retained checkpoint first, then older valid snapshots."""
         assert self._store is not None
-        checkpoint = self._store.latest_checkpoint(run_id)
-        if checkpoint is None or checkpoint["valid"] is not True:
-            return None
+        for checkpoint in self._store.recent_checkpoints(run_id, limit=2):
+            if checkpoint["valid"] is not True:
+                continue
+            restored = self._restore_checkpoint_candidate(
+                run_id, config, participant_records, checkpoint
+            )
+            if restored is not None:
+                return restored
+        return None
+
+    def _restore_checkpoint_candidate(
+        self,
+        run_id: str,
+        config: ExperimentConfig,
+        participant_records: dict[str, dict[str, Any]],
+        checkpoint: dict[str, object],
+    ) -> tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None:
+        """Validate one checkpoint blob against its marker and preceding evidence."""
+        assert self._store is not None
         try:
             sequence_value = checkpoint["sequence"]
             tick_value = checkpoint["tick"]
