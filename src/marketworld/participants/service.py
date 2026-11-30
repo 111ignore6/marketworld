@@ -13,16 +13,16 @@ from marketworld.market.exchange import Cancellation
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
-from marketworld.scenarios.events import (
-    ScenarioEvent,
-    ScenarioEventRegistry,
-    default_scenario_event_registry,
-)
 from marketworld.runs.experiment import (
     AdvanceResult,
     ExperimentConfig,
     ExperimentRun,
     RunStatus,
+)
+from marketworld.scenarios.events import (
+    ScenarioEvent,
+    ScenarioEventRegistry,
+    default_scenario_event_registry,
 )
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 

@@ -4,7 +4,6 @@ import sqlite3
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
-from marketworld.market.models import Side
 from marketworld.runs.experiment import ExperimentConfig, RunStatus
 from marketworld.scenarios.events import ScenarioEvent
 from marketworld.storage.sqlite import SQLiteStore, StorageError
