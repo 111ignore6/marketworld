@@ -366,12 +366,17 @@ class ExperimentRun:
         with self._lock:
             return self._random.stream(namespace)
 
-    def export_state(self) -> dict[str, object]:
-        """Return a versioned JSON-compatible state snapshot for checkpointing."""
+    def export_state(self, *, include_journal: bool = True) -> dict[str, object]:
+        """Return a versioned JSON-compatible state snapshot.
+
+        Durable checkpoint callers may externalize the append-only journal when
+        they can reconstruct it from the verified persistence evidence. The
+        default remains a self-contained state suitable for in-memory restore.
+        """
         from marketworld.runs.checkpoint import export_run_state
 
         with self._lock:
-            return export_run_state(self)
+            return export_run_state(self, include_journal=include_journal)
 
     @classmethod
     def from_state(
