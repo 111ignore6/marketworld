@@ -310,7 +310,9 @@ class RunManager:
             run = self._run_for(run_id)
             self._check_fresh(run)
             base_sequence = self._heads[run_id]
-            base_record = self._store.timeline_record(run_id, base_sequence)
+            base_record = self._store.timeline_record(
+                run_id, base_sequence, include_trades=False
+            )
             if base_record is None:
                 raise StorageError(f"missing timeline head for checkpoint: {run_id}")
             base_hash = cast(bytes, base_record["event_hash"]).hex()
