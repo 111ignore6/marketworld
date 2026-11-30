@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 from threading import RLock
+from typing import Literal
 
 from marketworld.market.accounting import AccountState, JournalEntry
 from marketworld.market.exchange import Cancellation, Exchange
@@ -61,6 +62,35 @@ class _InstrumentState:
         self.cumulative_volume += trade.quantity
         self.cumulative_turnover_minor += price * trade.quantity
         self.last_trade_tick = trade.executed_at
+
+
+MARK_POLICY_VERSION = "last-trade-or-initial-v1"
+PRICE_UNIT_VERSION = "one-minor-unit-per-tick-v1"
+
+
+class MissingMarkError(ValueError):
+    """A nonzero position has no defensible price under the selected policy."""
+
+
+@dataclass(frozen=True, slots=True)
+class PositionValuation:
+    instrument_id: str
+    quantity: int
+    price_ticks: int
+    mark_source: Literal["initial", "last_trade"]
+    mark_tick: int | None
+    value_minor: int
+
+
+@dataclass(frozen=True, slots=True)
+class PortfolioValuation:
+    participant_id: str
+    market_revision: int
+    mark_policy_version: str
+    price_unit_version: str
+    cash_minor: int
+    positions: tuple[PositionValuation, ...]
+    equity_minor: int
 
 
 class Market:
@@ -144,6 +174,45 @@ class Market:
     def account(self, participant_id: str) -> AccountState:
         with self._lock:
             return self._exchange.account(participant_id)
+
+    def value_portfolio(self, participant_id: str) -> PortfolioValuation:
+        """Value settled resources atomically at the current market revision.
+
+        V1 uses the last executed trade, falling back to the configured initial
+        price. Resting quotes are not marks; reservations are not liabilities.
+        """
+        with self._lock:
+            if participant_id.startswith("SYSTEM:"):
+                raise ValueError("system accounts are not participant portfolios")
+            account = self._exchange.account(participant_id)
+            positions: list[PositionValuation] = []
+            equity = account.cash_minor
+            for instrument_id, quantity in sorted(account.positions.items()):
+                if quantity == 0:
+                    continue
+                state = self._state_for(instrument_id)
+                price = state.last_price_ticks
+                if price is None:
+                    raise MissingMarkError(f"no valuation mark for {instrument_id}")
+                source: Literal["initial", "last_trade"] = (
+                    "initial" if state.last_trade_tick is None else "last_trade"
+                )
+                value = price * quantity
+                positions.append(
+                    PositionValuation(
+                        instrument_id, quantity, price, source, state.last_trade_tick, value
+                    )
+                )
+                equity += value
+            return PortfolioValuation(
+                participant_id=participant_id,
+                market_revision=self._revision,
+                mark_policy_version=MARK_POLICY_VERSION,
+                price_unit_version=PRICE_UNIT_VERSION,
+                cash_minor=account.cash_minor,
+                positions=tuple(positions),
+                equity_minor=equity,
+            )
 
     def snapshot(self, instrument_id: str) -> MarketSnapshot:
         with self._lock:
