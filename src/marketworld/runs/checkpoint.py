@@ -959,8 +959,6 @@ def restore_run_state(
             previous_tick = tick
             if consume_state:
                 item.clear()
-        if consume_state:
-            participant_samples.reverse()
         if participant_samples and participant_samples[0].point.tick != 0:
             raise CheckpointError("equity curve must begin at tick zero")
         samples[participant_id] = participant_samples
