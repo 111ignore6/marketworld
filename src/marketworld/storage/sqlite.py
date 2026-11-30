@@ -757,6 +757,7 @@ class SQLiteStore:
                 "base_sequence": sequence - 1,
                 "base_hash": base_hash.hex(),
                 "tick": tick,
+                "run_status": run_status,
                 "compression": compression,
                 "state_hash": state_hash.hex(),
                 "state_size_bytes": len(state_blob),
