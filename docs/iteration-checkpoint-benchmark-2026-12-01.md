@@ -3,7 +3,7 @@
 Date: 2026-12-01  
 Repository: `111ignore6/marketworld`  
 Branch: `work/clean-foundation`  
-Code/test commit: `855c2b07b7d9392d8094c2809826b18e53463b2b`
+Code/test commit: `73cf356e97d2d7de3d541a0ebaf1b5f196040cdc`
 
 ## Delivered
 
@@ -15,15 +15,15 @@ Code/test commit: `855c2b07b7d9392d8094c2809826b18e53463b2b`
 6. SQLite WAL is truncated before and after measuring checkpoint storage growth. This avoids under-reporting growth when a preallocated WAL file already has sufficient capacity.
 7. Added a unit test for exact state equivalence, expected replay counts, workspace safety and storage telemetry.
 8. Extended the performance GitHub Actions workflow to run both 1,000-pair and 5,000-pair checkpoint profiles and upload the JSON reports.
-9. Added transactional retention of the two newest checkpoint blobs. Older blobs are deleted in the same transaction as a new checkpoint, while every `checkpoint_created` timeline marker remains. Recovery tries the newest retained snapshot first, then the previous valid one, and only then falls back to full replay.
+9. Added transactional retention of the two newest checkpoint blobs. Older blobs are deleted in the same transaction as a new checkpoint, while every `checkpoint_created` timeline marker remains. Recovery tries the newest retained snapshot first, then the previous valid one, and only then falls back to full replay.\n10. Added `marketworld optimize-db`, an offline maintenance command that refreshes SQLite planner statistics and runs incremental vacuum without reconstructing every experiment run.
 
 ## CI certification
 
-- Quality workflow #328: passed.
+- Quality workflow #345: passed.
 - Ruff: passed.
 - Mypy: passed.
-- Pytest: **142 passed, 1 warning**.
-- Performance workflow #126: passed; both 1k and 5k checkpoint profiles completed and uploaded artifacts.
+- Pytest: **143 passed, 1 warning**.
+- Performance workflow #135: passed; both 1k and 5k checkpoint profiles completed and uploaded artifacts.
 - Environment: GitHub-hosted Ubuntu, Python 3.12.16, SQLite 3.46.1, 2 vCPUs.
 
 The single warning is the existing Starlette deprecation warning for its `httpx` TestClient integration; it does not affect the test result.
