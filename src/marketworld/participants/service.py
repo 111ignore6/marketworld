@@ -186,20 +186,17 @@ class RunManager:
                 if self._store is not None and run.status is RunStatus.FAILED:
                     self._persist_failure(run, exc)
                 raise
-            if self._store is not None:
-                self._store.record_event(
-                    run_id,
-                    result.current_tick,
-                    "advance",
-                    {"until_tick": until_tick, "max_events": max_events},
-                    {
-                        "current_tick": result.current_tick,
-                        "events_executed": result.events_executed,
-                        "pending_events": result.pending_events,
-                        "status": result.status.value,
-                    },
-                    run_status=run.status.value,
-                )
+            self._persist_transition(
+                run,
+                "advance",
+                {"until_tick": until_tick, "max_events": max_events},
+                {
+                    "current_tick": result.current_tick,
+                    "events_executed": result.events_executed,
+                    "pending_events": result.pending_events,
+                    "status": result.status.value,
+                },
+            )
             return result
 
     def get_run(self, run_id: str) -> ExperimentRun:
@@ -521,6 +518,12 @@ class RunManager:
                     if record is None:
                         raise StorageError(f"missing action record {action_id}")
                     receipt = self._receipt_from_record(record)
+                    if receipt.accepted != bool(event["accepted"]):
+                        raise StorageError(f"receipt acceptance mismatch for {action_id}")
+                    if receipt.market_revision != run.market_revision:
+                        raise StorageError(f"market revision mismatch after action {action_id}")
+                    if receipt.accepted_tick != tick or run.current_tick != tick:
+                        raise StorageError(f"simulation tick mismatch after action {action_id}")
                     key = (run_id, str(participant_id), str(action_id))
                     self._receipts[key] = (str(record["request_hash"]), receipt)
 
