@@ -14,7 +14,8 @@ Code/test commit: `855c2b07b7d9392d8094c2809826b18e53463b2b`
 5. Reports checkpoint creation time, compressed/uncompressed bytes, compression ratio, SQLite page growth, hash-chain verification time, total recovery time, replayed action count and Python-traced peak allocations.
 6. SQLite WAL is truncated before and after measuring checkpoint storage growth. This avoids under-reporting growth when a preallocated WAL file already has sufficient capacity.
 7. Added a unit test for exact state equivalence, expected replay counts, workspace safety and storage telemetry.
-8. Extended the performance GitHub Actions workflow to run both 1,000-pair and 5,000-pair checkpoint profiles and upload the JSON reports.\n9. Added transactional retention of the two newest checkpoint blobs. Older blobs are deleted in the same transaction as a new checkpoint, while every `checkpoint_created` timeline marker remains. Recovery tries the newest retained snapshot first, then the previous valid one, and only then falls back to full replay.
+8. Extended the performance GitHub Actions workflow to run both 1,000-pair and 5,000-pair checkpoint profiles and upload the JSON reports.
+9. Added transactional retention of the two newest checkpoint blobs. Older blobs are deleted in the same transaction as a new checkpoint, while every `checkpoint_created` timeline marker remains. Recovery tries the newest retained snapshot first, then the previous valid one, and only then falls back to full replay.
 
 ## CI certification
 
