@@ -30,6 +30,31 @@ def test_price_time_priority() -> None:
     ]
 
 
+def test_sell_order_matches_highest_bid_first() -> None:
+    book = OrderBook("ACME")
+    book.submit(make_order("b1", "buyer-1", Side.BUY, 101, 2, 1))
+    book.submit(make_order("b2", "buyer-2", Side.BUY, 102, 3, 2))
+    trades = book.submit(make_order("s1", "seller", Side.SELL, 100, 4, 3))
+    assert [(t.buyer_id, t.price_ticks, t.quantity) for t in trades] == [
+        ("buyer-2", 102, 3),
+        ("buyer-1", 101, 1),
+    ]
+
+
+def test_preview_does_not_mutate_the_book() -> None:
+    book = OrderBook("ACME")
+    book.submit(make_order("s1", "seller", Side.SELL, 101, 5, 1))
+    incoming = make_order("b1", "buyer", Side.BUY, 105, 3, 2)
+
+    preview = book.preview_trades(incoming)
+
+    assert len(preview) == 1
+    assert book.best_ask == (101, 5)
+    assert book.open_order_count == 1
+    assert book.submit(incoming) == list(preview)
+    assert book.best_ask == (101, 2)
+
+
 def test_non_crossing_order_rests_and_can_be_cancelled() -> None:
     book = OrderBook("ACME")
     book.submit(make_order("b1", "buyer", Side.BUY, 99, 4, 1))
@@ -57,3 +82,16 @@ def test_self_cross_is_rejected_without_mutating_book() -> None:
         book.submit(make_order("b1", "same", Side.BUY, 100, 2, 2))
     assert book.open_order_count == 1
     assert book.best_ask == (100, 2)
+
+
+def test_cancelled_orders_do_not_cause_unbounded_heap_growth() -> None:
+    book = OrderBook("ACME")
+    for index in range(100):
+        book.submit(
+            make_order(f"bid-{index}", f"buyer-{index}", Side.BUY, 100 + index, 1, index)
+        )
+    for index in range(100):
+        book.cancel(f"bid-{index}")
+
+    assert book.open_order_count == 0
+    assert book.heap_entry_count <= 64

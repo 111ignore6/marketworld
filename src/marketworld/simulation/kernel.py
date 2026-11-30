@@ -52,7 +52,10 @@ class SimulationKernel:
                 break
             self.step()
             executed += 1
-        if until is not None:
+
+        # Do not advance past an event that was left pending because max_events
+        # was reached. Advancing to 'until' is safe only when no due event remains.
+        if until is not None and (not self._queue or self._queue[0].tick > until):
             self.now = max(self.now, until)
         return executed
 

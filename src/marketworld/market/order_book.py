@@ -1,7 +1,7 @@
 """Deterministic price-time-priority continuous limit order book."""
 
 from dataclasses import dataclass
-from heapq import heappop, heappush
+from heapq import heapify, heappop, heappush
 
 from marketworld.market.models import Order, Side, Trade
 
@@ -14,7 +14,7 @@ class _RestingOrder:
 
 
 class OrderBook:
-    """Single-instrument order book with lazy heap deletion and price-time priority."""
+    """Single-instrument order book with price-time priority and bounded lazy deletion."""
 
     def __init__(self, instrument_id: str) -> None:
         if not instrument_id:
@@ -26,13 +26,14 @@ class OrderBook:
         self._seen_order_ids: set[str] = set()
         self._next_sequence = 0
         self._next_trade_number = 0
+        self._active_count = {Side.BUY: 0, Side.SELL: 0}
+        self._stale_count = {Side.BUY: 0, Side.SELL: 0}
 
     def preview_trades(self, order: Order) -> tuple[Trade, ...]:
         """Calculate fills without mutating the book.
 
-        A small frontier heap walks the existing binary heap in priority order.
-        It visits only the best candidates needed to fill the incoming order,
-        avoiding a full order-book copy or sort for transaction preflight.
+        A frontier heap walks the existing binary heap in priority order. It
+        visits only the best candidates needed to fill the incoming order.
         """
         self._validate_order(order)
         opposing_side = Side.SELL if order.side is Side.BUY else Side.BUY
@@ -129,6 +130,8 @@ class OrderBook:
             resting.remaining -= trade.quantity
             if resting.remaining == 0:
                 del self._resting[resting_id]
+                self._active_count[resting.order.side] -= 1
+                self._stale_count[resting.order.side] += 1
 
         self._seen_order_ids.add(order.order_id)
         self._next_trade_number += len(trades)
@@ -136,7 +139,11 @@ class OrderBook:
             resting_order = _RestingOrder(order, remaining, self._next_sequence)
             self._next_sequence += 1
             self._resting[order.order_id] = resting_order
+            self._active_count[order.side] += 1
             self._push(resting_order)
+
+        self._compact_if_needed(Side.BUY)
+        self._compact_if_needed(Side.SELL)
 
     def cancel(self, order_id: str) -> tuple[Order, int]:
         """Remove a live order and return its original order and remaining quantity."""
@@ -144,6 +151,9 @@ class OrderBook:
             resting = self._resting.pop(order_id)
         except KeyError as exc:
             raise KeyError(f"no live order with id {order_id}") from exc
+        self._active_count[resting.order.side] -= 1
+        self._stale_count[resting.order.side] += 1
+        self._compact_if_needed(resting.order.side)
         return resting.order, resting.remaining
 
     def remaining_for(self, order_id: str) -> int | None:
@@ -171,9 +181,28 @@ class OrderBook:
             resting = self._resting.get(order_id)
             if resting is None or resting.sequence != sequence:
                 heappop(heap)
+                self._stale_count[side] = max(0, self._stale_count[side] - 1)
                 continue
             return resting
         return None
+
+    def _compact_if_needed(self, side: Side) -> None:
+        if self._stale_count[side] <= max(64, self._active_count[side]):
+            return
+        heap = self._heap(side)
+        heap[:] = [
+            (
+                -resting.order.price_ticks
+                if side is Side.BUY
+                else resting.order.price_ticks,
+                resting.sequence,
+                resting.order.order_id,
+            )
+            for resting in self._resting.values()
+            if resting.order.side is side
+        ]
+        heapify(heap)
+        self._stale_count[side] = 0
 
     @staticmethod
     def _crosses(incoming: Order, resting: Order) -> bool:
@@ -198,3 +227,7 @@ class OrderBook:
     @property
     def open_order_count(self) -> int:
         return len(self._resting)
+
+    @property
+    def heap_entry_count(self) -> int:
+        return len(self._bids) + len(self._asks)

@@ -17,3 +17,17 @@ def test_run_until_leaves_future_event_pending() -> None:
     assert kernel.run(until=4) == 0
     assert kernel.now == 4
     assert kernel.pending_events == 1
+
+
+def test_event_limit_does_not_advance_past_pending_due_events() -> None:
+    kernel = SimulationKernel()
+    kernel.schedule(2, "first", lambda _: None)
+    kernel.schedule(3, "second", lambda _: None)
+
+    assert kernel.run(until=10, max_events=1) == 1
+    assert kernel.now == 2
+    assert kernel.pending_events == 1
+
+    assert kernel.run(until=10) == 1
+    assert kernel.now == 10
+    assert kernel.pending_events == 0
