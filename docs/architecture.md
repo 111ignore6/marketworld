@@ -73,6 +73,22 @@ timeline event and writes the compressed blob. The marker binds the checkpoint
 to the preceding timeline sequence/hash, lifecycle status, tick, compression
 format, and SHA-256 blob digest. The blob also carries its base sequence/hash.
 
+Automatic cadence is an operational policy, not part of the experiment's
+economic configuration. The default threshold is 1,000 durable timeline records
+after the latest checkpoint marker. Configure it with
+`MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS`; set it to `0`, `off`, `disabled`
+or `none` to disable automatic snapshots. Programmatic users can pass
+`checkpoint_interval_events` to `RunManager`.
+
+A due checkpoint is created only after `advance_run` has durably recorded its
+clock-advance transition. Participant order and cancellation requests never
+perform snapshot serialization or compression. If participant actions cross
+the threshold, the checkpoint remains due until the next advance boundary.
+The operator CLI's `status` output reports the interval, last marker, records
+since the marker, due state and any deferred serialization error. Unsupported
+or oversized snapshots are logged and retried at the next advance boundary;
+uncertain SQLite write failures still quarantine the run.
+
 Recovery always verifies the complete timeline hash chain first. It then tries
 the two newest retained checkpoint blobs, newest first. A candidate is accepted
 only when its blob digest, timeline marker, base sequence/hash, configuration,
@@ -85,9 +101,10 @@ timeline even when their old state blobs are pruned.
 Checkpoint insertion and retention are transactional: the newest two state
 blobs are kept by default, and older blobs are deleted in the same transaction
 as a new checkpoint write. This bounds duplicate snapshot storage while
-preserving the complete timeline evidence. The operator-triggered
-`checkpoint-run` command remains manual; automatic scheduling is not yet
-implemented. Pruned pages enter SQLite's freelist and are reusable immediately;
+preserving the complete timeline evidence. Manual `checkpoint-run` remains
+available for an operator-selected stable boundary. Automatic checkpoints are
+serviced at committed advance boundaries according to the event-count policy
+above. Pruned pages enter SQLite's freelist and are reusable immediately;
 file shrinkage is incremental rather than guaranteed at deletion time.
 
 Checkpoints accelerate simulation reconstruction but do not eliminate the full
