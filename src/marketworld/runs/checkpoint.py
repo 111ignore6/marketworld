@@ -256,7 +256,11 @@ def _drain_mapping(
 
 
 def _restore_ledger(
-    value: object, instrument_ids: set[str], *, consume: bool = False
+    value: object,
+    instrument_ids: set[str],
+    *,
+    consume: bool = False,
+    journal_source: Iterable[JournalEntry] | None = None,
 ) -> PortfolioLedger:
     """Rebuild the ledger, optionally consuming decoded JSON to cap peak memory."""
     data = _mapping(value, "ledger")
@@ -363,51 +367,90 @@ def _restore_ledger(
         if consume:
             item.clear()
 
-    journal_value = data.pop("journal") if consume else data.get("journal")
-    journal_raw = _sequence(journal_value, "ledger.journal")
     journal = _CompactJournal()
     journal_balances: dict[tuple[str, str], int] = defaultdict(int)
-    for offset, raw in enumerate(_drain_records(journal_raw, consume)):
-        entry_index = offset + 1
-        item = _mapping(raw, "journal entry")
-        postings_value = (
-            item.pop("postings") if consume else item.get("postings")
+    if data.get("journal_externalized") is True:
+        if journal_source is None or "journal" in data:
+            raise CheckpointError("externalized journal requires a durable reconstruction source")
+        expected_journal_digest = _text(
+            data.get("journal_digest"), "ledger.journal_digest"
         )
-        postings_raw = _sequence(postings_value, "journal postings")
-        postings: list[JournalPosting] = []
-        for posting_raw in _drain_records(postings_raw, consume):
-            posting = _mapping(posting_raw, "journal posting")
-            account_id = _text(posting.get("account_id"), "posting.account_id")
-            asset = _text(posting.get("asset"), "posting.asset")
-            delta = _integer(posting.get("delta"), "posting.delta")
-            if account_id not in accounts:
-                raise CheckpointError(f"journal references unknown account {account_id}")
-            if asset != "CASH" and not (
-                asset.startswith("POSITION:")
-                and asset.removeprefix("POSITION:") in instrument_ids
-            ):
-                raise CheckpointError(f"journal references unknown asset {asset}")
-            postings.append(JournalPosting(account_id, asset, delta))
-            journal_balances[(account_id, asset)] += delta
-            if consume:
-                posting.clear()
-        try:
-            PortfolioLedger._validate_balanced(postings)
-        except RuntimeError as exc:
-            raise CheckpointError("journal contains an unbalanced entry") from exc
-        entry_id = _text(item.get("entry_id"), "journal entry.entry_id")
-        if entry_id != f"J{entry_index:012d}":
-            raise CheckpointError("journal entry sequence is not contiguous")
-        journal.append(
-            JournalEntry(
-                entry_id,
-                _text(item.get("reason"), "journal.reason"),
-                _text(item.get("reference_id"), "journal.reference_id"),
-                tuple(postings),
-            )
-        )
+        for offset, entry in enumerate(journal_source):
+            entry_index = offset + 1
+            if not isinstance(entry, JournalEntry):
+                raise CheckpointError("journal reconstruction source returned an invalid entry")
+            if entry.entry_id != f"J{entry_index:012d}":
+                raise CheckpointError("reconstructed journal sequence is not contiguous")
+            if entry.reason not in {"account_opening", "trade_settlement"}:
+                raise CheckpointError("reconstructed journal contains an unknown reason")
+            postings = list(entry.postings)
+            if not postings:
+                raise CheckpointError("reconstructed journal entry has no postings")
+            for posting in postings:
+                if posting.account_id not in accounts:
+                    raise CheckpointError(
+                        f"journal references unknown account {posting.account_id}"
+                    )
+                if posting.asset != "CASH" and not (
+                    posting.asset.startswith("POSITION:")
+                    and posting.asset.removeprefix("POSITION:") in instrument_ids
+                ):
+                    raise CheckpointError(f"journal references unknown asset {posting.asset}")
+                journal_balances[(posting.account_id, posting.asset)] += posting.delta
+            try:
+                PortfolioLedger._validate_balanced(postings)
+            except RuntimeError as exc:
+                raise CheckpointError("journal contains an unbalanced entry") from exc
+            journal.append(entry)
+        if _journal_fingerprint(journal) != expected_journal_digest:
+            raise CheckpointError("reconstructed journal fingerprint does not match checkpoint")
         if consume:
-            item.clear()
+            data.pop("journal_externalized", None)
+            data.pop("journal_digest", None)
+    else:
+        journal_value = data.pop("journal") if consume else data.get("journal")
+        journal_raw = _sequence(journal_value, "ledger.journal")
+        for offset, raw in enumerate(_drain_records(journal_raw, consume)):
+            entry_index = offset + 1
+            item = _mapping(raw, "journal entry")
+            postings_value = (
+                item.pop("postings") if consume else item.get("postings")
+            )
+            postings_raw = _sequence(postings_value, "journal postings")
+            postings: list[JournalPosting] = []
+            for posting_raw in _drain_records(postings_raw, consume):
+                posting = _mapping(posting_raw, "journal posting")
+                account_id = _text(posting.get("account_id"), "posting.account_id")
+                asset = _text(posting.get("asset"), "posting.asset")
+                delta = _integer(posting.get("delta"), "posting.delta")
+                if account_id not in accounts:
+                    raise CheckpointError(f"journal references unknown account {account_id}")
+                if asset != "CASH" and not (
+                    asset.startswith("POSITION:")
+                    and asset.removeprefix("POSITION:") in instrument_ids
+                ):
+                    raise CheckpointError(f"journal references unknown asset {asset}")
+                postings.append(JournalPosting(account_id, asset, delta))
+                journal_balances[(account_id, asset)] += delta
+                if consume:
+                    posting.clear()
+            try:
+                PortfolioLedger._validate_balanced(postings)
+            except RuntimeError as exc:
+                raise CheckpointError("journal contains an unbalanced entry") from exc
+            entry_id = _text(item.get("entry_id"), "journal entry.entry_id")
+            if entry_id != f"J{entry_index:012d}":
+                raise CheckpointError("journal entry sequence is not contiguous")
+            journal.append(
+                JournalEntry(
+                    entry_id,
+                    _text(item.get("reason"), "journal.reason"),
+                    _text(item.get("reference_id"), "journal.reference_id"),
+                    tuple(postings),
+                )
+            )
+            if consume:
+                item.clear()
     entry_sequence = _integer(data.get("entry_sequence"), "ledger.entry_sequence", 0)
     if entry_sequence != len(journal):
         raise CheckpointError("ledger journal cursor does not match its entries")
@@ -510,6 +553,7 @@ def _restore_market(
     current_tick: int,
     *,
     consume: bool = False,
+    journal_source: Iterable[JournalEntry] | None = None,
 ) -> Market:
     data = _mapping(value, "market")
     revision = _integer(data.get("revision"), "market.revision", 0)
@@ -685,7 +729,10 @@ def _restore_market(
         exchange_data.pop("ledger") if consume else exchange_data.get("ledger")
     )
     ledger = _restore_ledger(
-        ledger_value, set(instrument_ids), consume=consume
+        ledger_value,
+        set(instrument_ids),
+        consume=consume,
+        journal_source=journal_source,
     )
     if len(ledger._reservations) != len(live_map) or any(
         order_id not in live_map for order_id in ledger._reservations
@@ -801,6 +848,7 @@ def restore_run_state(
     registry: ScenarioEventRegistry,
     *,
     consume_state: bool = False,
+    journal_source: Iterable[JournalEntry] | None = None,
 ) -> ExperimentRun:
     """Restore a run; consume_state releases decoded JSON records in place.
 
@@ -839,7 +887,11 @@ def restore_run_state(
     run._status = status
     market_value = data.pop("market") if consume_state else data.get("market")
     run._market = _restore_market(
-        config, market_value, now, consume=consume_state
+        config,
+        market_value,
+        now,
+        consume=consume_state,
+        journal_source=journal_source,
     )
     participant_ids_value = (
         data.pop("participant_ids")
