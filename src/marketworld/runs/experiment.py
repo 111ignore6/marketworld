@@ -9,7 +9,7 @@ from threading import RLock
 from marketworld.market.accounting import AccountState
 from marketworld.market.exchange import Cancellation
 from marketworld.market.instruments import InstrumentSpec
-from marketworld.market.market import Market, MarketSnapshot
+from marketworld.market.market import Market, MarketSnapshot, PortfolioValuation
 from marketworld.market.models import Order, Trade
 from marketworld.scenarios.events import ScenarioEvent, ScenarioEventRegistry
 from marketworld.scenarios.randomness import SeededRandomStreams
@@ -218,6 +218,11 @@ class ExperimentRun:
         with self._lock:
             self._require_status(RunStatus.RUNNING)
             self._market.set_trading_halt(instrument_id, halted, reason)
+
+    def value_portfolio(self, participant_id: str) -> tuple[int, PortfolioValuation]:
+        """Return the logical tick and atomic valuation without advancing time."""
+        with self._lock:
+            return self._kernel.now, self._market.value_portfolio(participant_id)
 
     def account(self, participant_id: str) -> AccountState:
         with self._lock:
