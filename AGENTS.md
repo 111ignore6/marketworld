@@ -41,7 +41,8 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 | src/marketworld/storage/sqlite.py | 数据库、事务、证据链、规范化成交、检查点存储与保留 | test_storage.py、test_persistence.py、test_write_fencing.py、test_checkpoint_persistence.py |
 | src/marketworld/evaluation/metrics.py | 独立收益与风险指标 | test_evaluation.py、test_equity_sampling.py |
 | src/marketworld/api/app.py | 参赛 HTTP 接口 | test_api.py |
-| src/marketworld/cli.py | 本地操作者命令与检查点进度状态 | test_cli.py |\n| src/marketworld/settings.py | API/CLI 共享运行设置与检查点调度环境变量 | test_settings.py |
+| src/marketworld/cli.py | 本地操作者命令与检查点进度状态 | test_cli.py |
+| src/marketworld/settings.py | API/CLI 共享运行设置与检查点调度环境变量 | test_settings.py |
 | src/marketworld/benchmarks/profile.py | 撮合吞吐和基础存储基线 | test_benchmark_profile.py |
 | src/marketworld/benchmarks/checkpoints.py | 检查点创建、压缩、完整重放与后缀恢复对比 | test_checkpoint_benchmark.py |
 | docs/ | 设计、规则、路线、基线数据 | 与源代码同步 |
