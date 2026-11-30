@@ -71,20 +71,19 @@ A manual checkpoint remains available at a stable run boundary:
 marketworld checkpoint-run --run-id demo
 ```
 
-The branch includes a manually triggered `long-cycle-stress` workflow.
-GitHub exposes `workflow_dispatch` after the workflow is present on the
-repository's default branch; until then, run the local command below. Its
-default workload is 50,000 matched pairs (100,000 durable participant-action
-records), comparing checkpoint recovery with full replay on identical evidence.
+The branch includes a `long-cycle-stress` workflow for the 100,000-action recovery profile. It runs automatically for relevant storage/checkpoint changes and can also be started manually. Its workload compares checkpoint recovery with full replay on identical evidence.
 
 ```bash
 python -m marketworld.benchmarks.checkpoints --pairs 50000
 ```
 
-The current uncompressed checkpoint budget is 64 MiB. Larger workloads may
-exceed it and are rejected explicitly; a 1,000,000-action profile is not yet
-certified under that limit. Do not interpret a size-budget rejection as a
-corrupt timeline or weaken the limit without measuring restore memory.
+The one-million-action stress workflow is intentionally manual-only because it is a long-running certification gate. GitHub exposes `workflow_dispatch` after the workflow is present on the repository's default branch; until then, run the local command below.
+
+```bash
+python -m marketworld.benchmarks.checkpoints --pairs 500000
+```
+
+The current uncompressed checkpoint budget is 64 MiB. A profile-v5 one-million-action run on the preceding code revision produced a 6.28 MB uncompressed checkpoint and completed exact checkpoint/full-replay state comparison; the post-fix current-branch rerun is still pending. That workload uses one instrument and two participants, so it does not certify more complex market shapes. Do not weaken the size limit without measuring restore memory.
 
 For local evaluation, enable `--equity-sample-interval-ticks` when creating a run (it must divide the duration), complete the run with `advance-run`, then use `marketworld evaluate-run --run-id demo --participant-id buyer --include-curve`. See [evaluation contract](docs/evaluation.md).
 
