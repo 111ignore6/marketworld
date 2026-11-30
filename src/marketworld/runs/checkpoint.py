@@ -19,12 +19,12 @@ from typing import Any, cast
 
 from marketworld.evaluation.metrics import EquityPoint
 from marketworld.market.accounting import (
-    _CompactJournal,
     AccountState,
     JournalEntry,
     JournalPosting,
     OrderReservation,
     PortfolioLedger,
+    _CompactJournal,
 )
 from marketworld.market.exchange import Exchange
 from marketworld.market.market import Market, _InstrumentState
