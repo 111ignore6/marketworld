@@ -20,11 +20,11 @@ Code/test commit: `73cf356e97d2d7de3d541a0ebaf1b5f196040cdc`
 
 ## CI certification
 
-- Quality workflow #345: passed.
+- Quality workflow #353: passed.
 - Ruff: passed.
 - Mypy: passed.
 - Pytest: **143 passed, 1 warning**.
-- Performance workflow #135: passed; both 1k and 5k checkpoint profiles completed and uploaded artifacts.
+- Performance workflow #139: passed; both 1k and 5k checkpoint profiles completed and uploaded artifacts.
 - Environment: GitHub-hosted Ubuntu, Python 3.12.16, SQLite 3.46.1, 2 vCPUs.
 
 The single warning is the existing Starlette deprecation warning for its `httpx` TestClient integration; it does not affect the test result.
