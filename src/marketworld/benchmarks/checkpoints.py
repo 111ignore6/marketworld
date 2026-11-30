@@ -43,7 +43,7 @@ from marketworld.storage.sqlite import SQLiteStore
 RUN_ID = "checkpoint-profile"
 INSTRUMENT_ID = "MW-CHECKPOINT"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 3
+PROFILE_VERSION = 4
 
 
 class _TimedSQLiteStore(SQLiteStore):
@@ -205,7 +205,7 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
         run = manager.get_run(RUN_ID)
         if run.market_revision != pairs * 2:
             raise RuntimeError("prepared run has an unexpected market revision")
-        final_state = run.export_state()
+        final_state = run.export_state(include_journal=False)
         state_fingerprint = _state_fingerprint(final_state)
         del final_state
 
@@ -260,7 +260,7 @@ def _recover_database(database_path: Path) -> tuple[dict[str, object], str]:
         run = manager.get_run(RUN_ID)
         if run.market_revision <= 0:
             raise RuntimeError("recovered run has no market activity")
-        state = run.export_state()
+        state = run.export_state(include_journal=False)
         state_fingerprint = _state_fingerprint(state)
         del state
         return (
@@ -445,8 +445,10 @@ def run_checkpoint_profile(workdir: Path, pairs: int) -> dict[str, object]:
                 "the interpreter and native allocations. No fixed threshold is asserted."
             ),
             (
-                "State equivalence uses SHA-256 over canonical JSON emitted incrementally; "
-                "the benchmark does not materialize a second serialized state copy."
+                "State equivalence fingerprints the compact exported state, including "
+                "the canonical digest of the complete accounting journal. Separate "
+                "persistence tests compare every restored journal entry; the benchmark "
+                "does not materialize a second full journal object tree."
             ),
         ],
     }
