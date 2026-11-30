@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import zlib
+from io import BytesIO
 from collections import defaultdict
 from hashlib import sha256
 from heapq import heapify
@@ -983,20 +984,29 @@ def restore_run_state(
 
 
 def encode_checkpoint(state: dict[str, object]) -> bytes:
-    """Encode a checkpoint as bounded canonical JSON compressed with zlib."""
+    """Encode bounded canonical JSON incrementally to avoid a full raw-byte copy."""
+    encoder = json.JSONEncoder(
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    compressor = zlib.compressobj(level=6)
+    output = BytesIO()
+    uncompressed_size = 0
     try:
-        raw = json.dumps(
-            state,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode("utf-8")
+        for chunk in encoder.iterencode(state):
+            raw_chunk = chunk.encode("utf-8")
+            uncompressed_size += len(raw_chunk)
+            if uncompressed_size > MAX_CHECKPOINT_BYTES:
+                raise CheckpointError("checkpoint exceeds the uncompressed size budget")
+            output.write(compressor.compress(raw_chunk))
+        output.write(compressor.flush())
     except (TypeError, ValueError) as exc:
+        if isinstance(exc, CheckpointError):
+            raise
         raise CheckpointError("checkpoint state is not finite JSON") from exc
-    if len(raw) > MAX_CHECKPOINT_BYTES:
-        raise CheckpointError("checkpoint exceeds the uncompressed size budget")
-    return zlib.compress(raw, level=6)
+    return output.getvalue()
 
 
 def decode_checkpoint(blob: bytes) -> dict[str, object]:
