@@ -75,6 +75,14 @@ class EquitySample:
     market_revision: int
 
 
+@dataclass(frozen=True, slots=True)
+class StartPlan:
+    run_id: str
+    market_revision: int
+    participant_ids: tuple[str, ...]
+    initial_samples: tuple[tuple[str, EquitySample], ...]
+
+
 RunEventHandler = Callable[["ExperimentRun"], None]
 
 
@@ -175,24 +183,47 @@ class ExperimentRun:
             self._scenario_event_ids.add(event.event_id)
             return sequence
 
-    def start(self) -> None:
+    def plan_start(self) -> StartPlan:
+        """Validate starting conditions without changing the experiment."""
         with self._lock:
             self._require_status(RunStatus.CREATED)
             interval = self.config.equity_sample_interval_ticks
+            participants = tuple(sorted(self._participant_ids))
+            samples: list[tuple[str, EquitySample]] = []
             if interval is not None:
-                count = (self.config.duration_ticks // interval + 1) * len(self._participant_ids)
+                count = (self.config.duration_ticks // interval + 1) * len(participants)
                 if count > MAX_EQUITY_SAMPLES:
                     raise ValueError("equity sampling exceeds the per-run sample budget")
-                initial = {
-                    pid: self._market.value_portfolio(pid)
-                    for pid in sorted(self._participant_ids)
-                }
-                self._equity_samples = {
-                    pid: [EquitySample(EquityPoint(0, mark.equity_minor), mark.market_revision)]
-                    for pid, mark in initial.items()
-                }
+                for pid in participants:
+                    mark = self._market.value_portfolio(pid)
+                    samples.append(
+                        (pid, EquitySample(EquityPoint(0, mark.equity_minor), mark.market_revision))
+                    )
+            return StartPlan(
+                self.config.run_id, self._market.revision, participants, tuple(samples)
+            )
+
+    def apply_start(self, plan: StartPlan) -> None:
+        """Apply a preflighted start under the caller's run ownership boundary."""
+        with self._lock:
+            self._require_status(RunStatus.CREATED)
+            if (
+                plan.run_id != self.config.run_id
+                or plan.market_revision != self._market.revision
+                or plan.participant_ids != tuple(sorted(self._participant_ids))
+            ):
+                raise RuntimeError("start plan no longer matches the experiment")
+            self._equity_samples = {
+                pid: [sample] for pid, sample in plan.initial_samples
+            }
+            interval = self.config.equity_sample_interval_ticks
+            if interval is not None:
                 self._next_equity_tick = interval
             self._status = RunStatus.RUNNING
+
+    def start(self) -> None:
+        with self._lock:
+            self.apply_start(self.plan_start())
 
     def pause(self) -> None:
         with self._lock:
