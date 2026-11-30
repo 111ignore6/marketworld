@@ -1,5 +1,6 @@
-"""Transactional in-memory exchange coordinating matching and settlement."""
+"""Multi-instrument market engine with shared participant portfolios."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from threading import RLock
 
@@ -16,19 +17,34 @@ class Cancellation:
 
 
 class Exchange:
-    """Single-instrument exchange with preflighted, lock-protected state changes.
+    """Multi-instrument exchange with shared cash, inventory, and fee ledger.
 
-    Matching is previewed without mutation. The ledger simulates the action using
-    copies of only touched accounts and reservations; after successful preflight,
-    the real book and ledger are committed under one exchange lock. The journal
-    is append-only and is never copied for each participant action.
+    Each instrument has its own order book, but all books share one participant
+    ledger. Matching is previewed without mutation. The ledger simulates the
+    action using copies of only touched accounts and reservations; after
+    successful preflight, book and ledger changes are committed under one lock.
+    The append-only journal is never copied for each participant action.
     """
 
-    def __init__(self, instrument_id: str, fee_bps: int = 0) -> None:
-        self.instrument_id = instrument_id
-        self._book = OrderBook(instrument_id)
+    def __init__(self, instrument_ids: str | Iterable[str], fee_bps: int = 0) -> None:
+        identifiers = (instrument_ids,) if isinstance(instrument_ids, str) else tuple(instrument_ids)
+        if not identifiers or any(not item for item in identifiers):
+            raise ValueError("at least one non-empty instrument id is required")
+        if len(set(identifiers)) != len(identifiers):
+            raise ValueError("instrument ids must be unique")
+        self.instrument_ids = identifiers
+        self._books = {instrument_id: OrderBook(instrument_id) for instrument_id in identifiers}
         self._ledger = PortfolioLedger(fee_bps)
+        self._seen_order_ids: set[str] = set()
+        self._live_order_instrument: dict[str, str] = {}
         self._lock = RLock()
+
+    @property
+    def instrument_id(self) -> str:
+        """Compatibility convenience for a single-instrument exchange."""
+        if len(self.instrument_ids) != 1:
+            raise ValueError("exchange has multiple instruments; use instrument_ids")
+        return self.instrument_ids[0]
 
     def register_participant(
         self,
@@ -37,49 +53,73 @@ class Exchange:
         positions: dict[str, int] | None = None,
     ) -> None:
         with self._lock:
-            self._ledger.register_account(participant_id, cash_minor, positions)
+            initial_positions = positions or {}
+            unknown = set(initial_positions).difference(self._books)
+            if unknown:
+                raise ValueError(f"positions reference unknown instruments: {sorted(unknown)}")
+            self._ledger.register_account(participant_id, cash_minor, initial_positions)
 
     def submit_order(self, order: Order) -> list[Trade]:
         with self._lock:
-            if order.instrument_id != self.instrument_id:
-                raise ValueError("order instrument does not match exchange")
-            planned_trades = self._book.preview_trades(order)
+            if order.order_id in self._seen_order_ids:
+                raise ValueError(f"duplicate order id: {order.order_id}")
+            book = self._book_for(order.instrument_id)
+            planned_trades = book.preview_trades(order)
             self._ledger.validate_order_and_trades(order, planned_trades)
 
-            # Both operations are now prevalidated against the same locked state.
             self._ledger.reserve_order(order)
-            actual_trades = self._book.submit(order)
-            if tuple(actual_trades) != planned_trades:
-                raise RuntimeError("order-book preview diverged from committed matching")
-            for trade in actual_trades:
+            book._commit_preview(order, planned_trades)
+            for trade in planned_trades:
                 self._ledger.settle_trade(trade)
-            return actual_trades
+                for matched_id in (trade.buy_order_id, trade.sell_order_id):
+                    if book.remaining_for(matched_id) is None:
+                        self._live_order_instrument.pop(matched_id, None)
+
+            self._seen_order_ids.add(order.order_id)
+            if book.remaining_for(order.order_id) is not None:
+                self._live_order_instrument[order.order_id] = order.instrument_id
+            return list(planned_trades)
 
     def cancel_order(self, order_id: str) -> Cancellation:
         with self._lock:
+            instrument_id = self._live_order_instrument.get(order_id)
+            if instrument_id is None:
+                raise KeyError(f"no live order with id {order_id}")
+            book = self._books[instrument_id]
             self._ledger.validate_release_order(order_id)
-            order, remaining = self._book.cancel(order_id)
+            order, remaining = book.cancel(order_id)
             released_cash = self._ledger.release_order(order_id)
+            del self._live_order_instrument[order_id]
             return Cancellation(order, remaining, released_cash)
 
     def account(self, participant_id: str) -> AccountState:
         with self._lock:
             return self._ledger.account(participant_id)
 
+    def best_bid_for(self, instrument_id: str) -> tuple[int, int] | None:
+        with self._lock:
+            return self._book_for(instrument_id).best_bid
+
+    def best_ask_for(self, instrument_id: str) -> tuple[int, int] | None:
+        with self._lock:
+            return self._book_for(instrument_id).best_ask
+
+    def open_order_count_for(self, instrument_id: str) -> int:
+        with self._lock:
+            return self._book_for(instrument_id).open_order_count
+
     @property
     def best_bid(self) -> tuple[int, int] | None:
-        with self._lock:
-            return self._book.best_bid
+        return self.best_bid_for(self.instrument_id)
 
     @property
     def best_ask(self) -> tuple[int, int] | None:
-        with self._lock:
-            return self._book.best_ask
+        return self.best_ask_for(self.instrument_id)
 
     @property
     def open_order_count(self) -> int:
         with self._lock:
-            return self._book.open_order_count
+            return sum(book.open_order_count for book in self._books.values())
 
     @property
     def journal(self) -> tuple[JournalEntry, ...]:
@@ -90,3 +130,9 @@ class Exchange:
     def fee_revenue_minor(self) -> int:
         with self._lock:
             return self._ledger.fee_revenue_minor
+
+    def _book_for(self, instrument_id: str) -> OrderBook:
+        try:
+            return self._books[instrument_id]
+        except KeyError as exc:
+            raise ValueError(f"unknown instrument: {instrument_id}") from exc

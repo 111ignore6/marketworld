@@ -82,14 +82,51 @@ class OrderBook:
         return tuple(trades)
 
     def submit(self, order: Order) -> list[Trade]:
-        """Apply a previously previewable order and return its executions."""
         trades = self.preview_trades(order)
+        self._commit_preview(order, trades)
+        return list(trades)
+
+    def _commit_preview(self, order: Order, trades: tuple[Trade, ...]) -> None:
+        """Apply a previously generated preview after validating its references."""
+        self._validate_order(order)
         remaining = order.quantity
+        matched_ids: set[str] = set()
+        for index, trade in enumerate(trades):
+            resting_id = trade.sell_order_id if order.side is Side.BUY else trade.buy_order_id
+            resting = self._resting.get(resting_id)
+            if resting is None or resting_id in matched_ids:
+                raise ValueError("preview references a missing or repeated resting order")
+            expected_buy_id = order.order_id if order.side is Side.BUY else resting_id
+            expected_sell_id = resting_id if order.side is Side.BUY else order.order_id
+            if (
+                trade.trade_id != f"{self.instrument_id}-{self._next_trade_number + index}"
+                or trade.instrument_id != self.instrument_id
+                or trade.buy_order_id != expected_buy_id
+                or trade.sell_order_id != expected_sell_id
+                or trade.buyer_id != (
+                    order.participant_id if order.side is Side.BUY else resting.order.participant_id
+                )
+                or trade.seller_id != (
+                    resting.order.participant_id if order.side is Side.BUY else order.participant_id
+                )
+                or trade.price_ticks != resting.order.price_ticks
+                or trade.quantity <= 0
+                or trade.quantity > resting.remaining
+                or not self._crosses(order, resting.order)
+                or trade.executed_at != max(order.submitted_at, resting.order.submitted_at)
+            ):
+                raise ValueError("preview no longer matches the current order book")
+            if trade.buyer_id == trade.seller_id:
+                raise ValueError("self-trading is not permitted")
+            matched_ids.add(resting_id)
+            remaining -= trade.quantity
+            if remaining < 0:
+                raise ValueError("preview exceeds incoming order quantity")
+
         for trade in trades:
             resting_id = trade.sell_order_id if order.side is Side.BUY else trade.buy_order_id
             resting = self._resting[resting_id]
             resting.remaining -= trade.quantity
-            remaining -= trade.quantity
             if resting.remaining == 0:
                 del self._resting[resting_id]
 
@@ -100,7 +137,6 @@ class OrderBook:
             self._next_sequence += 1
             self._resting[order.order_id] = resting_order
             self._push(resting_order)
-        return list(trades)
 
     def cancel(self, order_id: str) -> tuple[Order, int]:
         """Remove a live order and return its original order and remaining quantity."""
