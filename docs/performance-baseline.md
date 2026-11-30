@@ -76,3 +76,12 @@ The streaming change reduced traced auxiliary memory during hash verification by
 **Important:** this sample demonstrates a substantial memory reduction, not a speed improvement. The single-run timings were slower after the change and are not sufficient to distinguish implementation overhead from shared-runner variance. Larger repeated profiles are being added before making throughput claims. The market's actual reconstructed state, active orders, participants, reservations, and accounting state still consume memory proportional to the simulated world.
 
 For this workload, the main database grew by approximately 1,794,048 bytes across 2,000 actions (about 897 bytes/action). The WAL reached approximately 4.17 MB while the connection was open and was truncated on store close. This is a workload-specific observation, not a universal storage rate or a proof of the 1 GB project budget.
+
+
+## Schema v3 storage correction
+
+The initial schema declared `UNIQUE(run_id, participant_id, action_id)` on the timeline and also created an explicit non-unique `timeline_by_action` index over the exact same columns. SQLite already creates a unique index for the constraint, so the explicit index duplicated index storage and imposed redundant write maintenance on every timeline action.
+
+Schema v3 removes the redundant index. Existing schema-v2 databases are migrated by dropping it; the unique constraint remains the authoritative idempotency index. The migration runs incremental vacuum after dropping the index so free pages can be reclaimed when the database was created with incremental auto-vacuum enabled.
+
+This is a safe physical-layout optimization: it does not remove timeline records, alter event payloads, change hash calculations, or weaken the uniqueness constraint. The profiler will measure the resulting per-action storage delta.

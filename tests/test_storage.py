@@ -164,7 +164,7 @@ def test_storage_uses_wal_and_reports_allocated_size(tmp_path) -> None:
     stats = store.database_stats()
 
     assert stats["journal_mode"] == "wal"
-    assert stats["schema_version"] == 2
+    assert stats["schema_version"] == 3
     assert int(stats["allocated_bytes"]) > 0
     store.close()
 
@@ -267,3 +267,30 @@ def test_iter_timeline_rejects_non_positive_batch_size(tmp_path) -> None:
         tuple(store.iter_timeline("run-1", batch_size=0))
 
     store.close()
+
+
+
+def test_schema_v3_omits_duplicate_action_index_and_migrates_v2(tmp_path) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    store = SQLiteStore(path)
+    store.create_run("run-1", config())
+
+    with store.transaction() as connection:
+        connection.execute(
+            "CREATE INDEX timeline_by_action "
+            "ON timeline(run_id, participant_id, action_id)"
+        )
+        connection.execute("PRAGMA user_version = 2")
+    store.close()
+
+    migrated = SQLiteStore(path)
+    with migrated._connection as connection:
+        index_names = {
+            str(row[1])
+            for row in connection.execute("PRAGMA index_list('timeline')").fetchall()
+        }
+
+    assert migrated.database_stats()["schema_version"] == 3
+    assert "timeline_by_action" not in index_names
+    assert migrated.verify_hash_chain("run-1") is True
+    migrated.close()

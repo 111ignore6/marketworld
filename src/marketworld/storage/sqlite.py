@@ -26,7 +26,7 @@ class SQLiteStore:
     checkpoints are stored separately as compressed opaque blobs.
     """
 
-    SCHEMA_VERSION = 2
+    SCHEMA_VERSION = 3
 
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
@@ -107,8 +107,6 @@ class SQLiteStore:
 
                 CREATE INDEX IF NOT EXISTS timeline_by_tick
                     ON timeline(run_id, tick, sequence);
-                CREATE INDEX IF NOT EXISTS timeline_by_action
-                    ON timeline(run_id, participant_id, action_id);
 
                 CREATE TABLE IF NOT EXISTS action_trades (
                     run_id TEXT NOT NULL,
@@ -143,7 +141,7 @@ class SQLiteStore:
                     FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
                 ) WITHOUT ROWID;
 
-                PRAGMA user_version = 2;
+                PRAGMA user_version = 3;
                 COMMIT;
                 """
                 try:
@@ -158,6 +156,15 @@ class SQLiteStore:
                         "ALTER TABLE timeline ADD COLUMN hash_version INTEGER NOT NULL DEFAULT 1"
                     )
                     connection.execute("PRAGMA user_version = 2")
+                version = 2
+
+            if version == 2:
+                with self.transaction() as connection:
+                    # UNIQUE(run_id, participant_id, action_id) already creates
+                    # the exact index needed by idempotency lookups.
+                    connection.execute("DROP INDEX IF EXISTS timeline_by_action")
+                    connection.execute("PRAGMA user_version = 3")
+                self._connection.execute("PRAGMA incremental_vacuum")
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
