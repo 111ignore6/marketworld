@@ -8,7 +8,7 @@ SQLite-backed participant gateway so engine cost can be distinguished from
 persistence and recovery cost.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
 import argparse
 import json
@@ -167,7 +167,7 @@ def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
         manager.start_run("profile-persisted")
 
         baseline_stats = store.database_stats()
-        samples = array("Q")
+        samples: list[int] = []
         trades = 0
         tracemalloc.start()
         started = time.perf_counter()
