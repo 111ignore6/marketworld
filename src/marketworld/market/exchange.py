@@ -1,10 +1,18 @@
 """Transactional in-memory exchange coordinating matching and settlement."""
 
+from dataclasses import dataclass
 from threading import RLock
 
 from marketworld.market.accounting import AccountState, JournalEntry, PortfolioLedger
 from marketworld.market.models import Order, Trade
 from marketworld.market.order_book import OrderBook
+
+
+@dataclass(frozen=True, slots=True)
+class Cancellation:
+    order: Order
+    remaining_quantity: int
+    released_cash_minor: int
 
 
 class Exchange:
@@ -47,12 +55,12 @@ class Exchange:
                 self._ledger.settle_trade(trade)
             return actual_trades
 
-    def cancel_order(self, order_id: str) -> tuple[Order, int, int]:
+    def cancel_order(self, order_id: str) -> Cancellation:
         with self._lock:
             self._ledger.validate_release_order(order_id)
             order, remaining = self._book.cancel(order_id)
             released_cash = self._ledger.release_order(order_id)
-            return order, remaining, released_cash
+            return Cancellation(order, remaining, released_cash)
 
     def account(self, participant_id: str) -> AccountState:
         with self._lock:
