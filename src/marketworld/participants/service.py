@@ -808,7 +808,8 @@ class RunManager:
                 return None
             # The restored run now owns its domain objects. Release the decoded
             # JSON tree and compressed blob before scanning the timeline prefix.
-            del run_state, envelope, blob, checkpoint
+            checkpoint.pop("state_blob", None)
+            del run_state, envelope, blob
 
             registered: set[str] = set()
             scenario_ids: set[str] = set()
