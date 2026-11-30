@@ -9,7 +9,6 @@ from hashlib import sha256
 from pathlib import Path
 from threading import RLock
 
-
 DEFAULT_CHECKPOINT_RETENTION = 2
 
 
