@@ -454,19 +454,35 @@ class RunManager:
                 raise
 
             if self._store is not None:
-                response = asdict(receipt)
-                trades = cast(list[dict[str, object]], response.pop("trades", []))
-                # These values already have dedicated columns in the timeline.
-                # Keep only receipt-specific fields in response_json.
-                for redundant_field in (
-                    "action_id",
-                    "run_id",
-                    "participant_id",
-                    "action_type",
-                    "accepted",
-                    "accepted_tick",
-                ):
-                    response.pop(redundant_field, None)
+                # Timeline columns hold identity, action type, acceptance and tick.
+                # response_json stores only receipt fields not represented elsewhere.
+                response: dict[str, object] = {
+                    "market_revision": receipt.market_revision,
+                }
+                if receipt.cancelled_order_id is not None:
+                    response["cancelled_order_id"] = receipt.cancelled_order_id
+                if receipt.remaining_quantity is not None:
+                    response["remaining_quantity"] = receipt.remaining_quantity
+                if receipt.released_cash_minor is not None:
+                    response["released_cash_minor"] = receipt.released_cash_minor
+                if receipt.error_code is not None:
+                    response["error_code"] = receipt.error_code
+                if receipt.error_message is not None:
+                    response["error_message"] = receipt.error_message
+                trades: list[dict[str, object]] = [
+                    {
+                        "trade_id": trade.trade_id,
+                        "instrument_id": trade.instrument_id,
+                        "buyer_id": trade.buyer_id,
+                        "seller_id": trade.seller_id,
+                        "price_ticks": trade.price_ticks,
+                        "quantity": trade.quantity,
+                        "buy_order_id": trade.buy_order_id,
+                        "sell_order_id": trade.sell_order_id,
+                        "executed_at": trade.executed_at,
+                    }
+                    for trade in receipt.trades
+                ]
                 try:
                     self._store.record_action(
                         principal.run_id,

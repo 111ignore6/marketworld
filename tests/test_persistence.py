@@ -371,16 +371,7 @@ def test_recovered_receipts_use_compact_response_and_normalized_timeline_fields(
     assert record["participant_id"] == "buyer"
     response = record["response"]
     assert isinstance(response, dict)
-    assert set(response).isdisjoint(
-        {
-            "action_id",
-            "run_id",
-            "participant_id",
-            "action_type",
-            "accepted",
-            "accepted_tick",
-        }
-    )
+    assert set(response) == {"market_revision"}
     assert manager.receipt(buyer, "bid-action") == expected
     store.close()
 

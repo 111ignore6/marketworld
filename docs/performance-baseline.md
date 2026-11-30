@@ -90,3 +90,10 @@ This is a safe physical-layout optimization: it does not remove timeline records
 ## Timeline append query reduction
 
 Timeline append previously read the next sequence with a `MAX(sequence)` query and then read the previous hash with a second descending lookup. The append path now reads both values in one descending primary-key lookup. This removes one database read per timeline append without changing sequence assignment, hash-chain inputs, transaction boundaries, or evidence format.
+
+
+## Compact receipt serialization
+
+The participant gateway no longer calls recursive `dataclasses.asdict` on every action receipt and then discards fields already stored in timeline columns. It constructs the compact response directly and converts only the normalized fill fields that must be written to `action_trades`. This avoids recursively copying the receipt's trade tuple and omits null optional fields from response JSON.
+
+The 1,000-pair / 2,000-action profile measured approximately 749.6 incremental database bytes per action after schema-v3 index removal and compact receipt storage, compared with approximately 845.8 bytes/action before receipt compaction. The 5,000-pair / 10,000-action profile measured approximately 752.4 bytes/action, compared with approximately 865.9 bytes/action before compaction. These correspond to roughly 11–13% lower incremental database growth in these workloads; broader workload families still need measurement.
