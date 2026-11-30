@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from random import Random
 from threading import RLock
-from typing import cast, Self
+from typing import Self, cast
 
 from marketworld.evaluation.metrics import EquityPoint, EvaluationResult, evaluate_equity_curve
 from marketworld.market.accounting import AccountState
