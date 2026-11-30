@@ -9,7 +9,6 @@ import math
 import statistics
 import typing
 
-
 MetricDirection = typing.Literal["higher_is_better", "lower_is_better"]
 
 
