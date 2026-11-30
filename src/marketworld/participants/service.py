@@ -143,7 +143,9 @@ class RunManager:
             or not isinstance(checkpoint_interval_events, int)
             or checkpoint_interval_events <= 0
         ):
-            raise ValueError("checkpoint_interval_events must be a positive integer or None")
+            raise ValueError(
+                "checkpoint_interval_events must be a positive integer or None"
+            )
         self._store = store
         self._checkpoint_interval_events = checkpoint_interval_events
         self._scenario_registry = (
@@ -370,7 +372,10 @@ class RunManager:
         with self._lock:
             run = self._run_for(run_id)
             self._check_fresh(run)
-            enabled = self._store is not None and self._checkpoint_interval_events is not None
+            enabled = (
+                self._store is not None
+                and self._checkpoint_interval_events is not None
+            )
             if self._store is None:
                 head_sequence: int | None = None
                 last_sequence: int | None = None
