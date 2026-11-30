@@ -55,17 +55,34 @@ inconsistent receipts or transition results.
 
 ## Versioned state checkpoints
 
-`ExperimentRun.export_state()` and `ExperimentRun.from_state()` implement
-checkpoint schema v1 using canonical JSON and zlib (`zlib-json-v1`); pickle is
-not used. The state includes instrument marks and halts, each order book's
-price-time priority and sequence cursors, historical order-ID deduplication,
-shared cash/inventory ledger accounts and reservations, the balanced journal,
-market revision, logical clock and pending typed scenario events, Python RNG
-stream states, lifecycle status, and closed equity samples. Opaque callback
-events cannot be checkpointed; failed/quarantined runs cannot be checkpointed.
-Restore validates account balances against the journal, reservation totals
-against accounts, live-order indexes against books, and pending events against
-the registered schema before accepting the state.
+\`ExperimentRun.export_state()` and \`ExperimentRun.from_state()` implement
+checkpoint schema v1 using canonical JSON and zlib (\`zlib-json-v1\`); pickle is
+not used. The in-memory public export remains self-contained and includes the
+balanced accounting journal. Durable SQLite checkpoints use a compact variant:
+they persist instrument marks and halts, order-book state, historical order-ID
+deduplication, current ledger accounts and reservations, market revision,
+logical clock and pending typed scenario events, Python RNG stream states,
+lifecycle status, closed equity samples, and a canonical SHA-256 digest of the
+journal, but omit the repeated journal records themselves.
+
+During durable recovery, the journal is reconstructed by streaming original
+participant-registration allocations and normalized trade rows from SQLite in
+timeline order. Each opening allocation and settlement is rebuilt as its
+original balanced posting sequence. The reconstructed journal is stored in the
+columnar in-memory representation and its canonical digest must match the
+checkpoint before the snapshot is accepted. This avoids materializing the
+historical journal as a large JSON object tree while preserving the full
+accounting history and balance reconciliation. A missing source, malformed
+trade, unbalanced entry, or digest mismatch rejects that checkpoint candidate
+and causes recovery to try an earlier valid snapshot or full replay. This
+externalized representation is for durable checkpoints; standalone
+\`from_state\` exports remain self-contained unless a reconstruction source
+is explicitly supplied.
+
+Opaque callback events cannot be checkpointed; failed/quarantined runs cannot
+be checkpointed. Restore validates account balances against the journal,
+reservation totals against accounts, live-order indexes against books, and
+pending events against the registered schema before accepting the state.
 
 `marketworld checkpoint-run --run-id RUN_ID` creates an operator-triggered
 checkpoint. In one SQLite transaction, the store appends a `checkpoint_created`
@@ -110,19 +127,20 @@ file shrinkage is incremental rather than guaranteed at deletion time.
 Checkpoint recovery uses a consuming restore path for freshly decoded
 checkpoint payloads. Large JSON record lists are converted in order and their
 decoded source records are released as they are consumed; the restored ledger
-still retains the complete journal. The public in-memory `from_state` path
-remains non-consuming. Recovery fetches checkpoint sequence numbers first and
-loads one blob at a time, rather than materializing both retained blobs. Checkpoint
-encoding also feeds canonical JSON chunks directly into zlib instead of first
-allocating a second complete uncompressed byte string.
+retains the complete journal in compact columnar memory. The public in-memory
+`from_state` path remains non-consuming. Recovery fetches checkpoint sequence
+numbers first and loads one blob at a time, rather than materializing both
+retained blobs. Checkpoint encoding feeds canonical JSON chunks directly into
+zlib instead of first allocating a second complete uncompressed byte string.
 
 Checkpoints accelerate simulation reconstruction but do not eliminate the full
-hash-chain scan or prefix validation. The current snapshot includes the
-accounting journal, so its compressed size grows with historical accounting
-activity. The uncompressed checkpoint budget is 64 MiB; workloads beyond it are
-rejected explicitly until a larger-state representation has been measured and
-certified. External archive signatures and multi-process ownership remain
-future work.
+hash-chain scan or prefix validation. Durable checkpoint size no longer grows
+linearly with historical journal JSON; the journal digest is computed
+incrementally and the source evidence is streamed during restore. Current
+snapshot size still grows with live accounts, reservations, order books,
+pending events and equity samples. The uncompressed checkpoint budget remains
+64 MiB and is still enforced. External archive signatures and multi-process
+ownership remain future work.
 
 ## Storage lifecycle
 
