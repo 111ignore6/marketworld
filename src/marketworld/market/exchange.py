@@ -27,7 +27,11 @@ class Exchange:
     """
 
     def __init__(self, instrument_ids: str | Iterable[str], fee_bps: int = 0) -> None:
-        identifiers = (instrument_ids,) if isinstance(instrument_ids, str) else tuple(instrument_ids)
+        identifiers = (
+            (instrument_ids,)
+            if isinstance(instrument_ids, str)
+            else tuple(instrument_ids)
+        )
         if not identifiers or any(not item for item in identifiers):
             raise ValueError("at least one non-empty instrument id is required")
         if len(set(identifiers)) != len(identifiers):
