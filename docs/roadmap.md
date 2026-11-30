@@ -26,13 +26,17 @@
 - [x] Atomic database transaction for action, receipt, and normalized trade records.
 - [x] Hash-chained run timeline.
 - [x] Process-restart recovery by deterministic replay.
-- [ ] Plan-record-apply command boundary for crash-safe state transitions.
+- [x] Plan-record-apply boundary for start, pause and resume; immutable start preflight.
+- [x] Last-committed-prefix failure policy and quarantine of partially applied commands.
+- [ ] Extend plan-record-apply to orders, cancellations, scenario application and clock advance.
 - [ ] Periodic checkpoint export/import and independent archive restore.
 - [x] Streaming hash-chain verification and bounded-batch timeline replay.
 - [x] On-demand historical receipt loading instead of recovery-time receipt caching.
 - [x] Transactional expected-head write fencing and stale-manager quarantine.
 - [ ] Multi-process run ownership and lease enforcement (fencing epoch, renewals, takeover).
-- [ ] Compare replayed fills, cancellation and advance results against durable evidence.
+- [x] Compare replayed full receipts, ordered fills, cancellation and advance results against durable evidence.
+- [x] Preserve original registration order during replay.
+- [ ] Execute and certify replay fault-injection tests in a clean Python 3.12 environment.
 - [x] Transactional local timeline-head anchor and suffix truncation detection.
 - [x] Durable receipt cache elimination and uncertain-write quarantine.
 - [ ] Independently anchored exported run manifest.
