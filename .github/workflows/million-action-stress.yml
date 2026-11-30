@@ -1,12 +1,8 @@
 name: million-action-stress
 
 on:
-  push:
-    branches: ["work/clean-foundation"]
-    paths:
-      - ".github/workflows/million-action-stress.yml"
-      - "src/marketworld/benchmarks/checkpoints.py"
-      - "src/marketworld/storage/sqlite.py"
+  # This workload is intentionally manual: one million durable actions is a
+  # long-running certification gate, not a per-commit regression test.
   workflow_dispatch:
     inputs:
       pairs:
