@@ -113,24 +113,26 @@ class _CompactJournal:
         expected_id = f"J{len(self) + 1:012d}"
         if entry.entry_id != expected_id:
             raise LedgerInvariantError("journal entry sequence is not contiguous")
-        self._reasons.append(entry.reason)
-        self._reference_ids.append(entry.reference_id)
-        try:
-            for posting in entry.postings:
-                self._posting_accounts.append(
-                    self._intern(
-                        posting.account_id, self._account_ids, self._account_indexes
-                    )
-                )
-                self._posting_assets.append(
-                    self._intern(posting.asset, self._asset_ids, self._asset_indexes)
-                )
-                self._posting_deltas.append(posting.delta)
-            self._posting_offsets.append(len(self._posting_deltas))
-        except OverflowError as exc:
+        if any(
+            posting.delta < -(1 << 63) or posting.delta > (1 << 63) - 1
+            for posting in entry.postings
+        ):
             raise LedgerInvariantError(
                 "journal posting exceeds compact integer storage bounds"
-            ) from exc
+            )
+        self._reasons.append(entry.reason)
+        self._reference_ids.append(entry.reference_id)
+        for posting in entry.postings:
+            self._posting_accounts.append(
+                self._intern(
+                    posting.account_id, self._account_ids, self._account_indexes
+                )
+            )
+            self._posting_assets.append(
+                self._intern(posting.asset, self._asset_ids, self._asset_indexes)
+            )
+            self._posting_deltas.append(posting.delta)
+        self._posting_offsets.append(len(self._posting_deltas))
 
     def __len__(self) -> int:
         return len(self._reasons)
