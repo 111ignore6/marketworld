@@ -3,7 +3,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from heapq import heappop, heappush
-from itertools import count
 
 EventHandler = Callable[["SimulationKernel"], None]
 BeforeTimeAdvance = Callable[[int, int], None]
@@ -22,14 +21,15 @@ class SimulationKernel:
 
     def __init__(self) -> None:
         self._queue: list[ScheduledEvent] = []
-        self._sequence = count()
+        self._next_sequence = 0
         self.now = 0
         self.events_executed = 0
 
     def schedule(self, tick: int, name: str, handler: EventHandler) -> int:
         if tick < self.now:
             raise ValueError("cannot schedule an event in the past")
-        sequence = next(self._sequence)
+        sequence = self._next_sequence
+        self._next_sequence += 1
         heappush(self._queue, ScheduledEvent(tick, sequence, name, handler))
         return sequence
 
@@ -68,6 +68,16 @@ class SimulationKernel:
                 before_time_advance(self.now, until)
             self.now = max(self.now, until)
         return executed
+
+    @property
+    def next_sequence(self) -> int:
+        """Next stable insertion sequence, including events already executed."""
+        return self._next_sequence
+
+    @property
+    def queued_events(self) -> tuple[ScheduledEvent, ...]:
+        """Read pending events in execution order without exposing heap layout."""
+        return tuple(sorted(self._queue))
 
     @property
     def pending_events(self) -> int:
