@@ -18,6 +18,10 @@ class StorageConflictError(StorageError):
     """A durable idempotency key conflicts with an earlier request."""
 
 
+class StaleRunError(StorageConflictError):
+    """The caller's recovered timeline head no longer matches durable state."""
+
+
 class SQLiteStore:
     """Single-writer SQLite store with WAL and hash-chained timeline events.
 
@@ -261,7 +265,9 @@ class SQLiteStore:
         scopes: Sequence[str],
         initial_cash_minor: int,
         initial_positions: Mapping[str, int],
-    ) -> None:
+        *,
+        expected_head: int | None = None,
+    ) -> int:
         now = self._now()
         scope_values = list(scopes)
         position_values = dict(initial_positions)
@@ -289,7 +295,7 @@ class SQLiteStore:
                     ),
                 )
                 sequence, previous_hash = self._next_timeline_position(
-                    connection, run_id
+                    connection, run_id, expected_head
                 )
                 event_hash = self._event_hash_v2(
                     previous_hash, sequence, 0, "participant_registered",
@@ -307,6 +313,7 @@ class SQLiteStore:
                         event_hash, now
                     ),
                 )
+                return sequence
         except sqlite3.IntegrityError as exc:
             raise StorageConflictError(
                 f"participant or credential already exists: {participant_id}"
@@ -370,8 +377,14 @@ class SQLiteStore:
         response: Mapping[str, object],
         trades: Sequence[Mapping[str, object]] = (),
         run_status: str | None = None,
+        *,
+        expected_head: int | None = None,
     ) -> int:
         with self.transaction() as connection:
+            position = (
+                self._next_timeline_position(connection, run_id, expected_head)
+                if expected_head is not None else None
+            )
             existing = connection.execute(
                 """
                 SELECT sequence, request_hash FROM timeline
@@ -386,8 +399,9 @@ class SQLiteStore:
                     )
                 return int(existing["sequence"])
 
-            sequence, previous_hash = self._next_timeline_position(
-                connection, run_id
+            sequence, previous_hash = (
+                position if position is not None
+                else self._next_timeline_position(connection, run_id)
             )
             payload_json = self._canonical_json(payload)
             response_json = self._canonical_json(response)
@@ -449,10 +463,12 @@ class SQLiteStore:
         payload: Mapping[str, object],
         response: Mapping[str, object] | None = None,
         run_status: str | None = None,
+        *,
+        expected_head: int | None = None,
     ) -> int:
         with self.transaction() as connection:
             sequence, previous_hash = self._next_timeline_position(
-                connection, run_id
+                connection, run_id, expected_head
             )
             payload_json = self._canonical_json(payload)
             response_json = None if response is None else self._canonical_json(response)
@@ -522,7 +538,8 @@ class SQLiteStore:
             self._ensure_open()
             rows = self._connection.execute(
                 """
-                SELECT run_id, config_json, status, current_tick, created_at, updated_at
+                SELECT run_id, config_json, status, current_tick, created_at, updated_at,
+                       head_sequence
                 FROM runs ORDER BY created_at, run_id
                 """
             ).fetchall()
@@ -534,9 +551,21 @@ class SQLiteStore:
                 "current_tick": row["current_tick"],
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
+                "head_sequence": row["head_sequence"],
             }
             for row in rows
         )
+
+    def timeline_head_sequence(self, run_id: str) -> int:
+        """Read the durable run head without materializing its history."""
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                "SELECT head_sequence FROM runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if row is None:
+                raise StorageError(f"run not found: {run_id}")
+            return int(row["head_sequence"])
 
     def action_record(
         self, run_id: str, participant_id: str, action_id: str
@@ -901,7 +930,7 @@ class SQLiteStore:
 
     @staticmethod
     def _next_timeline_position(
-        connection: sqlite3.Connection, run_id: str
+        connection: sqlite3.Connection, run_id: str, expected_head: int | None = None
     ) -> tuple[int, bytes | None]:
         """Read the next sequence and previous hash with one primary-key lookup."""
         row = connection.execute(
@@ -911,9 +940,14 @@ class SQLiteStore:
             """,
             (run_id,),
         ).fetchone()
+        actual = 0 if row is None else int(row["sequence"])
+        if expected_head is not None and actual != expected_head:
+            raise StaleRunError(
+                f"stale timeline head for {run_id}: expected {expected_head}, found {actual}"
+            )
         if row is None:
             return 1, None
-        return int(row["sequence"]) + 1, bytes(row["event_hash"])
+        return actual + 1, bytes(row["event_hash"])
 
     @staticmethod
     def _event_hash(
