@@ -40,7 +40,7 @@
 - [ ] Multi-process run ownership and lease enforcement (fencing epoch, renewals, takeover).
 - [x] Compare replayed full receipts, ordered fills, cancellation and advance results against durable evidence.
 - [x] Preserve original registration order during replay.
-- [ ] Execute and certify replay fault-injection tests in a clean Python 3.12 environment.
+- [x] Execute and certify replay fault-injection tests in a clean Python 3.12 environment (Python 3.12 CI: 141 passed, 1 dependency deprecation warning).
 - [x] Transactional local timeline-head anchor and suffix truncation detection.
 - [x] Durable receipt cache elimination and uncertain-write quarantine.
 - [ ] Independently anchored exported run manifest.
