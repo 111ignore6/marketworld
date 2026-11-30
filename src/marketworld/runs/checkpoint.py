@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import zlib
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from hashlib import sha256
 from heapq import heapify
 from io import BytesIO
@@ -152,8 +152,45 @@ def _account_record(account: AccountState) -> dict[str, object]:
     }
 
 
-def _ledger_record(ledger: PortfolioLedger) -> dict[str, object]:
+def _journal_entry_record(entry: JournalEntry) -> dict[str, object]:
     return {
+        "entry_id": entry.entry_id,
+        "reason": entry.reason,
+        "reference_id": entry.reference_id,
+        "postings": [
+            {
+                "account_id": posting.account_id,
+                "asset": posting.asset,
+                "delta": posting.delta,
+            }
+            for posting in entry.postings
+        ],
+    }
+
+
+def _journal_fingerprint(journal: Iterable[JournalEntry]) -> str:
+    """Hash canonical journal JSON incrementally without retaining a second copy."""
+    encoder = json.JSONEncoder(
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    digest = sha256(b"marketworld-ledger-journal-v1\\x00")
+    digest.update(b"[")
+    for index, entry in enumerate(journal):
+        if index:
+            digest.update(b",")
+        for chunk in encoder.iterencode(_journal_entry_record(entry)):
+            digest.update(chunk.encode("utf-8"))
+    digest.update(b"]")
+    return digest.hexdigest()
+
+
+def _ledger_record(
+    ledger: PortfolioLedger, *, include_journal: bool = True
+) -> dict[str, object]:
+    record: dict[str, object] = {
         "fee_bps": ledger.fee_bps,
         "entry_sequence": ledger._entry_sequence,
         "accounts": [
@@ -171,23 +208,15 @@ def _ledger_record(ledger: PortfolioLedger) -> dict[str, object]:
             }
             for item in sorted(ledger._reservations.values(), key=lambda item: item.order_id)
         ],
-        "journal": [
-            {
-                "entry_id": entry.entry_id,
-                "reason": entry.reason,
-                "reference_id": entry.reference_id,
-                "postings": [
-                    {
-                        "account_id": posting.account_id,
-                        "asset": posting.asset,
-                        "delta": posting.delta,
-                    }
-                    for posting in entry.postings
-                ],
-            }
-            for entry in ledger._journal
-        ],
     }
+    if include_journal:
+        record["journal"] = [
+            _journal_entry_record(entry) for entry in ledger._journal
+        ]
+    else:
+        record["journal_externalized"] = True
+        record["journal_digest"] = _journal_fingerprint(ledger._journal)
+    return record
 
 
 def _drain_records(values: list[object], consume: bool) -> Iterator[object]:
