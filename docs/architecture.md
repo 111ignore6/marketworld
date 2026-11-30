@@ -23,9 +23,36 @@ The current market core uses a heap-backed price-time order book with lazy cance
 
 SQLite is the initial single-node authoritative store. WAL mode, foreign keys, bounded cache settings, and incremental vacuum are configured centrally. Participant actions and their receipts are committed in one database transaction with normalized trade rows and a SHA-256 hash-chained timeline. A repeated idempotency key is resolved from the durable timeline before the action is executed again.
 
-On restart, the run manager verifies the timeline hash chain, rebuilds the run from its immutable configuration and initial participant allocations, then replays state transitions and accepted actions in sequence. It verifies recovered ticks, market revisions, and receipt acceptance. This is deterministic replay, not a full-state snapshot per action.
+On restart, the run manager verifies the timeline hash chain, rebuilds the run from its immutable configuration and initial participant allocations, then restores registrations in original timeline order and replays state transitions and both accepted and rejected actions in sequence. Live action execution and replay share the same executor. Recovery recomputes request fingerprints, verifies participant registration and trade scope, compares complete action receipts (including ordered fills, cancellation quantities, released cash and rejection details), and checks advance results and logical ticks. This is deterministic replay, not a full-state snapshot per action.
 
 Persistent scenario events use a typed envelope (event ID, event type, schema version, logical tick, canonical JSON payload) and an explicit handler registry. Scheduling is appended to the hash-chained timeline before the event is enqueued. Recovery rebuilds the event queue from those schedule records and deterministically dispatches handlers when the replay reaches the corresponding logical tick. The first built-in event is an instrument-level trading halt; it is visible in market snapshots, blocks new orders, and leaves cancellation available. Opaque callback closures remain non-durable and are retained only for isolated in-process tests. Handler semantics must remain deterministic and schema changes must increment the event schema version. Checkpoint acceleration and independent archive restore remain future work.
+
+## Lifecycle command boundary and failed-command recovery
+
+Start, pause and resume now follow a plan-record-apply boundary under the
+RunManager lock. Start constructs an immutable StartPlan containing the
+initial equity samples and validated participant/revision preconditions;
+pause/resume preflight their expected status. The planned status transition
+is committed with the expected timeline head before in-memory application.
+A write or post-commit apply exception quarantines the manager's local run.
+On restart the durable record determines which transition occurred; a
+committed transition is replayed even if its caller did not receive success.
+No full-market copy or additional per-command record is required.
+
+Advance and trading actions still mutate the in-memory simulation before
+committing their result. If an unexpected execution exception leaves partial
+state, the manager records a failure at the last committed logical tick,
+not the attempted tick. The failure_policy last-committed-prefix-v1 and
+attempted_tick are diagnostic evidence; replay reconstructs the last durable
+prefix and marks it failed without re-executing the uncommitted attempt.
+The live run is quarantined. This is not transaction rollback within memory
+and is not yet a full plan-record-apply implementation for trading or advance.
+Failed experiments must not be certified as completed runs.
+
+Replay is semantic verification of the local evidence, not proof of an
+externally anchored archive. The current recovery path fails closed on
+inconsistent receipts or transition results. Full state checkpoints,
+independent signatures, and multi-process ownership remain open.
 
 ## Storage lifecycle
 
