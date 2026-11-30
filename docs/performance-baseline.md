@@ -57,3 +57,22 @@ The per-action figure is a workload-specific average, not a universal fixed reco
 - Process peak RSS is platform-dependent and is omitted when the standard library cannot report it.
 - This is a synthetic matched-order workload; resting-book-heavy, cancellation-heavy, multi-instrument, event-heavy, and long-duration scenarios need separate profiles.
 - The profiler measures the current implementation; it does not claim that any performance target has been achieved.
+
+
+## First measured sample and streaming-recovery comparison
+
+A 1,000 matched-pair run (2,000 participant actions and 1,000 trades) was executed on GitHub-hosted Ubuntu, 2 vCPUs, Python 3.12.16, SQLite 3.46.1. The first sample used commit `b3a7993905525e0e2b21699c6bc13ab219f56743`; the streaming implementation used commit `c092f3d954049523690af66aad2479d387438a5b`.
+
+| Measurement | Before streaming | After streaming |
+|---|---:|---:|
+| Hash verification time | 86.8 ms | 109.9 ms |
+| Hash verification Python peak | 2,654,314 B | 6,930 B |
+| Full recovery time | 961.8 ms | 1,244.7 ms |
+| Recovery Python peak | 9,280,299 B | 2,069,855 B |
+| Durable gateway throughput | 1,115 actions/s | 1,042 actions/s |
+
+The streaming change reduced traced auxiliary memory during hash verification by approximately 99.7%, and recovery traced peak by approximately 77.7%. It also removed the full-history trade map, the recovery-time timeline tuple, the per-action receipt lookup, and the in-memory cache of every historical receipt.
+
+**Important:** this sample demonstrates a substantial memory reduction, not a speed improvement. The single-run timings were slower after the change and are not sufficient to distinguish implementation overhead from shared-runner variance. Larger repeated profiles are being added before making throughput claims. The market's actual reconstructed state, active orders, participants, reservations, and accounting state still consume memory proportional to the simulated world.
+
+For this workload, the main database grew by approximately 1,794,048 bytes across 2,000 actions (about 897 bytes/action). The WAL reached approximately 4.17 MB while the connection was open and was truncated on store close. This is a workload-specific observation, not a universal storage rate or a proof of the 1 GB project budget.

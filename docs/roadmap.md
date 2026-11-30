@@ -51,6 +51,8 @@
 - [ ] Reproducible benchmark packs and participant protocol documentation.
 - [ ] Reference participant clients / SDKs.
 - [ ] Multi-dimensional leaderboard data contract.
+- [x] Reproducible performance/storage profiler for matched-order gateway workloads.
+- [ ] Expand profiling to resting-book, cancellation, multi-instrument and scenario-heavy workloads.
 - [ ] Storage, memory, throughput and recovery certification.
 - [ ] Documented reference performance run.
 

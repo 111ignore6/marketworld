@@ -22,11 +22,12 @@ jobs:
       - name: Run deterministic performance and storage profile
         run: |
           mkdir -p artifacts
-          python -m marketworld.benchmarks.profile --pairs 1000 --json-output artifacts/performance-profile.json
+          python -m marketworld.benchmarks.profile --pairs 1000 --json-output artifacts/performance-profile-1k.json
+          python -m marketworld.benchmarks.profile --pairs 5000 --json-output artifacts/performance-profile-5k.json
       - name: Upload profile report
         uses: actions/upload-artifact@v4
         with:
           name: marketworld-performance-profile
-          path: artifacts/performance-profile.json
+          path: artifacts/performance-profile-*.json
           if-no-files-found: error
           retention-days: 30
