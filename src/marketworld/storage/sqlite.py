@@ -1096,9 +1096,10 @@ class SQLiteStore:
             cache_size_pages = int(
                 self._connection.execute("PRAGMA cache_size").fetchone()[0]
             )
-            mmap_size_bytes = int(
-                self._connection.execute("PRAGMA mmap_size").fetchone()[0]
-            )
+            mmap_size_value = self._connection.execute(
+                "PRAGMA mmap_size"
+            ).fetchone()[0]
+            mmap_size_bytes = 0 if mmap_size_value is None else int(mmap_size_value)
             temp_store = int(
                 self._connection.execute("PRAGMA temp_store").fetchone()[0]
             )
