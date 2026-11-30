@@ -191,6 +191,11 @@ class ExperimentRun:
             self._mark_failed(exc)
             raise
 
+    def mark_failed(self, reason: str) -> None:
+        with self._lock:
+            self._status = RunStatus.FAILED
+            self._failure_reason = reason
+
     def _mark_failed(self, error: Exception) -> None:
         self._status = RunStatus.FAILED
         self._failure_reason = f"{type(error).__name__}: {error}"

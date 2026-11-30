@@ -271,6 +271,7 @@ class SQLiteStore:
         accepted: bool,
         response: Mapping[str, object],
         trades: Sequence[Mapping[str, object]] = (),
+        run_status: str | None = None,
     ) -> int:
         with self.transaction() as connection:
             existing = connection.execute(
@@ -325,6 +326,16 @@ class SQLiteStore:
                         trade["executed_at"]
                     ),
                 )
+            if run_status is not None:
+                cursor = connection.execute(
+                    """
+                    UPDATE runs SET status = ?, current_tick = ?, updated_at = ?
+                    WHERE run_id = ?
+                    """,
+                    (run_status, tick, self._now(), run_id),
+                )
+                if cursor.rowcount != 1:
+                    raise StorageError(f"run not found: {run_id}")
             return sequence
 
     def record_event(
@@ -334,6 +345,7 @@ class SQLiteStore:
         event_type: str,
         payload: Mapping[str, object],
         response: Mapping[str, object] | None = None,
+        run_status: str | None = None,
     ) -> int:
         with self.transaction() as connection:
             sequence = self._next_sequence(connection, run_id)
@@ -355,6 +367,16 @@ class SQLiteStore:
                     previous_hash, event_hash, self._now()
                 ),
             )
+            if run_status is not None:
+                cursor = connection.execute(
+                    """
+                    UPDATE runs SET status = ?, current_tick = ?, updated_at = ?
+                    WHERE run_id = ?
+                    """,
+                    (run_status, tick, self._now(), run_id),
+                )
+                if cursor.rowcount != 1:
+                    raise StorageError(f"run not found: {run_id}")
             return sequence
 
     def save_run_state(self, run_id: str, status: str, current_tick: int) -> None:
