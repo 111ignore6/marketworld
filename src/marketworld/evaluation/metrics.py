@@ -4,16 +4,16 @@ The evaluator reports independent dimensions. It does not rank participants,
 normalize against a cohort, or silently combine metrics into one score.
 """
 
-from dataclasses import dataclass
-from math import fsum, sqrt
-from statistics import pstdev
-from typing import Literal
+import dataclasses
+import math
+import statistics
+import typing
 
 
-MetricDirection = Literal["higher_is_better", "lower_is_better"]
+MetricDirection = typing.Literal["higher_is_better", "lower_is_better"]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class EquityPoint:
     """Participant portfolio equity at one logical simulation tick."""
 
@@ -27,7 +27,7 @@ class EquityPoint:
             raise ValueError("equity cannot be negative")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class MetricDefinition:
     metric_id: str
     version: int
@@ -37,7 +37,7 @@ class MetricDefinition:
     interpretation: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class EvaluationResult:
     metric_version: str
     observation_count: int
@@ -138,9 +138,9 @@ def evaluate_equity_curve(
                 maximum_drawdown, (peak - current.equity_minor) / peak
             )
 
-    volatility = pstdev(returns) if len(returns) > 1 else 0.0
+    volatility = statistics.pstdev(returns) if len(returns) > 1 else 0.0
     downside_squares = [min(value, 0.0) ** 2 for value in returns]
-    downside_deviation = sqrt(fsum(downside_squares) / len(returns))
+    downside_deviation = math.sqrt(math.fsum(downside_squares) / len(returns))
     positive_ratio = sum(value > 0 for value in returns) / len(returns)
 
     return EvaluationResult(
