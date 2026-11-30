@@ -37,9 +37,13 @@ class Exchange:
         if len(set(identifiers)) != len(identifiers):
             raise ValueError("instrument ids must be unique")
         self.instrument_ids = identifiers
-        self._books = {instrument_id: OrderBook(instrument_id) for instrument_id in identifiers}
-        self._ledger = PortfolioLedger(fee_bps)
+        # Share one registry across instrument books to avoid duplicate set entries.
         self._seen_order_ids: set[str] = set()
+        self._books = {
+            instrument_id: OrderBook(instrument_id, self._seen_order_ids)
+            for instrument_id in identifiers
+        }
+        self._ledger = PortfolioLedger(fee_bps)
         self._live_order_instrument: dict[str, str] = {}
         self._lock = RLock()
 
@@ -79,7 +83,6 @@ class Exchange:
                     if book.remaining_for(matched_id) is None:
                         self._live_order_instrument.pop(matched_id, None)
 
-            self._seen_order_ids.add(order.order_id)
             if book.remaining_for(order.order_id) is not None:
                 self._live_order_instrument[order.order_id] = order.instrument_id
             return list(planned_trades)

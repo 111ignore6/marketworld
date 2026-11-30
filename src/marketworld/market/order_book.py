@@ -16,14 +16,16 @@ class _RestingOrder:
 class OrderBook:
     """Single-instrument order book with price-time priority and bounded lazy deletion."""
 
-    def __init__(self, instrument_id: str) -> None:
+    def __init__(
+        self, instrument_id: str, seen_order_ids: set[str] | None = None
+    ) -> None:
         if not instrument_id:
             raise ValueError("instrument_id must be non-empty")
         self.instrument_id = instrument_id
         self._bids: list[tuple[int, int, str]] = []
         self._asks: list[tuple[int, int, str]] = []
         self._resting: dict[str, _RestingOrder] = {}
-        self._seen_order_ids: set[str] = set()
+        self._seen_order_ids = set() if seen_order_ids is None else seen_order_ids
         self._next_sequence = 0
         self._next_trade_number = 0
         self._active_count = {Side.BUY: 0, Side.SELL: 0}

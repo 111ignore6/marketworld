@@ -95,3 +95,15 @@ def test_cancelled_orders_do_not_cause_unbounded_heap_growth() -> None:
 
     assert book.open_order_count == 0
     assert book.heap_entry_count <= 64
+
+
+
+def test_order_books_can_share_an_exchange_wide_order_id_registry() -> None:
+    seen_order_ids: set[str] = set()
+    acme = OrderBook("ACME", seen_order_ids)
+    beta = OrderBook("BETA", seen_order_ids)
+
+    acme.submit(Order("shared-id", "seller", "ACME", Side.SELL, 100, 1, 0))
+
+    with pytest.raises(ValueError, match="duplicate order id"):
+        beta.submit(Order("shared-id", "buyer", "BETA", Side.BUY, 100, 1, 0))
