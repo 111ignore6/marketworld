@@ -514,7 +514,7 @@ class RunManager:
 
             has_run_created_event = False
             seen_participant_events: set[str] = set()
-            for event_raw in self._store.timeline(run_id):
+            for event_raw in self._store.iter_timeline(run_id, include_trades=True):
                 event = cast(dict[str, Any], event_raw)
                 event_type = str(event["event_type"])
                 payload = cast(dict[str, Any], event["payload"])
@@ -612,14 +612,20 @@ class RunManager:
                 action_id = event["action_id"]
                 event_participant_id = event["participant_id"]
                 if action_id is not None and event_participant_id is not None:
-                    record_raw = self._store.action_record(
-                        run_id, str(event_participant_id), str(action_id)
-                    )
-                    record = (
-                        None if record_raw is None else cast(dict[str, Any], record_raw)
-                    )
-                    if record is None:
-                        raise StorageError(f"missing action record {action_id}")
+                    response_raw = event["response"]
+                    request_hash = event["request_hash"]
+                    if response_raw is None or not isinstance(request_hash, str):
+                        raise StorageError(f"action evidence is incomplete for {action_id}")
+                    record = {
+                        "sequence": event["sequence"],
+                        "tick": tick,
+                        "event_type": event_type,
+                        "request_hash": request_hash,
+                        "payload": payload,
+                        "accepted": bool(event["accepted"]),
+                        "response": cast(dict[str, Any], response_raw),
+                        "trades": cast(list[dict[str, Any]], event["trades"]),
+                    }
                     receipt = self._receipt_from_record(record)
                     if receipt.accepted != bool(event["accepted"]):
                         raise StorageError(f"receipt acceptance mismatch for {action_id}")
@@ -627,8 +633,8 @@ class RunManager:
                         raise StorageError(f"market revision mismatch after action {action_id}")
                     if receipt.accepted_tick != tick or run.current_tick != tick:
                         raise StorageError(f"simulation tick mismatch after action {action_id}")
-                    key = (run_id, str(event_participant_id), str(action_id))
-                    self._receipts[key] = (str(record["request_hash"]), receipt)
+                    # Historical receipts remain durable in SQLite and are loaded on demand.
+                    # Do not retain one Python object per historical action during recovery.
 
             if has_run_created_event and seen_participant_events != set(participant_records):
                 raise StorageError(f"participant registration evidence is incomplete for {run_id}")

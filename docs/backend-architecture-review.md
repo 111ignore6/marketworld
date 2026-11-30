@@ -213,3 +213,12 @@ The first durable scenario-event slice is now implemented:
 The current durability boundary remains intentionally limited: event definitions are durable before enqueue, while event effects are represented by the later action/advance timeline record. The broader plan-record-apply boundary, independent event-execution receipts, and durable state checkpointing remain open work. Scenario handlers must remain deterministic, avoid external side effects, and preserve old schema semantics.
 
 The implementation passed CI with Ruff clean, Mypy clean across 25 source files, and 81 tests passing (one upstream deprecation warning).
+
+
+## 7. Streaming verification and recovery update
+
+The timeline reader now exposes a bounded-batch iterator. Recovery consumes this iterator directly and merges normalized fills from an ordered cursor when receipts need to be reconstructed. Hash-chain verification now walks timeline and trade cursors in sequence, retaining only fills attached to the current action rather than materializing every timeline row and a run-wide trade map.
+
+Recovery no longer performs a separate `action_record` lookup for each action and no longer caches every historical receipt in the in-memory receipt dictionary. Historical receipts remain durable and are loaded on demand through the existing receipt API.
+
+This changes recovery's auxiliary verification/replay memory from run-history-proportional collections toward bounded cursor batches plus the actual reconstructed market state and participant registry. It does not make the market's authoritative state itself constant-memory: order IDs, participants, reservations, and active market state still scale with the simulated world.

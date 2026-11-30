@@ -295,3 +295,47 @@ def test_same_tick_scenario_event_triggered_by_rejected_action_replays_after_res
     assert recovered_receipt == receipt
     assert recovered_store.verify_hash_chain("durable-run") is True
     recovered_store.close()
+
+
+
+def test_recovery_does_not_query_or_cache_every_historical_receipt(
+    tmp_path, monkeypatch
+) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    first_store = SQLiteStore(path)
+    first_manager = RunManager(first_store)
+    first_manager.create_run(make_config())
+    buyer_token = first_manager.register_participant(
+        "durable-run", "buyer", cash_minor=10_000
+    )
+    seller_token = first_manager.register_participant(
+        "durable-run", "seller", positions={"ACME": 2}
+    )
+    first_manager.start_run("durable-run")
+    seller = first_manager.authenticate("durable-run", seller_token)
+    buyer = first_manager.authenticate("durable-run", buyer_token)
+    first_manager.submit_order(
+        seller, "ask-action", "ask-1", "ACME", Side.SELL, 100, 1
+    )
+    expected_receipt = first_manager.submit_order(
+        buyer, "bid-action", "bid-1", "ACME", Side.BUY, 100, 1
+    )
+    first_store.close()
+
+    recovered_store = SQLiteStore(path)
+    original_action_record = SQLiteStore.action_record
+
+    def unexpected_action_record(
+        self: SQLiteStore, run_id: str, participant_id: str, action_id: str
+    ) -> dict[str, object] | None:
+        raise AssertionError("recovery must not issue one receipt query per timeline action")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SQLiteStore, "action_record", unexpected_action_record)
+        recovered_manager = RunManager(recovered_store)
+
+    assert recovered_manager._receipts == {}
+    recovered_buyer = recovered_manager.authenticate("durable-run", buyer_token)
+    assert recovered_manager.receipt(recovered_buyer, "bid-action") == expected_receipt
+    assert original_action_record is SQLiteStore.action_record
+    recovered_store.close()

@@ -211,3 +211,59 @@ def test_trade_rows_are_covered_by_timeline_hash(tmp_path) -> None:
     reopened = SQLiteStore(path)
     assert reopened.verify_hash_chain("run-1") is False
     reopened.close()
+
+
+
+def test_iter_timeline_batches_and_includes_normalized_trades_when_requested(tmp_path) -> None:
+    store = make_store(tmp_path)
+    trades = [
+        {
+            "trade_id": "ACME-iter-1",
+            "instrument_id": "ACME",
+            "buyer_id": "buyer",
+            "seller_id": "seller",
+            "price_ticks": 100,
+            "quantity": 2,
+            "buy_order_id": "bid-1",
+            "sell_order_id": "ask-1",
+            "executed_at": 4,
+        }
+    ]
+    store.record_action(
+        "run-1",
+        "buyer",
+        "action-1",
+        "submit_order",
+        4,
+        "fingerprint-1",
+        {"order_id": "bid-1"},
+        True,
+        {
+            "action_id": "action-1",
+            "run_id": "run-1",
+            "participant_id": "buyer",
+            "action_type": "submit_order",
+            "accepted": True,
+            "accepted_tick": 4,
+            "market_revision": 1,
+        },
+        trades,
+    )
+
+    streamed = tuple(store.iter_timeline("run-1", batch_size=1, include_trades=True))
+
+    assert len(streamed) == 2
+    assert streamed[0]["trades"] == []
+    assert streamed[1]["trades"] == trades
+    assert tuple(store.iter_timeline("run-1", batch_size=1)) == store.timeline("run-1")
+    assert store.verify_hash_chain("run-1") is True
+    store.close()
+
+
+def test_iter_timeline_rejects_non_positive_batch_size(tmp_path) -> None:
+    store = make_store(tmp_path)
+
+    with pytest.raises(ValueError, match="batch_size must be positive"):
+        tuple(store.iter_timeline("run-1", batch_size=0))
+
+    store.close()

@@ -28,7 +28,8 @@
 - [x] Process-restart recovery by deterministic replay.
 - [ ] Plan-record-apply command boundary for crash-safe state transitions.
 - [ ] Periodic checkpoint export/import and independent archive restore.
-- [ ] Streaming verification/replay and bounded in-memory history.
+- [x] Streaming hash-chain verification and bounded-batch timeline replay.
+- [x] On-demand historical receipt loading instead of recovery-time receipt caching.
 - [ ] Multi-process run ownership and lease enforcement.
 - [ ] Durable timeline-head anchoring and exported run manifest.
 

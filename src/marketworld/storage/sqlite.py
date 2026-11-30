@@ -516,10 +516,20 @@ class SQLiteStore:
             "trades": [dict(trade_row) for trade_row in trade_rows],
         }
 
-    def timeline(self, run_id: str) -> tuple[dict[str, object], ...]:
+    def iter_timeline(
+        self, run_id: str, batch_size: int = 512, include_trades: bool = False
+    ) -> Iterator[dict[str, object]]:
+        """Yield timeline records in bounded batches.
+
+        When include_trades is true, normalized trade rows are merged from an
+        ordered cursor. Memory use is bounded by the fetch batch and the fills
+        attached to a single action, rather than the full run history.
+        """
+        if batch_size <= 0:
+            raise ValueError("batch_size must be positive")
         with self._lock:
             self._ensure_open()
-            rows = self._connection.execute(
+            timeline_cursor = self._connection.execute(
                 """
                 SELECT sequence, tick, event_type, participant_id, action_id,
                        request_hash, payload_json, accepted, response_json,
@@ -527,28 +537,86 @@ class SQLiteStore:
                 FROM timeline WHERE run_id = ? ORDER BY sequence
                 """,
                 (run_id,),
-            ).fetchall()
-        return tuple(
-            {
-                "sequence": row["sequence"],
-                "tick": row["tick"],
-                "event_type": row["event_type"],
-                "participant_id": row["participant_id"],
-                "action_id": row["action_id"],
-                "request_hash": row["request_hash"],
-                "payload": json.loads(row["payload_json"]),
-                "accepted": None if row["accepted"] is None else bool(row["accepted"]),
-                "response": (
-                    None if row["response_json"] is None else json.loads(row["response_json"])
-                ),
-                "previous_hash": (
-                    None if row["previous_hash"] is None else bytes(row["previous_hash"])
-                ),
-                "event_hash": bytes(row["event_hash"]),
-                "hash_version": row["hash_version"],
-            }
-            for row in rows
-        )
+            )
+            trade_cursor: sqlite3.Cursor | None = None
+            next_trade: sqlite3.Row | None = None
+            if include_trades:
+                trade_cursor = self._connection.execute(
+                    """
+                    SELECT sequence, trade_id, instrument_id, buyer_id, seller_id,
+                           price_ticks, quantity, buy_order_id, sell_order_id, executed_at
+                    FROM action_trades WHERE run_id = ?
+                    ORDER BY sequence, trade_index
+                    """,
+                    (run_id,),
+                )
+                next_trade = trade_cursor.fetchone()
+
+            while rows := timeline_cursor.fetchmany(batch_size):
+                for row in rows:
+                    sequence = int(row["sequence"])
+                    trades: list[dict[str, object]] = []
+                    if trade_cursor is not None:
+                        while (
+                            next_trade is not None
+                            and int(next_trade["sequence"]) < sequence
+                        ):
+                            raise StorageError("orphan trade row precedes its timeline action")
+                        while (
+                            next_trade is not None
+                            and int(next_trade["sequence"]) == sequence
+                        ):
+                            trades.append(self._trade_record(next_trade))
+                            next_trade = trade_cursor.fetchone()
+
+                    record: dict[str, object] = {
+                        "sequence": sequence,
+                        "tick": row["tick"],
+                        "event_type": row["event_type"],
+                        "participant_id": row["participant_id"],
+                        "action_id": row["action_id"],
+                        "request_hash": row["request_hash"],
+                        "payload": json.loads(row["payload_json"]),
+                        "accepted": (
+                            None if row["accepted"] is None else bool(row["accepted"])
+                        ),
+                        "response": (
+                            None
+                            if row["response_json"] is None
+                            else json.loads(row["response_json"])
+                        ),
+                        "previous_hash": (
+                            None
+                            if row["previous_hash"] is None
+                            else bytes(row["previous_hash"])
+                        ),
+                        "event_hash": bytes(row["event_hash"]),
+                        "hash_version": row["hash_version"],
+                    }
+                    if include_trades:
+                        record["trades"] = trades
+                    yield record
+
+            if next_trade is not None:
+                raise StorageError("orphan trade row has no matching timeline action")
+
+    def timeline(self, run_id: str) -> tuple[dict[str, object], ...]:
+        """Materialize the timeline for small callers; use iter_timeline for large runs."""
+        return tuple(self.iter_timeline(run_id))
+
+    @staticmethod
+    def _trade_record(row: sqlite3.Row) -> dict[str, object]:
+        return {
+            "trade_id": row["trade_id"],
+            "instrument_id": row["instrument_id"],
+            "buyer_id": row["buyer_id"],
+            "seller_id": row["seller_id"],
+            "price_ticks": row["price_ticks"],
+            "quantity": row["quantity"],
+            "buy_order_id": row["buy_order_id"],
+            "sell_order_id": row["sell_order_id"],
+            "executed_at": row["executed_at"],
+        }
 
     def save_checkpoint(
         self, run_id: str, sequence: int, tick: int, compression: str, state_blob: bytes
@@ -587,78 +655,81 @@ class SQLiteStore:
         }
 
     def verify_hash_chain(self, run_id: str) -> bool:
+        """Verify the timeline and normalized fills with bounded auxiliary memory."""
         with self._lock:
             self._ensure_open()
-            rows = self._connection.execute(
+            timeline_cursor = self._connection.execute(
                 """
                 SELECT sequence, tick, event_type, payload_json, accepted,
                        response_json, previous_hash, event_hash, hash_version
                 FROM timeline WHERE run_id = ? ORDER BY sequence
                 """,
                 (run_id,),
-            ).fetchall()
-            trade_rows = self._connection.execute(
+            )
+            trade_cursor = self._connection.execute(
                 """
                 SELECT sequence, trade_id, instrument_id, buyer_id, seller_id,
                        price_ticks, quantity, buy_order_id, sell_order_id, executed_at
-                FROM action_trades WHERE run_id = ? ORDER BY sequence, trade_index
+                FROM action_trades WHERE run_id = ?
+                ORDER BY sequence, trade_index
                 """,
                 (run_id,),
-            ).fetchall()
-        trades_by_sequence: dict[int, list[dict[str, object]]] = {}
-        for trade_row in trade_rows:
-            sequence = int(trade_row["sequence"])
-            trades_by_sequence.setdefault(sequence, []).append(
-                {
-                    "trade_id": trade_row["trade_id"],
-                    "instrument_id": trade_row["instrument_id"],
-                    "buyer_id": trade_row["buyer_id"],
-                    "seller_id": trade_row["seller_id"],
-                    "price_ticks": trade_row["price_ticks"],
-                    "quantity": trade_row["quantity"],
-                    "buy_order_id": trade_row["buy_order_id"],
-                    "sell_order_id": trade_row["sell_order_id"],
-                    "executed_at": trade_row["executed_at"],
-                }
             )
+            next_trade = trade_cursor.fetchone()
+            previous_hash: bytes | None = None
 
-        previous_hash: bytes | None = None
-        for row in rows:
-            stored_previous = (
-                None if row["previous_hash"] is None else bytes(row["previous_hash"])
-            )
-            if stored_previous != previous_hash:
-                return False
-            sequence = int(row["sequence"])
-            event_type = str(row["event_type"])
-            accepted = None if row["accepted"] is None else int(row["accepted"])
-            if (
-                event_type not in {"submit_order", "cancel_order"}
-                and trades_by_sequence.get(sequence)
-            ):
-                return False
-            if int(row["hash_version"]) == 1:
-                expected = self._event_hash(
-                    previous_hash, sequence, int(row["tick"]), event_type,
-                    str(row["payload_json"]), accepted, row["response_json"]
+            for row in timeline_cursor:
+                sequence = int(row["sequence"])
+                trades: list[dict[str, object]] = []
+                while next_trade is not None and int(next_trade["sequence"]) < sequence:
+                    return False
+                while next_trade is not None and int(next_trade["sequence"]) == sequence:
+                    trades.append(self._trade_record(next_trade))
+                    next_trade = trade_cursor.fetchone()
+
+                stored_previous = (
+                    None if row["previous_hash"] is None else bytes(row["previous_hash"])
                 )
-            elif int(row["hash_version"]) == 2:
-                trades_json = (
-                    self._canonical_json(trades_by_sequence.get(sequence, []))
-                    if event_type in {"submit_order", "cancel_order"}
-                    else None
-                )
-                expected = self._event_hash_v2(
-                    previous_hash, sequence, int(row["tick"]), event_type,
-                    str(row["payload_json"]), accepted, row["response_json"], trades_json
-                )
-            else:
-                return False
-            actual = bytes(row["event_hash"])
-            if expected != actual:
-                return False
-            previous_hash = actual
-        return True
+                if stored_previous != previous_hash:
+                    return False
+
+                event_type = str(row["event_type"])
+                accepted = None if row["accepted"] is None else int(row["accepted"])
+                is_action = event_type in {"submit_order", "cancel_order"}
+                if not is_action and trades:
+                    return False
+
+                if int(row["hash_version"]) == 1:
+                    expected = self._event_hash(
+                        previous_hash,
+                        sequence,
+                        int(row["tick"]),
+                        event_type,
+                        str(row["payload_json"]),
+                        accepted,
+                        row["response_json"],
+                    )
+                elif int(row["hash_version"]) == 2:
+                    trades_json = self._canonical_json(trades) if is_action else None
+                    expected = self._event_hash_v2(
+                        previous_hash,
+                        sequence,
+                        int(row["tick"]),
+                        event_type,
+                        str(row["payload_json"]),
+                        accepted,
+                        row["response_json"],
+                        trades_json,
+                    )
+                else:
+                    return False
+
+                actual = bytes(row["event_hash"])
+                if expected != actual:
+                    return False
+                previous_hash = actual
+
+            return next_trade is None
 
     def database_stats(self) -> dict[str, int | str]:
         with self._lock:
