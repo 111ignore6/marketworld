@@ -58,3 +58,23 @@ def test_settlement_balances_cash_and_inventory_journals() -> None:
         for posting in entry.postings:
             totals[posting.asset] = totals.get(posting.asset, 0) + posting.delta
         assert all(total == 0 for total in totals.values())
+
+
+def test_compact_journal_preserves_arbitrary_precision_postings() -> None:
+    amount = 1 << 80
+    ledger = PortfolioLedger()
+    ledger.register_account("large-account", cash_minor=amount)
+
+    entry = ledger.journal[0]
+    participant_posting = next(
+        posting
+        for posting in entry.postings
+        if posting.account_id == "large-account"
+    )
+    issuance_posting = next(
+        posting
+        for posting in entry.postings
+        if posting.account_id == "SYSTEM:ISSUANCE"
+    )
+    assert participant_posting.delta == amount
+    assert issuance_posting.delta == -amount
