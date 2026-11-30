@@ -87,7 +87,8 @@ blobs are kept by default, and older blobs are deleted in the same transaction
 as a new checkpoint write. This bounds duplicate snapshot storage while
 preserving the complete timeline evidence. The operator-triggered
 `checkpoint-run` command remains manual; automatic scheduling is not yet
-implemented.
+implemented. Pruned pages enter SQLite's freelist and are reusable immediately;
+file shrinkage is incremental rather than guaranteed at deletion time.
 
 Checkpoints accelerate simulation reconstruction but do not eliminate the full
 hash-chain scan or prefix validation. The current snapshot includes the
@@ -100,7 +101,8 @@ future work.
 - Runtime: active run configuration, participant credential digests, action/receipt timeline, and normalized fills.
 - Checkpoints: periodic compressed state images, introduced after state export/import is certified.
 - Archive: immutable closed-run evidence and manifests.
-- Maintenance: run `marketworld optimize-db` during an offline maintenance window to refresh planner statistics and incrementally reclaim up to 2,000 free pages per invocation. Do not run maintenance concurrently with another writer.\n- Scratch: disposable derived data and test workspaces.
+- Maintenance: run `marketworld optimize-db` during an offline maintenance window to refresh planner statistics and incrementally reclaim up to 2,000 free pages per invocation. Do not run maintenance concurrently with another writer.
+- Scratch: disposable derived data and test workspaces.
 
 ## Write fencing and process boundaries
 
