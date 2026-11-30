@@ -71,6 +71,20 @@ A manual checkpoint remains available at a stable run boundary:
 marketworld checkpoint-run --run-id demo
 ```
 
+For a long-cycle recovery stress profile, open GitHub Actions and run the
+`long-cycle-stress` workflow. Its default of 50,000 matched pairs produces
+100,000 durable participant-action records and compares checkpoint recovery
+with full replay on identical evidence. The local equivalent is:
+
+```bash
+python -m marketworld.benchmarks.checkpoints --pairs 50000
+```
+
+The current uncompressed checkpoint budget is 64 MiB. Larger workloads may
+exceed it and are rejected explicitly; a 1,000,000-action profile is not yet
+certified under that limit. Do not interpret a size-budget rejection as a
+corrupt timeline or weaken the limit without measuring restore memory.
+
 For local evaluation, enable `--equity-sample-interval-ticks` when creating a run (it must divide the duration), complete the run with `advance-run`, then use `marketworld evaluate-run --run-id demo --participant-id buyer --include-curve`. See [evaluation contract](docs/evaluation.md).
 
 ## Participant protocol
