@@ -79,3 +79,18 @@ def test_cli_creates_a_durable_checkpoint_and_recovers_from_it(
     main(["verify-run", "--run-id", "checkpoint-cli"])
     verified = json.loads(capsys.readouterr().out)
     assert verified["timeline_hash_chain_valid"] is True
+
+def test_cli_database_maintenance_does_not_recover_experiment_runs(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    database = tmp_path / "maintenance.sqlite3"
+    monkeypatch.setenv("MARKETWORLD_DATABASE_PATH", str(database))
+
+    def unexpected_recovery(*args, **kwargs):
+        raise AssertionError("database maintenance must not reconstruct experiment runs")
+
+    monkeypatch.setattr("marketworld.cli.RunManager", unexpected_recovery)
+    main(["optimize-db"])
+    result = json.loads(capsys.readouterr().out)
+    assert result["database_maintenance"] == "completed"
+    assert result["database_stats"]["journal_mode"] == "wal"
