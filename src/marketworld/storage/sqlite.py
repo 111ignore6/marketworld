@@ -26,7 +26,7 @@ class SQLiteStore:
     checkpoints are stored separately as compressed opaque blobs.
     """
 
-    SCHEMA_VERSION = 1
+    SCHEMA_VERSION = 2
 
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
@@ -98,6 +98,7 @@ class SQLiteStore:
                     response_json TEXT,
                     previous_hash BLOB,
                     event_hash BLOB NOT NULL,
+                    hash_version INTEGER NOT NULL DEFAULT 2,
                     created_at TEXT NOT NULL,
                     PRIMARY KEY (run_id, sequence),
                     UNIQUE (run_id, participant_id, action_id),
@@ -142,7 +143,7 @@ class SQLiteStore:
                     FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
                 ) WITHOUT ROWID;
 
-                PRAGMA user_version = 1;
+                PRAGMA user_version = 2;
                 COMMIT;
                 """
                 try:
@@ -151,6 +152,12 @@ class SQLiteStore:
                     if self._connection.in_transaction:
                         self._connection.rollback()
                     raise
+            elif version == 1:
+                with self.transaction() as connection:
+                    connection.execute(
+                        "ALTER TABLE timeline ADD COLUMN hash_version INTEGER NOT NULL DEFAULT 1"
+                    )
+                    connection.execute("PRAGMA user_version = 2")
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -167,6 +174,7 @@ class SQLiteStore:
 
     def create_run(self, run_id: str, config: Mapping[str, object]) -> None:
         now = self._now()
+        config_json = self._canonical_json(config)
         try:
             with self.transaction() as connection:
                 connection.execute(
@@ -176,7 +184,19 @@ class SQLiteStore:
                     )
                     VALUES (?, ?, 'created', 0, ?, ?)
                     """,
-                    (run_id, self._canonical_json(config), now, now),
+                    (run_id, config_json, now, now),
+                )
+                event_hash = self._event_hash_v2(
+                    None, 1, 0, "run_created", config_json, None, None, None
+                )
+                connection.execute(
+                    """
+                    INSERT INTO timeline(
+                        run_id, sequence, tick, event_type, payload_json,
+                        previous_hash, event_hash, hash_version, created_at
+                    ) VALUES (?, 1, 0, 'run_created', ?, NULL, ?, 2, ?)
+                    """,
+                    (run_id, config_json, event_hash, now),
                 )
         except sqlite3.IntegrityError as exc:
             raise StorageConflictError(f"run already exists: {run_id}") from exc
@@ -190,6 +210,17 @@ class SQLiteStore:
         initial_cash_minor: int,
         initial_positions: Mapping[str, int],
     ) -> None:
+        now = self._now()
+        scope_values = list(scopes)
+        position_values = dict(initial_positions)
+        payload = {
+            "participant_id": participant_id,
+            "token_hash": token_hash.hex(),
+            "scopes": scope_values,
+            "initial_cash_minor": initial_cash_minor,
+            "initial_positions": position_values,
+        }
+        payload_json = self._canonical_json(payload)
         try:
             with self.transaction() as connection:
                 connection.execute(
@@ -200,13 +231,27 @@ class SQLiteStore:
                     ) VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        run_id,
-                        participant_id,
-                        token_hash,
-                        self._canonical_json(list(scopes)),
-                        initial_cash_minor,
-                        self._canonical_json(initial_positions),
-                        self._now(),
+                        run_id, participant_id, token_hash,
+                        self._canonical_json(scope_values), initial_cash_minor,
+                        self._canonical_json(position_values), now
+                    ),
+                )
+                sequence = self._next_sequence(connection, run_id)
+                previous_hash = self._previous_hash(connection, run_id)
+                event_hash = self._event_hash_v2(
+                    previous_hash, sequence, 0, "participant_registered",
+                    payload_json, None, None, None
+                )
+                connection.execute(
+                    """
+                    INSERT INTO timeline(
+                        run_id, sequence, tick, event_type, participant_id,
+                        payload_json, previous_hash, event_hash, hash_version, created_at
+                    ) VALUES (?, ?, 0, 'participant_registered', ?, ?, ?, ?, 2, ?)
+                    """,
+                    (
+                        run_id, sequence, participant_id, payload_json,
+                        previous_hash, event_hash, now
                     ),
                 )
         except sqlite3.IntegrityError as exc:
@@ -291,23 +336,24 @@ class SQLiteStore:
             sequence = self._next_sequence(connection, run_id)
             payload_json = self._canonical_json(payload)
             response_json = self._canonical_json(response)
+            trades_json = self._canonical_json(list(trades))
             previous_hash = self._previous_hash(connection, run_id)
-            event_hash = self._event_hash(
+            event_hash = self._event_hash_v2(
                 previous_hash, sequence, tick, action_type, payload_json,
-                int(accepted), response_json
+                int(accepted), response_json, trades_json
             )
             connection.execute(
                 """
                 INSERT INTO timeline(
                     run_id, sequence, tick, event_type, participant_id, action_id,
                     request_hash, payload_json, accepted, response_json,
-                    previous_hash, event_hash, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    previous_hash, event_hash, hash_version, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     run_id, sequence, tick, action_type, participant_id, action_id,
                     request_hash, payload_json, int(accepted), response_json,
-                    previous_hash, event_hash, self._now()
+                    previous_hash, event_hash, 2, self._now()
                 ),
             )
             for index, trade in enumerate(trades):
@@ -352,19 +398,20 @@ class SQLiteStore:
             payload_json = self._canonical_json(payload)
             response_json = None if response is None else self._canonical_json(response)
             previous_hash = self._previous_hash(connection, run_id)
-            event_hash = self._event_hash(
-                previous_hash, sequence, tick, event_type, payload_json, None, response_json
+            event_hash = self._event_hash_v2(
+                previous_hash, sequence, tick, event_type, payload_json,
+                None, response_json, None
             )
             connection.execute(
                 """
                 INSERT INTO timeline(
                     run_id, sequence, tick, event_type, payload_json,
-                    response_json, previous_hash, event_hash, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    response_json, previous_hash, event_hash, hash_version, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     run_id, sequence, tick, event_type, payload_json, response_json,
-                    previous_hash, event_hash, self._now()
+                    previous_hash, event_hash, 2, self._now()
                 ),
             )
             if run_status is not None:
@@ -476,7 +523,7 @@ class SQLiteStore:
                 """
                 SELECT sequence, tick, event_type, participant_id, action_id,
                        request_hash, payload_json, accepted, response_json,
-                       previous_hash, event_hash
+                       previous_hash, event_hash, hash_version
                 FROM timeline WHERE run_id = ? ORDER BY sequence
                 """,
                 (run_id,),
@@ -498,6 +545,7 @@ class SQLiteStore:
                     None if row["previous_hash"] is None else bytes(row["previous_hash"])
                 ),
                 "event_hash": bytes(row["event_hash"]),
+                "hash_version": row["hash_version"],
             }
             for row in rows
         )
@@ -544,11 +592,36 @@ class SQLiteStore:
             rows = self._connection.execute(
                 """
                 SELECT sequence, tick, event_type, payload_json, accepted,
-                       response_json, previous_hash, event_hash
+                       response_json, previous_hash, event_hash, hash_version
                 FROM timeline WHERE run_id = ? ORDER BY sequence
                 """,
                 (run_id,),
             ).fetchall()
+            trade_rows = self._connection.execute(
+                """
+                SELECT sequence, trade_id, instrument_id, buyer_id, seller_id,
+                       price_ticks, quantity, buy_order_id, sell_order_id, executed_at
+                FROM action_trades WHERE run_id = ? ORDER BY sequence, trade_index
+                """,
+                (run_id,),
+            ).fetchall()
+        trades_by_sequence: dict[int, list[dict[str, object]]] = {}
+        for trade_row in trade_rows:
+            sequence = int(trade_row["sequence"])
+            trades_by_sequence.setdefault(sequence, []).append(
+                {
+                    "trade_id": trade_row["trade_id"],
+                    "instrument_id": trade_row["instrument_id"],
+                    "buyer_id": trade_row["buyer_id"],
+                    "seller_id": trade_row["seller_id"],
+                    "price_ticks": trade_row["price_ticks"],
+                    "quantity": trade_row["quantity"],
+                    "buy_order_id": trade_row["buy_order_id"],
+                    "sell_order_id": trade_row["sell_order_id"],
+                    "executed_at": trade_row["executed_at"],
+                }
+            )
+
         previous_hash: bytes | None = None
         for row in rows:
             stored_previous = (
@@ -556,12 +629,28 @@ class SQLiteStore:
             )
             if stored_previous != previous_hash:
                 return False
-            expected = self._event_hash(
-                previous_hash, int(row["sequence"]), int(row["tick"]),
-                str(row["event_type"]), str(row["payload_json"]),
-                None if row["accepted"] is None else int(row["accepted"]),
-                row["response_json"]
-            )
+            sequence = int(row["sequence"])
+            event_type = str(row["event_type"])
+            accepted = None if row["accepted"] is None else int(row["accepted"])
+            if event_type not in {"submit_order", "cancel_order"} and trades_by_sequence.get(sequence):
+                return False
+            if int(row["hash_version"]) == 1:
+                expected = self._event_hash(
+                    previous_hash, sequence, int(row["tick"]), event_type,
+                    str(row["payload_json"]), accepted, row["response_json"]
+                )
+            elif int(row["hash_version"]) == 2:
+                trades_json = (
+                    self._canonical_json(trades_by_sequence.get(sequence, []))
+                    if event_type in {"submit_order", "cancel_order"}
+                    else None
+                )
+                expected = self._event_hash_v2(
+                    previous_hash, sequence, int(row["tick"]), event_type,
+                    str(row["payload_json"]), accepted, row["response_json"], trades_json
+                )
+            else:
+                return False
             actual = bytes(row["event_hash"])
             if expected != actual:
                 return False
@@ -653,6 +742,7 @@ class SQLiteStore:
         accepted: int | None,
         response_json: str | None,
     ) -> bytes:
+        """Legacy v1 event hash retained for schema migration compatibility."""
         parts = (
             b"marketworld-timeline-v1",
             previous_hash or b"",
@@ -662,5 +752,29 @@ class SQLiteStore:
             payload_json.encode("utf-8"),
             b"" if accepted is None else str(accepted).encode("ascii"),
             (response_json or "").encode("utf-8"),
+        )
+        return sha256(b"\x00".join(parts)).digest()
+
+    @staticmethod
+    def _event_hash_v2(
+        previous_hash: bytes | None,
+        sequence: int,
+        tick: int,
+        event_type: str,
+        payload_json: str,
+        accepted: int | None,
+        response_json: str | None,
+        trades_json: str | None,
+    ) -> bytes:
+        parts = (
+            b"marketworld-timeline-v2",
+            previous_hash or b"",
+            str(sequence).encode("ascii"),
+            str(tick).encode("ascii"),
+            event_type.encode("utf-8"),
+            payload_json.encode("utf-8"),
+            b"" if accepted is None else str(accepted).encode("ascii"),
+            (response_json or "").encode("utf-8"),
+            (trades_json or "").encode("utf-8"),
         )
         return sha256(b"\x00".join(parts)).digest()

@@ -457,9 +457,11 @@ class RunManager:
             )
             run = ExperimentRun(config)
 
+            participant_records: dict[str, dict[str, Any]] = {}
             for participant_raw in self._store.participants_for_run(run_id):
                 participant = cast(dict[str, Any], participant_raw)
                 participant_id = str(participant["participant_id"])
+                participant_records[participant_id] = participant
                 scopes = cast(list[str], participant["scopes"])
                 positions = cast(dict[str, int], participant["initial_positions"])
                 run.register_participant(
@@ -471,12 +473,37 @@ class RunManager:
                     ParticipantPrincipal(run_id, participant_id, frozenset(scopes))
                 )
 
+            has_run_created_event = False
+            seen_participant_events: set[str] = set()
             for event_raw in self._store.timeline(run_id):
                 event = cast(dict[str, Any], event_raw)
                 event_type = str(event["event_type"])
                 payload = cast(dict[str, Any], event["payload"])
                 tick = int(event["tick"])
-                if event_type == "start":
+                if event_type == "run_created":
+                    if has_run_created_event or payload != self._config_payload(config):
+                        raise StorageError(f"run configuration evidence mismatch for {run_id}")
+                    has_run_created_event = True
+                elif event_type == "participant_registered":
+                    participant_id = str(payload["participant_id"])
+                    stored_participant = participant_records.get(participant_id)
+                    if stored_participant is None or participant_id in seen_participant_events:
+                        raise StorageError(
+                            f"participant registration evidence mismatch for {participant_id}"
+                        )
+                    expected_payload = {
+                        "participant_id": participant_id,
+                        "token_hash": bytes(stored_participant["token_hash"]).hex(),
+                        "scopes": stored_participant["scopes"],
+                        "initial_cash_minor": stored_participant["initial_cash_minor"],
+                        "initial_positions": stored_participant["initial_positions"],
+                    }
+                    if payload != expected_payload:
+                        raise StorageError(
+                            f"participant allocation evidence mismatch for {participant_id}"
+                        )
+                    seen_participant_events.add(participant_id)
+                elif event_type == "start":
                     run.start()
                 elif event_type == "advance":
                     max_events_value = payload.get("max_events")
@@ -532,6 +559,9 @@ class RunManager:
                         raise StorageError(f"simulation tick mismatch after action {action_id}")
                     key = (run_id, str(event_participant_id), str(action_id))
                     self._receipts[key] = (str(record["request_hash"]), receipt)
+
+            if has_run_created_event and seen_participant_events != set(participant_records):
+                raise StorageError(f"participant registration evidence is incomplete for {run_id}")
 
             stored_status = str(stored_run["status"])
             if stored_status == RunStatus.FAILED.value and run.status is not RunStatus.FAILED:
