@@ -45,7 +45,7 @@ The timing is higher than some earlier 100k samples and was collected while othe
 
 ## One-million-action profile
 
-Workflow: [million-action-stress #15](https://github.com/111ignore6/marketworld/actions/runs/46491151367)  
+Workflow: [million-action-stress #2](https://github.com/111ignore6/marketworld/actions/runs/46491151367)  
 Profile-v5 code commit: `3eefb7ec86031f6d0ddd45b7177b785d1f1a6e24`  
 Environment: GitHub-hosted Ubuntu, 2 vCPUs, Python 3.12.16, SQLite 3.46.1.
 
@@ -62,7 +62,7 @@ Workload: 500,000 matched pairs, 1,000,000 durable participant actions, 500,000 
 
 Checkpoint creation took 61.90 s. The compressed checkpoint was 1,143,018 bytes (6,279,856 bytes uncompressed), a 5.49x compression ratio. Both paths verified the full hash chain and produced exactly equal exported state. The checkpoint path was approximately 19.8% faster and replayed half as many simulation actions.
 
-This run shows that the 64 MiB uncompressed checkpoint limit was not approached by this specific matched-order workload: its snapshot was about 6.28 MB. The database itself, however, grew to about 628 MB. The one-million-action result is a successful profile-v5 run on the preceding code revision; an exact-head rerun for commit `a350f6d` was started as workflow #17 and must complete before calling the latest branch fully certified.
+This run shows that the 64 MiB uncompressed checkpoint limit was not approached by this specific matched-order workload: its snapshot was about 6.28 MB. The database itself, however, grew to about 628 MB. The one-million-action result is a successful profile-v5 run on the preceding code revision; an exact-head rerun for commit `a350f6d` was started as workflow #3 and must complete before calling the latest branch fully certified.
 
 ## Small and medium performance baseline
 
