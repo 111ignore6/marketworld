@@ -624,7 +624,9 @@ class RunManager:
     ) -> tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None:
         """Try the newest retained checkpoint first, then older valid snapshots."""
         assert self._store is not None
-        for checkpoint in self._store.recent_checkpoints(run_id, limit=DEFAULT_CHECKPOINT_RETENTION):
+        for checkpoint in self._store.recent_checkpoints(
+            run_id, limit=DEFAULT_CHECKPOINT_RETENTION
+        ):
             if checkpoint["valid"] is not True:
                 continue
             restored = self._restore_checkpoint_candidate(
