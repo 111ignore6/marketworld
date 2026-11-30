@@ -10,7 +10,7 @@ permissions:
 jobs:
   profile:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,10 +24,12 @@ jobs:
           mkdir -p artifacts
           python -m marketworld.benchmarks.profile --pairs 1000 --json-output artifacts/performance-profile-1k.json
           python -m marketworld.benchmarks.profile --pairs 5000 --json-output artifacts/performance-profile-5k.json
+          python -m marketworld.benchmarks.checkpoints --pairs 1000 --json-output artifacts/checkpoint-profile-1k.json
+          python -m marketworld.benchmarks.checkpoints --pairs 5000 --json-output artifacts/checkpoint-profile-5k.json
       - name: Upload profile report
         uses: actions/upload-artifact@v4
         with:
           name: marketworld-performance-profile
-          path: artifacts/performance-profile-*.json
+          path: artifacts/*.json
           if-no-files-found: error
           retention-days: 30
