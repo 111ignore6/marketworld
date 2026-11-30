@@ -1,0 +1,338 @@
+"""Integer accounting, order reservations, and balanced journal entries."""
+
+from copy import deepcopy
+from dataclasses import dataclass, field
+
+from marketworld.market.models import Order, Side, Trade
+
+
+class LedgerError(ValueError):
+    """Base class for rejected ledger operations."""
+
+
+class InsufficientFundsError(LedgerError):
+    """An order requires more available cash than the account owns."""
+
+
+class InsufficientPositionError(LedgerError):
+    """An order requires more available inventory than the account owns."""
+
+
+class LedgerInvariantError(RuntimeError):
+    """An operation would violate a ledger invariant."""
+
+
+@dataclass(slots=True)
+class AccountState:
+    account_id: str
+    cash_minor: int = 0
+    positions: dict[str, int] = field(default_factory=dict)
+    reserved_cash_minor: int = 0
+    reserved_positions: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def available_cash_minor(self) -> int:
+        return self.cash_minor - self.reserved_cash_minor
+
+    def available_position(self, instrument_id: str) -> int:
+        return self.positions.get(instrument_id, 0) - self.reserved_positions.get(
+            instrument_id, 0
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class JournalPosting:
+    account_id: str
+    asset: str
+    delta: int
+
+
+@dataclass(frozen=True, slots=True)
+class JournalEntry:
+    entry_id: str
+    reason: str
+    reference_id: str
+    postings: tuple[JournalPosting, ...]
+
+
+@dataclass(slots=True)
+class OrderReservation:
+    order_id: str
+    participant_id: str
+    side: Side
+    instrument_id: str
+    limit_price_ticks: int
+    remaining_quantity: int
+    cash_reserved_minor: int
+
+
+class PortfolioLedger:
+    """In-memory authoritative ledger; persistence is added in a later milestone.
+
+    Settled cash and inventory movements are represented by balanced journal
+    postings. Reservations are memorandum balances and do not change settled
+    cash or inventory.
+    """
+
+    def __init__(self, fee_bps: int = 0) -> None:
+        if not 0 <= fee_bps <= 10_000:
+            raise ValueError("fee_bps must be between 0 and 10000")
+        self.fee_bps = fee_bps
+        self._accounts: dict[str, AccountState] = {
+            "SYSTEM:ISSUANCE": AccountState("SYSTEM:ISSUANCE"),
+            "SYSTEM:FEES": AccountState("SYSTEM:FEES"),
+        }
+        self._reservations: dict[str, OrderReservation] = {}
+        self._journal: list[JournalEntry] = []
+        self._entry_sequence = 0
+
+    def register_account(
+        self,
+        account_id: str,
+        cash_minor: int = 0,
+        positions: dict[str, int] | None = None,
+    ) -> None:
+        if not account_id or account_id.startswith("SYSTEM:"):
+            raise ValueError("participant account id is invalid")
+        if account_id in self._accounts:
+            raise ValueError(f"account already exists: {account_id}")
+        if cash_minor < 0:
+            raise ValueError("initial cash must be non-negative")
+        initial_positions = dict(positions or {})
+        if any(not key or value < 0 for key, value in initial_positions.items()):
+            raise ValueError("initial positions must have non-empty ids and non-negative quantities")
+
+        account = AccountState(account_id, cash_minor, initial_positions)
+        issuance = self._accounts["SYSTEM:ISSUANCE"]
+        postings: list[JournalPosting] = []
+        if cash_minor:
+            postings.extend(
+                [
+                    JournalPosting(account_id, "CASH", cash_minor),
+                    JournalPosting("SYSTEM:ISSUANCE", "CASH", -cash_minor),
+                ]
+            )
+        for instrument_id, quantity in sorted(initial_positions.items()):
+            if quantity:
+                asset = f"POSITION:{instrument_id}"
+                postings.extend(
+                    [
+                        JournalPosting(account_id, asset, quantity),
+                        JournalPosting("SYSTEM:ISSUANCE", asset, -quantity),
+                    ]
+                )
+        self._validate_balanced(postings)
+        self._accounts[account_id] = account
+        issuance.cash_minor -= cash_minor
+        for instrument_id, quantity in initial_positions.items():
+            issuance.positions[instrument_id] = (
+                issuance.positions.get(instrument_id, 0) - quantity
+            )
+        if postings:
+            self._append_entry("account_opening", account_id, postings)
+
+    def account(self, account_id: str) -> AccountState:
+        try:
+            return deepcopy(self._accounts[account_id])
+        except KeyError as exc:
+            raise LedgerError(f"unknown account: {account_id}") from exc
+
+    def reserve_order(self, order: Order) -> None:
+        if order.order_id in self._reservations:
+            raise LedgerError(f"order already has a reservation: {order.order_id}")
+        account = self._participant_account(order.participant_id)
+        if order.side is Side.BUY:
+            notional = order.price_ticks * order.quantity
+            reserve_amount = notional + self.fee_for(notional)
+            if account.available_cash_minor < reserve_amount:
+                raise InsufficientFundsError(
+                    f"order requires {reserve_amount} minor units; "
+                    f"available {account.available_cash_minor}"
+                )
+            account.reserved_cash_minor += reserve_amount
+        else:
+            available = account.available_position(order.instrument_id)
+            if available < order.quantity:
+                raise InsufficientPositionError(
+                    f"order requires {order.quantity} units; available {available}"
+                )
+            account.reserved_positions[order.instrument_id] = (
+                account.reserved_positions.get(order.instrument_id, 0) + order.quantity
+            )
+            reserve_amount = 0
+        self._reservations[order.order_id] = OrderReservation(
+            order_id=order.order_id,
+            participant_id=order.participant_id,
+            side=order.side,
+            instrument_id=order.instrument_id,
+            limit_price_ticks=order.price_ticks,
+            remaining_quantity=order.quantity,
+            cash_reserved_minor=reserve_amount,
+        )
+
+    def release_order(self, order_id: str) -> int:
+        """Release an unfilled order's remaining reservation; return released cash."""
+        try:
+            reservation = self._reservations.pop(order_id)
+        except KeyError as exc:
+            raise LedgerError(f"no reservation for order {order_id}") from exc
+        account = self._participant_account(reservation.participant_id)
+        released_cash = reservation.cash_reserved_minor
+        if reservation.side is Side.BUY:
+            account.reserved_cash_minor -= released_cash
+        else:
+            current = account.reserved_positions.get(reservation.instrument_id, 0)
+            if current < reservation.remaining_quantity:
+                raise LedgerInvariantError("reserved inventory underflow")
+            new_value = current - reservation.remaining_quantity
+            if new_value:
+                account.reserved_positions[reservation.instrument_id] = new_value
+            else:
+                account.reserved_positions.pop(reservation.instrument_id, None)
+        return released_cash
+
+    def settle_trade(self, trade: Trade) -> None:
+        """Settle both legs, fees, reservations, and balanced journal postings."""
+        if trade.quantity <= 0 or trade.price_ticks <= 0:
+            raise LedgerInvariantError("trade price and quantity must be positive")
+        if trade.buyer_id == trade.seller_id:
+            raise LedgerInvariantError("self-trading is not permitted")
+
+        buyer_reservation = self._reservation_for(
+            trade.buy_order_id, trade.buyer_id, Side.BUY, trade.instrument_id
+        )
+        seller_reservation = self._reservation_for(
+            trade.sell_order_id, trade.seller_id, Side.SELL, trade.instrument_id
+        )
+        if (
+            buyer_reservation.remaining_quantity < trade.quantity
+            or seller_reservation.remaining_quantity < trade.quantity
+        ):
+            raise LedgerInvariantError("trade exceeds an order's remaining reservation")
+
+        buyer = self._participant_account(trade.buyer_id)
+        seller = self._participant_account(trade.seller_id)
+        fee_account = self._accounts["SYSTEM:FEES"]
+        notional = trade.price_ticks * trade.quantity
+        buyer_fee = self.fee_for(notional)
+        seller_fee = self.fee_for(notional)
+        buyer_debit = notional + buyer_fee
+        seller_credit = notional - seller_fee
+        buyer_reserve_release = (
+            buyer_reservation.limit_price_ticks * trade.quantity
+            + self.fee_for(buyer_reservation.limit_price_ticks * trade.quantity)
+        )
+        if buyer_reservation.cash_reserved_minor < buyer_reserve_release:
+            raise LedgerInvariantError("buyer cash reservation underflow")
+        if buyer.reserved_cash_minor < buyer_reserve_release:
+            raise LedgerInvariantError("account cash reservation underflow")
+        if buyer.cash_minor < buyer_debit:
+            raise LedgerInvariantError("buyer settled cash would become negative")
+        if seller.positions.get(trade.instrument_id, 0) < trade.quantity:
+            raise LedgerInvariantError("seller inventory would become negative")
+        seller_reserved = seller.reserved_positions.get(trade.instrument_id, 0)
+        if seller_reserved < trade.quantity:
+            raise LedgerInvariantError("seller inventory reservation underflow")
+
+        postings = [
+            JournalPosting(buyer.account_id, "CASH", -buyer_debit),
+            JournalPosting(seller.account_id, "CASH", seller_credit),
+            JournalPosting("SYSTEM:FEES", "CASH", buyer_fee + seller_fee),
+            JournalPosting(
+                buyer.account_id, f"POSITION:{trade.instrument_id}", trade.quantity
+            ),
+            JournalPosting(
+                seller.account_id, f"POSITION:{trade.instrument_id}", -trade.quantity
+            ),
+        ]
+        self._validate_balanced(postings)
+
+        buyer.cash_minor -= buyer_debit
+        seller.cash_minor += seller_credit
+        fee_account.cash_minor += buyer_fee + seller_fee
+        buyer.positions[trade.instrument_id] = (
+            buyer.positions.get(trade.instrument_id, 0) + trade.quantity
+        )
+        seller.positions[trade.instrument_id] -= trade.quantity
+
+        buyer.reserved_cash_minor -= buyer_reserve_release
+        buyer_reservation.cash_reserved_minor -= buyer_reserve_release
+        buyer_reservation.remaining_quantity -= trade.quantity
+        seller.reserved_positions[trade.instrument_id] -= trade.quantity
+        seller_reservation.remaining_quantity -= trade.quantity
+
+        if buyer_reservation.remaining_quantity == 0:
+            surplus = buyer_reservation.cash_reserved_minor
+            buyer.reserved_cash_minor -= surplus
+            buyer_reservation.cash_reserved_minor = 0
+            del self._reservations[buyer_reservation.order_id]
+        if seller_reservation.remaining_quantity == 0:
+            if seller.reserved_positions[trade.instrument_id] == 0:
+                seller.reserved_positions.pop(trade.instrument_id, None)
+            del self._reservations[seller_reservation.order_id]
+
+        self._append_entry("trade_settlement", trade.trade_id, postings)
+
+    def fee_for(self, notional_minor: int) -> int:
+        if notional_minor < 0:
+            raise ValueError("notional must be non-negative")
+        # Per-fill floor rounding ensures split-fill fees never exceed the
+        # fee reserved against the full limit-order notional.
+        return (notional_minor * self.fee_bps) // 10_000
+
+    @property
+    def journal(self) -> tuple[JournalEntry, ...]:
+        return tuple(self._journal)
+
+    @property
+    def fee_revenue_minor(self) -> int:
+        return self._accounts["SYSTEM:FEES"].cash_minor
+
+    def reservation(self, order_id: str) -> OrderReservation | None:
+        reservation = self._reservations.get(order_id)
+        return None if reservation is None else deepcopy(reservation)
+
+    def _participant_account(self, account_id: str) -> AccountState:
+        if account_id.startswith("SYSTEM:"):
+            raise LedgerError("system accounts cannot submit participant orders")
+        try:
+            return self._accounts[account_id]
+        except KeyError as exc:
+            raise LedgerError(f"unknown account: {account_id}") from exc
+
+    def _reservation_for(
+        self, order_id: str, participant_id: str, side: Side, instrument_id: str
+    ) -> OrderReservation:
+        try:
+            reservation = self._reservations[order_id]
+        except KeyError as exc:
+            raise LedgerInvariantError(f"missing reservation for order {order_id}") from exc
+        if (
+            reservation.participant_id != participant_id
+            or reservation.side is not side
+            or reservation.instrument_id != instrument_id
+        ):
+            raise LedgerInvariantError("trade does not match its order reservation")
+        return reservation
+
+    @staticmethod
+    def _validate_balanced(postings: list[JournalPosting]) -> None:
+        totals: dict[str, int] = {}
+        for posting in postings:
+            totals[posting.asset] = totals.get(posting.asset, 0) + posting.delta
+        if any(total != 0 for total in totals.values()):
+            raise LedgerInvariantError(f"unbalanced journal postings: {totals}")
+
+    def _append_entry(
+        self, reason: str, reference_id: str, postings: list[JournalPosting]
+    ) -> None:
+        self._validate_balanced(postings)
+        self._entry_sequence += 1
+        self._journal.append(
+            JournalEntry(
+                entry_id=f"J{self._entry_sequence:012d}",
+                reason=reason,
+                reference_id=reference_id,
+                postings=tuple(postings),
+            )
+        )

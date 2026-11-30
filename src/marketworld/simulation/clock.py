@@ -1,5 +1,7 @@
 """Integer-tick logical simulation clock."""
+
 from dataclasses import dataclass
+
 
 @dataclass(slots=True)
 class SimulationClock:

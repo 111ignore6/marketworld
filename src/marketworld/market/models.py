@@ -1,10 +1,13 @@
 """Integer-denominated market primitives."""
+
 from dataclasses import dataclass
 from enum import StrEnum
+
 
 class Side(StrEnum):
     BUY = "buy"
     SELL = "sell"
+
 
 @dataclass(frozen=True, slots=True)
 class Order:
@@ -23,6 +26,7 @@ class Order:
             raise ValueError("price and quantity must be positive")
         if self.submitted_at < 0:
             raise ValueError("submitted_at must be non-negative")
+
 
 @dataclass(frozen=True, slots=True)
 class Trade:

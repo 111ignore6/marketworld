@@ -1,10 +1,12 @@
 """Stable discrete-event simulation kernel."""
+
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from heapq import heappop, heappush
 from itertools import count
-from typing import Callable
 
 EventHandler = Callable[["SimulationKernel"], None]
+
 
 @dataclass(order=True, frozen=True, slots=True)
 class ScheduledEvent:
@@ -13,8 +15,10 @@ class ScheduledEvent:
     name: str = field(compare=False)
     handler: EventHandler = field(compare=False)
 
+
 class SimulationKernel:
     """Events execute by logical tick, then insertion sequence."""
+
     def __init__(self) -> None:
         self._queue: list[ScheduledEvent] = []
         self._sequence = count()
