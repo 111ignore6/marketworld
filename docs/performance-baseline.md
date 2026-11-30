@@ -142,9 +142,9 @@ python -m marketworld.benchmarks.checkpoints --pairs 10000 --workdir ./checkpoin
 
 The work directory must be empty or not yet exist. The full-replay copy is intentionally corrupted and must never be used as a real experiment database.
 
-**Interpretation:** checkpoint recovery still performs a full hash-chain verification and validates the prefix timeline's registration/status envelope. The measured action replay reduction therefore does not imply the same reduction in total startup time. Checkpoints also serialize the complete accounting journal, so their size grows with settled history. Use measurements from the target workload to select a cadence; do not infer a universal interval from one synthetic profile. No historical timeline or journal evidence is deleted by this benchmark.
+**Interpretation (historical implementation):** this first profile was collected before durable checkpoint journal externalization, so its snapshot included the complete accounting journal. Checkpoint recovery still performs a full hash-chain verification and validates the prefix timeline's registration/status envelope; reducing action replay therefore does not imply the same reduction in total startup time. The later externalized-journal implementation and its 100k measurements are documented below. No historical timeline or journal evidence is deleted by this benchmark.
 
-## Checkpoint profile sample — 2026-12-01
+## Checkpoint profile sample — 2026-12-01 (pre-externalization)
 
 Two consecutive GitHub-hosted CI samples were collected on Ubuntu, 2 vCPUs, Python 3.12.16 and SQLite 3.46.1 (performance-baseline runs [#108](https://github.com/111ignore6/marketworld/actions/runs/46468957972) and [#109](https://github.com/111ignore6/marketworld/actions/runs/46468994846)). The second commit changed tests only; the benchmark implementation and workload were unchanged.
 
@@ -165,7 +165,7 @@ The two individual runs varied: 1,000-pair checkpoint recovery was 0.582–0.685
 | Compression ratio | 31.1× | 36.1× |
 | Allocated SQLite page growth | 8,192 B | 28,672 B |
 
-The database page-growth measurement flushes the WAL before and after checkpoint creation, so an already allocated WAL file cannot hide the additional pages. The snapshot's compressed size is much smaller than its uncompressed state because the accounting journal contains highly repetitive structured records.
+The database page-growth measurement flushes the WAL before and after checkpoint creation, so an already allocated WAL file cannot hide the additional pages. In this historical pre-externalization profile, the snapshot's compressed size is much smaller than its uncompressed state because the embedded accounting journal contains highly repetitive structured records.
 
 The complete hash-chain verification still runs on both paths. It took 0.115–0.141 s for the 1,000-pair case and 0.586–0.756 s for the 5,000-pair case. Checkpoint recovery also scans the prefix timeline to validate registration, scenario, lifecycle and action envelopes. Therefore, skipping half of simulation action replay reduced total startup time by approximately 26–29%, not 50%.
 
