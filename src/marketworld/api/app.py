@@ -3,7 +3,8 @@
 import os
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,7 +21,7 @@ from marketworld.participants.service import (
     RunManager,
     RunNotFoundError,
 )
-from marketworld.storage.sqlite import SQLiteStore
+from marketworld.storage.sqlite import SQLiteStore, StorageError
 
 
 class SubmitOrderBody(BaseModel):
@@ -55,6 +56,17 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         description="A deterministic market simulation benchmark for AI systems.",
     )
     app.state.run_manager = run_manager
+
+    @app.exception_handler(StorageError)
+    async def storage_unavailable(request: Request, exc: StorageError) -> JSONResponse:
+        # Never expose persistence internals or speculative action receipts.
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "Run storage unavailable; operator recovery required",
+                "code": "run_storage_unavailable",
+            },
+        )
 
     def principal_for_run(
         run_id: str,
