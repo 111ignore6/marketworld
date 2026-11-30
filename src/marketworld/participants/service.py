@@ -733,7 +733,7 @@ class RunManager:
         if self._store is None:
             return
         try:
-            self._store.record_event(
+            self._heads[run.config.run_id] = self._store.record_event(
                 run.config.run_id,
                 run.current_tick,
                 "failure",
