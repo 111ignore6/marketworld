@@ -9,7 +9,7 @@ from secrets import token_urlsafe
 from threading import RLock
 from typing import Any, cast
 
-from marketworld.market.accounting import LedgerError
+from marketworld.market.accounting import JournalEntry, JournalPosting, LedgerError
 from marketworld.market.exchange import Cancellation
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
@@ -727,6 +727,114 @@ class RunManager:
                 return restored
         return None
 
+    def _checkpoint_journal_source(
+        self,
+        run_id: str,
+        through_sequence: int,
+        participant_records: dict[str, dict[str, Any]],
+        fee_bps: int,
+    ):
+        """Rebuild compact accounting entries from verified registration and fill rows."""
+        assert self._store is not None
+        if not 0 <= fee_bps <= 10_000:
+            raise CheckpointError("checkpoint journal fee rate is invalid")
+        entry_sequence = 0
+
+        for participant_id in self._store.iter_participant_registration_ids(
+            run_id, through_sequence
+        ):
+            participant = participant_records.get(participant_id)
+            if participant is None:
+                raise CheckpointError(
+                    f"journal registration references unknown participant {participant_id}"
+                )
+            cash_value = participant.get("initial_cash_minor")
+            if (
+                isinstance(cash_value, bool)
+                or not isinstance(cash_value, int)
+                or cash_value < 0
+            ):
+                raise CheckpointError("participant opening cash is invalid")
+            positions_value = participant.get("initial_positions")
+            if not isinstance(positions_value, dict):
+                raise CheckpointError("participant opening positions are invalid")
+            postings: list[JournalPosting] = []
+            if cash_value:
+                postings.extend(
+                    (
+                        JournalPosting(participant_id, "CASH", cash_value),
+                        JournalPosting("SYSTEM:ISSUANCE", "CASH", -cash_value),
+                    )
+                )
+            for instrument_id, quantity in sorted(positions_value.items()):
+                if (
+                    not isinstance(instrument_id, str)
+                    or not instrument_id
+                    or isinstance(quantity, bool)
+                    or not isinstance(quantity, int)
+                    or quantity < 0
+                ):
+                    raise CheckpointError("participant opening position is invalid")
+                if quantity:
+                    asset = f"POSITION:{instrument_id}"
+                    postings.extend(
+                        (
+                            JournalPosting(participant_id, asset, quantity),
+                            JournalPosting("SYSTEM:ISSUANCE", asset, -quantity),
+                        )
+                    )
+            if postings:
+                entry_sequence += 1
+                yield JournalEntry(
+                    f"J{entry_sequence:012d}",
+                    "account_opening",
+                    participant_id,
+                    tuple(postings),
+                )
+
+        for trade in self._store.iter_trade_records(run_id, through_sequence):
+            trade_id = trade.get("trade_id")
+            instrument_id = trade.get("instrument_id")
+            buyer_id = trade.get("buyer_id")
+            seller_id = trade.get("seller_id")
+            price_ticks = trade.get("price_ticks")
+            quantity = trade.get("quantity")
+            if (
+                not isinstance(trade_id, str)
+                or not trade_id
+                or not isinstance(instrument_id, str)
+                or not instrument_id
+                or not isinstance(buyer_id, str)
+                or not buyer_id
+                or not isinstance(seller_id, str)
+                or not seller_id
+                or isinstance(price_ticks, bool)
+                or not isinstance(price_ticks, int)
+                or price_ticks <= 0
+                or isinstance(quantity, bool)
+                or not isinstance(quantity, int)
+                or quantity <= 0
+                or buyer_id == seller_id
+            ):
+                raise CheckpointError("normalized trade row is invalid for journal reconstruction")
+            notional = price_ticks * quantity
+            buyer_fee = (notional * fee_bps) // 10_000
+            seller_fee = (notional * fee_bps) // 10_000
+            postings = (
+                JournalPosting(buyer_id, "CASH", -(notional + buyer_fee)),
+                JournalPosting(seller_id, "CASH", notional - seller_fee),
+                JournalPosting("SYSTEM:FEES", "CASH", buyer_fee + seller_fee),
+                JournalPosting(buyer_id, f"POSITION:{instrument_id}", quantity),
+                JournalPosting(seller_id, f"POSITION:{instrument_id}", -quantity),
+            )
+            entry_sequence += 1
+            yield JournalEntry(
+                f"J{entry_sequence:012d}",
+                "trade_settlement",
+                trade_id,
+                postings,
+            )
+
     def _restore_checkpoint_candidate(
         self,
         run_id: str,
@@ -794,12 +902,16 @@ class RunManager:
             run_state = envelope.get("run_state")
             if not isinstance(run_state, dict):
                 return None
+            journal_source = self._checkpoint_journal_source(
+                run_id, base_sequence, participant_records, config.fee_bps
+            )
             run = restore_run_state(
                 ExperimentRun,
                 config,
                 run_state,
                 self._scenario_registry,
                 consume_state=True,
+                journal_source=journal_source,
             )
             if (
                 run.current_tick != tick
