@@ -270,8 +270,17 @@ def run_checkpoint_profile(workdir: Path, pairs: int) -> dict[str, object]:
         raise RuntimeError("checkpoint recovery and full replay produced different states")
 
     total_actions = pairs * 2
-    full_actions = int(full_replay_recovery["simulation_actions_replayed"])
-    checkpoint_actions = int(checkpoint_recovery["simulation_actions_replayed"])
+    full_actions_value = full_replay_recovery["simulation_actions_replayed"]
+    checkpoint_actions_value = checkpoint_recovery["simulation_actions_replayed"]
+    if (
+        isinstance(full_actions_value, bool)
+        or not isinstance(full_actions_value, int)
+        or isinstance(checkpoint_actions_value, bool)
+        or not isinstance(checkpoint_actions_value, int)
+    ):
+        raise RuntimeError("recovery action counts are not integers")
+    full_actions = full_actions_value
+    checkpoint_actions = checkpoint_actions_value
     if full_actions != total_actions:
         raise RuntimeError(
             f"full replay executed {full_actions} actions; expected {total_actions}"
@@ -283,8 +292,18 @@ def run_checkpoint_profile(workdir: Path, pairs: int) -> dict[str, object]:
             f"{checkpoint_actions} != {expected_suffix_actions}"
         )
 
-    checkpoint_seconds = float(checkpoint_recovery["recovery_seconds"])
-    full_seconds = float(full_replay_recovery["recovery_seconds"])
+    checkpoint_seconds_value = checkpoint_recovery["recovery_seconds"]
+    full_seconds_value = full_replay_recovery["recovery_seconds"]
+    if not isinstance(checkpoint_seconds_value, (int, float)) or isinstance(
+        checkpoint_seconds_value, bool
+    ):
+        raise RuntimeError("checkpoint recovery time is not numeric")
+    if not isinstance(full_seconds_value, (int, float)) or isinstance(
+        full_seconds_value, bool
+    ):
+        raise RuntimeError("full replay recovery time is not numeric")
+    checkpoint_seconds = float(checkpoint_seconds_value)
+    full_seconds = float(full_seconds_value)
     return {
         "profile_version": PROFILE_VERSION,
         "environment": {
