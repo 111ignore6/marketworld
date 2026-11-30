@@ -62,7 +62,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 - 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
 - 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
 - 尚无完整情景库、背景交易主体、信息不对称机制、统一批量运行器、正式排行榜或前端。
-- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：commit `86a7739`，Python 3.12，Ruff 与 mypy 通过，pytest 161 passed、1 warning；quality workflow 已通过。耐久检查点历史 journal 外置与流式重建已通过单元和持久化恢复测试，100k 长周期压力测试已在两个独立 CI 运行中通过；检查点恢复与完整重放状态完全一致，且恢复耗时改善重复出现。1m durable-action 压力测试正在进行。性能工作流复跑了既有 1k/5k 基准，自动调度安全边界另有功能测试覆盖；尚未对新 cadence 做真实市场延迟/内存基准。两次历史 CI 样本显示检查点使合成撮合负载启动时间平均降低约 26–29%，但 Python 峰值分配更高；数据见 docs/performance-baseline.md。两个最新检查点 blob 现已在事务中保留，较旧 blob 清理但时间线 marker 保留；损坏最新快照时可回退到前一个有效快照。尚未完成 Windows 目标机器本地验收。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
+- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：commit `ecd9644`，Python 3.12，Ruff 与 mypy 通过，pytest 164 passed、1 warning；quality workflow 已通过。耐久检查点历史 journal 外置与流式重建已通过单元和持久化恢复测试，100k 长周期压力测试已在两个独立 CI 运行中通过；检查点恢复与完整重放状态完全一致，且恢复耗时改善重复出现。1m durable-action 压力测试正在进行（单 run、单标的、双参赛者；通过后仍需扩展多标的/多参赛者负载）。性能工作流复跑了既有 1k/5k 基准，自动调度安全边界另有功能测试覆盖；尚未对新 cadence 做真实市场延迟/内存基准。两次历史 CI 样本显示检查点使合成撮合负载启动时间平均降低约 26–29%，但 Python 峰值分配更高；数据见 docs/performance-baseline.md。两个最新检查点 blob 现已在事务中保留，较旧 blob 清理但时间线 marker 保留；损坏最新快照时可回退到前一个有效快照。尚未完成 Windows 目标机器本地验收。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
 
 ## 5. 必须遵守的工程不变量
 
