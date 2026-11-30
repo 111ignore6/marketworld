@@ -71,6 +71,7 @@ def _parser() -> argparse.ArgumentParser:
         ("pause-run", "pause a running experiment"),
         ("resume-run", "resume a paused experiment"),
         ("verify-run", "verify the durable timeline hash chain"),
+        ("checkpoint-run", "save a durable experiment state checkpoint"),
     ):
         subcommand = commands.add_parser(command, help=help_text)
         subcommand.add_argument("--run-id", required=True)
@@ -172,6 +173,14 @@ def main(argv: Sequence[str] | None = None) -> None:
                 output["equity_samples"] = [
                     asdict(sample) for sample in run.equity_samples(args.participant_id)
                 ]
+        elif args.command == "checkpoint-run":
+            sequence = manager.checkpoint_run(args.run_id)
+            output = {
+                "run_id": args.run_id,
+                "checkpoint_sequence": sequence,
+                "status": manager.get_run(args.run_id).status.value,
+                "current_tick": manager.get_run(args.run_id).current_tick,
+            }
         elif args.command == "verify-run":
             valid = store.verify_hash_chain(args.run_id)
             output = {"run_id": args.run_id, "timeline_hash_chain_valid": valid}
