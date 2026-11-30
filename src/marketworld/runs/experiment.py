@@ -1,6 +1,6 @@
 """Experiment-run aggregate coordinating time, scenarios, and market actions."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from random import Random
@@ -104,6 +104,7 @@ class ExperimentRun:
         self._status = RunStatus.CREATED
         self._failure_reason: str | None = None
         self._scenario_event_ids: set[str] = set()
+        self._scenario_events_by_sequence: dict[int, ScenarioEvent] = {}
         self._participant_ids: set[str] = set()
         self._equity_samples: dict[str, list[EquitySample]] = {}
         self._next_equity_tick = 0
@@ -174,12 +175,23 @@ class ExperimentRun:
     ) -> int:
         with self._lock:
             self.validate_scenario_event(event, registry)
+            sequence_holder: list[int] = []
+
+            def dispatch(_: SimulationKernel) -> None:
+                try:
+                    registry.dispatch(self, event)
+                finally:
+                    if sequence_holder:
+                        self._scenario_events_by_sequence.pop(sequence_holder[0], None)
+
             sequence = self._kernel.schedule(
                 event.tick,
                 f"{event.event_type}:{event.event_id}",
-                lambda _: registry.dispatch(self, event),
+                dispatch,
             )
+            sequence_holder.append(sequence)
             self._scenario_event_ids.add(event.event_id)
+            self._scenario_events_by_sequence[sequence] = event
             return sequence
 
     def plan_start(self) -> StartPlan:
@@ -352,6 +364,25 @@ class ExperimentRun:
         """Return an internal scenario RNG stream; never expose it through the participant API."""
         with self._lock:
             return self._random.stream(namespace)
+
+    def export_state(self) -> dict[str, object]:
+        """Return a versioned JSON-compatible state snapshot for checkpointing."""
+        from marketworld.runs.checkpoint import export_run_state
+
+        with self._lock:
+            return export_run_state(self)
+
+    @classmethod
+    def from_state(
+        cls,
+        config: ExperimentConfig,
+        state: Mapping[str, object],
+        registry: ScenarioEventRegistry,
+    ) -> ExperimentRun:
+        """Restore a validated checkpoint without replaying its committed prefix."""
+        from marketworld.runs.checkpoint import restore_run_state
+
+        return restore_run_state(cls, config, state, registry)
 
     def _drain_current_tick_events(self) -> None:
         try:
