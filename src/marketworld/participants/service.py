@@ -16,6 +16,7 @@ from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
 from marketworld.runs.checkpoint import (
     CHECKPOINT_COMPRESSION,
+    DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
     CheckpointError,
     decode_checkpoint,
     encode_checkpoint,
@@ -32,7 +33,6 @@ from marketworld.scenarios.events import (
     ScenarioEventRegistry,
     default_scenario_event_registry,
 )
-from marketworld.settings import DEFAULT_CHECKPOINT_INTERVAL_EVENTS
 from marketworld.storage.sqlite import (
     DEFAULT_CHECKPOINT_RETENTION,
     SQLiteStore,
