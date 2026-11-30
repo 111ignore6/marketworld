@@ -35,13 +35,13 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 | src/marketworld/simulation/ | 整数时钟、稳定事件排序 | test_clock.py、test_kernel.py |
 | src/marketworld/market/ | 订单簿、撮合、账本、冻结资产、市场估值 | test_order_book.py、test_accounting.py、test_exchange.py、test_market.py、test_multi_instrument.py、test_valuation.py |
 | src/marketworld/runs/experiment.py | 实验生命周期、场景事件调度、权益采样 | test_experiment.py、test_equity_sampling.py |
-| src/marketworld/runs/checkpoint.py | 版本化状态快照、压缩编解码、状态不变量校验 | test_checkpoints.py、test_checkpoint_persistence.py |
+| src/marketworld/runs/checkpoint.py | 版本化状态快照、压缩编解码、状态不变量校验、默认调度阈值 | test_checkpoints.py、test_checkpoint_persistence.py |
 | src/marketworld/scenarios/ | 版本化事件定义、处理器、随机数流 | test_randomness.py、test_scenario_events.py |
-| src/marketworld/participants/service.py | 参赛凭证、观察、订单、幂等、写入保护、恢复 | test_persistence.py、test_write_fencing.py、test_replay_certification.py、test_checkpoints.py、test_checkpoint_persistence.py、test_api.py |
+| src/marketworld/participants/service.py | 参赛凭证、观察、订单、幂等、写入保护、恢复、自动检查点安全边界 | test_persistence.py、test_write_fencing.py、test_replay_certification.py、test_checkpoints.py、test_checkpoint_persistence.py、test_checkpoint_schedule.py、test_api.py |
 | src/marketworld/storage/sqlite.py | 数据库、事务、证据链、规范化成交、检查点存储与保留 | test_storage.py、test_persistence.py、test_write_fencing.py、test_checkpoint_persistence.py |
 | src/marketworld/evaluation/metrics.py | 独立收益与风险指标 | test_evaluation.py、test_equity_sampling.py |
 | src/marketworld/api/app.py | 参赛 HTTP 接口 | test_api.py |
-| src/marketworld/cli.py | 本地操作者命令 | test_cli.py |
+| src/marketworld/cli.py | 本地操作者命令与检查点进度状态 | test_cli.py |\n| src/marketworld/settings.py | API/CLI 共享运行设置与检查点调度环境变量 | test_settings.py |
 | src/marketworld/benchmarks/profile.py | 撮合吞吐和基础存储基线 | test_benchmark_profile.py |
 | src/marketworld/benchmarks/checkpoints.py | 检查点创建、压缩、完整重放与后缀恢复对比 | test_checkpoint_benchmark.py |
 | docs/ | 设计、规则、路线、基线数据 | 与源代码同步 |
@@ -56,12 +56,12 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 
 已知未完成：
 - Plan–Record–Apply 尚未覆盖交易、撤单、推进和场景应用。生命周期提交前/后故障、完整回执重放、部分事件失败与注册顺序的故障注入测试已通过 CI；交易路径仍需分阶段迁移。
-- 检查点 v1 已实现 JSON/zlib 状态编解码、市场/订单簿/账本/随机流/事件队列/权益曲线恢复、SQLite 时间线锚定，以及只重放快照后缀。存储事务默认只保留最新两个检查点 blob，旧 blob 在新检查点写入的同一事务内清理，时间线 marker 永久保留；恢复先试最新快照，再尝试前一个有效快照，均不可用才完整重放。SQLite 删除页先进入 freelist，需在无其他写入进程时运行 `marketworld optimize-db` 做增量回收。新增 checkpoint benchmark，比较有效检查点恢复与同一时间线的完整重放，并记录快照体积、创建时间、完整哈希链验证耗时和状态等价性。当前仍是人工触发，不是自动周期调度；快照包含完整账本 journal，压缩体积与历史账务规模相关。独立归档与外部签名锚定仍未实现。
+- 检查点 v1 已实现 JSON/zlib 状态编解码、市场/订单簿/账本/随机流/事件队列/权益曲线恢复、SQLite 时间线锚定，以及只重放快照后缀。存储事务默认只保留最新两个检查点 blob，旧 blob 在新检查点写入的同一事务内清理，时间线 marker 永久保留；恢复先试最新快照，再尝试前一个有效快照，均不可用才完整重放。SQLite 删除页先进入 freelist，需在无其他写入进程时运行 `marketworld optimize-db` 做增量回收。新增 checkpoint benchmark，比较有效检查点恢复与同一时间线的完整重放，并记录快照体积、创建时间、完整哈希链验证耗时和状态等价性。自动检查点现已按默认 1,000 条持久化时间线记录调度，但只在已提交的 `advance_run` 安全边界执行，绝不在参赛者下单/撤单请求中同步生成；可通过 `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS` 配置，设为 `0` 禁用。快照包含完整账本 journal，压缩体积与历史账务规模相关。独立归档与外部签名锚定仍未实现。
 - 多进程 lease、fencing epoch、调度及接管还未实现；本轮保护仅避免基于旧序号的追加。
 - 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
 - 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
 - 尚无完整情景库、背景交易主体、信息不对称机制、统一批量运行器、正式排行榜或前端。
-- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：commit `f5a0f4e`，Python 3.12，Ruff 与 mypy 通过，pytest 143 passed、1 warning；性能基准 workflow #139 的 1k/5k checkpoint profile 均成功。两次 CI 样本显示检查点使该合成撮合负载的启动时间平均降低约 26–29%，但 Python 峰值分配更高；数据已记录在 docs/performance-baseline.md。两个最新检查点 blob 现已在事务中保留，较旧 blob 清理但时间线 marker 保留；损坏最新快照时可回退到前一个有效快照。尚未完成 Windows 目标机器本地验收。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
+- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收仍需更新：本轮自动检查点调度已新增测试，必须等待当前 Python 3.12 CI 的 Ruff、mypy、pytest 和性能工作流完成后再记录结果。两次 CI 样本显示检查点使该合成撮合负载的启动时间平均降低约 26–29%，但 Python 峰值分配更高；数据已记录在 docs/performance-baseline.md。两个最新检查点 blob 现已在事务中保留，较旧 blob 清理但时间线 marker 保留；损坏最新快照时可回退到前一个有效快照。尚未完成 Windows 目标机器本地验收。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
 
 ## 5. 必须遵守的工程不变量
 
@@ -81,7 +81,7 @@ A. 先执行完整测试/静态检查，修复真实失败。重点执行 tests/
 
 B. Plan–Record–Apply：设计不可变 command plan、版本前置条件、预期结果及 apply 边界。禁止通过复制整个市场和历史日志来获得原子性。简单生命周期命令及其故障注入测试已实现并通过 CI；下一步分阶段纳入订单、撤单、场景和采样。提交前/后异常、重复请求、接管与恢复均需有可复现测试。
 
-C. 检查点 v1 已完成基础实现：`checkpoint-run` 通过 RunManager 生成版本化 JSON/zlib 快照，覆盖订单簿优先级、历史订单 ID、账户/预约/账本 journal、市场指标、逻辑时钟、待执行类型化事件、随机流、权益采样。SQLite 在同一事务中追加 `checkpoint_created` 锚点并保存 blob，锚点绑定前序时间线 hash 与 blob hash。恢复仍先验证完整 hash 链，再验证注册前缀、加载最近有效快照并重放后缀；快照损坏时回退完整重放。新增 `marketworld-checkpoint-benchmark`：在相同时间线副本上对比有效快照恢复与损坏快照触发的完整重放，记录创建耗时、压缩前后大小、哈希链验证时间、恢复时间和实际重放动作数，并要求导出状态完全一致。下一步在多规模/多次重复负载上测量，确定自动周期与保留策略；单独评估完整哈希链验证和前缀验证的成本，不能为了加速而弱化证据验证。禁止 pickle。
+C. 检查点 v1 已完成基础实现：`checkpoint-run` 通过 RunManager 生成版本化 JSON/zlib 快照，覆盖订单簿优先级、历史订单 ID、账户/预约/账本 journal、市场指标、逻辑时钟、待执行类型化事件、随机流、权益采样。SQLite 在同一事务中追加 `checkpoint_created` 锚点并保存 blob，锚点绑定前序时间线 hash 与 blob hash。恢复仍先验证完整 hash 链，再验证注册前缀、加载最近有效快照并重放后缀；快照损坏时回退完整重放。新增 `marketworld-checkpoint-benchmark`：在相同时间线副本上对比有效快照恢复与损坏快照触发的完整重放，记录创建耗时、压缩前后大小、哈希链验证时间、恢复时间和实际重放动作数，并要求导出状态完全一致。自动周期已初步实现，默认 1,000 条时间线记录，并在 `advance_run` 已持久化后触发；参赛下单/撤单路径只累计待处理事件，不同步快照。下一步用真实市场事件负载测量 cadence、快照内存和 advance 边界延迟，再评估完整哈希链验证与前缀验证成本，不能为了加速而弱化证据验证。禁止 pickle。
 
 D. 多进程运行：先明确每 run 的所有权、续租、超时和接管协议，事务内验证 fencing epoch；不同 run 可独立执行。不要用简单 PID 文件作为可靠分布式租约。运行服务与 CLI 通过同一控制入口，避免并发直接写 DB。
 
