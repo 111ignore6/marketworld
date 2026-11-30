@@ -241,3 +241,36 @@ def test_recorded_start_can_recover_after_apply_failure(
         assert reopened.verify_hash_chain("replay")
     finally:
         reopened.close()
+
+
+def test_registration_order_is_preserved_during_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "registration.sqlite3"
+    store = SQLiteStore(path)
+    try:
+        manager = RunManager(store)
+        manager.create_run(config())
+        manager.register_participant("replay", "z-first", cash_minor=1000)
+        manager.register_participant("replay", "a-second", cash_minor=1000)
+        manager.start_run("replay")
+    finally:
+        store.close()
+
+    seen: list[str] = []
+    original = ExperimentRun.register_participant
+
+    def record(
+        self: ExperimentRun, participant_id: str, cash_minor: int = 0,
+        positions: dict[str, int] | None = None,
+    ) -> None:
+        seen.append(participant_id)
+        original(self, participant_id, cash_minor, positions)
+
+    monkeypatch.setattr(ExperimentRun, "register_participant", record)
+    reopened = SQLiteStore(path)
+    try:
+        RunManager(reopened)
+        assert seen == ["z-first", "a-second"]
+    finally:
+        reopened.close()
