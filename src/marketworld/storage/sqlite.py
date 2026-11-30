@@ -1,14 +1,13 @@
 """Compact SQLite persistence for runs, participants, timeline, receipts, and checkpoints."""
 
-from collections.abc import Mapping, Sequence
-from contextlib import contextmanager
-from datetime import datetime, timezone
-from hashlib import sha256
 import json
-from pathlib import Path
 import sqlite3
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from hashlib import sha256
+from pathlib import Path
 from threading import RLock
-from typing import Iterator
 
 
 class StorageError(RuntimeError):
@@ -172,7 +171,9 @@ class SQLiteStore:
             with self.transaction() as connection:
                 connection.execute(
                     """
-                    INSERT INTO runs(run_id, config_json, status, current_tick, created_at, updated_at)
+                    INSERT INTO runs(
+                        run_id, config_json, status, current_tick, created_at, updated_at
+                    )
                     VALUES (?, ?, 'created', 0, ?, ?)
                     """,
                     (run_id, self._canonical_json(config), now, now),
@@ -602,7 +603,7 @@ class SQLiteStore:
 
     @staticmethod
     def _now() -> str:
-        return datetime.now(timezone.utc).isoformat(timespec="seconds")
+        return datetime.now(UTC).isoformat(timespec="seconds")
 
     @staticmethod
     def _next_sequence(connection: sqlite3.Connection, run_id: str) -> int:
