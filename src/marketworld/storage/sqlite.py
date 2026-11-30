@@ -632,7 +632,10 @@ class SQLiteStore:
             sequence = int(row["sequence"])
             event_type = str(row["event_type"])
             accepted = None if row["accepted"] is None else int(row["accepted"])
-            if event_type not in {"submit_order", "cancel_order"} and trades_by_sequence.get(sequence):
+            if (
+                event_type not in {"submit_order", "cancel_order"}
+                and trades_by_sequence.get(sequence)
+            ):
                 return False
             if int(row["hash_version"]) == 1:
                 expected = self._event_hash(
