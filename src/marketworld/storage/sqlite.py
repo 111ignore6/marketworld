@@ -867,39 +867,58 @@ class SQLiteStore:
 
     def latest_checkpoint(self, run_id: str) -> dict[str, object] | None:
         """Return the newest retained checkpoint blob, whether valid or corrupt."""
-        recent = self.recent_checkpoints(run_id, limit=1)
-        return recent[0] if recent else None
+        return next(self.iter_recent_checkpoints(run_id, limit=1), None)
 
-    def recent_checkpoints(
+    def iter_recent_checkpoints(
         self, run_id: str, limit: int = 2
-    ) -> tuple[dict[str, object], ...]:
-        """Return recent checkpoint blobs newest-first with their digest status."""
+    ) -> Iterator[dict[str, object]]:
+        """Yield recent checkpoint blobs one at a time, newest first.
+
+        Only the small sequence list is retained between iterations. This avoids
+        materializing multiple large compressed snapshots during run recovery.
+        """
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
             raise ValueError("checkpoint limit must be a positive integer")
         with self._lock:
             self._ensure_open()
-            rows = self._connection.execute(
-                """
-                SELECT sequence, tick, compression, state_blob, state_hash
-                FROM checkpoints WHERE run_id = ? ORDER BY sequence DESC LIMIT ?
-                """,
-                (run_id, limit),
-            ).fetchall()
-        checkpoints: list[dict[str, object]] = []
-        for row in rows:
+            sequences = [
+                int(row["sequence"])
+                for row in self._connection.execute(
+                    """
+                    SELECT sequence FROM checkpoints
+                    WHERE run_id = ? ORDER BY sequence DESC LIMIT ?
+                    """,
+                    (run_id, limit),
+                )
+            ]
+        for sequence in sequences:
+            with self._lock:
+                self._ensure_open()
+                row = self._connection.execute(
+                    """
+                    SELECT sequence, tick, compression, state_blob, state_hash
+                    FROM checkpoints WHERE run_id = ? AND sequence = ?
+                    """,
+                    (run_id, sequence),
+                ).fetchone()
+            if row is None:
+                continue
             blob = bytes(row["state_blob"])
             state_hash = bytes(row["state_hash"])
-            checkpoints.append(
-                {
-                    "sequence": row["sequence"],
-                    "tick": row["tick"],
-                    "compression": row["compression"],
-                    "state_blob": blob,
-                    "state_hash": state_hash,
-                    "valid": sha256(blob).digest() == state_hash,
-                }
-            )
-        return tuple(checkpoints)
+            yield {
+                "sequence": row["sequence"],
+                "tick": row["tick"],
+                "compression": row["compression"],
+                "state_blob": blob,
+                "state_hash": state_hash,
+                "valid": sha256(blob).digest() == state_hash,
+            }
+
+    def recent_checkpoints(
+        self, run_id: str, limit: int = 2
+    ) -> tuple[dict[str, object], ...]:
+        """Return recent checkpoint blobs newest-first for bounded operator use."""
+        return tuple(self.iter_recent_checkpoints(run_id, limit=limit))
 
     def verify_hash_chain(self, run_id: str) -> bool:
         """Verify the timeline, normalized fills, and local committed head."""
