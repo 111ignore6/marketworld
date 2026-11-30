@@ -229,3 +229,24 @@ The `pairs` parameter means matched pairs for `matched` and `multi`, resting ord
 Every profile runs through both the in-memory engine and the durable SQLite participant gateway. It validates expected positions, reservations, market revision, trade count, hash-chain integrity and post-restart account state. Reports include P50/P95/P99 action latency, Python-traced action/recovery allocations, SQLite object/page sizes, WAL/SHM/main-file sizes and incremental bytes per action.
 
 The performance CI runs 1,000 units of each shape and a 5,000-pair matched profile, alongside the checkpoint recovery profiles. These are regression/smoke profiles, not long-cycle certifications. In particular, a 1,000-order resting-book run does not establish the memory ceiling for hundreds of thousands of live orders. Larger shape-specific runs, scenario-heavy tests and Windows measurements remain required.
+
+
+### First workload-matrix CI sample
+
+The profile-v5 workload matrix completed on GitHub-hosted Ubuntu with 2 vCPUs, Python 3.12.16 and SQLite 3.46.1. These are single-run smoke measurements, useful for identifying differences between shapes but not for declaring a performance winner.
+
+| Shape | Durable actions | Fills | Instruments | SQLite growth / action | Gateway throughput | P95 action latency | Recovery | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Matched 1k | 2,000 | 1,000 | 1 | 352.26 B | 1,250 actions/s | 1.026 ms | 1.280 s | 30.38 MB |
+| Resting 1k | 1,000 | 0 | 1 | 294.91 B | 1,770 actions/s | 0.618 ms | 0.431 s | 29.52 MB |
+| Cancel 1k | 2,000 | 0 | 1 | 333.82 B | 2,141 actions/s | 0.594 ms | 0.669 s | 30.72 MB |
+| Multi 1k | 2,000 | 1,000 | 4 | 362.50 B | 1,256 actions/s | 1.021 ms | 1.315 s | 30.18 MB |
+| Matched 5k | 10,000 | 5,000 | 1 | 356.76 B | 1,235 actions/s | 1.040 ms | 6.680 s | 37.94 MB |
+
+All five profiles passed their invariants, hash-chain verification and restart recovery checks. The resting profile ended with 1,000 live asks and 1,000 units of seller inventory reserved; the cancellation profile ended with no remaining seller reservations. The four-instrument profile distributed 1,000 matched pairs across the four books.
+
+The current sample suggests the matched workload's incremental database growth is stable around 353–357 bytes/action at these sizes. The multi-instrument shape is slightly higher in this sample, while resting-book actions are smaller because they create no normalized fill rows. This does not establish a universal per-action storage rate: identifiers, fills, cancellations, scenario events, index page splits and order-book state all affect the result.
+
+At this size, SQLite WAL reached approximately 4.13–4.17 MB while the connection was open, even though the final main database files were below 4 MB. Always inspect main database, WAL and SHM together; the final closed-file footprint is not the same as peak live disk use.
+
+The next scale gate is the separate one-million-durable-action checkpoint/recovery profile. Larger resting-book, cancellation and multi-instrument profiles still need long-cycle measurements.
