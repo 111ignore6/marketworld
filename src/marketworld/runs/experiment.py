@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from random import Random
 from threading import RLock
+from typing import Self
 
 from marketworld.evaluation.metrics import EquityPoint, EvaluationResult, evaluate_equity_curve
 from marketworld.market.accounting import AccountState
@@ -378,7 +379,7 @@ class ExperimentRun:
         config: ExperimentConfig,
         state: Mapping[str, object],
         registry: ScenarioEventRegistry,
-    ) -> ExperimentRun:
+    ) -> Self:
         """Restore a validated checkpoint without replaying its committed prefix."""
         from marketworld.runs.checkpoint import restore_run_state
 
