@@ -241,3 +241,18 @@ def test_externalized_journal_checkpoint_rebuilds_and_verifies_from_source() -> 
             consume_state=True,
             journal_source=iter(original._market.journal),
         )
+
+
+def test_checkpoint_rejects_ledger_fee_policy_mismatch() -> None:
+    run, registry = make_running_run()
+    tampered = deepcopy(run.export_state())
+    market = tampered["market"]
+    assert isinstance(market, dict)
+    exchange = market["exchange"]
+    assert isinstance(exchange, dict)
+    ledger = exchange["ledger"]
+    assert isinstance(ledger, dict)
+    ledger["fee_bps"] = 0
+
+    with pytest.raises(CheckpointError, match="fee rate"):
+        ExperimentRun.from_state(run.config, tampered, registry)
