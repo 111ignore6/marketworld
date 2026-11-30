@@ -1,0 +1,172 @@
+"""Local operator CLI for creating and controlling benchmark runs."""
+
+import argparse
+from collections.abc import Sequence
+from dataclasses import asdict
+import json
+import os
+
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.participants.service import RunManager
+from marketworld.runs.experiment import ExperimentConfig
+from marketworld.storage.sqlite import SQLiteStore
+
+
+def _instrument(value: str) -> InstrumentSpec:
+    parts = value.split("|")
+    if len(parts) != 3:
+        raise argparse.ArgumentTypeError(
+            "instrument must be ID|NAME|INITIAL_PRICE_TICKS (use '-' for no initial price)"
+        )
+    instrument_id, name, initial_text = parts
+    try:
+        initial_price = None if initial_text == "-" else int(initial_text)
+        return InstrumentSpec(
+            instrument_id=instrument_id,
+            name=name,
+            initial_price_ticks=initial_price,
+        )
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _position(value: str) -> tuple[str, int]:
+    instrument_id, separator, quantity_text = value.partition("=")
+    if not separator or not instrument_id:
+        raise argparse.ArgumentTypeError("position must be INSTRUMENT_ID=QUANTITY")
+    try:
+        quantity = int(quantity_text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("position quantity must be an integer") from exc
+    if quantity < 0:
+        raise argparse.ArgumentTypeError("position quantity must be non-negative")
+    return instrument_id, quantity
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="marketworld")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    create = commands.add_parser("create-run", help="create a new experiment")
+    create.add_argument("--run-id", required=True)
+    create.add_argument("--seed", type=int, required=True)
+    create.add_argument("--duration-ticks", type=int, required=True)
+    create.add_argument("--fee-bps", type=int, default=0)
+    create.add_argument("--instrument", type=_instrument, action="append", required=True)
+
+    register = commands.add_parser("register-participant", help="issue a participant token")
+    register.add_argument("--run-id", required=True)
+    register.add_argument("--participant-id", required=True)
+    register.add_argument("--cash-minor", type=int, default=0)
+    register.add_argument("--position", type=_position, action="append", default=[])
+    register.add_argument(
+        "--scope",
+        choices=(RunManager.OBSERVATION_SCOPE, RunManager.TRADING_SCOPE),
+        action="append",
+    )
+
+    for command, help_text in (
+        ("start-run", "start a created experiment"),
+        ("pause-run", "pause a running experiment"),
+        ("resume-run", "resume a paused experiment"),
+        ("verify-run", "verify the durable timeline hash chain"),
+    ):
+        subcommand = commands.add_parser(command, help=help_text)
+        subcommand.add_argument("--run-id", required=True)
+
+    advance = commands.add_parser("advance-run", help="advance simulated time")
+    advance.add_argument("--run-id", required=True)
+    advance.add_argument("--until-tick", type=int, required=True)
+    advance.add_argument("--max-events", type=int)
+
+    status = commands.add_parser("status", help="show run and public market state")
+    status.add_argument("--run-id", required=True)
+
+    commands.add_parser("list-runs", help="list stored experiments")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = _parser()
+    args = parser.parse_args(argv)
+    database_path = os.environ.get(
+        "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
+    )
+    store = SQLiteStore(database_path)
+    try:
+        manager = RunManager(store)
+        if args.command == "create-run":
+            config = ExperimentConfig(
+                run_id=args.run_id,
+                seed=args.seed,
+                instruments=tuple(args.instrument),
+                duration_ticks=args.duration_ticks,
+                fee_bps=args.fee_bps,
+            )
+            manager.create_run(config)
+            output = {"run_id": args.run_id, "status": "created"}
+        elif args.command == "register-participant":
+            positions = dict(args.position)
+            if len(positions) != len(args.position):
+                parser.error("an instrument position may only be specified once")
+            scopes = tuple(args.scope) if args.scope else (
+                RunManager.OBSERVATION_SCOPE,
+                RunManager.TRADING_SCOPE,
+            )
+            token = manager.register_participant(
+                args.run_id,
+                args.participant_id,
+                args.cash_minor,
+                positions,
+                scopes,
+            )
+            output = {
+                "run_id": args.run_id,
+                "participant_id": args.participant_id,
+                "scopes": scopes,
+                "token": token,
+                "warning": "Save this token now; only its hash is stored.",
+            }
+        elif args.command == "start-run":
+            manager.start_run(args.run_id)
+            output = {"run_id": args.run_id, "status": "running"}
+        elif args.command == "pause-run":
+            manager.pause_run(args.run_id)
+            output = {"run_id": args.run_id, "status": "paused"}
+        elif args.command == "resume-run":
+            manager.resume_run(args.run_id)
+            output = {"run_id": args.run_id, "status": "running"}
+        elif args.command == "advance-run":
+            result = manager.advance_run(
+                args.run_id, args.until_tick, args.max_events
+            )
+            output = asdict(result)
+        elif args.command == "status":
+            run = manager.get_run(args.run_id)
+            output = {
+                "run_id": args.run_id,
+                "status": run.status.value,
+                "current_tick": run.current_tick,
+                "market_revision": run.market_revision,
+                "instruments": [
+                    asdict(run.snapshot(spec.instrument_id))
+                    for spec in run.config.instruments
+                ],
+            }
+        elif args.command == "verify-run":
+            valid = store.verify_hash_chain(args.run_id)
+            output = {"run_id": args.run_id, "timeline_hash_chain_valid": valid}
+            if not valid:
+                print(json.dumps(output, indent=2))
+                parser.exit(1, "marketworld: timeline verification failed\n")
+        else:
+            output = {"runs": store.list_runs()}
+        print(json.dumps(output, indent=2, ensure_ascii=False))
+    except Exception as exc:
+        parser.exit(2, f"marketworld: {type(exc).__name__}: {exc}\n")
+    finally:
+        store.close()
+
+
+if __name__ == "__main__":
+    main()

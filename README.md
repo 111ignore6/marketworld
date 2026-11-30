@@ -1,62 +1,83 @@
 # MarketWorld
 
-MarketWorld is a reproducible agent benchmark built around a deterministic, event-driven market simulation.
+MarketWorld is a reproducible benchmark for complete AI systems operating inside a controlled economic environment.
 
-It evaluates complete participating systems through one external protocol and one controlled experimental environment. Participants may use any internal architecture, tools, Harnesses, or sub-agents; the benchmark standardizes the interface, permissions, market rules, experiment conditions, evidence, and scoring.
+Participants may use any internal architecture, tools, Harnesses, or sub-agents. MarketWorld standardizes the external protocol, permissions, market rules, experiment conditions, evidence, and scoring—not how a participant thinks or computes.
 
-## Project status
+## Current implementation
 
-This repository is a clean implementation. It intentionally does not import or copy source code, databases, archives, or generated artifacts from earlier implementations.
+This is a clean implementation. No source code, database, archive, or generated artifact from the previous implementation has been imported.
 
-The first delivery is backend-first. The web interface follows after the domain model and participant contract are stable.
+Implemented backend foundations:
+
+- Deterministic integer-tick clock and event kernel.
+- Seeded, namespace-isolated random streams.
+- Multi-instrument continuous limit order books with price-time priority.
+- Shared cash/inventory reservation, accounting journal, fees, settlement, and cancellation.
+- Experiment lifecycle and accelerated logical-time control.
+- Scoped participant credentials, permission-filtered observations, order/cancel API.
+- Idempotency keys, durable receipts, hash-chained timeline, and restart replay.
+- SQLite WAL persistence with normalized trade rows and compact event records.
+
+The operator UI, typed scenario library, scoring, archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
+
+## Quick start
+
+Requires Python 3.12.
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+Create an experiment:
+
+```bash
+marketworld create-run --run-id demo --seed 42 --duration-ticks 100000 --instrument "ACME|Acme Corporation|100"
+```
+
+Register two participants. Save each returned token; only its hash is stored:
+
+```bash
+marketworld register-participant --run-id demo --participant-id buyer --cash-minor 100000
+marketworld register-participant --run-id demo --participant-id seller --position ACME=100
+marketworld start-run --run-id demo
+```
+
+Start the API:
+
+```bash
+uvicorn marketworld.api.app:app --host 127.0.0.1 --port 8000
+```
+
+The API uses the same SQLite database as the CLI. Set `MARKETWORLD_DATABASE_PATH` to change its location; the default is `runtime/marketworld.sqlite3`.
+
+## Participant protocol
+
+- `GET /api/v1/runs/{run_id}/observation`
+- `POST /api/v1/runs/{run_id}/orders`
+- `POST /api/v1/runs/{run_id}/orders/{order_id}/cancel`
+- `GET /api/v1/runs/{run_id}/receipts/{action_id}`
+
+Mutating requests require a run-scoped Bearer token and a unique `Idempotency-Key`. An optional `expected_revision` rejects actions based on stale observations. A repeated key with the same request returns the original receipt; reusing it with a different payload returns HTTP 409.
 
 ## Design principles
 
-- **Deterministic experiments:** seeded scenarios, explicit simulated time, stable event ordering, replayable state transitions.
-- **Modular monolith:** clear domain boundaries without premature microservices.
-- **Transactional correctness:** integer-denominated ledgers, atomic market mutations, idempotent participant requests, durable receipts.
-- **Information integrity:** observations are permission-scoped and tied to a specific market revision.
-- **Auditable evidence:** compact event records and content hashes; archive only closed, complete runs.
-- **Reproducibility over cleverness:** explicit rules, versioned schemas, independent verification.
-- **Storage discipline:** Runtime, Archive, and Scratch have distinct lifecycles; avoid duplicating large payloads and state.
-- **Independent evaluation:** publish multi-dimensional metrics; any composite score is optional and never the only ranking.
+- **Determinism:** integer logical ticks, stable event ordering, seeded random streams, replayable transitions.
+- **Modular monolith:** domain boundaries without premature microservices.
+- **Accounting correctness:** integer currency minor units, reservations, atomic preflight/commit, balanced journal.
+- **Evidence integrity:** compact normalized records, content hashes, and a hash-chained timeline.
+- **Storage discipline:** no full market snapshot copied per action; runtime data is separate from archives and scratch.
+- **Independent evaluation:** multiple independent metrics; composite score remains optional.
 
-## Initial technology choices
+## Technology
 
-- Python 3.12
-- FastAPI and Pydantic v2
-- SQLAlchemy 2 and Alembic
-- SQLite for the initial single-node authoritative store
-- NumPy, SciPy, and Polars where they provide measurable value
-- Pytest, Ruff, and mypy
-- TypeScript + React for the later web client
+- Python 3.12, FastAPI, Pydantic v2, Uvicorn
+- SQLite (stdlib `sqlite3`) with WAL and replayable timeline
+- Pytest, Ruff, Mypy
+- React + TypeScript planned for the operator interface
 
-Redis, Kafka, Kubernetes, and microservices are deliberately out of scope until measured requirements justify them.
-
-## Intended domain boundaries
-
-- `simulation`: deterministic discrete-event kernel and simulated clock
-- `market`: instruments, order book, matching, settlement, fees, and ledgers
-- `participants`: identity, permissions, observations, actions, and receipts
-- `scenarios`: exogenous events, information channels, shocks, and scenario configuration
-- `evidence`: interaction journal, hashes, run manifests, and verification
-- `storage`: transactional persistence, migrations, snapshots, and archive lifecycle
-- `evaluation`: metric definitions, independent dimensions, and optional composite score
-- `experiments`: run orchestration and reproducible configuration
-- `api`: versioned external participant protocol
-
-## Development sequence
-
-1. Establish contracts, package structure, deterministic primitives, and CI.
-2. Implement and test the simulation kernel.
-3. Implement market mechanics and accounting invariants.
-4. Implement participant protocol and transactional evidence.
-5. Implement scenarios, information asymmetry, and adversarial events.
-6. Implement evaluation, archive/restore, and benchmark certification.
-7. Build the React operator interface.
-
-The initial performance target is to support an accelerated 30-simulated-day experiment in approximately one wall-clock hour on a documented reference environment. This is a measured target, not an assumption or a guarantee.
+Redis, Kafka, Kubernetes, SQLAlchemy, and microservices are deliberately not introduced without measured need.
 
 ## Repository hygiene
 
-Never commit credentials, local databases, run archives, caches, virtual environments, or generated benchmark outputs. Use `.env.example` for configuration templates and keep real secrets outside Git.
+Never commit credentials, local databases, run archives, caches, virtual environments, or generated benchmark outputs. Use `.env.example` as a configuration template and keep real secrets outside Git.

@@ -4,17 +4,34 @@ MarketWorld is a modular monolith. Package boundaries are domain boundaries, not
 
 - `simulation`: integer logical clock and deterministic discrete-event kernel.
 - `market`: per-instrument order books, shared participant portfolios, matching, settlement and ledgers.
-- `participants`: identity, scopes, observations, actions, idempotency and receipts.
+- `participants`: run-scoped identity, scopes, observations, actions, idempotency and receipts.
 - `scenarios`: deterministic domain-isolated random streams, exogenous events, information channels and shocks.
 - `evidence`: interaction journal, hashes, run manifests and verification.
-- `storage`: schema, transactions, migrations and archive lifecycle.
+- `storage`: SQLite schema, WAL transactions, replay timeline, checkpoints and archive lifecycle.
 - `evaluation`: versioned independent metrics and optional composite score.
 - `api`: versioned external protocol; domain rules do not belong in handlers.
 
-Determinism uses integer logical ticks, explicit sequence numbers and injected seeded RNGs. Random streams are derived from the experiment seed and a stable namespace using SHA-256, not Python's process-randomized hash. Scenario subsystems must not share a global RNG. Financial values use integer price ticks and currency minor units, never binary floating-point.
+## Determinism
+
+All simulation ordering uses integer logical ticks and explicit sequence numbers. Random streams are derived from the experiment seed and a stable namespace using SHA-256, not Python's process-randomized hash. Scenario subsystems must not share a global RNG. Financial values use integer price ticks and currency minor units, never binary floating-point.
+
+## Market and accounting
 
 The current market core uses a heap-backed price-time order book with lazy cancellation and bounded stale-entry compaction. Each instrument has its own book; all books in one exchange share the same participant cash and inventory ledger. Order matching is previewed without mutation, then ledger preflight copies only accounts and reservations touched by the action. The historical journal is append-only and is not copied per order.
 
-The authoritative persistent transaction must eventually commit accepted action, resulting ledger/market mutations, idempotency record, receipt and evidence metadata atomically. The current exchange provides lock-protected in-memory preflight/commit only; it is not yet durable. Network delivery is outside the transaction; a server write completion is not proof of client receipt.
+## Persistence and recovery
 
-Runtime, Archive and Scratch have separate lifecycles. Archive certification requires independent restore.
+SQLite is the initial single-node authoritative store. WAL mode, foreign keys, bounded cache settings, and incremental vacuum are configured centrally. Participant actions and their receipts are committed in one database transaction with normalized trade rows and a SHA-256 hash-chained timeline. A repeated idempotency key is resolved from the durable timeline before the action is executed again.
+
+On restart, the run manager verifies the timeline hash chain, rebuilds the run from its immutable configuration and initial participant allocations, then replays state transitions and accepted actions in sequence. It verifies recovered ticks, market revisions, and receipt acceptance. This is deterministic replay, not a full-state snapshot per action.
+
+Scenario callback closures are not serializable and must not be used for persistent production runs. The scenario subsystem will use versioned typed event definitions so scheduled events can be persisted and replayed. Checkpoint acceleration and independent archive restore remain future work.
+
+## Storage lifecycle
+
+- Runtime: active run configuration, participant credential digests, action/receipt timeline, and normalized fills.
+- Checkpoints: periodic compressed state images, introduced after state export/import is certified.
+- Archive: immutable closed-run evidence and manifests.
+- Scratch: disposable derived data and test workspaces.
+
+The current implementation is single-process/single-writer per database file. Multi-process run ownership and leases are not yet implemented.

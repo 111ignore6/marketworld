@@ -15,16 +15,19 @@
 - [x] Multi-instrument portfolio and cross-instrument overcommit tests.
 
 ## M2 — participant contract
-- [ ] Versioned identity and scopes.
-- [ ] Revision-bound permission-filtered observations.
-- [ ] Typed actions and durable receipts.
-- [ ] Request fingerprint and idempotency semantics.
+- [x] Run-scoped identity and permission scopes.
+- [x] Revision-bound, permission-filtered observations.
+- [x] Typed actions and receipts.
+- [x] Request fingerprint and idempotency semantics.
+- [x] Versioned HTTP participant API.
 
 ## M3 — evidence and persistence
-- [ ] SQLite schema and migrations.
-- [ ] Atomic transaction/evidence/receipt persistence.
-- [ ] Interaction journal and content hashes.
-- [ ] Process-crash recovery and independent archive restore.
+- [x] SQLite schema and versioned migration baseline.
+- [x] Atomic action, receipt, and normalized trade persistence.
+- [x] Hash-chained run timeline.
+- [x] Process-restart recovery by deterministic replay.
+- [ ] Periodic checkpoint export/import and independent archive restore.
+- [ ] Multi-process run ownership and lease enforcement.
 
 ## M4 — scenarios and evaluation
 - [x] Seeded, domain-isolated RNG streams.
@@ -34,7 +37,7 @@
 - [ ] Independent metrics and optional composite score.
 
 ## M5 — productization
-- [ ] Run orchestration and CLI.
+- [x] Initial local operator CLI.
 - [ ] Operator UI and participant SDK.
 - [ ] Reproducible benchmark packs and leaderboard.
 - [ ] Documented reference performance run.

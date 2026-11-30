@@ -1,5 +1,6 @@
 """Versioned participant HTTP API."""
 
+import os
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -19,6 +20,7 @@ from marketworld.participants.service import (
     RunManager,
     RunNotFoundError,
 )
+from marketworld.storage.sqlite import SQLiteStore
 
 
 class SubmitOrderBody(BaseModel):
@@ -39,7 +41,13 @@ class CancelOrderBody(BaseModel):
 
 
 def create_app(manager: RunManager | None = None) -> FastAPI:
-    run_manager = manager or RunManager()
+    if manager is None:
+        database_path = os.environ.get(
+            "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
+        )
+        run_manager = RunManager(SQLiteStore(database_path))
+    else:
+        run_manager = manager
     bearer = HTTPBearer(auto_error=False)
     app = FastAPI(
         title="MarketWorld",
@@ -96,7 +104,7 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         run_id: str,
         body: SubmitOrderBody,
         idempotency_key: Annotated[
-            str, Header(alias="Idempotency-Key", min_length=1)
+            str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")
         ],
         principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
     ) -> ActionReceipt:
@@ -128,7 +136,7 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         order_id: str,
         body: CancelOrderBody,
         idempotency_key: Annotated[
-            str, Header(alias="Idempotency-Key", min_length=1)
+            str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")
         ],
         principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
     ) -> ActionReceipt:
