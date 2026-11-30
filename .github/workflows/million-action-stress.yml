@@ -1,8 +1,13 @@
 name: million-action-stress
 
 on:
-  # This workload is intentionally manual: one million durable actions is a
-  # long-running certification gate, not a per-commit regression test.
+  # One-off certification branch: run the expensive profile only when this
+  # workflow file is changed on that branch. Normal development pushes do not
+  # trigger the million-action workload.
+  push:
+    branches: ["certify/million-actions-20261201"]
+    paths:
+      - ".github/workflows/million-action-stress.yml"
   workflow_dispatch:
     inputs:
       pairs:
@@ -30,7 +35,7 @@ jobs:
         run: python -m pip install -e .
       - name: Validate requested workload
         env:
-          PAIRS: ${{ inputs.pairs || 500000 }}
+          PAIRS: ${{ github.event_name == 'workflow_dispatch' && inputs.pairs || 500000 }}
         run: |
           if ! [[ "$PAIRS" =~ ^[0-9]+$ ]]; then
             echo "pairs must be a positive integer"
@@ -42,7 +47,7 @@ jobs:
           fi
       - name: Run million-action checkpoint and recovery profile
         env:
-          PAIRS: ${{ inputs.pairs || 500000 }}
+          PAIRS: ${{ github.event_name == 'workflow_dispatch' && inputs.pairs || 500000 }}
         run: |
           mkdir -p artifacts
           python -m marketworld.benchmarks.checkpoints \
