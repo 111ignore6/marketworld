@@ -492,7 +492,7 @@ def test_v4_migration_drops_unused_indexes_without_changing_evidence(tmp_path) -
     }
     record = migrated.action_record("run-1", "buyer", "action-1")
 
-    assert version == 5
+    assert version == 6
     assert "timeline_by_tick" not in timeline_indexes
     assert "trades_by_instrument" not in trade_indexes
     assert migrated.verify_hash_chain("run-1")
