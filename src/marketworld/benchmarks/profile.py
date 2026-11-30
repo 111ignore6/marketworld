@@ -22,7 +22,6 @@ import tracemalloc
 from array import array
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Order, Side
