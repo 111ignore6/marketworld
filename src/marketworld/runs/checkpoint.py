@@ -466,17 +466,29 @@ def _market_record(market: Market) -> dict[str, object]:
 
 
 def _restore_market(
-    config: ExperimentConfig, value: object, current_tick: int
+    config: ExperimentConfig,
+    value: object,
+    current_tick: int,
+    *,
+    consume: bool = False,
 ) -> Market:
     data = _mapping(value, "market")
     revision = _integer(data.get("revision"), "market.revision", 0)
     market = Market(config.instruments, fee_bps=config.fee_bps)
-    states_raw = _mapping(data.get("instrument_states"), "market.instrument_states")
+    states_value = (
+        data.pop("instrument_states") if consume else data.get("instrument_states")
+    )
+    states_raw = _mapping(states_value, "market.instrument_states")
     if set(states_raw) != set(market.instrument_ids):
         raise CheckpointError("checkpoint instrument-state set does not match configuration")
     restored_states: dict[str, _InstrumentState] = {}
     for spec in config.instruments:
-        item = _mapping(states_raw[spec.instrument_id], "instrument state")
+        raw_state = (
+            states_raw.pop(spec.instrument_id)
+            if consume
+            else states_raw[spec.instrument_id]
+        )
+        item = _mapping(raw_state, "instrument state")
         last_trade_tick = _optional_integer(
             item.get("last_trade_tick"), "instrument.last_trade_tick"
         )
@@ -523,26 +535,43 @@ def _restore_market(
             halt_reason=reason,
         )
 
-    exchange_data = _mapping(data.get("exchange"), "market.exchange")
+    if consume:
+        states_raw.clear()
+    exchange_value = data.pop("exchange") if consume else data.get("exchange")
+    exchange_data = _mapping(exchange_value, "market.exchange")
+    instrument_values = (
+        exchange_data.pop("instrument_ids")
+        if consume
+        else exchange_data.get("instrument_ids")
+    )
     instrument_ids = tuple(
         _text(item, "exchange.instrument_id")
-        for item in _sequence(exchange_data.get("instrument_ids"), "exchange.instrument_ids")
+        for item in _sequence(instrument_values, "exchange.instrument_ids")
     )
     if instrument_ids != market.instrument_ids:
         raise CheckpointError("exchange instrument ordering does not match configuration")
-    seen_raw = _sequence(exchange_data.get("seen_order_ids"), "exchange.seen_order_ids")
-    seen_ids = [_text(item, "seen order id") for item in seen_raw]
-    if len(seen_ids) != len(set(seen_ids)):
-        raise CheckpointError("duplicate seen order id")
-    seen_set = set(seen_ids)
-    books_raw = _mapping(exchange_data.get("books"), "exchange.books")
+    seen_value = (
+        exchange_data.pop("seen_order_ids")
+        if consume
+        else exchange_data.get("seen_order_ids")
+    )
+    seen_set = _unique_text_set(
+        seen_value, "seen order id", consume=consume
+    )
+    books_value = exchange_data.pop("books") if consume else exchange_data.get("books")
+    books_raw = _mapping(books_value, "exchange.books")
     if set(books_raw) != set(instrument_ids):
         raise CheckpointError("checkpoint order-book set does not match exchange")
     exchange = Exchange(instrument_ids, fee_bps=config.fee_bps)
     exchange._seen_order_ids = seen_set
     restored_books: dict[str, OrderBook] = {}
     for instrument_id in instrument_ids:
-        book_data = _mapping(books_raw[instrument_id], "order book")
+        raw_book = (
+            books_raw.pop(instrument_id)
+            if consume
+            else books_raw[instrument_id]
+        )
+        book_data = _mapping(raw_book, "order book")
         book = OrderBook(instrument_id, seen_set)
         book._next_sequence = _integer(
             book_data.get("next_sequence"), "book.next_sequence", 0
@@ -551,9 +580,16 @@ def _restore_market(
             book_data.get("next_trade_number"), "book.next_trade_number", 0
         )
         sequences: set[int] = set()
-        for raw in _sequence(book_data.get("resting_orders"), "book.resting_orders"):
+        resting_value = (
+            book_data.pop("resting_orders")
+            if consume
+            else book_data.get("resting_orders")
+        )
+        resting_orders = _sequence(resting_value, "book.resting_orders")
+        for raw in _drain_records(resting_orders, consume):
             item = _mapping(raw, "resting order")
-            order = _order_from_record(item.get("order"))
+            order_value = item.pop("order") if consume else item.get("order")
+            order = _order_from_record(order_value)
             remaining = _integer(item.get("remaining"), "resting.remaining", 1)
             sequence = _integer(item.get("sequence"), "resting.sequence", 0)
             if order.instrument_id != instrument_id or order.order_id not in seen_set:
@@ -569,26 +605,52 @@ def _restore_market(
             book._resting[order.order_id] = resting
             book._active_count[order.side] += 1
             book._push(resting)
+            if consume:
+                item.clear()
         restored_books[instrument_id] = book
+        if consume:
+            book_data.clear()
+    if consume:
+        books_raw.clear()
     exchange._books = restored_books
 
-    live_raw = _mapping(
-        exchange_data.get("live_order_instrument"), "exchange.live_order_instrument"
+    live_value = (
+        exchange_data.pop("live_order_instrument")
+        if consume
+        else exchange_data.get("live_order_instrument")
     )
-    live_map = {
-        _text(order_id, "live order id"): _text(instrument_id, "live order instrument")
-        for order_id, instrument_id in live_raw.items()
-    }
-    expected_live = {
-        order_id: instrument_id
+    live_raw = _mapping(live_value, "exchange.live_order_instrument")
+    live_map: dict[str, str] = {}
+    if consume:
+        while live_raw:
+            order_id, instrument_id = live_raw.popitem()
+            live_map[
+                _text(order_id, "live order id")
+            ] = _text(instrument_id, "live order instrument")
+    else:
+        live_map = {
+            _text(order_id, "live order id"): _text(
+                instrument_id, "live order instrument"
+            )
+            for order_id, instrument_id in live_raw.items()
+        }
+    resting_count = sum(len(book._resting) for book in restored_books.values())
+    if len(live_map) != resting_count or any(
+        live_map.get(order_id) != instrument_id
         for instrument_id, book in restored_books.items()
         for order_id in book._resting
-    }
-    if live_map != expected_live:
+    ):
         raise CheckpointError("live-order index does not match resting orders")
     exchange._live_order_instrument = live_map
-    ledger = _restore_ledger(exchange_data.get("ledger"), set(instrument_ids))
-    if set(ledger._reservations) != set(expected_live):
+    ledger_value = (
+        exchange_data.pop("ledger") if consume else exchange_data.get("ledger")
+    )
+    ledger = _restore_ledger(
+        ledger_value, set(instrument_ids), consume=consume
+    )
+    if len(ledger._reservations) != len(live_map) or any(
+        order_id not in live_map for order_id in ledger._reservations
+    ):
         raise CheckpointError("ledger reservations do not match resting orders")
     for instrument_id, book in restored_books.items():
         for order_id, resting in book._resting.items():
@@ -606,6 +668,9 @@ def _restore_market(
     market._states = restored_states
     market._exchange = exchange
     market._revision = revision
+    if consume:
+        exchange_data.clear()
+        data.clear()
     return market
 
 
