@@ -38,7 +38,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 | src/marketworld/runs/checkpoint.py | 版本化状态快照、压缩编解码、状态不变量校验 | test_checkpoints.py、test_checkpoint_persistence.py |
 | src/marketworld/scenarios/ | 版本化事件定义、处理器、随机数流 | test_randomness.py、test_scenario_events.py |
 | src/marketworld/participants/service.py | 参赛凭证、观察、订单、幂等、写入保护、恢复 | test_persistence.py、test_write_fencing.py、test_replay_certification.py、test_checkpoints.py、test_checkpoint_persistence.py、test_api.py |
-| src/marketworld/storage/sqlite.py | 数据库、事务、证据链、规范化成交、检查点存储原语 | test_storage.py、test_persistence.py、test_write_fencing.py |
+| src/marketworld/storage/sqlite.py | 数据库、事务、证据链、规范化成交、检查点存储与保留 | test_storage.py、test_persistence.py、test_write_fencing.py、test_checkpoint_persistence.py |
 | src/marketworld/evaluation/metrics.py | 独立收益与风险指标 | test_evaluation.py、test_equity_sampling.py |
 | src/marketworld/api/app.py | 参赛 HTTP 接口 | test_api.py |
 | src/marketworld/cli.py | 本地操作者命令 | test_cli.py |
@@ -56,7 +56,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 
 已知未完成：
 - Plan–Record–Apply 尚未覆盖交易、撤单、推进和场景应用。生命周期提交前/后故障、完整回执重放、部分事件失败与注册顺序的故障注入测试已通过 CI；交易路径仍需分阶段迁移。
-- 检查点 v1 已实现 JSON/zlib 状态编解码、市场/订单簿/账本/随机流/事件队列/权益曲线恢复、SQLite 时间线锚定，以及只重放快照后缀。损坏快照会退回完整重放。新增 checkpoint benchmark，比较有效检查点恢复与同一时间线的完整重放，并记录快照体积、创建时间、完整哈希链验证耗时和状态等价性。当前仍是人工触发，不是自动周期调度；快照包含完整账本 journal，压缩体积与历史账务规模相关。独立归档与外部签名锚定仍未实现。
+- 检查点 v1 已实现 JSON/zlib 状态编解码、市场/订单簿/账本/随机流/事件队列/权益曲线恢复、SQLite 时间线锚定，以及只重放快照后缀。存储事务默认只保留最新两个检查点 blob，旧 blob 在新检查点写入的同一事务内清理，时间线 marker 永久保留；恢复先试最新快照，再尝试前一个有效快照，均不可用才完整重放。新增 checkpoint benchmark，比较有效检查点恢复与同一时间线的完整重放，并记录快照体积、创建时间、完整哈希链验证耗时和状态等价性。当前仍是人工触发，不是自动周期调度；快照包含完整账本 journal，压缩体积与历史账务规模相关。独立归档与外部签名锚定仍未实现。
 - 多进程 lease、fencing epoch、调度及接管还未实现；本轮保护仅避免基于旧序号的追加。
 - 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
 - 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
