@@ -52,6 +52,7 @@ def _parser() -> argparse.ArgumentParser:
     create.add_argument("--seed", type=int, required=True)
     create.add_argument("--duration-ticks", type=int, required=True)
     create.add_argument("--fee-bps", type=int, default=0)
+    create.add_argument("--equity-sample-interval-ticks", type=int)
     create.add_argument("--instrument", type=_instrument, action="append", required=True)
 
     register = commands.add_parser("register-participant", help="issue a participant token")
@@ -82,6 +83,11 @@ def _parser() -> argparse.ArgumentParser:
     status = commands.add_parser("status", help="show run and public market state")
     status.add_argument("--run-id", required=True)
 
+    evaluate = commands.add_parser("evaluate-run", help="evaluate a completed participant run")
+    evaluate.add_argument("--run-id", required=True)
+    evaluate.add_argument("--participant-id", required=True)
+    evaluate.add_argument("--include-curve", action="store_true")
+
     commands.add_parser("list-runs", help="list stored experiments")
     return parser
 
@@ -102,6 +108,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 instruments=tuple(args.instrument),
                 duration_ticks=args.duration_ticks,
                 fee_bps=args.fee_bps,
+                equity_sample_interval_ticks=args.equity_sample_interval_ticks,
             )
             manager.create_run(config)
             output = {"run_id": args.run_id, "status": "created"}
@@ -153,6 +160,18 @@ def main(argv: Sequence[str] | None = None) -> None:
                     for spec in run.config.instruments
                 ],
             }
+        elif args.command == "evaluate-run":
+            run = manager.get_run(args.run_id)
+            metrics = run.evaluate_participant(args.participant_id)
+            output = {
+                "run_id": args.run_id,
+                "participant_id": args.participant_id,
+                "metrics": asdict(metrics),
+            }
+            if args.include_curve:
+                output["equity_samples"] = [
+                    asdict(sample) for sample in run.equity_samples(args.participant_id)
+                ]
         elif args.command == "verify-run":
             valid = store.verify_hash_chain(args.run_id)
             output = {"run_id": args.run_id, "timeline_hash_chain_valid": valid}
