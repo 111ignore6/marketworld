@@ -334,7 +334,6 @@ def _restore_ledger(
 
     journal_value = data.pop("journal") if consume else data.get("journal")
     journal_raw = _sequence(journal_value, "ledger.journal")
-    journal_count = len(journal_raw)
     journal: list[JournalEntry] = []
     journal_balances: dict[tuple[str, str], int] = defaultdict(int)
     for offset, raw in enumerate(_drain_records(journal_raw, consume)):
