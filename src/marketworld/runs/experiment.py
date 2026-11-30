@@ -6,6 +6,7 @@ from enum import StrEnum
 from random import Random
 from threading import RLock
 
+from marketworld.evaluation.metrics import EquityPoint, EvaluationResult, evaluate_equity_curve
 from marketworld.market.accounting import AccountState
 from marketworld.market.exchange import Cancellation
 from marketworld.market.instruments import InstrumentSpec
@@ -14,6 +15,10 @@ from marketworld.market.models import Order, Trade
 from marketworld.scenarios.events import ScenarioEvent, ScenarioEventRegistry
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.simulation.kernel import SimulationKernel
+
+
+EQUITY_SAMPLING_POLICY = "initial-and-closed-tick-v1"
+MAX_EQUITY_SAMPLES = 1_000_000
 
 
 class RunStatus(StrEnum):
@@ -31,6 +36,7 @@ class ExperimentConfig:
     instruments: tuple[InstrumentSpec, ...]
     duration_ticks: int
     fee_bps: int = 0
+    equity_sample_interval_ticks: int | None = None
 
     def __post_init__(self) -> None:
         if not self.run_id:
@@ -43,6 +49,16 @@ class ExperimentConfig:
             raise ValueError("duration_ticks must be positive")
         if not 0 <= self.fee_bps <= 10_000:
             raise ValueError("fee_bps must be between 0 and 10000")
+        interval = self.equity_sample_interval_ticks
+        if interval is not None and (
+            isinstance(interval, bool)
+            or not isinstance(interval, int)
+            or interval <= 0
+            or self.duration_ticks % interval != 0
+        ):
+            raise ValueError("equity sampling interval must positively divide run duration")
+        if interval is not None and self.duration_ticks // interval + 1 > MAX_EQUITY_SAMPLES:
+            raise ValueError("equity sampling exceeds the per-run sample budget")
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +67,12 @@ class AdvanceResult:
     events_executed: int
     pending_events: int
     status: RunStatus
+
+
+@dataclass(frozen=True, slots=True)
+class EquitySample:
+    point: EquityPoint
+    market_revision: int
 
 
 RunEventHandler = Callable[["ExperimentRun"], None]
@@ -75,6 +97,9 @@ class ExperimentRun:
         self._status = RunStatus.CREATED
         self._failure_reason: str | None = None
         self._scenario_event_ids: set[str] = set()
+        self._participant_ids: set[str] = set()
+        self._equity_samples: dict[str, list[EquitySample]] = {}
+        self._next_equity_tick = 0
         self._lock = RLock()
 
     @property
@@ -106,6 +131,7 @@ class ExperimentRun:
         with self._lock:
             self._require_status(RunStatus.CREATED)
             self._market.register_participant(participant_id, cash_minor, positions)
+            self._participant_ids.add(participant_id)
 
     def schedule_event(self, tick: int, name: str, handler: RunEventHandler) -> int:
         """Schedule an in-process callback; not durable and intended for tests only."""
@@ -152,6 +178,20 @@ class ExperimentRun:
     def start(self) -> None:
         with self._lock:
             self._require_status(RunStatus.CREATED)
+            interval = self.config.equity_sample_interval_ticks
+            if interval is not None:
+                count = (self.config.duration_ticks // interval + 1) * len(self._participant_ids)
+                if count > MAX_EQUITY_SAMPLES:
+                    raise ValueError("equity sampling exceeds the per-run sample budget")
+                initial = {
+                    pid: self._market.value_portfolio(pid)
+                    for pid in sorted(self._participant_ids)
+                }
+                self._equity_samples = {
+                    pid: [EquitySample(EquityPoint(0, mark.equity_minor), mark.market_revision)]
+                    for pid, mark in initial.items()
+                }
+                self._next_equity_tick = interval
             self._status = RunStatus.RUNNING
 
     def pause(self) -> None:
@@ -174,7 +214,15 @@ class ExperimentRun:
             if max_events is not None and max_events < 0:
                 raise ValueError("max_events must be non-negative")
             try:
-                executed = self._kernel.run(until=until_tick, max_events=max_events)
+                executed = self._kernel.run(
+                    until=until_tick,
+                    max_events=max_events,
+                    before_time_advance=(
+                        self._sample_before_advance
+                        if self.config.equity_sample_interval_ticks is not None
+                        else None
+                    ),
+                )
             except Exception as exc:
                 self._mark_failed(exc)
                 raise
@@ -183,6 +231,11 @@ class ExperimentRun:
                 self._kernel.now >= self.config.duration_ticks
                 and (next_tick is None or next_tick > self.config.duration_ticks)
             ):
+                try:
+                    self._sample_before_advance(self._kernel.now, self._kernel.now + 1)
+                except Exception as exc:
+                    self._mark_failed(exc)
+                    raise
                 self._status = RunStatus.COMPLETED
             return AdvanceResult(
                 current_tick=self._kernel.now,
@@ -218,6 +271,43 @@ class ExperimentRun:
         with self._lock:
             self._require_status(RunStatus.RUNNING)
             self._market.set_trading_halt(instrument_id, halted, reason)
+
+    def _sample_before_advance(self, old_tick: int, new_tick: int) -> None:
+        """Close every due sample tick strictly before the next logical time."""
+        interval = self.config.equity_sample_interval_ticks
+        if interval is None or not self._equity_samples:
+            return
+        if self._next_equity_tick >= new_tick:
+            return
+        if self._next_equity_tick < old_tick:
+            raise RuntimeError("equity sampling cursor fell behind logical time")
+        marks = {
+            pid: self._market.value_portfolio(pid) for pid in self._equity_samples
+        }
+        while self._next_equity_tick < new_tick:
+            tick = self._next_equity_tick
+            for pid, mark in marks.items():
+                self._equity_samples[pid].append(
+                    EquitySample(EquityPoint(tick, mark.equity_minor), mark.market_revision)
+                )
+            self._next_equity_tick += interval
+
+    def equity_samples(self, participant_id: str) -> tuple[EquitySample, ...]:
+        """Read closed samples; current unfinished ticks are never synthesized."""
+        with self._lock:
+            if self.config.equity_sample_interval_ticks is None:
+                raise ValueError("equity sampling is disabled for this run")
+            if participant_id not in self._participant_ids:
+                raise ValueError("unknown participant")
+            return tuple(self._equity_samples.get(participant_id, ()))
+
+    def evaluate_participant(self, participant_id: str) -> EvaluationResult:
+        """Only complete experiments can supply comparable evaluation windows."""
+        with self._lock:
+            self._require_status(RunStatus.COMPLETED)
+            return evaluate_equity_curve([sample.point for sample in self.equity_samples(
+                participant_id
+            )])
 
     def value_portfolio(self, participant_id: str) -> tuple[int, PortfolioValuation]:
         """Return the logical tick and atomic valuation without advancing time."""
