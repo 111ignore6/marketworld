@@ -25,7 +25,7 @@ SQLite is the initial single-node authoritative store. WAL mode, foreign keys, b
 
 On restart, the run manager verifies the timeline hash chain, rebuilds the run from its immutable configuration and initial participant allocations, then restores registrations in original timeline order and replays state transitions and both accepted and rejected actions in sequence. Live action execution and replay share the same executor. Recovery recomputes request fingerprints, verifies participant registration and trade scope, compares complete action receipts (including ordered fills, cancellation quantities, released cash and rejection details), and checks advance results and logical ticks. This is deterministic replay, not a full-state snapshot per action.
 
-Persistent scenario events use a typed envelope (event ID, event type, schema version, logical tick, canonical JSON payload) and an explicit handler registry. Scheduling is appended to the hash-chained timeline before the event is enqueued. Recovery rebuilds the event queue from those schedule records and deterministically dispatches handlers when the replay reaches the corresponding logical tick. The first built-in event is an instrument-level trading halt; it is visible in market snapshots, blocks new orders, and leaves cancellation available. Opaque callback closures remain non-durable and are retained only for isolated in-process tests. Handler semantics must remain deterministic and schema changes must increment the event schema version. Checkpoint acceleration and independent archive restore remain future work.
+Persistent scenario events use a typed envelope (event ID, event type, schema version, logical tick, canonical JSON payload) and an explicit handler registry. Scheduling is appended to the hash-chained timeline before the event is enqueued. Recovery rebuilds the event queue from those schedule records and deterministically dispatches handlers when the replay reaches the corresponding logical tick. The first built-in event is an instrument-level trading halt; it is visible in market snapshots, blocks new orders, and leaves cancellation available. Opaque callback closures remain non-durable and are retained only for isolated in-process tests. Handler semantics must remain deterministic and schema changes must increment the event schema version. Checkpoint acceleration is implemented; independent archive restore remains future work.
 
 ## Lifecycle command boundary and failed-command recovery
 
@@ -73,16 +73,27 @@ timeline event and writes the compressed blob. The marker binds the checkpoint
 to the preceding timeline sequence/hash, lifecycle status, tick, compression
 format, and SHA-256 blob digest. The blob also carries its base sequence/hash.
 
-Recovery always verifies the complete timeline hash chain first. If the newest
-checkpoint blob and marker agree, it validates the run-creation and participant
-registration evidence through the checkpoint boundary, restores the state, and
-replays only the timeline suffix. If the blob is missing, corrupt, unsupported,
-or inconsistent, recovery falls back to full deterministic replay; the marker
-remains a no-op state transition in that path. Checkpoints accelerate simulation
-reconstruction but do not eliminate the full hash-chain scan. The current
-snapshot includes the accounting journal, so its compressed size grows with
-historical accounting activity. Automatic checkpoint scheduling, retention,
-external archive signatures, and multi-process ownership remain future work.
+Recovery always verifies the complete timeline hash chain first. It then tries
+the two newest retained checkpoint blobs, newest first. A candidate is accepted
+only when its blob digest, timeline marker, base sequence/hash, configuration,
+state invariants and registration prefix agree; recovery then replays only the
+timeline suffix. If the newest blob is corrupt or inconsistent, recovery tries
+the previous retained checkpoint. If neither candidate is valid, it falls back
+to full deterministic replay. Checkpoint markers remain in the hash-chained
+timeline even when their old state blobs are pruned.
+
+Checkpoint insertion and retention are transactional: the newest two state
+blobs are kept by default, and older blobs are deleted in the same transaction
+as a new checkpoint write. This bounds duplicate snapshot storage while
+preserving the complete timeline evidence. The operator-triggered
+`checkpoint-run` command remains manual; automatic scheduling is not yet
+implemented.
+
+Checkpoints accelerate simulation reconstruction but do not eliminate the full
+hash-chain scan or prefix validation. The current snapshot includes the
+accounting journal, so its compressed size grows with historical accounting
+activity. External archive signatures and multi-process ownership remain
+future work.
 
 ## Storage lifecycle
 
