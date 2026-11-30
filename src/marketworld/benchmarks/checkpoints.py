@@ -44,7 +44,7 @@ from marketworld.storage.sqlite import SQLiteStore
 RUN_ID = "checkpoint-profile"
 INSTRUMENT_ID = "MW-CHECKPOINT"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 5
+PROFILE_VERSION = 6
 
 
 class _TimedSQLiteStore(SQLiteStore):
@@ -236,6 +236,7 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
         final_state = run.export_state(include_journal=False)
         state_fingerprint = _state_fingerprint(final_state)
         del final_state
+        storage_object_bytes = store.storage_object_bytes()
 
         return {
             "checkpoint_sequence": checkpoint_sequence,
@@ -256,6 +257,7 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
                 int(after_stats["database_file_bytes"])
                 - int(before_stats["database_file_bytes"])
             ),
+            "storage_object_bytes": storage_object_bytes,
             "allocated_page_bytes_before": before_stats["allocated_bytes"],
             "allocated_page_bytes_after": after_stats["allocated_bytes"],
             "allocated_page_bytes_added": (
