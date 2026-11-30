@@ -356,7 +356,7 @@ def run_profile(database_path: Path, pairs: int) -> dict[str, object]:
                 "This synthetic profile is a repeatable baseline, not a claim that "
                 "the 30-day/one-hour target has been met."
             ),
-        
+        ],
     }
 
 
