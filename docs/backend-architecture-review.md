@@ -197,3 +197,19 @@ Keep HTTP handlers thin. Domain validation, command planning, matching, accounti
 - No scoring based on unversioned or caller-invented valuation data.
 
 The next code milestone should be M4.1, but M4.2's valuation contract and M4.3's durable command boundary must be designed alongside it so that scenario events do not create another non-transactional state path.
+
+
+## 6. M4.1 implementation update
+
+The first durable scenario-event slice is now implemented:
+
+- Typed immutable event envelope with event ID, namespaced event type, schema version, logical tick, and canonical JSON payload.
+- Explicit handler registry keyed by event type and schema version; unsupported types/versions fail closed.
+- Scheduling is recorded in the existing hash-chained timeline before the in-memory event queue is changed.
+- Restart recovery reconstructs scheduled events from timeline order and replays their dispatch at the original logical tick.
+- Built-in `market.trading_halt` v1 event is visible in market snapshots, blocks new orders, and leaves cancellation available.
+- Rejected participant actions that drain due scenario events are replayed as attempted actions, so event side effects are not lost during recovery.
+
+The current durability boundary remains intentionally limited: event definitions are durable before enqueue, while event effects are represented by the later action/advance timeline record. The broader plan-record-apply boundary, independent event-execution receipts, and durable state checkpointing remain open work. Scenario handlers must remain deterministic, avoid external side effects, and preserve old schema semantics.
+
+The implementation passed CI with Ruff clean, Mypy clean across 25 source files, and 81 tests passing (one upstream deprecation warning).
