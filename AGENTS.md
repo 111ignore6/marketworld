@@ -61,7 +61,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 - 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
 - 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
 - 尚无完整情景库、背景交易主体、信息不对称机制、统一批量运行器、正式排行榜或前端。
-- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：commit `855c2b0`，Python 3.12，Ruff 与 mypy 通过，pytest 142 passed、1 warning；性能基准 workflow #126 的 1k/5k checkpoint profile 均成功。两次 CI 样本显示检查点使该合成撮合负载的启动时间平均降低约 26–29%，但 Python 峰值分配更高；数据已记录在 docs/performance-baseline.md。两个最新检查点 blob 现已在事务中保留，较旧 blob 清理但时间线 marker 保留；损坏最新快照时可回退到前一个有效快照。尚未完成 Windows 目标机器本地验收。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
+- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：commit `f5a0f4e`，Python 3.12，Ruff 与 mypy 通过，pytest 143 passed、1 warning；性能基准 workflow #139 的 1k/5k checkpoint profile 均成功。两次 CI 样本显示检查点使该合成撮合负载的启动时间平均降低约 26–29%，但 Python 峰值分配更高；数据已记录在 docs/performance-baseline.md。两个最新检查点 blob 现已在事务中保留，较旧 blob 清理但时间线 marker 保留；损坏最新快照时可回退到前一个有效快照。尚未完成 Windows 目标机器本地验收。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
 
 ## 5. 必须遵守的工程不变量
 
