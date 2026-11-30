@@ -1,6 +1,7 @@
 """Participant gateway with durable idempotency and deterministic run recovery."""
 
 import json
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from hashlib import sha256
@@ -31,12 +32,16 @@ from marketworld.scenarios.events import (
     ScenarioEventRegistry,
     default_scenario_event_registry,
 )
+from marketworld.settings import DEFAULT_CHECKPOINT_INTERVAL_EVENTS
 from marketworld.storage.sqlite import (
     DEFAULT_CHECKPOINT_RETENTION,
     SQLiteStore,
     StaleRunError,
     StorageError,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class GatewayError(Exception):
@@ -131,8 +136,16 @@ class RunManager:
         store: SQLiteStore | None = None,
         recover: bool = True,
         scenario_registry: ScenarioEventRegistry | None = None,
+        checkpoint_interval_events: int | None = DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
     ) -> None:
+        if checkpoint_interval_events is not None and (
+            isinstance(checkpoint_interval_events, bool)
+            or not isinstance(checkpoint_interval_events, int)
+            or checkpoint_interval_events <= 0
+        ):
+            raise ValueError("checkpoint_interval_events must be a positive integer or None")
         self._store = store
+        self._checkpoint_interval_events = checkpoint_interval_events
         self._scenario_registry = (
             default_scenario_event_registry()
             if scenario_registry is None
@@ -143,6 +156,8 @@ class RunManager:
         self._receipts: dict[tuple[str, str, str], tuple[str, ActionReceipt]] = {}
         self._quarantined: set[str] = set()
         self._heads: dict[str, int] = {}
+        self._checkpoint_sequences: dict[str, int | None] = {}
+        self._checkpoint_errors: dict[str, str] = {}
         self._lock = RLock()
         if self._store is not None and recover:
             self._restore_from_store()
@@ -155,6 +170,7 @@ class RunManager:
             if self._store is not None:
                 self._store.create_run(config.run_id, self._config_payload(config))
                 self._heads[config.run_id] = 1
+                self._checkpoint_sequences[config.run_id] = None
             self._runs[config.run_id] = run
             return run
 
@@ -296,6 +312,10 @@ class RunManager:
                 {"until_tick": until_tick, "max_events": max_events},
                 self._advance_response(result),
             )
+            # Automatic snapshots run only after the advance transition is
+            # durably committed. Participant order/cancel requests never wait
+            # for snapshot serialization or compression.
+            self._maybe_checkpoint_after_advance(run)
             return result
 
     @staticmethod
@@ -341,7 +361,69 @@ class RunManager:
                 self._quarantine(run, exc)
                 raise StorageError("failed to persist run checkpoint") from exc
             self._heads[run_id] = sequence
+            self._checkpoint_sequences[run_id] = sequence
+            self._checkpoint_errors.pop(run_id, None)
             return sequence
+
+    def checkpoint_status(self, run_id: str) -> dict[str, object]:
+        """Describe checkpoint cadence progress without loading snapshot blobs."""
+        with self._lock:
+            run = self._run_for(run_id)
+            self._check_fresh(run)
+            enabled = self._store is not None and self._checkpoint_interval_events is not None
+            if self._store is None:
+                head_sequence: int | None = None
+                last_sequence: int | None = None
+                events_since_checkpoint = 0
+            else:
+                head_sequence = self._heads[run_id]
+                last_sequence = self._checkpoint_sequences.get(run_id)
+                baseline = 1 if last_sequence is None else last_sequence
+                events_since_checkpoint = max(0, head_sequence - baseline)
+            interval = self._checkpoint_interval_events
+            due = (
+                enabled
+                and interval is not None
+                and events_since_checkpoint >= interval
+            )
+            return {
+                "enabled": enabled,
+                "interval_events": interval,
+                "last_checkpoint_sequence": last_sequence,
+                "timeline_head_sequence": head_sequence,
+                "events_since_checkpoint": events_since_checkpoint,
+                "due": due,
+                "trigger_boundary": "after_advance" if enabled else None,
+                "last_error": self._checkpoint_errors.get(run_id),
+            }
+
+    def _maybe_checkpoint_after_advance(self, run: ExperimentRun) -> None:
+        """Service a due snapshot at the end of a committed clock-advance command."""
+        if self._store is None or self._checkpoint_interval_events is None:
+            return
+        run_id = run.config.run_id
+        last_sequence = self._checkpoint_sequences.get(run_id)
+        baseline = 1 if last_sequence is None else last_sequence
+        events_since_checkpoint = self._heads[run_id] - baseline
+        if events_since_checkpoint < self._checkpoint_interval_events:
+            return
+        try:
+            self.checkpoint_run(run_id)
+        except CheckpointError as exc:
+            # An unsupported/oversized snapshot must not turn an already
+            # committed advance into an ambiguous failure. Keep it due and
+            # retry at the next safe boundary; storage uncertainty still
+            # raises StorageError and quarantines the run in checkpoint_run.
+            message = f"{type(exc).__name__}: {exc}"
+            self._checkpoint_errors[run_id] = message
+            logger.warning(
+                "automatic checkpoint deferred",
+                extra={
+                    "run_id": run_id,
+                    "events_since_checkpoint": events_since_checkpoint,
+                    "checkpoint_error": message,
+                },
+            )
 
     def get_run(self, run_id: str) -> ExperimentRun:
         with self._lock:
@@ -1084,6 +1166,9 @@ class RunManager:
             if self._store.timeline_head_sequence(run_id) != expected_head:
                 raise StaleRunError(f"timeline changed during recovery for {run_id}")
             self._heads[run_id] = expected_head
+            self._checkpoint_sequences[run_id] = (
+                self._store.latest_checkpoint_marker_sequence(run_id)
+            )
             self._runs[run_id] = run
 
     def _persist_transition(
