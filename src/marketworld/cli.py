@@ -103,6 +103,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
     )
     store = SQLiteStore(database_path)
+    output: dict[str, object]
     try:
         if args.command == "optimize-db":
             store.optimize()
