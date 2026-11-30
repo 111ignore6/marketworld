@@ -31,7 +31,7 @@ from marketworld.storage.sqlite import SQLiteStore
 
 INSTRUMENT_ID = "MW-PROFILE"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 2
+PROFILE_VERSION = 3
 
 
 def percentile(samples: Sequence[int], percentile_value: float) -> int:

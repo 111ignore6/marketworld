@@ -164,7 +164,7 @@ def test_storage_uses_wal_and_reports_allocated_size(tmp_path) -> None:
     stats = store.database_stats()
 
     assert stats["journal_mode"] == "wal"
-    assert stats["schema_version"] == 5
+    assert stats["schema_version"] == 6
     assert int(stats["allocated_bytes"]) > 0
     assert int(stats["database_file_bytes"]) > 0
     assert int(stats["total_file_bytes"]) >= int(stats["database_file_bytes"])
@@ -300,6 +300,7 @@ def test_schema_v3_omits_duplicate_action_index_and_migrates_v2(tmp_path) -> Non
         connection.execute("DROP TRIGGER timeline_anchor_after_insert")
         connection.execute("ALTER TABLE runs DROP COLUMN head_sequence")
         connection.execute("ALTER TABLE runs DROP COLUMN head_hash")
+        connection.execute("ALTER TABLE timeline DROP COLUMN payload_blob")
         connection.execute("PRAGMA user_version = 2")
     store.close()
 
@@ -310,7 +311,7 @@ def test_schema_v3_omits_duplicate_action_index_and_migrates_v2(tmp_path) -> Non
             for row in connection.execute("PRAGMA index_list('timeline')").fetchall()
         }
 
-    assert migrated.database_stats()["schema_version"] == 5
+    assert migrated.database_stats()["schema_version"] == 6
     assert "timeline_by_action" not in index_names
     assert migrated.verify_hash_chain("run-1") is True
     migrated.close()
@@ -415,7 +416,7 @@ def test_anchor_and_append_rollback_together(tmp_path) -> None:
     store.close()
 
 
-def test_v5_schema_omits_unused_secondary_indexes_and_reports_page_usage(tmp_path) -> None:
+def test_v6_schema_omits_unused_secondary_indexes_and_reports_page_usage(tmp_path) -> None:
     store = make_store(tmp_path)
     version = int(store._connection.execute("PRAGMA user_version").fetchone()[0])
     timeline_indexes = {
@@ -427,7 +428,7 @@ def test_v5_schema_omits_unused_secondary_indexes_and_reports_page_usage(tmp_pat
         for row in store._connection.execute("PRAGMA index_list('action_trades')")
     }
 
-    assert version == 5
+    assert version == 6
     assert "timeline_by_tick" not in timeline_indexes
     assert "trades_by_instrument" not in trade_indexes
     object_bytes = store.storage_object_bytes()
@@ -463,6 +464,12 @@ def test_v4_migration_drops_unused_indexes_without_changing_evidence(tmp_path) -
 
     legacy = sqlite3.connect(path)
     legacy.execute(
+        "UPDATE timeline SET payload_json = ?, payload_blob = NULL, hash_version = 3, "
+        "request_hash = ? WHERE run_id = ? AND sequence = 2",
+        ('{"order_id":"bid-1"}', "fingerprint-1", "run-1"),
+    )
+    legacy.execute("ALTER TABLE timeline DROP COLUMN payload_blob")
+    legacy.execute(
         "CREATE INDEX timeline_by_tick ON timeline(run_id, tick, sequence)"
     )
     legacy.execute(
@@ -492,3 +499,40 @@ def test_v4_migration_drops_unused_indexes_without_changing_evidence(tmp_path) -
     assert record is not None
     assert record["trades"] == [trade]
     migrated.close()
+
+
+def test_compact_action_storage_round_trips_and_preserves_hash_evidence(tmp_path) -> None:
+    store = make_store(tmp_path)
+    payload = {
+        "action_type": "submit_order",
+        "order_id": "persisted-bid-000001",
+        "instrument_id": "MW-PROFILE",
+        "side": "buy",
+        "price_ticks": 10_000,
+        "quantity": 1,
+        "expected_revision": None,
+    }
+    request_hash = "a" * 64
+    store.record_action(
+        "run-1", "buyer", "compact-action", "submit_order", 4,
+        request_hash, payload, True, {"market_revision": 2}
+    )
+    raw = store._connection.execute(
+        "SELECT payload_json, payload_blob, request_hash, created_at "
+        "FROM timeline WHERE run_id = ? AND action_id = ?",
+        ("run-1", "compact-action"),
+    ).fetchone()
+    record = store.action_record("run-1", "buyer", "compact-action")
+
+    assert raw is not None
+    assert raw["payload_json"] == ""
+    assert isinstance(raw["payload_blob"], bytes)
+    assert len(raw["payload_blob"]) < len(store._canonical_json(payload).encode("utf-8"))
+    assert isinstance(raw["request_hash"], bytes)
+    assert len(raw["request_hash"]) == 33
+    assert len(raw["created_at"]) == 16
+    assert record is not None
+    assert record["payload"] == payload
+    assert record["request_hash"] == request_hash
+    assert store.verify_hash_chain("run-1") is True
+    store.close()

@@ -32,7 +32,7 @@ class SQLiteStore:
     checkpoints are stored separately as compressed opaque blobs.
     """
 
-    SCHEMA_VERSION = 5
+    SCHEMA_VERSION = 6
 
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
@@ -100,8 +100,9 @@ class SQLiteStore:
                     event_type TEXT NOT NULL,
                     participant_id TEXT,
                     action_id TEXT,
-                    request_hash TEXT,
+                    request_hash BLOB,
                     payload_json TEXT NOT NULL,
+                    payload_blob BLOB,
                     accepted INTEGER CHECK (accepted IN (0, 1) OR accepted IS NULL),
                     response_json TEXT,
                     previous_hash BLOB,
@@ -152,7 +153,7 @@ class SQLiteStore:
                     SELECT CASE WHEN changes() != 1
                         THEN RAISE(ABORT, 'timeline head sequence mismatch') END;
                 END;
-                PRAGMA user_version = 5;
+                PRAGMA user_version = 6;
                 COMMIT;
                 """
                 try:
@@ -222,6 +223,12 @@ class SQLiteStore:
                     connection.execute("PRAGMA user_version = 5")
                 version = 5
 
+            if version == 5:
+                with self.transaction() as connection:
+                    connection.execute("ALTER TABLE timeline ADD COLUMN payload_blob BLOB")
+                    connection.execute("PRAGMA user_version = 6")
+                version = 6
+
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
@@ -259,7 +266,7 @@ class SQLiteStore:
                         previous_hash, event_hash, hash_version, created_at
                     ) VALUES (?, 1, 0, 'run_created', ?, NULL, ?, 2, ?)
                     """,
-                    (run_id, config_json, event_hash, now),
+                    (run_id, config_json, event_hash, self._timeline_now()),
                 )
         except sqlite3.IntegrityError as exc:
             raise StorageConflictError(f"run already exists: {run_id}") from exc
@@ -317,7 +324,7 @@ class SQLiteStore:
                     """,
                     (
                         run_id, sequence, participant_id, payload_json,
-                        event_hash, now
+                        event_hash, self._timeline_now()
                     ),
                 )
                 return sequence
@@ -400,7 +407,7 @@ class SQLiteStore:
                 (run_id, participant_id, action_id),
             ).fetchone()
             if existing is not None:
-                if existing["request_hash"] != request_hash:
+                if self._decode_request_hash(existing["request_hash"]) != request_hash:
                     raise StorageConflictError(
                         "Idempotency-Key was already used with a different request"
                     )
@@ -411,6 +418,7 @@ class SQLiteStore:
                 else self._next_timeline_position(connection, run_id)
             )
             payload_json = self._canonical_json(payload)
+            payload_blob = self._encode_action_payload(action_type, payload)
             response_json = self._canonical_json(response)
             trades_json = self._canonical_json(list(trades))
             event_hash = self._action_hash_v3(
@@ -424,14 +432,14 @@ class SQLiteStore:
                 """
                 INSERT INTO timeline(
                     run_id, sequence, tick, event_type, participant_id, action_id,
-                    request_hash, payload_json, accepted, response_json,
+                    request_hash, payload_json, payload_blob, accepted, response_json,
                     event_hash, hash_version, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     run_id, sequence, tick, action_type, participant_id, action_id,
-                    request_hash, payload_json, int(accepted), response_json,
-                    event_hash, 3, self._now()
+                    self._encode_request_hash(request_hash), "", payload_blob,
+                    int(accepted), response_json, event_hash, 4, self._timeline_now()
                 ),
             )
             for index, trade in enumerate(trades):
@@ -492,7 +500,7 @@ class SQLiteStore:
                 """,
                 (
                     run_id, sequence, tick, event_type, payload_json, response_json,
-                    event_hash, 2, self._now()
+                    event_hash, 2, self._timeline_now()
                 ),
             )
             if run_status is not None:
@@ -597,7 +605,8 @@ class SQLiteStore:
             row = self._connection.execute(
                 """
                 SELECT sequence, tick, event_type, participant_id, action_id,
-                       request_hash, payload_json, accepted, response_json
+                       request_hash, payload_json, payload_blob, accepted, response_json,
+                       hash_version
                 FROM timeline
                 WHERE run_id = ? AND participant_id = ? AND action_id = ?
                 """,
@@ -621,8 +630,11 @@ class SQLiteStore:
             "event_type": row["event_type"],
             "participant_id": row["participant_id"],
             "action_id": row["action_id"],
-            "request_hash": row["request_hash"],
-            "payload": json.loads(row["payload_json"]),
+            "request_hash": self._decode_request_hash(row["request_hash"]),
+            "payload": self._decode_stored_payload(
+                str(row["event_type"]), str(row["payload_json"]),
+                row["payload_blob"], int(row["hash_version"])
+            ),
             "accepted": bool(row["accepted"]),
             "response": json.loads(row["response_json"]),
             "trades": [dict(trade_row) for trade_row in trade_rows],
@@ -650,7 +662,7 @@ class SQLiteStore:
             timeline_cursor = self._connection.execute(
                 """
                 SELECT sequence, tick, event_type, participant_id, action_id,
-                       request_hash, payload_json, accepted, response_json,
+                       request_hash, payload_json, payload_blob, accepted, response_json,
                        previous_hash, event_hash, hash_version
                 FROM timeline WHERE run_id = ? AND sequence > ? ORDER BY sequence
                 """,
@@ -702,8 +714,11 @@ class SQLiteStore:
                         "event_type": row["event_type"],
                         "participant_id": row["participant_id"],
                         "action_id": row["action_id"],
-                        "request_hash": row["request_hash"],
-                        "payload": json.loads(row["payload_json"]),
+                        "request_hash": self._decode_request_hash(row["request_hash"]),
+                        "payload": self._decode_stored_payload(
+                            str(row["event_type"]), str(row["payload_json"]),
+                            row["payload_blob"], int(row["hash_version"])
+                        ),
                         "accepted": (
                             None if row["accepted"] is None else bool(row["accepted"])
                         ),
@@ -867,7 +882,7 @@ class SQLiteStore:
                     response_json, event_hash, hash_version, created_at
                 ) VALUES (?, ?, ?, 'checkpoint_created', ?, ?, ?, 2, ?)
                 """,
-                (run_id, sequence, tick, payload_json, response_json, event_hash, now),
+                (run_id, sequence, tick, payload_json, response_json, event_hash, self._timeline_now()),
             )
             connection.execute(
                 """
@@ -993,7 +1008,7 @@ class SQLiteStore:
                 """
                 SELECT sequence, tick, event_type, payload_json, accepted,
                        response_json, previous_hash, event_hash, hash_version,
-                       participant_id, action_id, request_hash
+                       participant_id, action_id, request_hash, payload_blob
                 FROM timeline WHERE run_id = ? ORDER BY sequence
                 """,
                 (run_id,),
@@ -1047,27 +1062,47 @@ class SQLiteStore:
                         accepted,
                         row["response_json"],
                     )
-                elif int(row["hash_version"]) in (2, 3):
+                elif int(row["hash_version"]) in (2, 3, 4):
                     trades_json = self._canonical_json(trades) if is_action else None
+                    hash_version = int(row["hash_version"])
+                    if hash_version == 4:
+                        if not is_action or row["payload_blob"] is None:
+                            return False
+                        try:
+                            decoded_payload = self._decode_action_payload(
+                                event_type, bytes(row["payload_blob"])
+                            )
+                            payload_json = self._canonical_json(decoded_payload)
+                            request_hash_value = self._decode_request_hash(row["request_hash"])
+                        except (StorageError, TypeError, ValueError, UnicodeDecodeError):
+                            return False
+                    else:
+                        payload_json = str(row["payload_json"])
+                        request_hash_value = self._decode_request_hash(row["request_hash"])
                     expected = self._event_hash_v2(
                         previous_hash,
                         sequence,
                         int(row["tick"]),
                         event_type,
-                        str(row["payload_json"]),
+                        payload_json,
                         accepted,
                         row["response_json"],
                         trades_json,
                     )
-                    if int(row["hash_version"]) == 3:
-                        if not is_action or any(
-                            not isinstance(row[key], str) or not row[key]
-                            for key in ("participant_id", "action_id", "request_hash")
+                    if hash_version in (3, 4):
+                        if (
+                            not is_action
+                            or not isinstance(row["participant_id"], str)
+                            or not row["participant_id"]
+                            or not isinstance(row["action_id"], str)
+                            or not row["action_id"]
+                            or not isinstance(request_hash_value, str)
+                            or not request_hash_value
                         ):
                             return False
                         expected = self._action_hash_v3(
                             expected, run_id, row["participant_id"],
-                            row["action_id"], row["request_hash"],
+                            row["action_id"], request_hash_value,
                         )
                 else:
                     return False
@@ -1198,6 +1233,183 @@ class SQLiteStore:
     @staticmethod
     def _now() -> str:
         return datetime.now(UTC).isoformat(timespec="seconds")
+
+    @staticmethod
+    def _timeline_now() -> str:
+        """Compact ISO-8601 basic UTC timestamp for append-only timeline rows."""
+        return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+
+    @staticmethod
+    def _encode_request_hash(value: str) -> bytes:
+        """Store SHA-256 hex digests as 32 bytes; preserve nonstandard legacy values."""
+        try:
+            digest = bytes.fromhex(value)
+        except ValueError:
+            return b"\\x00" + value.encode("utf-8")
+        if len(digest) == 32 and digest.hex() == value:
+            return b"\\x01" + digest
+        return b"\\x00" + value.encode("utf-8")
+
+    @staticmethod
+    def _decode_request_hash(value: object) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            return value
+        if not isinstance(value, bytes):
+            raise StorageError("stored request hash has an unsupported type")
+        if len(value) == 33 and value[:1] == b"\\x01":
+            return value[1:].hex()
+        if value[:1] == b"\\x00":
+            try:
+                return value[1:].decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise StorageError("stored request hash is not valid UTF-8") from exc
+        raise StorageError("stored request hash has an unknown binary encoding")
+
+    @staticmethod
+    def _encode_uvarint(value: int) -> bytes:
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**63:
+            raise ValueError("compact action integer is outside the supported range")
+        encoded = bytearray()
+        while value >= 0x80:
+            encoded.append((value & 0x7F) | 0x80)
+            value >>= 7
+        encoded.append(value)
+        return bytes(encoded)
+
+    @staticmethod
+    def _decode_uvarint(data: memoryview, offset: int) -> tuple[int, int]:
+        value = 0
+        shift = 0
+        for _ in range(9):
+            if offset >= len(data):
+                raise StorageError("compact action payload ended inside an integer")
+            byte = data[offset]
+            offset += 1
+            value |= (byte & 0x7F) << shift
+            if byte < 0x80:
+                return value, offset
+            shift += 7
+        raise StorageError("compact action integer exceeds the supported width")
+
+    @classmethod
+    def _encode_action_payload(
+        cls, event_type: str, payload: Mapping[str, object]
+    ) -> bytes:
+        """Encode common order actions without repeated JSON field names."""
+        allowed = {
+            "action_type", "order_id", "instrument_id", "side",
+            "price_ticks", "quantity", "expected_revision",
+        }
+        if event_type not in {"submit_order", "cancel_order"} or not set(payload).issubset(allowed):
+            return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+        if "action_type" in payload and payload["action_type"] != event_type:
+            return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+
+        flags = 0
+        body = bytearray()
+        if "action_type" in payload:
+            flags |= 0x01
+        for key, flag in (("order_id", 0x02), ("instrument_id", 0x04)):
+            if key in payload:
+                value = payload[key]
+                if not isinstance(value, str):
+                    return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+                raw = value.encode("utf-8")
+                flags |= flag
+                body.extend(cls._encode_uvarint(len(raw)))
+                body.extend(raw)
+        if "side" in payload:
+            side = payload["side"]
+            if not isinstance(side, str) or side not in {"buy", "sell"}:
+                return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+            flags |= 0x08
+            body.append(0 if side == "buy" else 1)
+        for key, flag in (("price_ticks", 0x10), ("quantity", 0x20)):
+            if key in payload:
+                value = payload[key]
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+                flags |= flag
+                body.extend(cls._encode_uvarint(value))
+        if "expected_revision" in payload:
+            revision = payload["expected_revision"]
+            if revision is None:
+                encoded_revision = 0
+            elif (
+                isinstance(revision, bool)
+                or not isinstance(revision, int)
+                or revision < 0
+                or revision >= 2**63 - 1
+            ):
+                return b"\\x00" + cls._canonical_json(payload).encode("utf-8")
+            else:
+                encoded_revision = revision + 1
+            flags |= 0x40
+            body.extend(cls._encode_uvarint(encoded_revision))
+        return b"\\x01" + bytes((flags,)) + bytes(body)
+
+    @classmethod
+    def _decode_action_payload(cls, event_type: str, blob: bytes) -> dict[str, object]:
+        """Decode v1 compact action payloads or the canonical-JSON fallback."""
+        if not blob:
+            raise StorageError("compact action payload is empty")
+        if blob[0] == 0:
+            value = json.loads(blob[1:].decode("utf-8"))
+            if not isinstance(value, dict):
+                raise StorageError("compact action JSON fallback is not an object")
+            return value
+        if blob[0] != 1 or len(blob) < 2:
+            raise StorageError("compact action payload has an unknown codec")
+        if event_type not in {"submit_order", "cancel_order"}:
+            raise StorageError("compact action payload is attached to a non-action event")
+        data = memoryview(blob)
+        flags = data[1]
+        if flags & 0x80:
+            raise StorageError("compact action payload contains unknown field flags")
+        offset = 2
+        payload: dict[str, object] = {}
+        if flags & 0x01:
+            payload["action_type"] = event_type
+        for key, flag in (("order_id", 0x02), ("instrument_id", 0x04)):
+            if flags & flag:
+                length, offset = cls._decode_uvarint(data, offset)
+                end = offset + length
+                if end > len(data):
+                    raise StorageError("compact action string exceeds payload bounds")
+                try:
+                    payload[key] = bytes(data[offset:end]).decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise StorageError("compact action string is not valid UTF-8") from exc
+                offset = end
+        if flags & 0x08:
+            if offset >= len(data) or data[offset] not in (0, 1):
+                raise StorageError("compact action side code is invalid")
+            payload["side"] = "buy" if data[offset] == 0 else "sell"
+            offset += 1
+        for key, flag in (("price_ticks", 0x10), ("quantity", 0x20)):
+            if flags & flag:
+                payload[key], offset = cls._decode_uvarint(data, offset)
+        if flags & 0x40:
+            revision, offset = cls._decode_uvarint(data, offset)
+            payload["expected_revision"] = None if revision == 0 else revision - 1
+        if offset != len(data):
+            raise StorageError("compact action payload contains trailing bytes")
+        return payload
+
+    @classmethod
+    def _decode_stored_payload(
+        cls, event_type: str, payload_json: str, payload_blob: object, hash_version: int
+    ) -> dict[str, object]:
+        if hash_version == 4:
+            if not isinstance(payload_blob, bytes):
+                raise StorageError("compact action payload blob is missing")
+            return cls._decode_action_payload(event_type, payload_blob)
+        value = json.loads(payload_json)
+        if not isinstance(value, dict):
+            raise StorageError("timeline payload is not an object")
+        return value
 
     @staticmethod
     def _next_timeline_position(
