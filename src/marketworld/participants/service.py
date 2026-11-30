@@ -38,7 +38,6 @@ from marketworld.storage.sqlite import (
     SQLiteStore,
     StaleRunError,
     StorageError,
-
 )
 
 logger = logging.getLogger(__name__)
