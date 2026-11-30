@@ -210,7 +210,7 @@ def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
             )
             for key, amount in reserved_raw.items()
         }
-        if set(positions).difference(instrument_ids) or set(reserved_positions).difference(
+        if set(positions).difference(instrument_ids) or set(account_reserved_positions).difference(
             instrument_ids
         ):
             raise CheckpointError(f"account {account_id} contains an unknown instrument")
