@@ -89,7 +89,7 @@ def test_cli_database_maintenance_does_not_recover_experiment_runs(
     def unexpected_recovery(*args, **kwargs):
         raise AssertionError("database maintenance must not reconstruct experiment runs")
 
-    monkeypatch.setattr("marketworld.cli.RunManager", unexpected_recovery)
+    monkeypatch.setattr("marketworld.cli.RunManager.__init__", unexpected_recovery)
     main(["optimize-db"])
     result = json.loads(capsys.readouterr().out)
     assert result["database_maintenance"] == "completed"
