@@ -1,0 +1,108 @@
+# MarketWorld — 开发交接与 AI 工程规范
+
+本文件是人类维护者和本地 AI/Harness 的统一入口。先阅读本文件，再根据任务读取对应的源码、测试和设计文档。不要把本文件当作已经通过验收的证明；以当前分支代码、实际测试结果和提交记录为准。
+
+## 1. 项目目标与不可变约束
+
+MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现的 Benchmark，而不是投资建议工具、真实证券交易系统或单纯的历史回测程序。
+- 参赛者可自由使用模型、Harness、子代理、外部搜索及其他工具。只统一外部协议、权限、市场规则、实验条件和评测；不按参赛系统内部架构分赛道。
+- 结果必须保留独立指标；综合分仅可选，权重和版本必须公开。
+- 从零实现，不引入原项目的代码、数据、虚拟环境或生成物。当前阶段后端优先，未经用户授权不要重做前端。
+- 存储与性能是持续约束：干净项目和常规运行初始预算目标低于 1 GB；长期增长必须测量并管理。30 个模拟交易日约 1 小时是目标，不是验收事实。加速实验不得改变相同逻辑时间下的市场规则。
+- 不为假想规模引入 Redis、Kafka、Kubernetes、分布式服务。新增依赖需要实际证据；默认 Python 3.12、FastAPI、Pydantic、SQLite WAL。
+
+## 2. 本地接管
+
+仓库：111ignore6/marketworld；开发分支：work/clean-foundation。main 不代表最新开发状态。先检查远端 HEAD、未提交修改及已有 PR，避免覆盖用户的本地工作。
+
+在 Windows PowerShell 中，从用户指定的工作目录执行（不要覆盖原有项目文件）：
+
+    git fetch origin
+    git switch work/clean-foundation
+    git pull --ff-only
+    py -3.12 -m venv .venv
+    .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+    .\.venv\Scripts\python.exe -m pytest -q
+    .\.venv\Scripts\python.exe -m ruff check .
+    .\.venv\Scripts\python.exe -m mypy
+
+首次克隆时使用 GitHub 账户已有访问权限，不要把 PAT 写入代码、文档或日志。不要把 .venv、runtime、测试库、性能结果或参赛 token 提交。运行前使用临时 SQLite 路径，避免污染真实实验。Windows 路径由操作者确认，所有测试使用 tmp_path 或内存库。
+
+## 3. 代码导航
+
+| 路径 | 职责 | 改动时重点检查 |
+|---|---|---|
+| src/marketworld/simulation/ | 整数时钟、稳定事件排序 | test_clock.py、test_kernel.py |
+| src/marketworld/market/ | 订单簿、撮合、账本、冻结资产、市场估值 | test_order_book.py、test_accounting.py、test_exchange.py、test_market.py、test_multi_instrument.py、test_valuation.py |
+| src/marketworld/runs/experiment.py | 实验生命周期、场景事件调度、权益采样 | test_experiment.py、test_equity_sampling.py |
+| src/marketworld/scenarios/ | 版本化事件定义、处理器、随机数流 | test_randomness.py、test_scenario_events.py |
+| src/marketworld/participants/service.py | 参赛凭证、观察、订单、幂等、写入保护、恢复 | test_persistence.py、test_write_fencing.py、test_api.py |
+| src/marketworld/storage/sqlite.py | 数据库、事务、证据链、规范化成交、检查点存储原语 | test_storage.py、test_persistence.py、test_write_fencing.py |
+| src/marketworld/evaluation/metrics.py | 独立收益与风险指标 | test_evaluation.py、test_equity_sampling.py |
+| src/marketworld/api/app.py | 参赛 HTTP 接口 | test_api.py |
+| src/marketworld/cli.py | 本地操作者命令 | test_cli.py |
+| src/marketworld/benchmarks/profile.py | 性能和存储基线 | test_benchmark_profile.py |
+| docs/ | 设计、规则、路线、基线数据 | 与源代码同步 |
+
+数据流：参赛请求 -> RunManager -> ExperimentRun -> Market/Exchange/PortfolioLedger -> 持久化时间线和回执 -> 重放/评价。API 不是业务逻辑的归宿。运行中的状态所有权属于 RunManager；get_run 返回的是内部对象，不可绕开 RunManager 直接变更持久化实验。
+
+## 4. 当前完成度与已知风险
+
+代码已经实现整数时钟、价格时间优先撮合、多资产账本、冻结和费用、交易接口、幂等回执、SQLite 证据链和重启重放、类型化场景事件及停牌、初始估值、可选等间隔权益采样和五项独立指标。
+
+最近的事务保护采用持久化 head_sequence 作为乐观写入栅栏。RunManager 从恢复时的持久化头开始，每次提交在同一个 BEGIN IMMEDIATE 事务内验证预期头。过期写入回滚；失败后隔离本地推测状态，不允许继续操作。此机制不是自动多进程所有权调度或完整的 Plan–Record–Apply。单个数据库目前仍只允许一个业务写入进程，禁止让 API 多 worker 与离线 CLI 同时写入。详见 docs/architecture.md。
+
+已知未完成：
+- Plan–Record–Apply 尚未覆盖整个状态转移，重放对成交、撤单、advance 的结果比对仍需加强。
+- 检查点的数据库接口已经存在，但完整状态序列化、校验、从检查点恢复、独立归档尚未实现。
+- 多进程 lease、fencing epoch、调度及接管还未实现；本轮保护仅避免基于旧序号的追加。
+- 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
+- 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
+- 尚无完整情景库、背景交易主体、信息不对称机制、统一批量运行器、正式排行榜或前端。
+- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。尤其要先验证近期 valuation、sampling、write_fencing 改动。
+
+## 5. 必须遵守的工程不变量
+
+1. 逻辑时间只能单调前进。事件排序依赖 tick 与稳定序号；每个随机子系统使用稳定命名空间和固定种子，禁止 wall-clock 或随机化 hash 影响市场状态。
+2. 价格、现金、数量、手续费、成交金额用整数。冻结资产仍属于账户，不能重复扣除；每笔账本分录按资产平衡，不允许跨标的超额承诺资金。
+3. 所有持久化的市场变更都经过 RunManager；数据库头验证必须和写入发生于同一事务。幂等命中不能重复成交。失败状态不得伪造新的成功回执。
+4. 场景版本、估值版本、采样及评价版本语义不能悄悄变化。未知版本显式失败。事件处理器不执行网络或不可重放的外部副作用。
+5. 参赛者只能取得公开信息和自己的私有信息；不要把事件未来安排、随机种子、其他账户、隐藏状态或评委数据暴露给参赛端。
+6. 不以性能为理由关闭审计、取消验证、删除原始证据、绕过权限或牺牲经济正确性。
+7. 变更数据格式必须测试迁移和拒绝未知版本；无需维持旧原项目兼容，但不得默默改变当前开发分支已经记录的实验语义。
+
+## 6. 续开发优先级和验收门槛
+
+### P0 — 可靠性
+
+A. 先执行完整测试/静态检查，修复真实失败。重放强化：将实际成交记录、撤单结果、运行推进结果与证据逐字段比较；注入重放差异时必须明确拒绝启动。针对 failure 事件造成的部分推进制定明确恢复语义。
+
+B. Plan–Record–Apply：设计不可变 command plan、版本前置条件、预期结果及 apply 边界。禁止通过复制整个市场和历史日志来获得原子性。先对简单生命周期命令建立故障注入测试，再分阶段纳入订单、撤单、场景和采样。提交前/后异常、重复请求、接管与恢复均需有可复现测试。
+
+C. 检查点：定义包含订单簿优先级、订单去重状态、账户及预约、市场状态、时间、待执行事件、随机流状态、估值/采样状态的版本化格式。校验状态哈希并绑定时间线头；恢复时只重放后缀；验证全重放与检查点恢复的后续行为等价。不可使用不受信任的 pickle。比较压缩率、CPU 开销和恢复时间。
+
+D. 多进程运行：先明确每 run 的所有权、续租、超时和接管协议，事务内验证 fencing epoch；不同 run 可独立执行。不要用简单 PID 文件作为可靠分布式租约。运行服务与 CLI 通过同一控制入口，避免并发直接写 DB。
+
+### P1 — 可玩的市场世界
+
+E. 版本化 scenario manifest、背景交易主体、确定性噪声及基本流动性供给；测量价格形成、成交率、冲击恢复。增加制度/市场事件与信息渠道，先确保隐藏真值和公开观察隔离，再加入可控噪声、可靠性和错误信息。
+
+F. 确定公平实验协议：同样的初始资产、种子、决策窗口、事件排序与时间预算；明确独立世界和多参赛者同一市场的区别。对不同系统的工具使用不额外限制。明确低流动性估值、最终持仓、公平基线和多种随机种子的统计汇总。
+
+### P2 — 可正式测评
+
+G. 统一运行器支持实验创建、接入、进度、完成、失败、恢复、结果导出。批次、随机种子、配置版本与环境记录必须可审计。独立评分、多维排行榜及可选综合分须等评估规则认证后再落地。
+
+H. 扩展性能基准到挂单、撤单、跨标的、事件密集、长运行、多 run。记录 P50/P95/P99 延迟、吞吐、RSS、数据库/WAL/SHM 文件大小、增量增长、恢复耗时。以相同机器和负载比较多次样本。不要仅凭 Python traced memory 断言进程总内存。历史基准见 docs/performance-baseline.md。
+
+## 7. 验收与交付方式
+
+每轮选一个完整可验收的工程主题，不要只罗列大量未完成的功能，也不要在无关模块上扩大改动。
+- 实现前读取当前文件和相关测试；保留原有未提交修改。
+- 测试包含正常路径、边界、异常、重启、回放一致性；若涉及存储/并发，包含独立 SQLite 连接与故障注入。
+- 运行 pytest、ruff、mypy；性能改动还需对照基线实验。无法执行时清楚写明未验证，禁止编造结果。
+- 文档随着代码更新，尤其是 docs/roadmap.md 与对应契约。README 应可在全新环境指导使用。
+- 提交代码、测试、文档；不要自动合并 main，不要提交环境/数据库/密钥。
+- 每次交接报告只需一个文档：实际变更、提交号、测试结果（命令/环境/通过失败数量）、性能数据、仍有的问题及下一步最优任务。不要把规划写成已经实现。
+
+推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
