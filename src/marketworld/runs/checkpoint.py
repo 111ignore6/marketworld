@@ -770,7 +770,7 @@ def restore_run_state(
     registry: ScenarioEventRegistry,
     *,
     consume_state: bool = False,
- ) -> ExperimentRun:
+) -> ExperimentRun:
     """Restore a run; consume_state releases decoded JSON records in place.
 
     The consuming mode is reserved for freshly decoded checkpoint payloads that
