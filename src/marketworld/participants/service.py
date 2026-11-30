@@ -861,7 +861,6 @@ class RunManager:
 
             if (
                 not has_created
-                or registered != set(participant_records)
                 or scenario_ids != run._scenario_event_ids
                 or registered != run._participant_ids
                 or expected_status is not run.status
