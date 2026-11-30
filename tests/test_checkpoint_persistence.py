@@ -170,3 +170,74 @@ def test_checkpoint_before_registration_can_replay_later_participants(tmp_path: 
         assert recovered.observation(principal).current_tick == 0
     finally:
         reopened.close()
+
+def test_checkpoint_retention_prunes_old_blobs_and_recovers_from_previous_valid_snapshot(
+    tmp_path: Path, monkeypatch
+) -> None:
+    path = tmp_path / "checkpoint-retention.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    buyer_token = manager.register_participant(
+        "checkpoint-durable", "buyer", cash_minor=10_000
+    )
+    seller_token = manager.register_participant(
+        "checkpoint-durable", "seller", positions={"ACME": 10}
+    )
+    buyer = manager.authenticate("checkpoint-durable", buyer_token)
+    seller = manager.authenticate("checkpoint-durable", seller_token)
+    manager.start_run("checkpoint-durable")
+
+    checkpoint_sequences: list[int] = []
+    for index in range(4):
+        manager.submit_order(
+            seller, f"ask-action-{index}", f"ask-{index}",
+            "ACME", Side.SELL, 100, 1,
+        )
+        manager.submit_order(
+            buyer, f"bid-action-{index}", f"bid-{index}",
+            "ACME", Side.BUY, 100, 1,
+        )
+        if index < 3:
+            checkpoint_sequences.append(manager.checkpoint_run("checkpoint-durable"))
+
+    expected_state = manager.get_run("checkpoint-durable").export_state()
+    retained = store.recent_checkpoints("checkpoint-durable")
+    assert [item["sequence"] for item in retained] == checkpoint_sequences[1:][::-1]
+    assert sum(
+        event["event_type"] == "checkpoint_created"
+        for event in store.timeline("checkpoint-durable")
+    ) == 3
+    assert store.verify_hash_chain("checkpoint-durable")
+    store.close()
+
+    # Corrupt the newest retained blob. Its timeline marker remains intact,
+    # allowing recovery to select the previous valid snapshot and replay the
+    # intervening actions plus the later checkpoint marker.
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "UPDATE checkpoints SET state_blob = ? WHERE run_id = ? AND sequence = ?",
+            (b"corrupt-newest-checkpoint", "checkpoint-durable", checkpoint_sequences[2]),
+        )
+
+    replayed_actions: list[str] = []
+    original = RunManager._execute_action
+
+    def track(self, run, principal, action_id, payload):
+        replayed_actions.append(action_id)
+        return original(self, run, principal, action_id, payload)
+
+    monkeypatch.setattr(RunManager, "_execute_action", track)
+    reopened = SQLiteStore(path)
+    try:
+        retained_after_corruption = reopened.recent_checkpoints("checkpoint-durable")
+        assert retained_after_corruption[0]["valid"] is False
+        assert retained_after_corruption[1]["valid"] is True
+        recovered = RunManager(reopened).get_run("checkpoint-durable")
+        assert replayed_actions == [
+            "ask-action-2", "bid-action-2", "ask-action-3", "bid-action-3"
+        ]
+        assert recovered.export_state() == expected_state
+        assert reopened.verify_hash_chain("checkpoint-durable")
+    finally:
+        reopened.close()
