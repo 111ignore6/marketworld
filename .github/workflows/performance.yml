@@ -26,6 +26,7 @@ jobs:
           python -m marketworld.benchmarks.profile --pairs 5000 --json-output artifacts/performance-profile-5k.json
           python -m marketworld.benchmarks.checkpoints --pairs 1000 --json-output artifacts/checkpoint-profile-1k.json
           python -m marketworld.benchmarks.checkpoints --pairs 5000 --json-output artifacts/checkpoint-profile-5k.json
+          python -m marketworld.benchmarks.checkpoints --pairs 10000 --json-output artifacts/checkpoint-profile-10k.json
       - name: Upload profile report
         uses: actions/upload-artifact@v4
         with:
