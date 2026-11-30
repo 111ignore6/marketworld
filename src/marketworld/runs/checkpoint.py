@@ -176,7 +176,7 @@ def _journal_fingerprint(journal: Iterable[JournalEntry]) -> str:
         ensure_ascii=False,
         allow_nan=False,
     )
-    digest = sha256(b"marketworld-ledger-journal-v1\\x00")
+    digest = sha256(b"marketworld-ledger-journal-v1\x00")
     digest.update(b"[")
     for index, entry in enumerate(journal):
         if index:
@@ -503,7 +503,9 @@ def _restore_ledger(
 
 
 
-def _market_record(market: Market) -> dict[str, object]:
+def _market_record(
+    market: Market, *, include_journal: bool = True
+) -> dict[str, object]:
     exchange = market._exchange
     books: dict[str, object] = {}
     for instrument_id in exchange.instrument_ids:
@@ -542,7 +544,7 @@ def _market_record(market: Market) -> dict[str, object]:
             "seen_order_ids": sorted(exchange._seen_order_ids),
             "live_order_instrument": dict(sorted(exchange._live_order_instrument.items())),
             "books": books,
-            "ledger": _ledger_record(exchange._ledger),
+            "ledger": _ledger_record(exchange._ledger, include_journal=include_journal),
         },
     }
 
@@ -778,7 +780,9 @@ def _tuple_state(value: object) -> object:
     return value
 
 
-def export_run_state(run: ExperimentRun) -> dict[str, object]:
+def export_run_state(
+    run: ExperimentRun, *, include_journal: bool = True
+) -> dict[str, object]:
     if run.status is RunStatus.FAILED:
         raise CheckpointError("failed or quarantined runs cannot create checkpoints")
     kernel = run._kernel
@@ -825,7 +829,7 @@ def export_run_state(run: ExperimentRun) -> dict[str, object]:
         "failure_reason": run.failure_reason,
         "participant_ids": sorted(run._participant_ids),
         "scenario_event_ids": sorted(run._scenario_event_ids),
-        "market": _market_record(run._market),
+        "market": _market_record(run._market, include_journal=include_journal),
         "kernel": {
             "now": kernel.now,
             "events_executed": kernel.events_executed,
