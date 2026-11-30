@@ -32,7 +32,7 @@ class SQLiteStore:
     checkpoints are stored separately as compressed opaque blobs.
     """
 
-    SCHEMA_VERSION = 4
+    SCHEMA_VERSION = 5
 
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
@@ -113,9 +113,6 @@ class SQLiteStore:
                     FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
                 ) WITHOUT ROWID;
 
-                CREATE INDEX IF NOT EXISTS timeline_by_tick
-                    ON timeline(run_id, tick, sequence);
-
                 CREATE TABLE IF NOT EXISTS action_trades (
                     run_id TEXT NOT NULL,
                     sequence INTEGER NOT NULL,
@@ -133,9 +130,6 @@ class SQLiteStore:
                     FOREIGN KEY (run_id, sequence)
                         REFERENCES timeline(run_id, sequence) ON DELETE CASCADE
                 ) WITHOUT ROWID;
-
-                CREATE INDEX IF NOT EXISTS trades_by_instrument
-                    ON action_trades(run_id, instrument_id, executed_at);
 
                 CREATE TABLE IF NOT EXISTS checkpoints (
                     run_id TEXT NOT NULL,
@@ -158,7 +152,7 @@ class SQLiteStore:
                     SELECT CASE WHEN changes() != 1
                         THEN RAISE(ABORT, 'timeline head sequence mismatch') END;
                 END;
-                PRAGMA user_version = 4;
+                PRAGMA user_version = 5;
                 COMMIT;
                 """
                 try:
@@ -216,6 +210,17 @@ class SQLiteStore:
                         END"""
                     )
                     connection.execute("PRAGMA user_version = 4")
+                version = 4
+
+            if version == 4:
+                # These secondary indexes have no read path in the current
+                # application. Keep the primary/idempotency indexes only;
+                # add a workload-specific index when a real query requires it.
+                with self.transaction() as connection:
+                    connection.execute("DROP INDEX IF EXISTS timeline_by_tick")
+                    connection.execute("DROP INDEX IF EXISTS trades_by_instrument")
+                    connection.execute("PRAGMA user_version = 5")
+                version = 5
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -1132,6 +1137,24 @@ class SQLiteStore:
             "mmap_size_bytes": mmap_size_bytes,
             "temp_store": temp_store,
         }
+
+    def storage_object_bytes(self) -> dict[str, int]:
+        """Return SQLite table/index page usage when the dbstat module is available."""
+        with self._lock:
+            self._ensure_open()
+            try:
+                rows = self._connection.execute(
+                    """
+                    SELECT name, SUM(pgsize) AS bytes
+                    FROM dbstat
+                    GROUP BY name
+                    ORDER BY name
+                    """
+                ).fetchall()
+            except sqlite3.OperationalError:
+                # Some platform SQLite builds omit SQLITE_ENABLE_DBSTAT_VTAB.
+                return {}
+        return {str(row["name"]): int(row["bytes"]) for row in rows}
 
     @staticmethod
     def _file_size(path: Path) -> int:
