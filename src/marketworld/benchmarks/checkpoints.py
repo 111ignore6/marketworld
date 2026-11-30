@@ -18,12 +18,14 @@ import os
 import platform
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
 import tracemalloc
 import zlib
 from collections.abc import Mapping, Sequence
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +77,31 @@ class _CountingRunManager(RunManager):
     ) -> ActionReceipt:
         self.replayed_actions += 1
         return super()._execute_action(run, principal, action_id, payload)
+
+
+def _state_fingerprint(state: dict[str, object]) -> str:
+    """Hash canonical JSON incrementally without materializing another full copy."""
+    encoder = json.JSONEncoder(
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    digest = sha256()
+    for chunk in encoder.iterencode(state):
+        digest.update(chunk.encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _peak_rss_bytes() -> int | None:
+    """Return this process' peak RSS where the platform exposes it."""
+    try:
+        import resource
+    except ImportError:
+        return None
+    peak = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    # Linux and most BSDs report KiB; macOS reports bytes.
+    return peak if sys.platform == "darwin" else peak * 1024
 
 
 def _config() -> ExperimentConfig:
@@ -179,6 +206,8 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
         if run.market_revision != pairs * 2:
             raise RuntimeError("prepared run has an unexpected market revision")
         final_state = run.export_state()
+        state_fingerprint = _state_fingerprint(final_state)
+        del final_state
 
         return {
             "checkpoint_sequence": checkpoint_sequence,
@@ -205,13 +234,13 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
                 int(after_stats["allocated_bytes"])
                 - int(before_stats["allocated_bytes"])
             ),
-            "state": final_state,
+            "state_fingerprint": state_fingerprint,
         }
     finally:
         store.close()
 
 
-def _recover_database(database_path: Path) -> tuple[dict[str, object], dict[str, object]]:
+def _recover_database(database_path: Path) -> tuple[dict[str, object], str]:
     """Recover a run while timing hash verification and counting replayed actions."""
     store = _TimedSQLiteStore(database_path)
     tracing_started = not tracemalloc.is_tracing()
@@ -223,23 +252,30 @@ def _recover_database(database_path: Path) -> tuple[dict[str, object], dict[str,
         manager = _CountingRunManager(store)
         recovery_elapsed_ns = time.perf_counter_ns() - started
         _, peak_bytes = tracemalloc.get_traced_memory()
+        process_peak_rss_bytes = _peak_rss_bytes()
+        if tracing_started:
+            tracemalloc.stop()
+            tracing_started = False
 
         run = manager.get_run(RUN_ID)
         if run.market_revision <= 0:
             raise RuntimeError("recovered run has no market activity")
         state = run.export_state()
+        state_fingerprint = _state_fingerprint(state)
+        del state
         return (
             {
                 "recovery_seconds": recovery_elapsed_ns / 1_000_000_000,
                 "hash_chain_verification_seconds": store.hash_verification_seconds,
                 "simulation_actions_replayed": manager.replayed_actions,
                 "python_traced_peak_bytes": peak_bytes,
+                "process_peak_rss_bytes": process_peak_rss_bytes,
                 "recovered_market_revision": run.market_revision,
                 "recovered_tick": run.current_tick,
                 "recovered_status": run.status.value,
                 "database_bytes": int(store.database_stats()["total_file_bytes"]),
             },
-            state,
+            state_fingerprint,
         )
     finally:
         if tracing_started:
@@ -247,9 +283,35 @@ def _recover_database(database_path: Path) -> tuple[dict[str, object], dict[str,
         store.close()
 
 
+def _recover_database_subprocess(
+    database_path: Path,
+) -> tuple[dict[str, object], str]:
+    """Measure one recovery in a fresh process so peak RSS is path-specific."""
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "marketworld.benchmarks.checkpoints",
+            "--recover-database",
+            str(database_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    payload = json.loads(completed.stdout)
+    if not isinstance(payload, dict):
+        raise RuntimeError("recovery worker returned an invalid report")
+    recovery = payload.get("recovery")
+    fingerprint = payload.get("state_fingerprint")
+    if not isinstance(recovery, dict) or not isinstance(fingerprint, str):
+        raise RuntimeError("recovery worker report is missing required fields")
+    return recovery, fingerprint
+
+
 def run_checkpoint_profile(workdir: Path, pairs: int) -> dict[str, object]:
     """Compare valid checkpoint recovery with full replay on identical evidence."""
-    if isinstance(pairs, bool) or pairs < 2:
+    if isinstance(pairs, bool) or not isinstance(pairs, int) or pairs < 2:
         raise ValueError("pairs must be an integer of at least 2")
     if workdir.exists() and (not workdir.is_dir() or any(workdir.iterdir())):
         raise FileExistsError(f"refusing to use a non-empty benchmark directory: {workdir}")
@@ -258,9 +320,9 @@ def run_checkpoint_profile(workdir: Path, pairs: int) -> dict[str, object]:
     checkpoint_path = workdir / "checkpointed.sqlite3"
     full_replay_path = workdir / "full-replay.sqlite3"
     prepared = _prepare_database(checkpoint_path, pairs)
-    expected_state = prepared.pop("state")
-    if not isinstance(expected_state, dict):
-        raise RuntimeError("prepared checkpoint workload did not produce a state object")
+    expected_fingerprint = prepared.pop("state_fingerprint")
+    if not isinstance(expected_fingerprint, str):
+        raise RuntimeError("prepared checkpoint workload did not produce a state fingerprint")
 
     # Both databases retain exactly the same timeline. Only the disposable
     # full-replay copy has its snapshot blob damaged, forcing safe fallback.
@@ -273,9 +335,15 @@ def run_checkpoint_profile(workdir: Path, pairs: int) -> dict[str, object]:
         if cursor.rowcount != 1:
             raise RuntimeError("expected exactly one checkpoint row to corrupt")
 
-    checkpoint_recovery, checkpoint_state = _recover_database(checkpoint_path)
-    full_replay_recovery, full_replay_state = _recover_database(full_replay_path)
-    equivalent = checkpoint_state == full_replay_state == expected_state
+    checkpoint_recovery, checkpoint_fingerprint = _recover_database_subprocess(
+        checkpoint_path
+    )
+    full_replay_recovery, full_replay_fingerprint = _recover_database_subprocess(
+        full_replay_path
+    )
+    equivalent = (
+        checkpoint_fingerprint == full_replay_fingerprint == expected_fingerprint
+    )
     if not equivalent:
         raise RuntimeError("checkpoint recovery and full replay produced different states")
 
@@ -315,7 +383,7 @@ def run_checkpoint_profile(workdir: Path, pairs: int) -> dict[str, object]:
     checkpoint_seconds = float(checkpoint_seconds_value)
     full_seconds = float(full_seconds_value)
     return {
-        "profile_version": PROFILE_VERSION,
+        "profile_version": PROFILE_VERSION + 1,
         "environment": {
             "python": sys.version.split()[0],
             "platform": platform.platform(),
@@ -370,8 +438,13 @@ def run_checkpoint_profile(workdir: Path, pairs: int) -> dict[str, object]:
                 "than hides that cost."
             ),
             (
-                "Python traced memory excludes native SQLite allocations. No fixed "
-                "performance threshold is asserted because runner hardware varies."
+                "Python traced memory excludes native SQLite allocations. Each recovery "
+                "runs in a fresh process so process peak RSS is path-specific; RSS includes "
+                "the interpreter and native allocations. No fixed threshold is asserted."
+            ),
+            (
+                "State equivalence uses SHA-256 over canonical JSON emitted incrementally; "
+                "the benchmark does not materialize a second serialized state copy."
             ),
         ],
     }
@@ -390,7 +463,22 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="empty directory for the two benchmark databases; omitted uses a temporary directory",
     )
     parser.add_argument("--json-output", type=Path, help="optional machine-readable report path")
+    parser.add_argument(
+        "--recover-database",
+        type=Path,
+        help=argparse.SUPPRESS,
+    )
     args = parser.parse_args(argv)
+
+    if args.recover_database is not None:
+        recovery, fingerprint = _recover_database(args.recover_database.expanduser().resolve())
+        print(
+            json.dumps(
+                {"recovery": recovery, "state_fingerprint": fingerprint},
+                sort_keys=True,
+            )
+        )
+        return
 
     if args.workdir is not None:
         report = run_checkpoint_profile(args.workdir.expanduser().resolve(), args.pairs)
