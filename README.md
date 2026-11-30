@@ -8,6 +8,8 @@ Participants may use any internal architecture, tools, Harnesses, or sub-agents.
 
 This is a clean implementation. No source code, database, archive, or generated artifact from the previous implementation has been imported.
 
+**Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. Development is on `work/clean-foundation`.
+
 Implemented backend foundations:
 
 - Deterministic integer-tick clock and event kernel.
@@ -18,8 +20,11 @@ Implemented backend foundations:
 - Scoped participant credentials, permission-filtered observations, order/cancel API.
 - Idempotency keys, durable receipts, hash-chained timeline, and restart replay.
 - SQLite WAL persistence with normalized trade rows and compact event records.
+- Typed scenario events, trading halts and deterministic event replay.
+- Provisional live portfolio valuation, optional fixed-cadence equity curves, and independent return/risk evaluation.
+- Transactional expected-head write fencing and stale-state quarantine.
 
-The operator UI, typed scenario library, scoring, archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
+The operator UI, full scenario library, certified scoring policy, checkpoint restoration, archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
 
 ## Quick start
 
@@ -50,6 +55,10 @@ uvicorn marketworld.api.app:app --host 127.0.0.1 --port 8000
 ```
 
 The API uses the same SQLite database as the CLI. Set `MARKETWORLD_DATABASE_PATH` to change its location; the default is `runtime/marketworld.sqlite3`.
+
+**Single-writer operation:** stop the API before running an offline CLI command that modifies the database. Do not start multiple Uvicorn workers against one database. Restart the API afterwards so its in-memory state is restored. A stale writer is fenced, not automatically synchronized. HTTP 503 indicates unavailable run storage; retain the original idempotency key until the operator resolves the outcome.
+
+For local evaluation, enable `--equity-sample-interval-ticks` when creating a run (it must divide the duration), complete the run with `advance-run`, then use `marketworld evaluate-run --run-id demo --participant-id buyer --include-curve`. See [evaluation contract](docs/evaluation.md).
 
 ## Participant protocol
 
