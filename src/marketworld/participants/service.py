@@ -609,6 +609,237 @@ class RunManager:
                 self._receipts[key] = (fingerprint, receipt)
             return receipt
 
+    def _restore_checkpoint_prefix(
+        self,
+        run_id: str,
+        config: ExperimentConfig,
+        participant_records: dict[str, dict[str, Any]],
+    ) -> tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None:
+        """Load the newest checkpoint only when its anchor and prefix agree."""
+        assert self._store is not None
+        checkpoint = self._store.latest_checkpoint(run_id)
+        if checkpoint is None or checkpoint["valid"] is not True:
+            return None
+        try:
+            sequence = int(checkpoint["sequence"])
+            base_sequence = sequence - 1
+            tick = int(checkpoint["tick"])
+            blob = cast(bytes, checkpoint["state_blob"])
+            state_hash = cast(bytes, checkpoint["state_hash"])
+            compression = str(checkpoint["compression"])
+            if sequence <= 1 or compression != CHECKPOINT_COMPRESSION:
+                return None
+            marker = self._store.timeline_record(run_id, sequence, include_trades=False)
+            base_record = self._store.timeline_record(
+                run_id, base_sequence, include_trades=False
+            )
+            if marker is None or base_record is None:
+                return None
+            base_hash = bytes(base_record["event_hash"]).hex()
+            marker_payload = cast(dict[str, Any], marker["payload"])
+            expected_payload = {
+                "base_sequence": base_sequence,
+                "base_hash": base_hash,
+                "tick": tick,
+                "run_status": marker_payload.get("run_status"),
+                "compression": compression,
+                "state_hash": state_hash.hex(),
+                "state_size_bytes": len(blob),
+            }
+            if (
+                marker["event_type"] != "checkpoint_created"
+                or int(marker["tick"]) != tick
+                or marker_payload != expected_payload
+                or marker["previous_hash"] != bytes(base_record["event_hash"])
+                or marker["response"] != {
+                    "checkpoint_sequence": sequence,
+                    "state_hash": state_hash.hex(),
+                }
+            ):
+                return None
+
+            envelope = decode_checkpoint(blob)
+            if (
+                envelope.get("format") != "marketworld-run-checkpoint-v1"
+                or envelope.get("base_sequence") != base_sequence
+                or envelope.get("base_hash") != base_hash
+            ):
+                return None
+            run_state = envelope.get("run_state")
+            if not isinstance(run_state, dict):
+                return None
+            run = ExperimentRun.from_state(config, run_state, self._scenario_registry)
+            if (
+                run.current_tick != tick
+                or run.status.value != marker_payload.get("run_status")
+            ):
+                return None
+
+            registered: set[str] = set()
+            scenario_ids: set[str] = set()
+            principals: dict[bytes, ParticipantPrincipal] = {}
+            expected_status = RunStatus.CREATED
+            expected_tick = 0
+            has_created = False
+            for event_raw in self._store.iter_timeline(run_id, include_trades=False):
+                event = cast(dict[str, Any], event_raw)
+                event_sequence = int(event["sequence"])
+                if event_sequence > base_sequence:
+                    break
+                event_type = str(event["event_type"])
+                payload = cast(dict[str, Any], event["payload"])
+                event_tick = int(event["tick"])
+                response = event["response"]
+                if event_type == "run_created":
+                    if (
+                        has_created
+                        or event_sequence != 1
+                        or event_tick != 0
+                        or payload != self._config_payload(config)
+                    ):
+                        return None
+                    has_created = True
+                elif not has_created:
+                    return None
+                elif event_type == "participant_registered":
+                    if expected_status is not RunStatus.CREATED or event_tick != expected_tick:
+                        return None
+                    participant_id = payload.get("participant_id")
+                    if (
+                        not isinstance(participant_id, str)
+                        or participant_id in registered
+                        or participant_id not in participant_records
+                    ):
+                        return None
+                    participant = participant_records[participant_id]
+                    expected_payload = {
+                        "participant_id": participant_id,
+                        "token_hash": bytes(participant["token_hash"]).hex(),
+                        "scopes": participant["scopes"],
+                        "initial_cash_minor": participant["initial_cash_minor"],
+                        "initial_positions": participant["initial_positions"],
+                    }
+                    if payload != expected_payload:
+                        return None
+                    scopes = frozenset(cast(list[str], participant["scopes"]))
+                    digest = bytes(participant["token_hash"])
+                    principals[digest] = ParticipantPrincipal(run_id, participant_id, scopes)
+                    registered.add(participant_id)
+                elif event_type == "scenario_event_scheduled":
+                    if (
+                        expected_status not in (RunStatus.CREATED, RunStatus.RUNNING)
+                        or event_tick != expected_tick
+                    ):
+                        return None
+                    scenario_event = ScenarioEvent.from_record(payload)
+                    if scenario_event.event_id in scenario_ids:
+                        return None
+                    self._scenario_registry.validate(run, scenario_event)
+                    scenario_ids.add(scenario_event.event_id)
+                elif event_type == "start":
+                    if (
+                        expected_status is not RunStatus.CREATED
+                        or event_tick != expected_tick
+                        or registered != set(participant_records)
+                        or response != {"status": RunStatus.RUNNING.value}
+                    ):
+                        return None
+                    expected_status = RunStatus.RUNNING
+                elif event_type == "advance":
+                    if expected_status is not RunStatus.RUNNING or event_tick < expected_tick:
+                        return None
+                    if (
+                        not isinstance(response, dict)
+                        or response.get("current_tick") != event_tick
+                        or response.get("status")
+                        not in (RunStatus.RUNNING.value, RunStatus.COMPLETED.value)
+                    ):
+                        return None
+                    expected_status = RunStatus(str(response["status"]))
+                    expected_tick = event_tick
+                elif event_type == "pause":
+                    if (
+                        expected_status is not RunStatus.RUNNING
+                        or event_tick != expected_tick
+                        or response != {"status": RunStatus.PAUSED.value}
+                    ):
+                        return None
+                    expected_status = RunStatus.PAUSED
+                elif event_type == "resume":
+                    if (
+                        expected_status is not RunStatus.PAUSED
+                        or event_tick != expected_tick
+                        or response != {"status": RunStatus.RUNNING.value}
+                    ):
+                        return None
+                    expected_status = RunStatus.RUNNING
+                elif event_type == "failure":
+                    if (
+                        event_tick != expected_tick
+                        or response != {"status": RunStatus.FAILED.value}
+                        or payload.get("failure_policy")
+                        not in (None, "last-committed-prefix-v1")
+                    ):
+                        return None
+                    expected_status = RunStatus.FAILED
+                elif event_type in {"submit_order", "cancel_order"}:
+                    participant_id = event["participant_id"]
+                    action_id = event["action_id"]
+                    if (
+                        event_tick != expected_tick
+                        or not isinstance(participant_id, str)
+                        or participant_id not in registered
+                        or not isinstance(action_id, str)
+                        or not action_id
+                        or not isinstance(response, dict)
+                        or event["accepted"] not in (True, False)
+                        or payload.get("action_type") != event_type
+                        or event["request_hash"] != self._request_fingerprint(payload)
+                    ):
+                        return None
+                    scopes = cast(list[str], participant_records[participant_id]["scopes"])
+                    if self.TRADING_SCOPE not in scopes:
+                        return None
+                elif event_type == "checkpoint_created":
+                    previous_hash = event["previous_hash"]
+                    expected_previous = (
+                        "" if previous_hash is None else bytes(previous_hash).hex()
+                    )
+                    if (
+                        event_tick != expected_tick
+                        or payload.get("base_sequence") != event_sequence - 1
+                        or payload.get("base_hash") != expected_previous
+                        or payload.get("tick") != event_tick
+                        or payload.get("run_status") != expected_status.value
+                        or not isinstance(payload.get("state_hash"), str)
+                        or response
+                        != {
+                            "checkpoint_sequence": event_sequence,
+                            "state_hash": payload.get("state_hash"),
+                        }
+                    ):
+                        return None
+                else:
+                    return None
+
+                if event_type not in {"run_created", "advance"} and event_tick != expected_tick:
+                    return None
+                if event_type == "run_created" and event_tick != 0:
+                    return None
+
+            if (
+                not has_created
+                or registered != set(participant_records)
+                or scenario_ids != run._scenario_event_ids
+                or registered != run._participant_ids
+                or expected_status is not run.status
+                or expected_tick != run.current_tick
+            ):
+                return None
+            return run, sequence, registered, principals
+        except (CheckpointError, KeyError, TypeError, ValueError, StorageError):
+            return None
+
     def _restore_from_store(self) -> None:
         assert self._store is not None
         for stored_run_raw in self._store.list_runs():
