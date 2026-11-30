@@ -1,0 +1,169 @@
+import sqlite3
+
+import pytest
+
+from marketworld.storage.sqlite import SQLiteStore, StorageConflictError
+
+
+def config() -> dict[str, object]:
+    return {
+        "run_id": "run-1",
+        "seed": 42,
+        "duration_ticks": 100,
+        "fee_bps": 10,
+        "instruments": [
+            {
+                "instrument_id": "ACME",
+                "name": "Acme Corp",
+                "lot_size": 1,
+                "min_price_ticks": 1,
+                "max_price_ticks": 100_000,
+                "initial_price_ticks": 100,
+            }
+        ],
+    }
+
+
+def make_store(tmp_path) -> SQLiteStore:
+    store = SQLiteStore(tmp_path / "marketworld.sqlite3")
+    store.create_run("run-1", config())
+    return store
+
+
+def test_run_and_participant_metadata_survive_reopen(tmp_path) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    store = SQLiteStore(path)
+    store.create_run("run-1", config())
+    token_hash = b"\x01" * 32
+    store.register_participant(
+        "run-1", "buyer", token_hash, ("observation:read", "market:trade"),
+        10_000, {"ACME": 3}
+    )
+    store.close()
+
+    reopened = SQLiteStore(path)
+    run = reopened.run_record("run-1")
+    participant = reopened.participant_by_token_hash(token_hash)
+
+    assert run is not None
+    assert run["status"] == "created"
+    assert run["config"]["seed"] == 42
+    assert participant is not None
+    assert participant["participant_id"] == "buyer"
+    assert participant["initial_cash_minor"] == 10_000
+    assert participant["initial_positions"] == {"ACME": 3}
+    reopened.close()
+
+
+def test_action_idempotency_and_normalized_trades(tmp_path) -> None:
+    store = make_store(tmp_path)
+    payload = {
+        "order_id": "bid-1",
+        "instrument_id": "ACME",
+        "side": "buy",
+        "price_ticks": 105,
+        "quantity": 2,
+    }
+    response = {
+        "action_id": "action-1",
+        "accepted": True,
+        "accepted_tick": 4,
+        "market_revision": 2,
+        "error_code": None,
+    }
+    trades = [
+        {
+            "trade_id": "ACME-0",
+            "instrument_id": "ACME",
+            "buyer_id": "buyer",
+            "seller_id": "seller",
+            "price_ticks": 100,
+            "quantity": 2,
+            "buy_order_id": "bid-1",
+            "sell_order_id": "ask-1",
+            "executed_at": 4,
+        }
+    ]
+
+    sequence = store.record_action(
+        "run-1", "buyer", "action-1", "submit_order", 4,
+        "fingerprint-1", payload, True, response, trades
+    )
+    retry_sequence = store.record_action(
+        "run-1", "buyer", "action-1", "submit_order", 4,
+        "fingerprint-1", payload, True, response, trades
+    )
+    record = store.action_record("run-1", "buyer", "action-1")
+
+    assert sequence == retry_sequence == 1
+    assert record is not None
+    assert record["accepted"] is True
+    assert record["payload"] == payload
+    assert record["trades"] == trades
+    store.close()
+
+
+def test_reusing_action_key_with_different_request_is_rejected(tmp_path) -> None:
+    store = make_store(tmp_path)
+    store.record_action(
+        "run-1", "buyer", "action-1", "submit_order", 0,
+        "hash-a", {"order_id": "a"}, False, {"accepted": False}
+    )
+
+    with pytest.raises(StorageConflictError):
+        store.record_action(
+            "run-1", "buyer", "action-1", "submit_order", 0,
+            "hash-b", {"order_id": "b"}, False, {"accepted": False}
+        )
+    store.close()
+
+
+def test_timeline_hash_chain_covers_actions_and_advance_events(tmp_path) -> None:
+    store = make_store(tmp_path)
+    store.record_event("run-1", 0, "advance", {"until_tick": 10}, {"current_tick": 10})
+    store.record_action(
+        "run-1", "buyer", "action-1", "submit_order", 10,
+        "hash-a", {"order_id": "bid-1"}, True, {"accepted": True}
+    )
+
+    timeline = store.timeline("run-1")
+    assert [item["sequence"] for item in timeline] == [1, 2]
+    assert timeline[1]["previous_hash"] == timeline[0]["event_hash"]
+    assert store.verify_hash_chain("run-1") is True
+    store.close()
+
+
+def test_checkpoint_is_content_verified(tmp_path) -> None:
+    store = make_store(tmp_path)
+    state = b"compressed-state-snapshot"
+    store.save_checkpoint("run-1", 12, 50, "zstd", state)
+
+    checkpoint = store.latest_checkpoint("run-1")
+
+    assert checkpoint is not None
+    assert checkpoint["sequence"] == 12
+    assert checkpoint["tick"] == 50
+    assert checkpoint["compression"] == "zstd"
+    assert checkpoint["state_blob"] == state
+    assert checkpoint["valid"] is True
+    store.close()
+
+
+def test_foreign_keys_prevent_orphan_timeline_records(tmp_path) -> None:
+    store = SQLiteStore(tmp_path / "marketworld.sqlite3")
+
+    with pytest.raises(sqlite3.IntegrityError):
+        store.record_event("missing-run", 0, "advance", {"until_tick": 1})
+
+    assert store.timeline("missing-run") == ()
+    store.close()
+
+
+def test_storage_uses_wal_and_reports_allocated_size(tmp_path) -> None:
+    store = make_store(tmp_path)
+    stats = store.database_stats()
+
+    assert stats["journal_mode"] == "wal"
+    assert stats["schema_version"] == 1
+    assert int(stats["allocated_bytes"]) > 0
+    store.close()

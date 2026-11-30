@@ -1,0 +1,643 @@
+"""Compact SQLite persistence for runs, participants, timeline, receipts, and checkpoints."""
+
+from collections.abc import Mapping, Sequence
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+from threading import RLock
+from typing import Iterator
+
+
+class StorageError(RuntimeError):
+    """Base class for persistence errors."""
+
+
+class StorageConflictError(StorageError):
+    """A durable idempotency key conflicts with an earlier request."""
+
+
+class SQLiteStore:
+    """Single-writer SQLite store with WAL and hash-chained timeline events.
+
+    The store avoids duplicating full market snapshots per action. Requests and
+    receipts are compact JSON, fills are normalized rows, and periodic state
+    checkpoints are stored separately as compressed opaque blobs.
+    """
+
+    SCHEMA_VERSION = 1
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = RLock()
+        self._closed = False
+        self._connection = sqlite3.connect(
+            self.path, timeout=5.0, isolation_level=None, check_same_thread=False
+        )
+        self._connection.row_factory = sqlite3.Row
+        self._configure()
+        self._migrate()
+
+    def _configure(self) -> None:
+        connection = self._connection
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA busy_timeout = 5000")
+        connection.execute("PRAGMA temp_store = MEMORY")
+        connection.execute("PRAGMA cache_size = -32000")
+        connection.execute("PRAGMA journal_size_limit = 67108864")
+        connection.execute("PRAGMA wal_autocheckpoint = 1000")
+        connection.execute("PRAGMA auto_vacuum = INCREMENTAL")
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute("PRAGMA synchronous = NORMAL")
+
+    def _migrate(self) -> None:
+        with self._lock:
+            version = int(self._connection.execute("PRAGMA user_version").fetchone()[0])
+            if version > self.SCHEMA_VERSION:
+                raise StorageError(
+                    f"database schema {version} is newer than supported "
+                    f"schema {self.SCHEMA_VERSION}"
+                )
+            if version == 0:
+                script = """
+                BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS runs (
+                    run_id TEXT PRIMARY KEY,
+                    config_json TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    current_tick INTEGER NOT NULL CHECK (current_tick >= 0),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                ) WITHOUT ROWID;
+
+                CREATE TABLE IF NOT EXISTS participants (
+                    run_id TEXT NOT NULL,
+                    participant_id TEXT NOT NULL,
+                    token_hash BLOB NOT NULL UNIQUE,
+                    scopes_json TEXT NOT NULL,
+                    initial_cash_minor INTEGER NOT NULL CHECK (initial_cash_minor >= 0),
+                    initial_positions_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (run_id, participant_id),
+                    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+                ) WITHOUT ROWID;
+
+                CREATE TABLE IF NOT EXISTS timeline (
+                    run_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK (sequence > 0),
+                    tick INTEGER NOT NULL CHECK (tick >= 0),
+                    event_type TEXT NOT NULL,
+                    participant_id TEXT,
+                    action_id TEXT,
+                    request_hash TEXT,
+                    payload_json TEXT NOT NULL,
+                    accepted INTEGER CHECK (accepted IN (0, 1) OR accepted IS NULL),
+                    response_json TEXT,
+                    previous_hash BLOB,
+                    event_hash BLOB NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (run_id, sequence),
+                    UNIQUE (run_id, participant_id, action_id),
+                    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+                ) WITHOUT ROWID;
+
+                CREATE INDEX IF NOT EXISTS timeline_by_tick
+                    ON timeline(run_id, tick, sequence);
+                CREATE INDEX IF NOT EXISTS timeline_by_action
+                    ON timeline(run_id, participant_id, action_id);
+
+                CREATE TABLE IF NOT EXISTS action_trades (
+                    run_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL,
+                    trade_index INTEGER NOT NULL CHECK (trade_index >= 0),
+                    trade_id TEXT NOT NULL,
+                    instrument_id TEXT NOT NULL,
+                    buyer_id TEXT NOT NULL,
+                    seller_id TEXT NOT NULL,
+                    price_ticks INTEGER NOT NULL CHECK (price_ticks > 0),
+                    quantity INTEGER NOT NULL CHECK (quantity > 0),
+                    buy_order_id TEXT NOT NULL,
+                    sell_order_id TEXT NOT NULL,
+                    executed_at INTEGER NOT NULL CHECK (executed_at >= 0),
+                    PRIMARY KEY (run_id, sequence, trade_index),
+                    FOREIGN KEY (run_id, sequence)
+                        REFERENCES timeline(run_id, sequence) ON DELETE CASCADE
+                ) WITHOUT ROWID;
+
+                CREATE INDEX IF NOT EXISTS trades_by_instrument
+                    ON action_trades(run_id, instrument_id, executed_at);
+
+                CREATE TABLE IF NOT EXISTS checkpoints (
+                    run_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK (sequence >= 0),
+                    tick INTEGER NOT NULL CHECK (tick >= 0),
+                    compression TEXT NOT NULL,
+                    state_blob BLOB NOT NULL,
+                    state_hash BLOB NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (run_id, sequence),
+                    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+                ) WITHOUT ROWID;
+
+                PRAGMA user_version = 1;
+                COMMIT;
+                """
+                try:
+                    self._connection.executescript(script)
+                except Exception:
+                    if self._connection.in_transaction:
+                        self._connection.rollback()
+                    raise
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            self._ensure_open()
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._connection
+            except Exception:
+                self._connection.rollback()
+                raise
+            else:
+                self._connection.commit()
+
+    def create_run(self, run_id: str, config: Mapping[str, object]) -> None:
+        now = self._now()
+        try:
+            with self.transaction() as connection:
+                connection.execute(
+                    """
+                    INSERT INTO runs(run_id, config_json, status, current_tick, created_at, updated_at)
+                    VALUES (?, ?, 'created', 0, ?, ?)
+                    """,
+                    (run_id, self._canonical_json(config), now, now),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise StorageConflictError(f"run already exists: {run_id}") from exc
+
+    def register_participant(
+        self,
+        run_id: str,
+        participant_id: str,
+        token_hash: bytes,
+        scopes: Sequence[str],
+        initial_cash_minor: int,
+        initial_positions: Mapping[str, int],
+    ) -> None:
+        try:
+            with self.transaction() as connection:
+                connection.execute(
+                    """
+                    INSERT INTO participants(
+                        run_id, participant_id, token_hash, scopes_json,
+                        initial_cash_minor, initial_positions_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        run_id,
+                        participant_id,
+                        token_hash,
+                        self._canonical_json(list(scopes)),
+                        initial_cash_minor,
+                        self._canonical_json(initial_positions),
+                        self._now(),
+                    ),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise StorageConflictError(
+                f"participant or credential already exists: {participant_id}"
+            ) from exc
+
+    def participant_by_token_hash(self, token_hash: bytes) -> dict[str, object] | None:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """
+                SELECT run_id, participant_id, token_hash, scopes_json,
+                       initial_cash_minor, initial_positions_json
+                FROM participants WHERE token_hash = ?
+                """,
+                (token_hash,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "run_id": row["run_id"],
+            "participant_id": row["participant_id"],
+            "token_hash": bytes(row["token_hash"]),
+            "scopes": json.loads(row["scopes_json"]),
+            "initial_cash_minor": row["initial_cash_minor"],
+            "initial_positions": json.loads(row["initial_positions_json"]),
+        }
+
+    def participants_for_run(self, run_id: str) -> tuple[dict[str, object], ...]:
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT run_id, participant_id, token_hash, scopes_json,
+                       initial_cash_minor, initial_positions_json
+                FROM participants WHERE run_id = ? ORDER BY participant_id
+                """,
+                (run_id,),
+            ).fetchall()
+        return tuple(
+            {
+                "run_id": row["run_id"],
+                "participant_id": row["participant_id"],
+                "token_hash": bytes(row["token_hash"]),
+                "scopes": json.loads(row["scopes_json"]),
+                "initial_cash_minor": row["initial_cash_minor"],
+                "initial_positions": json.loads(row["initial_positions_json"]),
+            }
+            for row in rows
+        )
+
+    def record_action(
+        self,
+        run_id: str,
+        participant_id: str,
+        action_id: str,
+        action_type: str,
+        tick: int,
+        request_hash: str,
+        payload: Mapping[str, object],
+        accepted: bool,
+        response: Mapping[str, object],
+        trades: Sequence[Mapping[str, object]] = (),
+    ) -> int:
+        with self.transaction() as connection:
+            existing = connection.execute(
+                """
+                SELECT sequence, request_hash FROM timeline
+                WHERE run_id = ? AND participant_id = ? AND action_id = ?
+                """,
+                (run_id, participant_id, action_id),
+            ).fetchone()
+            if existing is not None:
+                if existing["request_hash"] != request_hash:
+                    raise StorageConflictError(
+                        "Idempotency-Key was already used with a different request"
+                    )
+                return int(existing["sequence"])
+
+            sequence = self._next_sequence(connection, run_id)
+            payload_json = self._canonical_json(payload)
+            response_json = self._canonical_json(response)
+            previous_hash = self._previous_hash(connection, run_id)
+            event_hash = self._event_hash(
+                previous_hash, sequence, tick, action_type, payload_json,
+                int(accepted), response_json
+            )
+            connection.execute(
+                """
+                INSERT INTO timeline(
+                    run_id, sequence, tick, event_type, participant_id, action_id,
+                    request_hash, payload_json, accepted, response_json,
+                    previous_hash, event_hash, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run_id, sequence, tick, action_type, participant_id, action_id,
+                    request_hash, payload_json, int(accepted), response_json,
+                    previous_hash, event_hash, self._now()
+                ),
+            )
+            for index, trade in enumerate(trades):
+                connection.execute(
+                    """
+                    INSERT INTO action_trades(
+                        run_id, sequence, trade_index, trade_id, instrument_id,
+                        buyer_id, seller_id, price_ticks, quantity, buy_order_id,
+                        sell_order_id, executed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        run_id, sequence, index, trade["trade_id"], trade["instrument_id"],
+                        trade["buyer_id"], trade["seller_id"], trade["price_ticks"],
+                        trade["quantity"], trade["buy_order_id"], trade["sell_order_id"],
+                        trade["executed_at"]
+                    ),
+                )
+            return sequence
+
+    def record_event(
+        self,
+        run_id: str,
+        tick: int,
+        event_type: str,
+        payload: Mapping[str, object],
+        response: Mapping[str, object] | None = None,
+    ) -> int:
+        with self.transaction() as connection:
+            sequence = self._next_sequence(connection, run_id)
+            payload_json = self._canonical_json(payload)
+            response_json = None if response is None else self._canonical_json(response)
+            previous_hash = self._previous_hash(connection, run_id)
+            event_hash = self._event_hash(
+                previous_hash, sequence, tick, event_type, payload_json, None, response_json
+            )
+            connection.execute(
+                """
+                INSERT INTO timeline(
+                    run_id, sequence, tick, event_type, payload_json,
+                    response_json, previous_hash, event_hash, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run_id, sequence, tick, event_type, payload_json, response_json,
+                    previous_hash, event_hash, self._now()
+                ),
+            )
+            return sequence
+
+    def save_run_state(self, run_id: str, status: str, current_tick: int) -> None:
+        with self.transaction() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE runs SET status = ?, current_tick = ?, updated_at = ?
+                WHERE run_id = ?
+                """,
+                (status, current_tick, self._now(), run_id),
+            )
+            if cursor.rowcount != 1:
+                raise StorageError(f"run not found: {run_id}")
+
+    def run_record(self, run_id: str) -> dict[str, object] | None:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """
+                SELECT run_id, config_json, status, current_tick, created_at, updated_at
+                FROM runs WHERE run_id = ?
+                """,
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "run_id": row["run_id"],
+            "config": json.loads(row["config_json"]),
+            "status": row["status"],
+            "current_tick": row["current_tick"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def list_runs(self) -> tuple[dict[str, object], ...]:
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT run_id, config_json, status, current_tick, created_at, updated_at
+                FROM runs ORDER BY created_at, run_id
+                """
+            ).fetchall()
+        return tuple(
+            {
+                "run_id": row["run_id"],
+                "config": json.loads(row["config_json"]),
+                "status": row["status"],
+                "current_tick": row["current_tick"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+            }
+            for row in rows
+        )
+
+    def action_record(
+        self, run_id: str, participant_id: str, action_id: str
+    ) -> dict[str, object] | None:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """
+                SELECT sequence, tick, event_type, request_hash, payload_json,
+                       accepted, response_json
+                FROM timeline
+                WHERE run_id = ? AND participant_id = ? AND action_id = ?
+                """,
+                (run_id, participant_id, action_id),
+            ).fetchone()
+            if row is None:
+                return None
+            trade_rows = self._connection.execute(
+                """
+                SELECT trade_id, instrument_id, buyer_id, seller_id, price_ticks,
+                       quantity, buy_order_id, sell_order_id, executed_at
+                FROM action_trades WHERE run_id = ? AND sequence = ?
+                ORDER BY trade_index
+                """,
+                (run_id, row["sequence"]),
+            ).fetchall()
+        return {
+            "sequence": row["sequence"],
+            "tick": row["tick"],
+            "event_type": row["event_type"],
+            "request_hash": row["request_hash"],
+            "payload": json.loads(row["payload_json"]),
+            "accepted": bool(row["accepted"]),
+            "response": json.loads(row["response_json"]),
+            "trades": [dict(trade_row) for trade_row in trade_rows],
+        }
+
+    def timeline(self, run_id: str) -> tuple[dict[str, object], ...]:
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT sequence, tick, event_type, participant_id, action_id,
+                       request_hash, payload_json, accepted, response_json,
+                       previous_hash, event_hash
+                FROM timeline WHERE run_id = ? ORDER BY sequence
+                """,
+                (run_id,),
+            ).fetchall()
+        return tuple(
+            {
+                "sequence": row["sequence"],
+                "tick": row["tick"],
+                "event_type": row["event_type"],
+                "participant_id": row["participant_id"],
+                "action_id": row["action_id"],
+                "request_hash": row["request_hash"],
+                "payload": json.loads(row["payload_json"]),
+                "accepted": None if row["accepted"] is None else bool(row["accepted"]),
+                "response": (
+                    None if row["response_json"] is None else json.loads(row["response_json"])
+                ),
+                "previous_hash": (
+                    None if row["previous_hash"] is None else bytes(row["previous_hash"])
+                ),
+                "event_hash": bytes(row["event_hash"]),
+            }
+            for row in rows
+        )
+
+    def save_checkpoint(
+        self, run_id: str, sequence: int, tick: int, compression: str, state_blob: bytes
+    ) -> None:
+        state_hash = sha256(state_blob).digest()
+        with self.transaction() as connection:
+            connection.execute(
+                """
+                INSERT OR REPLACE INTO checkpoints(
+                    run_id, sequence, tick, compression, state_blob, state_hash, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (run_id, sequence, tick, compression, state_blob, state_hash, self._now()),
+            )
+
+    def latest_checkpoint(self, run_id: str) -> dict[str, object] | None:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """
+                SELECT sequence, tick, compression, state_blob, state_hash
+                FROM checkpoints WHERE run_id = ? ORDER BY sequence DESC LIMIT 1
+                """,
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        blob = bytes(row["state_blob"])
+        return {
+            "sequence": row["sequence"],
+            "tick": row["tick"],
+            "compression": row["compression"],
+            "state_blob": blob,
+            "state_hash": bytes(row["state_hash"]),
+            "valid": sha256(blob).digest() == bytes(row["state_hash"]),
+        }
+
+    def verify_hash_chain(self, run_id: str) -> bool:
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT sequence, tick, event_type, payload_json, accepted,
+                       response_json, previous_hash, event_hash
+                FROM timeline WHERE run_id = ? ORDER BY sequence
+                """,
+                (run_id,),
+            ).fetchall()
+        previous_hash: bytes | None = None
+        for row in rows:
+            stored_previous = (
+                None if row["previous_hash"] is None else bytes(row["previous_hash"])
+            )
+            if stored_previous != previous_hash:
+                return False
+            expected = self._event_hash(
+                previous_hash, int(row["sequence"]), int(row["tick"]),
+                str(row["event_type"]), str(row["payload_json"]),
+                None if row["accepted"] is None else int(row["accepted"]),
+                row["response_json"]
+            )
+            actual = bytes(row["event_hash"])
+            if expected != actual:
+                return False
+            previous_hash = actual
+        return True
+
+    def database_stats(self) -> dict[str, int | str]:
+        with self._lock:
+            self._ensure_open()
+            page_count = int(self._connection.execute("PRAGMA page_count").fetchone()[0])
+            page_size = int(self._connection.execute("PRAGMA page_size").fetchone()[0])
+            freelist_count = int(
+                self._connection.execute("PRAGMA freelist_count").fetchone()[0]
+            )
+            journal_mode = str(
+                self._connection.execute("PRAGMA journal_mode").fetchone()[0]
+            )
+            user_version = int(
+                self._connection.execute("PRAGMA user_version").fetchone()[0]
+            )
+        return {
+            "page_count": page_count,
+            "page_size": page_size,
+            "allocated_bytes": page_count * page_size,
+            "freelist_count": freelist_count,
+            "journal_mode": journal_mode,
+            "schema_version": user_version,
+        }
+
+    def checkpoint_wal(self, mode: str = "PASSIVE") -> tuple[int, int, int]:
+        if mode not in {"PASSIVE", "FULL", "RESTART", "TRUNCATE"}:
+            raise ValueError("unsupported WAL checkpoint mode")
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(f"PRAGMA wal_checkpoint({mode})").fetchone()
+        return int(row[0]), int(row[1]), int(row[2])
+
+    def optimize(self) -> None:
+        with self._lock:
+            self._ensure_open()
+            self._connection.execute("PRAGMA optimize")
+            self._connection.execute("PRAGMA incremental_vacuum(2000)")
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            self._connection.close()
+            self._closed = True
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise StorageError("database connection is closed")
+
+    @staticmethod
+    def _canonical_json(value: Mapping[str, object] | Sequence[object]) -> str:
+        return json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        )
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    @staticmethod
+    def _next_sequence(connection: sqlite3.Connection, run_id: str) -> int:
+        row = connection.execute(
+            "SELECT COALESCE(MAX(sequence), 0) + 1 FROM timeline WHERE run_id = ?",
+            (run_id,),
+        ).fetchone()
+        return int(row[0])
+
+    @staticmethod
+    def _previous_hash(connection: sqlite3.Connection, run_id: str) -> bytes | None:
+        row = connection.execute(
+            "SELECT event_hash FROM timeline WHERE run_id = ? ORDER BY sequence DESC LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        return None if row is None else bytes(row[0])
+
+    @staticmethod
+    def _event_hash(
+        previous_hash: bytes | None,
+        sequence: int,
+        tick: int,
+        event_type: str,
+        payload_json: str,
+        accepted: int | None,
+        response_json: str | None,
+    ) -> bytes:
+        parts = (
+            b"marketworld-timeline-v1",
+            previous_hash or b"",
+            str(sequence).encode("ascii"),
+            str(tick).encode("ascii"),
+            event_type.encode("utf-8"),
+            payload_json.encode("utf-8"),
+            b"" if accepted is None else str(accepted).encode("ascii"),
+            (response_json or "").encode("utf-8"),
+        )
+        return sha256(b"\x00".join(parts)).digest()
