@@ -32,6 +32,16 @@ def test_checkpoint_profile_compares_identical_recovery_states(tmp_path: Path) -
     assert isinstance(full_replay, dict)
     assert checkpointed["simulation_actions_replayed"] == 6
     assert full_replay["simulation_actions_replayed"] == 12
+    assert isinstance(checkpointed["python_traced_peak_bytes"], int)
+    assert isinstance(full_replay["python_traced_peak_bytes"], int)
+    assert checkpointed["process_peak_rss_bytes"] is None or (
+        isinstance(checkpointed["process_peak_rss_bytes"], int)
+        and checkpointed["process_peak_rss_bytes"] > 0
+    )
+    assert full_replay["process_peak_rss_bytes"] is None or (
+        isinstance(full_replay["process_peak_rss_bytes"], int)
+        and full_replay["process_peak_rss_bytes"] > 0
+    )
     assert recovery["simulation_replay_actions_saved"] == 6
     assert recovery["simulation_replay_action_reduction"] == 0.5
 
