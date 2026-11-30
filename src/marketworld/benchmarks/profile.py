@@ -1,11 +1,11 @@
 """Deterministic end-to-end performance and storage profiler.
 
 Run with:
-    python -m marketworld.benchmarks.profile --pairs 1000
+    python -m marketworld.benchmarks.profile --pairs 1000 --workload matched
 
-The profile intentionally measures both the in-memory market path and the
-SQLite-backed participant gateway so engine cost can be distinguished from
-persistence and recovery cost.
+The profile measures both the in-memory market path and the SQLite-backed
+participant gateway. Workload shapes isolate matching, resting-book growth,
+cancellation churn, and multi-instrument overhead.
 """
 
 from __future__ import annotations  # noqa: I001
@@ -31,7 +31,8 @@ from marketworld.storage.sqlite import SQLiteStore
 
 INSTRUMENT_ID = "MW-PROFILE"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 4
+PROFILE_VERSION = 5
+WORKLOADS = ("matched", "resting", "cancel", "multi")
 
 
 def percentile(samples: Sequence[int], percentile_value: float) -> int:
@@ -78,36 +79,109 @@ def _rss_peak_bytes() -> int | None:
     return peak if sys.platform == "darwin" else peak * 1024
 
 
-def _config(run_id: str) -> ExperimentConfig:
+def _instrument_ids(workload: str) -> tuple[str, ...]:
+    if workload not in WORKLOADS:
+        raise ValueError(f"unsupported workload: {workload}")
+    if workload == "multi":
+        return tuple(f"{INSTRUMENT_ID}-{index:02d}" for index in range(4))
+    return (INSTRUMENT_ID,)
+
+
+def _position_allocations(
+    pairs: int, instrument_ids: Sequence[str]
+) -> dict[str, int]:
+    base, remainder = divmod(pairs, len(instrument_ids))
+    return {
+        instrument_id: base + int(index < remainder)
+        for index, instrument_id in enumerate(instrument_ids)
+    }
+
+
+def _action_count(pairs: int, workload: str) -> int:
+    return pairs if workload == "resting" else pairs * 2
+
+
+def _config(run_id: str, instrument_ids: Sequence[str]) -> ExperimentConfig:
     return ExperimentConfig(
         run_id=run_id,
         seed=20261130,
-        instruments=(
+        instruments=tuple(
             InstrumentSpec(
-                INSTRUMENT_ID,
-                "MarketWorld profiling instrument",
+                instrument_id,
+                f"MarketWorld profiling instrument {index + 1}",
                 initial_price_ticks=PRICE_TICKS,
-            ),
+            )
+            for index, instrument_id in enumerate(instrument_ids)
         ),
         duration_ticks=10,
         fee_bps=0,
     )
 
 
-def _profile_in_memory(pairs: int) -> dict[str, object]:
-    run = ExperimentRun(_config("profile-memory"))
+def _assert_account_state(
+    buyer_positions: dict[str, int],
+    seller_positions: dict[str, int],
+    seller_reserved: dict[str, int],
+    pairs: int,
+    workload: str,
+    allocations: dict[str, int],
+) -> dict[str, int]:
+    if workload in {"matched", "multi"}:
+        expected_buyer = allocations
+        expected_seller = {key: 0 for key in allocations}
+        expected_reserved = {key: 0 for key in allocations}
+    elif workload == "resting":
+        expected_buyer = {key: 0 for key in allocations}
+        expected_seller = allocations
+        expected_reserved = allocations
+    else:
+        expected_buyer = {key: 0 for key in allocations}
+        expected_seller = allocations
+        expected_reserved = {key: 0 for key in allocations}
+
+    for instrument_id in allocations:
+        if buyer_positions.get(instrument_id, 0) != expected_buyer[instrument_id]:
+            raise RuntimeError(
+                f"buyer position mismatch for {instrument_id}: "
+                f"{buyer_positions.get(instrument_id, 0)}"
+            )
+        if seller_positions.get(instrument_id, 0) != expected_seller[instrument_id]:
+            raise RuntimeError(
+                f"seller position mismatch for {instrument_id}: "
+                f"{seller_positions.get(instrument_id, 0)}"
+            )
+        if seller_reserved.get(instrument_id, 0) != expected_reserved[instrument_id]:
+            raise RuntimeError(
+                f"seller reservation mismatch for {instrument_id}: "
+                f"{seller_reserved.get(instrument_id, 0)}"
+            )
+
+    return {
+        "buyer_position_quantity": sum(buyer_positions.values()),
+        "seller_position_quantity": sum(seller_positions.values()),
+        "seller_reserved_quantity": sum(seller_reserved.values()),
+        "expected_open_order_quantity": pairs if workload == "resting" else 0,
+    }
+
+
+def _profile_in_memory(pairs: int, workload: str) -> dict[str, object]:
+    instrument_ids = _instrument_ids(workload)
+    allocations = _position_allocations(pairs, instrument_ids)
+    run = ExperimentRun(_config("profile-memory", instrument_ids))
     run.register_participant("buyer", cash_minor=PRICE_TICKS * pairs + 1)
-    run.register_participant("seller", positions={INSTRUMENT_ID: pairs})
+    run.register_participant("seller", positions=allocations)
     run.start()
 
     samples: list[int] = []
     trades = 0
     started = time.perf_counter()
+
     for index in range(pairs):
+        instrument_id = instrument_ids[index % len(instrument_ids)]
         ask = Order(
             f"memory-ask-{index}",
             "seller",
-            INSTRUMENT_ID,
+            instrument_id,
             Side.SELL,
             PRICE_TICKS,
             1,
@@ -117,28 +191,43 @@ def _profile_in_memory(pairs: int) -> dict[str, object]:
         run.submit_order(ask)
         samples.append(time.perf_counter_ns() - before)
 
-        bid = Order(
-            f"memory-bid-{index}",
-            "buyer",
-            INSTRUMENT_ID,
-            Side.BUY,
-            PRICE_TICKS,
-            1,
-            0,
-        )
-        before = time.perf_counter_ns()
-        trades += len(run.submit_order(bid))
-        samples.append(time.perf_counter_ns() - before)
+        if workload in {"matched", "multi"}:
+            bid = Order(
+                f"memory-bid-{index}",
+                "buyer",
+                instrument_id,
+                Side.BUY,
+                PRICE_TICKS,
+                1,
+                0,
+            )
+            before = time.perf_counter_ns()
+            trades += len(run.submit_order(bid))
+            samples.append(time.perf_counter_ns() - before)
+
+    if workload == "cancel":
+        for index in range(pairs):
+            before = time.perf_counter_ns()
+            run.cancel_order(f"memory-ask-{index}", participant_id="seller")
+            samples.append(time.perf_counter_ns() - before)
 
     elapsed = time.perf_counter() - started
     buyer = run.account("buyer")
     seller = run.account("seller")
-    if trades != pairs or buyer.positions.get(INSTRUMENT_ID, 0) != pairs:
-        raise RuntimeError("in-memory benchmark workload did not settle as expected")
-    if seller.positions.get(INSTRUMENT_ID, 0) != 0:
-        raise RuntimeError("in-memory benchmark seller inventory is inconsistent")
+    state = _assert_account_state(
+        buyer.positions,
+        seller.positions,
+        seller.reserved_positions,
+        pairs,
+        workload,
+        allocations,
+    )
+    action_count = _action_count(pairs, workload)
+    if len(samples) != action_count or run.market_revision != action_count:
+        raise RuntimeError("in-memory benchmark action count is inconsistent")
+    if trades != (pairs if workload in {"matched", "multi"} else 0):
+        raise RuntimeError("in-memory benchmark trade count is inconsistent")
 
-    action_count = pairs * 2
     return {
         "elapsed_seconds": elapsed,
         "actions": action_count,
@@ -146,21 +235,26 @@ def _profile_in_memory(pairs: int) -> dict[str, object]:
         "actions_per_second": action_count / elapsed if elapsed else 0.0,
         "trades_per_second": trades / elapsed if elapsed else 0.0,
         "action_latency": _latency_summary(samples),
+        "account_state": state,
     }
 
 
-def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
+def _profile_persistent(
+    database_path: Path, pairs: int, workload: str
+) -> dict[str, object]:
+    instrument_ids = _instrument_ids(workload)
+    allocations = _position_allocations(pairs, instrument_ids)
     store = SQLiteStore(database_path)
     recovered_store: SQLiteStore | None = None
     store_closed = False
     try:
         manager = RunManager(store)
-        manager.create_run(_config("profile-persisted"))
+        manager.create_run(_config("profile-persisted", instrument_ids))
         buyer_token = manager.register_participant(
             "profile-persisted", "buyer", cash_minor=PRICE_TICKS * pairs + 1
         )
         seller_token = manager.register_participant(
-            "profile-persisted", "seller", positions={INSTRUMENT_ID: pairs}
+            "profile-persisted", "seller", positions=allocations
         )
         buyer = manager.authenticate("profile-persisted", buyer_token)
         seller = manager.authenticate("profile-persisted", seller_token)
@@ -171,42 +265,67 @@ def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
         trades = 0
         tracemalloc.start()
         started = time.perf_counter()
+
         for index in range(pairs):
+            instrument_id = instrument_ids[index % len(instrument_ids)]
             before = time.perf_counter_ns()
             manager.submit_order(
                 seller,
                 f"ask-action-{index}",
                 f"persisted-ask-{index}",
-                INSTRUMENT_ID,
+                instrument_id,
                 Side.SELL,
                 PRICE_TICKS,
                 1,
             )
             samples.append(time.perf_counter_ns() - before)
 
-            before = time.perf_counter_ns()
-            receipt = manager.submit_order(
-                buyer,
-                f"bid-action-{index}",
-                f"persisted-bid-{index}",
-                INSTRUMENT_ID,
-                Side.BUY,
-                PRICE_TICKS,
-                1,
-            )
-            samples.append(time.perf_counter_ns() - before)
-            trades += len(receipt.trades)
+            if workload in {"matched", "multi"}:
+                before = time.perf_counter_ns()
+                receipt = manager.submit_order(
+                    buyer,
+                    f"bid-action-{index}",
+                    f"persisted-bid-{index}",
+                    instrument_id,
+                    Side.BUY,
+                    PRICE_TICKS,
+                    1,
+                )
+                samples.append(time.perf_counter_ns() - before)
+                trades += len(receipt.trades)
+
+        if workload == "cancel":
+            for index in range(pairs):
+                before = time.perf_counter_ns()
+                receipt = manager.cancel_order(
+                    seller, f"cancel-action-{index}", f"persisted-ask-{index}"
+                )
+                samples.append(time.perf_counter_ns() - before)
+                if not receipt.accepted:
+                    raise RuntimeError("cancellation workload produced a rejected action")
+
         elapsed = time.perf_counter() - started
         _, action_peak_bytes = tracemalloc.get_traced_memory()
         tracemalloc.stop()
 
-        action_count = pairs * 2
-        buyer_account = manager.get_run("profile-persisted").account("buyer")
-        seller_account = manager.get_run("profile-persisted").account("seller")
-        if trades != pairs or buyer_account.positions.get(INSTRUMENT_ID, 0) != pairs:
-            raise RuntimeError("persistent benchmark workload did not settle as expected")
-        if seller_account.positions.get(INSTRUMENT_ID, 0) != 0:
-            raise RuntimeError("persistent benchmark seller inventory is inconsistent")
+        action_count = _action_count(pairs, workload)
+        live_run = manager.get_run("profile-persisted")
+        live_buyer = live_run.account("buyer")
+        live_seller = live_run.account("seller")
+        state = _assert_account_state(
+            live_buyer.positions,
+            live_seller.positions,
+            live_seller.reserved_positions,
+            pairs,
+            workload,
+            allocations,
+        )
+        if len(samples) != action_count or trades != (
+            pairs if workload in {"matched", "multi"} else 0
+        ):
+            raise RuntimeError("persistent benchmark action/trade count is inconsistent")
+        if live_run.market_revision != action_count:
+            raise RuntimeError("persistent benchmark market revision is inconsistent")
 
         after_actions_stats = store.database_stats()
         after_actions_object_bytes = store.storage_object_bytes()
@@ -238,10 +357,16 @@ def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
         recovered_run = recovered_manager.get_run("profile-persisted")
         recovered_buyer = recovered_run.account("buyer")
         recovered_seller = recovered_run.account("seller")
-        if recovered_buyer.positions.get(INSTRUMENT_ID, 0) != pairs:
-            raise RuntimeError("recovered buyer position differs from the expected result")
-        if recovered_seller.positions.get(INSTRUMENT_ID, 0) != 0:
-            raise RuntimeError("recovered seller position differs from the expected result")
+        recovered_state = _assert_account_state(
+            recovered_buyer.positions,
+            recovered_seller.positions,
+            recovered_seller.reserved_positions,
+            pairs,
+            workload,
+            allocations,
+        )
+        if recovered_state != state:
+            raise RuntimeError("recovered account state differs from the live state")
         if recovered_run.market_revision != action_count:
             raise RuntimeError("recovered market revision differs from the expected result")
 
@@ -264,6 +389,7 @@ def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
             "trades_per_second": trades / elapsed if elapsed else 0.0,
             "action_latency": _latency_summary(samples),
             "python_traced_peak_bytes_during_actions": action_peak_bytes,
+            "account_state": state,
             "hash_chain_verification": {
                 "valid": hash_chain_valid,
                 "elapsed_seconds": verify_seconds,
@@ -304,27 +430,41 @@ def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
             store.close()
 
 
-def run_profile(database_path: Path, pairs: int) -> dict[str, object]:
-    """Run equivalent in-memory and durable matched-order workloads."""
-    if pairs <= 0:
-        raise ValueError("pairs must be positive")
+def run_profile(
+    database_path: Path, pairs: int, workload: str = "matched"
+) -> dict[str, object]:
+    """Run equivalent in-memory and durable workloads for a selected market shape."""
+    if isinstance(pairs, bool) or not isinstance(pairs, int) or pairs <= 0:
+        raise ValueError("pairs must be a positive integer")
+    if workload not in WORKLOADS:
+        raise ValueError(f"workload must be one of: {', '.join(WORKLOADS)}")
     if database_path.exists():
         raise FileExistsError(f"refusing to overwrite existing database: {database_path}")
     database_path.parent.mkdir(parents=True, exist_ok=True)
 
-    memory_result = _profile_in_memory(pairs)
-    persistent_result = _profile_persistent(database_path, pairs)
+    instrument_ids = _instrument_ids(workload)
+    action_count = _action_count(pairs, workload)
+    memory_result = _profile_in_memory(pairs, workload)
+    persistent_result = _profile_persistent(database_path, pairs, workload)
     return {
         "profile_version": PROFILE_VERSION,
         "workload": {
-            "matched_pairs": pairs,
-            "actions": pairs * 2,
-            "expected_trades": pairs,
-            "instrument_count": 1,
+            "mode": workload,
+            "matched_pairs_or_orders": pairs,
+            "actions": action_count,
+            "expected_trades": pairs if workload in {"matched", "multi"} else 0,
+            "instrument_count": len(instrument_ids),
+            "instrument_ids": list(instrument_ids),
             "participant_count": 2,
             "price_ticks": PRICE_TICKS,
             "fee_bps": 0,
             "logical_tick": 0,
+            "notes": {
+                "matched": "One resting ask followed by one crossing bid per pair.",
+                "resting": "All asks remain open; no crossing orders are submitted.",
+                "cancel": "All asks are posted first, then cancelled in a second pass.",
+                "multi": "Matched pairs are distributed round-robin across four instruments.",
+            }[workload],
         },
         "environment": {
             "python": sys.version.split()[0],
@@ -340,12 +480,12 @@ def run_profile(database_path: Path, pairs: int) -> dict[str, object]:
         "process_peak_rss_bytes": _rss_peak_bytes(),
         "measurement_notes": [
             (
-                "Market-only and SQLite gateway results use the same deterministic "
-                "matched-order workload."
+                "The in-memory and SQLite gateway profiles use the same deterministic "
+                "workload shape and participant actions."
             ),
             (
                 "Action latency includes Python gateway, in-memory matching, and "
-                "(for SQLite) durable receipt writes."
+                "for SQLite, durable receipt writes."
             ),
             (
                 "Incremental database bytes are the final main database file size "
@@ -357,16 +497,25 @@ def run_profile(database_path: Path, pairs: int) -> dict[str, object]:
                 "peak RSS is reported separately when supported."
             ),
             (
-                "This synthetic profile is a repeatable baseline, not a claim that "
-                "the 30-day/one-hour target has been met."
+                "These synthetic profiles isolate workload shapes; they do not "
+                "certify the 30-day/one-hour target or realistic market behavior."
             ),
         ],
     }
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Profile MarketWorld performance and storage.")
-    parser.add_argument("--pairs", type=int, default=1000, help="matched ask/bid pairs to execute")
+    parser = argparse.ArgumentParser(
+        description="Profile MarketWorld performance and storage."
+    )
+    parser.add_argument(
+        "--pairs", type=int, default=1000,
+        help="matched pairs, resting orders, or order/cancel pairs to execute",
+    )
+    parser.add_argument(
+        "--workload", choices=WORKLOADS, default="matched",
+        help="market workload shape to profile",
+    )
     parser.add_argument(
         "--database",
         type=Path,
@@ -380,10 +529,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.database is not None:
-        report = run_profile(args.database.expanduser().resolve(), args.pairs)
+        report = run_profile(
+            args.database.expanduser().resolve(), args.pairs, args.workload
+        )
     else:
         with tempfile.TemporaryDirectory(prefix="marketworld-profile-") as directory:
-            report = run_profile(Path(directory) / "profile.sqlite3", args.pairs)
+            report = run_profile(
+                Path(directory) / "profile.sqlite3", args.pairs, args.workload
+            )
 
     output = json.dumps(report, indent=2, sort_keys=True)
     if args.json_output is not None:
