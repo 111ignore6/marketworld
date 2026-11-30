@@ -1,6 +1,6 @@
 # Initial market and accounting rules
 
-This document records the first executable market rules. It is intentionally narrow; scenario mechanics and market microstructure extensions are specified separately.
+This document records the first executable market rules. Scenario mechanics and additional market microstructure are specified separately.
 
 ## Price and quantity representation
 
@@ -9,17 +9,19 @@ This document records the first executable market rules. It is intentionally nar
 - Quantities are positive integer units.
 - Binary floating-point is prohibited in order, cash, fee, and settlement calculations.
 
-## Matching
+## Market and matching
 
-- Continuous limit order book.
-- Price priority first; FIFO insertion sequence within a price.
+- One order book exists per instrument.
+- All instrument books in one exchange share a single participant ledger and cash balance.
+- Order IDs are globally unique within an exchange, including after cancellation or full execution.
+- Continuous limit order book with price priority first and FIFO insertion sequence within a price.
 - Incoming buy orders execute against the lowest ask at or below their limit.
 - Incoming sell orders execute against the highest bid at or above their limit.
 - Execution price is the resting order's limit price.
 - Unfilled quantity rests on the book.
-- An order ID is unique for the lifetime of one order book, including after cancellation.
 - Self-crossing orders are rejected; the book does not silently create wash trades.
 - Cancellation removes only the unfilled remainder.
+- Heap-backed price queues use lazy deletion; stale entries are compacted when they exceed a bounded threshold.
 
 ## Reservations
 
@@ -27,7 +29,7 @@ This document records the first executable market rules. It is intentionally nar
 - Sell orders reserve inventory quantity.
 - Reservations reduce available resources but do not change settled balances.
 - Partial fills consume the corresponding reservation; cancellation releases the remainder.
-- A participant cannot spend reserved cash or sell reserved inventory through another order.
+- A participant cannot spend reserved cash or sell reserved inventory through another order, including on a different instrument.
 
 ## Fees and settlement
 
@@ -41,4 +43,6 @@ This document records the first executable market rules. It is intentionally nar
 
 ## Atomicity boundary
 
-The in-memory exchange stages order-book and ledger changes on candidate copies and publishes them only after every fill settles. This protects against partial in-process mutations. It is not a substitute for a durable database transaction; persistent atomicity is a later milestone.
+Matching is previewed without mutating the book. The ledger preflights the new reservation and all resulting fills against copies of only the affected participant accounts and reservations. After successful preflight, the order book and ledger are committed under the exchange lock. The append-only journal is not copied for each order.
+
+This provides in-process atomicity under the exchange lock; it is not a substitute for a durable database transaction. Persistent atomicity and crash recovery are later milestones.
