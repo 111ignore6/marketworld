@@ -5,6 +5,13 @@ on:
     branches: ["work/clean-foundation"]
     paths:
       - ".github/workflows/long-cycle-stress.yml"
+      - "src/marketworld/market/accounting.py"
+      - "src/marketworld/participants/service.py"
+      - "src/marketworld/runs/checkpoint.py"
+      - "src/marketworld/runs/experiment.py"
+      - "src/marketworld/storage/sqlite.py"
+      - "tests/test_checkpoint_persistence.py"
+      - "tests/test_checkpoints.py"
   workflow_dispatch:
     inputs:
       pairs:
