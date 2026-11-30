@@ -13,6 +13,7 @@ from collections import defaultdict
 from hashlib import sha256
 from heapq import heapify
 from random import Random
+from collections.abc import Iterator
 from typing import Any, cast
 
 from marketworld.evaluation.metrics import EquityPoint
@@ -187,20 +188,54 @@ def _ledger_record(ledger: PortfolioLedger) -> dict[str, object]:
     }
 
 
-def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
+def _drain_records(values: list[object], consume: bool) -> Iterator[object]:
+    """Iterate records, optionally releasing each decoded JSON record as it is used."""
+    if consume:
+        while values:
+            yield values.pop()
+    else:
+        yield from values
+
+
+def _unique_text_set(
+    value: object, field: str, *, consume: bool = False
+) -> set[str]:
+    """Validate unique text identifiers without building an intermediate list."""
+    result: set[str] = set()
+    for raw in _drain_records(_sequence(value, field), consume):
+        item = _text(raw, field)
+        if item in result:
+            raise CheckpointError(f"duplicate {field}")
+        result.add(item)
+    return result
+
+
+def _restore_ledger(
+    value: object, instrument_ids: set[str], *, consume: bool = False
+) -> PortfolioLedger:
+    """Rebuild the ledger, optionally consuming decoded JSON to cap peak memory."""
     data = _mapping(value, "ledger")
     fee_bps = _integer(data.get("fee_bps"), "ledger.fee_bps", 0)
     if fee_bps > 10_000:
         raise CheckpointError("ledger.fee_bps exceeds 10000")
     ledger = PortfolioLedger(fee_bps)
+
+    accounts_value = data.pop("accounts") if consume else data.get("accounts")
+    accounts_raw = _sequence(accounts_value, "ledger.accounts")
     accounts: dict[str, AccountState] = {}
-    for raw in _sequence(data.get("accounts"), "ledger.accounts"):
+    for raw in _drain_records(accounts_raw, consume):
         item = _mapping(raw, "ledger account")
         account_id = _text(item.get("account_id"), "account.account_id")
-        positions_raw = _mapping(item.get("positions"), "account.positions")
-        reserved_raw = _mapping(
-            item.get("reserved_positions"), "account.reserved_positions"
+        positions_value = (
+            item.pop("positions") if consume else item.get("positions")
         )
+        reserved_value = (
+            item.pop("reserved_positions")
+            if consume
+            else item.get("reserved_positions")
+        )
+        positions_raw = _mapping(positions_value, "account.positions")
+        reserved_raw = _mapping(reserved_value, "account.reserved_positions")
         positions = {
             _text(key, "position instrument"): _integer(amount, "position quantity")
             for key, amount in positions_raw.items()
@@ -211,9 +246,12 @@ def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
             )
             for key, amount in reserved_raw.items()
         }
-        if set(positions).difference(instrument_ids) or set(account_reserved_positions).difference(
-            instrument_ids
-        ):
+        if consume:
+            positions_raw.clear()
+            reserved_raw.clear()
+        if set(positions).difference(instrument_ids) or set(
+            account_reserved_positions
+        ).difference(instrument_ids):
             raise CheckpointError(f"account {account_id} contains an unknown instrument")
         if account_id in accounts:
             raise CheckpointError(f"duplicate account {account_id}")
@@ -234,11 +272,17 @@ def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
         accounts[account_id] = AccountState(
             account_id, cash, positions, account_reserved_cash, account_reserved_positions
         )
+        if consume:
+            item.clear()
     if not {"SYSTEM:ISSUANCE", "SYSTEM:FEES"}.issubset(accounts):
         raise CheckpointError("ledger is missing required system accounts")
 
+    reservations_value = (
+        data.pop("reservations") if consume else data.get("reservations")
+    )
+    reservations_raw = _sequence(reservations_value, "ledger.reservations")
     reservations: dict[str, OrderReservation] = {}
-    for raw in _sequence(data.get("reservations"), "ledger.reservations"):
+    for raw in _drain_records(reservations_raw, consume):
         item = _mapping(raw, "reservation")
         order_id = _text(item.get("order_id"), "reservation.order_id")
         participant_id = _text(item.get("participant_id"), "reservation.participant_id")
@@ -271,13 +315,23 @@ def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
             ),
             cash_reserved_minor=cash_reserved,
         )
+        if consume:
+            item.clear()
 
+    journal_value = data.pop("journal") if consume else data.get("journal")
+    journal_raw = _sequence(journal_value, "ledger.journal")
+    journal_count = len(journal_raw)
     journal: list[JournalEntry] = []
     journal_balances: dict[tuple[str, str], int] = defaultdict(int)
-    for index, raw in enumerate(_sequence(data.get("journal"), "ledger.journal"), start=1):
+    for offset, raw in enumerate(_drain_records(journal_raw, consume)):
+        entry_index = journal_count - offset if consume else offset + 1
         item = _mapping(raw, "journal entry")
+        postings_value = (
+            item.pop("postings") if consume else item.get("postings")
+        )
+        postings_raw = _sequence(postings_value, "journal postings")
         postings: list[JournalPosting] = []
-        for posting_raw in _sequence(item.get("postings"), "journal postings"):
+        for posting_raw in _drain_records(postings_raw, consume):
             posting = _mapping(posting_raw, "journal posting")
             account_id = _text(posting.get("account_id"), "posting.account_id")
             asset = _text(posting.get("asset"), "posting.asset")
@@ -291,12 +345,16 @@ def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
                 raise CheckpointError(f"journal references unknown asset {asset}")
             postings.append(JournalPosting(account_id, asset, delta))
             journal_balances[(account_id, asset)] += delta
+            if consume:
+                posting.clear()
+        if consume:
+            postings.reverse()
         try:
             PortfolioLedger._validate_balanced(postings)
         except RuntimeError as exc:
             raise CheckpointError("journal contains an unbalanced entry") from exc
-        entry_id = _text(item.get("entry_id"), "journal.entry_id")
-        if entry_id != f"J{index:012d}":
+        entry_id = _text(item.get("entry_id"), "journal entry.entry_id")
+        if entry_id != f"J{entry_index:012d}":
             raise CheckpointError("journal entry sequence is not contiguous")
         journal.append(
             JournalEntry(
@@ -306,6 +364,10 @@ def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
                 tuple(postings),
             )
         )
+        if consume:
+            item.clear()
+    if consume:
+        journal.reverse()
 
     entry_sequence = _integer(data.get("entry_sequence"), "ledger.entry_sequence", 0)
     if entry_sequence != len(journal):
@@ -353,7 +415,10 @@ def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
     ledger._reservations = reservations
     ledger._journal = journal
     ledger._entry_sequence = entry_sequence
+    if consume:
+        data.clear()
     return ledger
+
 
 
 def _market_record(market: Market) -> dict[str, object]:
