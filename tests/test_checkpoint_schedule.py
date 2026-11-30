@@ -28,7 +28,7 @@ def make_config(run_id: str = "scheduled-checkpoint") -> ExperimentConfig:
 
 
 def test_automatic_checkpoint_waits_for_advance_boundary_and_resumes_after_restart(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     database = tmp_path / "scheduled-checkpoint.sqlite3"
     store = SQLiteStore(database)
@@ -43,9 +43,16 @@ def test_automatic_checkpoint_waits_for_advance_boundary_and_resumes_after_resta
     manager.start_run("scheduled-checkpoint")
     seller = manager.authenticate("scheduled-checkpoint", seller_token)
 
-    manager.submit_order(
-        seller, "ask-before-auto-checkpoint", "ask-1", "ACME", Side.SELL, 100, 1
-    )
+    def unexpected_snapshot(_envelope: dict[str, object]) -> bytes:
+        raise AssertionError("participant actions must not serialize checkpoints")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "marketworld.participants.service.encode_checkpoint", unexpected_snapshot
+        )
+        manager.submit_order(
+            seller, "ask-before-auto-checkpoint", "ask-1", "ACME", Side.SELL, 100, 1
+        )
     pending = manager.checkpoint_status("scheduled-checkpoint")
     assert pending["due"] is True
     assert pending["events_since_checkpoint"] == 4
