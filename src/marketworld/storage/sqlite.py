@@ -719,6 +719,50 @@ class SQLiteStore:
             if next_trade is not None:
                 raise StorageError("orphan trade row has no matching timeline action")
 
+    def iter_participant_registration_ids(
+        self, run_id: str, through_sequence: int
+    ) -> Iterator[str]:
+        """Yield participant IDs in their original registration order."""
+        if through_sequence < 0:
+            raise ValueError("registration sequence bound must be non-negative")
+        with self._lock:
+            self._ensure_open()
+            cursor = self._connection.execute(
+                """
+                SELECT participant_id FROM timeline
+                WHERE run_id = ? AND sequence <= ?
+                  AND event_type = 'participant_registered'
+                ORDER BY sequence
+                """,
+                (run_id, through_sequence),
+            )
+            for row in cursor:
+                participant_id = row["participant_id"]
+                if not isinstance(participant_id, str) or not participant_id:
+                    raise StorageError("participant registration is missing its participant ID")
+                yield participant_id
+
+    def iter_trade_records(
+        self, run_id: str, through_sequence: int
+    ) -> Iterator[dict[str, object]]:
+        """Stream normalized trades through a committed timeline sequence."""
+        if through_sequence < 0:
+            raise ValueError("trade sequence bound must be non-negative")
+        with self._lock:
+            self._ensure_open()
+            cursor = self._connection.execute(
+                """
+                SELECT sequence, trade_id, instrument_id, buyer_id, seller_id,
+                       price_ticks, quantity, buy_order_id, sell_order_id, executed_at
+                FROM action_trades
+                WHERE run_id = ? AND sequence <= ?
+                ORDER BY sequence, trade_index
+                """,
+                (run_id, through_sequence),
+            )
+            for row in cursor:
+                yield self._trade_record(row)
+
     def timeline(self, run_id: str) -> tuple[dict[str, object], ...]:
         """Materialize the timeline for small callers; use iter_timeline for large runs."""
         return tuple(self.iter_timeline(run_id))
