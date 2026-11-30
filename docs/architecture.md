@@ -100,7 +100,7 @@ future work.
 - Runtime: active run configuration, participant credential digests, action/receipt timeline, and normalized fills.
 - Checkpoints: periodic compressed state images, introduced after state export/import is certified.
 - Archive: immutable closed-run evidence and manifests.
-- Scratch: disposable derived data and test workspaces.
+- Maintenance: run `marketworld optimize-db` during an offline maintenance window to refresh planner statistics and incrementally reclaim up to 2,000 free pages per invocation. Do not run maintenance concurrently with another writer.\n- Scratch: disposable derived data and test workspaces.
 
 ## Write fencing and process boundaries
 
