@@ -44,3 +44,38 @@ def test_cli_creates_run_registers_participant_and_verifies(tmp_path, monkeypatc
     main(["verify-run", "--run-id", "cli-run"])
     verified = json.loads(capsys.readouterr().out)
     assert verified["timeline_hash_chain_valid"] is True
+
+
+def test_cli_creates_a_durable_checkpoint_and_recovers_from_it(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    database = tmp_path / "checkpoint-cli.sqlite3"
+    monkeypatch.setenv("MARKETWORLD_DATABASE_PATH", str(database))
+    main(
+        [
+            "create-run",
+            "--run-id",
+            "checkpoint-cli",
+            "--seed",
+            "9",
+            "--duration-ticks",
+            "50",
+            "--instrument",
+            "ACME|Acme Corp|100",
+        ]
+    )
+    capsys.readouterr()
+    main(["register-participant", "--run-id", "checkpoint-cli", "--participant-id", "buyer"])
+    capsys.readouterr()
+    main(["start-run", "--run-id", "checkpoint-cli"])
+    capsys.readouterr()
+
+    main(["checkpoint-run", "--run-id", "checkpoint-cli"])
+    checkpoint = json.loads(capsys.readouterr().out)
+    assert checkpoint["checkpoint_sequence"] >= 4
+    assert checkpoint["status"] == "running"
+
+    # A fresh CLI invocation reconstructs the manager from the checkpoint.
+    main(["verify-run", "--run-id", "checkpoint-cli"])
+    verified = json.loads(capsys.readouterr().out)
+    assert verified["timeline_hash_chain_valid"] is True
