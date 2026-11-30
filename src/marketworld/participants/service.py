@@ -1,7 +1,7 @@
 """Participant credentials, observations, action receipts, and idempotency."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -312,7 +312,7 @@ class RunManager:
         self,
         principal: ParticipantPrincipal,
         action_id: str,
-        payload: dict[str, object],
+        payload: Mapping[str, object],
         execute: Callable[[ExperimentRun], ActionReceipt],
     ) -> ActionReceipt:
         if not action_id or action_id.strip() != action_id:
