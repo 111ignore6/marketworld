@@ -143,6 +143,9 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
         if prefix_trades != prefix_pairs:
             raise RuntimeError("checkpoint prefix did not settle every expected trade")
 
+        # Flush the prefix WAL before measuring page/file growth. Otherwise a
+        # preallocated WAL can hide the checkpoint's actual database footprint.
+        store.checkpoint_wal("TRUNCATE")
         before_stats = store.database_stats()
         tracing_started = not tracemalloc.is_tracing()
         if tracing_started:
@@ -157,6 +160,8 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
             if tracing_started:
                 tracemalloc.stop()
 
+        store.checkpoint_wal("TRUNCATE")
+        after_stats = store.database_stats()
         checkpoint = store.latest_checkpoint(RUN_ID)
         if checkpoint is None or checkpoint["valid"] is not True:
             raise RuntimeError("newly written checkpoint failed its blob digest check")
@@ -164,7 +169,6 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
         if not isinstance(blob, bytes):
             raise RuntimeError("checkpoint storage did not return a byte blob")
         uncompressed_bytes = len(zlib.decompress(blob))
-        after_stats = store.database_stats()
 
         suffix_trades = _execute_pairs(
             manager, range(prefix_pairs, pairs), buyer, seller
@@ -189,11 +193,17 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
             "compression_ratio": (
                 uncompressed_bytes / len(blob) if blob else None
             ),
-            "database_bytes_before": before_stats["total_file_bytes"],
-            "database_bytes_after": after_stats["total_file_bytes"],
-            "database_bytes_added_during_checkpoint": (
-                int(after_stats["total_file_bytes"])
-                - int(before_stats["total_file_bytes"])
+            "database_file_bytes_before": before_stats["database_file_bytes"],
+            "database_file_bytes_after": after_stats["database_file_bytes"],
+            "database_file_bytes_added": (
+                int(after_stats["database_file_bytes"])
+                - int(before_stats["database_file_bytes"])
+            ),
+            "allocated_page_bytes_before": before_stats["allocated_bytes"],
+            "allocated_page_bytes_after": after_stats["allocated_bytes"],
+            "allocated_page_bytes_added": (
+                int(after_stats["allocated_bytes"])
+                - int(before_stats["allocated_bytes"])
             ),
             "state": final_state,
         }
