@@ -621,9 +621,18 @@ class RunManager:
         if checkpoint is None or checkpoint["valid"] is not True:
             return None
         try:
-            sequence = int(checkpoint["sequence"])
+            sequence_value = checkpoint["sequence"]
+            tick_value = checkpoint["tick"]
+            if (
+                isinstance(sequence_value, bool)
+                or not isinstance(sequence_value, int)
+                or isinstance(tick_value, bool)
+                or not isinstance(tick_value, int)
+            ):
+                return None
+            sequence = sequence_value
             base_sequence = sequence - 1
-            tick = int(checkpoint["tick"])
+            tick = tick_value
             blob = cast(bytes, checkpoint["state_blob"])
             state_hash = cast(bytes, checkpoint["state_hash"])
             compression = str(checkpoint["compression"])
@@ -635,7 +644,8 @@ class RunManager:
             )
             if marker is None or base_record is None:
                 return None
-            base_hash = bytes(base_record["event_hash"]).hex()
+            base_event_hash = cast(bytes, base_record["event_hash"])
+            base_hash = base_event_hash.hex()
             marker_payload = cast(dict[str, Any], marker["payload"])
             expected_payload = {
                 "base_sequence": base_sequence,
@@ -648,9 +658,9 @@ class RunManager:
             }
             if (
                 marker["event_type"] != "checkpoint_created"
-                or int(marker["tick"]) != tick
+                or marker["tick"] != tick
                 or marker_payload != expected_payload
-                or marker["previous_hash"] != bytes(base_record["event_hash"])
+                or marker["previous_hash"] != base_event_hash
                 or marker["response"] != {
                     "checkpoint_sequence": sequence,
                     "state_hash": state_hash.hex(),
@@ -817,8 +827,10 @@ class RunManager:
                         or event["request_hash"] != self._request_fingerprint(payload)
                     ):
                         return None
-                    scopes = cast(list[str], participant_records[participant_id]["scopes"])
-                    if self.TRADING_SCOPE not in scopes:
+                    action_scopes = frozenset(
+                        cast(list[str], participant_records[participant_id]["scopes"])
+                    )
+                    if self.TRADING_SCOPE not in action_scopes:
                         return None
                 elif event_type == "checkpoint_created":
                     previous_hash = event["previous_hash"]
