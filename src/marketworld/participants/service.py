@@ -600,16 +600,6 @@ class RunManager:
                 participant = cast(dict[str, Any], participant_raw)
                 participant_id = str(participant["participant_id"])
                 participant_records[participant_id] = participant
-                scopes = cast(list[str], participant["scopes"])
-                positions = cast(dict[str, int], participant["initial_positions"])
-                run.register_participant(
-                    participant_id,
-                    int(participant["initial_cash_minor"]),
-                    positions,
-                )
-                self._principals_by_digest[bytes(participant["token_hash"])] = (
-                    ParticipantPrincipal(run_id, participant_id, frozenset(scopes))
-                )
 
             has_run_created_event = False
             seen_participant_events: set[str] = set()
@@ -644,6 +634,14 @@ class RunManager:
                         raise StorageError(
                             f"participant allocation evidence mismatch for {participant_id}"
                         )
+                    scopes = cast(list[str], stored_participant["scopes"])
+                    positions = cast(dict[str, int], stored_participant["initial_positions"])
+                    run.register_participant(
+                        participant_id, int(stored_participant["initial_cash_minor"]), positions
+                    )
+                    self._principals_by_digest[bytes(stored_participant["token_hash"])] = (
+                        ParticipantPrincipal(run_id, participant_id, frozenset(scopes))
+                    )
                     seen_participant_events.add(participant_id)
                 elif event_type == "scenario_event_scheduled":
                     try:
