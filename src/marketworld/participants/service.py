@@ -20,6 +20,7 @@ from marketworld.runs.checkpoint import (
     CheckpointError,
     decode_checkpoint,
     encode_checkpoint,
+    restore_run_state,
 )
 from marketworld.runs.experiment import (
     EQUITY_SAMPLING_POLICY,
@@ -710,7 +711,7 @@ class RunManager:
     ) -> tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None:
         """Try the newest retained checkpoint first, then older valid snapshots."""
         assert self._store is not None
-        for checkpoint in self._store.recent_checkpoints(
+        for checkpoint in self._store.iter_recent_checkpoints(
             run_id, limit=DEFAULT_CHECKPOINT_RETENTION
         ):
             if checkpoint["valid"] is not True:
@@ -789,12 +790,21 @@ class RunManager:
             run_state = envelope.get("run_state")
             if not isinstance(run_state, dict):
                 return None
-            run = ExperimentRun.from_state(config, run_state, self._scenario_registry)
+            run = restore_run_state(
+                ExperimentRun,
+                config,
+                run_state,
+                self._scenario_registry,
+                consume_state=True,
+            )
             if (
                 run.current_tick != tick
                 or run.status.value != marker_payload.get("run_status")
             ):
                 return None
+            # The restored run now owns its domain objects. Release the decoded
+            # JSON tree and compressed blob before scanning the timeline prefix.
+            del run_state, envelope, blob, checkpoint
 
             registered: set[str] = set()
             scenario_ids: set[str] = set()
