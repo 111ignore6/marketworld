@@ -16,7 +16,6 @@ from marketworld.scenarios.events import ScenarioEvent, ScenarioEventRegistry
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.simulation.kernel import SimulationKernel
 
-
 EQUITY_SAMPLING_POLICY = "initial-and-closed-tick-v1"
 MAX_EQUITY_SAMPLES = 1_000_000
 
