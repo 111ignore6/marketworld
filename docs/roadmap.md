@@ -36,7 +36,10 @@
 - [x] Offline `optimize-db` command for SQLite incremental page reclamation after checkpoint pruning.
 - [x] Deterministic 1k/5k checkpoint profile comparing creation cost, snapshot size, full-chain verification, suffix replay and exact restored-state equivalence.
 - [x] Configurable automatic checkpoint cadence at committed advance boundaries; no snapshot work on participant action paths.
+- [x] Consuming JSON restore, one-blob checkpoint reads, and incremental JSON-to-zlib checkpoint encoding.
+- [x] Isolated-process recovery peak-RSS measurement and manually triggered long-cycle stress workflow.
 - [ ] Independent archive restore and external checkpoint certification.
+- [ ] Certify 100k durable-action long-cycle profile and investigate the 64 MiB checkpoint boundary before attempting 1m actions.
 - [ ] Expand checkpoint profiles to resting-book-heavy, cancellation-heavy, multi-instrument and scenario-heavy workloads; repeat on Windows.
 - [x] Streaming hash-chain verification and bounded-batch timeline replay.
 - [x] On-demand historical receipt loading instead of recovery-time receipt caching.
