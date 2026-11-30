@@ -29,15 +29,14 @@ from marketworld.market.models import Order, Side
 from marketworld.market.order_book import OrderBook, _RestingOrder
 from marketworld.runs.experiment import (
     EQUITY_SAMPLING_POLICY,
+    EquitySample,
     ExperimentConfig,
     ExperimentRun,
-    EquitySample,
     RunStatus,
 )
 from marketworld.scenarios.events import ScenarioEvent, ScenarioEventRegistry
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.simulation.kernel import ScheduledEvent, SimulationKernel
-
 
 CHECKPOINT_SCHEMA_VERSION = 1
 CHECKPOINT_COMPRESSION = "zlib-json-v1"
@@ -137,20 +136,6 @@ def _order_from_record(value: object) -> Order:
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise CheckpointError("invalid order in checkpoint") from exc
-
-
-def _trade_record(trade: Trade) -> dict[str, object]:
-    return {
-        "trade_id": trade.trade_id,
-        "instrument_id": trade.instrument_id,
-        "buyer_id": trade.buyer_id,
-        "seller_id": trade.seller_id,
-        "price_ticks": trade.price_ticks,
-        "quantity": trade.quantity,
-        "buy_order_id": trade.buy_order_id,
-        "sell_order_id": trade.sell_order_id,
-        "executed_at": trade.executed_at,
-    }
 
 
 def _account_record(account: AccountState) -> dict[str, object]:
