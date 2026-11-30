@@ -206,8 +206,25 @@ class RunManager:
     def start_run(self, run_id: str) -> None:
         with self._lock:
             run = self._run_for(run_id)
-            run.start()
-            self._persist_transition(run, "start", {}, {"status": run.status.value})
+            plan = run.plan_start()
+            if self._store is not None:
+                try:
+                    self._heads[run_id] = self._store.record_event(
+                        run_id, run.current_tick, "start", {},
+                        {"status": RunStatus.RUNNING.value},
+                        run_status=RunStatus.RUNNING.value,
+                        expected_head=self._heads[run_id],
+                    )
+                except Exception as exc:
+                    self._quarantine(run, exc)
+                    raise StorageError("failed to persist run transition") from exc
+            try:
+                run.apply_start(plan)
+            except Exception as exc:
+                if self._store is not None:
+                    self._quarantine(run, exc)
+                    raise StorageError("failed to apply recorded run transition") from exc
+                raise
 
     def pause_run(self, run_id: str) -> None:
         with self._lock:
