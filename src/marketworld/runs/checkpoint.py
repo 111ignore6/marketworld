@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 import zlib
-from io import BytesIO
 from collections import defaultdict
+from collections.abc import Iterator
 from hashlib import sha256
 from heapq import heapify
+from io import BytesIO
 from random import Random
-from collections.abc import Iterator
 from typing import Any, cast
 
 from marketworld.evaluation.metrics import EquityPoint
