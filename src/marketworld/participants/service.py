@@ -13,6 +13,12 @@ from marketworld.market.exchange import Cancellation
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
+from marketworld.runs.checkpoint import (
+    CHECKPOINT_COMPRESSION,
+    CheckpointError,
+    decode_checkpoint,
+    encode_checkpoint,
+)
 from marketworld.runs.experiment import (
     EQUITY_SAMPLING_POLICY,
     AdvanceResult,
@@ -295,6 +301,40 @@ class RunManager:
             "pending_events": result.pending_events,
             "status": result.status.value,
         }
+
+    def checkpoint_run(self, run_id: str) -> int:
+        """Persist a validated snapshot anchored to the current timeline head."""
+        with self._lock:
+            if self._store is None:
+                raise StorageError("checkpoints require a durable SQLite store")
+            run = self._run_for(run_id)
+            self._check_fresh(run)
+            base_sequence = self._heads[run_id]
+            base_record = self._store.timeline_record(run_id, base_sequence)
+            if base_record is None:
+                raise StorageError(f"missing timeline head for checkpoint: {run_id}")
+            base_hash = cast(bytes, base_record["event_hash"]).hex()
+            envelope = {
+                "format": "marketworld-run-checkpoint-v1",
+                "base_sequence": base_sequence,
+                "base_hash": base_hash,
+                "run_state": run.export_state(),
+            }
+            state_blob = encode_checkpoint(envelope)
+            try:
+                sequence = self._store.record_checkpoint(
+                    run_id,
+                    run.current_tick,
+                    run.status.value,
+                    CHECKPOINT_COMPRESSION,
+                    state_blob,
+                    expected_head=base_sequence,
+                )
+            except Exception as exc:
+                self._quarantine(run, exc)
+                raise StorageError("failed to persist run checkpoint") from exc
+            self._heads[run_id] = sequence
+            return sequence
 
     def get_run(self, run_id: str) -> ExperimentRun:
         with self._lock:
