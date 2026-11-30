@@ -276,3 +276,20 @@ The 100,000-action matched profile produced the following recovery comparison:
 Checkpoint creation took 6.08 s. The compressed snapshot was 115,562 bytes (579,843 bytes uncompressed), with 118,784 bytes of allocated SQLite page growth. Both recovery paths returned the exact same exported state at market revision 100,000. In this one shared-runner sample, checkpoint recovery reduced total recovery time by approximately 22.3% while replaying half as many simulation actions. Absolute timings vary by runner; the full hash chain remains verified on both paths.
 
 These results extend the narrow matched-order baseline, but do not certify hundreds of thousands of simultaneously resting orders, high participant counts, event-heavy scenarios, multi-run concurrency or Windows performance.
+
+
+### 100k matched workload: SQLite object-space breakdown
+
+The same 100k-action long-cycle artifact reports `dbstat` page usage for the checkpointed database. The object totals closely match the approximately 35.6 MB main database footprint.
+
+| SQLite object | Allocated bytes | Approx. share |
+|---|---:|---:|
+| `timeline` table | 24,158,208 B | 67.9% |
+| `action_trades` table | 5,767,168 B | 16.2% |
+| Timeline idempotency unique index | 5,492,736 B | 15.4% |
+| `checkpoints` table | 122,880 B | 0.3% |
+| All remaining objects | 24,576 B | 0.1% |
+
+This confirms that checkpoint blobs are no longer a material storage driver for the measured matched workload. The dominant targets are the timeline row representation, normalized fill representation, and idempotency index. They serve distinct correctness contracts and must not be removed to improve a headline size number.
+
+The next storage investigation should measure the marginal cost of repeated textual fields and identifiers in these three objects. Candidate experiments include compact event/metadata representation and integer dictionary references for participant/instrument identifiers, each behind a versioned schema migration with exact old/new read equivalence tests. The idempotency uniqueness guarantee, normalized trade evidence, and full hash-chain verification must remain intact. Do not implement a schema change until the one-million-action artifact confirms the same cost distribution at larger scale.
