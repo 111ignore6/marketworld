@@ -42,7 +42,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 | src/marketworld/evaluation/metrics.py | 独立收益与风险指标 | test_evaluation.py、test_equity_sampling.py |
 | src/marketworld/api/app.py | 参赛 HTTP 接口 | test_api.py |
 | src/marketworld/cli.py | 本地操作者命令 | test_cli.py |
-| src/marketworld/benchmarks/profile.py | 性能和存储基线 | test_benchmark_profile.py |
+| src/marketworld/benchmarks/profile.py | 撮合吞吐和基础存储基线 | test_benchmark_profile.py |\n| src/marketworld/benchmarks/checkpoints.py | 检查点创建、压缩、完整重放与后缀恢复对比 | test_checkpoint_benchmark.py |
 | docs/ | 设计、规则、路线、基线数据 | 与源代码同步 |
 
 数据流：参赛请求 -> RunManager -> ExperimentRun -> Market/Exchange/PortfolioLedger -> 持久化时间线和回执 -> 重放/评价。API 不是业务逻辑的归宿。运行中的状态所有权属于 RunManager；get_run 返回的是内部对象，不可绕开 RunManager 直接变更持久化实验。
@@ -60,7 +60,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 - 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
 - 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
 - 尚无完整情景库、背景交易主体、信息不对称机制、统一批量运行器、正式排行榜或前端。
-- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：commit `8932624`，Python 3.12，Ruff 与 mypy 通过，pytest 139 passed、1 warning，性能基准任务成功。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
+- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：commit `93c7ac7`，Python 3.12，Ruff 与 mypy 通过，pytest 141 passed、1 warning；性能基准 workflow #109 的 1k/5k checkpoint profile 均成功。两次 CI 样本显示检查点使该合成撮合负载的启动时间平均降低约 26–29%，但 Python 峰值分配更高；数据已记录在 docs/performance-baseline.md。尚未完成 Windows 目标机器本地验收。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
 
 ## 5. 必须遵守的工程不变量
 
