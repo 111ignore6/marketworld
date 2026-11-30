@@ -10,7 +10,11 @@ from marketworld.runs.checkpoint import (
     encode_checkpoint,
 )
 from marketworld.runs.experiment import ExperimentConfig, ExperimentRun
-from marketworld.scenarios.events import ScenarioEvent, default_scenario_event_registry
+from marketworld.scenarios.events import (
+    ScenarioEvent,
+    ScenarioEventRegistry,
+    default_scenario_event_registry,
+)
 
 
 def make_config() -> ExperimentConfig:
@@ -33,7 +37,7 @@ def make_config() -> ExperimentConfig:
     )
 
 
-def make_running_run() -> tuple[ExperimentRun, object]:
+def make_running_run() -> tuple[ExperimentRun, ScenarioEventRegistry]:
     registry = default_scenario_event_registry()
     run = ExperimentRun(make_config())
     run.register_participant("buyer", cash_minor=10_000)
@@ -71,12 +75,13 @@ def test_checkpoint_round_trip_preserves_state_and_future_behavior() -> None:
     )
 
     assert restored.export_state() == state
-    assert restored.snapshots() == original.snapshots()
+    assert restored.snapshot("ACME") == original.snapshot("ACME")
     assert restored.account("buyer") == original.account("buyer")
     assert restored.account("seller") == original.account("seller")
-    assert restored.journal if hasattr(restored, "journal") else True
+    assert restored._market.journal == original._market.journal
     assert restored.equity_samples("buyer") == original.equity_samples("buyer")
     assert restored.equity_samples("seller") == original.equity_samples("seller")
+    assert restored._market.journal == original._market.journal
     assert restored.random_stream("scenario.price").random() == (
         original.random_stream("scenario.price").random()
     )
@@ -88,7 +93,7 @@ def test_checkpoint_round_trip_preserves_state_and_future_behavior() -> None:
     restored_cancel = restored.cancel_order("ask-1", participant_id="seller")
     assert restored_cancel == original_cancel
     assert restored.advance(10) == original.advance(10)
-    assert restored.snapshots() == original.snapshots()
+    assert restored.snapshot("ACME") == original.snapshot("ACME")
     assert restored.account("buyer") == original.account("buyer")
     assert restored.account("seller") == original.account("seller")
     assert restored.equity_samples("buyer") == original.equity_samples("buyer")
