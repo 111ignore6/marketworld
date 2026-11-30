@@ -212,14 +212,43 @@ class RunManager:
     def pause_run(self, run_id: str) -> None:
         with self._lock:
             run = self._run_for(run_id)
-            run.pause()
-            self._persist_transition(run, "pause", {}, {"status": run.status.value})
+            self._record_lifecycle_command(run, "pause", RunStatus.RUNNING, RunStatus.PAUSED)
 
     def resume_run(self, run_id: str) -> None:
         with self._lock:
             run = self._run_for(run_id)
-            run.resume()
-            self._persist_transition(run, "resume", {}, {"status": run.status.value})
+            self._record_lifecycle_command(run, "resume", RunStatus.PAUSED, RunStatus.RUNNING)
+
+    def _record_lifecycle_command(
+        self, run: ExperimentRun, command: str, before: RunStatus, after: RunStatus
+    ) -> None:
+        """Preflight, durably record, then apply simple status-only commands."""
+        if run.status is not before:
+            raise RuntimeError(
+                f"operation requires run status {before.value}; current status is {run.status.value}"
+            )
+        if self._store is not None:
+            try:
+                self._heads[run.config.run_id] = self._store.record_event(
+                    run.config.run_id, run.current_tick, command, {},
+                    {"status": after.value}, run_status=after.value,
+                    expected_head=self._heads[run.config.run_id],
+                )
+            except Exception as exc:
+                self._quarantine(run, exc)
+                raise StorageError("failed to persist run transition") from exc
+        try:
+            if command == "pause":
+                run.pause()
+            elif command == "resume":
+                run.resume()
+            else:
+                raise ValueError(f"unsupported lifecycle command {command}")
+        except Exception as exc:
+            if self._store is not None:
+                self._quarantine(run, exc)
+                raise StorageError("failed to apply recorded run transition") from exc
+            raise
 
     def advance_run(
         self, run_id: str, until_tick: int, max_events: int | None = None
@@ -606,7 +635,9 @@ class RunManager:
                         ) from exc
                 elif event_type == "start":
                     if seen_participant_events != set(participant_records):
-                        raise StorageError(f"incomplete participant registration at start of {run_id}")
+                        raise StorageError(
+                            f"incomplete participant registration at start of {run_id}"
+                        )
                     run.start()
                     if event["response"] != {"status": run.status.value}:
                         raise StorageError(f"start evidence mismatch for {run_id}")
@@ -627,6 +658,11 @@ class RunManager:
                     if event["response"] != {"status": run.status.value}:
                         raise StorageError(f"resume evidence mismatch for {run_id}")
                 elif event_type == "failure":
+                    if event["response"] != {"status": RunStatus.FAILED.value}:
+                        raise StorageError(f"failure evidence mismatch for {run_id}")
+                    policy = payload.get("failure_policy")
+                    if policy not in (None, "last-committed-prefix-v1"):
+                        raise StorageError(f"unknown failure policy for {run_id}")
                     run.mark_failed(str(payload.get("reason", "recovered failed run")))
                 elif event_type in {"submit_order", "cancel_order"}:
                     participant_id = event["participant_id"]
@@ -718,19 +754,31 @@ class RunManager:
     def _persist_failure(self, run: ExperimentRun, error: Exception) -> None:
         if self._store is None:
             return
+        # The failed command may have changed state or advanced time before
+        # throwing. Only its last durable prefix is safe to publish/replay.
+        run_id = run.config.run_id
         try:
-            self._heads[run.config.run_id] = self._store.record_event(
-                run.config.run_id,
-                run.current_tick,
+            record = self._store.run_record(run_id)
+            if record is None:
+                raise StorageError(f"missing durable run {run_id}")
+            committed_tick = cast(int, record["current_tick"])
+            self._heads[run_id] = self._store.record_event(
+                run_id,
+                committed_tick,
                 "failure",
-                {"reason": f"{type(error).__name__}: {error}"},
+                {
+                    "reason": f"{type(error).__name__}: {error}",
+                    "attempted_tick": run.current_tick,
+                    "failure_policy": "last-committed-prefix-v1",
+                },
                 {"status": RunStatus.FAILED.value},
                 run_status=RunStatus.FAILED.value,
-                expected_head=self._heads[run.config.run_id],
+                expected_head=self._heads[run_id],
             )
         except Exception as exc:
             self._quarantine(run, exc)
             raise StorageError("failed to persist run failure") from exc
+        self._quarantined.add(run_id)
 
     def _quarantine(self, run: ExperimentRun, error: Exception) -> None:
         """Never expose speculative state after an uncertain persistence outcome."""
