@@ -1,8 +1,8 @@
 import pytest
 
 from marketworld.evaluation.metrics import (
-    EvaluationInputError,
     EquityPoint,
+    EvaluationInputError,
     evaluate_equity_curve,
 )
 
