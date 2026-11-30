@@ -32,8 +32,10 @@
 - [x] Versioned JSON/zlib checkpoint export/import for complete run state.
 - [x] Hash-anchored SQLite checkpoint marker and suffix-only simulation replay.
 - [x] Corrupt checkpoint fallback to verified full replay; opaque callback refusal.
-- [ ] Automatic checkpoint cadence and retention/compaction; independent archive restore.\n- [x] Deterministic checkpoint profile comparing creation cost, snapshot size, full-chain verification, suffix replay and exact restored-state equivalence.
-- [ ] Benchmark checkpoint size, compression CPU, full-chain verification and suffix recovery at scale.
+- [x] Bounded checkpoint blob retention (two newest) and fallback to the previous valid snapshot; preserve all timeline markers.
+- [x] Deterministic 1k/5k checkpoint profile comparing creation cost, snapshot size, full-chain verification, suffix replay and exact restored-state equivalence.
+- [ ] Automatic checkpoint cadence and independent archive restore.
+- [ ] Expand checkpoint profiles to resting-book-heavy, cancellation-heavy, multi-instrument and scenario-heavy workloads; repeat on Windows.
 - [x] Streaming hash-chain verification and bounded-batch timeline replay.
 - [x] On-demand historical receipt loading instead of recovery-time receipt caching.
 - [x] Transactional expected-head write fencing and stale-manager quarantine.
