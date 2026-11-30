@@ -171,7 +171,19 @@ def test_storage_uses_wal_and_reports_allocated_size(tmp_path) -> None:
     assert int(stats["freelist_bytes"]) == (
         int(stats["freelist_count"]) * int(stats["page_size"])
     )
+    assert int(stats["cache_size_pages"]) == -32_000
+    assert int(stats["mmap_size_bytes"]) == 0
+    assert int(stats["temp_store"]) == 2
     store.close()
+
+
+def test_memory_database_stats_report_zero_mmap_size() -> None:
+    store = SQLiteStore(":memory:")
+    try:
+        stats = store.database_stats()
+        assert int(stats["mmap_size_bytes"]) == 0
+    finally:
+        store.close()
 
 
 def test_trade_rows_are_covered_by_timeline_hash(tmp_path) -> None:
