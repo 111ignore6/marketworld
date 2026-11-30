@@ -31,7 +31,7 @@ from marketworld.storage.sqlite import SQLiteStore
 
 INSTRUMENT_ID = "MW-PROFILE"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 1
+PROFILE_VERSION = 2
 
 
 def percentile(samples: Sequence[int], percentile_value: float) -> int:
@@ -209,6 +209,7 @@ def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
             raise RuntimeError("persistent benchmark seller inventory is inconsistent")
 
         after_actions_stats = store.database_stats()
+        after_actions_object_bytes = store.storage_object_bytes()
         after_actions_files = sqlite_file_sizes(database_path)
 
         tracemalloc.start()
@@ -245,6 +246,7 @@ def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
             raise RuntimeError("recovered market revision differs from the expected result")
 
         final_stats = recovered_store.database_stats()
+        final_object_bytes = recovered_store.storage_object_bytes()
         final_files = sqlite_file_sizes(database_path)
         recovered_store.close()
         recovered_store = None
@@ -283,6 +285,8 @@ def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
                 "wal_checkpoint_passive_result": list(checkpoint_result),
                 "after_close_files": after_close_files,
                 "final_database_stats": final_stats,
+                "after_actions_object_bytes": after_actions_object_bytes,
+                "final_object_bytes": final_object_bytes,
                 "final_files": final_files,
                 "incremental_database_bytes": incremental_database_bytes,
                 "incremental_database_bytes_per_action": (
