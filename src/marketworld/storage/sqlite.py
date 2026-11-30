@@ -641,10 +641,10 @@ class SQLiteStore:
                     """
                     SELECT sequence, trade_id, instrument_id, buyer_id, seller_id,
                            price_ticks, quantity, buy_order_id, sell_order_id, executed_at
-                    FROM action_trades WHERE run_id = ?
+                    FROM action_trades WHERE run_id = ? AND sequence > ?
                     ORDER BY sequence, trade_index
                     """,
-                    (run_id,),
+                    (run_id, after_sequence),
                 )
                 next_trade = trade_cursor.fetchone()
 
