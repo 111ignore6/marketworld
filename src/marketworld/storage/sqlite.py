@@ -569,6 +569,21 @@ class SQLiteStore:
                 raise StorageError(f"run not found: {run_id}")
             return int(row["head_sequence"])
 
+    def latest_checkpoint_marker_sequence(self, run_id: str) -> int | None:
+        """Return the newest checkpoint marker, even if its snapshot blob was pruned."""
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """
+                SELECT MAX(sequence) AS sequence FROM timeline
+                WHERE run_id = ? AND event_type = 'checkpoint_created'
+                """,
+                (run_id,),
+            ).fetchone()
+        if row is None or row["sequence"] is None:
+            return None
+        return int(row["sequence"])
+
     def action_record(
         self, run_id: str, participant_id: str, action_id: str
     ) -> dict[str, object] | None:
