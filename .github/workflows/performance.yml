@@ -1,0 +1,32 @@
+name: performance-baseline
+
+on:
+  push:
+    branches: ["work/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install MarketWorld
+        run: python -m pip install -e .
+      - name: Run deterministic performance and storage profile
+        run: |
+          mkdir -p artifacts
+          python -m marketworld.benchmarks.profile --pairs 1000 --json-output artifacts/performance-profile.json
+      - name: Upload profile report
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketworld-performance-profile
+          path: artifacts/performance-profile.json
+          if-no-files-found: error
+          retention-days: 30

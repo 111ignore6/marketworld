@@ -16,6 +16,7 @@ dependencies = [
 
 [project.scripts]
 marketworld = "marketworld.cli:main"
+marketworld-benchmark = "marketworld.benchmarks.profile:main"
 
 [project.optional-dependencies]
 dev = [
