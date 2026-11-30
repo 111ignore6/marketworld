@@ -107,10 +107,21 @@ serviced at committed advance boundaries according to the event-count policy
 above. Pruned pages enter SQLite's freelist and are reusable immediately;
 file shrinkage is incremental rather than guaranteed at deletion time.
 
+Checkpoint recovery uses a consuming restore path for freshly decoded
+checkpoint payloads. Large JSON record lists are converted in order and their
+decoded source records are released as they are consumed; the restored ledger
+still retains the complete journal. The public in-memory `from_state` path
+remains non-consuming. Recovery fetches checkpoint sequence numbers first and
+loads one blob at a time, rather than materializing both retained blobs. Checkpoint
+encoding also feeds canonical JSON chunks directly into zlib instead of first
+allocating a second complete uncompressed byte string.
+
 Checkpoints accelerate simulation reconstruction but do not eliminate the full
 hash-chain scan or prefix validation. The current snapshot includes the
 accounting journal, so its compressed size grows with historical accounting
-activity. External archive signatures and multi-process ownership remain
+activity. The uncompressed checkpoint budget is 64 MiB; workloads beyond it are
+rejected explicitly until a larger-state representation has been measured and
+certified. External archive signatures and multi-process ownership remain
 future work.
 
 ## Storage lifecycle
