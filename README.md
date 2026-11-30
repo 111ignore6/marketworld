@@ -23,11 +23,11 @@ Implemented backend foundations:
 - Typed scenario events, trading halts and deterministic event replay.
 - Provisional live portfolio valuation, optional fixed-cadence equity curves, and independent return/risk evaluation.
 - Transactional expected-head write fencing and stale-state quarantine.
-- Versioned JSON/zlib checkpoints with hash-chained anchors and suffix-only replay; corrupt snapshots fall back to full replay.
+- Versioned JSON/zlib checkpoints with hash-chained anchors, bounded retention, suffix-only replay and automatic safe-boundary cadence; corrupt snapshots fall back to the previous valid snapshot or full replay.
 - Semantic replay verification of full action receipts and transition results.
 - Record-before-apply lifecycle commands and last-committed-prefix recovery on unexpected execution failure.
 
-The operator UI, full scenario library, certified scoring policy, automatic checkpoint scheduling/retention, independent archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
+The operator UI, full scenario library, certified scoring policy, independent archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
 
 ## Quick start
 
@@ -57,13 +57,15 @@ Start the API:
 uvicorn marketworld.api.app:app --host 127.0.0.1 --port 8000
 ```
 
-The API uses the same SQLite database as the CLI. Set `MARKETWORLD_DATABASE_PATH` to change its location; the default is `runtime/marketworld.sqlite3`.
+The API uses the same SQLite database as the CLI. Set `MARKETWORLD_DATABASE_PATH` to change its location; the default is `runtime/marketworld.sqlite3`. Set `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS` to configure automatic checkpoint cadence; the default is `1000`, and `0` disables it.
 
 **Single-writer operation:** stop the API before running an offline CLI command that modifies the database. Do not start multiple Uvicorn workers against one database. Restart the API afterwards so its in-memory state is restored. A stale writer is fenced, not automatically synchronized. HTTP 503 indicates unavailable run storage; retain the original idempotency key until the operator resolves the outcome.
 
-A checkpoint is an operator-triggered recovery accelerator. It preserves open orders, account reservations, the accounting journal, scenario queue, random streams and equity samples. Recovery verifies the full timeline hash chain, restores the newest valid checkpoint and replays the suffix; a corrupt checkpoint falls back to full replay. Runs with pending opaque in-process callbacks cannot be checkpointed.
+Checkpoints preserve open orders, account reservations, the accounting journal, scenario queue, random streams and equity samples. Recovery verifies the full timeline hash chain, tries the two newest retained snapshots and replays the suffix; if both are unusable, it falls back to full replay. Runs with pending opaque in-process callbacks cannot be checkpointed.
 
-Create a checkpoint at a stable run boundary:
+Automatic checkpointing defaults to every 1,000 durable timeline records, measured from the latest checkpoint marker. It runs only after an operator clock-advance command has committed; participant order and cancellation requests never wait for snapshot serialization. Configure it with `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS`; set the value to `0` to disable. The CLI `status` command reports checkpoint progress.
+
+A manual checkpoint remains available at a stable run boundary:
 
 ```bash
 marketworld checkpoint-run --run-id demo
