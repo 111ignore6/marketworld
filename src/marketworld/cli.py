@@ -1,10 +1,10 @@
 """Local operator CLI for creating and controlling benchmark runs."""
 
 import argparse
-from collections.abc import Sequence
-from dataclasses import asdict
 import json
 import os
+from collections.abc import Sequence
+from dataclasses import asdict
 
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import RunManager
