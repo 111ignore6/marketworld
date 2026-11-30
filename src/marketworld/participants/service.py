@@ -347,7 +347,7 @@ class RunManager:
                 "format": "marketworld-run-checkpoint-v1",
                 "base_sequence": base_sequence,
                 "base_hash": base_hash,
-                "run_state": run.export_state(),
+                "run_state": run.export_state(include_journal=False),
             }
             state_blob = encode_checkpoint(envelope)
             try:
