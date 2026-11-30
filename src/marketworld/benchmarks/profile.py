@@ -19,7 +19,6 @@ import sys
 import tempfile
 import time
 import tracemalloc
-from array import array
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -79,7 +78,7 @@ def _rss_peak_bytes() -> int | None:
     return peak if sys.platform == "darwin" else peak * 1024
 
 
-def _config(run_id: str, pairs: int) -> ExperimentConfig:
+def _config(run_id: str) -> ExperimentConfig:
     return ExperimentConfig(
         run_id=run_id,
         seed=20261130,
@@ -96,12 +95,12 @@ def _config(run_id: str, pairs: int) -> ExperimentConfig:
 
 
 def _profile_in_memory(pairs: int) -> dict[str, object]:
-    run = ExperimentRun(_config("profile-memory", pairs))
+    run = ExperimentRun(_config("profile-memory"))
     run.register_participant("buyer", cash_minor=PRICE_TICKS * pairs + 1)
     run.register_participant("seller", positions={INSTRUMENT_ID: pairs})
     run.start()
 
-    samples = array("Q")
+    samples: list[int] = []
     trades = 0
     started = time.perf_counter()
     for index in range(pairs):
@@ -153,9 +152,10 @@ def _profile_in_memory(pairs: int) -> dict[str, object]:
 def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
     store = SQLiteStore(database_path)
     recovered_store: SQLiteStore | None = None
+    store_closed = False
     try:
         manager = RunManager(store)
-        manager.create_run(_config("profile-persisted", pairs))
+        manager.create_run(_config("profile-persisted"))
         buyer_token = manager.register_participant(
             "profile-persisted", "buyer", cash_minor=PRICE_TICKS * pairs + 1
         )
@@ -223,6 +223,7 @@ def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
         checkpoint_result = store.checkpoint_wal("PASSIVE")
         after_checkpoint_files = sqlite_file_sizes(database_path)
         store.close()
+        store_closed = True
         after_close_files = sqlite_file_sizes(database_path)
 
         tracemalloc.start()
@@ -295,7 +296,7 @@ def _profile_persistent(database_path: Path, pairs: int) -> dict[str, object]:
     finally:
         if recovered_store is not None:
             recovered_store.close()
-        if not store._closed:
+        if not store_closed:
             store.close()
 
 
@@ -334,12 +335,28 @@ def run_profile(database_path: Path, pairs: int) -> dict[str, object]:
         "sqlite_gateway": persistent_result,
         "process_peak_rss_bytes": _rss_peak_bytes(),
         "measurement_notes": [
-            "Market-only and SQLite gateway results use the same deterministic matched-order workload.",
-            "Action latency includes Python gateway, in-memory matching, and (for SQLite) durable receipt writes.",
-            "Incremental database bytes are the final main database file size minus the allocated size before the action workload; WAL and SHM are reported separately.",
-            "Python traced memory excludes native SQLite allocations; process peak RSS is reported separately when supported.",
-            "This synthetic profile is a repeatable baseline, not a claim that the 30-day/one-hour target has been met.",
-        ],
+            (
+                "Market-only and SQLite gateway results use the same deterministic "
+                "matched-order workload."
+            ),
+            (
+                "Action latency includes Python gateway, in-memory matching, and "
+                "(for SQLite) durable receipt writes."
+            ),
+            (
+                "Incremental database bytes are the final main database file size "
+                "minus the allocated size before the action workload; WAL and SHM "
+                "are reported separately."
+            ),
+            (
+                "Python traced memory excludes native SQLite allocations; process "
+                "peak RSS is reported separately when supported."
+            ),
+            (
+                "This synthetic profile is a repeatable baseline, not a claim that "
+                "the 30-day/one-hour target has been met."
+            ),
+        
     }
 
 
