@@ -145,3 +145,28 @@ def test_corrupt_checkpoint_falls_back_to_verified_full_replay(tmp_path: Path) -
         assert store.verify_hash_chain("checkpoint-durable")
     finally:
         store.close()
+
+
+def test_checkpoint_before_registration_can_replay_later_participants(tmp_path: Path) -> None:
+    path = tmp_path / "checkpoint-before-registration.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    checkpoint_sequence = manager.checkpoint_run("checkpoint-durable")
+    token = manager.register_participant(
+        "checkpoint-durable", "late-buyer", cash_minor=5_000
+    )
+    manager.start_run("checkpoint-durable")
+    store.close()
+
+    reopened = SQLiteStore(path)
+    try:
+        recovered = RunManager(reopened)
+        run = recovered.get_run("checkpoint-durable")
+        assert checkpoint_sequence == 2
+        assert run.status is RunStatus.RUNNING
+        assert run.account("late-buyer").cash_minor == 5_000
+        principal = recovered.authenticate("checkpoint-durable", token)
+        assert recovered.observation(principal).current_tick == 0
+    finally:
+        reopened.close()
