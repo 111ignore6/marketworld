@@ -7,7 +7,7 @@ from marketworld.participants.service import RunManager
 from marketworld.runs.checkpoint import decode_checkpoint
 from marketworld.runs.experiment import ExperimentConfig, RunStatus
 from marketworld.scenarios.events import ScenarioEvent
-from marketworld.storage.sqlite import SQLiteStore
+from marketworld.storage.sqlite import SQLiteStore, StorageError
 
 
 def make_config() -> ExperimentConfig:
@@ -332,5 +332,30 @@ def test_externalized_journal_recovery_reconstructs_multinstrument_fee_settlemen
         assert recovered.export_state() == expected
         assert recovered._market.journal == expected_journal
         assert recovered._market._exchange._ledger.fee_revenue_minor > 0
+    finally:
+        reopened.close()
+
+
+def test_tampered_normalized_trade_invalidates_externalized_checkpoint_evidence(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "checkpoint-tampered-trade.sqlite3"
+    prepare_checkpointed_run(path)
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """
+            UPDATE action_trades
+            SET price_ticks = price_ticks + 1
+            WHERE run_id = ? AND sequence = (
+                SELECT MIN(sequence) FROM action_trades WHERE run_id = ?
+            )
+            """,
+            ("checkpoint-durable", "checkpoint-durable"),
+        )
+
+    reopened = SQLiteStore(path)
+    try:
+        with pytest.raises(StorageError, match="timeline hash chain is invalid"):
+            RunManager(reopened)
     finally:
         reopened.close()
