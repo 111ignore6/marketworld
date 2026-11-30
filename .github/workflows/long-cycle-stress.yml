@@ -1,0 +1,55 @@
+name: long-cycle-stress
+
+on:
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: "Matched order pairs (50,000 = 100,000 durable actions; 500,000 = 1,000,000 actions)"
+        required: true
+        default: 50000
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  checkpoint-stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: work/clean-foundation
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install MarketWorld
+        run: python -m pip install -e .
+      - name: Validate requested workload
+        env:
+          PAIRS: ${{ inputs.pairs }}
+        run: |
+          if ! [[ "$PAIRS" =~ ^[0-9]+$ ]]; then
+            echo "pairs must be a positive integer"
+            exit 1
+          fi
+          if [ "$PAIRS" -lt 10000 ]; then
+            echo "long-cycle stress requires at least 10,000 matched pairs"
+            exit 1
+          fi
+      - name: Run long-cycle checkpoint and recovery stress profile
+        env:
+          PAIRS: ${{ inputs.pairs }}
+        run: |
+          mkdir -p artifacts
+          python -m marketworld.benchmarks.checkpoints \
+            --pairs "$PAIRS" \
+            --json-output artifacts/long-cycle-checkpoint-profile.json
+      - name: Upload stress report
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketworld-long-cycle-stress-${{ github.run_id }}
+          path: artifacts/long-cycle-checkpoint-profile.json
+          if-no-files-found: error
+          retention-days: 30
