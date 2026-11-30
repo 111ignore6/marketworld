@@ -236,14 +236,18 @@ class RunManager:
                 run,
                 "advance",
                 {"until_tick": until_tick, "max_events": max_events},
-                {
-                    "current_tick": result.current_tick,
-                    "events_executed": result.events_executed,
-                    "pending_events": result.pending_events,
-                    "status": result.status.value,
-                },
+                self._advance_response(result),
             )
             return result
+
+    @staticmethod
+    def _advance_response(result: AdvanceResult) -> dict[str, object]:
+        return {
+            "current_tick": result.current_tick,
+            "events_executed": result.events_executed,
+            "pending_events": result.pending_events,
+            "status": result.status.value,
+        }
 
     def get_run(self, run_id: str) -> ExperimentRun:
         with self._lock:
@@ -327,35 +331,10 @@ class RunManager:
             "expected_revision": expected_revision,
         }
 
-        def execute(run: ExperimentRun) -> ActionReceipt:
-            tick = run.current_tick
-            if run.status is not RunStatus.RUNNING:
-                return self._rejected(
-                    action_id, principal, "submit_order", tick, run.market_revision,
-                    "run_not_running", "the experiment is not accepting actions"
-                )
-            if expected_revision is not None and expected_revision != run.market_revision:
-                return self._rejected(
-                    action_id, principal, "submit_order", tick, run.market_revision,
-                    "stale_observation", "market revision no longer matches the observation"
-                )
-            try:
-                order = Order(
-                    order_id, principal.participant_id, instrument_id, side,
-                    price_ticks, quantity, tick
-                )
-                trades = run.submit_order(order)
-                return ActionReceipt(
-                    action_id, principal.run_id, principal.participant_id,
-                    "submit_order", True, tick, run.market_revision, tuple(trades)
-                )
-            except (ValueError, LedgerError, KeyError) as exc:
-                return self._rejected(
-                    action_id, principal, "submit_order", tick, run.market_revision,
-                    type(exc).__name__.lower(), str(exc)
-                )
-
-        return self._idempotent(principal, action_id, payload, execute)
+        return self._idempotent(
+            principal, action_id, payload,
+            lambda run: self._execute_action(run, principal, action_id, payload),
+        )
 
     def cancel_order(
         self,
@@ -371,27 +350,49 @@ class RunManager:
             "expected_revision": expected_revision,
         }
 
-        def execute(run: ExperimentRun) -> ActionReceipt:
-            tick = run.current_tick
-            if run.status is not RunStatus.RUNNING:
-                return self._rejected(
-                    action_id, principal, "cancel_order", tick, run.market_revision,
-                    "run_not_running", "the experiment is not accepting actions"
+        return self._idempotent(
+            principal, action_id, payload,
+            lambda run: self._execute_action(run, principal, action_id, payload),
+        )
+
+    def _execute_action(
+        self, run: ExperimentRun, principal: ParticipantPrincipal,
+        action_id: str, payload: Mapping[str, Any],
+    ) -> ActionReceipt:
+        """Apply the same command semantics during live execution and replay."""
+        action_type = payload["action_type"]
+        tick = run.current_tick
+        expected_revision = payload["expected_revision"]
+        if run.status is not RunStatus.RUNNING:
+            return self._rejected(
+                action_id, principal, action_type, tick, run.market_revision,
+                "run_not_running", "the experiment is not accepting actions"
+            )
+        if expected_revision is not None and expected_revision != run.market_revision:
+            return self._rejected(
+                action_id, principal, action_type, tick, run.market_revision,
+                "stale_observation", "market revision no longer matches the observation"
+            )
+        try:
+            if action_type == "submit_order":
+                order = Order(
+                    payload["order_id"], principal.participant_id, payload["instrument_id"],
+                    Side(payload["side"]), payload["price_ticks"], payload["quantity"], tick,
                 )
-            if expected_revision is not None and expected_revision != run.market_revision:
-                return self._rejected(
-                    action_id, principal, "cancel_order", tick, run.market_revision,
-                    "stale_observation", "market revision no longer matches the observation"
+                trades = run.submit_order(order)
+                return ActionReceipt(
+                    action_id, principal.run_id, principal.participant_id,
+                    action_type, True, tick, run.market_revision, tuple(trades)
                 )
-            try:
+            if action_type == "cancel_order":
                 cancellation: Cancellation = run.cancel_order(
-                    order_id, participant_id=principal.participant_id
+                    payload["order_id"], participant_id=principal.participant_id
                 )
                 return ActionReceipt(
                     action_id=action_id,
                     run_id=principal.run_id,
                     participant_id=principal.participant_id,
-                    action_type="cancel_order",
+                    action_type=action_type,
                     accepted=True,
                     accepted_tick=tick,
                     market_revision=run.market_revision,
@@ -399,13 +400,12 @@ class RunManager:
                     remaining_quantity=cancellation.remaining_quantity,
                     released_cash_minor=cancellation.released_cash_minor,
                 )
-            except (ValueError, LedgerError, KeyError) as exc:
-                return self._rejected(
-                    action_id, principal, "cancel_order", tick, run.market_revision,
-                    type(exc).__name__.lower(), str(exc)
-                )
-
-        return self._idempotent(principal, action_id, payload, execute)
+            raise StorageError(f"unsupported action type {action_type!r}")
+        except (ValueError, LedgerError, KeyError) as exc:
+            return self._rejected(
+                action_id, principal, action_type, tick, run.market_revision,
+                type(exc).__name__.lower(), str(exc)
+            )
 
     def receipt(
         self, principal: ParticipantPrincipal, action_id: str
@@ -422,6 +422,12 @@ class RunManager:
                     return self._receipt_from_record(record)
             raise ReceiptNotFoundError(f"receipt not found: {action_id}")
 
+    @staticmethod
+    def _request_fingerprint(payload: Mapping[str, object]) -> str:
+        return sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
     def _idempotent(
         self,
         principal: ParticipantPrincipal,
@@ -431,9 +437,7 @@ class RunManager:
     ) -> ActionReceipt:
         if not action_id or action_id.strip() != action_id:
             raise ValueError("Idempotency-Key must be non-empty and have no surrounding whitespace")
-        fingerprint = sha256(
-            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+        fingerprint = self._request_fingerprint(payload)
         key = (principal.run_id, principal.participant_id, action_id)
         with self._lock:
             existing = self._receipts.get(key)
@@ -598,94 +602,65 @@ class RunManager:
                         ) from exc
                 elif event_type == "start":
                     run.start()
+                    if event["response"] != {"status": run.status.value}:
+                        raise StorageError(f"start evidence mismatch for {run_id}")
                 elif event_type == "advance":
                     max_events_value = payload.get("max_events")
                     max_events = (
                         None if max_events_value is None else int(max_events_value)
                     )
-                    run.advance(int(payload["until_tick"]), max_events)
+                    result = run.advance(int(payload["until_tick"]), max_events)
+                    if event["response"] != self._advance_response(result):
+                        raise StorageError(f"advance evidence mismatch for {run_id}")
                 elif event_type == "pause":
                     run.pause()
+                    if event["response"] != {"status": run.status.value}:
+                        raise StorageError(f"pause evidence mismatch for {run_id}")
                 elif event_type == "resume":
                     run.resume()
+                    if event["response"] != {"status": run.status.value}:
+                        raise StorageError(f"resume evidence mismatch for {run_id}")
                 elif event_type == "failure":
                     run.mark_failed(str(payload.get("reason", "recovered failed run")))
                 elif event_type in {"submit_order", "cancel_order"}:
-                    participant_id = str(event["participant_id"])
-                    accepted = bool(event["accepted"])
-                    response_raw = event["response"]
-                    response = (
-                        {} if response_raw is None else cast(dict[str, Any], response_raw)
-                    )
-                    error_code = response.get("error_code")
-                    action_was_attempted = error_code not in {
-                        "run_not_running",
-                        "stale_observation",
-                    }
-                    if accepted or action_was_attempted:
-                        try:
-                            if event_type == "submit_order":
-                                run.submit_order(
-                                    Order(
-                                        str(payload["order_id"]),
-                                        participant_id,
-                                        str(payload["instrument_id"]),
-                                        Side(str(payload["side"])),
-                                        int(payload["price_ticks"]),
-                                        int(payload["quantity"]),
-                                        tick,
-                                    )
-                                )
-                            else:
-                                run.cancel_order(
-                                    str(payload["order_id"]), participant_id=participant_id
-                                )
-                        except (ValueError, LedgerError, KeyError) as exc:
-                            if accepted:
-                                raise StorageError(
-                                    f"accepted action {event['action_id']} failed during replay"
-                                ) from exc
-                        else:
-                            if not accepted:
-                                raise StorageError(
-                                    f"rejected action {event['action_id']} unexpectedly succeeded"
-                                )
+                    participant_id = event["participant_id"]
+                    action_id = event["action_id"]
+                    response = event["response"]
+                    if (
+                        not isinstance(participant_id, str)
+                        or participant_id not in seen_participant_events
+                        or not isinstance(action_id, str)
+                        or not action_id
+                        or not isinstance(response, dict)
+                        or event["accepted"] not in (True, False)
+                        or payload.get("action_type") != event_type
+                    ):
+                        raise StorageError(f"incomplete action evidence at sequence {event['sequence']}")
+                    fingerprint = self._request_fingerprint(payload)
+                    if event["request_hash"] != fingerprint:
+                        raise StorageError(f"request fingerprint mismatch for {action_id}")
+                    scopes = frozenset(participant_records[participant_id]["scopes"])
+                    if self.TRADING_SCOPE not in scopes:
+                        raise StorageError(f"action scope mismatch for {action_id}")
+                    principal = ParticipantPrincipal(run_id, participant_id, scopes)
+                    recorded = self._receipt_from_record({**event, "run_id": run_id})
+                    actual = self._execute_action(run, principal, action_id, payload)
+                    if actual != recorded:
+                        raise StorageError(f"replayed action receipt mismatch for {action_id}")
+                    # Compare all fields and ordered fills; retain no historical receipts.
                 else:
                     raise StorageError(
                         f"unsupported timeline event type {event_type!r} in run {run_id}"
                     )
 
-                action_id = event["action_id"]
-                event_participant_id = event["participant_id"]
-                if action_id is not None and event_participant_id is not None:
-                    response_raw = event["response"]
-                    request_hash = event["request_hash"]
-                    if response_raw is None or not isinstance(request_hash, str):
-                        raise StorageError(f"action evidence is incomplete for {action_id}")
-                    record = {
-                        "run_id": run_id,
-                        "sequence": event["sequence"],
-                        "tick": tick,
-                        "event_type": event_type,
-                        "action_id": action_id,
-                        "participant_id": event_participant_id,
-                        "request_hash": request_hash,
-                        "payload": payload,
-                        "accepted": bool(event["accepted"]),
-                        "response": cast(dict[str, Any], response_raw),
-                        "trades": cast(list[dict[str, Any]], event["trades"]),
-                    }
-                    receipt = self._receipt_from_record(record)
-                    if receipt.accepted != bool(event["accepted"]):
-                        raise StorageError(f"receipt acceptance mismatch for {action_id}")
-                    if receipt.market_revision != run.market_revision:
-                        raise StorageError(f"market revision mismatch after action {action_id}")
-                    if receipt.accepted_tick != tick or run.current_tick != tick:
-                        raise StorageError(f"simulation tick mismatch after action {action_id}")
-                    # Historical receipts remain durable in SQLite and are loaded on demand.
-                    # Do not retain one Python object per historical action during recovery.
+                if run.current_tick != tick:
+                    raise StorageError(
+                        f"simulation tick mismatch at sequence {event['sequence']} in {run_id}"
+                    )
 
-            if has_run_created_event and seen_participant_events != set(participant_records):
+            if not has_run_created_event:
+                raise StorageError(f"missing run creation evidence for {run_id}")
+            if seen_participant_events != set(participant_records):
                 raise StorageError(f"participant registration evidence is incomplete for {run_id}")
 
             stored_status = str(stored_run["status"])
