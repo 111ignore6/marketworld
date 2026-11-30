@@ -321,14 +321,16 @@ def test_externalized_journal_recovery_reconstructs_multinstrument_fee_settlemen
     )
     manager.checkpoint_run(config.run_id)
     manager.cancel_order(seller_a, "cancel-after-multi-checkpoint", "ask-acme-resting")
-    expected = manager.get_run(config.run_id).export_state()
+    expected_run = manager.get_run(config.run_id)
+    expected = expected_run.export_state()
+    expected_journal = expected_run._market.journal
     store.close()
 
     reopened = SQLiteStore(path)
     try:
         recovered = RunManager(reopened).get_run(config.run_id)
         assert recovered.export_state() == expected
-        assert recovered._market.journal == manager.get_run(config.run_id)._market.journal
+        assert recovered._market.journal == expected_journal
         assert recovered._market._exchange._ledger.fee_revenue_minor > 0
     finally:
         reopened.close()
