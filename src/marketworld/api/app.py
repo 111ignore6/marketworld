@@ -21,6 +21,7 @@ from marketworld.participants.service import (
     RunManager,
     RunNotFoundError,
 )
+from marketworld.settings import checkpoint_interval_events_from_environment
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 
 
@@ -46,7 +47,10 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         database_path = os.environ.get(
             "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
         )
-        run_manager = RunManager(SQLiteStore(database_path))
+        run_manager = RunManager(
+            SQLiteStore(database_path),
+            checkpoint_interval_events=checkpoint_interval_events_from_environment(),
+        )
     else:
         run_manager = manager
     bearer = HTTPBearer(auto_error=False)
