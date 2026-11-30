@@ -1093,6 +1093,15 @@ class SQLiteStore:
             user_version = int(
                 self._connection.execute("PRAGMA user_version").fetchone()[0]
             )
+            cache_size_pages = int(
+                self._connection.execute("PRAGMA cache_size").fetchone()[0]
+            )
+            mmap_size_bytes = int(
+                self._connection.execute("PRAGMA mmap_size").fetchone()[0]
+            )
+            temp_store = int(
+                self._connection.execute("PRAGMA temp_store").fetchone()[0]
+            )
             if self.path == ":memory:":
                 database_file_bytes = 0
                 wal_file_bytes = 0
@@ -1115,6 +1124,9 @@ class SQLiteStore:
             ),
             "journal_mode": journal_mode,
             "schema_version": user_version,
+            "cache_size_pages": cache_size_pages,
+            "mmap_size_bytes": mmap_size_bytes,
+            "temp_store": temp_store,
         }
 
     @staticmethod
