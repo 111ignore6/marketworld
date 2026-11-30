@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/long-cycle-stress.yml"
       - "src/marketworld/market/accounting.py"
+      - "src/marketworld/benchmarks/checkpoints.py"
       - "src/marketworld/participants/service.py"
       - "src/marketworld/runs/checkpoint.py"
       - "src/marketworld/runs/experiment.py"
