@@ -116,3 +116,30 @@ For compatibility, verification still checks the stored predecessor on older row
 New action records use hash version 3, binding the run, participant, action ID and request fingerprint to the existing v2 event digest without increasing the digest size or duplicating receipt identity fields. Version 1 and 2 remain readable with their original verification semantics. Old hashes do not retroactively acquire v3 coverage; an independently anchored timeline head is still required to detect suffix truncation or an attacker rewriting the entire chain.
 
 Participant cancellation now checks live order ownership at the exchange boundary under the existing lock. Trusted internal callers can still cancel without a participant principal. Recovery enforces participant ownership for recorded cancellation commands; a legacy accepted unauthorized cancellation fails closed rather than being certified as valid.
+
+## Checkpoint creation and recovery profile
+
+Run a matched workload that writes a checkpoint halfway through the action history and compares two recoveries of the same timeline:
+
+```bash
+python -m marketworld.benchmarks.checkpoints --pairs 1000
+```
+
+The benchmark creates a valid checkpoint database and a disposable copy. It deliberately corrupts only the checkpoint blob in the copy, forcing that copy to use verified full replay. Both copies retain identical timeline evidence and both recovery paths verify the complete hash chain. The report includes:
+
+- checkpoint creation wall time and Python-traced peak allocation;
+- compressed and uncompressed snapshot sizes and compression ratio;
+- database file growth around checkpoint creation;
+- total recovery time and full hash-chain verification time;
+- the number of simulation actions actually replayed;
+- exact exported-state equality between checkpoint recovery and full replay.
+
+To retain both databases and write a JSON report:
+
+```bash
+python -m marketworld.benchmarks.checkpoints --pairs 10000 --workdir ./checkpoint-profile --json-output ./checkpoint-profile/report.json
+```
+
+The work directory must be empty or not yet exist. The full-replay copy is intentionally corrupted and must never be used as a real experiment database.
+
+**Interpretation:** checkpoint recovery still performs a full hash-chain verification and validates the prefix timeline's registration/status envelope. The measured action replay reduction therefore does not imply the same reduction in total startup time. Checkpoints also serialize the complete accounting journal, so their size grows with settled history. Use measurements from the target workload to select a cadence; do not infer a universal interval from one synthetic profile. No historical timeline or journal evidence is deleted by this benchmark.
