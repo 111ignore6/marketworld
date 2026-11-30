@@ -55,8 +55,8 @@ inconsistent receipts or transition results.
 
 ## Versioned state checkpoints
 
-\`ExperimentRun.export_state()` and \`ExperimentRun.from_state()` implement
-checkpoint schema v1 using canonical JSON and zlib (\`zlib-json-v1\`); pickle is
+`ExperimentRun.export_state()` and `ExperimentRun.from_state()` implement
+checkpoint schema v1 using canonical JSON and zlib (`zlib-json-v1`); pickle is
 not used. The in-memory public export remains self-contained and includes the
 balanced accounting journal. Durable SQLite checkpoints use a compact variant:
 they persist instrument marks and halts, order-book state, historical order-ID
@@ -76,7 +76,7 @@ accounting history and balance reconciliation. A missing source, malformed
 trade, unbalanced entry, or digest mismatch rejects that checkpoint candidate
 and causes recovery to try an earlier valid snapshot or full replay. This
 externalized representation is for durable checkpoints; standalone
-\`from_state\` exports remain self-contained unless a reconstruction source
+`from_state` exports remain self-contained unless a reconstruction source
 is explicitly supplied.
 
 Opaque callback events cannot be checkpointed; failed/quarantined runs cannot
