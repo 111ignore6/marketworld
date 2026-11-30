@@ -1,6 +1,10 @@
 name: long-cycle-stress
 
 on:
+  push:
+    branches: ["work/clean-foundation"]
+    paths:
+      - ".github/workflows/long-cycle-stress.yml"
   workflow_dispatch:
     inputs:
       pairs:
