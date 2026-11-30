@@ -1,6 +1,7 @@
 """Integer accounting, order reservations, and balanced journal entries."""
 
 from array import array
+from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import dataclass, field
 
