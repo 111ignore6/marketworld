@@ -85,3 +85,8 @@ The initial schema declared `UNIQUE(run_id, participant_id, action_id)` on the t
 Schema v3 removes the redundant index. Existing schema-v2 databases are migrated by dropping it; the unique constraint remains the authoritative idempotency index. The migration runs incremental vacuum after dropping the index so free pages can be reclaimed when the database was created with incremental auto-vacuum enabled.
 
 This is a safe physical-layout optimization: it does not remove timeline records, alter event payloads, change hash calculations, or weaken the uniqueness constraint. The profiler will measure the resulting per-action storage delta.
+
+
+## Timeline append query reduction
+
+Timeline append previously read the next sequence with a `MAX(sequence)` query and then read the previous hash with a second descending lookup. The append path now reads both values in one descending primary-key lookup. This removes one database read per timeline append without changing sequence assignment, hash-chain inputs, transaction boundaries, or evidence format.

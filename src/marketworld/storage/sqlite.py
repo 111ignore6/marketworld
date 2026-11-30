@@ -243,8 +243,9 @@ class SQLiteStore:
                         self._canonical_json(position_values), now
                     ),
                 )
-                sequence = self._next_sequence(connection, run_id)
-                previous_hash = self._previous_hash(connection, run_id)
+                sequence, previous_hash = self._next_timeline_position(
+                    connection, run_id
+                )
                 event_hash = self._event_hash_v2(
                     previous_hash, sequence, 0, "participant_registered",
                     payload_json, None, None, None
@@ -340,11 +341,12 @@ class SQLiteStore:
                     )
                 return int(existing["sequence"])
 
-            sequence = self._next_sequence(connection, run_id)
+            sequence, previous_hash = self._next_timeline_position(
+                connection, run_id
+            )
             payload_json = self._canonical_json(payload)
             response_json = self._canonical_json(response)
             trades_json = self._canonical_json(list(trades))
-            previous_hash = self._previous_hash(connection, run_id)
             event_hash = self._event_hash_v2(
                 previous_hash, sequence, tick, action_type, payload_json,
                 int(accepted), response_json, trades_json
@@ -401,10 +403,11 @@ class SQLiteStore:
         run_status: str | None = None,
     ) -> int:
         with self.transaction() as connection:
-            sequence = self._next_sequence(connection, run_id)
+            sequence, previous_hash = self._next_timeline_position(
+                connection, run_id
+            )
             payload_json = self._canonical_json(payload)
             response_json = None if response is None else self._canonical_json(response)
-            previous_hash = self._previous_hash(connection, run_id)
             event_hash = self._event_hash_v2(
                 previous_hash, sequence, tick, event_type, payload_json,
                 None, response_json, None
@@ -798,20 +801,20 @@ class SQLiteStore:
         return datetime.now(UTC).isoformat(timespec="seconds")
 
     @staticmethod
-    def _next_sequence(connection: sqlite3.Connection, run_id: str) -> int:
+    def _next_timeline_position(
+        connection: sqlite3.Connection, run_id: str
+    ) -> tuple[int, bytes | None]:
+        """Read the next sequence and previous hash with one primary-key lookup."""
         row = connection.execute(
-            "SELECT COALESCE(MAX(sequence), 0) + 1 FROM timeline WHERE run_id = ?",
+            """
+            SELECT sequence, event_hash FROM timeline
+            WHERE run_id = ? ORDER BY sequence DESC LIMIT 1
+            """,
             (run_id,),
         ).fetchone()
-        return int(row[0])
-
-    @staticmethod
-    def _previous_hash(connection: sqlite3.Connection, run_id: str) -> bytes | None:
-        row = connection.execute(
-            "SELECT event_hash FROM timeline WHERE run_id = ? ORDER BY sequence DESC LIMIT 1",
-            (run_id,),
-        ).fetchone()
-        return None if row is None else bytes(row[0])
+        if row is None:
+            return 1, None
+        return int(row["sequence"]) + 1, bytes(row["event_hash"])
 
     @staticmethod
     def _event_hash(
