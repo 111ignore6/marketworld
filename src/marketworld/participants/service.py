@@ -783,26 +783,6 @@ class RunManager:
                     ):
                         return None
                     expected_status = RunStatus.RUNNING
-                elif event_type == "checkpoint_created":
-                    previous_hash = event["previous_hash"]
-                    expected_previous = (
-                        "" if previous_hash is None else bytes(previous_hash).hex()
-                    )
-                    if (
-                        tick != run.current_tick
-                        or payload.get("base_sequence") != int(event["sequence"]) - 1
-                        or payload.get("base_hash") != expected_previous
-                        or payload.get("tick") != tick
-                        or payload.get("run_status") != run.status.value
-                        or event["response"]
-                        != {
-                            "checkpoint_sequence": event["sequence"],
-                            "state_hash": payload.get("state_hash"),
-                        }
-                    ):
-                        raise StorageError(
-                            f"checkpoint timeline evidence mismatch for {run_id}"
-                        )
                 elif event_type == "failure":
                     if (
                         event_tick != expected_tick
@@ -990,6 +970,26 @@ class RunManager:
                     run.resume()
                     if event["response"] != {"status": run.status.value}:
                         raise StorageError(f"resume evidence mismatch for {run_id}")
+                elif event_type == "checkpoint_created":
+                    previous_hash = event["previous_hash"]
+                    expected_previous = (
+                        "" if previous_hash is None else bytes(previous_hash).hex()
+                    )
+                    if (
+                        tick != run.current_tick
+                        or payload.get("base_sequence") != int(event["sequence"]) - 1
+                        or payload.get("base_hash") != expected_previous
+                        or payload.get("tick") != tick
+                        or payload.get("run_status") != run.status.value
+                        or event["response"]
+                        != {
+                            "checkpoint_sequence": event["sequence"],
+                            "state_hash": payload.get("state_hash"),
+                        }
+                    ):
+                        raise StorageError(
+                            f"checkpoint timeline evidence mismatch for {run_id}"
+                        )
                 elif event_type == "failure":
                     if event["response"] != {"status": RunStatus.FAILED.value}:
                         raise StorageError(f"failure evidence mismatch for {run_id}")
