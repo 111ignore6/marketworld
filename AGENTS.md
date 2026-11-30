@@ -42,7 +42,8 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 | src/marketworld/evaluation/metrics.py | 独立收益与风险指标 | test_evaluation.py、test_equity_sampling.py |
 | src/marketworld/api/app.py | 参赛 HTTP 接口 | test_api.py |
 | src/marketworld/cli.py | 本地操作者命令 | test_cli.py |
-| src/marketworld/benchmarks/profile.py | 撮合吞吐和基础存储基线 | test_benchmark_profile.py |\n| src/marketworld/benchmarks/checkpoints.py | 检查点创建、压缩、完整重放与后缀恢复对比 | test_checkpoint_benchmark.py |
+| src/marketworld/benchmarks/profile.py | 撮合吞吐和基础存储基线 | test_benchmark_profile.py |
+| src/marketworld/benchmarks/checkpoints.py | 检查点创建、压缩、完整重放与后缀恢复对比 | test_checkpoint_benchmark.py |
 | docs/ | 设计、规则、路线、基线数据 | 与源代码同步 |
 
 数据流：参赛请求 -> RunManager -> ExperimentRun -> Market/Exchange/PortfolioLedger -> 持久化时间线和回执 -> 重放/评价。API 不是业务逻辑的归宿。运行中的状态所有权属于 RunManager；get_run 返回的是内部对象，不可绕开 RunManager 直接变更持久化实验。
