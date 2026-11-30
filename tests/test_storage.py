@@ -164,7 +164,7 @@ def test_storage_uses_wal_and_reports_allocated_size(tmp_path) -> None:
     stats = store.database_stats()
 
     assert stats["journal_mode"] == "wal"
-    assert stats["schema_version"] == 3
+    assert stats["schema_version"] == 4
     assert int(stats["allocated_bytes"]) > 0
     assert int(stats["database_file_bytes"]) > 0
     assert int(stats["total_file_bytes"]) >= int(stats["database_file_bytes"])
@@ -285,6 +285,9 @@ def test_schema_v3_omits_duplicate_action_index_and_migrates_v2(tmp_path) -> Non
             "CREATE INDEX timeline_by_action "
             "ON timeline(run_id, participant_id, action_id)"
         )
+        connection.execute("DROP TRIGGER timeline_anchor_after_insert")
+        connection.execute("ALTER TABLE runs DROP COLUMN head_sequence")
+        connection.execute("ALTER TABLE runs DROP COLUMN head_hash")
         connection.execute("PRAGMA user_version = 2")
     store.close()
 
@@ -295,7 +298,7 @@ def test_schema_v3_omits_duplicate_action_index_and_migrates_v2(tmp_path) -> Non
             for row in connection.execute("PRAGMA index_list('timeline')").fetchall()
         }
 
-    assert migrated.database_stats()["schema_version"] == 3
+    assert migrated.database_stats()["schema_version"] == 4
     assert "timeline_by_action" not in index_names
     assert migrated.verify_hash_chain("run-1") is True
     migrated.close()
@@ -360,4 +363,41 @@ def test_v3_action_hash_binds_normalized_identity(tmp_path, column: str) -> None
             ("changed", "run-1"),
         )
     assert store.verify_hash_chain("run-1") is False
+    store.close()
+
+
+@pytest.mark.parametrize("delete_from", [1, 2, 3])
+def test_head_anchor_detects_suffix_truncation(tmp_path, delete_from: int) -> None:
+    store = make_store(tmp_path)
+    store.record_event("run-1", 1, "advance", {}, {})
+    store.record_event("run-1", 2, "advance", {}, {})
+    assert store.verify_hash_chain("run-1")
+    with store.transaction() as connection:
+        connection.execute(
+            "DELETE FROM timeline WHERE run_id = ? AND sequence >= ?",
+            ("run-1", delete_from),
+        )
+    assert not store.verify_hash_chain("run-1")
+    with pytest.raises(sqlite3.IntegrityError, match="head sequence mismatch"):
+        store.record_event("run-1", 3, "advance", {}, {})
+    store.close()
+
+
+def test_anchor_and_append_rollback_together(tmp_path) -> None:
+    store = make_store(tmp_path)
+    with pytest.raises(RuntimeError, match="injected"):
+        with store.transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO timeline(
+                    run_id, sequence, tick, event_type, payload_json, event_hash, created_at
+                ) VALUES ('run-1', 2, 0, 'test', '{}', ?, 'test')
+                """,
+                (b"x" * 32,),
+            )
+            raise RuntimeError("injected")
+    assert len(store.timeline("run-1")) == 1
+    assert store.verify_hash_chain("run-1")
+    assert store.record_event("run-1", 1, "advance", {}, {}) == 2
+    assert store.verify_hash_chain("run-1")
     store.close()

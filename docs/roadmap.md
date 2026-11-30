@@ -31,7 +31,9 @@
 - [x] Streaming hash-chain verification and bounded-batch timeline replay.
 - [x] On-demand historical receipt loading instead of recovery-time receipt caching.
 - [ ] Multi-process run ownership and lease enforcement.
-- [ ] Durable timeline-head anchoring and exported run manifest.
+- [x] Transactional local timeline-head anchor and suffix truncation detection.
+- [x] Durable receipt cache elimination and uncertain-write quarantine.
+- [ ] Independently anchored exported run manifest.
 
 ## M4 — scenarios, valuation and evaluation
 - [x] Seeded, domain-isolated RNG streams.

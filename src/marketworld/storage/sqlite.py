@@ -26,7 +26,7 @@ class SQLiteStore:
     checkpoints are stored separately as compressed opaque blobs.
     """
 
-    SCHEMA_VERSION = 3
+    SCHEMA_VERSION = 4
 
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
@@ -70,7 +70,9 @@ class SQLiteStore:
                     status TEXT NOT NULL,
                     current_tick INTEGER NOT NULL CHECK (current_tick >= 0),
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    head_sequence INTEGER NOT NULL DEFAULT 0,
+                    head_hash BLOB
                 ) WITHOUT ROWID;
 
                 CREATE TABLE IF NOT EXISTS participants (
@@ -141,7 +143,16 @@ class SQLiteStore:
                     FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
                 ) WITHOUT ROWID;
 
-                PRAGMA user_version = 3;
+                CREATE TRIGGER timeline_anchor_after_insert
+                AFTER INSERT ON timeline
+                BEGIN
+                    UPDATE runs
+                    SET head_sequence = NEW.sequence, head_hash = NEW.event_hash
+                    WHERE run_id = NEW.run_id AND head_sequence = NEW.sequence - 1;
+                    SELECT CASE WHEN changes() != 1
+                        THEN RAISE(ABORT, 'timeline head sequence mismatch') END;
+                END;
+                PRAGMA user_version = 4;
                 COMMIT;
                 """
                 try:
@@ -165,6 +176,40 @@ class SQLiteStore:
                     connection.execute("DROP INDEX IF EXISTS timeline_by_action")
                     connection.execute("PRAGMA user_version = 3")
                 self._connection.execute("PRAGMA incremental_vacuum")
+                version = 3
+
+            if version == 3:
+                with self.transaction() as connection:
+                    connection.execute(
+                        "ALTER TABLE runs ADD COLUMN head_sequence INTEGER NOT NULL DEFAULT 0"
+                    )
+                    connection.execute("ALTER TABLE runs ADD COLUMN head_hash BLOB")
+                    connection.execute(
+                        """
+                        UPDATE runs SET
+                            head_sequence = COALESCE((
+                                SELECT MAX(sequence) FROM timeline
+                                WHERE timeline.run_id = runs.run_id
+                            ), 0),
+                            head_hash = (
+                                SELECT event_hash FROM timeline
+                                WHERE timeline.run_id = runs.run_id
+                                ORDER BY sequence DESC LIMIT 1
+                            )
+                        """
+                    )
+                    connection.execute(
+                        """CREATE TRIGGER timeline_anchor_after_insert
+                        AFTER INSERT ON timeline
+                        BEGIN
+                            UPDATE runs
+                            SET head_sequence = NEW.sequence, head_hash = NEW.event_hash
+                            WHERE run_id = NEW.run_id AND head_sequence = NEW.sequence - 1;
+                            SELECT CASE WHEN changes() != 1
+                                THEN RAISE(ABORT, 'timeline head sequence mismatch') END;
+                        END"""
+                    )
+                    connection.execute("PRAGMA user_version = 4")
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -173,11 +218,11 @@ class SQLiteStore:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
                 yield self._connection
-            except Exception:
-                self._connection.rollback()
-                raise
-            else:
                 self._connection.commit()
+            except BaseException:
+                if self._connection.in_transaction:
+                    self._connection.rollback()
+                raise
 
     def create_run(self, run_id: str, config: Mapping[str, object]) -> None:
         now = self._now()
@@ -669,9 +714,15 @@ class SQLiteStore:
         }
 
     def verify_hash_chain(self, run_id: str) -> bool:
-        """Verify the timeline and normalized fills with bounded auxiliary memory."""
+        """Verify the timeline, normalized fills, and local committed head."""
         with self._lock:
             self._ensure_open()
+            anchor = self._connection.execute(
+                "SELECT head_sequence, head_hash FROM runs WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+            if anchor is None:
+                return False
             timeline_cursor = self._connection.execute(
                 """
                 SELECT sequence, tick, event_type, payload_json, accepted,
@@ -760,7 +811,12 @@ class SQLiteStore:
                     return False
                 previous_hash = actual
 
-            return next_trade is None
+            return (
+                next_trade is None
+                and expected_sequence > 1
+                and int(anchor["head_sequence"]) == expected_sequence - 1
+                and anchor["head_hash"] == previous_hash
+            )
 
     def database_stats(self) -> dict[str, int | str]:
         with self._lock:

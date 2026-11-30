@@ -1,3 +1,5 @@
+import pytest
+
 import json
 import sqlite3
 
@@ -406,4 +408,62 @@ def test_rejected_cross_participant_cancel_replays_without_changing_order(tmp_pa
     assert recovered.receipt(seller, "deny") == rejected
     assert recovered.observation(buyer).account.reserved_cash_minor == 200
     assert recovered.cancel_order(buyer, "allow", "bid").accepted
+    reopened.close()
+
+
+def test_durable_receipt_queries_and_retries_do_not_grow_cache(tmp_path) -> None:
+    store = SQLiteStore(tmp_path / "cache.sqlite3")
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    token = manager.register_participant("durable-run", "buyer", cash_minor=10000)
+    buyer = manager.authenticate("durable-run", token)
+    manager.start_run("durable-run")
+    for index in range(20):
+        action = f"action-{index}"
+        order = f"bid-{index}"
+        receipt = manager.submit_order(buyer, action, order, "ACME", Side.BUY, 100, 1)
+        assert receipt.accepted
+        assert manager.receipt(buyer, action) == receipt
+        assert manager.submit_order(buyer, action, order, "ACME", Side.BUY, 100, 1) == receipt
+    assert manager._receipts == {}
+    store.close()
+
+
+@pytest.mark.parametrize("after_commit", [False, True])
+def test_uncertain_action_commit_quarantines_until_restart(
+    tmp_path, monkeypatch, after_commit: bool
+) -> None:
+    path = tmp_path / "fault.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    token = manager.register_participant("durable-run", "buyer", cash_minor=1000)
+    buyer = manager.authenticate("durable-run", token)
+    manager.start_run("durable-run")
+    original = store.record_action
+
+    def fail(*args, **kwargs):
+        if after_commit:
+            original(*args, **kwargs)
+        raise OSError("injected persistence error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "record_action", fail)
+        with pytest.raises(StorageError, match="failed to persist action"):
+            manager.submit_order(buyer, "action", "bid", "ACME", Side.BUY, 100, 1)
+        with pytest.raises(StorageError, match="quarantined"):
+            manager.observation(buyer)
+        with pytest.raises(StorageError, match="quarantined"):
+            manager.submit_order(buyer, "other", "bid2", "ACME", Side.BUY, 100, 1)
+    store.close()
+
+    reopened = SQLiteStore(path)
+    recovered = RunManager(reopened)
+    buyer = recovered.authenticate("durable-run", token)
+    expected = 100 if after_commit else 0
+    assert recovered.observation(buyer).account.reserved_cash_minor == expected
+    receipt = recovered.submit_order(buyer, "action", "bid", "ACME", Side.BUY, 100, 1)
+    assert receipt.accepted
+    assert recovered.observation(buyer).account.reserved_cash_minor == 100
+    assert reopened.verify_hash_chain("durable-run")
     reopened.close()

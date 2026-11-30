@@ -222,3 +222,10 @@ The timeline reader now exposes a bounded-batch iterator. Recovery consumes this
 Recovery no longer performs a separate `action_record` lookup for each action and no longer caches every historical receipt in the in-memory receipt dictionary. Historical receipts remain durable and are loaded on demand through the existing receipt API.
 
 This changes recovery's auxiliary verification/replay memory from run-history-proportional collections toward bounded cursor batches plus the actual reconstructed market state and participant registry. It does not make the market's authoritative state itself constant-memory: order IDs, participants, reservations, and active market state still scale with the simulated world.
+
+
+## Local head anchor and failure containment
+
+Schema v4 maintains the sequence and digest of the last committed timeline row in the run record. The INSERT trigger updates the anchor inside the append transaction and rejects noncontiguous appends; verification checks the final sequence and digest. This detects suffix loss relative to intact run metadata, not coordinated database rewriting. Migration anchors the extant legacy history, not a retroactive proof of its completeness. No extra history row is required, but each append modifies run metadata and must be profiled.
+
+Durable receipt queries and retries use SQLite rather than an unbounded duplicate Python dictionary. On an uncertain persistence outcome the manager quarantines that run from subsequent observations and new mutations until restart/replay; existing durable receipt retrieval remains available. This is failure containment, not yet the full plan-record-apply design, nor multi-process ownership. The in-memory-only manager retains receipts for idempotency.

@@ -129,6 +129,7 @@ class RunManager:
         self._runs: dict[str, ExperimentRun] = {}
         self._principals_by_digest: dict[bytes, ParticipantPrincipal] = {}
         self._receipts: dict[tuple[str, str, str], tuple[str, ActionReceipt]] = {}
+        self._quarantined: set[str] = set()
         self._lock = RLock()
         if self._store is not None and recover:
             self._restore_from_store()
@@ -165,7 +166,7 @@ class RunManager:
                         run_id, participant_id, digest, scopes, cash_minor, positions or {}
                     )
                 except Exception as exc:
-                    run.mark_failed(f"participant persistence failure: {exc}")
+                    self._quarantine(run, exc)
                     raise
             self._principals_by_digest[digest] = ParticipantPrincipal(
                 run_id, participant_id, frozenset(scopes)
@@ -187,6 +188,7 @@ class RunManager:
                         {"scheduled": True},
                     )
                 except Exception as exc:
+                    self._quarantine(run, exc)
                     raise StorageError("failed to persist scenario event") from exc
             try:
                 run.schedule_scenario_event(event, self._scenario_registry)
@@ -409,9 +411,7 @@ class RunManager:
             if self._store is not None:
                 record = self._store.action_record(*key)
                 if record is not None:
-                    receipt = self._receipt_from_record(record)
-                    self._receipts[key] = (str(record["request_hash"]), receipt)
-                    return receipt
+                    return self._receipt_from_record(record)
             raise ReceiptNotFoundError(f"receipt not found: {action_id}")
 
     def _idempotent(
@@ -443,9 +443,7 @@ class RunManager:
                         raise IdempotencyConflictError(
                             "Idempotency-Key was already used with a different request"
                         )
-                    receipt = self._receipt_from_record(record)
-                    self._receipts[key] = (fingerprint, receipt)
-                    return receipt
+                    return self._receipt_from_record(record)
 
             run = self._run_for(principal.run_id)
             try:
@@ -500,10 +498,11 @@ class RunManager:
                         run_status=run.status.value,
                     )
                 except Exception as exc:
-                    run.mark_failed(f"action persistence failure: {exc}")
+                    self._quarantine(run, exc)
                     raise StorageError("failed to persist action and receipt") from exc
 
-            self._receipts[key] = (fingerprint, receipt)
+            if self._store is None:
+                self._receipts[key] = (fingerprint, receipt)
             return receipt
 
     def _restore_from_store(self) -> None:
@@ -707,20 +706,29 @@ class RunManager:
                 run_status=run.status.value,
             )
         except Exception as exc:
-            run.mark_failed(f"run transition persistence failure: {exc}")
+            self._quarantine(run, exc)
             raise StorageError("failed to persist run transition") from exc
 
     def _persist_failure(self, run: ExperimentRun, error: Exception) -> None:
         if self._store is None:
             return
-        self._store.record_event(
-            run.config.run_id,
-            run.current_tick,
-            "failure",
-            {"reason": f"{type(error).__name__}: {error}"},
-            {"status": RunStatus.FAILED.value},
-            run_status=RunStatus.FAILED.value,
-        )
+        try:
+            self._store.record_event(
+                run.config.run_id,
+                run.current_tick,
+                "failure",
+                {"reason": f"{type(error).__name__}: {error}"},
+                {"status": RunStatus.FAILED.value},
+                run_status=RunStatus.FAILED.value,
+            )
+        except Exception as exc:
+            self._quarantine(run, exc)
+            raise StorageError("failed to persist run failure") from exc
+
+    def _quarantine(self, run: ExperimentRun, error: Exception) -> None:
+        """Never expose speculative state after an uncertain persistence outcome."""
+        self._quarantined.add(run.config.run_id)
+        run.mark_failed(f"persistence outcome uncertain: {error}")
 
     @staticmethod
     def _config_payload(config: ExperimentConfig) -> dict[str, object]:
@@ -821,6 +829,8 @@ class RunManager:
         )
 
     def _run_for(self, run_id: str) -> ExperimentRun:
+        if run_id in self._quarantined:
+            raise StorageError("run quarantined; restart from durable evidence")
         try:
             return self._runs[run_id]
         except KeyError as exc:
