@@ -4,6 +4,7 @@ from pathlib import Path
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
+from marketworld.runs.checkpoint import decode_checkpoint
 from marketworld.runs.experiment import ExperimentConfig, RunStatus
 from marketworld.scenarios.events import ScenarioEvent
 from marketworld.storage.sqlite import SQLiteStore
@@ -67,6 +68,17 @@ def prepare_checkpointed_run(path: Path) -> tuple[dict[str, str], dict[str, obje
     assert checkpoint_sequence == store.timeline_head_sequence("checkpoint-durable")
     checkpoint = store.latest_checkpoint("checkpoint-durable")
     assert checkpoint is not None and checkpoint["valid"] is True
+    envelope = decode_checkpoint(checkpoint["state_blob"])
+    run_state = envelope["run_state"]
+    assert isinstance(run_state, dict)
+    market = run_state["market"]
+    assert isinstance(market, dict)
+    exchange = market["exchange"]
+    assert isinstance(exchange, dict)
+    ledger = exchange["ledger"]
+    assert isinstance(ledger, dict)
+    assert ledger["journal_externalized"] is True
+    assert "journal" not in ledger
     streamed = next(store.iter_recent_checkpoints("checkpoint-durable"), None)
     assert streamed == checkpoint
     assert store.recent_checkpoints("checkpoint-durable") == (checkpoint,)
