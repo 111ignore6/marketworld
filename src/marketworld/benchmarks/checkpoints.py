@@ -43,7 +43,7 @@ from marketworld.storage.sqlite import SQLiteStore
 RUN_ID = "checkpoint-profile"
 INSTRUMENT_ID = "MW-CHECKPOINT"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 1
+PROFILE_VERSION = 2
 
 
 class _TimedSQLiteStore(SQLiteStore):
@@ -383,7 +383,7 @@ def run_checkpoint_profile(workdir: Path, pairs: int) -> dict[str, object]:
     checkpoint_seconds = float(checkpoint_seconds_value)
     full_seconds = float(full_seconds_value)
     return {
-        "profile_version": PROFILE_VERSION + 1,
+        "profile_version": PROFILE_VERSION,
         "environment": {
             "python": sys.version.split()[0],
             "platform": platform.platform(),
