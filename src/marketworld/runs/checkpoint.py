@@ -1,0 +1,851 @@
+"""Versioned, JSON-only experiment state snapshots.
+
+Checkpoints deliberately avoid pickle. They capture only registered scenario
+events, validate accounting and order-book invariants on restore, and reject
+opaque callback events that cannot be reconstructed deterministically.
+"""
+
+from __future__ import annotations
+
+import json
+import zlib
+from collections import defaultdict
+from hashlib import sha256
+from heapq import heapify
+from random import Random
+from typing import Any, cast
+
+from marketworld.evaluation.metrics import EquityPoint
+from marketworld.market.accounting import (
+    AccountState,
+    JournalEntry,
+    JournalPosting,
+    OrderReservation,
+    PortfolioLedger,
+)
+from marketworld.market.exchange import Exchange
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.market.market import Market, _InstrumentState
+from marketworld.market.models import Order, Side, Trade
+from marketworld.market.order_book import OrderBook, _RestingOrder
+from marketworld.runs.experiment import (
+    EQUITY_SAMPLING_POLICY,
+    ExperimentConfig,
+    ExperimentRun,
+    EquitySample,
+    RunStatus,
+)
+from marketworld.scenarios.events import ScenarioEvent, ScenarioEventRegistry
+from marketworld.scenarios.randomness import SeededRandomStreams
+from marketworld.simulation.kernel import ScheduledEvent, SimulationKernel
+
+
+CHECKPOINT_SCHEMA_VERSION = 1
+CHECKPOINT_COMPRESSION = "zlib-json-v1"
+MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024
+
+
+class CheckpointError(ValueError):
+    """A checkpoint is unsupported, malformed, or violates a domain invariant."""
+
+
+def _integer(value: object, field: str, minimum: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise CheckpointError(f"{field} must be an integer")
+    if minimum is not None and value < minimum:
+        raise CheckpointError(f"{field} must be at least {minimum}")
+    return value
+
+
+def _text(value: object, field: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise CheckpointError(f"{field} must be a non-empty string")
+    return value
+
+
+def _mapping(value: object, field: str) -> dict[str, object]:
+    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
+        raise CheckpointError(f"{field} must be an object")
+    return cast(dict[str, object], value)
+
+
+def _sequence(value: object, field: str) -> list[object]:
+    if not isinstance(value, list):
+        raise CheckpointError(f"{field} must be an array")
+    return cast(list[object], value)
+
+
+def _optional_integer(value: object, field: str) -> int | None:
+    return None if value is None else _integer(value, field, 0)
+
+
+def _config_record(config: ExperimentConfig) -> dict[str, object]:
+    return {
+        "run_id": config.run_id,
+        "seed": config.seed,
+        "duration_ticks": config.duration_ticks,
+        "fee_bps": config.fee_bps,
+        "equity_sample_interval_ticks": config.equity_sample_interval_ticks,
+        "equity_sampling_policy": (
+            EQUITY_SAMPLING_POLICY
+            if config.equity_sample_interval_ticks is not None
+            else None
+        ),
+        "instruments": [
+            {
+                "instrument_id": item.instrument_id,
+                "name": item.name,
+                "lot_size": item.lot_size,
+                "min_price_ticks": item.min_price_ticks,
+                "max_price_ticks": item.max_price_ticks,
+                "initial_price_ticks": item.initial_price_ticks,
+            }
+            for item in config.instruments
+        ],
+    }
+
+
+def config_fingerprint(config: ExperimentConfig) -> str:
+    encoded = json.dumps(
+        _config_record(config), sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
+
+
+def _order_record(order: Order) -> dict[str, object]:
+    return {
+        "order_id": order.order_id,
+        "participant_id": order.participant_id,
+        "instrument_id": order.instrument_id,
+        "side": order.side.value,
+        "price_ticks": order.price_ticks,
+        "quantity": order.quantity,
+        "submitted_at": order.submitted_at,
+    }
+
+
+def _order_from_record(value: object) -> Order:
+    data = _mapping(value, "order")
+    try:
+        return Order(
+            order_id=_text(data["order_id"], "order.order_id"),
+            participant_id=_text(data["participant_id"], "order.participant_id"),
+            instrument_id=_text(data["instrument_id"], "order.instrument_id"),
+            side=Side(_text(data["side"], "order.side")),
+            price_ticks=_integer(data["price_ticks"], "order.price_ticks", 1),
+            quantity=_integer(data["quantity"], "order.quantity", 1),
+            submitted_at=_integer(data["submitted_at"], "order.submitted_at", 0),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CheckpointError("invalid order in checkpoint") from exc
+
+
+def _trade_record(trade: Trade) -> dict[str, object]:
+    return {
+        "trade_id": trade.trade_id,
+        "instrument_id": trade.instrument_id,
+        "buyer_id": trade.buyer_id,
+        "seller_id": trade.seller_id,
+        "price_ticks": trade.price_ticks,
+        "quantity": trade.quantity,
+        "buy_order_id": trade.buy_order_id,
+        "sell_order_id": trade.sell_order_id,
+        "executed_at": trade.executed_at,
+    }
+
+
+def _account_record(account: AccountState) -> dict[str, object]:
+    return {
+        "account_id": account.account_id,
+        "cash_minor": account.cash_minor,
+        "positions": dict(sorted(account.positions.items())),
+        "reserved_cash_minor": account.reserved_cash_minor,
+        "reserved_positions": dict(sorted(account.reserved_positions.items())),
+    }
+
+
+def _ledger_record(ledger: PortfolioLedger) -> dict[str, object]:
+    return {
+        "fee_bps": ledger.fee_bps,
+        "entry_sequence": ledger._entry_sequence,
+        "accounts": [
+            _account_record(ledger._accounts[key]) for key in sorted(ledger._accounts)
+        ],
+        "reservations": [
+            {
+                "order_id": item.order_id,
+                "participant_id": item.participant_id,
+                "side": item.side.value,
+                "instrument_id": item.instrument_id,
+                "limit_price_ticks": item.limit_price_ticks,
+                "remaining_quantity": item.remaining_quantity,
+                "cash_reserved_minor": item.cash_reserved_minor,
+            }
+            for item in sorted(ledger._reservations.values(), key=lambda item: item.order_id)
+        ],
+        "journal": [
+            {
+                "entry_id": entry.entry_id,
+                "reason": entry.reason,
+                "reference_id": entry.reference_id,
+                "postings": [
+                    {
+                        "account_id": posting.account_id,
+                        "asset": posting.asset,
+                        "delta": posting.delta,
+                    }
+                    for posting in entry.postings
+                ],
+            }
+            for entry in ledger._journal
+        ],
+    }
+
+
+def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
+    data = _mapping(value, "ledger")
+    fee_bps = _integer(data.get("fee_bps"), "ledger.fee_bps", 0)
+    if fee_bps > 10_000:
+        raise CheckpointError("ledger.fee_bps exceeds 10000")
+    ledger = PortfolioLedger(fee_bps)
+    accounts: dict[str, AccountState] = {}
+    for raw in _sequence(data.get("accounts"), "ledger.accounts"):
+        item = _mapping(raw, "ledger account")
+        account_id = _text(item.get("account_id"), "account.account_id")
+        positions_raw = _mapping(item.get("positions"), "account.positions")
+        reserved_raw = _mapping(
+            item.get("reserved_positions"), "account.reserved_positions"
+        )
+        positions = {
+            _text(key, "position instrument"): _integer(amount, "position quantity")
+            for key, amount in positions_raw.items()
+        }
+        reserved_positions = {
+            _text(key, "reserved instrument"): _integer(
+                amount, "reserved position quantity", 1
+            )
+            for key, amount in reserved_raw.items()
+        }
+        if set(positions).difference(instrument_ids) or set(reserved_positions).difference(
+            instrument_ids
+        ):
+            raise CheckpointError(f"account {account_id} contains an unknown instrument")
+        if account_id in accounts:
+            raise CheckpointError(f"duplicate account {account_id}")
+        cash = _integer(item.get("cash_minor"), "account.cash_minor")
+        reserved_cash = _integer(
+            item.get("reserved_cash_minor"), "account.reserved_cash_minor", 0
+        )
+        if not account_id.startswith("SYSTEM:"):
+            if cash < 0 or any(amount < 0 for amount in positions.values()):
+                raise CheckpointError(f"participant account {account_id} has negative assets")
+            if reserved_cash > cash or any(
+                amount > positions.get(instrument_id, 0)
+                for instrument_id, amount in reserved_positions.items()
+            ):
+                raise CheckpointError(f"account {account_id} over-reserves assets")
+        elif reserved_cash or reserved_positions:
+            raise CheckpointError("system accounts cannot hold reservations")
+        accounts[account_id] = AccountState(
+            account_id, cash, positions, reserved_cash, reserved_positions
+        )
+    if not {"SYSTEM:ISSUANCE", "SYSTEM:FEES"}.issubset(accounts):
+        raise CheckpointError("ledger is missing required system accounts")
+
+    reservations: dict[str, OrderReservation] = {}
+    for raw in _sequence(data.get("reservations"), "ledger.reservations"):
+        item = _mapping(raw, "reservation")
+        order_id = _text(item.get("order_id"), "reservation.order_id")
+        participant_id = _text(item.get("participant_id"), "reservation.participant_id")
+        instrument_id = _text(item.get("instrument_id"), "reservation.instrument_id")
+        if participant_id not in accounts or participant_id.startswith("SYSTEM:"):
+            raise CheckpointError(f"reservation {order_id} has an invalid owner")
+        if instrument_id not in instrument_ids:
+            raise CheckpointError(f"reservation {order_id} has an unknown instrument")
+        try:
+            side = Side(_text(item.get("side"), "reservation.side"))
+        except ValueError as exc:
+            raise CheckpointError(f"reservation {order_id} has an invalid side") from exc
+        cash_reserved = _integer(
+            item.get("cash_reserved_minor"), "reservation.cash_reserved_minor", 0
+        )
+        if side is Side.SELL and cash_reserved != 0:
+            raise CheckpointError(f"sell reservation {order_id} cannot reserve cash")
+        if order_id in reservations:
+            raise CheckpointError(f"duplicate reservation {order_id}")
+        reservations[order_id] = OrderReservation(
+            order_id=order_id,
+            participant_id=participant_id,
+            side=side,
+            instrument_id=instrument_id,
+            limit_price_ticks=_integer(
+                item.get("limit_price_ticks"), "reservation.limit_price_ticks", 1
+            ),
+            remaining_quantity=_integer(
+                item.get("remaining_quantity"), "reservation.remaining_quantity", 1
+            ),
+            cash_reserved_minor=cash_reserved,
+        )
+
+    journal: list[JournalEntry] = []
+    journal_balances: dict[tuple[str, str], int] = defaultdict(int)
+    for index, raw in enumerate(_sequence(data.get("journal"), "ledger.journal"), start=1):
+        item = _mapping(raw, "journal entry")
+        postings: list[JournalPosting] = []
+        for posting_raw in _sequence(item.get("postings"), "journal postings"):
+            posting = _mapping(posting_raw, "journal posting")
+            account_id = _text(posting.get("account_id"), "posting.account_id")
+            asset = _text(posting.get("asset"), "posting.asset")
+            delta = _integer(posting.get("delta"), "posting.delta")
+            if account_id not in accounts:
+                raise CheckpointError(f"journal references unknown account {account_id}")
+            if asset != "CASH" and not (
+                asset.startswith("POSITION:")
+                and asset.removeprefix("POSITION:") in instrument_ids
+            ):
+                raise CheckpointError(f"journal references unknown asset {asset}")
+            postings.append(JournalPosting(account_id, asset, delta))
+            journal_balances[(account_id, asset)] += delta
+        try:
+            PortfolioLedger._validate_balanced(postings)
+        except RuntimeError as exc:
+            raise CheckpointError("journal contains an unbalanced entry") from exc
+        entry_id = _text(item.get("entry_id"), "journal.entry_id")
+        if entry_id != f"J{index:012d}":
+            raise CheckpointError("journal entry sequence is not contiguous")
+        journal.append(
+            JournalEntry(
+                entry_id,
+                _text(item.get("reason"), "journal.reason"),
+                _text(item.get("reference_id"), "journal.reference_id"),
+                tuple(postings),
+            )
+        )
+
+    entry_sequence = _integer(data.get("entry_sequence"), "ledger.entry_sequence", 0)
+    if entry_sequence != len(journal):
+        raise CheckpointError("ledger journal cursor does not match its entries")
+
+    # Reconcile settled balances from the append-only accounting journal.
+    for account_id, account in accounts.items():
+        expected_cash = journal_balances[(account_id, "CASH")]
+        if account.cash_minor != expected_cash:
+            raise CheckpointError(f"cash balance does not reconcile for {account_id}")
+        position_assets = {
+            asset.removeprefix("POSITION:")
+            for owner, asset in journal_balances
+            if owner == account_id and asset.startswith("POSITION:")
+        }
+        for instrument_id in set(account.positions).union(position_assets):
+            if account.positions.get(instrument_id, 0) != journal_balances[
+                (account_id, f"POSITION:{instrument_id}")
+            ]:
+                raise CheckpointError(
+                    f"position balance does not reconcile for {account_id}/{instrument_id}"
+                )
+
+    reserved_cash: dict[str, int] = defaultdict(int)
+    reserved_positions: dict[tuple[str, str], int] = defaultdict(int)
+    for reservation in reservations.values():
+        if reservation.side is Side.BUY:
+            reserved_cash[reservation.participant_id] += reservation.cash_reserved_minor
+        else:
+            reserved_positions[
+                (reservation.participant_id, reservation.instrument_id)
+            ] += reservation.remaining_quantity
+    for account_id, account in accounts.items():
+        if account.reserved_cash_minor != reserved_cash[account_id]:
+            raise CheckpointError(f"cash reservations do not reconcile for {account_id}")
+        for instrument_id in instrument_ids:
+            if account.reserved_positions.get(instrument_id, 0) != reserved_positions[
+                (account_id, instrument_id)
+            ]:
+                raise CheckpointError(
+                    f"position reservations do not reconcile for {account_id}/{instrument_id}"
+                )
+
+    ledger._accounts = accounts
+    ledger._reservations = reservations
+    ledger._journal = journal
+    ledger._entry_sequence = entry_sequence
+    return ledger
+
+
+def _market_record(market: Market) -> dict[str, object]:
+    exchange = market._exchange
+    books: dict[str, object] = {}
+    for instrument_id in exchange.instrument_ids:
+        book = exchange._books[instrument_id]
+        books[instrument_id] = {
+            "next_sequence": book._next_sequence,
+            "next_trade_number": book._next_trade_number,
+            "resting_orders": [
+                {
+                    "order": _order_record(item.order),
+                    "remaining": item.remaining,
+                    "sequence": item.sequence,
+                }
+                for item in sorted(book._resting.values(), key=lambda item: item.sequence)
+            ],
+        }
+    states = {
+        instrument_id: {
+            "last_price_ticks": state.last_price_ticks,
+            "open_price_ticks": state.open_price_ticks,
+            "high_price_ticks": state.high_price_ticks,
+            "low_price_ticks": state.low_price_ticks,
+            "cumulative_volume": state.cumulative_volume,
+            "cumulative_turnover_minor": state.cumulative_turnover_minor,
+            "last_trade_tick": state.last_trade_tick,
+            "trading_halted": state.trading_halted,
+            "halt_reason": state.halt_reason,
+        }
+        for instrument_id, state in market._states.items()
+    }
+    return {
+        "revision": market._revision,
+        "instrument_states": states,
+        "exchange": {
+            "instrument_ids": list(exchange.instrument_ids),
+            "seen_order_ids": sorted(exchange._seen_order_ids),
+            "live_order_instrument": dict(sorted(exchange._live_order_instrument.items())),
+            "books": books,
+            "ledger": _ledger_record(exchange._ledger),
+        },
+    }
+
+
+def _restore_market(
+    config: ExperimentConfig, value: object, current_tick: int
+) -> Market:
+    data = _mapping(value, "market")
+    revision = _integer(data.get("revision"), "market.revision", 0)
+    market = Market(config.instruments, fee_bps=config.fee_bps)
+    states_raw = _mapping(data.get("instrument_states"), "market.instrument_states")
+    if set(states_raw) != set(market.instrument_ids):
+        raise CheckpointError("checkpoint instrument-state set does not match configuration")
+    restored_states: dict[str, _InstrumentState] = {}
+    for spec in config.instruments:
+        item = _mapping(states_raw[spec.instrument_id], "instrument state")
+        last_trade_tick = _optional_integer(
+            item.get("last_trade_tick"), "instrument.last_trade_tick"
+        )
+        if last_trade_tick is not None and last_trade_tick > current_tick:
+            raise CheckpointError("instrument last trade is ahead of simulation time")
+        halted = item.get("trading_halted")
+        if not isinstance(halted, bool):
+            raise CheckpointError("instrument.trading_halted must be boolean")
+        reason = item.get("halt_reason")
+        if reason is not None and not isinstance(reason, str):
+            raise CheckpointError("instrument.halt_reason must be a string or null")
+        if halted and (not isinstance(reason, str) or not reason.strip()):
+            raise CheckpointError("halted instrument is missing its halt reason")
+        if not halted and reason is not None:
+            raise CheckpointError("active instrument cannot retain a halt reason")
+        price_values: dict[str, int | None] = {}
+        for field in (
+            "last_price_ticks", "open_price_ticks", "high_price_ticks", "low_price_ticks"
+        ):
+            price_values[field] = _optional_integer(item.get(field), f"instrument.{field}")
+            if price_values[field] is not None and price_values[field] <= 0:
+                raise CheckpointError(f"instrument.{field} must be positive")
+        volume = _integer(item.get("cumulative_volume"), "instrument.cumulative_volume", 0)
+        turnover = _integer(
+            item.get("cumulative_turnover_minor"),
+            "instrument.cumulative_turnover_minor",
+            0,
+        )
+        if (volume == 0) != (last_trade_tick is None):
+            raise CheckpointError("instrument volume and last trade tick disagree")
+        if volume == 0 and turnover != 0:
+            raise CheckpointError("instrument turnover exists without trades")
+        restored_states[spec.instrument_id] = _InstrumentState(
+            spec=spec,
+            last_price_ticks=price_values["last_price_ticks"],
+            open_price_ticks=price_values["open_price_ticks"],
+            high_price_ticks=price_values["high_price_ticks"],
+            low_price_ticks=price_values["low_price_ticks"],
+            cumulative_volume=volume,
+            cumulative_turnover_minor=turnover,
+            last_trade_tick=last_trade_tick,
+            trading_halted=halted,
+            halt_reason=reason,
+        )
+
+    exchange_data = _mapping(data.get("exchange"), "market.exchange")
+    instrument_ids = tuple(
+        _text(item, "exchange.instrument_id")
+        for item in _sequence(exchange_data.get("instrument_ids"), "exchange.instrument_ids")
+    )
+    if instrument_ids != market.instrument_ids:
+        raise CheckpointError("exchange instrument ordering does not match configuration")
+    seen_raw = _sequence(exchange_data.get("seen_order_ids"), "exchange.seen_order_ids")
+    seen_ids = [_text(item, "seen order id") for item in seen_raw]
+    if len(seen_ids) != len(set(seen_ids)):
+        raise CheckpointError("duplicate seen order id")
+    seen_set = set(seen_ids)
+    books_raw = _mapping(exchange_data.get("books"), "exchange.books")
+    if set(books_raw) != set(instrument_ids):
+        raise CheckpointError("checkpoint order-book set does not match exchange")
+    exchange = Exchange(instrument_ids, fee_bps=config.fee_bps)
+    exchange._seen_order_ids = seen_set
+    restored_books: dict[str, OrderBook] = {}
+    for instrument_id in instrument_ids:
+        book_data = _mapping(books_raw[instrument_id], "order book")
+        book = OrderBook(instrument_id, seen_set)
+        book._next_sequence = _integer(
+            book_data.get("next_sequence"), "book.next_sequence", 0
+        )
+        book._next_trade_number = _integer(
+            book_data.get("next_trade_number"), "book.next_trade_number", 0
+        )
+        sequences: set[int] = set()
+        for raw in _sequence(book_data.get("resting_orders"), "book.resting_orders"):
+            item = _mapping(raw, "resting order")
+            order = _order_from_record(item.get("order"))
+            remaining = _integer(item.get("remaining"), "resting.remaining", 1)
+            sequence = _integer(item.get("sequence"), "resting.sequence", 0)
+            if order.instrument_id != instrument_id or order.order_id not in seen_set:
+                raise CheckpointError("resting order does not belong to this order book")
+            if remaining > order.quantity or sequence >= book._next_sequence:
+                raise CheckpointError("resting order has invalid remaining quantity or sequence")
+            if sequence in sequences or order.order_id in book._resting:
+                raise CheckpointError("duplicate resting order sequence or id")
+            if order.submitted_at > current_tick:
+                raise CheckpointError("resting order is dated after simulation time")
+            sequences.add(sequence)
+            resting = _RestingOrder(order, remaining, sequence)
+            book._resting[order.order_id] = resting
+            book._active_count[order.side] += 1
+            book._push(resting)
+        restored_books[instrument_id] = book
+    exchange._books = restored_books
+
+    live_raw = _mapping(
+        exchange_data.get("live_order_instrument"), "exchange.live_order_instrument"
+    )
+    live_map = {
+        _text(order_id, "live order id"): _text(instrument_id, "live order instrument")
+        for order_id, instrument_id in live_raw.items()
+    }
+    expected_live = {
+        order_id: instrument_id
+        for instrument_id, book in restored_books.items()
+        for order_id in book._resting
+    }
+    if live_map != expected_live:
+        raise CheckpointError("live-order index does not match resting orders")
+    exchange._live_order_instrument = live_map
+    ledger = _restore_ledger(exchange_data.get("ledger"), set(instrument_ids))
+    if set(ledger._reservations) != set(expected_live):
+        raise CheckpointError("ledger reservations do not match resting orders")
+    for instrument_id, book in restored_books.items():
+        for order_id, resting in book._resting.items():
+            reservation = ledger._reservations[order_id]
+            if (
+                reservation.participant_id != resting.order.participant_id
+                or reservation.side is not resting.order.side
+                or reservation.instrument_id != instrument_id
+                or reservation.limit_price_ticks != resting.order.price_ticks
+                or reservation.remaining_quantity != resting.remaining
+            ):
+                raise CheckpointError(f"reservation does not match resting order {order_id}")
+    exchange._ledger = ledger
+
+    market._states = restored_states
+    market._exchange = exchange
+    market._revision = revision
+    return market
+
+
+def _json_state(value: object) -> object:
+    if isinstance(value, tuple):
+        return [_json_state(item) for item in value]
+    if isinstance(value, list):
+        return [_json_state(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _json_state(item) for key, item in value.items()}
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    raise CheckpointError(f"unsupported random state value: {type(value).__name__}")
+
+
+def _tuple_state(value: object) -> object:
+    if isinstance(value, list):
+        return tuple(_tuple_state(item) for item in value)
+    return value
+
+
+def export_run_state(run: ExperimentRun) -> dict[str, object]:
+    if run.status is RunStatus.FAILED:
+        raise CheckpointError("failed or quarantined runs cannot create checkpoints")
+    kernel = run._kernel
+    pending: list[dict[str, object]] = []
+    for scheduled in kernel.queued_events:
+        event = run._scenario_events_by_sequence.get(scheduled.sequence)
+        if event is None:
+            raise CheckpointError(
+                "checkpoint blocked by an opaque callback event; use typed scenario events"
+            )
+        if (
+            scheduled.tick != event.tick
+            or scheduled.name != f"{event.event_type}:{event.event_id}"
+        ):
+            raise CheckpointError("pending event metadata does not match its typed envelope")
+        pending.append(
+            {
+                "tick": scheduled.tick,
+                "sequence": scheduled.sequence,
+                "name": scheduled.name,
+                "event": event.to_record(),
+            }
+        )
+    rng_streams = {
+        namespace: _json_state(run._random._streams[namespace].getstate())
+        for namespace in run._random.namespaces
+    }
+    equity_samples = {
+        participant_id: [
+            {
+                "tick": sample.point.tick,
+                "equity_minor": sample.point.equity_minor,
+                "market_revision": sample.market_revision,
+            }
+            for sample in samples
+        ]
+        for participant_id, samples in sorted(run._equity_samples.items())
+    }
+    return {
+        "schema_version": CHECKPOINT_SCHEMA_VERSION,
+        "config": _config_record(run.config),
+        "config_fingerprint": config_fingerprint(run.config),
+        "status": run.status.value,
+        "failure_reason": run.failure_reason,
+        "participant_ids": sorted(run._participant_ids),
+        "scenario_event_ids": sorted(run._scenario_event_ids),
+        "market": _market_record(run._market),
+        "kernel": {
+            "now": kernel.now,
+            "events_executed": kernel.events_executed,
+            "next_sequence": kernel.next_sequence,
+            "pending_events": pending,
+        },
+        "random": {
+            "python_state_version": Random.VERSION,
+            "streams": rng_streams,
+        },
+        "equity_samples": equity_samples,
+        "next_equity_tick": run._next_equity_tick,
+    }
+
+
+def restore_run_state(
+    run_class: type[ExperimentRun],
+    config: ExperimentConfig,
+    state: dict[str, object] | Any,
+    registry: ScenarioEventRegistry,
+) -> ExperimentRun:
+    data = _mapping(state, "checkpoint")
+    if _integer(data.get("schema_version"), "checkpoint.schema_version", 1) != (
+        CHECKPOINT_SCHEMA_VERSION
+    ):
+        raise CheckpointError("unsupported checkpoint schema version")
+    if data.get("config") != _config_record(config):
+        raise CheckpointError("checkpoint configuration does not match the run")
+    if data.get("config_fingerprint") != config_fingerprint(config):
+        raise CheckpointError("checkpoint configuration fingerprint mismatch")
+    try:
+        status = RunStatus(_text(data.get("status"), "checkpoint.status"))
+    except ValueError as exc:
+        raise CheckpointError("checkpoint contains an unknown run status") from exc
+    if status is RunStatus.FAILED:
+        raise CheckpointError("failed runs cannot be restored from checkpoints")
+    failure_reason = data.get("failure_reason")
+    if failure_reason is not None:
+        raise CheckpointError("non-failed checkpoint cannot contain a failure reason")
+
+    kernel_data = _mapping(data.get("kernel"), "checkpoint.kernel")
+    now = _integer(kernel_data.get("now"), "kernel.now", 0)
+    if now > config.duration_ticks:
+        raise CheckpointError("checkpoint tick exceeds experiment duration")
+    events_executed = _integer(
+        kernel_data.get("events_executed"), "kernel.events_executed", 0
+    )
+    next_sequence = _integer(kernel_data.get("next_sequence"), "kernel.next_sequence", 0)
+    run = run_class(config)
+    run._status = status
+    run._market = _restore_market(config, data.get("market"), now)
+    participant_ids_raw = _sequence(data.get("participant_ids"), "checkpoint.participant_ids")
+    participant_ids = [_text(item, "participant id") for item in participant_ids_raw]
+    if len(participant_ids) != len(set(participant_ids)):
+        raise CheckpointError("duplicate checkpoint participant id")
+    account_participants = set(run._market._exchange._ledger._accounts).difference(
+        {"SYSTEM:ISSUANCE", "SYSTEM:FEES"}
+    )
+    if set(participant_ids) != account_participants:
+        raise CheckpointError("checkpoint participants do not match ledger accounts")
+    run._participant_ids = set(participant_ids)
+
+    scenario_ids_raw = _sequence(
+        data.get("scenario_event_ids"), "checkpoint.scenario_event_ids"
+    )
+    scenario_ids = [_text(item, "scenario event id") for item in scenario_ids_raw]
+    if len(scenario_ids) != len(set(scenario_ids)):
+        raise CheckpointError("duplicate scenario event id")
+    run._scenario_event_ids = set(scenario_ids)
+
+    kernel = SimulationKernel()
+    kernel.now = now
+    kernel.events_executed = events_executed
+    kernel._next_sequence = next_sequence
+    restored_events: list[ScheduledEvent] = []
+    pending_map: dict[int, ScenarioEvent] = {}
+    event_sequences: set[int] = set()
+    for raw in _sequence(kernel_data.get("pending_events"), "kernel.pending_events"):
+        item = _mapping(raw, "pending event")
+        tick = _integer(item.get("tick"), "pending event tick", now)
+        sequence = _integer(item.get("sequence"), "pending event sequence", 0)
+        name = _text(item.get("name"), "pending event name")
+        if sequence >= next_sequence or sequence in event_sequences:
+            raise CheckpointError("pending event sequence is invalid or duplicated")
+        event = ScenarioEvent.from_record(
+            _mapping(item.get("event"), "pending event envelope")
+        )
+        if (
+            event.tick != tick
+            or name != f"{event.event_type}:{event.event_id}"
+            or event.event_id not in run._scenario_event_ids
+            or event.event_id in {pending.event_id for pending in pending_map.values()}
+        ):
+            raise CheckpointError("pending event does not match its checkpoint envelope")
+        try:
+            registry.validate(run, event)
+        except Exception as exc:
+            raise CheckpointError(
+                f"pending event handler is unavailable: {event.event_type} v{event.schema_version}"
+            ) from exc
+
+        def dispatch(
+            _: SimulationKernel, scheduled_sequence: int = sequence,
+            scheduled_event: ScenarioEvent = event,
+        ) -> None:
+            try:
+                registry.dispatch(run, scheduled_event)
+            finally:
+                run._scenario_events_by_sequence.pop(scheduled_sequence, None)
+
+        restored_events.append(ScheduledEvent(tick, sequence, name, dispatch))
+        pending_map[sequence] = event
+        event_sequences.add(sequence)
+    if event_sequences and max(event_sequences) >= next_sequence:
+        raise CheckpointError("kernel sequence cursor precedes a pending event")
+    kernel._queue = restored_events
+    heapify(kernel._queue)
+    run._kernel = kernel
+    run._scenario_events_by_sequence = pending_map
+
+    random_data = _mapping(data.get("random"), "checkpoint.random")
+    if _integer(
+        random_data.get("python_state_version"), "random.python_state_version", 1
+    ) != Random.VERSION:
+        raise CheckpointError("checkpoint Python random state version is unsupported")
+    streams = _mapping(random_data.get("streams"), "random.streams")
+    run._random = SeededRandomStreams(config.seed)
+    for namespace, raw_state in streams.items():
+        if not namespace or namespace.strip() != namespace:
+            raise CheckpointError("random stream namespace is invalid")
+        generator = run._random.stream(namespace)
+        try:
+            generator.setstate(cast(tuple[Any, ...], _tuple_state(raw_state)))
+        except (TypeError, ValueError) as exc:
+            raise CheckpointError(f"invalid random state for stream {namespace}") from exc
+
+    interval = config.equity_sample_interval_ticks
+    samples_raw = _mapping(data.get("equity_samples"), "checkpoint.equity_samples")
+    samples: dict[str, list[EquitySample]] = {}
+    if interval is None and samples_raw:
+        raise CheckpointError("checkpoint contains equity samples while sampling is disabled")
+    for participant_id, raw_samples in samples_raw.items():
+        if participant_id not in run._participant_ids:
+            raise CheckpointError("equity samples reference an unknown participant")
+        participant_samples: list[EquitySample] = []
+        previous_tick = -1
+        for raw in _sequence(raw_samples, "participant equity samples"):
+            item = _mapping(raw, "equity sample")
+            tick = _integer(item.get("tick"), "equity sample tick", 0)
+            if (
+                interval is None
+                or tick > now
+                or tick % interval != 0
+                or tick <= previous_tick
+            ):
+                raise CheckpointError("equity sample ticks are invalid")
+            revision = _integer(
+                item.get("market_revision"), "equity sample market revision", 0
+            )
+            if revision > run._market.revision:
+                raise CheckpointError("equity sample market revision is ahead of the market")
+            participant_samples.append(
+                EquitySample(
+                    EquityPoint(
+                        tick, _integer(item.get("equity_minor"), "equity sample value")
+                    ),
+                    revision,
+                )
+            )
+            previous_tick = tick
+        if participant_samples and participant_samples[0].point.tick != 0:
+            raise CheckpointError("equity curve must begin at tick zero")
+        samples[participant_id] = participant_samples
+    if status is RunStatus.CREATED and samples:
+        raise CheckpointError("created run cannot contain equity samples")
+    if interval is not None and status is not RunStatus.CREATED:
+        if set(samples) != run._participant_ids:
+            raise CheckpointError("started run is missing participant equity curves")
+    next_equity_tick = _integer(
+        data.get("next_equity_tick"), "checkpoint.next_equity_tick", 0
+    )
+    if interval is None and next_equity_tick != 0:
+        raise CheckpointError("disabled equity sampling must have a zero cursor")
+    if interval is not None and status is RunStatus.CREATED and next_equity_tick != 0:
+        raise CheckpointError("created run must not have an equity sampling cursor")
+    run._equity_samples = samples
+    run._next_equity_tick = next_equity_tick
+    return run
+
+
+def encode_checkpoint(state: dict[str, object]) -> bytes:
+    """Encode a checkpoint as bounded canonical JSON compressed with zlib."""
+    try:
+        raw = json.dumps(
+            state,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise CheckpointError("checkpoint state is not finite JSON") from exc
+    if len(raw) > MAX_CHECKPOINT_BYTES:
+        raise CheckpointError("checkpoint exceeds the uncompressed size budget")
+    return zlib.compress(raw, level=6)
+
+
+def decode_checkpoint(blob: bytes) -> dict[str, object]:
+    """Decode a checkpoint without permitting unbounded decompression."""
+    if not isinstance(blob, bytes) or len(blob) > MAX_CHECKPOINT_BYTES:
+        raise CheckpointError("checkpoint blob is invalid or exceeds the size budget")
+    decoder = zlib.decompressobj()
+    try:
+        raw = decoder.decompress(blob, MAX_CHECKPOINT_BYTES + 1)
+        if len(raw) > MAX_CHECKPOINT_BYTES or decoder.unconsumed_tail:
+            raise CheckpointError("checkpoint expands beyond the size budget")
+        raw += decoder.flush()
+        if len(raw) > MAX_CHECKPOINT_BYTES:
+            raise CheckpointError("checkpoint expands beyond the size budget")
+        if not decoder.eof or decoder.unused_data:
+            raise CheckpointError("checkpoint compressed stream is incomplete or has trailing data")
+        value = json.loads(raw)
+    except (zlib.error, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CheckpointError("checkpoint payload is corrupt") from exc
+    return _mapping(value, "checkpoint")
