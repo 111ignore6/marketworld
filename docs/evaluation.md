@@ -9,10 +9,12 @@ The caller is responsible for supplying equity after marking all positions to th
 ## Input contract
 
 Each observation contains:
-- `tick`: non-negative logical simulation tick;
-- `equity_minor`: non-negative total portfolio equity in integer currency minor units.
+- `tick`: non-negative integer logical simulation tick;
+- `equity_minor`: non-negative integer total portfolio equity in currency minor units.
 
-At least two observations are required. Ticks must be strictly increasing. Initial equity must be positive. A terminal zero-equity observation is valid and represents total loss; a later observation after zero equity is rejected because simple returns become undefined.
+At least two observations are required. Ticks must be strictly increasing and equally spaced. Equal spacing is required because per-observation volatility and downside deviation are otherwise not comparable across intervals. The result records the interval length as `period_ticks`; the evaluator does not infer a mapping from logical ticks to real-world time.
+
+Initial equity must be positive. A terminal zero-equity observation is valid and represents total loss; a later observation after zero equity is rejected because simple returns become undefined. Irregular observations must be resampled using a separately versioned schedule before evaluation.
 
 ## Metrics
 
@@ -20,7 +22,7 @@ At least two observations are required. Ticks must be strictly increasing. Initi
 |---|---|---|---|
 | Total return | final equity / initial equity − 1 | Higher | Cumulative return over supplied window |
 | Maximum drawdown | max((running peak − equity) / running peak) | Lower | Non-negative magnitude |
-| Period volatility | Population standard deviation of adjacent simple returns | Lower | Per observation, not annualized |
+| Period volatility | Population standard deviation of adjacent simple returns | Lower | Equally spaced observations; not annualized |
 | Downside deviation | sqrt(mean(min(return, 0)^2)) | Lower | All periods remain in denominator |
 | Positive-period ratio | Positive-return intervals / all intervals | Higher | Strictly positive intervals |
 
