@@ -567,11 +567,15 @@ class RunManager:
                 event_type = str(event["event_type"])
                 payload = cast(dict[str, Any], event["payload"])
                 tick = int(event["tick"])
+                if not has_run_created_event and event_type != "run_created":
+                    raise StorageError(f"missing initial run creation evidence for {run_id}")
                 if event_type == "run_created":
                     if has_run_created_event or payload != self._config_payload(config):
                         raise StorageError(f"run configuration evidence mismatch for {run_id}")
                     has_run_created_event = True
                 elif event_type == "participant_registered":
+                    if run.status is not RunStatus.CREATED:
+                        raise StorageError(f"late participant registration in {run_id}")
                     participant_id = str(payload["participant_id"])
                     stored_participant = participant_records.get(participant_id)
                     if stored_participant is None or participant_id in seen_participant_events:
@@ -601,6 +605,8 @@ class RunManager:
                             f"cannot recover scenario event in run {run_id}"
                         ) from exc
                 elif event_type == "start":
+                    if seen_participant_events != set(participant_records):
+                        raise StorageError(f"incomplete participant registration at start of {run_id}")
                     run.start()
                     if event["response"] != {"status": run.status.value}:
                         raise StorageError(f"start evidence mismatch for {run_id}")
@@ -635,7 +641,9 @@ class RunManager:
                         or event["accepted"] not in (True, False)
                         or payload.get("action_type") != event_type
                     ):
-                        raise StorageError(f"incomplete action evidence at sequence {event['sequence']}")
+                        raise StorageError(
+                            f"incomplete action evidence at sequence {event['sequence']}"
+                        )
                     fingerprint = self._request_fingerprint(payload)
                     if event["request_hash"] != fingerprint:
                         raise StorageError(f"request fingerprint mismatch for {action_id}")
@@ -644,7 +652,10 @@ class RunManager:
                         raise StorageError(f"action scope mismatch for {action_id}")
                     principal = ParticipantPrincipal(run_id, participant_id, scopes)
                     recorded = self._receipt_from_record({**event, "run_id": run_id})
-                    actual = self._execute_action(run, principal, action_id, payload)
+                    try:
+                        actual = self._execute_action(run, principal, action_id, payload)
+                    except Exception as exc:
+                        raise StorageError(f"cannot replay action {action_id}") from exc
                     if actual != recorded:
                         raise StorageError(f"replayed action receipt mismatch for {action_id}")
                     # Compare all fields and ordered fills; retain no historical receipts.
