@@ -106,19 +106,38 @@ CI 环境：GitHub-hosted Ubuntu，2 vCPU，Python 3.12.16，SQLite 3.46.1。数
 
 本轮代码/测试通过的提交为 `a6a035163b1cf01509a8484056e9089af71d1307`。其后的提交主要更新文档和 CI 工作流，不改变 profile 的业务逻辑。
 
-## 5. 长周期认证：尚在运行
+## 5. 长周期认证
 
 ### 5.1 多形态中等规模测试
 
-[long-cycle-stress run #46509394248](https://github.com/111ignore6/marketworld/actions/runs/46509394248)
+<badge>已通过</badge> [long-cycle-stress run #46509394248](https://github.com/111ignore6/marketworld/actions/runs/46509394248)
 
-计划执行：
-- matched checkpoint/full replay：50,000 对，即 100,000 次持久化动作；
-- resting：10,000 个持续挂单；
-- cancel：10,000 次挂单 + 10,000 次撤单；
-- multi：10,000 个撮合对，分布到四个标的。
+CI 环境：GitHub-hosted Ubuntu，2 vCPU，Python 3.12.16，SQLite 3.46.1。四个负载全部通过，artifact：`marketworld-long-cycle-stress-46509394248`。
 
-当前报告生成时，100k checkpoint/full-replay 阶段仍在运行，三种额外形态尚未开始。完成前不得将这些规模标记为通过。
+**100k matched checkpoint/full replay：**
+
+| 指标 | 检查点恢复 | 完整重放 |
+|---|---:|---:|
+| 恢复时间 | 60.16 s | 77.44 s |
+| 模拟动作重放 | 50,000 | 100,000 |
+| 进程峰值 RSS | 97.38 MB | 97.29 MB |
+| 哈希链验证 | 8.36 s | 8.48 s |
+
+- 检查点创建耗时：6.08 s。
+- 压缩前/后大小：579,843 B / 115,562 B。
+- 检查点新增 SQLite page allocation：118,784 B。
+- 两种恢复的完整导出状态完全一致，market revision 均为 100,000。
+- 检查点恢复相对完整重放约快 22.3%。这是单次共享 runner 样本，不能视为稳定的绝对耗时承诺。
+
+**三种 10k 级市场形态：**
+
+| 形态 | 持久化动作 | DB 增量/动作 | 网关吞吐 | P95 延迟 | 恢复耗时 | 峰值 RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| resting | 10,000 | 294.91 B | 1,532/s | 0.695 ms | 4.94 s | 51.94 MB |
+| cancel | 20,000 | 345.50 B | 1,834/s | 0.669 ms | 7.62 s | 53.42 MB |
+| multi | 20,000 | 373.56 B | 1,180/s | 1.079 ms | 14.27 s | 50.99 MB |
+
+三种模式均通过 hash-chain verification 和 restart recovery。Resting 最终保留 10,000 个挂单及对应预约；cancel 结束时预约归零；multi 将 10,000 个撮合对分散在四个标的。
 
 ### 5.2 一百万次持久化动作测试
 
@@ -139,14 +158,14 @@ CI 环境：GitHub-hosted Ubuntu，2 vCPU，Python 3.12.16，SQLite 3.46.1。数
 
 - profile v5 只实现了单 run、双参与者的四种基础负载形态。
 - 多标的 profile 当前固定为四个标的；尚未覆盖高参与者数。
-- resting/cancel/multi 的 10k 级长周期结果待本轮 CI。
+- resting/cancel/multi 的 10k 级 profile 已通过；更大规模、多参与者和更复杂订单簿形态仍待测试。
 - scenario-heavy、事件密集、跨日长时运行、多 run 并发尚未覆盖。
 - 尚未在 Windows 目标机器验证。
 - 尚无独立归档恢复与外部签名锚定。
 
 ## 7. 下一步
 
-1. 等待并检查 100k 多形态压力测试与 1m durable-action 认证报告。
+1. 等待并检查 1m durable-action 认证报告。
 2. 从实际 artifact 重新计算 Timeline、action_trades、幂等索引的空间占比，不沿用旧报告的外推。
 3. 根据占比和写入/恢复成本选择一个具体存储优化切片；优先保持可迁移、可验证和完整证据。
 4. 在完成形态测试后，再设计 scenario-heavy profile。
