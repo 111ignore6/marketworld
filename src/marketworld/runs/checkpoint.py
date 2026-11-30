@@ -740,6 +740,8 @@ def _restore_market(
         consume=consume,
         journal_source=journal_source,
     )
+    if ledger.fee_bps != config.fee_bps:
+        raise CheckpointError("ledger fee rate does not match experiment configuration")
     if len(ledger._reservations) != len(live_map) or any(
         order_id not in live_map for order_id in ledger._reservations
     ):
