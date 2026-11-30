@@ -17,7 +17,7 @@ All simulation ordering uses integer logical ticks and explicit sequence numbers
 
 ## Market and accounting
 
-The current market core uses a heap-backed price-time order book with lazy cancellation and bounded stale-entry compaction. Each instrument has its own book; all books in one exchange share the same participant cash and inventory ledger. Order matching is previewed without mutation, then ledger preflight copies only accounts and reservations touched by the action. The historical journal is append-only and is not copied per order.
+The current market core uses a heap-backed price-time order book with lazy cancellation and bounded stale-entry compaction. Each instrument has its own book; all books in one exchange share the same participant cash and inventory ledger. Order matching is previewed without mutation, then ledger preflight copies only accounts and reservations touched by the action. The historical journal is append-only and is not copied per order. Its in-memory representation is columnar: account and asset identifiers are dictionary-encoded, while posting references and common signed 64-bit deltas use compact numeric arrays. `JournalEntry`/`JournalPosting` views are materialized lazily for callers and exports; arbitrary-precision deltas retain an overflow path, so compact storage does not narrow ledger arithmetic.
 
 ## Persistence and recovery
 
