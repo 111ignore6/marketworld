@@ -31,7 +31,7 @@ from marketworld.scenarios.events import (
     ScenarioEventRegistry,
     default_scenario_event_registry,
 )
-from marketworld.storage.sqlite import SQLiteStore, StaleRunError, StorageError
+from marketworld.storage.sqlite import (\n    DEFAULT_CHECKPOINT_RETENTION,\n    SQLiteStore,\n    StaleRunError,\n    StorageError,\n)
 
 
 class GatewayError(Exception):
@@ -619,7 +619,7 @@ class RunManager:
     ) -> tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None:
         """Try the newest retained checkpoint first, then older valid snapshots."""
         assert self._store is not None
-        for checkpoint in self._store.recent_checkpoints(run_id, limit=2):
+        for checkpoint in self._store.recent_checkpoints(run_id, limit=DEFAULT_CHECKPOINT_RETENTION):
             if checkpoint["valid"] is not True:
                 continue
             restored = self._restore_checkpoint_candidate(
