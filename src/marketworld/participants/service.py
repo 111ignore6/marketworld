@@ -773,6 +773,26 @@ class RunManager:
                     ):
                         return None
                     expected_status = RunStatus.RUNNING
+                elif event_type == "checkpoint_created":
+                    previous_hash = event["previous_hash"]
+                    expected_previous = (
+                        "" if previous_hash is None else bytes(previous_hash).hex()
+                    )
+                    if (
+                        tick != run.current_tick
+                        or payload.get("base_sequence") != int(event["sequence"]) - 1
+                        or payload.get("base_hash") != expected_previous
+                        or payload.get("tick") != tick
+                        or payload.get("run_status") != run.status.value
+                        or event["response"]
+                        != {
+                            "checkpoint_sequence": event["sequence"],
+                            "state_hash": payload.get("state_hash"),
+                        }
+                    ):
+                        raise StorageError(
+                            f"checkpoint timeline evidence mismatch for {run_id}"
+                        )
                 elif event_type == "failure":
                     if (
                         event_tick != expected_tick
@@ -864,17 +884,28 @@ class RunManager:
                 and config_data.get("equity_sampling_policy") != EQUITY_SAMPLING_POLICY
             ):
                 raise StorageError(f"unsupported equity sampling policy for {run_id}")
-            run = ExperimentRun(config)
-
             participant_records: dict[str, dict[str, Any]] = {}
             for participant_raw in self._store.participants_for_run(run_id):
                 participant = cast(dict[str, Any], participant_raw)
                 participant_id = str(participant["participant_id"])
                 participant_records[participant_id] = participant
 
-            has_run_created_event = False
-            seen_participant_events: set[str] = set()
-            for event_raw in self._store.iter_timeline(run_id, include_trades=True):
+            checkpoint = self._restore_checkpoint_prefix(
+                run_id, config, participant_records
+            )
+            if checkpoint is None:
+                run = ExperimentRun(config)
+                replay_after = 0
+                has_run_created_event = False
+                seen_participant_events: set[str] = set()
+            else:
+                run, replay_after, seen_participant_events, principals = checkpoint
+                has_run_created_event = True
+                self._principals_by_digest.update(principals)
+
+            for event_raw in self._store.iter_timeline(
+                run_id, include_trades=True, after_sequence=replay_after
+            ):
                 event = cast(dict[str, Any], event_raw)
                 event_type = str(event["event_type"])
                 payload = cast(dict[str, Any], event["payload"])
