@@ -37,14 +37,16 @@
 
 ## M4 — scenarios, valuation and evaluation
 - [x] Seeded, domain-isolated RNG streams.
-- [x] Initial versioned independent equity-curve metric calculator (standalone input; not yet connected to portfolio valuation).
+- [x] Initial versioned independent equity-curve metric calculator, connected to completed sampled runs.
 - [ ] Versioned scenario manifests and declarative scenario packs.
 - [x] Versioned typed event envelope and explicit handler registry.
 - [x] Persistent event scheduling, dispatch and deterministic restart replay.
 - [x] Instrument-level trading halt event with observable state and order enforcement.
 - [ ] Explicit action-arbitration mode for concurrent participants.
-- [ ] Versioned instrument price units and portfolio mark policy.
-- [ ] Fixed-cadence equity recording and valuation audit trail.
+- [x] Initial versioned price-unit and portfolio mark policy (not leaderboard-certified).
+- [x] Optional fixed-cadence equity curves reconstructed from the verified run timeline.
+- [ ] Certified valuation and independently verifiable equity export; manipulation resistance.
+- [ ] Sampling resource certification and scalable multi-run memory budget.
 - [ ] Scenario information asymmetry, source reliability and noisy reports.
 - [ ] Manipulation, liquidity stress, regime changes and extreme-event families.
 - [ ] Optional composite score and scenario-family robustness aggregation.
