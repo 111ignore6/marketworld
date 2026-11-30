@@ -71,10 +71,11 @@ A manual checkpoint remains available at a stable run boundary:
 marketworld checkpoint-run --run-id demo
 ```
 
-For a long-cycle recovery stress profile, open GitHub Actions and run the
-`long-cycle-stress` workflow. Its default of 50,000 matched pairs produces
-100,000 durable participant-action records and compares checkpoint recovery
-with full replay on identical evidence. The local equivalent is:
+The branch includes a manually triggered `long-cycle-stress` workflow.
+GitHub exposes `workflow_dispatch` after the workflow is present on the
+repository's default branch; until then, run the local command below. Its
+default workload is 50,000 matched pairs (100,000 durable participant-action
+records), comparing checkpoint recovery with full replay on identical evidence.
 
 ```bash
 python -m marketworld.benchmarks.checkpoints --pairs 50000
