@@ -24,9 +24,8 @@ from marketworld.market.accounting import (
     PortfolioLedger,
 )
 from marketworld.market.exchange import Exchange
-from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import Market, _InstrumentState
-from marketworld.market.models import Order, Side, Trade
+from marketworld.market.models import Order, Side
 from marketworld.market.order_book import OrderBook, _RestingOrder
 from marketworld.runs.experiment import (
     EQUITY_SAMPLING_POLICY,
