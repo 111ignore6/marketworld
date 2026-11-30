@@ -6,7 +6,7 @@ from enum import StrEnum
 from random import Random
 from threading import RLock
 
-from marketworld.evaluation.metrics import evaluate_equity_curve, EquityPoint, EvaluationResult
+from marketworld.evaluation.metrics import EquityPoint, EvaluationResult, evaluate_equity_curve
 from marketworld.market.accounting import AccountState
 from marketworld.market.exchange import Cancellation
 from marketworld.market.instruments import InstrumentSpec
