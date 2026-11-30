@@ -23,6 +23,8 @@ Implemented backend foundations:
 - Typed scenario events, trading halts and deterministic event replay.
 - Provisional live portfolio valuation, optional fixed-cadence equity curves, and independent return/risk evaluation.
 - Transactional expected-head write fencing and stale-state quarantine.
+- Semantic replay verification of full action receipts and transition results.
+- Record-before-apply lifecycle commands and last-committed-prefix recovery on unexpected execution failure.
 
 The operator UI, full scenario library, certified scoring policy, checkpoint restoration, archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
 
