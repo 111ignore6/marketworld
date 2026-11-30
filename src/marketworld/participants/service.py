@@ -14,6 +14,7 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
 from marketworld.runs.experiment import (
+    EQUITY_SAMPLING_POLICY,
     AdvanceResult,
     ExperimentConfig,
     ExperimentRun,
@@ -521,7 +522,13 @@ class RunManager:
                 instruments=instruments,
                 duration_ticks=int(config_data["duration_ticks"]),
                 fee_bps=int(config_data["fee_bps"]),
+                equity_sample_interval_ticks=config_data.get("equity_sample_interval_ticks"),
             )
+            if (
+                config.equity_sample_interval_ticks is not None
+                and config_data.get("equity_sampling_policy") != EQUITY_SAMPLING_POLICY
+            ):
+                raise StorageError(f"unsupported equity sampling policy for {run_id}")
             run = ExperimentRun(config)
 
             participant_records: dict[str, dict[str, Any]] = {}
@@ -732,13 +739,17 @@ class RunManager:
 
     @staticmethod
     def _config_payload(config: ExperimentConfig) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "run_id": config.run_id,
             "seed": config.seed,
             "duration_ticks": config.duration_ticks,
             "fee_bps": config.fee_bps,
             "instruments": [asdict(instrument) for instrument in config.instruments],
         }
+        if config.equity_sample_interval_ticks is not None:
+            payload["equity_sample_interval_ticks"] = config.equity_sample_interval_ticks
+            payload["equity_sampling_policy"] = EQUITY_SAMPLING_POLICY
+        return payload
 
     @staticmethod
     def _instrument_from_record(record: Mapping[str, Any]) -> InstrumentSpec:
