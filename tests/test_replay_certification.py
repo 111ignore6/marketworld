@@ -8,7 +8,7 @@ import pytest
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import ActionReceipt, RunManager
-from marketworld.runs.experiment import ExperimentConfig, ExperimentRun, RunStatus
+from marketworld.runs.experiment import ExperimentConfig, ExperimentRun, RunStatus, StartPlan
 from marketworld.scenarios.events import ScenarioEvent, ScenarioEventRegistry
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 
@@ -175,5 +175,69 @@ def test_partial_event_failure_restores_only_last_committed_prefix(tmp_path: Pat
         assert run.current_tick == 2
         assert not run.snapshot("ACME").trading_halted
         assert run.failure_reason == "ValueError: injected scenario failure"
+    finally:
+        reopened.close()
+
+
+@pytest.mark.parametrize("after_commit", [False, True])
+def test_start_failure_recovers_initial_equity_exactly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after_commit: bool
+) -> None:
+    path = tmp_path / "start.sqlite3"
+    store = SQLiteStore(path)
+    try:
+        manager = RunManager(store)
+        manager.create_run(replace(config(), equity_sample_interval_ticks=5))
+        manager.register_participant("replay", "buyer", cash_minor=1000)
+        original = store.record_event
+
+        def fail(*args: Any, **kwargs: Any) -> int:
+            if after_commit:
+                original(*args, **kwargs)
+            raise OSError("injected start failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "record_event", fail)
+            with pytest.raises(StorageError, match="failed to persist run transition"):
+                manager.start_run("replay")
+    finally:
+        store.close()
+    reopened = SQLiteStore(path)
+    try:
+        run = RunManager(reopened).get_run("replay")
+        if after_commit:
+            assert run.status is RunStatus.RUNNING
+            assert run.equity_samples("buyer")[0].point.equity_minor == 1000
+        else:
+            assert run.status is RunStatus.CREATED
+            assert run.equity_samples("buyer") == ()
+    finally:
+        reopened.close()
+
+
+def test_recorded_start_can_recover_after_apply_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "start.sqlite3"
+    store = SQLiteStore(path)
+    try:
+        manager = RunManager(store)
+        manager.create_run(config())
+
+        def fail(self: ExperimentRun, plan: StartPlan) -> None:
+            raise OSError("injected apply failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ExperimentRun, "apply_start", fail)
+            with pytest.raises(StorageError, match="failed to apply recorded"):
+                manager.start_run("replay")
+            with pytest.raises(StorageError, match="quarantined"):
+                manager.get_run("replay")
+    finally:
+        store.close()
+    reopened = SQLiteStore(path)
+    try:
+        assert RunManager(reopened).get_run("replay").status is RunStatus.RUNNING
+        assert reopened.verify_hash_chain("replay")
     finally:
         reopened.close()
