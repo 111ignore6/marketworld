@@ -632,10 +632,10 @@ def _restore_market(
     live_map: dict[str, str] = {}
     if consume:
         while live_raw:
-            order_id, instrument_id = live_raw.popitem()
+            live_order_id, live_instrument_value = live_raw.popitem()
             live_map[
-                _text(order_id, "live order id")
-            ] = _text(instrument_id, "live order instrument")
+                _text(live_order_id, "live order id")
+            ] = _text(live_instrument_value, "live order instrument")
     else:
         live_map = {
             _text(order_id, "live order id"): _text(
