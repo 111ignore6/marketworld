@@ -40,10 +40,10 @@
 - [x] Consuming JSON restore, one-blob checkpoint reads, and incremental JSON-to-zlib checkpoint encoding.
 - [x] Durable checkpoint journal externalization: persist current ledger state plus an incremental digest; reconstruct historical postings from streamed registration and normalized trade evidence during restore.
 - [x] Certify externalized-journal recovery with three 100k durable-action stress runs; exact state equality and repeatable startup improvement confirmed.
-- [ ] Certify 1m durable-action storage, memory and recovery profile.
+- [ ] Certify 1m durable-action storage, memory and recovery profile on the exact current branch head (a profile-v5 run passed on the preceding code revision; the post-fix rerun is in progress).
 - [x] Isolated-process recovery peak-RSS measurement and manually triggered long-cycle stress workflow.
 - [ ] Independent archive restore and external checkpoint certification.
-- [ ] Certify 100k durable-action long-cycle profile and investigate the 64 MiB checkpoint boundary before attempting 1m actions.
+- [x] Certify 100k durable-action long-cycle profile on the current branch; the first 1m profile-v5 run measured a 6.28 MB uncompressed checkpoint, below the 64 MiB limit.
 - [ ] Expand checkpoint profiles to resting-book-heavy, cancellation-heavy, multi-instrument and scenario-heavy workloads; repeat on Windows.
 - [x] Streaming hash-chain verification and bounded-batch timeline replay.
 - [x] On-demand historical receipt loading instead of recovery-time receipt caching.
