@@ -204,7 +204,7 @@ def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
             _text(key, "position instrument"): _integer(amount, "position quantity")
             for key, amount in positions_raw.items()
         }
-        reserved_positions = {
+        account_reserved_positions = {
             _text(key, "reserved instrument"): _integer(
                 amount, "reserved position quantity", 1
             )
@@ -217,21 +217,21 @@ def _restore_ledger(value: object, instrument_ids: set[str]) -> PortfolioLedger:
         if account_id in accounts:
             raise CheckpointError(f"duplicate account {account_id}")
         cash = _integer(item.get("cash_minor"), "account.cash_minor")
-        reserved_cash = _integer(
+        account_reserved_cash = _integer(
             item.get("reserved_cash_minor"), "account.reserved_cash_minor", 0
         )
         if not account_id.startswith("SYSTEM:"):
             if cash < 0 or any(amount < 0 for amount in positions.values()):
                 raise CheckpointError(f"participant account {account_id} has negative assets")
-            if reserved_cash > cash or any(
+            if account_reserved_cash > cash or any(
                 amount > positions.get(instrument_id, 0)
-                for instrument_id, amount in reserved_positions.items()
+                for instrument_id, amount in account_reserved_positions.items()
             ):
                 raise CheckpointError(f"account {account_id} over-reserves assets")
-        elif reserved_cash or reserved_positions:
+        elif account_reserved_cash or account_reserved_positions:
             raise CheckpointError("system accounts cannot hold reservations")
         accounts[account_id] = AccountState(
-            account_id, cash, positions, reserved_cash, reserved_positions
+            account_id, cash, positions, account_reserved_cash, account_reserved_positions
         )
     if not {"SYSTEM:ISSUANCE", "SYSTEM:FEES"}.issubset(accounts):
         raise CheckpointError("ledger is missing required system accounts")
@@ -430,9 +430,10 @@ def _restore_market(
         for field in (
             "last_price_ticks", "open_price_ticks", "high_price_ticks", "low_price_ticks"
         ):
-            price_values[field] = _optional_integer(item.get(field), f"instrument.{field}")
-            if price_values[field] is not None and price_values[field] <= 0:
+            price_value = _optional_integer(item.get(field), f"instrument.{field}")
+            if price_value is not None and price_value <= 0:
                 raise CheckpointError(f"instrument.{field} must be positive")
+            price_values[field] = price_value
         volume = _integer(item.get("cumulative_volume"), "instrument.cumulative_volume", 0)
         turnover = _integer(
             item.get("cumulative_turnover_minor"),
