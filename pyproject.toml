@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "marketworld"
+version = "0.1.0"
+description = "A deterministic market simulation benchmark for AI systems"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "pydantic>=2.8,<3",
+    "uvicorn[standard]>=0.30,<1",
+]
+
+[project.scripts]
+marketworld = "marketworld.cli:main"
+marketworld-benchmark = "marketworld.benchmarks.profile:main"
+marketworld-checkpoint-benchmark = "marketworld.benchmarks.checkpoints:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3,<9",
+    "ruff>=0.6,<1",
+    "mypy>=1.11,<2",
+    "httpx>=0.27,<1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/marketworld"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["marketworld"]

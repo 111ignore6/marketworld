@@ -1,0 +1,41 @@
+name: performance-baseline
+
+on:
+  push:
+    branches: ["work/**"]
+    paths:
+      - "src/marketworld/**"
+      - "tests/**"
+      - "pyproject.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install MarketWorld
+        run: python -m pip install -e .
+      - name: Run deterministic performance and storage profile
+        run: |
+          mkdir -p artifacts
+          python -m marketworld.benchmarks.profile --pairs 1000 --json-output artifacts/performance-profile-1k.json
+          python -m marketworld.benchmarks.profile --pairs 5000 --json-output artifacts/performance-profile-5k.json
+          python -m marketworld.benchmarks.checkpoints --pairs 1000 --json-output artifacts/checkpoint-profile-1k.json
+          python -m marketworld.benchmarks.checkpoints --pairs 5000 --json-output artifacts/checkpoint-profile-5k.json
+          python -m marketworld.benchmarks.checkpoints --pairs 10000 --json-output artifacts/checkpoint-profile-10k.json
+      - name: Upload profile report
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketworld-performance-profile
+          path: artifacts/*.json
+          if-no-files-found: error
+          retention-days: 30

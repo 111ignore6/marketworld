@@ -1,0 +1,187 @@
+# Architecture baseline
+
+MarketWorld is a modular monolith. Package boundaries are domain boundaries, not deployment boundaries.
+
+- `simulation`: integer logical clock and deterministic discrete-event kernel.
+- `market`: per-instrument order books, shared participant portfolios, matching, settlement and ledgers.
+- `participants`: run-scoped identity, scopes, observations, actions, idempotency and receipts.
+- `scenarios`: deterministic domain-isolated random streams, exogenous events, information channels and shocks.
+- `evidence`: interaction journal, hashes, run manifests and verification.
+- `storage`: SQLite schema, WAL transactions, replay timeline, checkpoints and archive lifecycle.
+- `evaluation`: versioned independent metrics and optional composite score.
+- `api`: versioned external protocol; domain rules do not belong in handlers.
+
+## Determinism
+
+All simulation ordering uses integer logical ticks and explicit sequence numbers. Random streams are derived from the experiment seed and a stable namespace using SHA-256, not Python's process-randomized hash. Scenario subsystems must not share a global RNG. Financial values use integer price ticks and currency minor units, never binary floating-point.
+
+## Market and accounting
+
+The current market core uses a heap-backed price-time order book with lazy cancellation and bounded stale-entry compaction. Each instrument has its own book; all books in one exchange share the same participant cash and inventory ledger. Order matching is previewed without mutation, then ledger preflight copies only accounts and reservations touched by the action. The historical journal is append-only and is not copied per order. Its in-memory representation is columnar: account and asset identifiers are dictionary-encoded, while posting references and common signed 64-bit deltas use compact numeric arrays. `JournalEntry`/`JournalPosting` views are materialized lazily for callers and exports; arbitrary-precision deltas retain an overflow path, so compact storage does not narrow ledger arithmetic.
+
+## Persistence and recovery
+
+SQLite is the initial single-node authoritative store. WAL mode, foreign keys, bounded cache settings, and incremental vacuum are configured centrally. Participant actions and their receipts are committed in one database transaction with normalized trade rows and a SHA-256 hash-chained timeline. A repeated idempotency key is resolved from the durable timeline before the action is executed again.
+
+On restart, the run manager verifies the timeline hash chain, rebuilds the run from its immutable configuration and initial participant allocations, then restores registrations in original timeline order and replays state transitions and both accepted and rejected actions in sequence. Live action execution and replay share the same executor. Recovery recomputes request fingerprints, verifies participant registration and trade scope, compares complete action receipts (including ordered fills, cancellation quantities, released cash and rejection details), and checks advance results and logical ticks. This is deterministic replay, not a full-state snapshot per action.
+
+Persistent scenario events use a typed envelope (event ID, event type, schema version, logical tick, canonical JSON payload) and an explicit handler registry. Scheduling is appended to the hash-chained timeline before the event is enqueued. Recovery rebuilds the event queue from those schedule records and deterministically dispatches handlers when the replay reaches the corresponding logical tick. The first built-in event is an instrument-level trading halt; it is visible in market snapshots, blocks new orders, and leaves cancellation available. Opaque callback closures remain non-durable and are retained only for isolated in-process tests. Handler semantics must remain deterministic and schema changes must increment the event schema version. Checkpoint acceleration is implemented; independent archive restore remains future work.
+
+## Lifecycle command boundary and failed-command recovery
+
+Start, pause and resume now follow a plan-record-apply boundary under the
+RunManager lock. Start constructs an immutable StartPlan containing the
+initial equity samples and validated participant/revision preconditions;
+pause/resume preflight their expected status. The planned status transition
+is committed with the expected timeline head before in-memory application.
+A write or post-commit apply exception quarantines the manager's local run.
+On restart the durable record determines which transition occurred; a
+committed transition is replayed even if its caller did not receive success.
+No full-market copy or additional per-command record is required.
+
+Advance and trading actions still mutate the in-memory simulation before
+committing their result. If an unexpected execution exception leaves partial
+state, the manager records a failure at the last committed logical tick,
+not the attempted tick. The failure_policy last-committed-prefix-v1 and
+attempted_tick are diagnostic evidence; replay reconstructs the last durable
+prefix and marks it failed without re-executing the uncommitted attempt.
+The live run is quarantined. This is not transaction rollback within memory
+and is not yet a full plan-record-apply implementation for trading or advance.
+Failed experiments must not be certified as completed runs.
+
+Replay is semantic verification of the local evidence, not proof of an
+externally anchored archive. The current recovery path fails closed on
+inconsistent receipts or transition results.
+
+## Versioned state checkpoints
+
+`ExperimentRun.export_state()` and `ExperimentRun.from_state()` implement
+checkpoint schema v1 using canonical JSON and zlib (`zlib-json-v1`); pickle is
+not used. The in-memory public export remains self-contained and includes the
+balanced accounting journal. Durable SQLite checkpoints use a compact variant:
+they persist instrument marks and halts, order-book state, historical order-ID
+deduplication, current ledger accounts and reservations, market revision,
+logical clock and pending typed scenario events, Python RNG stream states,
+lifecycle status, closed equity samples, and a canonical SHA-256 digest of the
+journal, but omit the repeated journal records themselves.
+
+During durable recovery, the journal is reconstructed by streaming original
+participant-registration allocations and normalized trade rows from SQLite in
+timeline order. Each opening allocation and settlement is rebuilt as its
+original balanced posting sequence. The reconstructed journal is stored in the
+columnar in-memory representation and its canonical digest must match the
+checkpoint before the snapshot is accepted. This avoids materializing the
+historical journal as a large JSON object tree while preserving the full
+accounting history and balance reconciliation. A missing source, malformed
+trade, unbalanced entry, or digest mismatch rejects that checkpoint candidate
+and causes recovery to try an earlier valid snapshot or full replay. This
+externalized representation is for durable checkpoints; standalone
+`from_state` exports remain self-contained unless a reconstruction source
+is explicitly supplied.
+
+Opaque callback events cannot be checkpointed; failed/quarantined runs cannot
+be checkpointed. Restore validates account balances against the journal,
+reservation totals against accounts, live-order indexes against books, and
+pending events against the registered schema before accepting the state.
+
+`marketworld checkpoint-run --run-id RUN_ID` creates an operator-triggered
+checkpoint. In one SQLite transaction, the store appends a `checkpoint_created`
+timeline event and writes the compressed blob. The marker binds the checkpoint
+to the preceding timeline sequence/hash, lifecycle status, tick, compression
+format, and SHA-256 blob digest. The blob also carries its base sequence/hash.
+
+Automatic cadence is an operational policy, not part of the experiment's
+economic configuration. The default threshold is 1,000 durable timeline records
+after the latest checkpoint marker. Configure it with
+`MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS`; set it to `0`, `off`, `disabled`
+or `none` to disable automatic snapshots. Programmatic users can pass
+`checkpoint_interval_events` to `RunManager`.
+
+A due checkpoint is created only after `advance_run` has durably recorded its
+clock-advance transition. Participant order and cancellation requests never
+perform snapshot serialization or compression. If participant actions cross
+the threshold, the checkpoint remains due until the next advance boundary.
+The operator CLI's `status` output reports the interval, last marker, records
+since the marker, due state and any deferred serialization error. Unsupported
+or oversized snapshots are logged and retried at the next advance boundary;
+uncertain SQLite write failures still quarantine the run.
+
+Recovery always verifies the complete timeline hash chain first. It then tries
+the two newest retained checkpoint blobs, newest first. A candidate is accepted
+only when its blob digest, timeline marker, base sequence/hash, configuration,
+state invariants and registration prefix agree; recovery then replays only the
+timeline suffix. If the newest blob is corrupt or inconsistent, recovery tries
+the previous retained checkpoint. If neither candidate is valid, it falls back
+to full deterministic replay. Checkpoint markers remain in the hash-chained
+timeline even when their old state blobs are pruned.
+
+Checkpoint insertion and retention are transactional: the newest two state
+blobs are kept by default, and older blobs are deleted in the same transaction
+as a new checkpoint write. This bounds duplicate snapshot storage while
+preserving the complete timeline evidence. Manual `checkpoint-run` remains
+available for an operator-selected stable boundary. Automatic checkpoints are
+serviced at committed advance boundaries according to the event-count policy
+above. Pruned pages enter SQLite's freelist and are reusable immediately;
+file shrinkage is incremental rather than guaranteed at deletion time.
+
+Checkpoint recovery uses a consuming restore path for freshly decoded
+checkpoint payloads. Large JSON record lists are converted in order and their
+decoded source records are released as they are consumed; the restored ledger
+retains the complete journal in compact columnar memory. The public in-memory
+`from_state` path remains non-consuming. Recovery fetches checkpoint sequence
+numbers first and loads one blob at a time, rather than materializing both
+retained blobs. Checkpoint encoding feeds canonical JSON chunks directly into
+zlib instead of first allocating a second complete uncompressed byte string.
+
+Checkpoints accelerate simulation reconstruction but do not eliminate the full
+hash-chain scan or prefix validation. Durable checkpoint size no longer grows
+linearly with historical journal JSON; the journal digest is computed
+incrementally and the source evidence is streamed during restore. Current
+snapshot size still grows with live accounts, reservations, order books,
+pending events and equity samples. The uncompressed checkpoint budget remains
+64 MiB and is still enforced. External archive signatures and multi-process
+ownership remain future work.
+
+## Storage lifecycle
+
+- Runtime: active run configuration, participant credential digests, action/receipt timeline, and normalized fills.
+- Checkpoints: periodic compressed state images, introduced after state export/import is certified.
+- Archive: immutable closed-run evidence and manifests.
+- Maintenance: run `marketworld optimize-db` during an offline maintenance window to refresh planner statistics and incrementally reclaim up to 2,000 free pages per invocation. Do not run maintenance concurrently with another writer.
+- Scratch: disposable derived data and test workspaces.
+
+## Write fencing and process boundaries
+
+The current deployment model remains one business writer per database file.
+SQLite WAL serializes transactions, but that alone does not protect two
+independently recovered in-memory simulations from committing conflicting actions.
+
+The run manager records the durable timeline head sequence when it creates or
+recovers a run. Recovery rejects a changed head at the end of replay. Each
+managed registration, scenario schedule, action, transition and failure record
+carries its expected head into the same BEGIN IMMEDIATE transaction as the
+append. The next sequence lookup checks that expectation before accepting an
+append or resolving an action duplicate. A stale writer cannot append a
+speculative receipt; registration changes roll back with the transaction.
+The manager quarantines uncertain in-memory state rather than serving it.
+Observations and get_run check for a changed durable head before returning;
+that is a point-in-time freshness check, not a cross-process snapshot lease.
+Historical durable receipt lookups remain available for resolving retries.
+
+No new schema column or per-event fencing record is required: the existing
+timeline sequence and transactionally maintained anchor are reused. Low-level
+storage methods retain optional expected_head for maintenance/tests; production
+state changes must use the manager, not those primitives. Direct database
+edits, rollback to a prior database image, and mutation through a previously
+returned ExperimentRun object are outside this fencing contract.
+
+A stale process must recover from durable evidence before accepting further
+writes. The participant HTTP API reports persistence errors as 503, without
+returning speculative success or internal storage error details. Do not retry
+with a different idempotency key if a prior outcome is uncertain.
+
+Do not run multiple Uvicorn workers or issue mutating offline CLI commands
+against the database while an API process owns it. Stop the API before
+offline CLI administration and restart it afterwards. The head check is a
+safety net, not a lease, scheduler, automatic takeover mechanism, or full
+plan-record-apply command protocol. Those remain explicit roadmap items.
