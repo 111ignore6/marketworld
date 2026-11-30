@@ -3,6 +3,11 @@ name: performance-baseline
 on:
   push:
     branches: ["work/**"]
+    paths:
+      - "src/marketworld/**"
+      - "tests/**"
+      - "pyproject.toml"
+  workflow_dispatch:
 
 permissions:
   contents: read
