@@ -51,8 +51,38 @@ Failed experiments must not be certified as completed runs.
 
 Replay is semantic verification of the local evidence, not proof of an
 externally anchored archive. The current recovery path fails closed on
-inconsistent receipts or transition results. Full state checkpoints,
-independent signatures, and multi-process ownership remain open.
+inconsistent receipts or transition results.
+
+## Versioned state checkpoints
+
+`ExperimentRun.export_state()` and `ExperimentRun.from_state()` implement
+checkpoint schema v1 using canonical JSON and zlib (`zlib-json-v1`); pickle is
+not used. The state includes instrument marks and halts, each order book's
+price-time priority and sequence cursors, historical order-ID deduplication,
+shared cash/inventory ledger accounts and reservations, the balanced journal,
+market revision, logical clock and pending typed scenario events, Python RNG
+stream states, lifecycle status, and closed equity samples. Opaque callback
+events cannot be checkpointed; failed/quarantined runs cannot be checkpointed.
+Restore validates account balances against the journal, reservation totals
+against accounts, live-order indexes against books, and pending events against
+the registered schema before accepting the state.
+
+`marketworld checkpoint-run --run-id RUN_ID` creates an operator-triggered
+checkpoint. In one SQLite transaction, the store appends a `checkpoint_created`
+timeline event and writes the compressed blob. The marker binds the checkpoint
+to the preceding timeline sequence/hash, lifecycle status, tick, compression
+format, and SHA-256 blob digest. The blob also carries its base sequence/hash.
+
+Recovery always verifies the complete timeline hash chain first. If the newest
+checkpoint blob and marker agree, it validates the run-creation and participant
+registration evidence through the checkpoint boundary, restores the state, and
+replays only the timeline suffix. If the blob is missing, corrupt, unsupported,
+or inconsistent, recovery falls back to full deterministic replay; the marker
+remains a no-op state transition in that path. Checkpoints accelerate simulation
+reconstruction but do not eliminate the full hash-chain scan. The current
+snapshot includes the accounting journal, so its compressed size grows with
+historical accounting activity. Automatic checkpoint scheduling, retention,
+external archive signatures, and multi-process ownership remain future work.
 
 ## Storage lifecycle
 
