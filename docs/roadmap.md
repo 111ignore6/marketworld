@@ -77,7 +77,7 @@
 - [ ] Reference participant clients / SDKs.
 - [ ] Multi-dimensional leaderboard data contract.
 - [x] Reproducible performance/storage profiler for matched-order gateway workloads.
-- [ ] Expand profiling to resting-book, cancellation, multi-instrument and scenario-heavy workloads.
+- [x] Add deterministic smoke profiles for resting-book, cancellation and multi-instrument workloads; certify 10k resting/cancel/multi and 100k matched checkpoint/full-replay profiles. Larger shape-specific, scenario-heavy and Windows certification remain pending.
 - [ ] Storage, memory, throughput and recovery certification.
 - [ ] Documented reference performance run.
 

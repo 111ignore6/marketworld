@@ -73,6 +73,23 @@ marketworld checkpoint-run --run-id demo
 
 The branch includes a `long-cycle-stress` workflow for the 100,000-action recovery profile. It runs automatically for relevant storage/checkpoint changes and can also be started manually. Its workload compares checkpoint recovery with full replay on identical evidence.
 
+
+The general performance profiler supports four deterministic market shapes:
+
+```bash
+python -m marketworld.benchmarks.profile --pairs 1000 --workload matched
+python -m marketworld.benchmarks.profile --pairs 1000 --workload resting
+python -m marketworld.benchmarks.profile --pairs 1000 --workload cancel
+python -m marketworld.benchmarks.profile --pairs 1000 --workload multi
+```
+
+- `matched`: one ask and one crossing bid per pair.
+- `resting`: all asks remain open, measuring live-book and reservation growth.
+- `cancel`: post all asks, then cancel them in a second pass.
+- `multi`: matched pairs distributed across four instruments.
+
+Each shape is measured through the in-memory engine and SQLite gateway, then hash-verified and recovered. These are shape-specific smoke profiles; the long-cycle stress workflows remain the scale-certification gates.
+
 ```bash
 python -m marketworld.benchmarks.checkpoints --pairs 50000
 ```

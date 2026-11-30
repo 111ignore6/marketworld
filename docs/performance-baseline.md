@@ -142,9 +142,9 @@ python -m marketworld.benchmarks.checkpoints --pairs 10000 --workdir ./checkpoin
 
 The work directory must be empty or not yet exist. The full-replay copy is intentionally corrupted and must never be used as a real experiment database.
 
-**Interpretation:** checkpoint recovery still performs a full hash-chain verification and validates the prefix timeline's registration/status envelope. The measured action replay reduction therefore does not imply the same reduction in total startup time. Checkpoints also serialize the complete accounting journal, so their size grows with settled history. Use measurements from the target workload to select a cadence; do not infer a universal interval from one synthetic profile. No historical timeline or journal evidence is deleted by this benchmark.
+**Interpretation (historical implementation):** this first profile was collected before durable checkpoint journal externalization, so its snapshot included the complete accounting journal. Checkpoint recovery still performs a full hash-chain verification and validates the prefix timeline's registration/status envelope; reducing action replay therefore does not imply the same reduction in total startup time. The later externalized-journal implementation and its 100k measurements are documented below. No historical timeline or journal evidence is deleted by this benchmark.
 
-## Checkpoint profile sample — 2026-12-01
+## Checkpoint profile sample — 2026-12-01 (pre-externalization)
 
 Two consecutive GitHub-hosted CI samples were collected on Ubuntu, 2 vCPUs, Python 3.12.16 and SQLite 3.46.1 (performance-baseline runs [#108](https://github.com/111ignore6/marketworld/actions/runs/46468957972) and [#109](https://github.com/111ignore6/marketworld/actions/runs/46468994846)). The second commit changed tests only; the benchmark implementation and workload were unchanged.
 
@@ -165,7 +165,7 @@ The two individual runs varied: 1,000-pair checkpoint recovery was 0.582–0.685
 | Compression ratio | 31.1× | 36.1× |
 | Allocated SQLite page growth | 8,192 B | 28,672 B |
 
-The database page-growth measurement flushes the WAL before and after checkpoint creation, so an already allocated WAL file cannot hide the additional pages. The snapshot's compressed size is much smaller than its uncompressed state because the accounting journal contains highly repetitive structured records.
+The database page-growth measurement flushes the WAL before and after checkpoint creation, so an already allocated WAL file cannot hide the additional pages. In this historical pre-externalization profile, the snapshot's compressed size is much smaller than its uncompressed state because the embedded accounting journal contains highly repetitive structured records.
 
 The complete hash-chain verification still runs on both paths. It took 0.115–0.141 s for the 1,000-pair case and 0.586–0.756 s for the 5,000-pair case. Checkpoint recovery also scans the prefix timeline to validate registration, scenario, lifecycle and action envelopes. Therefore, skipping half of simulation action replay reduced total startup time by approximately 26–29%, not 50%.
 
@@ -190,7 +190,7 @@ The checkpoint was created in 3.045 s with a 1.24 MB Python-traced peak. Its com
 
 Within the externalized run, checkpoint recovery was approximately 21.3% faster than full replay and skipped 50% of simulation actions, while both recovery paths reported the same process peak RSS. The exact exported state matched, including the fully reconstructed accounting journal. The result demonstrates that journal JSON no longer dominates checkpoint size or Python object-tree construction; it does not mean the full history is free. SQLite still stores the timeline and normalized trades, and recovery still verifies the complete hash chain and checkpoint prefix.
 
-The 100k-action workload is intentionally narrow: one instrument and two participants. Multi-instrument, cancellation-heavy, resting-book-heavy, event-heavy, high-participant-count, repeated-run and Windows profiles remain outstanding. Do not extrapolate the measured database growth or RSS to those workload families.
+The 100k-action workload is intentionally narrow: one instrument and two participants. Small deterministic smoke profiles for multi-instrument, cancellation-heavy and resting-book-heavy shapes are now available in profile v5; these do not yet certify those workload families at long-cycle scale. Event-heavy, high-participant-count, repeated-run and Windows profiles remain outstanding. Do not extrapolate the matched-order database growth or RSS to those workload families.
 
 
 The same 100k-action profile was repeated at commit `86a7739506199bce738fd649df01b77636483287` on the same runner class. The compressed/uncompressed checkpoint sizes remained 115,566 / 579,843 bytes; checkpoint creation took 3.219 s. Checkpoint recovery took 30.50 s versus 38.16 s for full replay, with 153.96 MB process peak RSS on both paths and exact exported-state equality. Across these two post-change runs, checkpoint recovery took 27.69–30.50 s versus 35.19–38.16 s for full replay. This supports repeatability of the relative startup benefit for this narrow workload, while absolute timings still vary between runner instances.
@@ -202,3 +202,94 @@ Checkpoint profile v4 fingerprints the compact exported state (include_journal=F
 
 
 A third run at commit `ecd9644fea0fe7627d98558e53aad3484fd2004f` produced a 115,558-byte compressed / 579,843-byte uncompressed snapshot in 2.964 s. Checkpoint recovery took 28.64 s versus 35.02 s for full replay; it replayed 50,000 rather than 100,000 actions and produced the exact same compact exported state and journal digest. Process peak RSS was 100.46 MB for checkpoint recovery and 99.21 MB for full replay on this runner. Across the three post-change runs, checkpoint recovery was 27.69–30.50 s and full replay 35.02–38.16 s. Peak RSS varied from roughly 100 to 154 MB across runner instances, so use repeated same-run comparisons rather than a single absolute RSS value.
+
+
+## Representative market-shape profiles — profile v5
+
+The general profiler now supports four deterministic workload shapes. The purpose is to stop treating a single fully matched order flow as a proxy for every market workload.
+
+Run one shape:
+
+```bash
+python -m marketworld.benchmarks.profile --pairs 1000 --workload matched
+python -m marketworld.benchmarks.profile --pairs 1000 --workload resting
+python -m marketworld.benchmarks.profile --pairs 1000 --workload cancel
+python -m marketworld.benchmarks.profile --pairs 1000 --workload multi
+```
+
+| Shape | Operations per pair | Expected fills | Market state at end |
+|---|---:|---:|---|
+| `matched` | 1 ask + 1 crossing bid | 1 | Orders fully matched |
+| `resting` | 1 ask | 0 | All asks remain open |
+| `cancel` | 1 ask + 1 cancel | 0 | All posted asks are cancelled |
+| `multi` | 1 ask + 1 crossing bid | 1 | Matched flow distributed across four instruments |
+
+The `pairs` parameter means matched pairs for `matched` and `multi`, resting orders for `resting`, and order/cancel pairs for `cancel`. Therefore action counts differ by design: `resting` records N actions; the other shapes record 2N actions.
+
+Every profile runs through both the in-memory engine and the durable SQLite participant gateway. It validates expected positions, reservations, market revision, trade count, hash-chain integrity and post-restart account state. Reports include P50/P95/P99 action latency, Python-traced action/recovery allocations, SQLite object/page sizes, WAL/SHM/main-file sizes and incremental bytes per action.
+
+The performance CI runs 1,000 units of each shape and a 5,000-pair matched profile, alongside the checkpoint recovery profiles. These are regression/smoke profiles, not long-cycle certifications. In particular, a 1,000-order resting-book run does not establish the memory ceiling for hundreds of thousands of live orders. Larger shape-specific runs, scenario-heavy tests and Windows measurements remain required.
+
+
+### First workload-matrix CI sample
+
+The profile-v5 workload matrix completed on GitHub-hosted Ubuntu with 2 vCPUs, Python 3.12.16 and SQLite 3.46.1. These are single-run smoke measurements, useful for identifying differences between shapes but not for declaring a performance winner.
+
+| Shape | Durable actions | Fills | Instruments | SQLite growth / action | Gateway throughput | P95 action latency | Recovery | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Matched 1k | 2,000 | 1,000 | 1 | 352.26 B | 1,250 actions/s | 1.026 ms | 1.280 s | 30.38 MB |
+| Resting 1k | 1,000 | 0 | 1 | 294.91 B | 1,770 actions/s | 0.618 ms | 0.431 s | 29.52 MB |
+| Cancel 1k | 2,000 | 0 | 1 | 333.82 B | 2,141 actions/s | 0.594 ms | 0.669 s | 30.72 MB |
+| Multi 1k | 2,000 | 1,000 | 4 | 362.50 B | 1,256 actions/s | 1.021 ms | 1.315 s | 30.18 MB |
+| Matched 5k | 10,000 | 5,000 | 1 | 356.76 B | 1,235 actions/s | 1.040 ms | 6.680 s | 37.94 MB |
+
+All five profiles passed their invariants, hash-chain verification and restart recovery checks. The resting profile ended with 1,000 live asks and 1,000 units of seller inventory reserved; the cancellation profile ended with no remaining seller reservations. The four-instrument profile distributed 1,000 matched pairs across the four books.
+
+The current sample suggests the matched workload's incremental database growth is stable around 353–357 bytes/action at these sizes. The multi-instrument shape is slightly higher in this sample, while resting-book actions are smaller because they create no normalized fill rows. This does not establish a universal per-action storage rate: identifiers, fills, cancellations, scenario events, index page splits and order-book state all affect the result.
+
+At this size, SQLite WAL reached approximately 4.13–4.17 MB while the connection was open, even though the final main database files were below 4 MB. Always inspect main database, WAL and SHM together; the final closed-file footprint is not the same as peak live disk use.
+
+The next scale gate is the separate one-million-durable-action checkpoint/recovery profile. Larger resting-book, cancellation and multi-instrument profiles still need long-cycle measurements.
+
+
+### 10k workload-shape and 100k checkpoint stress sample
+
+The expanded `long-cycle-stress` workflow passed on GitHub-hosted Ubuntu, 2 vCPUs, Python 3.12.16 and SQLite 3.46.1 (run [#46509394248](https://github.com/111ignore6/marketworld/actions/runs/46509394248)). It ran a 100,000-action matched checkpoint/replay comparison plus 10k resting, cancel and four-instrument multi profiles.
+
+| Shape | Durable actions | Fills | Instruments | SQLite growth / action | Gateway throughput | P95 latency | Recovery | Process peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Resting 10k | 10,000 | 0 | 1 | 294.91 B | 1,532 actions/s | 0.695 ms | 4.94 s | 51.94 MB |
+| Cancel 10k | 20,000 | 0 | 1 | 345.50 B | 1,834 actions/s | 0.669 ms | 7.62 s | 53.42 MB |
+| Multi 10k | 20,000 | 10,000 | 4 | 373.56 B | 1,180 actions/s | 1.079 ms | 14.27 s | 50.99 MB |
+
+All three profiles passed account/reservation invariants, hash-chain verification and restart recovery. The resting workload retained 10,000 open asks and 10,000 units of reserved seller inventory; the cancellation workload ended with zero reserved seller quantity; the multi workload distributed 10,000 matched pairs across four books.
+
+The 100,000-action matched profile produced the following recovery comparison:
+
+| Measurement | Checkpoint recovery | Full replay |
+|---|---:|---:|
+| Recovery time | 60.16 s | 77.44 s |
+| Simulation actions replayed | 50,000 | 100,000 |
+| Hash-chain verification | 8.36 s | 8.48 s |
+| Process peak RSS | 97.38 MB | 97.29 MB |
+
+Checkpoint creation took 6.08 s. The compressed snapshot was 115,562 bytes (579,843 bytes uncompressed), with 118,784 bytes of allocated SQLite page growth. Both recovery paths returned the exact same exported state at market revision 100,000. In this one shared-runner sample, checkpoint recovery reduced total recovery time by approximately 22.3% while replaying half as many simulation actions. Absolute timings vary by runner; the full hash chain remains verified on both paths.
+
+These results extend the narrow matched-order baseline, but do not certify hundreds of thousands of simultaneously resting orders, high participant counts, event-heavy scenarios, multi-run concurrency or Windows performance.
+
+
+### 100k matched workload: SQLite object-space breakdown
+
+The same 100k-action long-cycle artifact reports `dbstat` page usage for the checkpointed database. The object totals closely match the approximately 35.6 MB main database footprint.
+
+| SQLite object | Allocated bytes | Approx. share |
+|---|---:|---:|
+| `timeline` table | 24,158,208 B | 67.9% |
+| `action_trades` table | 5,767,168 B | 16.2% |
+| Timeline idempotency unique index | 5,492,736 B | 15.4% |
+| `checkpoints` table | 122,880 B | 0.3% |
+| All remaining objects | 24,576 B | 0.1% |
+
+This confirms that checkpoint blobs are no longer a material storage driver for the measured matched workload. The dominant targets are the timeline row representation, normalized fill representation, and idempotency index. They serve distinct correctness contracts and must not be removed to improve a headline size number.
+
+The next storage investigation should measure the marginal cost of repeated textual fields and identifiers in these three objects. Candidate experiments include compact event/metadata representation and integer dictionary references for participant/instrument identifiers, each behind a versioned schema migration with exact old/new read equivalence tests. The idempotency uniqueness guarantee, normalized trade evidence, and full hash-chain verification must remain intact. Do not implement a schema change until the one-million-action artifact confirms the same cost distribution at larger scale.

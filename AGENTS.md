@@ -43,7 +43,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 | src/marketworld/api/app.py | 参赛 HTTP 接口 | test_api.py |
 | src/marketworld/cli.py | 本地操作者命令与检查点进度状态 | test_cli.py |
 | src/marketworld/settings.py | API/CLI 共享运行设置与检查点调度环境变量 | test_settings.py |
-| src/marketworld/benchmarks/profile.py | 撮合吞吐和基础存储基线 | test_benchmark_profile.py |
+| src/marketworld/benchmarks/profile.py | matched/resting/cancel/multi 市场形态的吞吐、存储与恢复基线 | test_benchmark_profile.py |
 | src/marketworld/benchmarks/checkpoints.py | 检查点创建、压缩、完整重放与后缀恢复对比 | test_checkpoint_benchmark.py |
 | docs/ | 设计、规则、路线、基线数据 | 与源代码同步 |
 
@@ -62,7 +62,7 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 - 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
 - 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
 - 尚无完整情景库、背景交易主体、信息不对称机制、统一批量运行器、正式排行榜或前端。
-- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：产品代码提交 `a350f6d20b639d212b86756faa92f0acd5a28337`，Python 3.12，Ruff 与 mypy 通过，pytest 165 passed、1 warning；push 与 PR quality workflows 均通过。此前 `c211f14` 的两项失败来自 SQLite 内存数据库对 `PRAGMA mmap_size` 返回无结果行，`a350f6d` 已修复。当前分支最新文档提交不改变产品代码。耐久检查点历史 journal 外置与流式重建已通过单元和持久化恢复测试；100k 长周期压力测试在多个独立 CI 运行中通过，最新当前代码提交 `a350f6d` 的 100k 运行亦通过，检查点恢复与完整重放状态完全一致。profile-v5 的 1m durable-action 运行已在前一产品代码版本 `3eefb7e` 成功（单 run、单标的、双参赛者；数据库约 628 MB、恢复峰值 RSS 约 423 MB、检查点与完整重放状态一致）；当前修复后的 `a350f6d` 同规模复跑仍在进行，完成前不要将 1m 结果标为当前 HEAD 认证。性能工作流已在 `a350f6d` 复跑 1k/5k 基准，SQLite gateway 约 1.92k–1.96k actions/s，增量数据库增长约 616–620 bytes/action；自动调度安全边界另有功能测试覆盖，尚未对新 cadence 做真实市场延迟/内存基准。两次历史 CI 样本显示检查点使合成撮合负载启动时间平均降低约 26–29%，但 Python 峰值分配更高；数据见 docs/performance-baseline.md。两个最新检查点 blob 现已在事务中保留，较旧 blob 清理但时间线 marker 保留；损坏最新快照时可回退到前一个有效快照。尚未完成 Windows 目标机器本地验收。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
+- 历史性能样本只代表对应的合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。产品基线 `work/clean-foundation` 当前为 `272fadea8d989cd80ae8b58befa9e1b311a6a0c6`；Python 3.12 的 Ruff、Mypy 与 169 项 pytest 通过，100k 长周期检查点/完整重放测试通过。当前 1m durable-action 复测通过独立认证分支触发，执行代码固定取自该产品基线；结果尚未完成，不得标记为当前基线认证。独立开发分支 `work/benchmark-workload-matrix` 加入 profile v5：matched、resting、cancel、multi 四种形态，分别测量内存引擎和 SQLite 网关，并验证状态、哈希链与重启恢复。该分支代码/测试提交 `a6a035163b1cf01509a8484056e9089af71d1307` 的质量检查通过：Ruff、Mypy 通过，pytest 174 passed、1 warning；对应性能工作流也通过。1k/5k smoke 与 10k resting/cancel/multi 形态测试均通过；100k matched checkpoint/full-replay 亦通过，checkpoint 恢复 60.16 s、完整重放 77.44 s，状态完全一致。数据见 `docs/performance-baseline.md` 与 `docs/iteration-workload-matrix-2026-12-01.md`。当前特性分支后续提交仅更新文档/CI 工作流，不改变产品逻辑。检查点保留最新两个 blob、旧 marker 留在时间线，损坏最新快照可回退前一个有效快照；自动检查点在已提交 advance 边界执行，尚未对 cadence 做目标机延迟/内存认证。尚未完成 Windows 目标机器验收、事件密集/高参与者/多 run 长周期测试、独立归档恢复和多进程 lease/fencing epoch。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
 
 ## 5. 必须遵守的工程不变量
 
@@ -96,7 +96,7 @@ F. 确定公平实验协议：同样的初始资产、种子、决策窗口、�
 
 G. 统一运行器支持实验创建、接入、进度、完成、失败、恢复、结果导出。批次、随机种子、配置版本与环境记录必须可审计。独立评分、多维排行榜及可选综合分须等评估规则认证后再落地。
 
-H. 扩展性能基准到挂单、撤单、跨标的、事件密集、长运行、多 run。记录 P50/P95/P99 延迟、吞吐、RSS、数据库/WAL/SHM 文件大小、增量增长、恢复耗时。以相同机器和负载比较多次样本。不要仅凭 Python traced memory 断言进程总内存。历史基准见 docs/performance-baseline.md。
+H. profile v5 已提供 matched、resting、cancel、multi 四种小规模负载，并在 CI 记录 P50/P95/P99 延迟、吞吐、RSS、数据库/WAL/SHM 文件大小、增量增长和恢复耗时。下一步完成 100k 级 resting/cancel/multi 及 1m matched 认证，再扩展事件密集、高参与者、多 run、Windows。以相同机器和负载比较多次样本。不要仅凭 Python traced memory 断言进程总内存。历史与最新数据见 docs/performance-baseline.md 和 docs/iteration-workload-matrix-2026-12-01.md。
 
 ## 7. 验收与交付方式
 
@@ -108,4 +108,4 @@ H. 扩展性能基准到挂单、撤单、跨标的、事件密集、长运行�
 - 提交代码、测试、文档；不要自动合并 main，不要提交环境/数据库/密钥。
 - 每次交接报告只需一个文档：实际变更、提交号、测试结果（命令/环境/通过失败数量）、性能数据、仍有的问题及下一步最优任务。不要把规划写成已经实现。
 
-推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md，以及最新的 docs/iteration-checkpoint-scheduler-2026-12-01.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
+推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md，以及最新的 docs/iteration-workload-matrix-2026-12-01.md。检查点调度历史见 docs/iteration-checkpoint-scheduler-2026-12-01.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
