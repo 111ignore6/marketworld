@@ -143,3 +143,30 @@ python -m marketworld.benchmarks.checkpoints --pairs 10000 --workdir ./checkpoin
 The work directory must be empty or not yet exist. The full-replay copy is intentionally corrupted and must never be used as a real experiment database.
 
 **Interpretation:** checkpoint recovery still performs a full hash-chain verification and validates the prefix timeline's registration/status envelope. The measured action replay reduction therefore does not imply the same reduction in total startup time. Checkpoints also serialize the complete accounting journal, so their size grows with settled history. Use measurements from the target workload to select a cadence; do not infer a universal interval from one synthetic profile. No historical timeline or journal evidence is deleted by this benchmark.
+
+## Checkpoint profile sample — 2026-12-01
+
+Commit `67eed76` / GitHub-hosted Ubuntu runner, 2 vCPUs, Python 3.12.16, SQLite 3.46.1. The profile checkpoints halfway through the matched-order history. The full-replay copy contains the identical timeline but has its checkpoint blob deliberately corrupted, forcing verified full replay. Both paths produce byte-for-byte equal exported run state.
+
+| Workload | Checkpoint recovery | Full replay | Startup reduction | Actions replayed (checkpoint / full) |
+|---|---:|---:|---:|---:|
+| 1,000 matched pairs (2,000 actions) | 0.582 s | 0.812 s | 28.3% | 1,000 / 2,000 |
+| 5,000 matched pairs (10,000 actions) | 3.135 s | 4.479 s | 30.0% | 5,000 / 10,000 |
+
+| Checkpoint cost | 500-pair prefix | 2,500-pair prefix |
+|---|---:|---:|
+| Creation time | 25.5 ms | 122.9 ms |
+| Uncompressed JSON | 211,567 B | 1,054,076 B |
+| Compressed blob | 6,797 B | 29,235 B |
+| Compression ratio | 31.1× | 36.1× |
+| Allocated SQLite page growth | 8,192 B | 28,672 B |
+
+The database page-growth measurement flushes the WAL before and after checkpoint creation, so an already allocated WAL file cannot hide the additional pages. The snapshot's compressed size is much smaller than its uncompressed state because the accounting journal contains highly repetitive structured records.
+
+The complete hash-chain verification still runs on both paths: 0.115 s for the 1,000-pair case and 0.600 s for the 5,000-pair case in this sample. Checkpoint recovery also scans the prefix timeline to validate registration, scenario, lifecycle and action envelopes. Therefore, skipping half of simulation action replay reduced total startup time by approximately 28–30%, not 50%.
+
+Checkpoint recovery used more Python-traced peak memory than full replay: approximately 2.11 MB versus 1.40 MB at 1,000 pairs, and 7.52 MB versus 5.22 MB at 5,000 pairs. Snapshot decompression and reconstruction temporarily coexist with the restored market and journal. This is a real trade-off, not a measurement to hide.
+
+The sample is one run per workload on a shared CI runner. It is sufficient to show that checkpointing is beneficial for this workload, but not sufficient to set a universal automatic interval. Repeat profiles and more realistic event/order-book workloads are still required. Full-chain verification and prefix validation remain explicit optimization targets; do not weaken evidence checks to improve these numbers.
+
+Workflow and downloadable JSON artifacts: [performance-baseline run #109](https://github.com/111ignore6/marketworld/actions/runs/46468957972).
