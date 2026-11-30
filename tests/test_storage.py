@@ -413,3 +413,82 @@ def test_anchor_and_append_rollback_together(tmp_path) -> None:
     assert store.record_event("run-1", 1, "advance", {}, {}) == 2
     assert store.verify_hash_chain("run-1")
     store.close()
+
+
+def test_v5_schema_omits_unused_secondary_indexes_and_reports_page_usage(tmp_path) -> None:
+    store = make_store(tmp_path)
+    version = int(store._connection.execute("PRAGMA user_version").fetchone()[0])
+    timeline_indexes = {
+        str(row["name"])
+        for row in store._connection.execute("PRAGMA index_list('timeline')")
+    }
+    trade_indexes = {
+        str(row["name"])
+        for row in store._connection.execute("PRAGMA index_list('action_trades')")
+    }
+
+    assert version == 5
+    assert "timeline_by_tick" not in timeline_indexes
+    assert "trades_by_instrument" not in trade_indexes
+    object_bytes = store.storage_object_bytes()
+    assert "timeline" in object_bytes
+    assert "action_trades" in object_bytes
+    assert "timeline_by_tick" not in object_bytes
+    assert "trades_by_instrument" not in object_bytes
+    store.close()
+
+
+def test_v4_migration_drops_unused_indexes_without_changing_evidence(tmp_path) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    store = SQLiteStore(path)
+    store.create_run("run-1", config())
+    trade = {
+        "trade_id": "ACME-0",
+        "instrument_id": "ACME",
+        "buyer_id": "buyer",
+        "seller_id": "seller",
+        "price_ticks": 100,
+        "quantity": 2,
+        "buy_order_id": "bid-1",
+        "sell_order_id": "ask-1",
+        "executed_at": 4,
+    }
+    store.record_action(
+        "run-1", "buyer", "action-1", "submit_order", 4,
+        "fingerprint-1", {"order_id": "bid-1"}, True,
+        {"market_revision": 2}, [trade]
+    )
+    assert store.verify_hash_chain("run-1")
+    store.close()
+
+    legacy = sqlite3.connect(path)
+    legacy.execute(
+        "CREATE INDEX timeline_by_tick ON timeline(run_id, tick, sequence)"
+    )
+    legacy.execute(
+        "CREATE INDEX trades_by_instrument "
+        "ON action_trades(run_id, instrument_id, executed_at)"
+    )
+    legacy.execute("PRAGMA user_version = 4")
+    legacy.commit()
+    legacy.close()
+
+    migrated = SQLiteStore(path)
+    version = int(migrated._connection.execute("PRAGMA user_version").fetchone()[0])
+    timeline_indexes = {
+        str(row["name"])
+        for row in migrated._connection.execute("PRAGMA index_list('timeline')")
+    }
+    trade_indexes = {
+        str(row["name"])
+        for row in migrated._connection.execute("PRAGMA index_list('action_trades')")
+    }
+    record = migrated.action_record("run-1", "buyer", "action-1")
+
+    assert version == 5
+    assert "timeline_by_tick" not in timeline_indexes
+    assert "trades_by_instrument" not in trade_indexes
+    assert migrated.verify_hash_chain("run-1")
+    assert record is not None
+    assert record["trades"] == [trade]
+    migrated.close()
