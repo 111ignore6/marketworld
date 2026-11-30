@@ -86,3 +86,16 @@ def test_profile_rejects_unknown_workload_and_non_positive_pairs(tmp_path: Path)
         run_profile(tmp_path / "unknown.sqlite3", pairs=2, workload="unknown")
     with pytest.raises(ValueError, match="positive integer"):
         run_profile(tmp_path / "zero.sqlite3", pairs=0)
+
+
+def test_multi_profile_supports_fewer_pairs_than_instruments(tmp_path: Path) -> None:
+    report = run_profile(
+        tmp_path / "multi-small.sqlite3",
+        pairs=1,
+        workload="multi",
+    )
+
+    assert report["workload"]["instrument_count"] == 4
+    assert report["sqlite_gateway"]["actions"] == 2
+    assert report["sqlite_gateway"]["trades"] == 1
+    assert report["sqlite_gateway"]["account_state"]["buyer_position_quantity"] == 1
