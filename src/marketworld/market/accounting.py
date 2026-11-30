@@ -87,6 +87,7 @@ class _CompactJournal:
         "_posting_accounts",
         "_posting_assets",
         "_posting_deltas",
+        "_overflow_deltas",
     )
 
     def __init__(self) -> None:
@@ -100,6 +101,7 @@ class _CompactJournal:
         self._posting_accounts = array("I")
         self._posting_assets = array("I")
         self._posting_deltas = array("q")
+        self._overflow_deltas: dict[int, int] = {}
 
     @staticmethod
     def _intern(value: str, values: list[str], indexes: dict[str, int]) -> int:
@@ -114,13 +116,6 @@ class _CompactJournal:
         expected_id = f"J{len(self) + 1:012d}"
         if entry.entry_id != expected_id:
             raise LedgerInvariantError("journal entry sequence is not contiguous")
-        if any(
-            posting.delta < -(1 << 63) or posting.delta > (1 << 63) - 1
-            for posting in entry.postings
-        ):
-            raise LedgerInvariantError(
-                "journal posting exceeds compact integer storage bounds"
-            )
         self._reasons.append(entry.reason)
         self._reference_ids.append(entry.reference_id)
         for posting in entry.postings:
@@ -132,7 +127,12 @@ class _CompactJournal:
             self._posting_assets.append(
                 self._intern(posting.asset, self._asset_ids, self._asset_indexes)
             )
-            self._posting_deltas.append(posting.delta)
+            if -(1 << 63) <= posting.delta <= (1 << 63) - 1:
+                self._posting_deltas.append(posting.delta)
+            else:
+                position = len(self._posting_deltas)
+                self._posting_deltas.append(0)
+                self._overflow_deltas[position] = posting.delta
         self._posting_offsets.append(len(self._posting_deltas))
 
     def __len__(self) -> int:
@@ -146,7 +146,9 @@ class _CompactJournal:
                 JournalPosting(
                     self._account_ids[self._posting_accounts[position]],
                     self._asset_ids[self._posting_assets[position]],
-                    self._posting_deltas[position],
+                    self._overflow_deltas.get(
+                        position, self._posting_deltas[position]
+                    ),
                 )
                 for position in range(start, end)
             )
