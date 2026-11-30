@@ -34,7 +34,8 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 |---|---|---|
 | src/marketworld/simulation/ | 整数时钟、稳定事件排序 | test_clock.py、test_kernel.py |
 | src/marketworld/market/ | 订单簿、撮合、账本、冻结资产、市场估值 | test_order_book.py、test_accounting.py、test_exchange.py、test_market.py、test_multi_instrument.py、test_valuation.py |
-| src/marketworld/runs/experiment.py | 实验生命周期、场景事件调度、权益采样 | test_experiment.py、test_equity_sampling.py |\n| src/marketworld/runs/checkpoint.py | 版本化状态快照、压缩编解码、状态不变量校验 | test_checkpoints.py、test_checkpoint_persistence.py |
+| src/marketworld/runs/experiment.py | 实验生命周期、场景事件调度、权益采样 | test_experiment.py、test_equity_sampling.py |
+| src/marketworld/runs/checkpoint.py | 版本化状态快照、压缩编解码、状态不变量校验 | test_checkpoints.py、test_checkpoint_persistence.py |
 | src/marketworld/scenarios/ | 版本化事件定义、处理器、随机数流 | test_randomness.py、test_scenario_events.py |
 | src/marketworld/participants/service.py | 参赛凭证、观察、订单、幂等、写入保护、恢复 | test_persistence.py、test_write_fencing.py、test_replay_certification.py、test_checkpoints.py、test_checkpoint_persistence.py、test_api.py |
 | src/marketworld/storage/sqlite.py | 数据库、事务、证据链、规范化成交、检查点存储原语 | test_storage.py、test_persistence.py、test_write_fencing.py |
