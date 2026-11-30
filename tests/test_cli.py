@@ -6,6 +6,7 @@ from marketworld.cli import main
 def test_cli_creates_run_registers_participant_and_verifies(tmp_path, monkeypatch, capsys) -> None:
     database = tmp_path / "cli.sqlite3"
     monkeypatch.setenv("MARKETWORLD_DATABASE_PATH", str(database))
+    monkeypatch.setenv("MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS", "3")
 
     main(
         [
@@ -40,6 +41,16 @@ def test_cli_creates_run_registers_participant_and_verifies(tmp_path, monkeypatc
 
     main(["start-run", "--run-id", "cli-run"])
     assert json.loads(capsys.readouterr().out)["status"] == "running"
+
+    main(["advance-run", "--run-id", "cli-run", "--until-tick", "1"])
+    advanced = json.loads(capsys.readouterr().out)
+    assert advanced["checkpoint"]["last_checkpoint_sequence"] == 5
+    assert advanced["checkpoint"]["due"] is False
+
+    main(["status", "--run-id", "cli-run"])
+    status = json.loads(capsys.readouterr().out)
+    assert status["checkpoint"]["interval_events"] == 3
+    assert status["checkpoint"]["events_since_checkpoint"] == 0
 
     main(["verify-run", "--run-id", "cli-run"])
     verified = json.loads(capsys.readouterr().out)
