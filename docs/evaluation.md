@@ -68,3 +68,51 @@ valuation policy and scenario design. Future work includes fixed-cadence
 durable samples, equal observation windows, and end-of-run valuation rules.
 The standalone evaluator accepts samples derived from this valuation; automatic
 sampling and persistence are not implemented by this change.
+
+
+## Deterministic fixed-cadence equity curves (initial-and-closed-tick-v1)
+
+Enable sampling at experiment creation by setting `equity_sample_interval_ticks`.
+The positive interval must divide the duration exactly. The configuration and
+sampling-policy version are included in the hash-chained run creation record.
+Legacy runs without the interval retain their previous behavior.
+
+For duration D and interval h, the sample grid is 0, h, 2h, ..., D.
+The tick-zero baseline uses the registered allocations before any tick-zero
+event or participant action. Every later nonterminal sample is captured when
+the logical clock first moves strictly beyond that sample tick. Consequently,
+all events and actions actually processed at that tick are reflected, and
+arriving at a tick does not prematurely close it. When the clock skips empty
+ticks, the last settled state is carried forward. The terminal sample is
+captured after all due events have executed and just before completion.
+A partial event-limit advance never closes a tick with remaining due work.
+
+Each sample stores the logical tick, equity in integer minor units, and market
+revision in memory. The curve is a deterministic derived projection of the
+existing durable configuration, registrations, events, and actions, not a
+second authoritative database history. Restart reconstructs the same curve
+during existing replay; no sample rows or duplicate portfolio snapshots are
+written to SQLite. This design still incurs sampling computation and O(P*S)
+resident memory for P participants and S sample ticks, limited to 1,000,000
+participant-samples per run. It does not cap total memory across runs.
+
+The initial accounting mark policy remains provisional and is not a fair
+liquidation-price model. A missing initial mark for a nonzero holding prevents
+the run from starting. The existing evaluator rejects a zero initial equity
+and undefined returns after zero equity; these are not silently converted to
+valid scores. A completed run is required for scoring. No cross-participant
+ranking or composite score is produced.
+
+Example (operator CLI, not the participant API):
+
+    marketworld create-run --run-id demo --seed 42 --duration-ticks 60 \
+      --instrument "ACME|Acme|100" --equity-sample-interval-ticks 10
+    marketworld register-participant --run-id demo --participant-id buyer --cash-minor 1000
+    marketworld start-run --run-id demo
+    marketworld advance-run --run-id demo --until-tick 60
+    marketworld evaluate-run --run-id demo --participant-id buyer --include-curve
+
+Omit `--include-curve` for metrics only. Evaluation output is not a separate
+signed evidence artifact. Audit requires the verified source timeline and the
+same evaluator, sampling and mark-policy implementations. The existing
+single-process ownership and persistence limitations continue to apply.
