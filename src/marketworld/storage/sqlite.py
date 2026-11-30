@@ -649,6 +649,14 @@ class SQLiteStore:
                 next_trade = trade_cursor.fetchone()
 
             previous_hash: bytes | None = None
+            if after_sequence:
+                anchor = self._connection.execute(
+                    "SELECT event_hash FROM timeline WHERE run_id = ? AND sequence = ?",
+                    (run_id, after_sequence),
+                ).fetchone()
+                if anchor is None:
+                    raise StorageError("timeline replay cursor does not exist")
+                previous_hash = bytes(anchor["event_hash"])
             while rows := timeline_cursor.fetchmany(batch_size):
                 for row in rows:
                     sequence = int(row["sequence"])
