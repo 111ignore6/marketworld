@@ -1,0 +1,198 @@
+from fastapi.testclient import TestClient
+
+from marketworld.api.app import create_app
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.participants.service import RunManager
+from marketworld.runs.experiment import ExperimentConfig
+
+
+def make_client(
+    buyer_scopes: tuple[str, ...] = ("observation:read", "market:trade"),
+) -> tuple[TestClient, RunManager, str, str]:
+    manager = RunManager()
+    manager.create_run(
+        ExperimentConfig(
+            run_id="run-api",
+            seed=42,
+            instruments=(InstrumentSpec("ACME", "Acme Corp", initial_price_ticks=100),),
+            duration_ticks=100,
+        )
+    )
+    buyer_token = manager.register_participant(
+        "run-api", "buyer", cash_minor=10_000, scopes=buyer_scopes
+    )
+    seller_token = manager.register_participant(
+        "run-api", "seller", positions={"ACME": 10}
+    )
+    manager.start_run("run-api")
+    return TestClient(create_app(manager)), manager, buyer_token, seller_token
+
+
+def auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_observation_is_scoped_to_authenticated_participant() -> None:
+    client, _, buyer_token, _ = make_client()
+    response = client.get("/api/v1/runs/run-api/observation", headers=auth(buyer_token))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["run_id"] == "run-api"
+    assert body["account"]["cash_minor"] == 10_000
+    assert body["account"]["positions"][0]["quantity"] == 0
+    assert "seller" not in str(body)
+
+
+def test_order_submission_and_retry_return_the_same_receipt() -> None:
+    client, manager, buyer_token, seller_token = make_client()
+    ask = client.post(
+        "/api/v1/runs/run-api/orders",
+        headers={**auth(seller_token), "Idempotency-Key": "ask-action"},
+        json={
+            "order_id": "ask-1",
+            "instrument_id": "ACME",
+            "side": "sell",
+            "price_ticks": 105,
+            "quantity": 2,
+        },
+    )
+    assert ask.status_code == 200
+    assert ask.json()["accepted"] is True
+
+    payload = {
+        "order_id": "bid-1",
+        "instrument_id": "ACME",
+        "side": "buy",
+        "price_ticks": 110,
+        "quantity": 1,
+    }
+    headers = {**auth(buyer_token), "Idempotency-Key": "bid-action"}
+    first = client.post("/api/v1/runs/run-api/orders", headers=headers, json=payload)
+    revision_after_first = manager.get_run("run-api").market_revision
+    second = client.post("/api/v1/runs/run-api/orders", headers=headers, json=payload)
+
+    assert first.status_code == second.status_code == 200
+    assert first.json() == second.json()
+    assert first.json()["accepted"] is True
+    assert len(first.json()["trades"]) == 1
+    assert manager.get_run("run-api").market_revision == revision_after_first
+    assert manager.get_run("run-api").account("buyer").positions["ACME"] == 1
+
+
+def test_reusing_idempotency_key_with_different_payload_conflicts() -> None:
+    client, _, buyer_token, _ = make_client()
+    headers = {**auth(buyer_token), "Idempotency-Key": "same-action"}
+    first = client.post(
+        "/api/v1/runs/run-api/orders",
+        headers=headers,
+        json={
+            "order_id": "bid-1",
+            "instrument_id": "ACME",
+            "side": "buy",
+            "price_ticks": 100,
+            "quantity": 1,
+        },
+    )
+    second = client.post(
+        "/api/v1/runs/run-api/orders",
+        headers=headers,
+        json={
+            "order_id": "bid-2",
+            "instrument_id": "ACME",
+            "side": "buy",
+            "price_ticks": 100,
+            "quantity": 1,
+        },
+    )
+
+    assert first.status_code == 200
+    assert second.status_code == 409
+
+
+def test_stale_observation_is_recorded_as_a_rejected_receipt() -> None:
+    client, _, buyer_token, seller_token = make_client()
+    observation = client.get(
+        "/api/v1/runs/run-api/observation", headers=auth(buyer_token)
+    ).json()
+
+    client.post(
+        "/api/v1/runs/run-api/orders",
+        headers={**auth(seller_token), "Idempotency-Key": "seller-action"},
+        json={
+            "order_id": "ask-1",
+            "instrument_id": "ACME",
+            "side": "sell",
+            "price_ticks": 105,
+            "quantity": 1,
+        },
+    )
+    response = client.post(
+        "/api/v1/runs/run-api/orders",
+        headers={**auth(buyer_token), "Idempotency-Key": "stale-bid"},
+        json={
+            "order_id": "bid-1",
+            "instrument_id": "ACME",
+            "side": "buy",
+            "price_ticks": 110,
+            "quantity": 1,
+            "expected_revision": observation["market_revision"],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["accepted"] is False
+    assert response.json()["error_code"] == "stale_observation"
+
+
+def test_read_only_participant_cannot_submit_orders() -> None:
+    client, _, buyer_token, _ = make_client(("observation:read",))
+    response = client.post(
+        "/api/v1/runs/run-api/orders",
+        headers={**auth(buyer_token), "Idempotency-Key": "forbidden"},
+        json={
+            "order_id": "bid-1",
+            "instrument_id": "ACME",
+            "side": "buy",
+            "price_ticks": 100,
+            "quantity": 1,
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_bearer_token_is_required() -> None:
+    client, _, _, _ = make_client()
+    response = client.get("/api/v1/runs/run-api/observation")
+    assert response.status_code == 401
+
+
+def test_cancel_order_returns_receipt_and_can_be_queried() -> None:
+    client, _, buyer_token, _ = make_client()
+    submit = client.post(
+        "/api/v1/runs/run-api/orders",
+        headers={**auth(buyer_token), "Idempotency-Key": "place-bid"},
+        json={
+            "order_id": "bid-1",
+            "instrument_id": "ACME",
+            "side": "buy",
+            "price_ticks": 100,
+            "quantity": 2,
+        },
+    )
+    assert submit.json()["accepted"] is True
+
+    cancelled = client.post(
+        "/api/v1/runs/run-api/orders/bid-1/cancel",
+        headers={**auth(buyer_token), "Idempotency-Key": "cancel-bid"},
+        json={},
+    )
+    receipt = client.get(
+        "/api/v1/runs/run-api/receipts/cancel-bid", headers=auth(buyer_token)
+    )
+
+    assert cancelled.status_code == 200
+    assert cancelled.json()["accepted"] is True
+    assert cancelled.json()["released_cash_minor"] == 200
+    assert receipt.json() == cancelled.json()
