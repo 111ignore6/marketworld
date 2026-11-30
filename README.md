@@ -61,7 +61,15 @@ The API uses the same SQLite database as the CLI. Set `MARKETWORLD_DATABASE_PATH
 
 **Single-writer operation:** stop the API before running an offline CLI command that modifies the database. Do not start multiple Uvicorn workers against one database. Restart the API afterwards so its in-memory state is restored. A stale writer is fenced, not automatically synchronized. HTTP 503 indicates unavailable run storage; retain the original idempotency key until the operator resolves the outcome.
 
-A checkpoint is an operator-triggered recovery accelerator. It preserves open orders, account reservations, the accounting journal, scenario queue, random streams and equity samples. Recovery verifies the full timeline hash chain, restores the newest valid checkpoint and replays the suffix; a corrupt checkpoint falls back to full replay. Runs with pending opaque in-process callbacks cannot be checkpointed.\n\nFor local evaluation, enable `--equity-sample-interval-ticks` when creating a run (it must divide the duration), complete the run with `advance-run`, then use `marketworld evaluate-run --run-id demo --participant-id buyer --include-curve`. See [evaluation contract](docs/evaluation.md).
+A checkpoint is an operator-triggered recovery accelerator. It preserves open orders, account reservations, the accounting journal, scenario queue, random streams and equity samples. Recovery verifies the full timeline hash chain, restores the newest valid checkpoint and replays the suffix; a corrupt checkpoint falls back to full replay. Runs with pending opaque in-process callbacks cannot be checkpointed.
+
+Create a checkpoint at a stable run boundary:
+
+```bash
+marketworld checkpoint-run --run-id demo
+```
+
+For local evaluation, enable `--equity-sample-interval-ticks` when creating a run (it must divide the duration), complete the run with `advance-run`, then use `marketworld evaluate-run --run-id demo --participant-id buyer --include-curve`. See [evaluation contract](docs/evaluation.md).
 
 ## Participant protocol
 
