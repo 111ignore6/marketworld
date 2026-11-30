@@ -16,8 +16,8 @@ from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
 from marketworld.runs.checkpoint import (
     CHECKPOINT_COMPRESSION,
-    CheckpointError,
     DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
+    CheckpointError,
     decode_checkpoint,
     encode_checkpoint,
 )
