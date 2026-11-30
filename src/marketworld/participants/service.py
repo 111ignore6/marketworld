@@ -31,7 +31,12 @@ from marketworld.scenarios.events import (
     ScenarioEventRegistry,
     default_scenario_event_registry,
 )
-from marketworld.storage.sqlite import (\n    DEFAULT_CHECKPOINT_RETENTION,\n    SQLiteStore,\n    StaleRunError,\n    StorageError,\n)
+from marketworld.storage.sqlite import (
+    DEFAULT_CHECKPOINT_RETENTION,
+    SQLiteStore,
+    StaleRunError,
+    StorageError,
+)
 
 
 class GatewayError(Exception):
