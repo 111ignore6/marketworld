@@ -175,11 +175,12 @@ def main(argv: Sequence[str] | None = None) -> None:
                 ]
         elif args.command == "checkpoint-run":
             sequence = manager.checkpoint_run(args.run_id)
+            run = manager.get_run(args.run_id)
             output = {
                 "run_id": args.run_id,
                 "checkpoint_sequence": sequence,
-                "status": manager.get_run(args.run_id).status.value,
-                "current_tick": manager.get_run(args.run_id).current_tick,
+                "status": run.status.value,
+                "current_tick": run.current_tick,
             }
         elif args.command == "verify-run":
             valid = store.verify_hash_chain(args.run_id)
