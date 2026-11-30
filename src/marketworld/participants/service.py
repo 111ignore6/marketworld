@@ -225,7 +225,8 @@ class RunManager:
         """Preflight, durably record, then apply simple status-only commands."""
         if run.status is not before:
             raise RuntimeError(
-                f"operation requires run status {before.value}; current status is {run.status.value}"
+                f"operation requires run status {before.value}; "
+                f"current status is {run.status.value}"
             )
         if self._store is not None:
             try:
@@ -431,6 +432,8 @@ class RunManager:
                 )
             raise StorageError(f"unsupported action type {action_type!r}")
         except (ValueError, LedgerError, KeyError) as exc:
+            if run.status is RunStatus.FAILED:
+                raise
             return self._rejected(
                 action_id, principal, action_type, tick, run.market_revision,
                 type(exc).__name__.lower(), str(exc)
@@ -490,7 +493,9 @@ class RunManager:
             try:
                 receipt = execute(run)
             except Exception as exc:
-                if self._store is not None and run.status is RunStatus.FAILED:
+                if run.status is not RunStatus.FAILED:
+                    run.mark_failed(f"unexpected action failure: {exc}")
+                if self._store is not None:
                     self._persist_failure(run, exc)
                 raise
 
@@ -711,8 +716,6 @@ class RunManager:
                 raise StorageError(f"participant registration evidence is incomplete for {run_id}")
 
             stored_status = str(stored_run["status"])
-            if stored_status == RunStatus.FAILED.value and run.status is not RunStatus.FAILED:
-                run.mark_failed("recovered failed run")
             if run.status.value != stored_status:
                 raise StorageError(
                     f"recovered status mismatch for {run_id}: "
