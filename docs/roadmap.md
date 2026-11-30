@@ -30,7 +30,9 @@
 - [ ] Periodic checkpoint export/import and independent archive restore.
 - [x] Streaming hash-chain verification and bounded-batch timeline replay.
 - [x] On-demand historical receipt loading instead of recovery-time receipt caching.
-- [ ] Multi-process run ownership and lease enforcement.
+- [x] Transactional expected-head write fencing and stale-manager quarantine.
+- [ ] Multi-process run ownership and lease enforcement (fencing epoch, renewals, takeover).
+- [ ] Compare replayed fills, cancellation and advance results against durable evidence.
 - [x] Transactional local timeline-head anchor and suffix truncation detection.
 - [x] Durable receipt cache elimination and uncertain-write quarantine.
 - [ ] Independently anchored exported run manifest.
@@ -61,5 +63,7 @@
 - [ ] Documented reference performance run.
 
 ## Scope note
+
+Read [AGENTS.md](../AGENTS.md) for the development handoff, invariants, Windows commands and acceptance criteria. Recent work requires executable verification before certification.
 
 The current development phase is backend-only. No frontend or operator UI work is planned until the simulation, evidence, valuation and evaluation contracts are stable.
