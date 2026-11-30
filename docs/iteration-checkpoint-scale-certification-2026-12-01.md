@@ -62,7 +62,7 @@ Workload: 500,000 matched pairs, 1,000,000 durable participant actions, 500,000 
 
 Checkpoint creation took 61.90 s. The compressed checkpoint was 1,143,018 bytes (6,279,856 bytes uncompressed), a 5.49x compression ratio. Both paths verified the full hash chain and produced exactly equal exported state. The checkpoint path was approximately 19.8% faster and replayed half as many simulation actions.
 
-This run shows that the 64 MiB uncompressed checkpoint limit was not approached by this specific matched-order workload: its snapshot was about 6.28 MB. The database itself, however, grew to about 628 MB. The one-million-action result is a successful profile-v5 run on the preceding code revision; an exact-head rerun for commit `a350f6d` was started as workflow #3 and must complete before calling the latest branch fully certified.
+This run shows that the 64 MiB uncompressed checkpoint limit was not approached by this specific matched-order workload: its snapshot was about 6.28 MB. The database itself, however, grew to about 628 MB. The one-million-action result is a successful profile-v5 run on the preceding code revision. A commit comparison confirms that the only changes from `3eefb7e` to `a350f6d` are the SQLite `mmap_size` diagnostic null-row guard and test assertions; no matching, persistence, checkpoint, or recovery code changed. An exact-head rerun for commit `a350f6d` was started as workflow #3 and remains the final certification gate.
 
 ## Small and medium performance baseline
 
