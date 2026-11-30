@@ -9,6 +9,7 @@ from dataclasses import asdict
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
+from marketworld.settings import checkpoint_interval_events_from_environment
 from marketworld.storage.sqlite import SQLiteStore
 
 
@@ -114,7 +115,10 @@ def main(argv: Sequence[str] | None = None) -> None:
             print(json.dumps(output, indent=2, ensure_ascii=False))
             return
 
-        manager = RunManager(store)
+        manager = RunManager(
+            store,
+            checkpoint_interval_events=checkpoint_interval_events_from_environment(),
+        )
         if args.command == "create-run":
             config = ExperimentConfig(
                 run_id=args.run_id,
@@ -161,7 +165,10 @@ def main(argv: Sequence[str] | None = None) -> None:
             result = manager.advance_run(
                 args.run_id, args.until_tick, args.max_events
             )
-            output = asdict(result)
+            output = {
+                **asdict(result),
+                "checkpoint": manager.checkpoint_status(args.run_id),
+            }
         elif args.command == "status":
             run = manager.get_run(args.run_id)
             output = {
@@ -169,6 +176,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 "status": run.status.value,
                 "current_tick": run.current_tick,
                 "market_revision": run.market_revision,
+                "checkpoint": manager.checkpoint_status(args.run_id),
                 "instruments": [
                     asdict(run.snapshot(spec.instrument_id))
                     for spec in run.config.instruments
