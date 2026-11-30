@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from marketworld.runs.experiment import ExperimentRun
@@ -75,7 +75,7 @@ class ScenarioEvent:
     @property
     def payload(self) -> Mapping[str, object]:
         """Return a fresh payload mapping so callers cannot mutate the envelope."""
-        return json.loads(self._payload_json)
+        return cast(Mapping[str, object], json.loads(self._payload_json))
 
     def to_record(self) -> dict[str, object]:
         return {

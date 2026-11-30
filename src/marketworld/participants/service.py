@@ -567,22 +567,43 @@ class RunManager:
                 elif event_type == "failure":
                     run.mark_failed(str(payload.get("reason", "recovered failed run")))
                 elif event_type in {"submit_order", "cancel_order"}:
-                    if bool(event["accepted"]):
-                        participant_id = str(event["participant_id"])
-                        if event_type == "submit_order":
-                            run.submit_order(
-                                Order(
-                                    str(payload["order_id"]),
-                                    participant_id,
-                                    str(payload["instrument_id"]),
-                                    Side(str(payload["side"])),
-                                    int(payload["price_ticks"]),
-                                    int(payload["quantity"]),
-                                    tick,
+                    participant_id = str(event["participant_id"])
+                    accepted = bool(event["accepted"])
+                    response_raw = event["response"]
+                    response = (
+                        {} if response_raw is None else cast(dict[str, Any], response_raw)
+                    )
+                    error_code = response.get("error_code")
+                    action_was_attempted = error_code not in {
+                        "run_not_running",
+                        "stale_observation",
+                    }
+                    if accepted or action_was_attempted:
+                        try:
+                            if event_type == "submit_order":
+                                run.submit_order(
+                                    Order(
+                                        str(payload["order_id"]),
+                                        participant_id,
+                                        str(payload["instrument_id"]),
+                                        Side(str(payload["side"])),
+                                        int(payload["price_ticks"]),
+                                        int(payload["quantity"]),
+                                        tick,
+                                    )
                                 )
-                            )
+                            else:
+                                run.cancel_order(str(payload["order_id"]))
+                        except (ValueError, LedgerError, KeyError) as exc:
+                            if accepted:
+                                raise StorageError(
+                                    f"accepted action {event['action_id']} failed during replay"
+                                ) from exc
                         else:
-                            run.cancel_order(str(payload["order_id"]))
+                            if not accepted:
+                                raise StorageError(
+                                    f"rejected action {event['action_id']} unexpectedly succeeded"
+                                )
                 else:
                     raise StorageError(
                         f"unsupported timeline event type {event_type!r} in run {run_id}"

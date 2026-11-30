@@ -247,3 +247,51 @@ def test_typed_scenario_event_is_durable_and_replayed_after_restart(tmp_path) ->
     )
     assert recovered_store.verify_hash_chain("durable-run") is True
     recovered_store.close()
+
+
+
+def test_same_tick_scenario_event_triggered_by_rejected_action_replays_after_restart(
+    tmp_path,
+) -> None:
+    path = tmp_path / "marketworld.sqlite3"
+    first_store = SQLiteStore(path)
+    first_manager = RunManager(first_store)
+    first_manager.create_run(make_config())
+    token = first_manager.register_participant(
+        "durable-run", "buyer", cash_minor=10_000
+    )
+    first_manager.schedule_scenario_event(
+        "durable-run",
+        ScenarioEvent(
+            event_id="halt-at-opening",
+            event_type="market.trading_halt",
+            schema_version=1,
+            tick=0,
+            payload={
+                "instrument_id": "ACME",
+                "halted": True,
+                "reason": "opening event",
+            },
+        ),
+    )
+    first_manager.start_run("durable-run")
+    principal = first_manager.authenticate("durable-run", token)
+    receipt = first_manager.submit_order(
+        principal, "opening-bid", "bid-1", "ACME", Side.BUY, 100, 1
+    )
+
+    assert receipt.accepted is False
+    assert receipt.market_revision == 1
+    assert first_manager.get_run("durable-run").snapshot("ACME").trading_halted is True
+    first_store.close()
+
+    recovered_store = SQLiteStore(path)
+    recovered_manager = RunManager(recovered_store)
+    recovered_run = recovered_manager.get_run("durable-run")
+    assert recovered_run.snapshot("ACME").trading_halted is True
+    assert recovered_run.market_revision == 1
+    recovered_principal = recovered_manager.authenticate("durable-run", token)
+    recovered_receipt = recovered_manager.receipt(recovered_principal, "opening-bid")
+    assert recovered_receipt == receipt
+    assert recovered_store.verify_hash_chain("durable-run") is True
+    recovered_store.close()
