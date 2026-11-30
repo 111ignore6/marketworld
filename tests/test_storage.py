@@ -362,7 +362,7 @@ def test_hash_chain_rejects_missing_timeline_sequence(tmp_path) -> None:
 
 
 
-@pytest.mark.parametrize("column", ["participant_id", "action_id", "request_hash"])
+@pytest.mark.parametrize("column", ["participant_id", "action_id", "request_hash", "payload_blob"])
 def test_v3_action_hash_binds_normalized_identity(tmp_path, column: str) -> None:
     store = make_store(tmp_path)
     store.record_action(
@@ -460,13 +460,33 @@ def test_v4_migration_drops_unused_indexes_without_changing_evidence(tmp_path) -
         {"market_revision": 2}, [trade]
     )
     assert store.verify_hash_chain("run-1")
+    legacy_payload_json = store._canonical_json({"order_id": "bid-1"})
+    legacy_response_json = store._canonical_json({"market_revision": 2})
+    legacy_trades_json = store._canonical_json([trade])
+    previous_hash = bytes(
+        store._connection.execute(
+            "SELECT event_hash FROM timeline WHERE run_id = ? AND sequence = 1",
+            ("run-1",),
+        ).fetchone()["event_hash"]
+    )
+    legacy_event_digest = store._event_hash_v2(
+        previous_hash, 2, 4, "submit_order", legacy_payload_json,
+        1, legacy_response_json, legacy_trades_json,
+    )
+    legacy_event_hash = store._action_hash_v3(
+        legacy_event_digest, "run-1", "buyer", "action-1", "fingerprint-1"
+    )
     store.close()
 
     legacy = sqlite3.connect(path)
     legacy.execute(
         "UPDATE timeline SET payload_json = ?, payload_blob = NULL, hash_version = 3, "
-        "request_hash = ? WHERE run_id = ? AND sequence = 2",
-        ('{"order_id":"bid-1"}', "fingerprint-1", "run-1"),
+        "request_hash = ?, event_hash = ? WHERE run_id = ? AND sequence = 2",
+        (legacy_payload_json, "fingerprint-1", legacy_event_hash, "run-1"),
+    )
+    legacy.execute(
+        "UPDATE runs SET head_hash = ? WHERE run_id = ?",
+        (legacy_event_hash, "run-1"),
     )
     legacy.execute("ALTER TABLE timeline DROP COLUMN payload_blob")
     legacy.execute(

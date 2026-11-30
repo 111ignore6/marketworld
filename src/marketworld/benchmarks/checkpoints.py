@@ -44,7 +44,7 @@ from marketworld.storage.sqlite import SQLiteStore
 RUN_ID = "checkpoint-profile"
 INSTRUMENT_ID = "MW-CHECKPOINT"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 7
+PROFILE_VERSION = 8
 
 
 class _TimedSQLiteStore(SQLiteStore):

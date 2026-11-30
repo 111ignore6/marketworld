@@ -417,16 +417,16 @@ class SQLiteStore:
                 position if position is not None
                 else self._next_timeline_position(connection, run_id)
             )
-            payload_json = self._canonical_json(payload)
             payload_blob = self._encode_action_payload(action_type, payload)
+            request_hash_blob = self._encode_request_hash(request_hash)
             response_json = self._canonical_json(response)
             trades_json = self._canonical_json(list(trades))
-            event_hash = self._action_hash_v3(
-                self._event_hash_v2(
-                    previous_hash, sequence, tick, action_type, payload_json,
+            event_hash = self._action_hash_v4(
+                self._event_hash_compact_v4(
+                    previous_hash, sequence, tick, action_type, payload_blob,
                     int(accepted), response_json, trades_json
                 ),
-                run_id, participant_id, action_id, request_hash,
+                run_id, participant_id, action_id, request_hash_blob,
             )
             connection.execute(
                 """
@@ -438,7 +438,7 @@ class SQLiteStore:
                 """,
                 (
                     run_id, sequence, tick, action_type, participant_id, action_id,
-                    self._encode_request_hash(request_hash), "", payload_blob,
+                    request_hash_blob, "", payload_blob,
                     int(accepted), response_json, event_hash, 4, self._timeline_now()
                 ),
             )
@@ -1069,44 +1069,52 @@ class SQLiteStore:
                     trades_json = self._canonical_json(trades) if is_action else None
                     hash_version = int(row["hash_version"])
                     if hash_version == 4:
-                        if not is_action or row["payload_blob"] is None:
-                            return False
-                        try:
-                            decoded_payload = self._decode_action_payload(
-                                event_type, bytes(row["payload_blob"])
-                            )
-                            payload_json = self._canonical_json(decoded_payload)
-                            request_hash_value = self._decode_request_hash(row["request_hash"])
-                        except (StorageError, TypeError, ValueError, UnicodeDecodeError):
-                            return False
-                    else:
-                        payload_json = str(row["payload_json"])
-                        request_hash_value = self._decode_request_hash(row["request_hash"])
-                    expected = self._event_hash_v2(
-                        previous_hash,
-                        sequence,
-                        int(row["tick"]),
-                        event_type,
-                        payload_json,
-                        accepted,
-                        row["response_json"],
-                        trades_json,
-                    )
-                    if hash_version in (3, 4):
+                        payload_blob = row["payload_blob"]
+                        request_hash_blob = row["request_hash"]
                         if (
                             not is_action
-                            or not isinstance(row["participant_id"], str)
-                            or not row["participant_id"]
-                            or not isinstance(row["action_id"], str)
-                            or not row["action_id"]
-                            or not isinstance(request_hash_value, str)
-                            or not request_hash_value
+                            or row["payload_json"] != ""
+                            or not isinstance(payload_blob, bytes)
+                            or not payload_blob
+                            or not isinstance(request_hash_blob, bytes)
                         ):
                             return False
-                        expected = self._action_hash_v3(
-                            expected, run_id, row["participant_id"],
-                            row["action_id"], request_hash_value,
+                        expected = self._action_hash_v4(
+                            self._event_hash_compact_v4(
+                                previous_hash, sequence, int(row["tick"]), event_type,
+                                payload_blob, accepted, row["response_json"], trades_json
+                            ),
+                            run_id, row["participant_id"], row["action_id"],
+                            request_hash_blob,
                         )
+                    else:
+                        payload_json = str(row["payload_json"])
+                        expected = self._event_hash_v2(
+                            previous_hash,
+                            sequence,
+                            int(row["tick"]),
+                            event_type,
+                            payload_json,
+                            accepted,
+                            row["response_json"],
+                            trades_json,
+                        )
+                        if hash_version == 3:
+                            request_hash_value = self._decode_request_hash(row["request_hash"])
+                            if (
+                                not is_action
+                                or not isinstance(row["participant_id"], str)
+                                or not row["participant_id"]
+                                or not isinstance(row["action_id"], str)
+                                or not row["action_id"]
+                                or not isinstance(request_hash_value, str)
+                                or not request_hash_value
+                            ):
+                                return False
+                            expected = self._action_hash_v3(
+                                expected, run_id, row["participant_id"],
+                                row["action_id"], request_hash_value,
+                            )
                 else:
                     return False
 
@@ -1481,6 +1489,48 @@ class SQLiteStore:
             (trades_json or "").encode("utf-8"),
         )
         return sha256(b"\x00".join(parts)).digest()
+
+    @staticmethod
+    def _event_hash_compact_v4(
+        previous_hash: bytes | None,
+        sequence: int,
+        tick: int,
+        event_type: str,
+        payload_blob: bytes,
+        accepted: int | None,
+        response_json: str | None,
+        trades_json: str | None,
+    ) -> bytes:
+        """Hash the exact compact payload bytes without rebuilding its JSON form."""
+        parts = (
+            b"marketworld-timeline-v4",
+            previous_hash or b"",
+            str(sequence).encode("ascii"),
+            str(tick).encode("ascii"),
+            event_type.encode("utf-8"),
+            payload_blob,
+            b"" if accepted is None else str(accepted).encode("ascii"),
+            (response_json or "").encode("utf-8"),
+            (trades_json or "").encode("utf-8"),
+        )
+        return sha256(b"\x00".join(parts)).digest()
+
+    @staticmethod
+    def _action_hash_v4(
+        event_digest: bytes,
+        run_id: str,
+        participant_id: str,
+        action_id: str,
+        request_hash_blob: bytes,
+    ) -> bytes:
+        """Bind action identity and the compact request fingerprint bytes."""
+        identity = SQLiteStore._canonical_json(
+            [run_id, participant_id, action_id]
+        ).encode("utf-8")
+        return sha256(
+            b"marketworld-action-v4\x00" + event_digest + identity
+            + b"\x00" + request_hash_blob
+        ).digest()
 
     @staticmethod
     def _action_hash_v3(
