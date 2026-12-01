@@ -7,7 +7,7 @@ removed and V8 readers/writers remain unchanged.
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from itertools import zip_longest
 from typing import cast
@@ -241,8 +241,6 @@ def build_range(
         compress(raw_trades, codec) if trades else b"",
         b"",
     )
-    from dataclasses import replace
-
     block = replace(block, digest=_digest(block))
     decoded = decode_range(block)
     # Exact storage-class comparison, not just Python numeric equality.
@@ -254,3 +252,27 @@ def build_range(
             ):
                 raise SealError("range encoding changed source evidence")
     return block
+
+
+def verify_range_source(connection: sqlite3.Connection, block: RangeBlock) -> None:
+    """Compare a persisted candidate against a consistent authoritative V8 snapshot."""
+    if not connection.in_transaction:
+        raise SealError("consistent source transaction required")
+    if block.first_sequence > 1:
+        predecessor = connection.execute(
+            "SELECT event_hash FROM timeline WHERE run_id=? AND sequence=?",
+            (block.run_id, block.first_sequence - 1),
+        ).fetchone()
+        if predecessor is None or predecessor[0] != block.previous_hash:
+            raise SealError("source predecessor differs from sealed range")
+    decoded = decode_range(block)
+    for spec, rows in zip((TIMELINE_SPEC, TRADE_SPEC), decoded, strict=True):
+        source = _select_range(
+            connection, spec, block.run_id, block.first_sequence, block.last_sequence,
+        )
+        for left, right in zip_longest(source, rows):
+            if (
+                left is None or right is None or tuple(left) != right
+                or tuple(map(type, left)) != tuple(map(type, right))
+            ):
+                raise SealError("sealed range differs from live evidence")
