@@ -11,6 +11,9 @@ on:
       - "tests/test_archive_next.py"
       - ".github/workflows/storage-native.yml"
   workflow_dispatch:
+concurrency:
+  group: storage-native-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

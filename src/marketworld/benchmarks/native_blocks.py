@@ -14,7 +14,7 @@ from hashlib import sha256
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 
 from marketworld.storage.block_kernel import use_kernel
 from marketworld.storage.event_blocks import read_events, write_events
@@ -68,7 +68,7 @@ def profile(source: Path, repeats: int = 5) -> dict[str, Any]:
                 profiler.disable()
                 stats = pstats.Stats(profiler)
                 entries = sorted(
-                    getattr(stats, "stats").items(), key=lambda item: item[1][2], reverse=True
+                    cast(Any, stats).stats.items(), key=lambda item: item[1][2], reverse=True
                 )
                 hotspots[backend] = [
                     {"file": Path(key[0]).name, "line": key[1], "function": key[2],
