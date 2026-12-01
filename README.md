@@ -341,3 +341,11 @@ One million durable actions means 500,000 matched pairs/fills over four instrume
 ### Private live-order lookup
 
 `GET /api/v1/runs/{run_id}/orders/{order_id}` uses the existing observation scope and bearer authentication. Returns only the authenticated participant's live reservation: instrument, side, limit price, remaining quantity, reserved cash, logical tick and market revision. A filled/cancelled/missing or other participant's order returns the same 404. Historical action receipts remain available through the existing receipt endpoint. Exact lookup reuses the existing reservation dictionary; no new persistent index, full-book scan or per-order duplication. Existing JSONL decision protocol is unchanged.
+
+First million-action run passed correctness; actual capacity and timing in [performance-baseline.md](docs/performance-baseline.md#first-completed-one-million-action-certification). Storage passed core targets, throughput/recovery/lab peak did not. Direct single-run V9 build candidate and same-source comparison:
+
+```bash
+python -m marketworld.benchmarks.direct_build_compare --workdir runtime/direct-build --pairs 50000
+```
+
+No original file deletion or production migration. Direct build does not create a full source clone and does not VACUUM; current comparison is experimental. Private restore staging uses rollback journal with full sync, not production WAL.

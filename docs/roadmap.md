@@ -182,3 +182,9 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Batched locator verification cross-platform correctness (322 passed); retain measured recovery performance gap.
 - [x] Implement private HTTP live-order exact lookup and bounded verified registration reuse; new regression tests submitted, final CI pending.
 - [ ] Inspect pinned million-scale result; optimize block lookup and remaining recovery passes using measurements, then repeat scale gate.
+
+- [x] First million-action single-source certification: all correctness gates pass, actual 71.276 MB cold /147.444 MB V9 /132.981 MB V10; gateway/recovery/lab peak miss targets.
+- [x] Private order lookup and bounded registration cache cross-platform tests passed.
+- [x] Implement direct single-run V9 construction, one-pass exact raw evidence comparison and fresh archive restore rollback-journal staging; tests/profiler submitted.
+- [ ] Read 100k direct-build comparison, independently measure archive staging peak, then rerun million-scale against optimized code.
+- [ ] Profile checkpoint reconstruction and hash/serialization hot paths on same source; optimize through measured native kernels or algorithms, retain semantic gates.

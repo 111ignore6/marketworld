@@ -461,3 +461,25 @@ def test_next_single_run_refuses_nonterminal_and_unknown_schema(tmp_path: Path) 
     with pytest.raises(StorageError, match="unrecognized source columns"):
         archive_next(source, output, codec="deflate", run_id="archive-run")
     assert not output.exists()
+
+def test_next_restore_uses_private_rollback_journal(tmp_path: Path, monkeypatch) -> None:
+    from marketworld.storage import archive_next as archive_module
+
+    source = tmp_path / "source.sqlite3"
+    cold = tmp_path / "sample.mwn"
+    target = tmp_path / "restored.sqlite3"
+    _sample(source)
+    original = source.read_bytes()
+    modes = []
+    insert = archive_module._insert_batches
+
+    def checked(rows, db, table, columns, budget):
+        modes.append(db.execute("PRAGMA journal_mode").fetchone()[0])
+        assert db.execute("PRAGMA synchronous").fetchone()[0] == 2
+        return insert(rows, db, table, columns, budget)
+
+    monkeypatch.setattr(archive_module, "_insert_batches", checked)
+    assert archive_next(source, cold, codec="deflate")["verified"] is True
+    assert restore_next(cold, target)["verified"] is True
+    assert modes and set(modes) == {"delete"}
+    assert source.read_bytes() == original

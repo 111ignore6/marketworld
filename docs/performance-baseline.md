@@ -394,3 +394,27 @@ Optimization f319695: exact locator verification batches at most 128 original id
 Exact evidence tests pass, but no isolated paired across-commit end-to-end improvement established; hybrid recovery still slower. In particular the V10 cost relative to V9 needs further analysis. The million certification 46614923134 pinned to e8a51855 was still in progress at this handoff; no final scale result was available.
 
 fc5c81e removes a redundant registration-only full prefix scan during checkpoint journal reconstruction for a read-only verified hybrid snapshot. Cache at most 4096 registration sequence/ID pairs for one run, discard on verification failure/start, fall back to the original scan on overflow. Every event hash, locator proof, checkpoint and semantic validation remains mandatory. Test checks cached/fallback output and call counts against V8; end-to-end improvement not yet measured.
+
+## First completed one-million-action certification
+
+Pinned e8a51855, [run 46614923134](https://github.com/111ignore6/marketworld/actions/runs/46614923134), job 142529397388, [JSON artifact 15472011287](https://github.com/111ignore6/marketworld/actions/runs/46614923134/artifacts/15472011287). Ubuntu, Python 3.12, Python block kernel, Zstd, four instruments, short IDs, 500,000 matched pairs / 1,000,000 durable actions / 1,000,007 timeline rows, two retained checkpoints. Ruff/Mypy success and 319 passed /15 skips /1 warning. All six archive table digests and all four recovered states match live fingerprint (including journal digest). Correctness passed; performance gates are separate.
+
+| Stage / representation | File bytes | Wall seconds (worker) | Peak RSS bytes |
+|---|---:|---:|---:|
+| V8 generation | 331878400 | 312.455017 | 266833920 |
+| Full archive + verification | 71276189 | 146.374356 | 314093568 |
+| Independent archive restore + verification | 331878400 | 120.267372 | 309735424 |
+| V9 clone/seal/VACUUM | 147443712 | 64.846205 | 41693184 |
+| V10 compact build | 132980736 | 277.616602 | 287993856 |
+| V8 direct recovery + fingerprint | — | 88.542904 | 283959296 |
+| Restored V8 recovery + fingerprint | — | 88.750905 | 283930624 |
+| V9 direct recovery + fingerprint | — | 129.045431 | 276910080 |
+| V10 direct recovery + fingerprint | — | 137.403414 | 270131200 |
+
+Gateway loop 244.436314 s, 4091.045 actions/s, 7814 sampled latency observations, p50/p95/p99 227044/289230/383075 ns; explicit checkpoint 23.218594 s. Archive 71.276189 B/action. Cold <=100 MB passes, <=70 MB misses; V9 <=200 MB and V10 <=150 MB pass. Recovery and gateway targets miss. Sampled lab peak 1,483,641,936 B (during clone/seal/VACUUM); archive/restore stages each ~1.070 GB. The peak includes retained comparison copies, temporary journals, and visible staging. Not an allocated disk measurement or one-run steady-state cost. Max stage RSS 314093568 B, no hard system-wide memory quota. Windows million scale not yet certified.
+
+Archive restore breakdown: decode/insert/commit 27.987s, integrity + recovery 71.090s (hash chain 20.561s, other recovery 48.706s, integrity/FK 1.741s), pre/post logical digests 10.359/10.829s. Focus on recovery algorithm and repeated scanning, checkpoint costs, write throughput and scratch size rather than further shaving a few MB of archive first. This is a single sample of a synthetic workload, not a formal service latency SLA.
+
+Follow-up 6c085ab [CI 46616583586](https://github.com/111ignore6/marketworld/actions/runs/46616583586) passed on both OS, 326 passed /15 skips /1 warning (Linux log 142535150052). Private live-order and registration-cache changes verified; no isolated paired cross-commit speedup claimed.
+
+New candidate e7f5dd6 directly constructs a single-run V9 from source without full clone/delete/VACUUM. 6f1a99f merges raw evidence verification into one block scan and introduces same-source clone vs direct build profiler; 100k Linux/Windows run 46634399136 pending at handoff. 38278d8 switches *private fresh archive restore* from WAL to DELETE rollback journal, FULL sync; unchanged production writer. Tests and measurements pending for these newer changes; do not count predicted savings in million baseline.
