@@ -218,3 +218,9 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Implement committed V8 suffix sync to offline V9/V10 replica with exact metadata/history/rollback; default quality passed.
 - [x] Launch third million gate (46703524748) and identical-copy per-block reclamation comparison (46703789613).
 - [ ] Inspect third million full result and 100k reclaim comparison; pursue actual append authority, bounded incremental verification and workload-specific durable write/recovery profiling.
+
+- [x] Third million gate completed, V10 end-to-end regression resolved; recovery 47.10s and build33.31s.
+- [x] Per-block page reclamation 100k paired verification both platforms (378 passed), smaller retained file.
+- [x] Experimental independent V9/V10 writer and source-free standalone hot seal with restart/rollback (375 default tests passed).
+- [ ] Complete independent 3-cycle matched durability benchmark; verify hard process termination, stale lock recovery, online maintenance exclusion, bounded certification and actual throughput before production promotion.
+- [ ] Integrate explicit operator lifecycle/API and richer world behavior; V8 remains default.

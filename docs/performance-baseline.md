@@ -483,3 +483,38 @@ Root cause independently reproduced on fresh SQLite 3.46.1 900k fingerprint rows
 | Windows V10 | 15.439872 | 16.927348 | 22491136 | 27033600 | 13942784 |
 
 Each extension leaves 13021184 B reusable free pages; file grows despite more compression, since all new blocks/locators inserted before old hot data deletion. V10 measurements precede join-plan fix. 3ea7f77c/904680f4 add exact per-block reclaim in one transaction (default reuse_pages=True, false delayed comparison), same range PK-order keys for both paths, same original prefix/hash/metadata/full verification, new rollback/equivalence tests. Benchmark now starts with identical copies of 50%-sealed candidate and compares delayed vs per-block vs fresh rebuild. [46703789613](https://github.com/111ignore6/marketworld/actions/runs/46703789613) queued at handoff; no new physical savings claim.
+
+## Third completed million-action certification — fixed scale regression
+
+Pinned 16c3c1e4, [46703524748](https://github.com/111ignore6/marketworld/actions/runs/46703524748), job 142843275091, Ubuntu, same 1m durable actions/500k fills/1,000,007 events, four instruments, short IDs, Zstd/Python kernel, direct builds. 372 passed/15 skips/1 warning, all nine stages and all original typed table/state correctness checks succeeded. This includes fixed CROSS JOIN locator plan, fenced gateway append and journal/restore improvements. State fingerprint c52f63d73a1ea654c6a3058166a3dd1f4a8aaffed7451a8f2a2b9ec6fe58fb3a (same as second run).
+
+| Stage | Bytes | Worker seconds | Peak RSS bytes |
+|---|---:|---:|---:|
+| Generate V8 | 331878400 | 248.988277 | 266498048 |
+| Archive + verification | 71283415 | 72.274760 | 314494976 |
+| Restore + verification | 331878400 | 56.385495 | 274186240 |
+| V9 direct build | 156344320 | 28.687406 | 53428224 |
+| V10 direct build | 139292672 | 33.308426 | 58609664 |
+| V8 recovery | — | 31.979650 | 275988480 |
+| Restored V8 recovery | — | 31.603683 | 273068032 |
+| V9 direct recovery | — | 47.431206 | 251285504 |
+| V10 direct recovery | — | 47.102248 | 240398336 |
+
+Gateway loop 233.079249s /4290.386235 actions/s; checkpoint 5.442235s. Total sampled lab peak 1030760518 B, max stage RSS 314494976 B. Retained five representation files sum to 1030677207 B; this is an explicitly retained comparison lab, not one production run's storage. Core cold/hybrid capacity and V9 <=60s gate pass; cold <=70 MB stretch, durable >=5000/s, V10 <=30s and lab <=1GB still miss. V10 second-run regression (1041.28s build /1233.61s recover) no longer present. First-to-third and second-to-third are same-workload different CI runs, not isolated attribution of all speedup. Archive restore 56.385s (decode/insert17.001s; recovery28.237s including hash10.315s; pre/post evidence5.527/5.619s). No Windows million certification yet.
+
+## Per-block reclamation comparison completed
+
+904680f4 [46703789613](https://github.com/111ignore6/marketworld/actions/runs/46703789613), jobs 142844227317/142844228087, both 378 passed/15 optional skips/1 warning. Same 100k action source, identical 50%-sealed copies, extension to 90%, all recovered fingerprints equal. Single sample, delayed reclaim first, block reclaim second, direct rebuild third.
+
+| OS / format | Delayed bytes | Block reclaim bytes | Reusable free bytes after block reclaim | Delayed s | Block s | Rebuild s |
+|---|---:|---:|---:|---:|---:|---:|
+| Linux V9 | 28545024 | 23502848 | 7987200 | 3.270669 | 3.114039 | 3.866728 |
+| Linux V10 | 27000832 | 22618112 | 8646656 | 3.589694 | 3.676496 | 4.077710 |
+| Windows V9 | 28549120 | 23498752 | 7979008 | 4.712283 | 4.756273 | 5.793324 |
+| Windows V10 | 26996736 | 22614016 | 8646656 | 5.438072 | 5.700401 | 6.615194 |
+
+Retained file ~17.7% (V9) /16.2% (V10) smaller than delayed-delete extension; free pages available for later append, physical length not reduced below initial file. Block-local reclaim not universally faster than delayed. V10 100k extension now ~3.68/5.70s; older 12.77/15.44s runs predate SQL fix and are not controlled comparison. No VACUUM; no temporary disk peak measurement in this test.
+
+## Independent hybrid writer milestone
+
+ce94fec7 / 979bd705 / 7548a1ef introduce standalone operator-managed V9/V10 append, checkpoint, private fill polling, exact cross-tier idempotency, standalone hot seal and restart without V8 source, with full semantic recovery before mutation and pre/post full hash chain/locator checks inside sealing transaction. Default quality [46721155020](https://github.com/111ignore6/marketworld/actions/runs/46721155020) passed 375 tests/21 optional skips/1 warning, including injected exception after first hot block deleted. Single-run cooperative lock, DELETE journal/FULL sync, not normal V8 WAL/NORMAL. 049061f7 adds independent writer-cycle benchmark and smoke, [46721434711](https://github.com/111ignore6/marketworld/actions/runs/46721434711) pending at handoff. Same initial snapshot; V8/V9/V10 matched journal/sync; 4k initial actions plus 3 x4k independent actions per representation, restart and standalone seal each cycle, full fingerprint equality. Do not claim writer scale/throughput or power-loss certification before actual results.

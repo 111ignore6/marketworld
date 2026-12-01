@@ -397,3 +397,27 @@ Use only offline operator-owned candidate files. Full verification remains O(his
 ### Committed-source hybrid replica sync
 
 An offline single-run V9/V10 candidate can now follow new committed V8 evidence via `marketworld.storage.hybrid_sync.sync_hybrid_suffix`, then extend its sealed prefix. Source and candidate must be different files; participant/archive metadata fixed, historical checkpoint overlap exact, old head must be an ancestor. Full source-snapshot equality and rollback checks before candidate commit. Existing sealed blocks retained. This is a research replica path, not an online hybrid writer. Incremental extension defaults to per-block hot page reclamation within one transaction. Second million revealed and reproduced V10 locator query-plan regression; fixed join order, third full run [46703524748](https://github.com/111ignore6/marketworld/actions/runs/46703524748) in progress. See performance-baseline.md for actual measurements and limitations.
+
+### Experimental independent hybrid writer
+
+After explicitly building a V9/V10 candidate for one existing run, use the operator-only context-managed API. Do not use a production file or allow another writer to open the same candidate.
+
+```python
+from pathlib import Path
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+
+with open_hybrid_manager(Path("candidate.sqlite3")) as manager:
+    # Authenticate with the existing participant token, then use RunManager.
+    # New orders and checkpoints no longer require the original V8 source.
+    head = manager.checkpoint_run("your-run-id")
+
+seal_hybrid_hot(Path("candidate.sqlite3"), "your-run-id", through_sequence=head)
+```
+
+The separate seal operation uses full verification and rollback, not concurrent live compaction. Experimental DELETE/FULL durability; V8 remains the production default. No automatic migration, no new run creation in the hybrid session. Cooperative lock does not protect against other raw SQLite/maintenance tools. To compare three independent write/restart/seal cycles:
+
+```bash
+python -m marketworld.benchmarks.hybrid_writer_compare --workdir runtime/writer-lab --pairs 2000 --cycles 3
+```
+
+Third million-action full run recovered V10 in 47.10s (previous 1233.61s); all evidence/state gates passed. See performance-baseline.md for still-unmet performance gates and the new candidate limitations.
