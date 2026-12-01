@@ -24,12 +24,14 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,storage-next]"
       - run: ruff check . && mypy && pytest -q
+      - name: Canonical journal digest paired comparison
+        run: python -m marketworld.benchmarks.journal_digest_compare --entries 100000 --repeats 5
       - name: Single-source scale certification
         env:
           PAIRS: ${{ inputs.pairs || 500000 }}
         run: |
           python -u -m marketworld.benchmarks.million_certification \
-            --workdir "$RUNNER_TEMP/million-certification" --pairs "$PAIRS" --codec zstd
+            --workdir "$RUNNER_TEMP/million-certification" --pairs "$PAIRS" --codec zstd --construction direct
       - uses: actions/upload-artifact@v4
         if: always()
         with:

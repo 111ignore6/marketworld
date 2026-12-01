@@ -31,7 +31,10 @@ STAGES = ("generate", "archive", "restore", "v9", "v10",
 EXTRA_STAGES = ("v9-direct", "recover-v9-direct")
 
 
-def _worker(stage: str, root: Path, pairs: int, codec: str, identifiers: str) -> None:
+def _worker(
+    stage: str, root: Path, pairs: int, codec: str, identifiers: str,
+    construction: str = "clone",
+) -> None:
     source = root / "v8.sqlite3"
     cold = root / "full.mwn"
     restored = root / "restored.sqlite3"
@@ -49,7 +52,8 @@ def _worker(stage: str, root: Path, pairs: int, codec: str, identifiers: str) ->
         result = restore_next(cold, restored)
     elif stage == "v9":
         generated = json.loads((root / "generate.json").read_text(encoding="utf-8"))
-        result = build_hybrid(
+        builder = build_hybrid_direct if construction == "direct" else build_hybrid
+        result = builder(
             source, v9, RUN_ID,
             through_sequence=max(1, generated["result"]["head_sequence"] * 9 // 10),
             codec=codec,
@@ -64,7 +68,15 @@ def _worker(stage: str, root: Path, pairs: int, codec: str, identifiers: str) ->
     elif stage == "recover-v9-direct":
         result = recover_hybrid(root / "v9-direct.sqlite3")
     elif stage == "v10":
-        result = build_compact_locator(v9, v10)
+        if construction == "direct":
+            generated = json.loads((root / "generate.json").read_text(encoding="utf-8"))
+            result = build_hybrid_direct(
+                source, v10, RUN_ID,
+                through_sequence=max(1, generated["result"]["head_sequence"] * 9 // 10),
+                codec=codec, compact=True,
+            )
+        else:
+            result = build_compact_locator(v9, v10)
     elif stage in ("recover-v8", "recover-restored"):
         result = {"runs": _recover_v8(source if stage == "recover-v8" else restored)}
     elif stage in ("recover-v9", "recover-v10"):
@@ -79,6 +91,7 @@ def _worker(stage: str, root: Path, pairs: int, codec: str, identifiers: str) ->
 
 def _stage(
     stage: str, root: Path, pairs: int, codec: str, identifiers: str,
+    construction: str = "clone",
 ) -> dict[str, Any]:
     report = root / f"{stage}.json"
     initial = workspace_bytes(root)
@@ -94,6 +107,7 @@ def _stage(
             sys.executable, "-m", "marketworld.benchmarks.million_certification",
             "--workdir", str(root), "--pairs", str(pairs), "--codec", codec,
             "--identifiers", identifiers, "--worker", stage,
+            "--construction", construction,
         ], stdout=output, env=env)
         try:
             while child.poll() is None:
@@ -123,15 +137,18 @@ def _stage(
 
 def run_certification(
     root: Path, pairs: int = 500_000, codec: str = "zstd", identifiers: str = "short",
+    construction: str = "clone",
 ) -> dict[str, Any]:
     if type(pairs) is not int or not 1 <= pairs <= 500_000:
         raise ValueError("pairs must be 1..500000")
     if codec not in ("zstd", "deflate", "lz4") or identifiers not in ("short", "long"):
         raise ValueError("invalid codec or identifier mode")
+    if construction not in ("clone", "direct"):
+        raise ValueError("invalid construction mode")
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
     stages = {
-        stage: _stage(stage, root, pairs, codec, identifiers) for stage in STAGES
+        stage: _stage(stage, root, pairs, codec, identifiers, construction) for stage in STAGES
     }
     generated = stages["generate"]["result"]
     archived = stages["archive"]["result"]
@@ -173,6 +190,7 @@ def run_certification(
         "platform": platform.platform(), "python": sys.version.split()[0],
         "block_kernel": os.environ.get("MARKETWORLD_BLOCK_KERNEL", "python"),
         "identifiers": identifiers, "codec": codec, "durable_actions": 2 * pairs,
+        "construction": construction,
         "fills": pairs, "million_action_scale": is_million,
         "exact_state_match": True, "exact_archive_tables_match": True,
         "database_bytes": sizes, "archive_bytes_per_action": sizes["archive"] / (2 * pairs),
@@ -205,13 +223,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--pairs", type=int, default=500_000)
     parser.add_argument("--codec", choices=("zstd", "deflate", "lz4"), default="zstd")
     parser.add_argument("--identifiers", choices=("short", "long"), default="short")
+    parser.add_argument("--construction", choices=("clone", "direct"), default="clone")
     parser.add_argument("--worker", choices=STAGES + EXTRA_STAGES, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
-        _worker(args.worker, args.workdir, args.pairs, args.codec, args.identifiers)
+        _worker(args.worker, args.workdir, args.pairs, args.codec, args.identifiers,
+                args.construction)
     else:
         print(json.dumps(run_certification(
-            args.workdir, args.pairs, args.codec, args.identifiers,
+            args.workdir, args.pairs, args.codec, args.identifiers, args.construction,
         ), indent=2, sort_keys=True, allow_nan=False), flush=True)
 
 

@@ -2,11 +2,17 @@
 
 from pathlib import Path
 
+import pytest
+
 from marketworld.benchmarks.million_certification import STAGES, run_certification
 
 
-def test_single_source_certification(tmp_path: Path) -> None:
-    result = run_certification(tmp_path / "certify", pairs=8, codec="deflate")
+@pytest.mark.parametrize("construction", ["clone", "direct"])
+def test_single_source_certification(tmp_path: Path, construction: str) -> None:
+    result = run_certification(
+        tmp_path / "certify", pairs=8, codec="deflate", construction=construction,
+    )
+    assert result["construction"] == construction
     assert result["durable_actions"] == 16
     assert result["fills"] == 8
     assert result["exact_state_match"] is True
