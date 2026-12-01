@@ -1,5 +1,7 @@
 """Integer accounting, order reservations, and balanced journal entries."""
 
+from __future__ import annotations
+
 from array import array
 from collections.abc import Iterator
 from dataclasses import dataclass, field
