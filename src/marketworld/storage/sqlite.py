@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import RLock
+from typing import Any
 
 DEFAULT_CHECKPOINT_RETENTION = 2
 
@@ -839,7 +840,7 @@ class SQLiteStore:
         return tuple(self.iter_timeline(run_id))
 
     @staticmethod
-    def _trade_record(row: sqlite3.Row) -> dict[str, object]:
+    def _trade_record(row: sqlite3.Row | dict[str, Any]) -> dict[str, object]:
         return {
             "trade_id": row["trade_id"],
             "instrument_id": row["instrument_id"],
@@ -1049,7 +1050,7 @@ class SQLiteStore:
         return tuple(self.iter_recent_checkpoints(run_id, limit=limit))
 
     def _legacy_compact_hash_matches(
-        self, row: sqlite3.Row, run_id: str, previous_hash: bytes | None,
+        self, row: sqlite3.Row | dict[str, Any], run_id: str, previous_hash: bytes | None,
         trades: list[dict[str, object]], actual: bytes,
     ) -> bool:
         try:
@@ -1081,6 +1082,104 @@ class SQLiteStore:
             ) == actual
         except (StorageError, TypeError, ValueError, OverflowError):
             return False
+
+    def _matches_event_hash(
+        self, row: sqlite3.Row | dict[str, Any], run_id: str, previous_hash: bytes | None,
+        trades: list[dict[str, object]],
+    ) -> bool:
+        """Shared exact legacy/compact event-hash contract for V8 and V9 readers."""
+        sequence = int(row["sequence"])
+        # Older schema-v2/v3 rows stored this redundant value. Verify it
+        # when present; new rows omit it and derive it from the prior hash.
+        stored_previous = (
+            None if row["previous_hash"] is None else bytes(row["previous_hash"])
+        )
+        if stored_previous is not None and stored_previous != previous_hash:
+            return False
+
+        event_type = str(row["event_type"])
+        accepted = None if row["accepted"] is None else int(row["accepted"])
+        is_action = event_type in {"submit_order", "cancel_order"}
+        if not is_action and trades:
+            return False
+
+        if int(row["hash_version"]) == 1:
+            expected = self._event_hash(
+                previous_hash,
+                sequence,
+                int(row["tick"]),
+                event_type,
+                str(row["payload_json"]),
+                accepted,
+                row["response_json"],
+            )
+        elif int(row["hash_version"]) in (2, 3, 4):
+            trades_json = self._canonical_json(trades) if is_action else None
+            hash_version = int(row["hash_version"])
+            if hash_version == 4:
+                payload_blob = row["payload_blob"]
+                request_hash_blob = row["request_hash"]
+                if (
+                    not is_action
+                    or row["payload_json"] != ""
+                    or not isinstance(payload_blob, bytes)
+                    or not payload_blob
+                    or not isinstance(request_hash_blob, bytes)
+                ):
+                    return False
+                try:
+                    response_json = self._decode_response_json(row["response_json"])
+                except (StorageError, TypeError, ValueError):
+                    return False
+                expected = self._action_hash_v4(
+                    self._event_hash_compact_v4(
+                        previous_hash, sequence, int(row["tick"]), event_type,
+                        payload_blob, accepted, response_json, trades_json
+                    ),
+                    run_id, row["participant_id"], row["action_id"],
+                    request_hash_blob,
+                )
+            else:
+                payload_json = str(row["payload_json"])
+                expected = self._event_hash_v2(
+                    previous_hash,
+                    sequence,
+                    int(row["tick"]),
+                    event_type,
+                    payload_json,
+                    accepted,
+                    row["response_json"],
+                    trades_json,
+                )
+                if hash_version == 3:
+                    request_hash_value = self._decode_request_hash(row["request_hash"])
+                    if (
+                        not is_action
+                        or not isinstance(row["participant_id"], str)
+                        or not row["participant_id"]
+                        or not isinstance(row["action_id"], str)
+                        or not row["action_id"]
+                        or not isinstance(request_hash_value, str)
+                        or not request_hash_value
+                    ):
+                        return False
+                    expected = self._action_hash_v3(
+                        expected, run_id, row["participant_id"],
+                        row["action_id"], request_hash_value,
+                    )
+        else:
+            return False
+
+        actual = bytes(row["event_hash"])
+        if expected != actual:
+            # Early schema-v6 builds used hash_version=4 with the
+            # v3 logical JSON hash, before compact byte hashing.
+            # Only the original canonical representation qualifies.
+            if int(row["hash_version"]) != 4 or not self._legacy_compact_hash_matches(
+                row, run_id, previous_hash, trades, actual
+            ):
+                return False
+        return True
 
     def verify_hash_chain(self, run_id: str) -> bool:
         """Verify the timeline, normalized fills, and local committed head."""
@@ -1126,97 +1225,9 @@ class SQLiteStore:
                     trades.append(self._trade_record(next_trade))
                     next_trade = trade_cursor.fetchone()
 
-                # Older schema-v2/v3 rows stored this redundant value. Verify it
-                # when present; new rows omit it and derive it from the prior hash.
-                stored_previous = (
-                    None if row["previous_hash"] is None else bytes(row["previous_hash"])
-                )
-                if stored_previous is not None and stored_previous != previous_hash:
+                if not self._matches_event_hash(row, run_id, previous_hash, trades):
                     return False
-
-                event_type = str(row["event_type"])
-                accepted = None if row["accepted"] is None else int(row["accepted"])
-                is_action = event_type in {"submit_order", "cancel_order"}
-                if not is_action and trades:
-                    return False
-
-                if int(row["hash_version"]) == 1:
-                    expected = self._event_hash(
-                        previous_hash,
-                        sequence,
-                        int(row["tick"]),
-                        event_type,
-                        str(row["payload_json"]),
-                        accepted,
-                        row["response_json"],
-                    )
-                elif int(row["hash_version"]) in (2, 3, 4):
-                    trades_json = self._canonical_json(trades) if is_action else None
-                    hash_version = int(row["hash_version"])
-                    if hash_version == 4:
-                        payload_blob = row["payload_blob"]
-                        request_hash_blob = row["request_hash"]
-                        if (
-                            not is_action
-                            or row["payload_json"] != ""
-                            or not isinstance(payload_blob, bytes)
-                            or not payload_blob
-                            or not isinstance(request_hash_blob, bytes)
-                        ):
-                            return False
-                        try:
-                            response_json = self._decode_response_json(row["response_json"])
-                        except (StorageError, TypeError, ValueError):
-                            return False
-                        expected = self._action_hash_v4(
-                            self._event_hash_compact_v4(
-                                previous_hash, sequence, int(row["tick"]), event_type,
-                                payload_blob, accepted, response_json, trades_json
-                            ),
-                            run_id, row["participant_id"], row["action_id"],
-                            request_hash_blob,
-                        )
-                    else:
-                        payload_json = str(row["payload_json"])
-                        expected = self._event_hash_v2(
-                            previous_hash,
-                            sequence,
-                            int(row["tick"]),
-                            event_type,
-                            payload_json,
-                            accepted,
-                            row["response_json"],
-                            trades_json,
-                        )
-                        if hash_version == 3:
-                            request_hash_value = self._decode_request_hash(row["request_hash"])
-                            if (
-                                not is_action
-                                or not isinstance(row["participant_id"], str)
-                                or not row["participant_id"]
-                                or not isinstance(row["action_id"], str)
-                                or not row["action_id"]
-                                or not isinstance(request_hash_value, str)
-                                or not request_hash_value
-                            ):
-                                return False
-                            expected = self._action_hash_v3(
-                                expected, run_id, row["participant_id"],
-                                row["action_id"], request_hash_value,
-                            )
-                else:
-                    return False
-
-                actual = bytes(row["event_hash"])
-                if expected != actual:
-                    # Early schema-v6 builds used hash_version=4 with the
-                    # v3 logical JSON hash, before compact byte hashing.
-                    # Only the original canonical representation qualifies.
-                    if int(row["hash_version"]) != 4 or not self._legacy_compact_hash_matches(
-                        row, run_id, previous_hash, trades, actual
-                    ):
-                        return False
-                previous_hash = actual
+                previous_hash = bytes(row["event_hash"])
 
             return (
                 next_trade is None
