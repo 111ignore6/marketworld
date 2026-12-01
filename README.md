@@ -254,3 +254,13 @@ python -m marketworld.benchmarks.reclaim_next --workdir runtime/reclaim-lab --pa
 ```
 
 This reports hot database/WAL/SHM sizes before reclaim and after physical optimization, both cold copies' sizes, and recovery equivalence from the backup. It intentionally retains the restored verification database and reports; the reported steady-state hot+cold total excludes those artifacts. No automatic production cleanup.
+
+### Storage Next online-sealing development candidate
+
+The first SN3 component is a bounded, versioned, single-run sealed range and a transactional shadow catalog. It is **not** the authoritative online store. Existing V8 writes, reads, checkpoints and idempotency are unchanged. Measure the candidate with a new synthetic directory:
+
+```bash
+python -m marketworld.benchmarks.seal_profile --workdir runtime/seal-lab --pairs 5000 --workload multi --codec zstd
+```
+
+The report compares the complete shadow SQLite file (including block metadata) with source timeline/trade/index pages where SQLite dbstat is available. It verifies every original typed row and contiguous range boundaries. Source evidence remains intact. The result is a projection, not actual online space reclaimed: the sealed idempotency index, checkpoint anchors and unified read path are not yet implemented. See [SN3 design](docs/storage-next.md).
