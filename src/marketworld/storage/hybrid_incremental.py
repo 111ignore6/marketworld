@@ -19,9 +19,9 @@ from marketworld.storage.evidence_reader import VERSION, EvidenceReader
 from marketworld.storage.hybrid_candidate import _verify
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
-    SealError,
     TIMELINE_SPEC,
     TRADE_SPEC,
+    SealError,
     _select_range,
     build_range,
     decode_range,
