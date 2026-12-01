@@ -131,5 +131,6 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [ ] Verify immediate-baseline paired restore gain, rejected/multifill workloads, large participant counts and scale; then investigate eliminating duplicated preflight calculation via verified delta commit.
 
 - [x] Certify typed detached snapshots: paired recovery -29.68%, full state equality and 100k stress.
-- [ ] Validate prepared ledger commit (single calculation), multi-fill/fee/rejection/fencing tests and immediate-baseline recovery comparison. Retain V8 persistence and full evidence checks.
+- [x] Validate prepared ledger commit (single calculation), multi-fill/fee/rejection/fencing tests and immediate-baseline recovery comparison (-5.50%, exact full state). Retain V8 persistence and full evidence checks.
+- [ ] Read prepared-plan long-cycle artifact and certify fault injection/large heterogeneous workload; investigate order-book frontier and stale heap nodes with strict price-time differential tests.
 - [ ] Advance benchmark scenario library and evaluation while storage migration is gated; do not confuse engineering microbenchmarks with product readiness.

@@ -15,3 +15,9 @@ Previous 42620be: quality 46593864035, recovery comparison 46593864032, long-cyc
 
 ## 剩余交付
 当前 Storage Next 尚未切换在线存储、.mwn 回收未集成、百万级归档/恢复及峰值资源未认证。完整市场世界（背景交易者、场景、信息披露、评分、批量运行、排行榜）尚不完整。性能研发应与可用 benchmark 主功能并行收敛。未自动删除源数据、合并 main 或宣称新 delta 加速幅度。
+
+## 本轮正式验收与测量
+
+Code 2c8e4ea. Quality 46595274753: Ruff/Mypy (40 files), 230 passed / 21 optional skips / 1 warning. Recovery comparison 46595274846 and ordinary performance 46595274789 success. Actual paired artifact 15460684149 inspected. Fixed baseline 42620be; same synthetic source 20k durable actions / 10k fills, four instruments; five alternating fresh subprocesses, full journal-inclusive state fingerprint equal across all runs. Recovery median 1.520956005→1.437258034 s (-5.503%, 1.0582x throughput); baseline samples [1.518027,1.556188,1.520956,1.519256,1.528486], candidate [1.541319,1.437258,1.418354,1.441691,1.433399], four of five pairs improved. Hash median 0.281541258→0.280226662 s. Independent profiling confirms settle_trade calls 10,000 (previous profile 20,000), journal append 10,002 (previous 20,002), preview_trades 20,000 calls / self 0.282744 s, heapq.heappop 327,900 calls. Profiling overhead not wall time. Historical writer 20590925 schema6/200 actions→V8→.mwn verified, original hashes and state unchanged. Long-cycle 46595274862: completed/success at report update; artifact not inspected. No controlled live gateway speed comparison, no cross-run causal comparison, no million-scale claim.
+
+下一阶段重点：检查订单簿 heap stale-node/frontier traversal，设计严格 price-time priority/self-trade/partial-fill/cancel 差分测试及异构负载；在减少重复计算的基础上推进市场场景、背景交易者与评测。不得为了堆结构跑分降低撮合正确性。SN1/SN2 规模、峰值磁盘与 RAM、.mwn 回收及 SN3 在线事务仍未验收。
