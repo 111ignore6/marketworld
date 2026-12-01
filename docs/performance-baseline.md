@@ -362,3 +362,20 @@ V10 additional retained-file saving vs V9: 126976 B (8.38%) short, 1191936 B (34
 | Windows long | .496468 | .705273 | .719443 | .123656 | .227613 |
 
 Recovery timing includes normal semantic recovery/hash verification/fingerprint; V9/V10 additionally verify locator. Fresh connections, shared process/warm OS cache; no live throughput claim. Direct V9 removes rehydration disk requirement but is currently ~42–48% slower than V8 in these measurements. V10 point path initially ~84–89% slower than V9. **Do not promote V10 as default.** ff4e14f removes duplicate verified original-row lookup, adds one-point-call regression, retest separately. Investigate direct recovery's repeated block scans and per-row Python/SQL overhead; retain all correctness checks. These results justify distinct compact-vs-latency candidates rather than optimizing only bytes.
+
+## Point-read follow-up and million-scale certification
+
+Actual cross-platform rerun [46613201085](https://github.com/111ignore6/marketworld/actions/runs/46613201085), f4c539f, jobs 142523476993/142523477544: both success, 318 passed /15 optional skips /1 warning; four-trial batch smoke 4 scored. Five alternating 544-point samples (512 earliest hits, 32 misses) on the same 10k candidate, fixed duplicate verified-row read:
+
+| OS / IDs | V9 median lookup s | V10 median lookup s | V8 recovery s | V9 recovery s | V10 recovery s |
+|---|---:|---:|---:|---:|---:|
+| Linux short | .067422 | .069970 | .651047 | .945950 | .952052 |
+| Linux long | .120515 | .122395 | .642244 | .943819 | .949713 |
+| Windows short | .115927 | .119654 | .983401 | 1.479414 | 1.519679 |
+| Windows long | .237411 | .219423 | .988629 | 1.516136 | 1.540648 |
+
+The V10 lookup penalty is now small in this paired workload (Linux +3.78% short/+1.56% long; Windows +3.21% short/-7.58% long). These are same-run layout comparisons, not direct across-run speedup measurements. Direct hybrid recovery remains slower; no online authority change.
+
+Initial million-action certification e8a51855 run 46614923134: single four-instrument short-ID source, 500,000 fills, full .mwn archive, separate V8 restore, V9/V10 90%-prefix variants, direct recovery fingerprints all compared with live source. No tracemalloc on generation; every 128th pair sampled for latency. 9 fresh subprocesses with 100 ms workspace sampling (visible logical lengths, lower bound), per-stage RSS where available. Decimal thresholds: cold 100/70 MB, candidate V9 200 MB/V10 stretch 150 MB, direct V9 <=60 s/V10 stretch <=30 s, durable 5k/10k actions/s, sampled lab peak <=1 GB. Correctness failure aborts; performance misses remain explicit in report. Lab holds source, cold, restored and both hybrid variants simultaneously; lab disk target differs from retained one-layout cost. At handoff quality passed; scale still running, no final result available.
+
+Optimization f319695: exact locator verification batches at most 128 original identities using CTE VALUES and indexed join, maintains cardinality, exact full identity collision checks, hot duplicate detection and read snapshot. 100,000-key independent in-memory SQLite 3.46.1 microbenchmark on the development container, five alternating samples: scalar median 0.223306169 s, batch 0.086017308 s (61.48% less time, 2.60x lookup-verification throughput). EXPLAIN QUERY PLAN shows primary-key lookup per wanted row. This only measures SQL/driver verification substep on synthetic short keys, not end-to-end hybrid recovery. New project CI pending; do not apply to the pinned million baseline.

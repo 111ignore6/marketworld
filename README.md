@@ -329,3 +329,11 @@ python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-long
 ```
 
 The V9 read-only semantic adapter reuses the current RunManager, checkpoint restoration and original event hash rules without creating a V8 DB. The V10 fingerprint-locator research variant stores eight-byte BLAKE2b fingerprints plus sequence numbers, always verifies complete original IDs, and independently certifies collision buckets. It is explicitly version-fenced and not a replacement for V8 or a default V9 index. Both layouts can be rehydrated to V8. See performance-baseline.md for actual results: V10 is substantially smaller for long IDs, but the initial random point path and direct hybrid recovery were slower than the V8/text-index comparators. A duplicate-read fix was submitted after measurement; its benefit requires same-scope retest. No production migration.
+
+### Million-action single-source certification
+
+```bash
+python -m marketworld.benchmarks.million_certification --workdir runtime/million-lab --pairs 500000 --codec zstd
+```
+
+One million durable actions means 500,000 matched pairs/fills over four instruments. Generate once; archive and independently restore V8, build V9 and V10, recover each representation in a fresh subprocess, and compare every recovered state with the live source fingerprint including journal digest. Report stage wall time, sampled gateway latency and throughput without tracemalloc, process RSS, exact table digests, retained file lengths, sampled workspace peaks, and independent correctness/performance gates. Fresh exclusive workspace only; synthetic source and all candidate/verification files retained. Workspace peak includes multiple representations and staging, not normal retained experiment cost. CI uploads JSON only. The initial one-million-action run is [46614923134](https://github.com/111ignore6/marketworld/actions/runs/46614923134), pinned to e8a51855; quality completed successfully, scale job in progress at handoff. No million-scale result is claimed before the final report exists.

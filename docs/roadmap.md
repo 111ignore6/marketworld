@@ -173,3 +173,8 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Implement persistent subprocess JSONL deadline, independent serial case/seed/entrant batch, explicit failure accounting and separate metric summaries; tests passed. Include executable reference example.
 - [ ] Implement own-order and asynchronous-fill visibility, operator process-tree sandbox/quotas, resumable experiment control and fair comparison/leaderboard contract.
 - [ ] Implement incremental single-database online sealing + authoritative append in isolated candidate; certify crash/rollback/old-new compatibility before switching V8.
+
+- [x] Launch single-source million-action certification (e8a51855, run 46614923134): all V8/archived/V9/V10 state fingerprints, resource gates, exact action/fill counts. Quality passed, large job in progress; acceptance still open.
+- [x] Verify post-duplicate-read fix in 10k paired benchmarks on Linux and Windows; V10 point cost now near V9, direct recovery still slower.
+- [x] Implement bounded 128-key locator verification join with exact collision and hot duplicate checks; local isolated microbenchmark shows 2.60x verification throughput. Full project tests and end-to-end gains pending.
+- [ ] Read actual million report and diagnose failed thresholds; repeat on optimized branch only after correctness. Distinguish retained file sizes from experimental peak disk, and actual online runtime from isolated candidates.
