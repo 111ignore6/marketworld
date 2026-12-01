@@ -140,3 +140,7 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Implement isolated full archive scale harness, independent journal-inclusive state comparison, sampled workspace peaks and workload CI matrix.
 - [ ] Inspect actual 100k full archive/restore results, then certify 1m and Windows resource metrics; compare codecs and native/reference at equivalent scope.
 - [ ] Extend scale sources to checkpoint-rich, high-participant, long-tick, rejection and multi-run workloads; design verified per-run .mwn reclaim before SN3 hot sealing.
+
+- [x] Implement terminal-run .mwn archive, explicit format-aware transactional reclaim, exact typed evidence comparison and synthetic dual-copy reclamation profile.
+- [ ] Certify rollback, nonterminal/schema/metadata rejection, actual physical page savings, independent backup restore and legacy regressions on Linux/Windows; do not use real data before acceptance.
+- [ ] Improve per-run archive staging footprint and design online transactional sealed prefixes (SN3); no automatic evidence removal.
