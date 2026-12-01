@@ -349,3 +349,11 @@ python -m marketworld.benchmarks.direct_build_compare --workdir runtime/direct-b
 ```
 
 No original file deletion or production migration. Direct build does not create a full source clone and does not VACUUM; current comparison is experimental. Private restore staging uses rollback journal with full sync, not production WAL.
+
+### Optimized million-action retest
+
+```bash
+python -m marketworld.benchmarks.million_certification --workdir runtime/million-direct-lab --pairs 500000 --codec zstd --construction direct
+```
+
+The direct mode constructs V9 and V10 independently from the original V8 source, retains the same archive/restore and fingerprint checks, and avoids clone/conversion VACUUM stages. Original clone mode is still the CLI default for comparison. All synthetic representations retained in the fresh workspace. Second pinned run [46636191125](https://github.com/111ignore6/marketworld/actions/runs/46636191125) in progress. First 100k direct build comparison saved ~79% additional sampled build disk, but final file ~6% larger. See performance-baseline.md.

@@ -418,3 +418,20 @@ Archive restore breakdown: decode/insert/commit 27.987s, integrity + recovery 71
 Follow-up 6c085ab [CI 46616583586](https://github.com/111ignore6/marketworld/actions/runs/46616583586) passed on both OS, 326 passed /15 skips /1 warning (Linux log 142535150052). Private live-order and registration-cache changes verified; no isolated paired cross-commit speedup claimed.
 
 New candidate e7f5dd6 directly constructs a single-run V9 from source without full clone/delete/VACUUM. 6f1a99f merges raw evidence verification into one block scan and introduces same-source clone vs direct build profiler; 100k Linux/Windows run 46634399136 pending at handoff. 38278d8 switches *private fresh archive restore* from WAL to DELETE rollback journal, FULL sync; unchanged production writer. Tests and measurements pending for these newer changes; do not count predicted savings in million baseline.
+
+## Direct construction, journal digest and second million gate
+
+[100k direct-build comparison 46634399136](https://github.com/111ignore6/marketworld/actions/runs/46634399136), 6f1a99f, Linux job 142596984551 and Windows job 142596985001 both successful, 335 passed /15 skips /1 warning. Same 100k-action /50k-fill source (32,632,832 B), 90% prefix, fresh process per stage. Additional peak is sampled workspace bytes minus bytes already present at stage start, not a disk allocation measurement.
+
+| OS | Clone additional peak B | Direct additional peak B | Clone build s | Direct build s | Clone final B | Direct final B |
+|---|---:|---:|---:|---:|---:|---:|
+| Linux | 73737920 | 15528388 | 5.161713 | 4.706907 | 14655488 | 15527936 |
+| Windows | 73561496 | 15524290 | 6.707010 | 5.483505 | 14651392 | 15523840 |
+
+~79% less sampled additional disk, 8.81%/18.24% less build time (one sample per OS), ~6% larger final direct candidate. All raw evidence and direct recovered state equal. Recovery clone/direct 11.334943/11.325993s Linux, 10.424263/10.443241s Windows. No same-run recovery gain from construction alone. Private restore DELETE/FULL policy regression and prior reclaim/native workflows 46634722443/46634469098 succeeded; no isolated full-scale archive peak delta yet.
+
+e038494 replaces Python token-by-token journal digest encoding with CPython native per-entry canonical JSON and fuses hashing into externalized ledger reconstruction. Same exact v1 SHA-256 input, no accumulated journal JSON and no duplicate traversal for validation. Default quality 46635834305 passed (334 passed /21 skips /1 warning), long-cycle stress 46635834318 succeeded. Local independent representative dictionary-only microbenchmark (20k entries, five alternating pairs, same digest): legacy median .715527858s, native encoder .228741946s (~3.13x, -68.03%); includes generating representative records, not whole recovery or project-native Rust. Project benchmark journal_digest_compare measures actual JournalEntry generation and both hash functions.
+
+085b8fe adds explicit direct V10 construction from V8 (full raw event/fill/metadata and fingerprint locator count/mappings/collision uniqueness verified). Forced collision and ordinary exact roundtrip tests, default quality 46636101704 success. No intermediate V9 copy, no conversion VACUUM or repeated V9 semantic certification. V10 retained size and time still require scale result.
+
+e870c715 second million-action certification [46636191125](https://github.com/111ignore6/marketworld/actions/runs/46636191125), pinned source, same 1m/500k short-ID workload, Zstd/Python kernel, same original nine-stage correctness/performance gates, direct V9/V10 from V8, isolated restore rollback journal, journal digest optimization. Both clone/direct small nine-stage smoke tests; 100k actual JournalEntry digest paired profiler before full scale. All comparison files retained and total sampled lab peak still includes duplicate representations; also report additional stage peak relative to initial workspace. New workflow running at handoff, no second million results yet.

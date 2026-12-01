@@ -188,3 +188,9 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Implement direct single-run V9 construction, one-pass exact raw evidence comparison and fresh archive restore rollback-journal staging; tests/profiler submitted.
 - [ ] Read 100k direct-build comparison, independently measure archive staging peak, then rerun million-scale against optimized code.
 - [ ] Profile checkpoint reconstruction and hash/serialization hot paths on same source; optimize through measured native kernels or algorithms, retain semantic gates.
+
+- [x] Direct V9 100k comparison Linux/Windows: ~79% less additional sampled build disk, exact state; final file ~6% larger.
+- [x] Exact native per-entry journal hashing + fused reconstruction digest; default quality and long-cycle stress pass.
+- [x] Direct V10 fingerprint locator construction with forced-collision tests; default quality passes.
+- [x] Launch second pinned million-action certification with direct construction and updated digest; original gates retained; acceptance pending.
+- [ ] Compare second million results, target remaining gateway bottlenecks and checkpoint prefix validation; continue backend async fills/experiment lifecycle and online sealing separately.
