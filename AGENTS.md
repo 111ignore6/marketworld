@@ -140,3 +140,5 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 本轮 5932faa：基础质量 215 passed/21 optional skips；Linux 原生 236 passed、Rust 专项 26 passed。完整 Rust 单次 10k 恢复 1.303 s，其中完整性检查与状态恢复 1.018 s（78.14%），解码/写入/提交 0.157 s。上一轮 Linux/Windows 全部通过，wheel 分别 213081/123223 B；新一轮 Windows 等复验待核对。后续优先拆解恢复热点，保持市场语义和证据，不跨 runner 宣称因果提速。详细见本轮交接。
 
 本轮恢复优化：直接解码 revision receipt，复用每个参与者 principal；拆分 SQLite integrity/FK、哈希链和其他恢复时间。早期 20590925 语义 v4 与现行 raw v4 兼容（严格限定原始 canonical 表示），不重写历史证据。新增同源、固定旧 SHA、独立子进程、完整含 journal 状态指纹对照。当前交接 docs/iteration-storage-next-replay-2026-12-01.md；CI 实测未读取前不宣称性能收益。
+
+恢复同机实测 3ba255b：220 passed /21 optional skips；20k 四标五轮恢复中位 1.79794→1.74319 s（-3.04%），全部含 journal 状态指纹一致。hash 约 11.3%；后续新增独立 CPU 热点和实际历史 writer 20590925 → V8 → .mwn 恢复 workflow，待认证；不宣称普遍提速。见本轮交接。

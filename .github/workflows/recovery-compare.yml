@@ -20,6 +20,10 @@ jobs:
         with:
           ref: 5bd11f4e768d3bbb7bc03b82c28f9496feed2158
           path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: 20590925c3bb365cf466c4e73760fd692fddc7ce
+          path: historical
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -28,6 +32,52 @@ jobs:
           mkdir -p artifacts
           python -m marketworld.benchmarks.profile --pairs 10000 --workload multi --database "$RUNNER_TEMP/recovery.sqlite3" --json-output artifacts/source.json
           python -m marketworld.benchmarks.recovery_compare --database "$RUNNER_TEMP/recovery.sqlite3" --baseline baseline --candidate . --json-output artifacts/paired.json
+      - name: Historical writer to current verified archive
+        run: |
+          PYTHONPATH="$GITHUB_WORKSPACE/historical/src" python -m marketworld.benchmarks.profile --pairs 100 --database "$RUNNER_TEMP/legacy.sqlite3" --json-output artifacts/legacy-source.json
+          python - <<'PY'
+          import json, os, sqlite3
+          from pathlib import Path
+          from marketworld.storage.sqlite import SQLiteStore
+          from marketworld.participants.service import RunManager
+          from marketworld.storage.archive_next import archive_next, restore_next
+          from marketworld.benchmarks.checkpoints import _state_fingerprint
+          root = Path(os.environ["RUNNER_TEMP"])
+          source = root / "legacy.sqlite3"
+          with sqlite3.connect(source) as db:
+              version = db.execute("PRAGMA user_version").fetchone()[0]
+              assert version == 6
+              old_hashes = db.execute("SELECT sequence,event_hash FROM timeline ORDER BY sequence").fetchall()
+              old_v4 = db.execute("SELECT COUNT(*) FROM timeline WHERE hash_version=4").fetchone()[0]
+              assert old_v4 == 200
+          store = SQLiteStore(source)
+          try:
+              assert store.verify_hash_chain("profile-persisted")
+              old_state = _state_fingerprint(RunManager(store).get_run("profile-persisted").export_state())
+          finally:
+              store.close()
+          with sqlite3.connect(source) as db:
+              assert db.execute("PRAGMA user_version").fetchone()[0] == 8
+              assert db.execute("SELECT sequence,event_hash FROM timeline ORDER BY sequence").fetchall() == old_hashes
+          archive = root / "legacy.mwn"
+          restored = root / "legacy-restored.sqlite3"
+          created = archive_next(source, archive, codec="deflate")
+          result = restore_next(archive, restored)
+          store = SQLiteStore(restored)
+          try:
+              assert store.verify_hash_chain("profile-persisted")
+              new_state = _state_fingerprint(RunManager(store).get_run("profile-persisted").export_state())
+          finally:
+              store.close()
+          assert old_state == new_state
+          assert created["tables"] == result["tables"]
+          Path("artifacts/legacy-compatibility.json").write_text(json.dumps({
+              "writer_sha": "20590925c3bb365cf466c4e73760fd692fddc7ce",
+              "source_schema": version, "migrated_schema": 8, "legacy_v4_actions": old_v4,
+              "hashes_unchanged": True, "exact_state_match": True,
+              "archive_verified": result["verified"], "archive_bytes": created["archive_bytes"],
+          }, indent=2))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: recovery-comparison

@@ -12,7 +12,7 @@ from statistics import median
 from typing import Any
 
 WORKER = """
-import json, sys, time
+import cProfile, json, pstats, sys, time
 from marketworld.storage.sqlite import SQLiteStore
 from marketworld.participants.service import RunManager
 from marketworld.benchmarks.checkpoints import _state_fingerprint
@@ -31,15 +31,28 @@ class TimedStore(SQLiteStore):
             self.hash_seconds += time.perf_counter() - start
 store = TimedStore(sys.argv[1])
 try:
+    profiler = cProfile.Profile() if len(sys.argv) > 2 else None
+    if profiler is not None:
+        profiler.enable()
     started = time.perf_counter()
     manager = RunManager(store)
     elapsed = time.perf_counter() - started
+    if profiler is not None:
+        profiler.disable()
     fingerprints = {
         row['run_id']: _state_fingerprint(manager.get_run(row['run_id']).export_state())
         for row in store.list_runs()
     }
-    print(json.dumps({'recovery_seconds': elapsed, 'hash_seconds': store.hash_seconds,
-                      'states': fingerprints}))
+    result = {'recovery_seconds': elapsed, 'hash_seconds': store.hash_seconds,
+              'states': fingerprints}
+    if profiler is not None:
+        rows = pstats.Stats(profiler).stats.items()
+        result['hotspots'] = [
+            {'file': key[0], 'line': key[1], 'function': key[2], 'calls': value[1],
+             'self_seconds': value[2], 'cumulative_seconds': value[3]}
+            for key, value in sorted(rows, key=lambda item: item[1][2], reverse=True)[:30]
+        ]
+    print(json.dumps(result))
 finally:
     store.close()
 """
@@ -66,7 +79,15 @@ def compare(source: Path, baseline: Path, candidate: Path, repeats: int) -> dict
             if result["states"] != expected:
                 raise RuntimeError("recovery changed exported market state")
             samples[mode].append(result)
+    env = {**os.environ, "PYTHONPATH": str(roots["candidate"] / "src")}
+    profile = json.loads(subprocess.check_output(
+        [sys.executable, "-c", WORKER, str(source), "profile"],
+        cwd=roots["candidate"], env=env, text=True,
+    ))
+    if profile["states"] != expected:
+        raise RuntimeError("profiled recovery changed exported market state")
     return {
+        "separate_profile_hotspots": profile["hotspots"],
         "scope": "fresh subprocess RunManager recovery; excludes opening DB and state fingerprint",
         "repeats": repeats,
         "exact_state_match": True,

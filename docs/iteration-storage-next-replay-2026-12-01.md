@@ -12,3 +12,9 @@
 
 ## 验收
 当前提交需 CI；测量结果未核对前不宣称速度收益。剩余：历史实际跨版本完整归档 fixture、v5 明确域分隔、百万级/峰值资源，进一步细分 checkpoint 与撮合账本、批量回放，避免改变交易规则。
+
+## 实测与进一步认证
+
+代码 3ba255b，基础 quality 46592771539：Ruff/Mypy 40 files，220 passed / 21 optional skips / 1 warning。固定 baseline 5bd11f4 vs candidate 3ba255b，同源 20k durable actions / 10k fills、四标的、五次交替、独立子进程，[recovery-comparison 46592771659](https://github.com/111ignore6/marketworld/actions/runs/46592771659) success；artifact 15459554002 实际读取。中位恢复 1.79793577→1.743191656 s（-3.04%），hash 0.198532915→0.197189804 s，十次完整 export_state（含 journal）fingerprint 13668b30429918b3393a011d9271c3c7fbb1f25cd8a7ff1863b409a59769b880 一致。恢复计时不含 open/状态摘要。hash 约占 11.3%，进一步关注其他恢复路径。五对样本不足以宣称普遍收益或百万级承诺。
+
+补充：独立 cProfile 样本输出 top30 自身 CPU 热点，不计入五轮对照；新 CI 固定真正历史 writer 20590925，生成 200 legacy v4 actions 的 schema6 DB，迁移 V8 后检查原摘要不变，.mwn Deflate 创建/恢复及完整状态一致性。历史 fixture 与 profiler 的最终运行状态待核对，不声称已通过。下一阶段基于热点评估撮合/账本原生化与 checkpoint 快速路径。
