@@ -177,3 +177,9 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 继续开发：013ad65/b6ec645 为有界单实验范围块（timeline+action_trades、原始字段与类型、连续序列/前后锚、独立摘要、列式压缩及精确原始行核对）；e64da9c/8df9da3/d7ddd97 为独立 SQLite shadow 目录，块发布与 head 同事务、整库完整校验后无覆盖发布；2c1620e 为四种负载、损坏/断裂/重复/元数据漂移/事务回滚测试；45029d6 为 seal_profile；8c38f1b 为 Windows/Linux CI。运行 `python -m marketworld.benchmarks.seal_profile --workdir runtime/seal-lab --pairs 5000 --workload multi --codec zstd`。报告实际 shadow SQLite 文件、源 timeline/trades/unique-index dbstat（可选）及耗时。它只估算封存候选空间，额外保存原始 V8，不是在线实际节省。原始语义哈希链并未被块摘要替代；单超预算范围失败，尚无自适应拆分。未进行 V9 迁移、未修改线上读写、未删除任何证据。容器实测 GitHub DNS 无法解析，未运行完整测试，CI 结果尚待核查。
 
 下一步 SN3.1：隔离 V9 候选，统一 evidence reader 覆盖 timeline/action_trades、幂等 receipt（含拒绝）、注册顺序、检查点锚与 hash verification；精确 action key -> sequence 索引；单库事务下封存块、索引与热前缀移除原子化；旧版拒绝新 schema。先验证跨边界读、重放、重复请求与故障恢复，再实测实际物理空间。继续 P1 市场世界功能，不等待 CI 才进行独立模块开发。不得擅自将 shadow 作为权威存储。详见 docs/storage-next.md。
+
+## 2026-12-01：SN3.1 隔离 V9 混合存储候选
+
+代码 d2f9c13/9d9e496/79d9a98 evidence_reader，fd3b9b5/05a5a0e hybrid_candidate（单库候选封存 + 离线反向 V8 重建），090dd1b 未来版本拒绝且失败关闭连接，44524c4/3f6500b/99ccb1a 差分/拒绝回执/故障测试，dd91d64 hybrid_profile，6ffa6e8 Linux/Windows CI。V8 只读快照复制到临时库；事务内块、精确动作定位、重复 prefix 行移除（成交外键级联）、version=9 原子提交，原头不变；离线 VACUUM、完整 typed rows/locator 与原始证据比对、FK/integrity、无覆盖发布。V9 不进入现行 API/SQLiteStore/RunManager。读层提供 raw range/trades/anchor/action/registration；点查不是整链认证。rehydrate_hybrid 从 V9 重建新 V8 并正常语义恢复，benchmark 比较六表摘要及含 journal 的状态指纹。未实现直接 V9 恢复、增量封存、在线 append/fencing 或生产迁移。原始 V8 保留。
+
+测量：`python -m marketworld.benchmarks.hybrid_profile --workdir runtime/hybrid-lab --pairs 5000 --workload multi --codec zstd --seal-percent 90`，新目录。候选物理体积含 locator 和 VACUUM，不含暂存/源/验证副本，RSS 为单进程非分阶段。CI 新结果未确认。当前重新运行 git ls-remote 仍为 Could not resolve host: github.com（本地开发容器问题；GitHub connector 写读正常）。独立简化 SQLite 样本已实际验证一致读快照 backup、DDL/版本回滚、级联删除、头保留、VACUUM、反向插入和 integrity check；不是完整项目测试。下一步 SN3.2 统一语义读层并直接恢复 V9，开发增量 seal/append 边界；继续并行市场功能。不因 CI 未读取停下独立开发，但不可宣称新性能或切换生产。
