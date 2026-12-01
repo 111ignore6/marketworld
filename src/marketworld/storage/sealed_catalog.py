@@ -13,7 +13,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from marketworld.storage.archive import _destination, _publish
-
 from marketworld.storage.sealed_range import (
     RangeBlock,
     SealError,
@@ -128,6 +127,8 @@ def verify_catalog(
     if not source.in_transaction or not catalog.in_transaction:
         raise SealError("both verification snapshots must be in transactions")
     _catalog_schema(catalog)
+    if source.execute("PRAGMA user_version").fetchone()[0] != 8:
+        raise SealError("verification requires authoritative schema v8")
     head = catalog.execute(
         "SELECT last_sequence,head_hash FROM catalog WHERE run_id=?", (run_id,),
     ).fetchone()
