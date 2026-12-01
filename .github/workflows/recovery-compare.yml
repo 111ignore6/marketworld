@@ -1,0 +1,35 @@
+name: recovery-comparison
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - "src/marketworld/storage/sqlite.py"
+      - "src/marketworld/participants/service.py"
+      - "src/marketworld/benchmarks/recovery_compare.py"
+      - ".github/workflows/recovery-compare.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 5bd11f4e768d3bbb7bc03b82c28f9496feed2158
+          path: baseline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - run: |
+          mkdir -p artifacts
+          python -m marketworld.benchmarks.profile --pairs 10000 --workload multi --database "$RUNNER_TEMP/recovery.sqlite3" --json-output artifacts/source.json
+          python -m marketworld.benchmarks.recovery_compare --database "$RUNNER_TEMP/recovery.sqlite3" --baseline baseline --candidate . --json-output artifacts/paired.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-comparison
+          path: artifacts/*.json
+          retention-days: 30

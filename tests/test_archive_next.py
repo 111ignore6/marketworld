@@ -44,6 +44,9 @@ def test_full_archive_exact_roundtrip(tmp_path: Path, codec: str) -> None:
     assert source.read_bytes() == original
     restored_result = restore_next(archive, restored)
     assert restored_result["verified"]
+    assert set(restored_result["recovery_detail_seconds"]) == {
+        "sqlite_integrity_fk", "hash_chain", "recovery_other",
+    }
     assert set(restored_result["restore_stage_seconds"]) == {
         "manifest", "decode_insert_commit", "pre_recovery_evidence",
         "integrity_and_recovery", "post_recovery_evidence",

@@ -1,0 +1,14 @@
+# Storage Next — 状态恢复内部优化与历史兼容
+
+日期 2026-12-01；主开发分支 work/storage-next。上一轮 5932faa 的 native 46589295976、普通回归 46589296061、完整实验 46589295988 均成功。
+
+## 实现
+- 紧凑 revision-only receipt 直接解码为对象，避免重建 JSON 后再解析；保持 hash 使用的 canonical JSON 与非 canonical varint 拒绝条件。
+- 回放阶段每参与者复用 principal，而非每事件构造 scopes/principal；逐动作权限、请求摘要、完整 receipt 和成交顺序仍验证。
+- archive 恢复计时细分 SQLite integrity/FK、hash_chain、recovery_other（包含初始化、checkpoint 和 replay，不是纯撮合时间）。
+- 核对历史 writer 20590925 的实际代码，修复 v4 同版本双公式兼容。raw v4 不匹配时才尝试旧语义公式，要求原始 canonical compact payload/request 和 TEXT response、合法身份；不改写证据或 schema。新增混合链/篡改拒绝测试。未来 hash 域升级须新版本，不宣称所有历史中间提交已认证。超大整数 payload 改为 JSON fallback，避免压缩 varint 失败。
+- 专用恢复比较 workflow 固定 baseline 5bd11f4，实际 20k action 四标的数据，同源交替五次，独立进程，完整 export_state 含 journal SHA-256 一致；计时排除 DB open/状态哈希，非线上吞吐或 checkpoint-only 测量。仅离线合成源，恢复路径不应改变逻辑数据。
+- README/AGENTS/架构契约/格式/路线同步。无生产迁移、无自动清理、无 main merge。
+
+## 验收
+当前提交需 CI；测量结果未核对前不宣称速度收益。剩余：历史实际跨版本完整归档 fixture、v5 明确域分隔、百万级/峰值资源，进一步细分 checkpoint 与撮合账本、批量回放，避免改变交易规则。

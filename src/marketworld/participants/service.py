@@ -1119,6 +1119,12 @@ class RunManager:
                 participant_id = str(participant["participant_id"])
                 participant_records[participant_id] = participant
 
+            replay_principals = {
+                participant_id: ParticipantPrincipal(
+                    run_id, participant_id, frozenset(cast(list[str], record["scopes"]))
+                )
+                for participant_id, record in participant_records.items()
+            }
             checkpoint = self._restore_checkpoint_prefix(
                 run_id, config, participant_records
             )
@@ -1254,12 +1260,9 @@ class RunManager:
                     fingerprint = self._request_fingerprint(payload)
                     if event["request_hash"] != fingerprint:
                         raise StorageError(f"request fingerprint mismatch for {action_id}")
-                    action_scopes = frozenset(
-                        cast(list[str], participant_records[participant_id]["scopes"])
-                    )
-                    if self.TRADING_SCOPE not in action_scopes:
+                    principal = replay_principals[participant_id]
+                    if self.TRADING_SCOPE not in principal.scopes:
                         raise StorageError(f"action scope mismatch for {action_id}")
-                    principal = ParticipantPrincipal(run_id, participant_id, action_scopes)
                     recorded = self._receipt_from_record({**event, "run_id": run_id})
                     try:
                         actual = self._execute_action(run, principal, action_id, payload)

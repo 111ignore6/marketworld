@@ -128,6 +128,7 @@ def _archive_profile(source: Path, modes: Sequence[str]) -> dict[str, Any]:
                 "archive_seconds": a["elapsed_seconds"],
                 "restore_seconds": r["elapsed_seconds"],
                 "restore_stage_seconds": r["restore_stage_seconds"],
+                "recovery_detail_seconds": r["recovery_detail_seconds"],
                 "verified": True,
             }
             archive.unlink()

@@ -54,8 +54,24 @@ def _digest(stream: IO[bytes], limit: int, target: IO[bytes] | None = None) -> t
     return total, digest.hexdigest()
 
 
-def _verify_database(path: Path) -> list[dict[str, object]]:
+class _RecoveryTimedStore(SQLiteStore):
+    def __init__(self, path: Path) -> None:
+        super().__init__(path)
+        self.hash_seconds = 0.0
+
+    def verify_hash_chain(self, run_id: str) -> bool:
+        started = time.perf_counter()
+        try:
+            return super().verify_hash_chain(run_id)
+        finally:
+            self.hash_seconds += time.perf_counter() - started
+
+
+def _verify_database(
+    path: Path, *, timings: dict[str, float] | None = None,
+) -> list[dict[str, object]]:
     """Validate SQLite structure and all run histories through normal recovery."""
+    started = time.perf_counter()
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
         if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise StorageError("archive SQLite integrity check failed")
@@ -69,9 +85,15 @@ def _verify_database(path: Path) -> list[dict[str, object]]:
         ).fetchone() is None:
             raise StorageError("archive database has no run table")
 
-    store = SQLiteStore(path)
+    if timings is not None:
+        timings["sqlite_integrity_fk"] = time.perf_counter() - started
+    started = time.perf_counter()
+    store = _RecoveryTimedStore(path)
     try:
         manager = RunManager(store)
+        if timings is not None:
+            timings["hash_chain"] = store.hash_seconds
+            timings["recovery_other"] = time.perf_counter() - started - store.hash_seconds
         summaries: list[dict[str, object]] = []
         for row in store.list_runs():
             run_id = str(row["run_id"])

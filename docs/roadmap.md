@@ -122,3 +122,6 @@ The current development phase is backend-only. No frontend or operator UI work i
 
 - [x] Add single-pass stream checksum, bounded batched restore insertion, stage timings and failure/no-publication tests.
 - [ ] Profile measured restoration stages and eliminate further redundant work only with equivalent verification; 100k/1m and peak resource acceptance remain pending.
+
+- [x] Add recovery-detail timers, direct revision receipt decoding, replay principal reuse and narrowly scoped historical v4 verification compatibility.
+- [ ] Certify paired old/new recovery timings and complete state equivalence; then profile matching/accounting and checkpoint prefix costs.

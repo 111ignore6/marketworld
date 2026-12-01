@@ -618,3 +618,59 @@ def test_invalid_compact_receipt_fails_closed(tmp_path, bad: bytes) -> None:
         connection.execute("UPDATE timeline SET response_json = ? WHERE sequence = 2", (bad,))
     assert not store.verify_hash_chain("run-1")
     store.close()
+
+
+def test_legacy_semantic_v4_and_current_compact_chain(tmp_path) -> None:
+    store = make_store(tmp_path)
+    payload = {"order_id": "legacy-订单"}
+    response = {"market_revision": 1}
+    sequence = store.record_action(
+        "run-1", "buyer", "legacy", "submit_order", 0,
+        "fingerprint", payload, True, response,
+    )
+    previous = store._connection.execute(
+        "SELECT event_hash FROM timeline WHERE sequence=1"
+    ).fetchone()[0]
+    # Formula verified against historical writer 20590925.
+    canonical = store._canonical_json(response)
+    digest = store._action_hash_v3(
+        store._event_hash_v2(
+            previous, sequence, 0, "submit_order", store._canonical_json(payload),
+            1, canonical, "[]",
+        ),
+        "run-1", "buyer", "legacy", "fingerprint",
+    )
+    with store.transaction() as db:
+        db.execute("UPDATE timeline SET response_json=?, event_hash=? WHERE sequence=?",
+                   (canonical, digest, sequence))
+        db.execute("UPDATE runs SET head_hash=? WHERE run_id='run-1'", (digest,))
+    assert store.verify_hash_chain("run-1")
+    store.record_action(
+        "run-1", "buyer", "current", "cancel_order", 0,
+        "new-fingerprint", {"order_id": "legacy-订单"}, True, {"market_revision": 2},
+    )
+    assert store.verify_hash_chain("run-1")
+    assert store.action_record("run-1", "buyer", "legacy")["payload"] == payload
+    with store.transaction() as db:
+        db.execute("UPDATE timeline SET payload_blob=? WHERE sequence=?",
+                   (store._encode_action_payload("submit_order", {"order_id": "changed"}),
+                    sequence))
+    assert not store.verify_hash_chain("run-1")
+    store.close()
+
+
+def test_large_integer_payload_falls_back_to_json() -> None:
+    payload = {"price_ticks": 2**63, "quantity": 2**64}
+    encoded = SQLiteStore._encode_action_payload("submit_order", payload)
+    assert encoded[:1] == b"\x00"
+    assert SQLiteStore._decode_action_payload("submit_order", encoded) == payload
+
+
+@pytest.mark.parametrize("stored", [b"\x01", b"\x01\x80\x00", b"\x02\x01"])
+def test_compact_receipt_decoder_rejects_invalid_bytes(stored: bytes) -> None:
+    from marketworld.storage.sqlite import StorageError
+
+    with pytest.raises(StorageError):
+        SQLiteStore._decode_response_value(stored)
+    with pytest.raises(StorageError):
+        SQLiteStore._decode_response_json(stored)

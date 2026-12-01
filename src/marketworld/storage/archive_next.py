@@ -243,7 +243,8 @@ def _restore_to(source: Path, staged: Path, max_bytes: int) -> dict[str, Any]:
             raise StorageError("restored logical evidence digest mismatch")
     stages["pre_recovery_evidence"] = time.perf_counter() - started
     started = time.perf_counter()
-    runs = _verify_database(staged)
+    recovery_detail: dict[str, float] = {}
+    runs = _verify_database(staged, timings=recovery_detail)
     stages["integrity_and_recovery"] = time.perf_counter() - started
     started = time.perf_counter()
     # Retain independent post-recovery evidence validation.
@@ -252,7 +253,7 @@ def _restore_to(source: Path, staged: Path, max_bytes: int) -> dict[str, Any]:
             raise StorageError("recovery changed archived evidence")
     stages["post_recovery_evidence"] = time.perf_counter() - started
     return {"runs": runs, "tables": manifest["tables"], "verified": True,
-            "restore_stage_seconds": stages}
+            "restore_stage_seconds": stages, "recovery_detail_seconds": recovery_detail}
 
 
 def archive_next(

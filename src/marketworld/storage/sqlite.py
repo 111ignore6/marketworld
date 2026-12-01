@@ -765,11 +765,7 @@ class SQLiteStore:
                         "accepted": (
                             None if row["accepted"] is None else bool(row["accepted"])
                         ),
-                        "response": (
-                            None
-                            if row["response_json"] is None
-                            else json.loads(self._decode_response_json(row["response_json"]))
-                        ),
+                        "response": self._decode_response_value(row["response_json"]),
                         "previous_hash": previous_hash,
                         "event_hash": bytes(row["event_hash"]),
                         "hash_version": row["hash_version"],
@@ -1040,6 +1036,40 @@ class SQLiteStore:
         """Return recent checkpoint blobs newest-first for bounded operator use."""
         return tuple(self.iter_recent_checkpoints(run_id, limit=limit))
 
+    def _legacy_compact_hash_matches(
+        self, row: sqlite3.Row, run_id: str, previous_hash: bytes | None,
+        trades: list[dict[str, object]], actual: bytes,
+    ) -> bool:
+        try:
+            participant_id, action_id = row["participant_id"], row["action_id"]
+            if (
+                row["event_type"] not in {"submit_order", "cancel_order"}
+                or not isinstance(participant_id, str) or not participant_id
+                or not isinstance(action_id, str) or not action_id
+                or not isinstance(row["response_json"], str)
+                or row["payload_json"] != ""
+            ):
+                return False
+            event_type = str(row["event_type"])
+            payload = self._decode_action_payload(event_type, row["payload_blob"])
+            request_hash = self._decode_request_hash(row["request_hash"])
+            if (
+                not request_hash
+                or self._encode_action_payload(event_type, payload) != row["payload_blob"]
+                or self._encode_request_hash(request_hash) != row["request_hash"]
+            ):
+                return False
+            digest = self._event_hash_v2(
+                previous_hash, int(row["sequence"]), int(row["tick"]), event_type,
+                self._canonical_json(payload), row["accepted"], row["response_json"],
+                self._canonical_json(trades),
+            )
+            return self._action_hash_v3(
+                digest, run_id, participant_id, action_id, request_hash
+            ) == actual
+        except (StorageError, TypeError, ValueError, OverflowError):
+            return False
+
     def verify_hash_chain(self, run_id: str) -> bool:
         """Verify the timeline, normalized fills, and local committed head."""
         with self._lock:
@@ -1167,7 +1197,13 @@ class SQLiteStore:
 
                 actual = bytes(row["event_hash"])
                 if expected != actual:
-                    return False
+                    # Early schema-v6 builds used hash_version=4 with the
+                    # v3 logical JSON hash, before compact byte hashing.
+                    # Only the original canonical representation qualifies.
+                    if int(row["hash_version"]) != 4 or not self._legacy_compact_hash_matches(
+                        row, run_id, previous_hash, trades, actual
+                    ):
+                        return False
                 previous_hash = actual
 
             return (
@@ -1397,7 +1433,7 @@ class SQLiteStore:
         for key, flag in (("price_ticks", 0x10), ("quantity", 0x20)):
             if key in payload:
                 value = payload[key]
-                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**63:
                     return b"\x00" + cls._canonical_json(payload).encode("utf-8")
                 flags |= flag
                 body.extend(cls._encode_uvarint(value))
@@ -1495,16 +1531,28 @@ class SQLiteStore:
         return canonical
 
     @classmethod
-    def _decode_response_json(cls, stored: object) -> str:
-        """Rebuild the exact canonical JSON used by the existing v4 hash."""
-        if isinstance(stored, str):
-            return stored
+    def _decode_compact_revision(cls, stored: object) -> int:
         if not isinstance(stored, bytes) or stored[:1] != b"\x01":
             raise StorageError("unsupported compact receipt encoding")
         revision, end = cls._decode_uvarint(memoryview(stored), 1)
         if end != len(stored) or (end > 2 and stored[-1] == 0):
             raise StorageError("noncanonical compact receipt encoding")
-        return f'{{"market_revision":{revision}}}'
+        return revision
+
+    @classmethod
+    def _decode_response_value(cls, stored: object) -> object:
+        if stored is None:
+            return None
+        if isinstance(stored, bytes):
+            return {"market_revision": cls._decode_compact_revision(stored)}
+        return json.loads(cls._decode_response_json(stored))
+
+    @classmethod
+    def _decode_response_json(cls, stored: object) -> str:
+        """Rebuild the exact canonical JSON used by the existing v4 hash."""
+        if isinstance(stored, str):
+            return stored
+        return f'{{"market_revision":{cls._decode_compact_revision(stored)}}}'
 
     @staticmethod
     def _next_timeline_position(
