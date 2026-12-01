@@ -18,4 +18,23 @@ Compare Parquet/Vortex/FSST on the same evidence, then full standalone archive w
 
 ## Verification status
 
-Code e2358fc. [Default quality workflow](https://github.com/111ignore6/marketworld/actions/runs/46571687659): Ruff and mypy passed (35 source files), pytest 200 passed / 4 skipped / 1 warning. Skips are Zstandard/LZ4 cases when optional libraries are absent. [Dedicated experiment](https://github.com/111ignore6/marketworld/actions/runs/46571687940): optional dependencies installed, static and test step passed; benchmark step still running at this update. Read the JSON artifact before claiming performance results. [Ordinary performance workflow](https://github.com/111ignore6/marketworld/actions/runs/46571687731) was also triggered; no production performance claim before completion.
+Code e2358fc. [Default quality workflow](https://github.com/111ignore6/marketworld/actions/runs/46571687659): Ruff and mypy passed (35 source files), pytest 200 passed / 4 skipped / 1 warning. Skips are Zstandard/LZ4 cases when optional libraries are absent. [Dedicated experiment](https://github.com/111ignore6/marketworld/actions/runs/46571687940): optional dependencies installed; Ruff/mypy passed, pytest 204 passed / 1 warning, benchmark completed successfully. Artifact 15450623057 downloaded and JSON inspected. [Ordinary performance workflow](https://github.com/111ignore6/marketworld/actions/runs/46571687731) was also triggered; no production performance claim before completion.
+
+
+## Measured results
+
+Exact code e2358fc, CI 46571687940, three rotated repeats, 4096 rows/block, same read-only SQLite snapshot per workload. Bytes include stream framing and checksums, but only timeline/action_trades. Not a complete archive or online engine.
+
+| Layout + codec | Matched bytes | Matched export ms | Matched verified decode ms | Multi bytes | Multi export ms | Multi verified decode ms |
+|---|---:|---:|---:|---:|---:|---:|
+| row-deflate | 881216 | 94.115 | 110.386 | 1774652 | 183.187 | 229.167 |
+| row-zstd | 788808 | 63.635 | 112.908 | 1593502 | 123.322 | 215.018 |
+| row-lz4 | 1137093 | 61.462 | 111.257 | 2307338 | 122.410 | 215.452 |
+| column-deflate | 793217 | 121.828 | 53.410 | 1580177 | 248.866 | 106.752 |
+| column-zstd | 705668 | 100.404 | 51.409 | 1412424 | 207.505 | 102.718 |
+| column-lz4 | 955134 | 102.541 | 52.544 | 1914318 | 201.797 | 107.881 |
+
+Matched 10004 timeline rows (10000 actions), 5000 fills; multi 20004 timeline rows (20000 actions), 10000 fills, four instruments. All six layouts/codecs, both workloads, every repeat passed exact row and SQLite storage class equality. Column-Zstd gives 70.5668 and 70.6212 bytes per participant action respectively. Linear 1m projection ~70.6 MB is only the evidence block, not the full archive or a million-scale measurement. Matched vs row-Deflate: 19.92% smaller, ~2.15x decode throughput, 6.68% longer export. Row-Zstd is faster to export; Python column transformation costs must be measured before online deployment. No fsync/durable commit timing in export. LZ4 is not the preferred cold codec in these samples. Full archive scope, high entropy identifiers and real multi-tick loads, memory, block sizes, Windows and million-action remain open.
+
+## Review constraints
+Freeze v1 field schema independently of the experimental layout benchmark before shipping persistent-format compatibility; the current implementation shares the schema constants with storage_layout. Writer limits encoded blocks after construction rather than guaranteeing a hard peak-memory budget; reader enforces frame bounds. Full validation requires reading through the footer. Do not remove per-event hashes or rely on this incomplete projection as an archive. No production write path or schema modification.
