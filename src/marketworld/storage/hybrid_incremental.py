@@ -100,7 +100,7 @@ def extend_sealed_prefix(
                     "SELECT run_id,participant_id,action_id,sequence FROM timeline "
                     "WHERE run_id=? AND sequence>? AND sequence<=? "
                     "AND participant_id IS NOT NULL AND action_id IS NOT NULL "
-                    "ORDER BY participant_id,action_id",
+                    "ORDER BY sequence",
                     (run_id, first - 1, last),
                 )
                 if reader.version == VERSION:
@@ -113,7 +113,7 @@ def extend_sealed_prefix(
                     )
                 return target.execute(
                     "DELETE FROM timeline WHERE run_id=? AND sequence>? AND sequence<=?",
-                    (run_id, previous_prefix, through_sequence),
+                    (run_id, first - 1, last),
                 ).rowcount
 
             removed = 0
