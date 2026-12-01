@@ -58,7 +58,10 @@ class EvidenceReader:
 
     def _bounds(self, first: int, last: int | None) -> tuple[int, int]:
         stop = self.head if last is None else last
-        if type(first) is not int or type(stop) is not int or first < 1 or not 0 <= stop <= self.head:
+        if (
+            type(first) is not int or type(stop) is not int
+            or first < 1 or not 0 <= stop <= self.head
+        ):
             raise SealError("invalid evidence range")
         return first, stop
 
