@@ -462,7 +462,7 @@ def run_lab(
             "Event timing includes bounded source reads and client serialization.",
             "All engines are sequential on one runner; source generation excluded from import.",
             "DuckDB default ACID is an analytical profile, not certified equivalent durability.",
-            "Reported server size scopes differ; exclude shared logs, process memory and peak disk.",
+            "Reported server size scopes differ; shared logs, memory and peak disk excluded.",
             "V8/V10 native representations are a separate construction/recovery track.",
             "No crash test or concurrency claim; no production dependencies added.",
         ],
