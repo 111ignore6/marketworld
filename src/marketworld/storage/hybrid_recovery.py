@@ -26,6 +26,7 @@ from marketworld.storage.wire_schema import TIMELINE, TRADES
 
 _TIMELINE_NAMES = tuple(name for name, _ in TIMELINE)
 _TRADE_NAMES = tuple(name for name, _ in TRADES)
+MAX_CACHED_REGISTRATIONS = 4096
 
 
 class _HybridReadStore(SQLiteStore):
@@ -36,6 +37,8 @@ class _HybridReadStore(SQLiteStore):
         self._lock = RLock()
         self._closed = False
         self._markers: dict[str, int | None] = {}
+        # One verified run only; never retain a full timeline or fill history.
+        self._verified_registrations: tuple[str, tuple[tuple[int, str], ...]] | None = None
         self._connection = sqlite3.connect(
             path.resolve(strict=True).as_uri() + "?mode=ro", uri=True,
             isolation_level=None,
@@ -107,6 +110,7 @@ class _HybridReadStore(SQLiteStore):
     def verify_hash_chain(self, run_id: str) -> bool:
         with self._lock:
             self._markers.pop(run_id, None)
+            self._verified_registrations = None
             try:
                 reader = self._reader(run_id)
                 if self._connection.execute(
@@ -118,6 +122,7 @@ class _HybridReadStore(SQLiteStore):
                 expected = 1
                 locator_count = 0
                 marker = None
+                registrations: list[tuple[int, str]] | None = []
                 sealed_keys: list[tuple[str, str, int]] = []
                 hot_keys: list[tuple[str, str, int]] = []
                 for raw, fills in reader.events():
@@ -128,6 +133,15 @@ class _HybridReadStore(SQLiteStore):
                         return False
                     if row["event_type"] == "checkpoint_created":
                         marker = expected
+                    if row["event_type"] == "participant_registered":
+                        pid = row["participant_id"]
+                        if not isinstance(pid, str) or not pid:
+                            return False
+                        if registrations is not None:
+                            if len(registrations) < MAX_CACHED_REGISTRATIONS:
+                                registrations.append((expected, pid))
+                            else:
+                                registrations = None
                     if row["participant_id"] is not None and row["action_id"] is not None:
                         is_sealed = expected <= reader.prefix
                         keys = sealed_keys if is_sealed else hot_keys
@@ -151,6 +165,8 @@ class _HybridReadStore(SQLiteStore):
                     return False
                 reader.verify_locator_collisions()
                 self._markers[run_id] = marker
+                if registrations is not None:
+                    self._verified_registrations = (run_id, tuple(registrations))
                 return True
             except (SealError, StorageError, ValueError, TypeError, sqlite3.Error):
                 return False
@@ -219,7 +235,16 @@ class _HybridReadStore(SQLiteStore):
         self, run_id: str, through_sequence: int,
     ) -> Iterator[str]:
         with self._lock:
-            yield from self._reader(run_id).registration_ids(through_sequence)
+            reader = self._reader(run_id)
+            reader._bounds(1, through_sequence)
+            cached = self._verified_registrations
+            if cached is not None and cached[0] == run_id:
+                for sequence, participant_id in cached[1]:
+                    if sequence > through_sequence:
+                        break
+                    yield participant_id
+                return
+            yield from reader.registration_ids(through_sequence)
 
     def iter_trade_records(
         self, run_id: str, through_sequence: int,
