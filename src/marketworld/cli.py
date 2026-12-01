@@ -5,11 +5,17 @@ import json
 import os
 from collections.abc import Sequence
 from dataclasses import asdict
+from pathlib import Path
 
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.settings import checkpoint_interval_events_from_environment
+from marketworld.storage.archive import (
+    DEFAULT_MAX_RESTORE_BYTES,
+    archive_database,
+    restore_database,
+)
 from marketworld.storage.sqlite import SQLiteStore
 
 
@@ -94,6 +100,12 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "optimize-db", help="reclaim free SQLite pages and refresh planner statistics"
     )
+    archive = commands.add_parser("archive-db", help="archive an offline database")
+    archive.add_argument("--output", type=Path, required=True)
+    restore = commands.add_parser("restore-db", help="restore into a new database file")
+    restore.add_argument("--archive", type=Path, required=True)
+    restore.add_argument("--output", type=Path, required=True)
+    restore.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_RESTORE_BYTES)
     return parser
 
 
@@ -103,6 +115,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     database_path = os.environ.get(
         "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
     )
+    if args.command in {"archive-db", "restore-db"}:
+        try:
+            archive_result = (
+                archive_database(Path(database_path), args.output)
+                if args.command == "archive-db"
+                else restore_database(args.archive, args.output, args.max_bytes)
+            )
+            print(json.dumps(archive_result, indent=2, ensure_ascii=False))
+        except Exception as exc:
+            parser.exit(2, f"marketworld: {type(exc).__name__}: {exc}\n")
+        return
     store = SQLiteStore(database_path)
     output: dict[str, object]
     try:

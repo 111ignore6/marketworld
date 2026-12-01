@@ -1,0 +1,101 @@
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.market.models import Side
+from marketworld.participants.service import RunManager
+from marketworld.runs.experiment import ExperimentConfig
+from marketworld.storage.archive import archive_database, restore_database
+from marketworld.storage.sqlite import SQLiteStore, StorageError
+
+
+def _sample(path: Path) -> tuple[str, str]:
+    store = SQLiteStore(path)
+    try:
+        manager = RunManager(store)
+        manager.create_run(ExperimentConfig(
+            run_id="archive-run",
+            seed=42,
+            instruments=(InstrumentSpec("ACME", "Acme", initial_price_ticks=100),),
+            duration_ticks=10,
+        ))
+        buyer_token = manager.register_participant("archive-run", "buyer", cash_minor=1000)
+        seller_token = manager.register_participant(
+            "archive-run", "seller", positions={"ACME": 2}
+        )
+        manager.start_run("archive-run")
+        seller = manager.authenticate("archive-run", seller_token)
+        buyer = manager.authenticate("archive-run", buyer_token)
+        manager.submit_order(seller, "ask", "ask", "ACME", Side.SELL, 100, 1)
+        manager.submit_order(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1)
+        manager.checkpoint_run("archive-run")
+        manager.advance_run("archive-run", 10)
+        return buyer_token, seller_token
+    finally:
+        store.close()
+
+
+def test_archive_restore_preserves_source_and_idempotent_receipts(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "archive.zip"
+    restored = tmp_path / "restored.sqlite3"
+    buyer_token, _ = _sample(source)
+    original = source.read_bytes()
+    result = archive_database(source, archive)
+    assert result["source_retained"] is True
+    assert source.read_bytes() == original
+    assert archive.is_file()
+    assert restore_database(archive, restored)["verified"] is True
+    store = SQLiteStore(restored)
+    try:
+        manager = RunManager(store)
+        buyer = manager.authenticate("archive-run", buyer_token)
+        receipt = manager.receipt(buyer, "bid")
+        assert receipt.accepted
+        assert len(receipt.trades) == 1
+        assert manager.get_run("archive-run").account("buyer").positions["ACME"] == 1
+        assert store.verify_hash_chain("archive-run")
+    finally:
+        store.close()
+    with pytest.raises(FileExistsError):
+        archive_database(source, archive)
+    with pytest.raises(FileExistsError):
+        restore_database(archive, restored)
+
+
+def test_archive_rejects_checksum_mismatch_and_size_limit(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "archive.zip"
+    tampered = tmp_path / "tampered.zip"
+    output = tmp_path / "out.sqlite3"
+    _sample(source)
+    archive_database(source, archive)
+    with pytest.raises(StorageError, match="manifest"):
+        restore_database(archive, output, max_bytes=1)
+    assert not output.exists()
+    with ZipFile(archive) as original, ZipFile(tampered, "w") as changed:
+        manifest = json.loads(original.read("manifest.json"))
+        manifest["database_sha256"] = "0" * 64
+        changed.writestr("database.sqlite3", original.read("database.sqlite3"))
+        changed.writestr("manifest.json", json.dumps(manifest))
+    with pytest.raises(StorageError, match="checksum"):
+        restore_database(tampered, output)
+    assert not output.exists()
+
+
+def test_archive_rejects_invalid_source(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    _sample(source)
+    store = SQLiteStore(source)
+    try:
+        with store.transaction() as connection:
+            connection.execute("UPDATE timeline SET event_hash = ?", (b"x" * 32,))
+    finally:
+        store.close()
+    output = tmp_path / "invalid.zip"
+    with pytest.raises(StorageError, match="hash chain"):
+        archive_database(source, output)
+    assert not output.exists()

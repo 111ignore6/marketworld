@@ -32,7 +32,7 @@ class SQLiteStore:
     checkpoints are stored separately as compressed opaque blobs.
     """
 
-    SCHEMA_VERSION = 6
+    SCHEMA_VERSION = 7
 
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
@@ -153,7 +153,7 @@ class SQLiteStore:
                     SELECT CASE WHEN changes() != 1
                         THEN RAISE(ABORT, 'timeline head sequence mismatch') END;
                 END;
-                PRAGMA user_version = 6;
+                PRAGMA user_version = 7;
                 COMMIT;
                 """
                 try:
@@ -228,6 +228,12 @@ class SQLiteStore:
                     connection.execute("ALTER TABLE timeline ADD COLUMN payload_blob BLOB")
                     connection.execute("PRAGMA user_version = 6")
                 version = 6
+
+            if version == 6:
+                # The response_json column accepts both legacy TEXT and compact BLOBs.
+                # Bump the schema so older readers cannot silently misinterpret them.
+                with self.transaction() as connection:
+                    connection.execute("PRAGMA user_version = 7")
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -439,7 +445,8 @@ class SQLiteStore:
                 (
                     run_id, sequence, tick, action_type, participant_id, action_id,
                     request_hash_blob, "", payload_blob,
-                    int(accepted), response_json, event_hash, 4, self._timeline_now()
+                    int(accepted), self._encode_action_response(response, response_json),
+                    event_hash, 4, self._timeline_now()
                 ),
             )
             for index, trade in enumerate(trades):
@@ -636,7 +643,7 @@ class SQLiteStore:
                 row["payload_blob"], int(row["hash_version"])
             ),
             "accepted": bool(row["accepted"]),
-            "response": json.loads(row["response_json"]),
+            "response": json.loads(self._decode_response_json(row["response_json"])),
             "trades": [dict(trade_row) for trade_row in trade_rows],
         }
 
@@ -725,7 +732,7 @@ class SQLiteStore:
                         "response": (
                             None
                             if row["response_json"] is None
-                            else json.loads(row["response_json"])
+                            else json.loads(self._decode_response_json(row["response_json"]))
                         ),
                         "previous_hash": previous_hash,
                         "event_hash": bytes(row["event_hash"]),
@@ -1079,10 +1086,14 @@ class SQLiteStore:
                             or not isinstance(request_hash_blob, bytes)
                         ):
                             return False
+                        try:
+                            response_json = self._decode_response_json(row["response_json"])
+                        except (StorageError, TypeError, ValueError):
+                            return False
                         expected = self._action_hash_v4(
                             self._event_hash_compact_v4(
                                 previous_hash, sequence, int(row["tick"]), event_type,
-                                payload_blob, accepted, row["response_json"], trades_json
+                                payload_blob, accepted, response_json, trades_json
                             ),
                             run_id, row["participant_id"], row["action_id"],
                             request_hash_blob,
@@ -1421,6 +1432,33 @@ class SQLiteStore:
         if not isinstance(value, dict):
             raise StorageError("timeline payload is not an object")
         return value
+
+    @classmethod
+    def _encode_action_response(
+        cls, response: Mapping[str, object], canonical: str
+    ) -> str | bytes:
+        """Use a tagged varint for the common revision-only receipt."""
+        revision = response.get("market_revision")
+        if (
+            len(response) == 1
+            and isinstance(revision, int)
+            and not isinstance(revision, bool)
+            and 0 <= revision < 2**63
+        ):
+            return b"\x01" + cls._encode_uvarint(revision)
+        return canonical
+
+    @classmethod
+    def _decode_response_json(cls, stored: object) -> str:
+        """Rebuild the exact canonical JSON used by the existing v4 hash."""
+        if isinstance(stored, str):
+            return stored
+        if not isinstance(stored, bytes) or stored[:1] != b"\x01":
+            raise StorageError("unsupported compact receipt encoding")
+        revision, end = cls._decode_uvarint(memoryview(stored), 1)
+        if end != len(stored) or (end > 2 and stored[-1] == 0):
+            raise StorageError("noncanonical compact receipt encoding")
+        return f'{{"market_revision":{revision}}}'
 
     @staticmethod
     def _next_timeline_position(

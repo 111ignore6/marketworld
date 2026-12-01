@@ -7,6 +7,7 @@ on:
       - "src/marketworld/**"
       - "tests/**"
       - "pyproject.toml"
+      - ".github/workflows/performance.yml"
   workflow_dispatch:
 
 permissions:
@@ -31,7 +32,9 @@ jobs:
           python -m marketworld.benchmarks.profile --pairs 1000 --workload resting --json-output artifacts/performance-profile-resting-1k.json
           python -m marketworld.benchmarks.profile --pairs 1000 --workload cancel --json-output artifacts/performance-profile-cancel-1k.json
           python -m marketworld.benchmarks.profile --pairs 1000 --workload multi --json-output artifacts/performance-profile-multi-1k.json
-          python -m marketworld.benchmarks.profile --pairs 5000 --workload matched --json-output artifacts/performance-profile-matched-5k.json
+          python -m marketworld.benchmarks.profile --pairs 5000 --workload matched --database "$RUNNER_TEMP/mw-archive-source.sqlite3" --json-output artifacts/performance-profile-matched-5k.json
+          MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/mw-archive-source.sqlite3" python -m marketworld.cli archive-db --output "$RUNNER_TEMP/mw-archive.zip" > artifacts/archive-create-5k.json
+          python -m marketworld.cli restore-db --archive "$RUNNER_TEMP/mw-archive.zip" --output "$RUNNER_TEMP/mw-archive-restored.sqlite3" > artifacts/archive-restore-5k.json
           python -m marketworld.benchmarks.checkpoints --pairs 1000 --json-output artifacts/checkpoint-profile-1k.json
           python -m marketworld.benchmarks.checkpoints --pairs 5000 --json-output artifacts/checkpoint-profile-5k.json
           python -m marketworld.benchmarks.checkpoints --pairs 10000 --json-output artifacts/checkpoint-profile-10k.json

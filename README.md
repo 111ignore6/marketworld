@@ -100,7 +100,7 @@ The one-million-action stress workflow is intentionally manual-only because it i
 python -m marketworld.benchmarks.checkpoints --pairs 500000
 ```
 
-The current uncompressed checkpoint budget is 64 MiB. A profile-v5 one-million-action run on the preceding code revision produced a 6.28 MB uncompressed checkpoint and completed exact checkpoint/full-replay state comparison; the post-fix current-branch rerun is still pending. That workload uses one instrument and two participants, so it does not certify more complex market shapes. Do not weaken the size limit without measuring restore memory.
+The current uncompressed checkpoint budget is 64 MiB. Profile v8 completed one million durable actions on product baseline 272fade: 500,000 fills, approximately 369.64 MB of database bytes reported by recovery, and a 6.28 MB uncompressed checkpoint. Both recovery paths matched exactly. Schema v7 is a later candidate and has not yet been certified at that scale. That workload uses one instrument and two participants, so it does not certify more complex market shapes. Do not weaken the size limit without measuring restore memory.
 
 For local evaluation, enable `--equity-sample-interval-ticks` when creating a run (it must divide the duration), complete the run with `advance-run`, then use `marketworld evaluate-run --run-id demo --participant-id buyer --include-curve`. See [evaluation contract](docs/evaluation.md).
 
@@ -134,3 +134,15 @@ Redis, Kafka, Kubernetes, SQLAlchemy, and microservices are deliberately not int
 ## Repository hygiene
 
 Never commit credentials, local databases, run archives, caches, virtual environments, or generated benchmark outputs. Use `.env.example` as a configuration template and keep real secrets outside Git.
+
+
+## Offline archive and restore (v1)
+
+Stop the API and other database writers before archiving. These commands take a consistent SQLite backup, validate the database and recover all runs before publishing a compressed ZIP. No source files are deleted. The archive includes all runs and participant token hashes; treat it as private experimental evidence.
+
+```bash
+marketworld archive-db --output archives/experiment.zip
+marketworld restore-db --archive archives/experiment.zip --output runtime/restored.sqlite3
+```
+
+`archive-db` reads `MARKETWORLD_DATABASE_PATH` (default `runtime/marketworld.sqlite3`). Restore always targets a new filename; neither command overwrites an existing file. Restore has a default 2 GiB uncompressed database limit, adjustable via `--max-bytes`. Use a local filesystem supporting hard links, such as NTFS or ext4. Temporary staging requires approximately one additional database copy plus the compressed archive during creation. Only use trusted archives; internal SHA-256 is corruption detection, not a signature or proof against coordinated tampering. No per-run export, automatic retention, source deletion or remote archive storage is provided yet. See the current iteration report for verification and measurements.
