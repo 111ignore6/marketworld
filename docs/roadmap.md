@@ -44,7 +44,7 @@
 - [ ] Repeat 1m certification on schema v7 candidate after controlled throughput/recovery regression comparison.
 - [x] Isolated-process recovery peak-RSS measurement and manually triggered long-cycle stress workflow.
 - [x] Implement offline, whole-database ZIP archive/restore with checksum, SQLite integrity and normal replay validation; unit tests pass.
-- [ ] Certify archive round trip at long-cycle scale and on Windows; add per-run export, retention and external signature/anchor verification.
+- [ ] Certify archive round trip at long-cycle scale and on Windows; add retention and external signature/anchor verification.
 - [x] Certify 100k durable-action long-cycle profile on the current branch; the first 1m profile-v5 run measured a 6.28 MB uncompressed checkpoint, below the 64 MiB limit.
 - [ ] Expand checkpoint profiles to resting-book-heavy, cancellation-heavy, multi-instrument and scenario-heavy workloads; repeat on Windows.
 - [x] Streaming hash-chain verification and bounded-batch timeline replay.
@@ -88,3 +88,8 @@
 Read [AGENTS.md](../AGENTS.md) for the development handoff, invariants, Windows commands and acceptance criteria. Recent work requires executable verification before certification.
 
 The current development phase is backend-only. No frontend or operator UI work is planned until the simulation, evidence, valuation and evaluation contracts are stable.
+
+- [x] Per-run terminal archive export with source-head equality, isolated run restore and source preservation tests.
+- [x] Offline dictionary-coded trade layout experiment; no production schema migration.
+- [ ] Measure dictionary layout under larger and heterogeneous identifiers; certify whole-product effect before migration.
+- [ ] Design explicit verified archive-based hot-store reclamation; no automatic deletion.

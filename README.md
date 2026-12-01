@@ -145,4 +145,17 @@ marketworld archive-db --output archives/experiment.zip
 marketworld restore-db --archive archives/experiment.zip --output runtime/restored.sqlite3
 ```
 
-`archive-db` reads `MARKETWORLD_DATABASE_PATH` (default `runtime/marketworld.sqlite3`). Restore always targets a new filename; neither command overwrites an existing file. Restore has a default 2 GiB uncompressed database limit, adjustable via `--max-bytes`. Use a local filesystem supporting hard links, such as NTFS or ext4. Temporary staging requires approximately one additional database copy plus the compressed archive during creation. Only use trusted archives; internal SHA-256 is corruption detection, not a signature or proof against coordinated tampering. No per-run export, automatic retention, source deletion or remote archive storage is provided yet. See the current iteration report for verification and measurements.
+`archive-db` reads `MARKETWORLD_DATABASE_PATH` (default `runtime/marketworld.sqlite3`). Restore always targets a new filename; neither command overwrites an existing file. Restore has a default 2 GiB uncompressed database limit, adjustable via `--max-bytes`. Use a local filesystem supporting hard links, such as NTFS or ext4. Temporary staging requires approximately one additional database copy plus the compressed archive during creation. Only use trusted archives; internal SHA-256 is corruption detection, not a signature or proof against coordinated tampering. Automatic retention, source deletion and remote archive storage are not provided yet. See the current iteration report for verification and measurements.
+
+### Archive a single terminal run
+
+```bash
+marketworld archive-run --run-id experiment-001 --output archives/experiment-001.zip
+marketworld restore-db --archive archives/experiment-001.zip --output runtime/experiment-001.sqlite3
+```
+
+This requires schema v7 and a completed or failed run. Stop database writers first. The exporter streams only the selected run's raw records into a fresh database inside one consistent source read transaction, then checks its original timeline head and uses the normal archive/recovery verification path. It does not regenerate hashes, include other runs, or remove the source. Restore publishes a new standalone database, not a merge into the active database. The isolated trade dictionary benchmark is experimental, not a product schema change:
+
+```bash
+python -m marketworld.benchmarks.storage_dictionary --database runtime/experiment-001.sqlite3 --json-output dictionary-profile.json
+```

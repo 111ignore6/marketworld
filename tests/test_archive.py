@@ -4,6 +4,7 @@ from zipfile import ZipFile
 
 import pytest
 
+from marketworld.benchmarks.storage_dictionary import run_dictionary_profile
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
@@ -99,3 +100,95 @@ def test_archive_rejects_invalid_source(tmp_path: Path) -> None:
     with pytest.raises(StorageError, match="hash chain"):
         archive_database(source, output)
     assert not output.exists()
+
+
+def test_single_run_archive_isolated_and_exact(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "run.zip"
+    restored = tmp_path / "restored.sqlite3"
+    buyer_token, _ = _sample(source)
+    store = SQLiteStore(source)
+    try:
+        manager = RunManager(store)
+        manager.create_run(ExperimentConfig(
+            run_id="other-run",
+            seed=99,
+            instruments=(InstrumentSpec("OTHER", "Other", initial_price_ticks=10),),
+            duration_ticks=10,
+        ))
+        other_token = manager.register_participant("other-run", "other", cash_minor=100)
+        original_timeline = store.timeline("archive-run")
+        original_head = store.timeline_head_sequence("archive-run")
+    finally:
+        store.close()
+    original = source.read_bytes()
+    result = archive_database(source, archive, run_id="archive-run")
+    assert result["selected_run_id"] == "archive-run"
+    assert source.read_bytes() == original
+    restore_database(archive, restored)
+    store = SQLiteStore(restored)
+    try:
+        assert [row["run_id"] for row in store.list_runs()] == ["archive-run"]
+        assert store.timeline("archive-run") == original_timeline
+        assert store.timeline_head_sequence("archive-run") == original_head
+        assert store.verify_hash_chain("archive-run")
+        manager = RunManager(store)
+        buyer = manager.authenticate("archive-run", buyer_token)
+        assert len(manager.receipt(buyer, "bid").trades) == 1
+        assert all(row["participant_id"] != "other"
+                   for row in store.participants_for_run("archive-run"))
+        assert other_token != buyer_token
+    finally:
+        store.close()
+    store = SQLiteStore(source)
+    try:
+        assert len(store.list_runs()) == 2
+        assert store.verify_hash_chain("other-run")
+    finally:
+        store.close()
+
+
+def test_single_run_archive_rejects_nonterminal_unknown_and_bad_head(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "run.zip"
+    _sample(source)
+    store = SQLiteStore(source)
+    try:
+        manager = RunManager(store)
+        manager.create_run(ExperimentConfig(
+            run_id="active",
+            seed=1,
+            instruments=(InstrumentSpec("ACME", "Acme", initial_price_ticks=100),),
+            duration_ticks=10,
+        ))
+    finally:
+        store.close()
+    with pytest.raises(StorageError, match="completed or failed"):
+        archive_database(source, output, run_id="active")
+    with pytest.raises(StorageError, match="unknown run"):
+        archive_database(source, output, run_id="missing")
+    store = SQLiteStore(source)
+    try:
+        with store.transaction() as connection:
+            connection.execute(
+                "UPDATE runs SET head_hash = ? WHERE run_id = ?",
+                (b"x" * 32, "archive-run"),
+            )
+    finally:
+        store.close()
+    with pytest.raises(StorageError, match="head differs"):
+        archive_database(source, output, run_id="archive-run")
+    assert not output.exists()
+
+
+def test_dictionary_profile_preserves_normalized_fills(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    _sample(source)
+    original = source.read_bytes()
+    result = run_dictionary_profile(source)
+    assert result["text"]["rows"] == 1
+    assert result["text"]["exact_rows_match"] is True
+    assert result["dictionary"]["rows"] == 1
+    assert result["dictionary"]["exact_rows_match"] is True
+    assert result["dictionary"]["symbols"] == 4
+    assert source.read_bytes() == original
