@@ -203,3 +203,39 @@ def test_rehydration_refuses_corrupted_block_without_publication(tmp_path: Path)
     with pytest.raises(SealError, match="digest"):
         rehydrate_hybrid(hybrid, restored)
     assert not restored.exists()
+
+
+def test_point_cache_reuses_only_identical_verified_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.storage import evidence_reader
+
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "hybrid.sqlite3"
+    run_profile(source, pairs=4)
+    build_hybrid(source, output, RUN_ID, through_sequence=6, block_rows=3)
+    original_decode = evidence_reader.decode_range
+    calls = 0
+
+    def counted(block):
+        nonlocal calls
+        calls += 1
+        return original_decode(block)
+
+    monkeypatch.setattr(evidence_reader, "decode_range", counted)
+    with closing(sqlite3.connect(output)) as db:
+        db.execute("BEGIN")
+        reader = EvidenceReader(db, RUN_ID)
+        assert reader.timeline_at(1)[1] == 1
+        assert reader.timeline_at(2)[1] == 2
+        assert reader.timeline_at(3)[1] == 3
+        assert calls == 1
+        assert reader.timeline_at(4)[1] == 4
+        assert calls == 2
+        assert reader.timeline_at(1)[1] == 1
+        assert calls == 3
+        # Even a changed block read on this connection cannot hit the cache.
+        db.execute("UPDATE sealed_blocks SET digest=zeroblob(32) WHERE first_sequence=1")
+        with pytest.raises(SealError, match="digest"):
+            reader.timeline_at(1)
+        db.rollback()
