@@ -135,10 +135,12 @@ class KV:
         else:
             self.db.sync(True)
             paths = list(self.path.iterdir())
+        stats = [p.stat() for p in paths]
+        blocks = [getattr(item, "st_blocks", None) for item in stats]
         return {
-            "file_bytes": sum(p.stat().st_size for p in paths),
-            "allocated_bytes": sum(p.stat().st_blocks * 512 for p in paths)
-            if all(hasattr(p.stat(), "st_blocks") for p in paths) else None,
+            "file_bytes": sum(item.st_size for item in stats),
+            "allocated_bytes": sum(n * 512 for n in blocks if n is not None)
+            if all(n is not None for n in blocks) else None,
             "map_limit_bytes": MAP_BYTES if self.engine == "lmdb" else None,
         }
 
