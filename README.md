@@ -310,3 +310,22 @@ python -m marketworld.benchmarks.hybrid_read_compare --database runtime/hybrid-l
 ```
 
 The isolated V9 evidence reader now streams events and associated fills in a single traversal. The offline V8 reconstruction uses FK-safe insert batches with combined row/byte budgets; it still verifies original recovery and table digests. The paired profiler alternates separate scans and merged scans on the same read snapshot, reports actual decode counts and median time, and checks exact typed stream digests. It does not measure direct V9 market replay, and new measurements are pending.
+
+### Independent batch experiments
+
+Activate the installed Python environment, then run the included two-policy/two-seed example:
+
+```bash
+python -m marketworld.scenarios.batch --plan examples/batch-plan.json --workdir runtime/batch-demo
+```
+
+A batch plan declares cases, explicit seeds and arbitrary operator-supplied argv arrays. Replace the reference-agent commands with your Harness adapters; use an absolute interpreter path if the installed Python is not on PATH. Each trial launches one fresh process in its own agent working directory, uses a fresh independent market, applies an equal per-window wall-clock deadline, and saves its own world evidence. The operator must enforce actual OS isolation and private manifest/DB access. Commands are never taken from contestant replies, never passed through a shell, and not copied to the report. No implicit retry. The batch report and incremental trials.jsonl retain all statuses and independent metric summaries. Undefined/failed/timed-out trials receive no fabricated score; CLI returns nonzero if any is unscored. No leaderboard rank, calibrated fairness or production process-tree resource limit yet.
+
+### Direct hybrid recovery and exact compact locator comparison
+
+```bash
+python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-short --pairs 5000 --identifiers short
+python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-long --pairs 5000 --identifiers long
+```
+
+The V9 read-only semantic adapter reuses the current RunManager, checkpoint restoration and original event hash rules without creating a V8 DB. The V10 fingerprint-locator research variant stores eight-byte BLAKE2b fingerprints plus sequence numbers, always verifies complete original IDs, and independently certifies collision buckets. It is explicitly version-fenced and not a replacement for V8 or a default V9 index. Both layouts can be rehydrated to V8. See performance-baseline.md for actual results: V10 is substantially smaller for long IDs, but the initial random point path and direct hybrid recovery were slower than the V8/text-index comparators. A duplicate-read fix was submitted after measurement; its benefit requires same-scope retest. No production migration.

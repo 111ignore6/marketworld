@@ -228,3 +228,9 @@ The private strict ScenarioManifest v1 and standalone quoted-noise-v1 reference 
 ### External participant windows and merged evidence reads
 
 The isolated stdio JSONL controller drives one seeded quote-provider market and one arbitrary entrant, validates the complete reply schema/round/revision before ordered participant gateway actions, and retains all committed evidence. No private operator data is included in decision requests. The host process and private file access must be isolated by the operator; no built-in security sandbox, hard deadline or session resume yet. Market semantics and original V8 persistence remain authoritative. Merged hybrid evidence iteration reads timeline and fills together per sealed block and the offline restoration bridge uses FK-safe bounded batches; direct V9 recovery remains pending.
+
+### Read-only hybrid semantic recovery and batch experiments
+
+Internal _HybridReadStore adapts raw typed V9/V10 evidence to the original SQLiteStore read contract, sharing event hash verification with V8 and feeding unmodified RunManager semantic replay/checkpoints. All reads occur in a read-only snapshot. The production writer remains V8. Compact V10 uses a collision-checked fingerprint-to-sequence locator; original identity remains in block payload, with full locator validation on recovery. Both layouts are explicitly fenced and rehydratable. Initial measurements show real space gains with slower direct recovery/lookup, so no automatic promotion.
+
+ProcessDecider launches operator-specified argv without a shell, bounded request/reply and per-window timeout; no model restrictions or process sandbox. Batch runner creates independent markets and child processes for each case/seed/entrant, equal time budgets, retains all trial outcomes and independent metrics. Child-process isolation, private workspace security, automated resume and actual fairness certification remain necessary before competition use.

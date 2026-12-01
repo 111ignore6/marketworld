@@ -10,6 +10,8 @@ on:
       - "src/marketworld/storage/hybrid_candidate.py"
       - "src/marketworld/benchmarks/hybrid_advanced.py"
       - "src/marketworld/scenarios/batch.py"
+      - "src/marketworld/scenarios/reference_agent.py"
+      - "examples/batch-plan.json"
       - "src/marketworld/scenarios/process_decider.py"
       - "tests/test_hybrid_recovery.py"
       - "tests/test_compact_locator.py"
@@ -40,10 +42,13 @@ jobs:
       - run: pytest -q
       - run: python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-short --pairs 5000 --identifiers short
       - run: python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-long --pairs 5000 --identifiers long
+      - run: python -m marketworld.scenarios.batch --plan examples/batch-plan.json --workdir runtime/batch-ci
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: advanced-hybrid-${{ matrix.os }}
-          path: runtime/advanced-*/advanced-report.json
+          path: |
+            runtime/advanced-*/advanced-report.json
+            runtime/batch-ci/batch-report.json
           if-no-files-found: warn
           retention-days: 30

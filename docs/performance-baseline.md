@@ -329,3 +329,36 @@ Previous 42620be: quality 46593864035, recovery comparison 46593864032, long-cyc
 ## Prepared ledger commit paired baseline
 
 Code 2c8e4ea. Quality 46595274753: Ruff/Mypy (40 files), 230 passed / 21 optional skips / 1 warning. Recovery comparison 46595274846 and ordinary performance 46595274789 success. Actual paired artifact 15460684149 inspected. Fixed baseline 42620be; same synthetic source 20k durable actions / 10k fills, four instruments; five alternating fresh subprocesses, full journal-inclusive state fingerprint equal across all runs. Recovery median 1.520956005→1.437258034 s (-5.503%, 1.0582x throughput); baseline samples [1.518027,1.556188,1.520956,1.519256,1.528486], candidate [1.541319,1.437258,1.418354,1.441691,1.433399], four of five pairs improved. Hash median 0.281541258→0.280226662 s. Independent profiling confirms settle_trade calls 10,000 (previous profile 20,000), journal append 10,002 (previous 20,002), preview_trades 20,000 calls / self 0.282744 s, heapq.heappop 327,900 calls. Profiling overhead not wall time. Historical writer 20590925 schema6/200 actions→V8→.mwn verified, original hashes and state unchanged. Long-cycle 46595274862: completed/success at report update; artifact not inspected. No controlled live gateway speed comparison, no cross-run causal comparison, no million-scale claim.
+
+## Confirmed Storage Next scale, reclaim and hybrid results
+
+Retrieved actual GitHub Actions workflow and job logs during this iteration; prior documents had left these gates pending. [Scale 46598854220](https://github.com/111ignore6/marketworld/actions/runs/46598854220), code 9890ef3. Single Linux sample per shape, Python default with Zstd; 100k durable actions, 50k fills, six-table archive + independent restore + full state fingerprints equal.
+
+| Shape | Source/restored DB bytes | Full archive bytes | B/action | Archive+verification (s) | Independent restore+verification (s) | Sampled workspace peak bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| matched | 34369536 | 6995236 | 69.95236 | 16.450945 | 13.429075 | 89804944 |
+| multi (4 instruments) | 35037184 | 7040826 | 70.40826 | 18.665466 | 14.987199 | 83965904 |
+
+Jobs 142474996449/142474996610; 20k resting and 20k cancel workflow jobs also success (not newly quantified here). Peak sampled logical workspace bytes are lower-bound measurements including retained intermediate files, not a hard disk quota; no current 1m certification. [Reclaim 46600052908](https://github.com/111ignore6/marketworld/actions/runs/46600052908) both OS success, Linux log job 142478722690: 10k multi actions, V8 source 3522560 B -> reclaimed main 53248 B, two independently verified .mwn copies 723356 B each, retained total 1499960 B, full state equal. No actual operator evidence deleted.
+
+[Hybrid 46607532612](https://github.com/111ignore6/marketworld/actions/runs/46607532612), code b5e989c, jobs 142504036315 / 142504035869: both platforms Ruff/Mypy and 294 passed / 15 optional skips / 1 warning. 10k durable actions, 90% sealed, full retained candidate file includes locator and VACUUM. Multi 3522560 -> 1531904 B (-56.51%); cancel 3383296 -> 1568768 B (-53.63%); exact six-table digests and recovered state match. Linux build/rehydrate 0.449/0.660 s multi and 0.341/0.480 s cancel; Windows 0.647/0.930 and 0.506/0.688 s respectively (single sample, not paired). Original source, verification copy and staging excluded from retained file numbers. [Reference-world 46607532519](https://github.com/111ignore6/marketworld/actions/runs/46607532519) success including external example; default quality 46607532504 288 passed /21 optional skips /1 warning.
+
+## Direct recovery and compact exact fingerprint index
+
+Code a586752, [advanced CI 46612329120](https://github.com/111ignore6/marketworld/actions/runs/46612329120), actual jobs 142520443452 (Linux) and 142520443789 (Windows) completed success. Both 317 passed /15 skips /1 warning. Default quality 46612328886 311 passed /21 skips /1 warning. Four-instrument matched 10k actions, 90% prefix, checkpoint retained, 5 rotating/paired samples, exact full recovered states and raw lookup rows equal. Short/long (128-character SHA-512 hex) action IDs are separate synthetic workloads; compare layouts within each, not across runners. Physical files identical on both platforms.
+
+| ID workload | V8 bytes | V9 text index DB bytes | V10 fingerprint DB bytes | V9 index bytes | V10 index bytes |
+|---|---:|---:|---:|---:|---:|
+| short | 3198976 | 1515520 | 1388544 | 421888 | 294912 |
+| long | 5939200 | 3485696 | 2293760 | 1482752 | 294912 |
+
+V10 additional retained-file saving vs V9: 126976 B (8.38%) short, 1191936 B (34.20%) long. Long exact index object shrinks ~80.11%. Original IDs retained in compressed evidence. Not whole experiment/dependency/peak disk certification.
+
+| OS / IDs | V8 recover median s | V9 recover median s | V10 recover median s | V9 544-point sample median s | V10 544-point sample median s |
+|---|---:|---:|---:|---:|---:|
+| Linux short | .876313 | 1.273039 | 1.297836 | .074049 | .138626 |
+| Linux long | .878943 | 1.296536 | 1.323615 | .137732 | .259793 |
+| Windows short | .466310 | .665996 | .680266 | .061649 | .113442 |
+| Windows long | .496468 | .705273 | .719443 | .123656 | .227613 |
+
+Recovery timing includes normal semantic recovery/hash verification/fingerprint; V9/V10 additionally verify locator. Fresh connections, shared process/warm OS cache; no live throughput claim. Direct V9 removes rehydration disk requirement but is currently ~42–48% slower than V8 in these measurements. V10 point path initially ~84–89% slower than V9. **Do not promote V10 as default.** ff4e14f removes duplicate verified original-row lookup, adds one-point-call regression, retest separately. Investigate direct recovery's repeated block scans and per-row Python/SQL overhead; retain all correctness checks. These results justify distinct compact-vs-latency candidates rather than optimizing only bytes.

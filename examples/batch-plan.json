@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "case_id": "liquidity-halt",
+      "manifest": "../scenarios/reference-liquidity-halt-v1.json",
+      "seeds": [
+        20261201,
+        20261202
+      ]
+    }
+  ],
+  "entrants": [
+    {
+      "entrant_id": "hold",
+      "command": [
+        "python",
+        "-m",
+        "marketworld.scenarios.reference_agent",
+        "--policy",
+        "hold"
+      ],
+      "timeout_seconds": 10
+    },
+    {
+      "entrant_id": "take-first",
+      "command": [
+        "python",
+        "-m",
+        "marketworld.scenarios.reference_agent",
+        "--policy",
+        "take-first"
+      ],
+      "timeout_seconds": 10
+    }
+  ]
+}

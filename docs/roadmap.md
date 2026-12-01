@@ -165,3 +165,11 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [ ] Certify external protocol, add own-open-order/async fill visibility, wall-clock budget and failure policy, external process isolation and resumable decision controller.
 - [x] Implement single-pass hybrid timeline/fill iterator and bounded FK-safe reconstruction batches, add exact-evidence paired scan profiler and decode-count regression.
 - [ ] Inspect actual platform CI, certify direct semantic V9 replay and incremental sealing; measure end-to-end performance and compact exact action-index candidates separately. No new capacity reduction claimed for merged read path.
+
+- [x] Retrieve actual 100k full archive, terminal-run reclaim, shadow/hybrid and reference-window CI; record exact measurements and limitations in performance-baseline.md.
+- [x] Implement direct read-only V9 semantic recovery through original RunManager and shared hash verification; differential tests for all four shapes/checkpoints/receipts/corruption passed.
+- [x] Implement V10 compact collision-checked locator alternative and paired short/long ID comparison; Windows/Linux specialized tests and initial measurements passed.
+- [ ] Retest verified-row reuse and optimize direct replay's repeated scans/point-range search, measure large-scale and heterogeneous identifiers; keep V10 opt-in until latency/resource gates pass.
+- [x] Implement persistent subprocess JSONL deadline, independent serial case/seed/entrant batch, explicit failure accounting and separate metric summaries; tests passed. Include executable reference example.
+- [ ] Implement own-order and asynchronous-fill visibility, operator process-tree sandbox/quotas, resumable experiment control and fair comparison/leaderboard contract.
+- [ ] Implement incremental single-database online sealing + authoritative append in isolated candidate; certify crash/rollback/old-new compatibility before switching V8.
