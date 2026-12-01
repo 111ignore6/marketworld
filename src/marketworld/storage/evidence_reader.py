@@ -23,6 +23,7 @@ SUPPORTED_VERSIONS = (VERSION, action_locator.FINGERPRINT_VERSION)
 # Bound retained decoded input; this is not a process RSS limit.
 CACHE_RAW_BYTES = 2 * 1024 * 1024
 CACHE_ROWS = 4096
+MAX_COLLISION_BUCKET = 4096
 
 
 class EvidenceReader:
@@ -290,11 +291,13 @@ class EvidenceReader:
             return int(sealed[0]) if sealed else None
         fingerprint = action_locator.action_fingerprint(participant_id, action_id)
         match: int | None = None
-        for locator in self.db.execute(
+        for index, locator in enumerate(self.db.execute(
             "SELECT sequence FROM sealed_action_fingerprints WHERE run_id=? "
             "AND fingerprint=? ORDER BY sequence",
             (self.run_id, fingerprint),
-        ):
+        )):
+            if index >= MAX_COLLISION_BUCKET:
+                raise SealError("fingerprint collision bucket exceeds safety budget")
             sequence = int(locator[0])
             if not 1 <= sequence <= self.prefix:
                 raise SealError("fingerprint locator points outside sealed prefix")
@@ -308,6 +311,37 @@ class EvidenceReader:
                     raise SealError("duplicate exact action identity in sealed prefix")
                 match = sequence
         return match
+
+    def verify_locator_collisions(self) -> None:
+        """Certify uniqueness of original IDs even inside collided buckets."""
+        if self.version == VERSION:
+            return
+        for bucket in self.db.execute(
+            "SELECT fingerprint,COUNT(*) FROM sealed_action_fingerprints "
+            "WHERE run_id=? GROUP BY fingerprint HAVING COUNT(*)>1",
+            (self.run_id,),
+        ):
+            fingerprint, count = bucket
+            if count > MAX_COLLISION_BUCKET:
+                raise SealError("fingerprint collision bucket exceeds safety budget")
+            seen: set[tuple[str, str]] = set()
+            for locator in self.db.execute(
+                "SELECT sequence FROM sealed_action_fingerprints "
+                "WHERE run_id=? AND fingerprint=? ORDER BY sequence",
+                (self.run_id, fingerprint),
+            ):
+                sequence = int(locator[0])
+                if not 1 <= sequence <= self.prefix:
+                    raise SealError("collision locator outside sealed prefix")
+                row = self.timeline_at(sequence)
+                if row is None or not isinstance(row[4], str) or not isinstance(row[5], str):
+                    raise SealError("collision locator lacks original identity")
+                key = (row[4], row[5])
+                if key in seen or action_locator.action_fingerprint(*key) != fingerprint:
+                    raise SealError("invalid or duplicate exact collision identity")
+                seen.add(key)
+            if len(seen) != count:
+                raise SealError("collision bucket cardinality mismatch")
 
     def action(self, participant_id: str, action_id: str) -> Row | None:
         """Find exact raw receipt evidence, including rejected requests."""
