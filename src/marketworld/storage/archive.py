@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import time
+from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -168,7 +169,13 @@ _RUN_TABLES = (
 )
 
 
-def _copy_run(source: Path, snapshot: Path, run_id: str) -> None:
+def _copy_run(
+    source: Path,
+    snapshot: Path,
+    run_id: str,
+    *,
+    schema_check: Callable[[sqlite3.Connection], None] | None = None,
+) -> None:
     """Copy one consistent read snapshot; use original hashes, never regenerate evidence."""
     store = SQLiteStore(snapshot)
     try:
@@ -177,6 +184,8 @@ def _copy_run(source: Path, snapshot: Path, run_id: str) -> None:
             version = reader.execute("PRAGMA user_version").fetchone()[0]
             if version != SQLiteStore.SCHEMA_VERSION:
                 raise StorageError("upgrade source to current schema before per-run export")
+            if schema_check is not None:
+                schema_check(reader)
             row = reader.execute(
                 f"SELECT {_RUN_COLUMNS} FROM runs WHERE run_id = ?", (run_id,)
             ).fetchone()
@@ -320,6 +329,7 @@ def reclaim_run(
     apply: bool = False,
     confirm_run_id: str | None = None,
     max_bytes: int = DEFAULT_MAX_RESTORE_BYTES,
+    archive_format: str = "sqlite",
 ) -> dict[str, object]:
     """Offline preview or transactional removal backed by two verified archive copies.
 
@@ -327,6 +337,8 @@ def reclaim_run(
     This cannot protect against subsequent external deletion of archive files.
     Physical page reclamation is a separate optimize-db operation.
     """
+    if archive_format not in {"sqlite", "next"}:
+        raise ValueError("unsupported reclaim archive format")
     if apply and confirm_run_id != run_id:
         raise StorageError("apply requires explicit matching --confirm-run-id")
     source = source.resolve(strict=True)
@@ -339,7 +351,13 @@ def reclaim_run(
         raise StorageError("archive backup checksum differs")
     with TemporaryDirectory(prefix=".mw-reclaim-", dir=source.parent) as directory:
         restored = Path(directory) / DB_MEMBER
-        restore_database(archive, restored, max_bytes)
+        if archive_format == "next":
+            # Deferred import avoids the archive_next -> archive helper dependency cycle.
+            from marketworld.storage.archive_next import restore_next
+
+            restore_next(archive, restored, max_bytes)
+        else:
+            restore_database(archive, restored, max_bytes)
         # Only current-schema sources are eligible. No implicit source migration.
         with (
             closing(sqlite3.connect(source.as_uri() + ("?mode=rw" if apply else "?mode=ro"),
@@ -351,6 +369,13 @@ def reclaim_run(
             try:
                 if live.execute("PRAGMA user_version").fetchone()[0] != SQLiteStore.SCHEMA_VERSION:
                     raise StorageError("upgrade source to current schema before reclaim")
+                if archive_format == "next":
+                    from marketworld.storage.archive_next import _check_schema
+
+                    # Reject unrecognized live fields before comparing/deleting any row.
+                    _check_schema(live)
+                    if cold.execute("SELECT 1 FROM archived_runs LIMIT 1").fetchone():
+                        raise StorageError("reclaim requires an isolated single-run archive")
                 archived_runs = cold.execute("SELECT run_id FROM runs").fetchall()
                 if archived_runs != [(run_id,)]:
                     raise StorageError("reclaim requires a single-run archive for the target")
@@ -390,6 +415,7 @@ def reclaim_run(
         "run_id": run_id,
         "verified_rows": counts,
         "archive_sha256": fingerprint,
+        "archive_format": archive_format,
         "archive_path": str(archive),
         "backup_path": str(backup),
         "applied": apply,
