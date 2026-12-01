@@ -25,8 +25,9 @@ def snapshot(path: Path):
 
 @pytest.mark.parametrize("compact", [False, True])
 @pytest.mark.parametrize("workload", ["matched", "cancel", "multi"])
+@pytest.mark.parametrize("reuse_pages", [False, True])
 def test_incremental_seal_preserves_state_and_existing_blocks(
-    tmp_path: Path, compact: bool, workload: str,
+    tmp_path: Path, compact: bool, workload: str, reuse_pages: bool,
 ) -> None:
     source = tmp_path / "source.sqlite3"
     candidate = tmp_path / "candidate.sqlite3"
@@ -39,6 +40,7 @@ def test_incremental_seal_preserves_state_and_existing_blocks(
     for through in (20, 40):
         report = extend_sealed_prefix(
             source, candidate, RUN_ID, through_sequence=through, block_rows=6,
+            reuse_pages=reuse_pages,
         )
         assert report["exact_raw_evidence_match"] is True
         assert report["sealed_through"] == through

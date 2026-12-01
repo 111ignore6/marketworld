@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -23,6 +24,7 @@ def compare(root: Path, pairs: int, codec: str, compact: bool) -> dict[str, Any]
     source = root / "source.sqlite3"
     existing = root / "extended.sqlite3"
     rebuilt = root / "rebuilt.sqlite3"
+    delayed = root / "delayed.sqlite3"
     generation: dict[str, Any] = {}
     head = _generate(source, pairs, "short", generation)
     initial = head // 2
@@ -30,6 +32,12 @@ def compare(root: Path, pairs: int, codec: str, compact: bool) -> dict[str, Any]
     before = build_hybrid_direct(
         source, existing, RUN_ID, through_sequence=initial, codec=codec, compact=compact,
     )
+    shutil.copyfile(existing, delayed)
+    start = time.perf_counter()
+    delayed_result = extend_sealed_prefix(
+        source, delayed, RUN_ID, through_sequence=final, codec=codec, reuse_pages=False,
+    )
+    delayed_seconds = time.perf_counter() - start
     start = time.perf_counter()
     extended = extend_sealed_prefix(
         source, existing, RUN_ID, through_sequence=final, codec=codec,
@@ -43,7 +51,7 @@ def compare(root: Path, pairs: int, codec: str, compact: bool) -> dict[str, Any]
     first = recover_hybrid(existing)
     second = recover_hybrid(rebuilt)
     if (
-        first != second
+        first != second or recover_hybrid(delayed) != first
         or first["runs"][RUN_ID]["state_fingerprint"] != generation["live_state_fingerprint"]
     ):
         raise RuntimeError("incremental sealing changed recovered state")
@@ -51,10 +59,12 @@ def compare(root: Path, pairs: int, codec: str, compact: bool) -> dict[str, Any]
         "actions": pairs * 2, "codec": codec, "compact": compact,
         "initial_prefix": initial, "final_prefix": final,
         "initial": before, "incremental": extended, "rebuild": direct,
+        "delayed_reclaim": delayed_result, "delayed_reclaim_seconds": delayed_seconds,
         "extension_seconds": extend_seconds, "fresh_rebuild_seconds": rebuild_seconds,
         "exact_state_match": True,
         "notes": [
-            "Single sample, same source, same process, extension measured first.",
+            "Single sample, same source and process, delayed then block reclaim then rebuild.",
+            "The delayed and block-reclaim candidates start from identical file copies.",
             "Initial 50% candidate already exists; its original construction is excluded.",
             "Extension retains old blocks and reuses pages without VACUUM.",
             "File bytes are retained sizes, not temporary peak or allocated disk usage.",

@@ -32,6 +32,7 @@ from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
 def extend_sealed_prefix(
     source_path: Path, candidate_path: Path, run_id: str, *,
     through_sequence: int, block_rows: int = 1024, codec: str = "deflate",
+    reuse_pages: bool = True,
 ) -> dict[str, int | str | bool]:
     """Seal only the newly requested prefix in one rollback-safe transaction.
 
@@ -42,6 +43,7 @@ def extend_sealed_prefix(
     if (
         type(through_sequence) is not int or through_sequence < 1
         or type(block_rows) is not int or not 1 <= block_rows <= 16384
+        or type(reuse_pages) is not bool
     ):
         raise ValueError("invalid incremental seal range")
     source_path = source_path.resolve(strict=True)
@@ -93,6 +95,28 @@ def extend_sealed_prefix(
                         raise SealError(f"incremental seal metadata differs: {spec[0]}")
             # Compare the original hot rows against each bounded source block
             # before deleting them; cannot silently repair corrupted hot data.
+            def reclaim(first: int, last: int) -> int:
+                keys = target.execute(
+                    "SELECT run_id,participant_id,action_id,sequence FROM timeline "
+                    "WHERE run_id=? AND sequence>? AND sequence<=? "
+                    "AND participant_id IS NOT NULL AND action_id IS NOT NULL "
+                    "ORDER BY participant_id,action_id",
+                    (run_id, first - 1, last),
+                )
+                if reader.version == VERSION:
+                    target.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
+                else:
+                    target.executemany(
+                        "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
+                        ((rid, action_locator.action_fingerprint(pid, aid), seq)
+                         for rid, pid, aid, seq in keys),
+                    )
+                return target.execute(
+                    "DELETE FROM timeline WHERE run_id=? AND sequence>? AND sequence<=?",
+                    (run_id, previous_prefix, through_sequence),
+                ).rowcount
+
+            removed = 0
             blocks = 0
             anchor = reader.prefix_hash
             for first in range(previous_prefix + 1, through_sequence + 1, block_rows):
@@ -118,25 +142,10 @@ def extend_sealed_prefix(
                 )
                 anchor = block.head_hash
                 blocks += 1
-            keys = target.execute(
-                "SELECT run_id,participant_id,action_id,sequence FROM timeline "
-                "WHERE run_id=? AND sequence>? AND sequence<=? "
-                "AND participant_id IS NOT NULL AND action_id IS NOT NULL "
-                "ORDER BY participant_id,action_id",
-                (run_id, previous_prefix, through_sequence),
-            )
-            if reader.version == VERSION:
-                target.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
-            else:
-                target.executemany(
-                    "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
-                    ((rid, action_locator.action_fingerprint(pid, aid), seq)
-                     for rid, pid, aid, seq in keys),
-                )
-            removed = target.execute(
-                "DELETE FROM timeline WHERE run_id=? AND sequence>? AND sequence<=?",
-                (run_id, previous_prefix, through_sequence),
-            ).rowcount
+                if reuse_pages:
+                    removed += reclaim(first, last)
+            if not reuse_pages:
+                removed = reclaim(previous_prefix + 1, through_sequence)
             if removed != through_sequence - previous_prefix:
                 raise SealError("unexpected removed candidate row count")
             if target.execute(
@@ -165,6 +174,7 @@ def extend_sealed_prefix(
         "removed_candidate_timeline_rows": removed, "action_locators": locators,
         "candidate_bytes_before": before, "candidate_bytes_after": candidate_path.stat().st_size,
         "reusable_free_page_bytes": free_pages * page_size,
+        "reclaim_per_block": reuse_pages,
         "exact_raw_evidence_match": True, "source_retained": True,
         "production_compatible": False,
     }
