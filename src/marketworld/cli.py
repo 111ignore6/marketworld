@@ -102,6 +102,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     archive = commands.add_parser("archive-db", help="archive an offline database")
     archive.add_argument("--output", type=Path, required=True)
+    archive_run = commands.add_parser("archive-run", help="archive one terminal experiment")
+    archive_run.add_argument("--run-id", required=True)
+    archive_run.add_argument("--output", type=Path, required=True)
     restore = commands.add_parser("restore-db", help="restore into a new database file")
     restore.add_argument("--archive", type=Path, required=True)
     restore.add_argument("--output", type=Path, required=True)
@@ -115,11 +118,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     database_path = os.environ.get(
         "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
     )
-    if args.command in {"archive-db", "restore-db"}:
+    if args.command in {"archive-db", "archive-run", "restore-db"}:
         try:
             archive_result = (
-                archive_database(Path(database_path), args.output)
-                if args.command == "archive-db"
+                archive_database(Path(database_path), args.output, run_id=getattr(args, "run_id", None))
+                if args.command in {"archive-db", "archive-run"}
                 else restore_database(args.archive, args.output, args.max_bytes)
             )
             print(json.dumps(archive_result, indent=2, ensure_ascii=False))

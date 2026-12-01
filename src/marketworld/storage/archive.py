@@ -1,4 +1,4 @@
-"""Offline, lossless whole-database archives; never delete the source database."""
+"""Offline, lossless database and per-run archives; never delete source evidence."""
 
 from __future__ import annotations
 
@@ -120,8 +120,73 @@ def _verify_stream(
         raise StorageError("archive database checksum mismatch")
 
 
-def archive_database(source: Path, output: Path) -> dict[str, object]:
-    """Create and verify a compressed SQLite backup without modifying the source."""
+# Explicit column contracts avoid depending on column order after schema migration.
+_RUN_COLUMNS = (
+    "run_id, config_json, status, current_tick, created_at, updated_at, "
+    "head_sequence, head_hash"
+)
+_RUN_TABLES = (
+    ("participants",
+     "run_id, participant_id, token_hash, scopes_json, initial_cash_minor, "
+     "initial_positions_json, created_at", "participant_id"),
+    ("timeline",
+     "run_id, sequence, tick, event_type, participant_id, action_id, request_hash, "
+     "payload_json, payload_blob, accepted, response_json, previous_hash, event_hash, "
+     "hash_version, created_at", "sequence"),
+    ("action_trades",
+     "run_id, sequence, trade_index, trade_id, instrument_id, buyer_id, seller_id, "
+     "price_ticks, quantity, buy_order_id, sell_order_id, executed_at",
+     "sequence, trade_index"),
+    ("checkpoints",
+     "run_id, sequence, tick, compression, state_blob, state_hash, created_at", "sequence"),
+)
+
+
+def _copy_run(source: Path, snapshot: Path, run_id: str) -> None:
+    """Copy one consistent read snapshot; use original hashes, never regenerate evidence."""
+    store = SQLiteStore(snapshot)
+    try:
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as reader:
+            reader.execute("BEGIN")
+            version = reader.execute("PRAGMA user_version").fetchone()[0]
+            if version != SQLiteStore.SCHEMA_VERSION:
+                raise StorageError("upgrade source to current schema before per-run export")
+            row = reader.execute(
+                f"SELECT {_RUN_COLUMNS} FROM runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if row is None:
+                raise StorageError(f"unknown run: {run_id}")
+            if row[2] not in {"completed", "failed"}:
+                raise StorageError("per-run archive requires a completed or failed run")
+            with store.transaction() as writer:
+                writer.execute(
+                    f"INSERT INTO runs ({_RUN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, 0, NULL)",
+                    row[:6],
+                )
+                for table, columns, order in _RUN_TABLES:
+                    cursor = reader.execute(
+                        f"SELECT {columns} FROM {table} WHERE run_id = ? ORDER BY {order}",
+                        (run_id,),
+                    )
+                    placeholders = ", ".join("?" for _ in columns.split(","))
+                    # Checkpoints may each contain up to a large compressed blob.
+                    # Iterate cursor rows, not an unbounded fetchall.
+                    writer.executemany(
+                        f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", cursor
+                    )
+                head = writer.execute(
+                    "SELECT head_sequence, head_hash FROM runs WHERE run_id = ?", (run_id,)
+                ).fetchone()
+                if tuple(head) != row[6:]:
+                    raise StorageError("exported timeline head differs from source")
+    finally:
+        store.close()
+
+
+def archive_database(
+    source: Path, output: Path, *, run_id: str | None = None
+) -> dict[str, object]:
+    """Create and verify a compressed backup of all runs or one terminal run."""
     started = time.perf_counter()
     source = source.resolve(strict=True)
     if not source.is_file():
@@ -130,11 +195,14 @@ def archive_database(source: Path, output: Path) -> dict[str, object]:
     with TemporaryDirectory(prefix=".mw-archive-", dir=output.parent) as directory:
         staging = Path(directory)
         snapshot = staging / DB_MEMBER
-        with (
-            closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as reader,
-            closing(sqlite3.connect(snapshot)) as writer,
-        ):
-            reader.backup(writer, pages=256)
+        if run_id is None:
+            with (
+                closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as reader,
+                closing(sqlite3.connect(snapshot)) as writer,
+            ):
+                reader.backup(writer, pages=256)
+        else:
+            _copy_run(source, snapshot, run_id)
         runs = _verify_database(snapshot)
         size = snapshot.stat().st_size
         with snapshot.open("rb") as stream:
@@ -162,6 +230,7 @@ def archive_database(source: Path, output: Path) -> dict[str, object]:
         "archive_bytes": archive_bytes,
         "compression_ratio": size / archive_bytes,
         "source_retained": True,
+        "selected_run_id": run_id,
         "elapsed_seconds": time.perf_counter() - started,
     }
 
