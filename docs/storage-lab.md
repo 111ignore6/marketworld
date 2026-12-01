@@ -39,3 +39,7 @@ For server comparison the operator provides dedicated **empty mwlab_*** database
 5. Portable package gate: clean Windows VM without preinstalled Python/database/Docker, offline launch, run scenario, restart/recover, inspect results, no forced servers. Package size and idle/active resource budget measured. No promotion or new mandatory runtime before these gates.
 
 Status: first implementation submitted; S0/S1 CI initialized, initial Ruff and mypy issues fixed in 5eddf1a3/dcb3c062. Verify latest jobs before publishing results.
+
+## Initial acceptance update
+
+Pinned dcb3c062 default [quality 46732580335](https://github.com/111ignore6/marketworld/actions/runs/46732580335) completed: 388 passed, 22 optional skips (including unavailable DuckDB), 1 warning. The prior line-length and heterogeneous list type errors are fixed. [StorageLab 46732580328](https://github.com/111ignore6/marketworld/actions/runs/46732580328) jobs 142947694309 (10k) and 142947693873 (100k) have passed Ruff/mypy/pytest with research dependencies and entered actual evidence comparison at last inspection. Do not infer speed rankings until reports are complete. The native baseline workflow at dcb3c062 also succeeded. Default package remains server-free.
