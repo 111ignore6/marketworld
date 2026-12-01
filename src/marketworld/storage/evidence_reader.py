@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from typing import cast
 
 from marketworld.storage import action_locator
-from marketworld.storage.event_blocks import Row
+from marketworld.storage.event_blocks import Row, row_input_bytes
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
     TIMELINE_SPEC,
@@ -25,6 +25,9 @@ CACHE_RAW_BYTES = 2 * 1024 * 1024
 CACHE_ROWS = 4096
 MAX_COLLISION_BUCKET = 4096
 LOCATOR_BATCH_ROWS = 128
+MAX_LOOKUP_BATCH = 512
+MAX_LOOKUP_RESULT_BYTES = 16 * 1024 * 1024
+MAX_LOOKUP_KEY_BYTES = 4096
 
 
 class EvidenceReader:
@@ -503,6 +506,61 @@ class EvidenceReader:
         if row is None or row[4:6] != (participant_id, action_id):
             raise SealError("action locator differs from original evidence")
         return row
+
+    def actions(self, keys: Sequence[tuple[str, str]]) -> tuple[Row | None, ...]:
+        """Bounded, block-locality-aware lookup in an admitted read snapshot.
+
+        The ordering probe is a hint only. Each key still passes the ordinary
+        exact action lookup (including all fingerprint collisions and hot
+        duplicate checks). Result order and repeated keys are preserved.
+        """
+        if (
+            not self._indexed_ranges or not self.db.in_transaction
+            or self.db.execute("PRAGMA query_only").fetchone()[0] != 1
+        ):
+            raise SealError("batch lookup requires admitted query-only snapshot")
+        if len(keys) > MAX_LOOKUP_BATCH:
+            raise SealError("lookup batch exceeds key budget")
+        ordered = tuple(keys)
+        if len(ordered) > MAX_LOOKUP_BATCH:
+            raise SealError("lookup batch exceeds key budget")
+        for key in ordered:
+            if (
+                type(key) is not tuple or len(key) != 2
+                or any(type(value) is not str or len(value.encode("utf-8")) > MAX_LOOKUP_KEY_BYTES
+                       for value in key)
+            ):
+                raise SealError("invalid batch action key")
+        # Locate each distinct key once for the sort. Never trust this hint as
+        # proof of identity, including when the probe returns no candidate.
+        positions: dict[tuple[str, str], int] = {}
+        for pid, aid in ordered:
+            if (pid, aid) in positions:
+                continue
+            if self.version == VERSION:
+                hint = self.db.execute(
+                    "SELECT sequence FROM sealed_actions WHERE run_id=? "
+                    "AND participant_id=? AND action_id=?",
+                    (self.run_id, pid, aid),
+                ).fetchone()
+            else:
+                hint = self.db.execute(
+                    "SELECT sequence FROM sealed_action_fingerprints WHERE run_id=? "
+                    "AND fingerprint=? ORDER BY sequence LIMIT 1",
+                    (self.run_id, action_locator.action_fingerprint(pid, aid)),
+                ).fetchone()
+            positions[(pid, aid)] = int(hint[0]) if hint is not None else self.head + 1
+        found: dict[tuple[str, str], Row | None] = {}
+        used = 0
+        for key in sorted(positions, key=positions.__getitem__):
+            row = self.action(*key)
+            if row is not None:
+                used += row_input_bytes(row)
+                if used > MAX_LOOKUP_RESULT_BYTES:
+                    raise SealError("lookup batch exceeds result byte budget")
+            found[key] = row
+        # Duplicate positions share the immutable row, not duplicate payloads.
+        return tuple(found[key] for key in ordered)
 
     def registration_ids(self, through_sequence: int) -> Iterator[str]:
         for row in self.timeline(1, through_sequence):
