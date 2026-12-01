@@ -255,7 +255,17 @@ class Backend:
             self.marker for _ in spec[1]
         ) + ")"
         with self.cursor() as cursor:
-            cursor.executemany(sql, [encode_row(spec, row) for row in rows])
+            encoded = [encode_row(spec, row) for row in rows]
+            if self.engine == "duckdb":
+                slots = "(" + ",".join("?" for _ in spec[1]) + ")"
+                cursor.execute(
+                    f"INSERT INTO {self.q(spec[0])} VALUES " + ",".join(
+                        slots for _ in encoded
+                    ),
+                    [value for row in encoded for value in row],
+                )
+            else:
+                cursor.executemany(sql, encoded)
 
     def retained_bytes(self) -> tuple[int, str]:
         if self.engine == "postgresql":
@@ -268,7 +278,7 @@ class Backend:
                 "SELECT COALESCE(SUM(data_length+index_length),0) "
                 "FROM information_schema.tables WHERE table_schema=DATABASE()"
             )[0][0]
-            return int(value), "estimated InnoDB table/index allocation, excludes server logs"
+            return int(value), "unreliable InnoDB statistics estimate; not for size ranking"
         if self.engine == "sqlite":
             self.query("PRAGMA wal_checkpoint(TRUNCATE)")
         else:
@@ -397,6 +407,7 @@ def compare_engine(
     ordered = sorted(latencies)
     return {
         "engine": engine, "settings": settings, "typed_evidence_match": True,
+        "insert_method": "multi_values" if engine == "duckdb" else "executemany",
         "counts": counts, "event_import_seconds": seconds,
         "timeline_events_per_second": head / seconds,
         "event_group_count": len(latencies), "group_size": group,
