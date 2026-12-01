@@ -8,7 +8,8 @@ import struct
 import zlib
 from collections.abc import Iterator, Sequence
 from hashlib import sha256
-from typing import IO, Any
+from itertools import pairwise
+from typing import IO, Any, cast
 
 from marketworld.storage.block_kernel import native_column_kernel, native_kernel
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES, TableSpec
@@ -164,40 +165,58 @@ def _zigzag(value: int) -> int:
     return 2 * value if value >= 0 else -2 * value - 1
 
 
+def _integer_column(values: Sequence[int]) -> bytes:
+    # Exact v1 sizes, without constructing scalar bytes, ids, offsets or
+    # deltas for losing candidates. Preserve original tie order.
+    count = len(values)
+    base = min(values)
+    maximum = max(values)
+    if base < -(2**63) or maximum >= 2**63:
+        # Preserve the reference path's signed i64 validation.
+        I64.pack(base)
+        I64.pack(maximum)
+    distinct = len(set(values))
+    width = (distinct - 1).bit_length()
+    offset_width = (maximum - base).bit_length()
+    delta_width = max(
+        (_zigzag(b - a) for a, b in pairwise(values)), default=0,
+    ).bit_length()
+    sizes = (
+        1 + 9 * count,
+        6 + 9 * distinct + (count * width + 7) // 8,
+        10 + (count * offset_width + 7) // 8,
+        10 + ((count - 1) * delta_width + 7) // 8,
+    )
+    tag = min(range(4), key=sizes.__getitem__)
+    if tag == 0:
+        return b"\x00" + b"".join(_scalar(value) for value in values)
+    if tag == 1:
+        symbols: dict[int, int] = {}
+        ids = [symbols.setdefault(value, len(symbols)) for value in values]
+        return (b"\x01" + U32.pack(distinct) + bytes([width])
+                + b"".join(_scalar(value) for value in symbols) + _pack(ids, width))
+    if tag == 2:
+        offsets = [value - base for value in values]
+        return b"\x02" + bytes([offset_width]) + I64.pack(base) + _pack(offsets, offset_width)
+    deltas = [_zigzag(b - a) for a, b in pairwise(values)]
+    return b"\x03" + bytes([delta_width]) + I64.pack(values[0]) + _pack(deltas, delta_width)
+
+
 def _column(values: Sequence[Value]) -> bytes:
-    # Calculate the exact candidate lengths before materializing a winner.
-    # Keep v1 tie order: plain, dictionary, frame of reference, delta.
+    if all(type(value) is int for value in values):
+        return _integer_column(cast(Sequence[int], values))
+    # Mixed/text/blob columns retain their original dictionary selection.
     symbols: dict[Value, int] = {}
     ids = [symbols.setdefault(value, len(symbols)) for value in values]
     scalars = [_scalar(value) for value in symbols]
     lengths = [len(item) for item in scalars]
     width = _bits(ids)
-    sizes = [1 + sum(lengths[i] for i in ids),
-             6 + sum(lengths) + (len(ids) * width + 7) // 8]
-    integers: list[int] = []
-    offsets: list[int] = []
-    deltas: list[int] = []
-    base = offset_width = delta_width = 0
-    if all(type(value) is int for value in values):
-        integers = [int(value) for value in values if isinstance(value, int)]
-        base = min(integers)
-        offsets = [value - base for value in integers]
-        offset_width = _bits(offsets)
-        deltas = [_zigzag(b - a) for a, b in zip(integers, integers[1:], strict=False)]
-        delta_width = _bits(deltas)
-        sizes.extend((
-            10 + (len(offsets) * offset_width + 7) // 8,
-            10 + (len(deltas) * delta_width + 7) // 8,
-        ))
-    tag = min(range(len(sizes)), key=sizes.__getitem__)
-    if tag == 0:
+    sizes = (1 + sum(lengths[i] for i in ids),
+             6 + sum(lengths) + (len(ids) * width + 7) // 8)
+    if sizes[0] <= sizes[1]:
         return b"\x00" + b"".join(scalars[i] for i in ids)
-    if tag == 1:
-        return (b"\x01" + U32.pack(len(symbols)) + bytes([width])
-                + b"".join(scalars) + _pack(ids, width))
-    if tag == 2:
-        return b"\x02" + bytes([offset_width]) + I64.pack(base) + _pack(offsets, offset_width)
-    return b"\x03" + bytes([delta_width]) + I64.pack(integers[0]) + _pack(deltas, delta_width)
+    return (b"\x01" + U32.pack(len(symbols)) + bytes([width])
+            + b"".join(scalars) + _pack(ids, width))
 
 
 def _decode_column(data: bytes, count: int) -> list[Value]:
