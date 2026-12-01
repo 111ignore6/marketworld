@@ -30,6 +30,8 @@ class _HybridWriteStore(_HybridReadStore):
         self._markers = {}
         self._admitted_reader = None
         self._verified_registrations = None
+        self._group_active = False
+        self._group_failed = False
         self._connection = sqlite3.connect(
             path.as_uri() + "?mode=rw", uri=True, timeout=5.0,
             isolation_level=None, check_same_thread=False,
@@ -86,9 +88,37 @@ class _HybridWriteStore(_HybridReadStore):
         with self._lock:
             self._clear_read_caches()
             try:
-                with super().transaction() as db:
-                    yield db
+                if self._group_active:
+                    if not self._connection.in_transaction or self._group_failed:
+                        raise StorageError("invalid group transaction")
+                    try:
+                        yield self._connection
+                    except BaseException:
+                        self._group_failed = True
+                        raise
+                else:
+                    with super().transaction() as db:
+                        yield db
             finally:
+                self._clear_read_caches()
+
+    @contextmanager
+    def action_group(self) -> Iterator[None]:
+        """Internal transaction boundary; caller must discard manager on failure."""
+        with self._lock:
+            if self._group_active or self._connection.in_transaction:
+                raise StorageError("nested action groups are forbidden")
+            self._clear_read_caches()
+            try:
+                with super().transaction():
+                    self._group_active = True
+                    self._group_failed = False
+                    yield
+                    if self._group_failed or not self._connection.in_transaction:
+                        raise StorageError("group transaction failed")
+            finally:
+                self._group_active = False
+                self._group_failed = False
                 self._clear_read_caches()
 
     def create_run(self, run_id: str, config: Mapping[str, object]) -> None:

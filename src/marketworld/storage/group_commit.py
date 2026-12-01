@@ -1,0 +1,145 @@
+"""Explicit bounded operator group commit for the experimental hybrid writer.
+
+Commands execute sequentially under one SQLite transaction. No receipt escapes
+until commit succeeds; a failed group invalidates its in-memory manager.
+This is not transparent coalescing of independent HTTP requests.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from threading import RLock
+
+from marketworld.market.models import Side
+from marketworld.participants.service import ActionReceipt, RunManager
+from marketworld.storage.hybrid_writer import _HybridWriteStore, _operator_store
+from marketworld.storage.sqlite import StorageError
+
+MAX_GROUP_ACTIONS = 256
+MAX_IDENTIFIER_BYTES = 4096
+
+
+@dataclass(frozen=True, slots=True)
+class Submit:
+    token: str = field(repr=False)
+    action_id: str
+    order_id: str
+    instrument_id: str
+    side: Side
+    price_ticks: int
+    quantity: int
+    expected_revision: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Cancel:
+    token: str = field(repr=False)
+    action_id: str
+    order_id: str
+    expected_revision: int | None = None
+
+
+Command = Submit | Cancel
+
+
+class GroupWriter:
+    """Restricted operator handle; no mutable market or speculative receipt API."""
+
+    def __init__(self, store: _HybridWriteStore, manager: RunManager, run_id: str) -> None:
+        self._store = store
+        self._manager = manager
+        self._run_id = run_id
+        self._usable = True
+        self._lock = RLock()
+
+    def _require_usable(self) -> None:
+        if not self._usable:
+            raise StorageError("group writer invalidated; close and recover before continuing")
+
+    def commit(self, commands: Sequence[Command]) -> tuple[ActionReceipt, ...]:
+        """Accept at most 256 commands; rejected orders are ordinary durable receipts.
+
+        Authentication, identity conflicts and unexpected exceptions abort the
+        entire group. A failed or uncertain commit invalidates this handle.
+        """
+        if not 1 <= len(commands) <= MAX_GROUP_ACTIONS:
+            raise ValueError("invalid action group size")
+        batch = tuple(commands)
+        if not 1 <= len(batch) <= MAX_GROUP_ACTIONS:
+            raise ValueError("invalid action group size")
+        for command in batch:
+            if type(command) not in (Submit, Cancel):
+                raise TypeError("unsupported group command")
+            strings = (command.token, command.action_id, command.order_id)
+            if isinstance(command, Submit):
+                strings += (command.instrument_id,)
+                if not isinstance(command.side, Side):
+                    raise ValueError("invalid group order side")
+                if any(
+                    type(value) is not int or not -(2**63) <= value < 2**63
+                    for value in (command.price_ticks, command.quantity)
+                ):
+                    raise ValueError("group order integers exceed storage bounds")
+            if any(
+                not isinstance(value, str) or not 1 <= len(value.encode("utf-8"))
+                <= MAX_IDENTIFIER_BYTES for value in strings
+            ):
+                raise ValueError("invalid group identifier")
+            revision = command.expected_revision
+            if revision is not None and (
+                type(revision) is not int or not 0 <= revision < 2**63
+            ):
+                raise ValueError("invalid expected revision")
+        with self._lock:
+            self._require_usable()
+            receipts: list[ActionReceipt] = []
+            try:
+                with self._store.action_group():
+                    for command in batch:
+                        principal = self._manager.authenticate(self._run_id, command.token)
+                        if isinstance(command, Submit):
+                            receipt = self._manager.submit_order(
+                                principal, command.action_id, command.order_id,
+                                command.instrument_id, command.side, command.price_ticks,
+                                command.quantity, command.expected_revision,
+                            )
+                        else:
+                            receipt = self._manager.cancel_order(
+                                principal, command.action_id, command.order_id,
+                                command.expected_revision,
+                            )
+                        receipts.append(receipt)
+                return tuple(receipts)
+            except BaseException:
+                self._usable = False
+                raise
+
+    def checkpoint(self) -> int:
+        with self._lock:
+            self._require_usable()
+            try:
+                return self._manager.checkpoint_run(self._run_id)
+            except BaseException:
+                self._usable = False
+                raise
+
+    def close(self) -> None:
+        with self._lock:
+            self._usable = False
+
+
+@contextmanager
+def open_group_writer(path: Path, run_id: str) -> Iterator[GroupWriter]:
+    """Exclusive cooperative operator session, with original FULL/DELETE durability."""
+    with _operator_store(path) as store:
+        with store.snapshot():
+            manager = RunManager(store)
+            manager.get_run(run_id)
+        writer = GroupWriter(store, manager, run_id)
+        try:
+            yield writer
+        finally:
+            writer.close()
