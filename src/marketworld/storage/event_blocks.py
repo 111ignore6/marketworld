@@ -97,6 +97,22 @@ def _pack(values: Sequence[int], width: int) -> bytes:
             raise BlockError("invalid native bit packing input") from exc
     if width == 0:
         return b""
+    if width == 8:
+        return bytes(values)
+    if width < 8:
+        # The paired CI benchmark found scalar packing cheaper at low widths.
+        output = bytearray()
+        acc = used = 0
+        for value in values:
+            acc |= value << used
+            used += width
+            while used >= 8:
+                output.append(acc & 255)
+                acc >>= 8
+                used -= 8
+        if used:
+            output.append(acc)
+        return bytes(output)
     # 32 values always end at a byte boundary for integer bit widths.
     # Use bounded Python big integers and C-level to_bytes instead of
     # individual byte writes. The final partial chunk retains zero padding.
@@ -122,6 +138,8 @@ def _unpack(reader: Reader, count: int, width: int) -> list[int]:
             raise BlockError("invalid native packed integers") from exc
     if width == 0:
         return [0] * count
+    if width == 8:
+        return list(raw)
     values: list[int] = []
     mask = (1 << width) - 1
     pos = 0
