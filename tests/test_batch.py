@@ -1,0 +1,132 @@
+"""Cross-platform subprocess deadlines and independent batch contracts."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from marketworld.scenarios.batch import BatchPlan, run_batch
+from marketworld.scenarios.process_decider import (
+    DecisionProcessError,
+    DecisionTimeout,
+    ProcessDecider,
+)
+
+PACK = Path(__file__).resolve().parents[1] / "scenarios/reference-liquidity-halt-v1.json"
+HOLD = """
+import json, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    print(json.dumps({
+        "protocol": request["protocol"],
+        "round": request["round"],
+        "observed_revision": request["observation"]["market_revision"],
+        "actions": [],
+    }), flush=True)
+"""
+BUY = HOLD.replace('"actions": [],', '''
+        "actions": [{
+            "kind": "submit", "order_id": "first-buy",
+            "instrument_id": "ACME", "side": "buy",
+            "price_ticks": request["observation"]["instruments"][0]["best_ask"][0],
+            "quantity": 1,
+        }] if request["round"] == 1 else [],
+''')
+
+
+def _command(script: str) -> list[str]:
+    return [sys.executable, "-u", "-c", script]
+
+
+def test_process_transport_persistent_and_deadline(tmp_path: Path) -> None:
+    with ProcessDecider(_command(
+        "import sys; [print(line.strip(), flush=True) for line in sys.stdin]"
+    ), tmp_path, 5.0) as agent:
+        assert json.loads(agent({"x": 1})) == {"x": 1}
+        assert json.loads(agent({"x": 2})) == {"x": 2}
+    with ProcessDecider(_command(
+        "import time; time.sleep(10)"
+    ), tmp_path, 0.1) as agent:
+        with pytest.raises(DecisionTimeout):
+            agent({"round": 1})
+        with pytest.raises(DecisionProcessError, match="closed"):
+            agent({"round": 2})
+
+
+@pytest.mark.parametrize("script", [
+    "print('x' * 70000, flush=True)",
+    "import sys; sys.stdout.buffer.write(b'\\xff\\n'); sys.stdout.flush()",
+    "pass",
+])
+def test_process_transport_rejects_invalid_output(tmp_path: Path, script: str) -> None:
+    with ProcessDecider(_command(script), tmp_path, 5.0) as agent:
+        with pytest.raises(DecisionProcessError):
+            agent({"round": 1})
+
+
+def _plan(tmp_path: Path, entrants: list[dict], seeds: list[int]) -> BatchPlan:
+    scenario = json.loads(PACK.read_text(encoding="utf-8"))
+    scenario["duration_ticks"] = 4
+    scenario["events"] = []
+    (tmp_path / "scenario.json").write_text(json.dumps(scenario), encoding="utf-8")
+    return BatchPlan.model_validate_json(json.dumps({
+        "schema_version": 1,
+        "cases": [{"case_id": "test", "manifest": "scenario.json", "seeds": seeds}],
+        "entrants": entrants,
+    }))
+
+
+def test_independent_batch_same_seeds_and_no_composite(tmp_path: Path) -> None:
+    plan = _plan(tmp_path, [
+        {"entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 5.0},
+        {"entrant_id": "buy", "command": _command(BUY), "timeout_seconds": 5.0},
+    ], [11, 12])
+    result = run_batch(plan, tmp_path, tmp_path / "batch")
+    assert result["trial_count"] == 4
+    assert result["scored_trials"] == 4
+    assert result["failed_trials"] == result["timeout_trials"] == 0
+    for seed in (11, 12):
+        rows = [row for row in result["trials"] if row["seed"] == seed]
+        assert len(rows) == 2
+        assert rows[0]["manifest_sha256"] == rows[1]["manifest_sha256"]
+        assert all(row["recovery_verified"] is True for row in rows)
+        assert rows[0]["entrant_actions"] == 0
+        assert rows[1]["entrant_actions"] == 1
+    for summary in result["summaries"]:
+        assert summary["scored_trials"] == 2
+        assert summary["failed_trials"] == 0
+        assert all(metric["n"] == 2 for metric in summary["metrics"].values())
+        assert "score" not in summary
+        assert "rank" not in summary
+    lines = (tmp_path / "batch" / "trials.jsonl").read_text().splitlines()
+    assert [json.loads(line) for line in lines] == result["trials"]
+    with pytest.raises(FileExistsError):
+        run_batch(plan, tmp_path, tmp_path / "batch")
+
+
+def test_batch_retains_failures_without_fake_scores(tmp_path: Path) -> None:
+    plan = _plan(tmp_path, [
+        {"entrant_id": "timeout", "command": _command("import time; time.sleep(10)"),
+         "timeout_seconds": 0.1},
+        {"entrant_id": "invalid", "command": _command("print('invalid', flush=True)"),
+         "timeout_seconds": 0.1},
+    ], [1])
+    result = run_batch(plan, tmp_path, tmp_path / "batch")
+    assert result["trial_count"] == 2
+    assert result["scored_trials"] == 0
+    assert result["failed_trials"] + result["timeout_trials"] == 2
+    assert all(row["metrics"] is None for row in result["trials"])
+    assert all(
+        metric["mean"] is None
+        for summary in result["summaries"] for metric in summary["metrics"].values()
+    )
+
+
+def test_batch_rejects_unequal_deadlines(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError, match="same decision timeout"):
+        _plan(tmp_path, [
+            {"entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 1.0},
+            {"entrant_id": "buy", "command": _command(BUY), "timeout_seconds": 2.0},
+        ], [1])
