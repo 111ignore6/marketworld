@@ -15,6 +15,8 @@ from marketworld.participants.service import (
     AuthenticationError,
     AuthorizationError,
     IdempotencyConflictError,
+    OpenOrderNotFoundError,
+    OwnOrderObservation,
     ParticipantObservation,
     ParticipantPrincipal,
     ReceiptNotFoundError,
@@ -98,6 +100,7 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
             "operations": [
                 "GET /api/v1/runs/{run_id}/observation",
                 "POST /api/v1/runs/{run_id}/orders",
+                "GET /api/v1/runs/{run_id}/orders/{order_id}",
                 "POST /api/v1/runs/{run_id}/orders/{order_id}/cancel",
                 "GET /api/v1/runs/{run_id}/receipts/{action_id}",
             ],
@@ -141,6 +144,23 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except RunNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get(
+        "/api/v1/runs/{run_id}/orders/{order_id}",
+        response_model=None,
+        tags=["participant"],
+    )
+    def own_order(
+        run_id: str,
+        order_id: str,
+        principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
+    ) -> OwnOrderObservation:
+        try:
+            return run_manager.own_order(principal, order_id)
+        except AuthorizationError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (OpenOrderNotFoundError, RunNotFoundError) as exc:
+            raise HTTPException(status_code=404, detail="live order not found") from exc
 
     @app.post(
         "/api/v1/runs/{run_id}/orders/{order_id}/cancel",

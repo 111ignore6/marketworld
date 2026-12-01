@@ -4,7 +4,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from threading import RLock
 
-from marketworld.market.accounting import AccountState, JournalEntry, PortfolioLedger
+from marketworld.market.accounting import (
+    AccountState, JournalEntry, OrderReservation, PortfolioLedger,
+)
 from marketworld.market.models import Order, Trade
 from marketworld.market.order_book import OrderBook
 
@@ -107,6 +109,14 @@ class Exchange:
     def account(self, participant_id: str) -> AccountState:
         with self._lock:
             return self._ledger.account(participant_id)
+
+    def own_order(self, participant_id: str, order_id: str) -> OrderReservation | None:
+        """Read one live reservation, without disclosing another participant's order."""
+        with self._lock:
+            reservation = self._ledger.reservation(order_id)
+            if reservation is None or reservation.participant_id != participant_id:
+                return None
+            return reservation
 
     def best_bid_for(self, instrument_id: str) -> tuple[int, int] | None:
         with self._lock:

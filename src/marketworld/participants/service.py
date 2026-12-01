@@ -64,6 +64,10 @@ class ReceiptNotFoundError(GatewayError):
     """No action receipt exists for the requested action identifier."""
 
 
+class OpenOrderNotFoundError(GatewayError):
+    """No live order belongs to the requesting participant."""
+
+
 class IdempotencyConflictError(GatewayError):
     """An idempotency key was reused with a different request payload."""
 
@@ -99,6 +103,18 @@ class ParticipantObservation:
     market_revision: int
     instruments: tuple[MarketSnapshot, ...]
     account: AccountObservation
+
+
+@dataclass(frozen=True, slots=True)
+class OwnOrderObservation:
+    order_id: str
+    instrument_id: str
+    side: Side
+    limit_price_ticks: int
+    remaining_quantity: int
+    reserved_cash_minor: int
+    current_tick: int
+    market_revision: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -588,6 +604,28 @@ class RunManager:
             return self._rejected(
                 action_id, principal, action_type, tick, run.market_revision,
                 type(exc).__name__.lower(), str(exc)
+            )
+
+    def own_order(
+        self, principal: ParticipantPrincipal, order_id: str,
+    ) -> OwnOrderObservation:
+        """Exact private live-order lookup under the ordinary observation scope."""
+        with self._lock:
+            self._require_scope(principal, self.OBSERVATION_SCOPE)
+            run = self._run_for(principal.run_id)
+            self._check_fresh(run)
+            reservation = run.own_order(principal.participant_id, order_id)
+            if reservation is None:
+                raise OpenOrderNotFoundError("live order not found")
+            return OwnOrderObservation(
+                order_id=reservation.order_id,
+                instrument_id=reservation.instrument_id,
+                side=reservation.side,
+                limit_price_ticks=reservation.limit_price_ticks,
+                remaining_quantity=reservation.remaining_quantity,
+                reserved_cash_minor=reservation.cash_reserved_minor,
+                current_tick=run.current_tick,
+                market_revision=run.market_revision,
             )
 
     def receipt(
