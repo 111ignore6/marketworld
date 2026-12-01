@@ -1,0 +1,57 @@
+"""Reference scenario contract, deterministic replay and halt behavior."""
+
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from marketworld.scenarios.manifest import ScenarioManifest
+from marketworld.scenarios.reference import load_manifest, run_reference
+
+PACK = Path(__file__).resolve().parents[1] / "scenarios/reference-liquidity-halt-v1.json"
+
+
+def test_reference_scenario_is_deterministic_and_recovered(tmp_path: Path) -> None:
+    manifest = load_manifest(PACK)
+    first = run_reference(manifest, tmp_path / "first")
+    second = run_reference(manifest, tmp_path / "second")
+    assert first["actions"] == 4 * (2 * 29 - 5)
+    assert first["fills"] == 2 * 29 - 5
+    assert first["volume"] == 24 + 29 * 2
+    assert first["skipped_halted_rounds"] == 5
+    assert first["recovery_verified"] is True
+    for key in ("state_fingerprint", "manifest_sha256", "market", "independent_metrics"):
+        assert first[key] == second[key]
+    for metric in first["independent_metrics"].values():
+        assert metric["observation_count"] == 31
+        assert metric["period_count"] == 30
+    assert all(not item["trading_halted"] for item in first["market"])
+    assert (tmp_path / "first" / "market.sqlite3").is_file()
+    assert json.loads((tmp_path / "first" / "report.json").read_text()) == first
+    with pytest.raises(FileExistsError):
+        run_reference(manifest, tmp_path / "first")
+
+
+@pytest.mark.parametrize("invalid", ["version", "duplicate", "halt", "budget", "extra"])
+def test_manifest_rejects_invalid_contract(invalid: str) -> None:
+    data = json.loads(PACK.read_text(encoding="utf-8"))
+    if invalid == "version":
+        data["schema_version"] = 2
+    elif invalid == "duplicate":
+        data["instruments"].append(data["instruments"][0])
+    elif invalid == "halt":
+        data["events"][0]["reason"] = ""
+    elif invalid == "budget":
+        data["duration_ticks"] = 1_000_000
+    else:
+        data["unknown"] = "not supported"
+    with pytest.raises(ValidationError):
+        ScenarioManifest.model_validate_json(json.dumps(data))
+
+
+def test_manifest_rejects_oversize(tmp_path: Path) -> None:
+    path = tmp_path / "huge.json"
+    path.write_bytes(b" " * (1_048_576 + 1))
+    with pytest.raises(ValueError, match="budget"):
+        load_manifest(path)
