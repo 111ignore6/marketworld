@@ -274,3 +274,21 @@ python -m marketworld.benchmarks.hybrid_profile --workdir runtime/hybrid-lab --p
 This creates a new synthetic V8 source, a physically compacted V9 candidate and a reconstructed V8 verification database. The candidate transaction retains compressed timeline/trade blocks and exact action locators, removes duplicate historical rows only from the copy, and retains the hot tail and checkpoints. The raw reader spans both ranges. A separate reconstruction restores all V8 evidence and invokes normal semantic recovery; the benchmark requires matching six-table digests, journal-inclusive state fingerprints and unchanged source bytes. The file-size comparison includes the locator and physical VACUUM, but excludes temporary peak disk and the retained verification copies.
 
 Do not point the existing API or SQLiteStore at V9: current V8 production code rejects it. No in-place migration, live V9 writer, direct V9 replay or automatic sealing has been enabled. New tests and CI are configured, acceptance pending.
+
+### Reference market and scenario pack v1
+
+Run an isolated scripted reference market (not an AI competition):
+
+```bash
+python -m marketworld.scenarios.reference --manifest scenarios/reference-liquidity-halt-v1.json --workdir runtime/reference-demo
+```
+
+The strict versioned manifest declares instruments, logical duration, fees, equity sampling, seed, typed trading-halt events and the quoted-noise-v1 policy. The reference provider and taker use the normal participant gateway and ordinary durable submit/cancel receipts. A seeded bounded integer midpoint walk and independent side stream generate trades. The completed world is verified on restart and reports independent equity metrics, market summaries, action/fill counts, elapsed time and database size. It retains canonical manifest and evidence; plaintext credentials are not exported. Use a new workspace. This is an initial reference workload, not a calibrated market, externally paced participant runner or certified leaderboard.
+
+### Information-theoretic storage diagnostics
+
+```bash
+python -m marketworld.benchmarks.entropy_profile --database runtime/reference-demo/market.sqlite3 --run-id reference --codec zstd --json-output runtime/reference-entropy.json
+```
+
+Use the storage-next extra for Zstd. This reads a bounded ordered sample of each event table and reports per-field empirical value entropy, first-order conditional entropy, integer-delta entropy, byte entropy, cardinality and measured independent scalar/column compression costs. No raw values are exported. Sample entropy is biased for high-cardinality fields and excludes model/format/index overhead; it is not a guarantee of compression ratios. Existing v1 wire format is unchanged.
