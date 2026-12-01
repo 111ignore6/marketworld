@@ -102,10 +102,10 @@ def extend_sealed_prefix(
                     raise SealError("incremental range anchor differs")
                 # The first predecessor is sealed, not a hot timeline row.
                 # Its hash was checked above against the existing prefix.
-                for spec, decoded in zip(
+                for range_spec, decoded in zip(
                     (TIMELINE_SPEC, TRADE_SPEC), decode_range(block), strict=True,
                 ):
-                    hot = _select_range(target, spec, run_id, first, last)
+                    hot = _select_range(target, range_spec, run_id, first, last)
                     for left, right in zip_longest(hot, decoded):
                         if (
                             left is None or right is None or left != right
