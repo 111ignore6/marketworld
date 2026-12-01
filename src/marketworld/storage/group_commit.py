@@ -73,7 +73,7 @@ class GroupWriter:
         for command in batch:
             if type(command) not in (Submit, Cancel):
                 raise TypeError("unsupported group command")
-            strings = (command.token, command.action_id, command.order_id)
+            strings: tuple[str, ...] = (command.token, command.action_id, command.order_id)
             if isinstance(command, Submit):
                 strings += (command.instrument_id,)
                 if not isinstance(command.side, Side):

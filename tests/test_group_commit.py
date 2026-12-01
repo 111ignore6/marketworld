@@ -73,3 +73,27 @@ def test_mid_group_exception_rolls_back_and_invalidates(tmp_path: Path) -> None:
         assert manager.submit_order(principal, "bid", "bid", "ACME", Side.BUY, 100, 1) == (
             receipts[1]
         )
+
+def test_group_conflicting_retry_aborts_all(tmp_path: Path) -> None:
+    from marketworld.participants.service import IdempotencyConflictError
+
+    path, buyer, seller = candidate(tmp_path)
+    before = recover_hybrid(path)
+    ask = Submit(seller, "ask", "ask", "ACME", Side.SELL, 100, 2)
+    bid = Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1)
+    changed = Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 2)
+    with open_group_writer(path, RUN) as writer:
+        with pytest.raises(IdempotencyConflictError):
+            writer.commit((ask, bid, changed))
+        with pytest.raises(StorageError, match="invalidated"):
+            writer.checkpoint()
+    assert recover_hybrid(path) == before
+
+
+def test_group_comparison_smoke(tmp_path: Path) -> None:
+    from marketworld.benchmarks.group_commit_compare import compare
+
+    report = compare(tmp_path / "lab", pairs=128, repeats=1)
+    assert report["exact_recovered_state_match"] is True
+    assert report["samples"][1][0]["group_transactions"] == 256
+    assert report["samples"][256][0]["group_transactions"] == 1
