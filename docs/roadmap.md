@@ -224,3 +224,8 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Experimental independent V9/V10 writer and source-free standalone hot seal with restart/rollback (375 default tests passed).
 - [ ] Complete independent 3-cycle matched durability benchmark; verify hard process termination, stale lock recovery, online maintenance exclusion, bounded certification and actual throughput before production promotion.
 - [ ] Integrate explicit operator lifecycle/API and richer world behavior; V8 remains default.
+
+- [x] Independent V8/V9/V10 3-cycle append/seal/restart cross-platform comparison passed (382 tests, 16k actions, exact state).
+- [x] Implement explicit bounded group commit, post-commit acknowledgement, failed-session invalidation and subprocess exit boundary regressions.
+- [ ] Complete group-size throughput/p95 comparison; choose policy based on measured latency budget; automatic request coalescing requires explicit ordering/failure/ack protocol.
+- [ ] Investigate adaptive compression block sizing and new native kernels only after matched workload evidence; independent writer million-scale and production lifecycle remain open.

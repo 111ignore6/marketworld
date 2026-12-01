@@ -421,3 +421,23 @@ python -m marketworld.benchmarks.hybrid_writer_compare --workdir runtime/writer-
 ```
 
 Third million-action full run recovered V10 in 47.10s (previous 1233.61s); all evidence/state gates passed. See performance-baseline.md for still-unmet performance gates and the new candidate limitations.
+
+### Experimental explicit atomic action groups
+
+```python
+from pathlib import Path
+from marketworld.market.models import Side
+from marketworld.storage.group_commit import Submit, open_group_writer
+
+with open_group_writer(Path("candidate.sqlite3"), "your-run-id") as writer:
+    receipts = writer.commit((
+        Submit("participant-token", "action-1", "order-1", "ACME", Side.BUY, 100, 1),
+    ))
+    head = writer.checkpoint()
+```
+
+Group 1..256 ordered actions, one FULL-sync rollback-journal transaction. Receipts returned only after successful commit. After failed/uncertain group close and recover; retry original action IDs, not a new identity. Ordinary rejected orders are durable receipts. This is an operator-controlled explicit group, not automatic HTTP batching, and requires an existing isolated candidate and cooperative exclusive writer session. No production migration. Benchmark:
+
+```bash
+python -m marketworld.benchmarks.group_commit_compare --workdir runtime/group-lab --pairs 2000 --repeats 3
+```

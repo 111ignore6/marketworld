@@ -518,3 +518,22 @@ Retained file ~17.7% (V9) /16.2% (V10) smaller than delayed-delete extension; fr
 ## Independent hybrid writer milestone
 
 ce94fec7 / 979bd705 / 7548a1ef introduce standalone operator-managed V9/V10 append, checkpoint, private fill polling, exact cross-tier idempotency, standalone hot seal and restart without V8 source, with full semantic recovery before mutation and pre/post full hash chain/locator checks inside sealing transaction. Default quality [46721155020](https://github.com/111ignore6/marketworld/actions/runs/46721155020) passed 375 tests/21 optional skips/1 warning, including injected exception after first hot block deleted. Single-run cooperative lock, DELETE journal/FULL sync, not normal V8 WAL/NORMAL. 049061f7 adds independent writer-cycle benchmark and smoke, [46721434711](https://github.com/111ignore6/marketworld/actions/runs/46721434711) pending at handoff. Same initial snapshot; V8/V9/V10 matched journal/sync; 4k initial actions plus 3 x4k independent actions per representation, restart and standalone seal each cycle, full fingerprint equality. Do not claim writer scale/throughput or power-loss certification before actual results.
+
+## Independent writer cycles completed
+
+049061f7 [46721434711](https://github.com/111ignore6/marketworld/actions/runs/46721434711) jobs 142907616618 (Linux), 142907615705 (Windows), both 382 passed/15 optional skips/1 warning. One sealed seed (4000 actions), three independent 4000-action cycles per representation, all states/final heads identical, checkpoint, close/reopen and standalone seal each cycle. Same DELETE journal/FULL sync for V8/V9/V10; not the V8 production WAL/NORMAL baseline. Fixed execution order, one sample per cycle.
+
+| OS / representation | Cycle 1 actions/s | Cycle 2 actions/s | Cycle 3 actions/s | Final retained B |
+|---|---:|---:|---:|---:|
+| Linux V8 | 903.123 | 929.343 | 946.475 | 4575232 |
+| Linux V9 | 732.871 | 731.206 | 767.030 | 2781184 |
+| Linux V10 | 701.387 | 733.616 | 733.782 | 2744320 |
+| Windows V8 | 406.126 | 435.578 | 433.447 | 4575232 |
+| Windows V9 | 378.037 | 374.678 | 378.257 | 2781184 |
+| Windows V10 | 372.943 | 367.288 | 372.424 | 2744320 |
+
+V10 final file ~40.02% smaller than V8, V9 ~39.21%; no sidecar/peak measurement. Per-action FULL/DELETE throughput remains low; no independent writer million-scale or physical power-loss certificate.
+
+## Explicit group commit candidate
+
+72f7eb6f / f4c1c6ac / a1876afb add bounded (1..256) explicit sequential action groups, one outer SQLite transaction, no receipt returned before successful commit. Same FULL/DELETE mode, original per-action hash/identity/receipt logic; no simulated fsync, schema change or weaker sync. Reject conflicting identity/auth and unexpected errors atomically; ordinary rejected orders retain ordinary evidence. Invalidate in-memory handle after failed or uncertain transaction; close/recover before retry. Includes process exit before and after commit, tests for exact sealed/hot retries and rollback; stale lock manually removed only after known child exit. Initial CI type/lint failures fixed. [46728749222](https://github.com/111ignore6/marketworld/actions/runs/46728749222) compares 1/8/32/128/256 commands on same initial V10, 4000 actions/sample, 3 alternating size-order repetitions, exact recovered state and head, group acknowledgement p50/p95 and throughput. Quality and scale comparison pending as of initial write. This is an explicit operator batch API, not transparent independent HTTP request scheduling, per-command latency or power-loss certification.
