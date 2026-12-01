@@ -154,3 +154,9 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Implement raw hybrid reader and offline verified V8 reconstruction bridge; add cross-boundary, rejected receipt, rollback and full digest/state comparison tests and profile.
 - [ ] Inspect actual Linux/Windows hybrid CI and size/speed measurements; fix any failures and compare scales and block choices.
 - [ ] Wire semantic recovery/receipt/hash/anchor access to a shared evidence interface; certify direct V9 replay and bounded incremental seal + append/fencing before considering production authority.
+
+- [x] Implement strict reference scenario manifest and a deterministic scripted provider/taker runner through durable participant actions; ship a two-instrument halt/resume pack with independent metrics and restart tests.
+- [ ] Certify reference pack and extend to external participant decision windows, background policy calibration, information channels and batch experiment orchestration.
+- [x] Implement bounded empirical field entropy and actual codec-cost diagnostics; add isolated V9 bounded single-block decoded cache and direct point indexing with decode-call tests.
+- [ ] Inspect reference/entropy and hybrid CI results; use measured entropy and real workload distributions to choose next codec/index experiments; benchmark point-read latency and memory before production promotion.
+- [ ] Maintain three parallel delivery tracks (storage research and architecture, measured compute performance, complete backend functionality). No indefinite blocking of independent features by acceptance of other tracks.
