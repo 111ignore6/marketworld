@@ -1,0 +1,36 @@
+name: hybrid-writer-compare
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - "src/marketworld/storage/hybrid_writer.py"
+      - "src/marketworld/benchmarks/hybrid_writer_compare.py"
+      - "tests/test_hybrid_writer*.py"
+      - ".github/workflows/hybrid-writer-compare.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.hybrid_writer_compare --workdir runtime/hybrid-writer --pairs 2000 --cycles 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hybrid-writer-${{ matrix.os }}
+          path: runtime/hybrid-writer/writer-report.json
+          if-no-files-found: warn
