@@ -5,13 +5,17 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import astuple
 from pathlib import Path
 from threading import RLock
 from typing import cast
 
 from marketworld.participants.service import RunManager
-from marketworld.storage.evidence_reader import SUPPORTED_VERSIONS, EvidenceReader
+from marketworld.storage import action_locator
+from marketworld.storage.evidence_reader import SUPPORTED_VERSIONS, VERSION, EvidenceReader
 from marketworld.storage.hybrid_recovery import _HybridReadStore
+from marketworld.storage.sealed_catalog import FIELDS
+from marketworld.storage.sealed_range import SealError, build_hot_range
 from marketworld.storage.sqlite import StaleRunError, StorageError
 from marketworld.storage.wire_schema import TRADES
 
@@ -207,12 +211,7 @@ class _HybridWriteStore(_HybridReadStore):
 
 
 @contextmanager
-def open_hybrid_manager(path: Path) -> Iterator[RunManager]:
-    """Recover once, then accept writes without a V8 source or replica sync.
-
-    Caller must exclude ALL other writers including offline seal/sync and raw
-    SQLite tools. The lock prevents other cooperative sessions only.
-    """
+def _operator_store(path: Path) -> Iterator[_HybridWriteStore]:
     path = path.resolve(strict=True)
     lock = path.with_name(path.name + ".writer-lock")
     try:
@@ -222,10 +221,102 @@ def open_hybrid_manager(path: Path) -> Iterator[RunManager]:
     try:
         store = _HybridWriteStore(path)
         try:
-            with store.snapshot():
-                manager = RunManager(store)
-            yield manager
+            yield store
         finally:
             store.close()
     finally:
         lock.rmdir()
+
+
+@contextmanager
+def open_hybrid_manager(path: Path) -> Iterator[RunManager]:
+    """Recover once, then accept writes without a V8 source or replica sync.
+
+    Caller must exclude ALL other writers including offline seal/sync and raw
+    SQLite tools. The lock prevents other cooperative sessions only.
+    """
+    with _operator_store(path) as store:
+        with store.snapshot():
+            manager = RunManager(store)
+        yield manager
+
+
+def seal_hybrid_hot(
+    path: Path, run_id: str, *, through_sequence: int,
+    block_rows: int = 1024, codec: str = "deflate",
+) -> dict[str, int | bool]:
+    """Seal a standalone candidate's hot suffix, without a V8 source.
+
+    Separate offline operator session, full semantic recovery before mutation
+    and full chain/locator verification inside one transaction before/after
+    sealing. All compressed blocks are byte-exact; no VACUUM or full clone.
+    """
+    if (
+        type(through_sequence) is not int or through_sequence < 1
+        or type(block_rows) is not int or not 1 <= block_rows <= 16384
+    ):
+        raise ValueError("invalid seal range")
+    with _operator_store(path) as store:
+        with store.snapshot():
+            RunManager(store)
+        with store.transaction() as db:
+            if not store.verify_hash_chain(run_id):
+                raise SealError("invalid original hybrid evidence")
+            reader = EvidenceReader(db, run_id)
+            prefix, head = reader.prefix, reader.head
+            if not prefix < through_sequence <= head:
+                raise SealError("seal must advance the prefix within the committed head")
+            blocks = 0
+            for first in range(prefix + 1, through_sequence + 1, block_rows):
+                last = min(first + block_rows - 1, through_sequence)
+                block = build_hot_range(db, run_id, first, last, codec=codec)
+                db.execute(
+                    f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
+                    astuple(block),
+                )
+                keys = db.execute(
+                    "SELECT run_id,participant_id,action_id,sequence FROM timeline "
+                    "WHERE run_id=? AND sequence BETWEEN ? AND ? "
+                    "AND participant_id IS NOT NULL AND action_id IS NOT NULL "
+                    "ORDER BY sequence", (run_id, first, last),
+                )
+                if reader.version == VERSION:
+                    db.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
+                else:
+                    db.executemany(
+                        "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
+                        ((rid, action_locator.action_fingerprint(pid, aid), seq)
+                         for rid, pid, aid, seq in keys),
+                    )
+                removed = db.execute(
+                    "DELETE FROM timeline WHERE run_id=? AND sequence BETWEEN ? AND ?",
+                    (run_id, first, last),
+                ).rowcount
+                if removed != last - first + 1:
+                    raise SealError("unexpected hot row removal count")
+                db.execute(
+                    "UPDATE sealed_prefix SET last_sequence=?,head_hash=? WHERE run_id=?",
+                    (last, block.head_hash, run_id),
+                )
+                blocks += 1
+            if db.execute(
+                "SELECT 1 FROM action_trades WHERE run_id=? AND sequence<=?",
+                (run_id, through_sequence),
+            ).fetchone() is not None:
+                raise SealError("sealed trade rows were not removed")
+            if not store.verify_hash_chain(run_id):
+                raise SealError("sealed hybrid evidence did not verify")
+            if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise SealError("hybrid foreign key violation")
+            if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
+                raise SealError("hybrid integrity violation")
+            after = EvidenceReader(db, run_id)
+            if after.head != head or after.head_hash != reader.head_hash:
+                raise SealError("sealing changed committed head")
+            free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
+            size = int(db.execute("PRAGMA page_size").fetchone()[0])
+        return {
+            "previous_prefix": prefix, "sealed_through": through_sequence,
+            "head_sequence": head, "new_blocks": blocks,
+            "reusable_free_page_bytes": free * size, "verified": True,
+        }

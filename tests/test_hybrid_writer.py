@@ -11,7 +11,7 @@ from marketworld.runs.experiment import ExperimentConfig
 from marketworld.storage.hybrid_candidate import rehydrate_hybrid
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
-from marketworld.storage.hybrid_writer import open_hybrid_manager
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 
 RUN = "writer-test"
@@ -59,9 +59,16 @@ def test_independent_append_and_restart(tmp_path: Path, compact: bool) -> None:
         manager.advance_run(RUN, 3)
         manager.checkpoint_run(RUN)
     after = recover_hybrid(candidate)
+    final_head = after["runs"][RUN]["head_sequence"]
+    seal = seal_hybrid_hot(candidate, RUN, through_sequence=final_head, block_rows=2)
+    assert seal["verified"] is True
+    assert recover_hybrid(candidate) == after
     with open_hybrid_manager(candidate) as manager:
         buyer = manager.authenticate(RUN, buyer_token)
         assert manager.submit_order(buyer, "bid2", "bid2", "ACME", Side.BUY, 100, 1) == second
         assert manager.get_run(RUN).current_tick == 3
-    assert recover_hybrid(candidate) == after
+        manager.checkpoint_run(RUN)
+    assert recover_hybrid(candidate)["runs"][RUN]["state_fingerprint"] == (
+        after["runs"][RUN]["state_fingerprint"]
+    )
     assert rehydrate_hybrid(candidate, tmp_path / "restored.sqlite3")["verified"] is True

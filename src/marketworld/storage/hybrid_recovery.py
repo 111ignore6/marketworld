@@ -169,8 +169,11 @@ class _HybridReadStore(SQLiteStore):
                 ):
                     return False
                 reader.verify_locator_collisions()
-                reader.admit_indexed_ranges()
-                self._admitted_reader = reader
+                if self._connection.execute("PRAGMA query_only").fetchone()[0] == 1:
+                    reader.admit_indexed_ranges()
+                    self._admitted_reader = reader
+                else:
+                    reader.verify_range_catalog()
                 self._markers[run_id] = marker
                 if registrations is not None:
                     self._verified_registrations = (run_id, tuple(registrations))

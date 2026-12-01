@@ -221,6 +221,40 @@ def build_range(
         if anchor is None or not isinstance(anchor[0], bytes):
             raise SealError("range predecessor missing")
         previous = anchor[0]
+    return _encode_range(connection, run_id, first, last, previous, codec, byte_budget)
+
+
+def build_hot_range(
+    connection: sqlite3.Connection, run_id: str, first: int, last: int,
+    *, codec: str = "deflate", byte_budget: int = DEFAULT_BLOCK_BYTES,
+) -> RangeBlock:
+    """Encode the next contiguous hybrid hot range in the caller's transaction."""
+    if not connection.in_transaction:
+        raise SealError("consistent source transaction required")
+    if (
+        not run_id or type(first) is not int or type(last) is not int
+        or not 1 <= first <= last or last - first + 1 > MAX_ROWS
+        or codec not in CODECS or not 1 <= byte_budget <= MAX_RAW
+        or connection.execute("PRAGMA user_version").fetchone()[0] not in (9, 10)
+    ):
+        raise SealError("invalid hybrid range settings")
+    row = connection.execute(
+        "SELECT p.last_sequence,p.head_hash,r.head_sequence "
+        "FROM sealed_prefix p JOIN runs r ON r.run_id=p.run_id WHERE p.run_id=?",
+        (run_id,),
+    ).fetchone()
+    if (
+        row is None or first != int(row[0]) + 1 or last > int(row[2])
+        or not isinstance(row[1], bytes) or len(row[1]) != 32
+    ):
+        raise SealError("hybrid range does not extend the sealed anchor")
+    return _encode_range(connection, run_id, first, last, row[1], codec, byte_budget)
+
+
+def _encode_range(
+    connection: sqlite3.Connection, run_id: str, first: int, last: int,
+    previous: bytes | None, codec: str, byte_budget: int,
+) -> RangeBlock:
     old_limit = connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, byte_budget)
     try:
         timeline = _read_bounded(connection, TIMELINE_SPEC, run_id, first, last, byte_budget)
