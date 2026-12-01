@@ -24,3 +24,10 @@
 3ba255b Linux 原生 CI 46592771491 artifact 15460401053 已读取；Linux/Windows workflow 总体成功，完整实验 46592771525、普通性能回归 46592771589 均成功。10k actions / 5k fills 的 Rust full archive 707244 B；独立 restore 1.102050 s，verified。分解（单次）：manifest 0.183 ms，decode_insert_commit 138.319 ms，pre evidence 54.881 ms，SQLite integrity/FK 9.743 ms，hash_chain 97.275 ms，recovery_other 745.558 ms，post evidence 53.896 ms；剩余约 2.2 ms 为未计入细阶段的开销。recovery_other 占总 67.65%，包括初始化、checkpoint 和 replay；并非纯撮合。哈希链占 8.83%，SQLite integrity/FK 占 0.88%。不可跨 runner 将 1.102s 与上轮 1.303s 解释为因果提速。三路投影字节相等，705483 B；Python 74.276/45.197 ms，Rust full 47.778/8.153 ms 写入/读取中位，五轮。
 
 历史 writer 实际兼容性与独立 profiler 复验 46593205270、最终 quality 46593205193 和普通性能回归 46593205208 在本次检查仍运行中；长周期 46592771532 尚未完成。不得提前宣布通过。
+
+
+## 真实旧版迁移与交易预演热点
+
+68306d2 实际历史 fixture / 独立 profiler workflow 46593205270，artifact 15459768896 已读取：真正旧 writer 20590925 生成 schema6 / 200 legacy v4 actions，迁移 schema8 保留原始摘要，.mwn 19,433 B，独立恢复 verified=true 且完整状态指纹一致。另一同机配对中位恢复 3.58723→3.47882 s（-3.02%）；与前一次机器不直接比较。独立 cProfile 样本中 deepcopy 1,199,980 次 / self 1.375586 s / cumulative 3.361428 s，_deepcopy_dict 160,000 次、_reconstruct 60,000 次；这些是 instrumentation 开销下的诊断指标，不能将累计耗时相加或直接等同于实际 wall time。20k actions 的调用集中在 ledger.validate_order_and_trades、account、reservation。
+
+基于热点本轮追加显式 AccountState.detached_copy / OrderReservation.detached_copy，用两份独立字典副本和不可变标量复制替代通用 deepcopy。仍调用同一 reserve_order、settle_trade、journal append、所有余额和手续费验证，保留真实撮合预演隔离；并未跳过 dry-run 或取消会计平衡验证。新增公开观察结果/预留副本修改不得污染真实状态、两笔成交预演成功及第二笔异常后全状态和 journal 原样不变的测试。配对 workflow 改用紧邻优化前 baseline abae612，仅比较本次账本复制变更；后续 CI 结果需核对。不改交易语义、持久化格式、接口或默认内核。

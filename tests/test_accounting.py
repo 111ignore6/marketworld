@@ -3,6 +3,7 @@ import pytest
 from marketworld.market.accounting import (
     InsufficientFundsError,
     InsufficientPositionError,
+    LedgerInvariantError,
     PortfolioLedger,
 )
 from marketworld.market.models import Order, Side, Trade
@@ -78,3 +79,54 @@ def test_compact_journal_preserves_arbitrary_precision_postings() -> None:
     )
     assert participant_posting.delta == amount
     assert issuance_posting.delta == -amount
+
+
+def test_detached_account_and_reservation_snapshots_do_not_alias() -> None:
+    ledger = PortfolioLedger(fee_bps=100)
+    ledger.register_account("buyer", cash_minor=10000, positions={"ACME": 5})
+    ledger.reserve_order(make_order("buy-1", "buyer", Side.BUY, 1000, 2))
+    ledger.reserve_order(make_order("sell-1", "buyer", Side.SELL, 1000, 2))
+    account = ledger.account("buyer")
+    account.cash_minor = 0
+    account.positions["ACME"] = 0
+    account.reserved_positions["ACME"] = 0
+    reservation = ledger.reservation("buy-1")
+    assert reservation is not None
+    reservation.cash_reserved_minor = 0
+    reservation.remaining_quantity = 0
+    original = ledger.account("buyer")
+    assert original.cash_minor == 10000
+    assert original.positions["ACME"] == 5
+    assert original.reserved_positions["ACME"] == 2
+    assert original.reserved_cash_minor == 2020
+    live_reservation = ledger.reservation("buy-1")
+    assert live_reservation is not None
+    assert live_reservation.cash_reserved_minor == 2020
+    assert live_reservation.remaining_quantity == 2
+
+
+def test_preflight_multi_fill_failure_leaves_all_authoritative_state_unchanged() -> None:
+    ledger = PortfolioLedger(fee_bps=100)
+    ledger.register_account("buyer", cash_minor=10000)
+    ledger.register_account("seller", positions={"ACME": 4})
+    ledger.reserve_order(make_order("sell-1", "seller", Side.SELL, 1000, 2))
+    ledger.reserve_order(make_order("sell-2", "seller", Side.SELL, 1000, 2))
+    incoming = make_order("buy-1", "buyer", Side.BUY, 1100, 4)
+    first = make_trade()
+    second = Trade("trade-2", "ACME", "buyer", "seller", 1000, 2, "buy-1", "sell-2", 2)
+    invalid = Trade("bad", "ACME", "buyer", "seller", 1000, 3, "buy-1", "sell-2", 2)
+    before = (
+        ledger.account("buyer"), ledger.account("seller"),
+        ledger.reservation("sell-1"), ledger.reservation("sell-2"),
+        tuple(ledger.journal), ledger.fee_revenue_minor,
+    )
+    ledger.validate_order_and_trades(incoming, (first, second))
+    with pytest.raises(LedgerInvariantError):
+        ledger.validate_order_and_trades(incoming, (first, invalid))
+    after = (
+        ledger.account("buyer"), ledger.account("seller"),
+        ledger.reservation("sell-1"), ledger.reservation("sell-2"),
+        tuple(ledger.journal), ledger.fee_revenue_minor,
+    )
+    assert before == after
+    assert ledger.reservation("buy-1") is None

@@ -2,7 +2,6 @@
 
 from array import array
 from collections.abc import Iterator
-from copy import deepcopy
 from dataclasses import dataclass, field
 
 from marketworld.market.models import Order, Side, Trade
@@ -31,6 +30,13 @@ class AccountState:
     positions: dict[str, int] = field(default_factory=dict)
     reserved_cash_minor: int = 0
     reserved_positions: dict[str, int] = field(default_factory=dict)
+
+    def detached_copy(self) -> AccountState:
+        """Copy mutable balance maps; scalar account fields are immutable."""
+        return AccountState(
+            self.account_id, self.cash_minor, self.positions.copy(),
+            self.reserved_cash_minor, self.reserved_positions.copy(),
+        )
 
     @property
     def available_cash_minor(self) -> int:
@@ -66,6 +72,13 @@ class OrderReservation:
     limit_price_ticks: int
     remaining_quantity: int
     cash_reserved_minor: int
+
+    def detached_copy(self) -> OrderReservation:
+        """All reservation fields are immutable scalar values."""
+        return OrderReservation(
+            self.order_id, self.participant_id, self.side, self.instrument_id,
+            self.limit_price_ticks, self.remaining_quantity, self.cash_reserved_minor,
+        )
 
 
 class _CompactJournal:
@@ -226,7 +239,7 @@ class PortfolioLedger:
 
     def account(self, account_id: str) -> AccountState:
         try:
-            return deepcopy(self._accounts[account_id])
+            return self._accounts[account_id].detached_copy()
         except KeyError as exc:
             raise LedgerError(f"unknown account: {account_id}") from exc
 
@@ -276,11 +289,11 @@ class PortfolioLedger:
             reservation_ids.update((trade.buy_order_id, trade.sell_order_id))
         try:
             candidate_accounts = {
-                account_id: deepcopy(self._accounts[account_id])
+                account_id: self._accounts[account_id].detached_copy()
                 for account_id in account_ids
             }
             candidate_reservations = {
-                order_id: deepcopy(self._reservations[order_id])
+                order_id: self._reservations[order_id].detached_copy()
                 for order_id in reservation_ids
                 if order_id in self._reservations
             }
@@ -288,7 +301,7 @@ class PortfolioLedger:
             raise LedgerInvariantError(f"preflight found missing state: {exc}") from exc
         candidate = PortfolioLedger(self.fee_bps)
         candidate._accounts = candidate_accounts
-        candidate._accounts["SYSTEM:FEES"] = deepcopy(self._accounts["SYSTEM:FEES"])
+        candidate._accounts["SYSTEM:FEES"] = self._accounts["SYSTEM:FEES"].detached_copy()
         candidate._reservations = candidate_reservations
         candidate.reserve_order(order)
         for trade in trades:
@@ -422,7 +435,7 @@ class PortfolioLedger:
 
     def reservation(self, order_id: str) -> OrderReservation | None:
         reservation = self._reservations.get(order_id)
-        return None if reservation is None else deepcopy(reservation)
+        return None if reservation is None else reservation.detached_copy()
 
     def _participant_account(self, account_id: str) -> AccountState:
         if account_id.startswith("SYSTEM:"):

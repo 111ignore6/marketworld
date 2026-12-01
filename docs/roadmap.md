@@ -125,3 +125,7 @@ The current development phase is backend-only. No frontend or operator UI work i
 
 - [x] Add recovery-detail timers, direct revision receipt decoding, replay principal reuse and narrowly scoped historical v4 verification compatibility.
 - [ ] Certify paired old/new recovery timings and complete state equivalence; then profile matching/accounting and checkpoint prefix costs.
+
+- [x] Verify actual historical v4 writer database migration and full archive recovery (200 actions, hashes unchanged).
+- [x] Identify generic deepcopy hotspot and replace with typed detached snapshots; retain full preflight validations.
+- [ ] Verify immediate-baseline paired restore gain, rejected/multifill workloads, large participant counts and scale; then investigate eliminating duplicated preflight calculation via verified delta commit.

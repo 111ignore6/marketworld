@@ -5,6 +5,8 @@ on:
     paths:
       - "src/marketworld/storage/sqlite.py"
       - "src/marketworld/participants/service.py"
+      - "src/marketworld/market/accounting.py"
+      - "tests/test_accounting.py"
       - "src/marketworld/benchmarks/recovery_compare.py"
       - ".github/workflows/recovery-compare.yml"
   workflow_dispatch:
@@ -18,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 5bd11f4e768d3bbb7bc03b82c28f9496feed2158
+          ref: abae6122461adcf86f8964701bd72d19c33b02ac
           path: baseline
       - uses: actions/checkout@v4
         with:
