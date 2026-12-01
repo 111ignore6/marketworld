@@ -264,3 +264,13 @@ python -m marketworld.benchmarks.seal_profile --workdir runtime/seal-lab --pairs
 ```
 
 The report compares the complete shadow SQLite file (including block metadata) with source timeline/trade/index pages where SQLite dbstat is available. It verifies every original typed row and contiguous range boundaries. Source evidence remains intact. The result is a projection, not actual online space reclaimed: the sealed idempotency index, checkpoint anchors and unified read path are not yet implemented. See [SN3 design](docs/storage-next.md).
+
+### Isolated V9 hybrid storage candidate (SN3.1)
+
+```bash
+python -m marketworld.benchmarks.hybrid_profile --workdir runtime/hybrid-lab --pairs 5000 --workload multi --codec zstd --seal-percent 90
+```
+
+This creates a new synthetic V8 source, a physically compacted V9 candidate and a reconstructed V8 verification database. The candidate transaction retains compressed timeline/trade blocks and exact action locators, removes duplicate historical rows only from the copy, and retains the hot tail and checkpoints. The raw reader spans both ranges. A separate reconstruction restores all V8 evidence and invokes normal semantic recovery; the benchmark requires matching six-table digests, journal-inclusive state fingerprints and unchanged source bytes. The file-size comparison includes the locator and physical VACUUM, but excludes temporary peak disk and the retained verification copies.
+
+Do not point the existing API or SQLiteStore at V9: current V8 production code rejects it. No in-place migration, live V9 writer, direct V9 replay or automatic sealing has been enabled. New tests and CI are configured, acceptance pending.
