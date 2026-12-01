@@ -9,8 +9,10 @@ from itertools import zip_longest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from marketworld.storage import action_locator
 from marketworld.storage.archive import _destination, _publish
 from marketworld.storage.archive_next import _check_schema
+from marketworld.storage.compact_locator import DDL as FINGERPRINT_DDL
 from marketworld.storage.event_blocks import table_rows
 from marketworld.storage.hybrid_candidate import DDL, _insert_sql, _verify
 from marketworld.storage.sealed_catalog import FIELDS
@@ -21,9 +23,9 @@ from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
 
 def build_hybrid_direct(
     source_path: Path, output: Path, run_id: str, *, through_sequence: int,
-    block_rows: int = 1024, codec: str = "deflate",
+    block_rows: int = 1024, codec: str = "deflate", compact: bool = False,
 ) -> dict[str, int | str | bool]:
-    """Write a fresh V9 candidate from a consistent single-run V8 snapshot.
+    """Write a fresh V9 or V10 candidate from a consistent single-run V8 snapshot.
 
     Explicitly limited to one active run; archived-run catalog is preserved.
     The original source is never modified. The old clone/seal path stays available.
@@ -76,8 +78,9 @@ def build_hybrid_direct(
                 for spec in ARCHIVE_TABLES:
                     if spec not in TABLES:
                         target.executemany(_insert_sql(spec), table_rows(source, spec))
-                for statement in DDL:
+                for statement in DDL[:2]:
                     target.execute(statement)
+                target.execute(FINGERPRINT_DDL if compact else DDL[2])
                 target.execute(
                     "INSERT INTO sealed_prefix VALUES (?,?,?)",
                     (run_id, through_sequence, anchor[0]),
@@ -93,15 +96,20 @@ def build_hybrid_direct(
                         astuple(block),
                     )
                     blocks += 1
-                target.executemany(
-                    "INSERT INTO sealed_actions VALUES (?,?,?,?)",
-                    source.execute(
-                        "SELECT run_id,participant_id,action_id,sequence FROM timeline "
-                        "WHERE run_id=? AND sequence<=? AND participant_id IS NOT NULL "
-                        "AND action_id IS NOT NULL ORDER BY participant_id,action_id",
-                        (run_id, through_sequence),
-                    ),
+                keys = source.execute(
+                    "SELECT run_id,participant_id,action_id,sequence FROM timeline "
+                    "WHERE run_id=? AND sequence<=? AND participant_id IS NOT NULL "
+                    "AND action_id IS NOT NULL ORDER BY participant_id,action_id",
+                    (run_id, through_sequence),
                 )
+                if compact:
+                    target.executemany(
+                        "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
+                        ((rid, action_locator.action_fingerprint(pid, aid), seq)
+                         for rid, pid, aid, seq in keys),
+                    )
+                else:
+                    target.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
                 # Preserve the original anchor trigger for all hot inserts.
                 target.execute(
                     "UPDATE runs SET head_sequence=?,head_hash=? WHERE run_id=?",
@@ -117,7 +125,8 @@ def build_hybrid_direct(
                 ).fetchone()
                 if actual != head:
                     raise SealError("direct build changed committed head")
-                target.execute("PRAGMA user_version=9")
+                version = action_locator.FINGERPRINT_VERSION if compact else 9
+                target.execute(f"PRAGMA user_version={version}")
                 target.commit()
             except BaseException:
                 target.rollback()
@@ -149,5 +158,5 @@ def build_hybrid_direct(
         "candidate_database_bytes": size, "candidate_bytes_saved": source_bytes - size,
         "exact_raw_evidence_match": True, "exact_metadata_match": True,
         "source_retained": True, "production_compatible": False,
-        "construction": "direct-single-run",
+        "construction": "direct-single-run", "version": version,
     }

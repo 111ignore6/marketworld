@@ -21,7 +21,12 @@ from marketworld.storage.archive_next import (
     _logical_summary,
 )
 from marketworld.storage.event_blocks import Row, row_input_bytes
-from marketworld.storage.evidence_reader import SUPPORTED_VERSIONS, VERSION, EvidenceReader
+from marketworld.storage.evidence_reader import (
+    LOCATOR_BATCH_ROWS,
+    SUPPORTED_VERSIONS,
+    VERSION,
+    EvidenceReader,
+)
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
     TIMELINE_SPEC,
@@ -152,15 +157,30 @@ def _verify(source: sqlite3.Connection, candidate: sqlite3.Connection, run_id: s
             "AND sequence<=? AND participant_id IS NOT NULL AND action_id IS NOT NULL "
             "ORDER BY participant_id,action_id", (run_id, reader.prefix),
         )
-        actual = candidate.execute(
-            "SELECT participant_id,action_id,sequence FROM sealed_actions WHERE run_id=? "
-            "ORDER BY participant_id,action_id", (run_id,),
-        )
         count = 0
-        for left, right in zip_longest(expected, actual):
-            if left is None or right is None or left != right:
-                raise SealError("hybrid action locator differs from source")
-            count += 1
+        if reader.version == VERSION:
+            actual = candidate.execute(
+                "SELECT participant_id,action_id,sequence FROM sealed_actions WHERE run_id=? "
+                "ORDER BY participant_id,action_id", (run_id,),
+            )
+            for left, right in zip_longest(expected, actual):
+                if left is None or right is None or left != right:
+                    raise SealError("hybrid action locator differs from source")
+                count += 1
+        else:
+            keys: list[tuple[str, str, int]] = []
+            for pid, aid, sequence in expected:
+                keys.append((pid, aid, sequence))
+                count += 1
+                if len(keys) == LOCATOR_BATCH_ROWS:
+                    if not reader.verify_locator_batch(keys, sealed=True):
+                        raise SealError("compact action locator differs from source")
+                    keys.clear()
+            if not reader.verify_locator_batch(keys, sealed=True):
+                raise SealError("compact action locator differs from source")
+            if reader.locator_count() != count:
+                raise SealError("compact action locator cardinality differs from source")
+            reader.verify_locator_collisions()
         if candidate.execute("PRAGMA foreign_key_check").fetchone() is not None:
             raise SealError("candidate foreign key violation")
         if candidate.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:

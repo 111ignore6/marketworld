@@ -48,3 +48,26 @@ def test_direct_invalid_boundary_has_no_output(tmp_path: Path) -> None:
     with pytest.raises(SealError, match="committed source head"):
         build_hybrid_direct(source, direct, RUN_ID, through_sequence=1000)
     assert not direct.exists()
+
+@pytest.mark.parametrize("forced_collision", [False, True])
+def test_direct_compact_build_without_intermediate_v9(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forced_collision: bool,
+) -> None:
+    from marketworld.storage import action_locator
+
+    source = tmp_path / "source.sqlite3"
+    text = tmp_path / "text.sqlite3"
+    compact = tmp_path / "compact.sqlite3"
+    run_profile(source, pairs=16, workload="multi")
+    before = source.read_bytes()
+    if forced_collision:
+        monkeypatch.setattr(action_locator, "action_fingerprint", lambda *_: b"\0" * 8)
+    build_hybrid_direct(source, text, RUN_ID, through_sequence=20, block_rows=4)
+    result = build_hybrid_direct(
+        source, compact, RUN_ID, through_sequence=20, block_rows=4, compact=True,
+    )
+    assert result["version"] == 10
+    assert result["exact_raw_evidence_match"] is True
+    assert recover_hybrid(compact) == recover_hybrid(text)
+    assert rehydrate_hybrid(compact, tmp_path / "restored.sqlite3")["verified"] is True
+    assert source.read_bytes() == before
