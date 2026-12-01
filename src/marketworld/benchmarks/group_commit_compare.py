@@ -101,7 +101,8 @@ def compare(root: Path, pairs: int = 2000, repeats: int = 3) -> dict[str, Any]:
         "scope": "explicit operator groups; not HTTP latency or automatic group scheduling",
         "notes": [
             "Size 1 uses identical group API as baseline; all samples start from one sealed V10.",
-            "Sequential matched pairs, alternating group-size order, timing excludes startup and checkpoint.",
+            "Sequential matched pairs, alternating group-size order; "
+            "timing excludes startup and checkpoint.",
             "Acknowledgement latency is per group, not per independently arriving command.",
             "All sample files retained. No simulated fsync or weaker durability.",
         ],
