@@ -1,4 +1,4 @@
-"""Experimental bounded event blocks, not a replacement for SQLite or full archives."""
+"""Versioned bounded event blocks for Storage Next projections and archives."""
 
 from __future__ import annotations
 
@@ -8,14 +8,16 @@ import struct
 import zlib
 from collections.abc import Iterator, Sequence
 from hashlib import sha256
-from typing import BinaryIO
+from typing import IO, Any
 
-from marketworld.benchmarks.storage_layout import TABLES
+from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES, TableSpec
 
 type Value = int | str | bytes | None
 type Row = tuple[Value, ...]
 
 MAGIC = b"MWNEXT\x01"
+ARCHIVE_MAGIC = b"MWARCH\x01"
+DEFAULT_BLOCK_BYTES = 8 * 1024 * 1024
 FRAME = struct.Struct(">BIII32s")
 U32 = struct.Struct(">I")
 I64 = struct.Struct(">q")
@@ -188,9 +190,28 @@ def _decode_column(data: bytes, count: int) -> list[Value]:
     return values
 
 
+def row_input_bytes(row: Row) -> int:
+    """Conservative pre-encoding scalar byte budget, without allocating UTF-8 copies."""
+    total = 0
+    for value in row:
+        if value is None:
+            total += 1
+        elif type(value) is int:
+            total += 9
+        elif isinstance(value, str):
+            total += 5 + 4 * len(value)
+        elif isinstance(value, bytes):
+            total += 5 + len(value)
+        else:
+            raise BlockError("unsupported SQLite storage class")
+    return total
+
+
 def encode_rows(rows: Sequence[Row], layout: str, columns: int) -> bytes:
     if not 1 <= len(rows) <= MAX_ROWS or any(len(row) != columns for row in rows):
         raise BlockError("invalid block shape")
+    if sum(map(row_input_bytes, rows)) + 5 * columns > MAX_RAW:
+        raise BlockError("input block exceeds raw size budget")
     if layout == "row":
         data = b"".join(_scalar(value) for row in rows for value in row)
     elif layout == "column":
@@ -260,63 +281,122 @@ def decompress(data: bytes, codec: str, expected: int) -> bytes:
     return raw
 
 
-def source_rows(connection: sqlite3.Connection, tag: int) -> sqlite3.Cursor:
-    table, columns, keys = TABLES[tag - 1]
+def table_rows(connection: sqlite3.Connection, spec: TableSpec) -> sqlite3.Cursor:
+    table, columns, keys = spec
     fields = ", ".join(name for name, _ in columns)
     return connection.execute(f"SELECT {fields} FROM {table} ORDER BY {', '.join(keys)}")
 
 
-def write_events(
+def source_rows(connection: sqlite3.Connection, tag: int) -> sqlite3.Cursor:
+    return table_rows(connection, TABLES[tag - 1])
+
+
+def _batches(cursor: sqlite3.Cursor, rows_limit: int, byte_limit: int,
+             columns: int) -> Iterator[list[Row]]:
+    rows: list[Row] = []
+    overhead = 5 * columns
+    size = overhead
+    for row in cursor:
+        cost = row_input_bytes(row)
+        if cost + overhead > byte_limit:
+            raise BlockError("single row exceeds input block budget")
+        if rows and (len(rows) >= rows_limit or size + cost > byte_limit):
+            yield rows
+            rows = []
+            size = overhead
+        rows.append(row)
+        size += cost
+    if rows:
+        yield rows
+
+
+def _write_stream(
     connection: sqlite3.Connection,
-    output: BinaryIO,
+    output: IO[bytes],
     layout: str,
     codec: str,
-    block_rows: int = 4096,
+    block_rows: int,
+    block_bytes: int,
+    tables: Sequence[TableSpec],
+    magic: bytes,
 ) -> dict[str, int]:
-    """Write an offline projection of schema-v8 evidence in a caller-held snapshot."""
-    if layout not in LAYOUTS or codec not in CODECS or not 1 <= block_rows <= MAX_ROWS:
+    if (
+        layout not in LAYOUTS or codec not in CODECS
+        or not 1 <= block_rows <= MAX_ROWS or not 1 <= block_bytes <= MAX_RAW
+    ):
         raise BlockError("unsupported settings")
     if connection.execute("PRAGMA user_version").fetchone()[0] != 8:
-        raise BlockError("experimental exporter requires schema v8")
+        raise BlockError("exporter requires schema v8")
     if not connection.in_transaction:
         raise BlockError("source read transaction required")
-    header = MAGIC + bytes([LAYOUTS.index(layout), CODECS.index(codec)])
+    header = magic + bytes([LAYOUTS.index(layout), CODECS.index(codec)])
     output.write(header)
     digest = sha256(header)
     counts: dict[str, int] = {}
-    for tag, (table, columns, _) in enumerate(TABLES, 1):
-        cursor = source_rows(connection, tag)
-        counts[table] = 0
-        while rows := cursor.fetchmany(block_rows):
-            raw = encode_rows(rows, layout, len(columns))
-            stored = compress(raw, codec)
-            if len(stored) > MAX_STORED:
-                raise BlockError("compressed block exceeds limit")
-            frame = FRAME.pack(tag, len(rows), len(raw), len(stored), sha256(raw).digest())
-            output.write(frame)
-            output.write(stored)
-            digest.update(frame)
-            digest.update(stored)
-            counts[table] += len(rows)
+    old_limit = connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, block_bytes)
+    try:
+        for tag, spec in enumerate(tables, 1):
+            table, columns, _ = spec
+            counts[table] = 0
+            for rows in _batches(table_rows(connection, spec), block_rows, block_bytes,
+                                 len(columns)):
+                raw = encode_rows(rows, layout, len(columns))
+                stored = compress(raw, codec)
+                if len(stored) > MAX_STORED:
+                    raise BlockError("compressed block exceeds limit")
+                frame = FRAME.pack(tag, len(rows), len(raw), len(stored), sha256(raw).digest())
+                output.write(frame)
+                output.write(stored)
+                digest.update(frame)
+                digest.update(stored)
+                counts[table] += len(rows)
+    finally:
+        connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, old_limit)
     output.write(FRAME.pack(0, 0, 0, 0, digest.digest()))
     return counts
 
 
-def _read_exact(stream: BinaryIO, n: int) -> bytes:
+def write_events(
+    connection: sqlite3.Connection,
+    output: IO[bytes],
+    layout: str,
+    codec: str,
+    block_rows: int = 4096,
+    block_bytes: int = DEFAULT_BLOCK_BYTES,
+) -> dict[str, int]:
+    return _write_stream(connection, output, layout, codec, block_rows, block_bytes, TABLES, MAGIC)
+
+
+def write_archive_rows(
+    connection: sqlite3.Connection,
+    output: IO[bytes],
+    codec: str,
+    block_rows: int = 4096,
+    block_bytes: int = DEFAULT_BLOCK_BYTES,
+) -> dict[str, int]:
+    return _write_stream(
+        connection, output, "column", codec, block_rows, block_bytes,
+        ARCHIVE_TABLES, ARCHIVE_MAGIC,
+    )
+
+
+def _read_exact(stream: IO[bytes], n: int) -> bytes:
     result = stream.read(n)
     if len(result) != n:
         raise BlockError("truncated event stream")
     return result
 
 
-def read_events(stream: BinaryIO) -> Iterator[tuple[int, Row]]:
-    """Consume to EOF to verify the footer. Do not publish partial decoded evidence."""
-    header = _read_exact(stream, len(MAGIC) + 2)
-    if header[:-2] != MAGIC or header[-2] >= len(LAYOUTS) or header[-1] >= len(CODECS):
+def _read_stream(
+    stream: IO[bytes], tables: Sequence[TableSpec], magic: bytes, strict_keys: bool,
+) -> Iterator[tuple[int, Row]]:
+    header = _read_exact(stream, len(magic) + 2)
+    if header[:-2] != magic or header[-2] >= len(LAYOUTS) or header[-1] >= len(CODECS):
         raise BlockError("unsupported event stream")
     layout, codec = LAYOUTS[header[-2]], CODECS[header[-1]]
     digest = sha256(header)
     last_tag = 1
+    previous: tuple[Any, ...] | None = None
     while True:
         frame = _read_exact(stream, FRAME.size)
         tag, count, raw_size, stored_size, expected = FRAME.unpack(frame)
@@ -324,10 +404,12 @@ def read_events(stream: BinaryIO) -> Iterator[tuple[int, Row]]:
             if count or raw_size or stored_size or expected != digest.digest() or stream.read(1):
                 raise BlockError("invalid stream footer")
             return
-        if not last_tag <= tag <= len(TABLES) or not 1 <= count <= MAX_ROWS:
+        if not last_tag <= tag <= len(tables) or not 1 <= count <= MAX_ROWS:
             raise BlockError("invalid table order or count")
         if not 0 < raw_size <= MAX_RAW or not 0 < stored_size <= MAX_STORED:
             raise BlockError("invalid frame size")
+        if last_tag != tag:
+            previous = None
         last_tag = tag
         stored = _read_exact(stream, stored_size)
         digest.update(frame)
@@ -335,5 +417,33 @@ def read_events(stream: BinaryIO) -> Iterator[tuple[int, Row]]:
         raw = decompress(stored, codec, raw_size)
         if sha256(raw).digest() != expected:
             raise BlockError("block digest mismatch")
-        for row in decode_rows(raw, count, len(TABLES[tag - 1][1]), layout):
+        _, columns, keys = tables[tag - 1]
+        rows = decode_rows(raw, count, len(columns), layout)
+        if strict_keys:
+            if sum(map(row_input_bytes, rows)) + 5 * len(columns) > MAX_RAW:
+                raise BlockError("decoded block exceeds input budget")
+            indexes = [next(i for i, (name, _) in enumerate(columns) if name == key)
+                       for key in keys]
+            for row in rows:
+                key_values = tuple(row[i] for i in indexes)
+                for i, value in zip(indexes, key_values, strict=True):
+                    if columns[i][1].startswith("TEXT"):
+                        if type(value) is not str:
+                            raise BlockError("invalid text key")
+                    elif type(value) is not int:
+                        raise BlockError("invalid integer key")
+                key: tuple[Any, ...] = key_values
+                if previous is not None and key <= previous:
+                    raise BlockError("duplicate or unordered row key")
+                previous = key
+        for row in rows:
             yield tag, row
+
+
+def read_events(stream: IO[bytes]) -> Iterator[tuple[int, Row]]:
+    """Consume to EOF to verify the footer. Do not publish partial decoded evidence."""
+    yield from _read_stream(stream, TABLES, MAGIC, False)
+
+
+def read_archive_rows(stream: IO[bytes]) -> Iterator[tuple[int, Row]]:
+    yield from _read_stream(stream, ARCHIVE_TABLES, ARCHIVE_MAGIC, True)

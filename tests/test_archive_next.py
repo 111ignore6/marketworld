@@ -1,0 +1,97 @@
+import io
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+from marketworld.benchmarks.profile import run_profile
+from marketworld.participants.service import RunManager
+from marketworld.storage.archive_next import archive_next, restore_next
+from marketworld.storage.event_blocks import BlockError, read_events, write_events
+from marketworld.storage.sqlite import SQLiteStore, StorageError
+from marketworld.storage.wire_schema import ARCHIVE_TABLES
+
+
+@pytest.mark.parametrize("codec", ["deflate", "zstd", "lz4"])
+def test_full_archive_exact_roundtrip(tmp_path: Path, codec: str) -> None:
+    if codec == "zstd":
+        pytest.importorskip("zstandard")
+    elif codec == "lz4":
+        pytest.importorskip("lz4.block")
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "full.mwn"
+    restored = tmp_path / "restore.sqlite3"
+    run_profile(source, pairs=10, workload="multi")
+    store = SQLiteStore(source)
+    try:
+        manager = RunManager(store)
+        manager.checkpoint_run("profile-persisted")
+        manager.advance_run("profile-persisted", 10)
+        with store.transaction() as db:
+            db.execute("INSERT INTO archived_runs VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       ("old", 1, b"x"*32, "a"*64, "a.zip", "b.zip", "today"))
+    finally:
+        store.close()
+    original = source.read_bytes()
+    result = archive_next(source, archive, codec=codec, block_rows=3, block_bytes=65536)
+    assert result["verified"]
+    assert result["tables"]["checkpoints"]["rows"] >= 1
+    assert result["tables"]["archived_runs"]["rows"] == 1
+    assert source.read_bytes() == original
+    assert restore_next(archive, restored)["verified"]
+    with closing(sqlite3.connect(source)) as a, closing(sqlite3.connect(restored)) as b:
+        for table, columns, keys in ARCHIVE_TABLES:
+            fields = ", ".join(name for name, _ in columns)
+            sql = f"SELECT {fields} FROM {table} ORDER BY {', '.join(keys)}"
+            assert a.execute(sql).fetchall() == b.execute(sql).fetchall()
+    with pytest.raises(FileExistsError):
+        restore_next(archive, restored)
+    with pytest.raises(FileExistsError):
+        archive_next(source, archive, codec=codec)
+
+
+def test_corruption_and_budget_fail_without_publication(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "full.mwn"
+    output = tmp_path / "bad.sqlite3"
+    bad = tmp_path / "bad.mwn"
+    run_profile(source, pairs=2)
+    archive_next(source, archive, codec="deflate")
+    with ZipFile(archive) as a, ZipFile(bad, "w") as b:
+        for name in a.namelist():
+            data = a.read(name)
+            if name == "evidence.mwa":
+                data = data[:-1] + bytes([data[-1] ^ 1])
+            b.writestr(name, data)
+    with pytest.raises(StorageError, match="checksum"):
+        restore_next(bad, output)
+    with pytest.raises(StorageError, match="limit|manifest"):
+        restore_next(archive, output, max_bytes=1)
+    assert not output.exists()
+    with pytest.raises((BlockError, sqlite3.DataError)):
+        archive_next(source, bad.with_suffix(".small"), codec="deflate", block_bytes=32)
+    assert not bad.with_suffix(".small").exists()
+
+
+def test_projection_splits_by_byte_budget(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    run_profile(source, pairs=10)
+    with closing(sqlite3.connect(source)) as connection:
+        connection.execute("BEGIN")
+        stream = io.BytesIO()
+        counts = write_events(connection, stream, "column", "deflate", block_bytes=4096)
+    assert len(list(read_events(io.BytesIO(stream.getvalue())))) == sum(counts.values())
+
+
+def test_source_schema_extension_refused(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "full.mwn"
+    run_profile(source, pairs=2)
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("CREATE TABLE unexpected (x TEXT)")
+        db.commit()
+    with pytest.raises(StorageError, match="unrecognized source tables"):
+        archive_next(source, output, codec="deflate")
+    assert not output.exists()

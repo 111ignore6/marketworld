@@ -4,6 +4,10 @@ on:
     branches: ["work/storage-next"]
     paths:
       - "src/marketworld/storage/event_blocks.py"
+      - "src/marketworld/storage/wire_schema.py"
+      - "src/marketworld/storage/archive_next.py"
+      - "src/marketworld/cli.py"
+      - "tests/test_archive_next.py"
       - "src/marketworld/benchmarks/event_blocks.py"
       - "tests/test_event_blocks.py"
       - "pyproject.toml"
@@ -30,6 +34,9 @@ jobs:
           python -m marketworld.benchmarks.profile --pairs 10000 --workload multi --database "$RUNNER_TEMP/next-multi.sqlite3" --json-output artifacts/source-multi.json
           python -m marketworld.benchmarks.event_blocks --database "$RUNNER_TEMP/next-matched.sqlite3" --json-output artifacts/blocks-matched.json
           python -m marketworld.benchmarks.event_blocks --database "$RUNNER_TEMP/next-multi.sqlite3" --json-output artifacts/blocks-multi.json
+          MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/next-matched.sqlite3" python -m marketworld.cli archive-db --output "$RUNNER_TEMP/next-legacy.zip" > artifacts/archive-legacy.json
+          MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/next-matched.sqlite3" python -m marketworld.cli archive-next --output "$RUNNER_TEMP/next-full.mwn" > artifacts/archive-next.json
+          python -m marketworld.cli restore-next --archive "$RUNNER_TEMP/next-full.mwn" --output "$RUNNER_TEMP/next-restored.sqlite3" > artifacts/restore-next.json
       - uses: actions/upload-artifact@v4
         with:
           name: storage-next-results

@@ -17,6 +17,8 @@ from marketworld.storage.archive import (
     reclaim_run,
     restore_database,
 )
+from marketworld.storage.archive_next import archive_next, restore_next
+from marketworld.storage.event_blocks import CODECS, DEFAULT_BLOCK_BYTES
 from marketworld.storage.sqlite import SQLiteStore
 
 
@@ -117,6 +119,16 @@ def _parser() -> argparse.ArgumentParser:
     reclaim.add_argument("--apply", action="store_true")
     reclaim.add_argument("--confirm-run-id")
     reclaim.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_RESTORE_BYTES)
+    next_archive = commands.add_parser("archive-next", help="create a verified full block archive")
+    next_archive.add_argument("--output", type=Path, required=True)
+    next_archive.add_argument("--codec", choices=CODECS, default="zstd")
+    next_archive.add_argument("--block-rows", type=int, default=4096)
+    next_archive.add_argument("--block-bytes", type=int, default=DEFAULT_BLOCK_BYTES)
+    next_archive.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_RESTORE_BYTES)
+    next_restore = commands.add_parser("restore-next", help="restore a full block archive")
+    next_restore.add_argument("--archive", type=Path, required=True)
+    next_restore.add_argument("--output", type=Path, required=True)
+    next_restore.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_RESTORE_BYTES)
     commands.add_parser("list-archived", help="list reclaimed run archive references")
     return parser
 
@@ -127,6 +139,20 @@ def main(argv: Sequence[str] | None = None) -> None:
     database_path = os.environ.get(
         "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
     )
+    if args.command in {"archive-next", "restore-next"}:
+        try:
+            next_result = (
+                archive_next(
+                    Path(database_path), args.output, codec=args.codec, block_rows=args.block_rows,
+                    block_bytes=args.block_bytes, max_bytes=args.max_bytes,
+                )
+                if args.command == "archive-next"
+                else restore_next(args.archive, args.output, args.max_bytes)
+            )
+            print(json.dumps(next_result, indent=2, ensure_ascii=False))
+        except Exception as exc:
+            parser.exit(2, f"marketworld: {type(exc).__name__}: {exc}\n")
+        return
     if args.command == "reclaim-run":
         try:
             reclaim_result = reclaim_run(
