@@ -35,6 +35,11 @@ jobs:
           python -m marketworld.benchmarks.profile --pairs 5000 --workload matched --database "$RUNNER_TEMP/mw-archive-source.sqlite3" --json-output artifacts/performance-profile-matched-5k.json
           MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/mw-archive-source.sqlite3" python -m marketworld.cli archive-db --output "$RUNNER_TEMP/mw-archive.zip" > artifacts/archive-create-5k.json
           python -m marketworld.cli restore-db --archive "$RUNNER_TEMP/mw-archive.zip" --output "$RUNNER_TEMP/mw-archive-restored.sqlite3" > artifacts/archive-restore-5k.json
+          MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/mw-archive-source.sqlite3" python -m marketworld.cli advance-run --run-id profile-persisted --until-tick 10 > /dev/null
+          MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/mw-archive-source.sqlite3" python -m marketworld.cli create-run --run-id other-run --seed 1 --duration-ticks 10 --instrument 'OTHER|Other|100' > /dev/null
+          MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/mw-archive-source.sqlite3" python -m marketworld.cli archive-run --run-id profile-persisted --output "$RUNNER_TEMP/mw-single.zip" > artifacts/archive-single-create-5k.json
+          python -m marketworld.cli restore-db --archive "$RUNNER_TEMP/mw-single.zip" --output "$RUNNER_TEMP/mw-single-restored.sqlite3" > artifacts/archive-single-restore-5k.json
+          python -m marketworld.benchmarks.storage_dictionary --database "$RUNNER_TEMP/mw-single-restored.sqlite3" --json-output artifacts/storage-dictionary-5k.json
           python -m marketworld.benchmarks.checkpoints --pairs 1000 --json-output artifacts/checkpoint-profile-1k.json
           python -m marketworld.benchmarks.checkpoints --pairs 5000 --json-output artifacts/checkpoint-profile-5k.json
           python -m marketworld.benchmarks.checkpoints --pairs 10000 --json-output artifacts/checkpoint-profile-10k.json

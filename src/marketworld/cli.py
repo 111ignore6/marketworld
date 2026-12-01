@@ -121,7 +121,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.command in {"archive-db", "archive-run", "restore-db"}:
         try:
             archive_result = (
-                archive_database(Path(database_path), args.output, run_id=getattr(args, "run_id", None))
+                archive_database(
+                    Path(database_path), args.output, run_id=getattr(args, "run_id", None)
+                )
                 if args.command in {"archive-db", "archive-run"}
                 else restore_database(args.archive, args.output, args.max_bytes)
             )

@@ -4,6 +4,7 @@ from zipfile import ZipFile
 
 import pytest
 
+from marketworld.benchmarks.storage_dictionary import run_dictionary_profile
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
@@ -178,3 +179,16 @@ def test_single_run_archive_rejects_nonterminal_unknown_and_bad_head(tmp_path: P
     with pytest.raises(StorageError, match="head differs"):
         archive_database(source, output, run_id="archive-run")
     assert not output.exists()
+
+
+def test_dictionary_profile_preserves_normalized_fills(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    _sample(source)
+    original = source.read_bytes()
+    result = run_dictionary_profile(source)
+    assert result["text"]["rows"] == 1
+    assert result["text"]["exact_rows_match"] is True
+    assert result["dictionary"]["rows"] == 1
+    assert result["dictionary"]["exact_rows_match"] is True
+    assert result["dictionary"]["symbols"] == 4
+    assert source.read_bytes() == original
