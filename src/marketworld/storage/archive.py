@@ -313,7 +313,12 @@ def _same_run_rows(
         for left, right in zip_longest(
             live.execute(sql, (run_id,)), archived.execute(sql, (run_id,))
         ):
-            if left != right:
+            if (
+                left is None
+                or right is None
+                or left != right
+                or tuple(map(type, left)) != tuple(map(type, right))
+            ):
                 raise StorageError(f"archive differs from live evidence: {table}")
             count += 1
         counts[table] = count
