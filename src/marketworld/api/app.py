@@ -3,7 +3,7 @@
 import os
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,6 +14,8 @@ from marketworld.participants.service import (
     ActionReceipt,
     AuthenticationError,
     AuthorizationError,
+    FillFeedUnavailableError,
+    FillPage,
     IdempotencyConflictError,
     OpenOrderNotFoundError,
     OwnOrderObservation,
@@ -99,6 +101,7 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
             "idempotency": "Idempotency-Key header required for mutating actions",
             "operations": [
                 "GET /api/v1/runs/{run_id}/observation",
+                "GET /api/v1/runs/{run_id}/fills",
                 "POST /api/v1/runs/{run_id}/orders",
                 "GET /api/v1/runs/{run_id}/orders/{order_id}",
                 "POST /api/v1/runs/{run_id}/orders/{order_id}/cancel",
@@ -117,6 +120,25 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except RunNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/v1/runs/{run_id}/fills", response_model=None, tags=["participant"])
+    def fills(
+        run_id: str,
+        principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
+        sequence: Annotated[int, Query(ge=1, le=2**63 - 1)] = 1,
+        trade_index: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
+        limit: Annotated[int, Query(ge=1, le=256)] = 128,
+    ) -> FillPage:
+        try:
+            return run_manager.fills(principal, sequence, trade_index, limit)
+        except AuthorizationError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except RunNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except FillFeedUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/api/v1/runs/{run_id}/orders", response_model=None, tags=["participant"])
     def submit_order(

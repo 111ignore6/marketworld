@@ -814,6 +814,37 @@ class SQLiteStore:
                     raise StorageError("participant registration is missing its participant ID")
                 yield participant_id
 
+    def participant_fill_rows(
+        self, run_id: str, participant_id: str, first: int, trade_index: int,
+        through: int, limit: int,
+    ) -> list[dict[str, object]]:
+        """Read a bounded timeline range using the existing trade primary key."""
+        if (
+            type(first) is not int or type(trade_index) is not int
+            or type(through) is not int or type(limit) is not int
+            or not 1 <= first <= through + 1 or not 0 <= trade_index <= 2**63 - 1
+            or through > 2**63 - 2 or through - first >= 2048
+            or not 1 <= limit <= 257
+        ):
+            raise ValueError("invalid fill range")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT sequence, trade_index, trade_id, instrument_id,
+                       buyer_id, seller_id, price_ticks, quantity,
+                       buy_order_id, sell_order_id, executed_at
+                FROM action_trades
+                WHERE run_id=? AND sequence>=? AND sequence<=?
+                  AND (sequence>? OR trade_index>=?)
+                  AND (buyer_id=? OR seller_id=?)
+                ORDER BY sequence, trade_index LIMIT ?
+                """,
+                (run_id, first, through, first, trade_index,
+                 participant_id, participant_id, limit),
+            )
+            return [dict(row) for row in rows]
+
     def iter_trade_records(
         self, run_id: str, through_sequence: int
     ) -> Iterator[dict[str, object]]:

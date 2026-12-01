@@ -64,6 +64,10 @@ class ReceiptNotFoundError(GatewayError):
     """No action receipt exists for the requested action identifier."""
 
 
+class FillFeedUnavailableError(GatewayError):
+    """The durable fill feed requires persistent evidence storage."""
+
+
 class OpenOrderNotFoundError(GatewayError):
     """No live order belongs to the requesting participant."""
 
@@ -114,6 +118,29 @@ class OwnOrderObservation:
     remaining_quantity: int
     reserved_cash_minor: int
     current_tick: int
+    market_revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class PrivateFill:
+    sequence: int
+    trade_index: int
+    trade_id: str
+    instrument_id: str
+    side: Side
+    order_id: str
+    price_ticks: int
+    quantity: int
+    executed_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class FillPage:
+    fills: tuple[PrivateFill, ...]
+    next_sequence: int
+    next_trade_index: int
+    head_sequence: int
+    has_more: bool
     market_revision: int
 
 
@@ -626,6 +653,55 @@ class RunManager:
                 reserved_cash_minor=reservation.cash_reserved_minor,
                 current_tick=run.current_tick,
                 market_revision=run.market_revision,
+            )
+
+    def fills(
+        self, principal: ParticipantPrincipal, sequence: int = 1,
+        trade_index: int = 0, limit: int = 128,
+    ) -> FillPage:
+        """Cursor-based private fill polling, including passive execution."""
+        if (
+            type(sequence) is not int or type(trade_index) is not int
+            or type(limit) is not int or not 1 <= sequence <= 2**63 - 1
+            or not 0 <= trade_index <= 2**63 - 1 or not 1 <= limit <= 256
+        ):
+            raise ValueError("invalid fill cursor or page size")
+        with self._lock:
+            self._require_scope(principal, self.OBSERVATION_SCOPE)
+            run = self._run_for(principal.run_id)
+            if self._store is None:
+                raise FillFeedUnavailableError("durable fill feed requires persistent storage")
+            self._check_fresh(run)
+            head = self._heads[principal.run_id]
+            if sequence > head + 1 or (sequence == head + 1 and trade_index != 0):
+                raise ValueError("fill cursor exceeds committed head")
+            through = min(head, sequence + 2047)
+            rows = self._store.participant_fill_rows(
+                principal.run_id, principal.participant_id,
+                sequence, trade_index, through, limit + 1,
+            )
+            fills = []
+            for row in rows[:limit]:
+                buy = row["buyer_id"] == principal.participant_id
+                fills.append(PrivateFill(
+                    sequence=cast(int, row["sequence"]),
+                    trade_index=cast(int, row["trade_index"]),
+                    trade_id=cast(str, row["trade_id"]),
+                    instrument_id=cast(str, row["instrument_id"]),
+                    side=Side.BUY if buy else Side.SELL,
+                    order_id=cast(str, row["buy_order_id"] if buy else row["sell_order_id"]),
+                    price_ticks=cast(int, row["price_ticks"]),
+                    quantity=cast(int, row["quantity"]),
+                    executed_at=cast(int, row["executed_at"]),
+                ))
+            if len(rows) > limit:
+                next_sequence = cast(int, rows[limit]["sequence"])
+                next_index = cast(int, rows[limit]["trade_index"])
+            else:
+                next_sequence, next_index = through + 1, 0
+            return FillPage(
+                tuple(fills), next_sequence, next_index, head,
+                next_sequence <= head, run.market_revision,
             )
 
     def receipt(
