@@ -49,7 +49,7 @@ Zstd 优先不是不可撤销的承诺；按数据和真实代价选择编码。
 
 ### SN1 当前实现与剩余门槛
 
-完整六表逻辑档案已实现，固定规范见 [storage-next-format-v1.md](storage-next-format-v1.md)，迭代报告 [SN1](iteration-storage-next-sn1-2026-12-01.md)。当前可在新文件还原 V8 热库及归档目录记录；已经回收的历史实验内容仍在外部档案，不会被新格式自动收集。完整归档创建时对同一只读快照逐字段比对重建数据库；校验清单、完整流、逐块和检查点摘要、原始哈希链与 RunManager 恢复，不修改原始库。输入字节预算不是进程硬 RSS；restore 总逻辑字节上限不是实际磁盘上限。现行回收仅接受原有 ZIP，.mwn 不用于热库删除。SN1 尚需独立历史格式 fixture、状态指纹/故障注入和规模验收，不视为已全部通过。
+完整六表逻辑档案已实现，固定规范见 [storage-next-format-v1.md](storage-next-format-v1.md)，迭代报告 [SN1](iteration-storage-next-sn1-2026-12-01.md)。当前可在新文件还原 V8 热库及归档目录记录；已经回收的历史实验内容仍在外部档案，不会被新格式自动收集。完整归档创建时对同一只读快照逐字段比对重建数据库；校验清单、完整流、逐块和检查点摘要、原始哈希链与 RunManager 恢复，不修改原始库。输入字节预算不是进程硬 RSS；restore 总逻辑字节上限不是实际磁盘上限。原有 ZIP 仍为默认回收格式；新增显式 .mwn 单实验回收候选，验收前不用于真实数据删除。SN1 尚需独立历史格式 fixture、状态指纹/故障注入和规模验收，不视为已全部通过。
 
 ### Native kernel decision
 
@@ -91,4 +91,13 @@ Prepared ledger candidate passed 230 default tests and controlled 20k-action rep
 
 Each stage records worker wall time, subprocess wall time, process peak RSS where available, sampled workspace logical file lengths and start/end/peak growth. Samples occur every 100ms and include staging files and SQLite sidecars inside the workspace; short-lived peaks may be missed, OS allocated blocks and external temp locations are excluded, and Windows RSS may be null. This is a lower bound, not a resource cap. Two-copy bytes is arithmetic, not an independently certified second copy. Generation includes existing profile tracing and is not a gateway throughput replacement. Final report retains all stages and evidence.
 
-CI matrix: 100k matched, 100k multi, 20k resting, 20k cancel; 1m matched remains explicitly requested. The new harness does not certify checkpoint-heavy, realistic long-tick, high-participant or multi-run scenarios. SN1/SN2 gates remain open until actual results are inspected; no hot-storage authority switch, evidence removal or .mwn-based reclaim.
+CI matrix: 100k matched, 100k multi, 20k resting, 20k cancel; 1m matched remains explicitly requested. The new harness does not certify checkpoint-heavy, realistic long-tick, high-participant or multi-run scenarios. SN1/SN2 gates remain open until actual results are inspected; no hot-storage authority switch or production evidence removal. The subsequent explicit per-run reclaim candidate is described below.
+
+
+### SN1/SN2 terminal-run reclaim candidate
+
+`archive-next --run-id ID --output FILE.mwn` copies exactly one completed/failed run into an isolated V8 snapshot, checks the source schema in the same read transaction, and reuses the full v1 verified encoder. No wire or SQLite schema change. The temporary snapshot increases staging space; optimize only after measuring it. Full database archives remain unchanged.
+
+`reclaim-run --format next` uses the existing transaction and catalog protocol. It requires distinct non-hard-linked copies with identical SHA-256, a successful standalone .mwn restore, an isolated single-run archive with no external archive catalog rows, exact live schema and row/value-type equality under the live lock, unchanged archive file hashes and a terminal run. Preview is default. Apply requires the matching run ID; catalog insert and deletion commit together or roll back together. Physical page reclamation remains a separate optimize-db operation. Legacy ZIP remains the default; no format auto-detection, no archive deletion, no online writer changes. Offline trusted files and independent storage are operator prerequisites. Directory crash durability and million-action reclaim are not certified.
+
+The new synthetic reclaim benchmark records before/after DB/WAL/SHM bytes, two archive copies, retained hot+cold bytes, six operation timings, and complete compact state fingerprint equality from a standalone backup restore. It retains all scratch outputs; boundary sizes are not peaks. Linux/Windows CI is configured, results not yet inspected. Do not apply the candidate to real runs before certification.
