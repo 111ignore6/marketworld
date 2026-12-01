@@ -369,3 +369,17 @@ python -m marketworld.scenarios.batch --plan examples/information-batch-plan.jso
 ```
 
 An optional case information file selects `marketworld-decision-window-v2` instead of v1. The operator-only information plan separates scheduled release time from quote-midpoint effect time, including public or entrant-tagged synthetic messages. A window receives only due messages, plus private own-side execution updates from the existing durable fill cursor (up to 256 per window, with backlog cursor and has_more). Reply with the exact protocol, round and observed revision. The original v1 request shape stays unchanged. No future schedule, numeric effect or full information file is sent over the protocol. The private information sidecar and its hash in the report support inspection; the market hash chain certifies market actions, not independently the exact news delivery transcript. The isolated single-entrant synthetic quote world is not a calibrated market, multi-entrant information-asymmetry test or security sandbox.
+
+### Operate, inspect and resume an independent batch
+
+Run from the installed Python environment in the repository:
+
+```bash
+python -m marketworld.scenarios.batch --plan examples/information-batch-plan.json --workdir runtime/operator-demo
+python -m marketworld.scenarios.batch_status --workdir runtime/operator-demo
+python -m marketworld.scenarios.batch --plan examples/information-batch-plan.json --workdir runtime/operator-demo --resume
+```
+
+New workspaces contain an operator-only batch-identity.json, one atomic result.json per attempted trial, a derived trials.jsonl and final batch-report.json. Resume requires the identical plan and canonical seeded manifest/information fingerprints. Completed/failed/timed-out trials are retained; an existing trial directory without a terminal result becomes interrupted (unknown elapsed time, no metrics), and only unstarted trials execute. Completed result records are cross-checked against the saved world report and DB existence, not a new full semantic verification. No recovery of a running agent's internal state or automatic retry. Legacy workspaces without this catalog cannot resume. A leftover .operator-lock requires operator confirmation that prior controller and descendants have exited before manual removal; never remove it to start competing controllers. The directory must be private and operator-trusted.
+
+The final report adds case_comparisons: five independent metric rankings by mean over the same seeds only when the entire case cohort is scored; ties share competition rank. Incomplete cohorts retain coverage and descriptive jointly scored paired differences/wins/ties/losses but receive no ranking. No composite or cross-case rank, inference, or official competition certification. status is a read-only best-effort snapshot and can be used while a batch runs.

@@ -201,3 +201,9 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Opt-in JSONL v2 timed information releases, independent quote midpoint effects, private execution updates and batch example; default regression tests passed.
 - [x] Add verified catalog admission and primary-key historical range seek in read-only hybrid recovery; new tests submitted.
 - [ ] Complete cross-platform V2 batch demo and seek benchmarks; audit information-delivery provenance and add realistic market policies, independent batch recovery and ranking.
+
+- [x] Implement operator-owned batch catalog, per-trial atomic results, explicit terminal interruption and remaining-trial resume, derived journal reconstruction and read-only status CLI.
+- [x] Implement per-case independent rankings only for complete cohorts, matched-seed descriptive comparisons with coverage and tie/direction validation.
+- [x] Default quality 351 passed after lint/type fixes; prior v2 and indexed history advanced cross-platform CI passed.
+- [ ] Confirm new full cross-platform CLI resume/demo, add real model/version provenance, mid-trial decision replay design and operator API/resource isolation.
+- [ ] Read second million final report before claiming new performance gains; target durable throughput and online seal separately.
