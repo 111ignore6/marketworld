@@ -116,11 +116,14 @@ def _parser() -> argparse.ArgumentParser:
     reclaim.add_argument("--run-id", required=True)
     reclaim.add_argument("--archive", type=Path, required=True)
     reclaim.add_argument("--backup", type=Path, required=True)
+    reclaim.add_argument("--format", choices=("sqlite", "next"), default="sqlite",
+                         help="archive format; use next for Storage Next .mwn files")
     reclaim.add_argument("--apply", action="store_true")
     reclaim.add_argument("--confirm-run-id")
     reclaim.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_RESTORE_BYTES)
     next_archive = commands.add_parser("archive-next", help="create a verified full block archive")
     next_archive.add_argument("--output", type=Path, required=True)
+    next_archive.add_argument("--run-id", help="archive only this terminal experiment")
     next_archive.add_argument("--codec", choices=CODECS, default="zstd")
     next_archive.add_argument("--block-rows", type=int, default=4096)
     next_archive.add_argument("--block-bytes", type=int, default=DEFAULT_BLOCK_BYTES)
@@ -144,7 +147,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             next_result = (
                 archive_next(
                     Path(database_path), args.output, codec=args.codec, block_rows=args.block_rows,
-                    block_bytes=args.block_bytes, max_bytes=args.max_bytes,
+                    block_bytes=args.block_bytes, max_bytes=args.max_bytes, run_id=args.run_id,
                 )
                 if args.command == "archive-next"
                 else restore_next(args.archive, args.output, args.max_bytes)
@@ -158,6 +161,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             reclaim_result = reclaim_run(
                 Path(database_path), args.archive, args.backup, args.run_id,
                 apply=args.apply, confirm_run_id=args.confirm_run_id, max_bytes=args.max_bytes,
+                archive_format=args.format,
             )
             print(json.dumps(reclaim_result, indent=2, ensure_ascii=False))
         except Exception as exc:
