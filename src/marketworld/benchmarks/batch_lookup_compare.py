@@ -19,7 +19,7 @@ from marketworld.storage import evidence_reader
 from marketworld.storage.event_blocks import Row
 from marketworld.storage.evidence_reader import MAX_LOOKUP_BATCH, EvidenceReader
 from marketworld.storage.hybrid_direct import build_hybrid_direct
-from marketworld.storage.sealed_range import RangeBlock
+from marketworld.storage.sealed_range import RangeBlock, decode_range
 
 
 def compare(root: Path, pairs: int = 50000, repeats: int = 3) -> dict[str, Any]:
@@ -52,7 +52,7 @@ def compare(root: Path, pairs: int = 50000, repeats: int = 3) -> dict[str, Any]:
             (RUN_ID, pid, aid),
         ).fetchone() for pid, aid in keys)
     samples: dict[str, list[dict[str, Any]]] = {"scalar": [], "batch": []}
-    original = evidence_reader.decode_range
+    original = decode_range
     for repeat in range(repeats):
         for method in ("scalar", "batch") if repeat % 2 == 0 else ("batch", "scalar"):
             calls = 0
