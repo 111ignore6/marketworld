@@ -8,7 +8,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any
 
-PROTOCOL = "marketworld-decision-window-v1"
+PROTOCOLS = {"marketworld-decision-window-v1", "marketworld-decision-window-v2"}
 
 
 def choose(request: dict[str, Any], policy: str) -> list[dict[str, Any]]:
@@ -31,10 +31,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     for line in sys.stdin:
         request = json.loads(line)
-        if request["protocol"] != PROTOCOL:
+        if request["protocol"] not in PROTOCOLS:
             raise ValueError("unsupported decision protocol")
         reply = {
-            "protocol": PROTOCOL,
+            "protocol": request["protocol"],
             "round": request["round"],
             "observed_revision": request["observation"]["market_revision"],
             "actions": choose(request, args.policy),

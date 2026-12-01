@@ -19,12 +19,18 @@ from marketworld.evaluation.metrics import EvaluationInputError
 from marketworld.market.models import Side
 from marketworld.participants.service import ActionReceipt, RunManager
 from marketworld.runs.experiment import RunStatus
+from marketworld.scenarios.information import (
+    InformationPlan,
+    InformationSchedule,
+    load_information,
+)
 from marketworld.scenarios.manifest import MAX_REFERENCE_ACTIONS, ScenarioManifest
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.scenarios.reference import load_manifest
 from marketworld.storage.sqlite import SQLiteStore
 
 PROTOCOL = "marketworld-decision-window-v1"
+PROTOCOL_V2 = "marketworld-decision-window-v2"
 ENTRANT = "entrant"
 PROVIDER = "window-provider"
 MAX_ACTIONS = 16
@@ -54,7 +60,7 @@ WindowAction = Annotated[Submit | Cancel, Field(discriminator="kind")]
 
 
 class Decision(WindowModel):
-    protocol: Literal["marketworld-decision-window-v1"]
+    protocol: Literal["marketworld-decision-window-v1", "marketworld-decision-window-v2"]
     round: Annotated[int, Field(gt=0)]
     observed_revision: Annotated[int, Field(ge=0)]
     actions: Annotated[tuple[WindowAction, ...], Field(max_length=MAX_ACTIONS)]
@@ -73,6 +79,7 @@ def run_windows(
     root: Path,
     decide: DecisionProvider,
     run_id: str = "interactive",
+    *, information: InformationPlan | None = None,
 ) -> dict[str, Any]:
     """One entrant, one isolated market, deterministic logical-time arbitration.
 
@@ -87,15 +94,28 @@ def run_windows(
     manifest = ScenarioManifest.model_validate_json(canonical)
     if manifest.rounds * (MAX_ACTIONS + 4 * len(manifest.instruments)) > MAX_REFERENCE_ACTIONS:
         raise ValueError("decision-window action budget exceeded")
+    protocol = PROTOCOL_V2 if information is not None else PROTOCOL
+    information_json = None
+    schedule = None
+    if information is not None:
+        information_json = information.canonical()
+        information = InformationPlan.model_validate_json(information_json)
+        information.validate_for(manifest)
+        schedule = InformationSchedule(information)
     config = manifest.experiment(run_id)
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
     (root / "manifest.json").write_text(canonical + "\n", encoding="utf-8")
+    if information_json is not None:
+        (root / "information.json").write_text(information_json + "\n", encoding="utf-8")
     db = root / "market.sqlite3"
     store = SQLiteStore(db)
     started = time.perf_counter()
     entrant_actions = accepted = fills = provider_actions = 0
     previous_receipts: list[dict[str, Any]] = []
+    fill_sequence, fill_index = 1, 0
+    fill_count_delivered = 0
+    news_count_delivered = 0
     try:
         manager = RunManager(store)
         run = manager.create_run(config)
@@ -122,6 +142,7 @@ def run_windows(
         for index in range(1, manifest.rounds + 1):
             tick = index * policy.interval_ticks
             manager.advance_run(run_id, tick)
+            news, shifts = schedule.advance(tick) if schedule is not None else ([], {})
             quotes: list[str] = []
             for instrument_index, item in enumerate(manifest.instruments):
                 instrument = item.instrument_id
@@ -131,7 +152,10 @@ def run_windows(
                 spread = policy.half_spread_ticks
                 midpoint = min(
                     item.max_price_ticks - spread,
-                    max(item.min_price_ticks + spread, mid[instrument] + move),
+                    max(
+                        item.min_price_ticks + spread,
+                        mid[instrument] + move + shifts.get(instrument, 0),
+                    ),
                 )
                 mid[instrument] = midpoint
                 if run.snapshot(instrument).trading_halted:
@@ -148,19 +172,33 @@ def run_windows(
                     quotes.append(order)
             observation = manager.observation(entrant)
             request = {
-                "protocol": PROTOCOL,
+                "protocol": protocol,
                 "round": index,
                 "tick": tick,
                 "max_actions": MAX_ACTIONS,
                 "observation": asdict(observation),
                 "previous_receipts": previous_receipts,
             }
+            if schedule is not None:
+                page = manager.fills(entrant, fill_sequence, fill_index, limit=256)
+                private_fills = [asdict(fill) for fill in page.fills]
+                for fill in private_fills:
+                    fill["order_id"] = fill["order_id"].removeprefix("entrant:")
+                request["news"] = news
+                request["execution_updates"] = {
+                    "fills": private_fills, "has_more": page.has_more,
+                    "next_sequence": page.next_sequence,
+                    "next_trade_index": page.next_trade_index,
+                }
+                fill_sequence, fill_index = page.next_sequence, page.next_trade_index
+                fill_count_delivered += len(private_fills)
+                news_count_delivered += len(news)
             reply = decide(request)
             if not isinstance(reply, str) or len(reply) > MAX_REPLY_CHARS:
                 raise ValueError("decision response exceeds protocol budget")
             decision = Decision.model_validate_json(reply)
             if (
-                decision.round != index
+                decision.protocol != protocol or decision.round != index
                 or decision.observed_revision != observation.market_revision
             ):
                 raise ValueError("decision does not match current observation window")
@@ -179,7 +217,11 @@ def run_windows(
                 entrant_actions += 1
                 accepted += int(receipt.accepted)
                 fills += len(receipt.trades)
-                previous_receipts.append(_public_receipt(receipt))
+                public = _public_receipt(receipt)
+                if schedule is not None:
+                    # V2 sends private fill details through the separate feed.
+                    public["fill_count"] = len(public.pop("trades"))
+                previous_receipts.append(public)
             # Quotes can have filled against entrant resting orders or actions.
             # Cancel all quote IDs through the ordinary gateway; a missing/filled
             # quote is a legitimate durable rejection, not a fabricated success.
@@ -189,6 +231,12 @@ def run_windows(
         manager.advance_run(run_id, config.duration_ticks)
         if run.status is not RunStatus.COMPLETED or not store.verify_hash_chain(run_id):
             raise RuntimeError("interactive experiment did not complete or verify")
+        final_updates = None
+        if schedule is not None:
+            page = manager.fills(entrant, fill_sequence, fill_index, limit=256)
+            final_updates = asdict(page)
+            for fill in final_updates["fills"]:
+                fill["order_id"] = fill["order_id"].removeprefix("entrant:")
         state = _state_fingerprint(run.export_state(include_journal=False))
         metrics: dict[str, Any] | None = None
         evaluation_error: str | None = None
@@ -209,7 +257,7 @@ def run_windows(
     finally:
         reopened.close()
     report = {
-        "protocol": PROTOCOL, "report_version": 1, "run_id": run_id,
+        "protocol": protocol, "report_version": 1, "run_id": run_id,
         "scenario_id": manifest.scenario_id,
         "manifest_sha256": sha256(canonical.encode("utf-8")).hexdigest(),
         "state_fingerprint": state, "recovery_verified": True,
@@ -222,6 +270,14 @@ def run_windows(
         "wall_seconds_including_decisions_and_recovery": time.perf_counter() - started,
         "scope": "single entrant isolated quote-window-v1; not leaderboard certified",
     }
+    if information_json is not None:
+        report.update({
+            "information_sha256": sha256(information_json.encode("utf-8")).hexdigest(),
+            "news_delivered": news_count_delivered,
+            "execution_updates_delivered": fill_count_delivered,
+            "final_execution_updates": final_updates,
+            "scope": "single entrant isolated quote-window-v2; synthetic information shocks",
+        })
     with (root / "report.json").open("x", encoding="utf-8") as output:
         json.dump(report, output, indent=2, sort_keys=True, allow_nan=False)
         output.write("\n")
@@ -245,11 +301,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--workdir", type=Path, required=True)
     parser.add_argument("--run-id", default="interactive")
+    parser.add_argument("--information", type=Path)
     args = parser.parse_args(argv)
     try:
         report = run_windows(
             load_manifest(args.manifest), args.workdir,
             stdio_decider(sys.stdin, sys.stdout), args.run_id,
+            information=load_information(args.information) if args.information else None,
         )
         print(json.dumps({"type": "completed", "report": report}, allow_nan=False), flush=True)
     except Exception as exc:

@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from marketworld.evaluation.metrics import METRIC_DEFINITIONS
+from marketworld.scenarios.information import InformationPlan, load_information
 from marketworld.scenarios.manifest import (
     MAX_MANIFEST_BYTES,
     MAX_REFERENCE_ACTIONS,
@@ -35,6 +36,7 @@ class Case(BatchModel):
     case_id: ID
     manifest: Annotated[str, Field(min_length=1, max_length=4096)]
     seeds: Annotated[tuple[Seed, ...], Field(min_length=1, max_length=32)]
+    information: Annotated[str, Field(min_length=1, max_length=4096)] | None = None
 
     @model_validator(mode="after")
     def unique_seeds(self) -> Case:
@@ -117,21 +119,29 @@ def run_batch(plan: BatchPlan, base: Path, root: Path) -> dict[str, Any]:
     No secret values or command arguments are copied to public reports.
     """
     plan = BatchPlan.model_validate_json(plan.model_dump_json())
-    prepared: list[tuple[Case, int, ScenarioManifest]] = []
+    prepared: list[tuple[Case, int, ScenarioManifest, InformationPlan | None]] = []
     for case in plan.cases:
         manifest = load_manifest((base / case.manifest).resolve(strict=True))
         if manifest.rounds * (MAX_ACTIONS + 4 * len(manifest.instruments)) > MAX_REFERENCE_ACTIONS:
             raise ValueError("scenario exceeds decision-window action budget")
+        information = (
+            load_information((base / case.information).resolve(strict=True))
+            if case.information is not None else None
+        )
+        if information is not None:
+            information.validate_for(manifest)
         for seed in case.seeds:
             data = manifest.model_dump(mode="json")
             data["seed"] = seed
-            prepared.append((case, seed, ScenarioManifest.model_validate_json(json.dumps(data))))
+            prepared.append((
+                case, seed, ScenarioManifest.model_validate_json(json.dumps(data)), information,
+            ))
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
     trials: list[dict[str, Any]] = []
     started = time.perf_counter()
     with (root / "trials.jsonl").open("x", encoding="utf-8") as journal:
-        for case, seed, manifest in prepared:
+        for case, seed, manifest, information in prepared:
             for entrant in plan.entrants:
                 number = len(trials) + 1
                 trial_root = root / f"trial-{number:04d}"
@@ -151,12 +161,16 @@ def run_batch(plan: BatchPlan, base: Path, root: Path) -> dict[str, Any]:
                     with ProcessDecider(
                         entrant.command, agent_root, entrant.timeout_seconds,
                     ) as decide:
-                        report = run_windows(manifest, trial_root / "world", decide)
+                        report = run_windows(
+                            manifest, trial_root / "world", decide, information=information,
+                        )
                     row.update({
                         "status": "scored" if report["independent_metrics"] else "unscored",
                         "metrics": report["independent_metrics"],
                         "evaluation_error": report["evaluation_error"],
                         "manifest_sha256": report["manifest_sha256"],
+                        "decision_protocol": report["protocol"],
+                        "information_sha256": report.get("information_sha256"),
                         "state_fingerprint": report["state_fingerprint"],
                         "recovery_verified": report["recovery_verified"],
                         "entrant_actions": report["entrant_actions"],

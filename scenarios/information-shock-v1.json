@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "orders-growth",
+      "instrument_id": "ACME",
+      "release_tick": 3,
+      "effect_tick": 5,
+      "midpoint_shift_ticks": 60,
+      "audience": "public",
+      "headline": "ACME reports rising order backlog",
+      "text": "Synthetic company announcement: new orders exceed the previous period."
+    },
+    {
+      "event_id": "input-cost-risk",
+      "instrument_id": "BETA",
+      "release_tick": 12,
+      "effect_tick": 13,
+      "midpoint_shift_ticks": -40,
+      "audience": "entrant",
+      "headline": "Input cost pressure emerges",
+      "text": "Synthetic private research note: suppliers are reporting higher input prices."
+    }
+  ]
+}
