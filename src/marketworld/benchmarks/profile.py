@@ -31,7 +31,7 @@ from marketworld.storage.sqlite import SQLiteStore
 
 INSTRUMENT_ID = "MW-PROFILE"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 5
+PROFILE_VERSION = 6
 WORKLOADS = ("matched", "resting", "cancel", "multi")
 
 

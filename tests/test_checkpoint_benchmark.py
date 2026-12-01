@@ -17,7 +17,7 @@ def test_checkpoint_profile_compares_identical_recovery_states(tmp_path: Path) -
     assert isinstance(recovery, dict)
     assert isinstance(equivalence, dict)
 
-    assert report["profile_version"] == 8
+    assert report["profile_version"] == 9
     assert workload["actions"] == 12
     assert checkpoint["prefix_actions"] == 6
     assert checkpoint["suffix_actions"] == 6
