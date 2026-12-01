@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Iterable, Iterator
 from typing import cast
 
+from marketworld.storage import action_locator
 from marketworld.storage.event_blocks import Row
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
@@ -18,6 +19,7 @@ from marketworld.storage.sealed_range import (
 )
 
 VERSION = 9
+SUPPORTED_VERSIONS = (VERSION, action_locator.FINGERPRINT_VERSION)
 # Bound retained decoded input; this is not a process RSS limit.
 CACHE_RAW_BYTES = 2 * 1024 * 1024
 CACHE_ROWS = 4096
@@ -29,8 +31,19 @@ class EvidenceReader:
     def __init__(self, db: sqlite3.Connection, run_id: str) -> None:
         if not db.in_transaction:
             raise SealError("evidence reader requires a read transaction")
-        if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
-            raise SealError("evidence reader requires isolated schema v9")
+        self.version: int = db.execute("PRAGMA user_version").fetchone()[0]
+        if self.version not in SUPPORTED_VERSIONS:
+            raise SealError("evidence reader requires isolated hybrid schema v9 or v10")
+        expected_locator = (
+            "sealed_actions" if self.version == VERSION else "sealed_action_fingerprints"
+        )
+        locator_tables = {row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name IN ('sealed_actions','sealed_action_fingerprints')"
+        )}
+        if locator_tables != {expected_locator}:
+            raise SealError("hybrid action locator layout mismatch")
+        self._locator_table = expected_locator
         self.db = db
         self.run_id = run_id
         self._cached_block: RangeBlock | None = None
@@ -244,24 +257,71 @@ class EvidenceReader:
             raise SealError("sealed point row or committed head mismatch")
         return row
 
+    def locator_count(self) -> int:
+        row = self.db.execute(
+            f"SELECT COUNT(*) FROM {self._locator_table} WHERE run_id=?", (self.run_id,),
+        ).fetchone()
+        return int(row[0])
+
+    def locator_contains(self, participant_id: str, action_id: str, sequence: int) -> bool:
+        """Verify an already decoded original key's exact locator mapping."""
+        if self.version == VERSION:
+            row = self.db.execute(
+                "SELECT sequence FROM sealed_actions WHERE run_id=? "
+                "AND participant_id=? AND action_id=?",
+                (self.run_id, participant_id, action_id),
+            ).fetchone()
+            return row is not None and row[0] == sequence
+        fingerprint = action_locator.action_fingerprint(participant_id, action_id)
+        return self.db.execute(
+            "SELECT 1 FROM sealed_action_fingerprints WHERE run_id=? "
+            "AND fingerprint=? AND sequence=?",
+            (self.run_id, fingerprint, sequence),
+        ).fetchone() is not None
+
+    def sealed_action_sequence(self, participant_id: str, action_id: str) -> int | None:
+        """Return an exact hit, checking original IDs for every fingerprint collision."""
+        if self.version == VERSION:
+            sealed = self.db.execute(
+                "SELECT sequence FROM sealed_actions WHERE run_id=? "
+                "AND participant_id=? AND action_id=?",
+                (self.run_id, participant_id, action_id),
+            ).fetchone()
+            return int(sealed[0]) if sealed else None
+        fingerprint = action_locator.action_fingerprint(participant_id, action_id)
+        match: int | None = None
+        for locator in self.db.execute(
+            "SELECT sequence FROM sealed_action_fingerprints WHERE run_id=? "
+            "AND fingerprint=? ORDER BY sequence",
+            (self.run_id, fingerprint),
+        ):
+            sequence = int(locator[0])
+            if not 1 <= sequence <= self.prefix:
+                raise SealError("fingerprint locator points outside sealed prefix")
+            row = self.timeline_at(sequence)
+            if row is None or not isinstance(row[4], str) or not isinstance(row[5], str):
+                raise SealError("fingerprint locator lacks original action identity")
+            if action_locator.action_fingerprint(row[4], row[5]) != fingerprint:
+                raise SealError("fingerprint locator differs from original action")
+            if row[4:6] == (participant_id, action_id):
+                if match is not None:
+                    raise SealError("duplicate exact action identity in sealed prefix")
+                match = sequence
+        return match
+
     def action(self, participant_id: str, action_id: str) -> Row | None:
         """Find exact raw receipt evidence, including rejected requests."""
-        sealed = self.db.execute(
-            "SELECT sequence FROM sealed_actions WHERE run_id=? "
-            "AND participant_id=? AND action_id=?",
-            (self.run_id, participant_id, action_id),
-        ).fetchone()
+        sealed = self.sealed_action_sequence(participant_id, action_id)
         hot = self.db.execute(
             "SELECT sequence FROM timeline WHERE run_id=? AND participant_id=? AND action_id=?",
             (self.run_id, participant_id, action_id),
         ).fetchone()
-        if sealed and hot:
+        if sealed is not None and hot:
             raise SealError("duplicate action key across sealed and hot storage")
-        match = sealed if sealed else hot
-        if match is None:
+        sequence = sealed if sealed is not None else (int(hot[0]) if hot else None)
+        if sequence is None:
             return None
-        sequence = match[0]
-        if (sequence <= self.prefix) != bool(sealed):
+        if (sequence <= self.prefix) != (sealed is not None):
             raise SealError("action locator points outside its storage range")
         row = self.timeline_at(sequence)
         if row is None or row[4:6] != (participant_id, action_id):
