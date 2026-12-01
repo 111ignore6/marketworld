@@ -178,3 +178,7 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Verify post-duplicate-read fix in 10k paired benchmarks on Linux and Windows; V10 point cost now near V9, direct recovery still slower.
 - [x] Implement bounded 128-key locator verification join with exact collision and hot duplicate checks; local isolated microbenchmark shows 2.60x verification throughput. Full project tests and end-to-end gains pending.
 - [ ] Read actual million report and diagnose failed thresholds; repeat on optimized branch only after correctness. Distinguish retained file sizes from experimental peak disk, and actual online runtime from isolated candidates.
+
+- [x] Batched locator verification cross-platform correctness (322 passed); retain measured recovery performance gap.
+- [x] Implement private HTTP live-order exact lookup and bounded verified registration reuse; new regression tests submitted, final CI pending.
+- [ ] Inspect pinned million-scale result; optimize block lookup and remaining recovery passes using measurements, then repeat scale gate.

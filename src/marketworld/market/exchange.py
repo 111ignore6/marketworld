@@ -5,7 +5,10 @@ from dataclasses import dataclass
 from threading import RLock
 
 from marketworld.market.accounting import (
-    AccountState, JournalEntry, OrderReservation, PortfolioLedger,
+    AccountState,
+    JournalEntry,
+    OrderReservation,
+    PortfolioLedger,
 )
 from marketworld.market.models import Order, Trade
 from marketworld.market.order_book import OrderBook

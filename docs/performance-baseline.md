@@ -379,3 +379,18 @@ The V10 lookup penalty is now small in this paired workload (Linux +3.78% short/
 Initial million-action certification e8a51855 run 46614923134: single four-instrument short-ID source, 500,000 fills, full .mwn archive, separate V8 restore, V9/V10 90%-prefix variants, direct recovery fingerprints all compared with live source. No tracemalloc on generation; every 128th pair sampled for latency. 9 fresh subprocesses with 100 ms workspace sampling (visible logical lengths, lower bound), per-stage RSS where available. Decimal thresholds: cold 100/70 MB, candidate V9 200 MB/V10 stretch 150 MB, direct V9 <=60 s/V10 stretch <=30 s, durable 5k/10k actions/s, sampled lab peak <=1 GB. Correctness failure aborts; performance misses remain explicit in report. Lab holds source, cold, restored and both hybrid variants simultaneously; lab disk target differs from retained one-layout cost. At handoff quality passed; scale still running, no final result available.
 
 Optimization f319695: exact locator verification batches at most 128 original identities using CTE VALUES and indexed join, maintains cardinality, exact full identity collision checks, hot duplicate detection and read snapshot. 100,000-key independent in-memory SQLite 3.46.1 microbenchmark on the development container, five alternating samples: scalar median 0.223306169 s, batch 0.086017308 s (61.48% less time, 2.60x lookup-verification throughput). EXPLAIN QUERY PLAN shows primary-key lookup per wanted row. This only measures SQL/driver verification substep on synthetic short keys, not end-to-end hybrid recovery. New project CI pending; do not apply to the pinned million baseline.
+
+## Locator batching follow-up
+
+[CI 46615268051](https://github.com/111ignore6/marketworld/actions/runs/46615268051), f319695, jobs 142530660427/142530659728: both success, 322 passed /15 optional skips /1 warning. The 10k advanced benchmark after batched verification (same-run comparisons, not controlled cross-commit speedups):
+
+| OS / IDs | V8 recovery s | V9 recovery s | V10 recovery s | V9 lookup s | V10 lookup s |
+|---|---:|---:|---:|---:|---:|
+| Linux short | .859264 | 1.203791 | 1.354051 | .074499 | .076761 |
+| Linux long | .875152 | 1.241168 | 1.388040 | .125297 | .127970 |
+| Windows short | .512257 | .721565 | .813953 | .065901 | .067431 |
+| Windows long | .479156 | .691822 | .766423 | .132339 | .120998 |
+
+Exact evidence tests pass, but no isolated paired across-commit end-to-end improvement established; hybrid recovery still slower. In particular the V10 cost relative to V9 needs further analysis. The million certification 46614923134 pinned to e8a51855 was still in progress at this handoff; no final scale result was available.
+
+fc5c81e removes a redundant registration-only full prefix scan during checkpoint journal reconstruction for a read-only verified hybrid snapshot. Cache at most 4096 registration sequence/ID pairs for one run, discard on verification failure/start, fall back to the original scan on overflow. Every event hash, locator proof, checkpoint and semantic validation remains mandatory. Test checks cached/fallback output and call counts against V8; end-to-end improvement not yet measured.
