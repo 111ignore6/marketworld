@@ -5,7 +5,7 @@ from random import Random
 
 import pytest
 
-from marketworld.benchmarks.column_selection_compare import legacy_integer_column
+from marketworld.benchmarks.column_selection_compare import compare, legacy_integer_column
 from marketworld.storage import event_blocks
 
 
@@ -35,3 +35,15 @@ def test_integer_column_exact_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_integer_column_rejects_overflow(value: int) -> None:
     with pytest.raises(struct.error):
         event_blocks._column([0, value])
+
+
+def test_column_comparison_reports_separate_peak_allocations() -> None:
+    report = compare(count=256, repeats=1, loops=1)
+
+    assert report["exact_bytes"] is True
+    assert "not process RSS" in report["memory_note"]
+    for result in report["cases"].values():
+        traced = result["traced_peak_python_bytes"]
+        assert traced["legacy"] > 0
+        assert traced["candidate"] > 0
+        assert traced["legacy_over_candidate"] > 0

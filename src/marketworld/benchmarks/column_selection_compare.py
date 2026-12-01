@@ -2,16 +2,33 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import statistics
 import time
-from collections.abc import Sequence
+import tracemalloc
+from collections.abc import Callable, Sequence
 from random import Random
 from typing import Any
 from unittest.mock import patch
 
 from marketworld.storage import event_blocks
-from marketworld.storage.event_blocks import I64, U32, _bits, _pack, _scalar, _zigzag
+from marketworld.storage.event_blocks import I64, U32, Value, _bits, _pack, _scalar, _zigzag
+
+
+def _peak_traced_python_bytes(call: Callable[[], bytes]) -> int:
+    """Measure one encoder call separately from timing, excluding its input."""
+    if tracemalloc.is_tracing():
+        raise RuntimeError("peak allocation measurement requires an inactive tracer")
+    gc.collect()
+    tracemalloc.start()
+    try:
+        output = call()
+        _, peak_bytes = tracemalloc.get_traced_memory()
+        del output
+        return peak_bytes
+    finally:
+        tracemalloc.stop()
 
 
 def legacy_integer_column(values: Sequence[int]) -> bytes:
@@ -74,13 +91,30 @@ def compare(count: int = 4096, repeats: int = 7, loops: int = 40) -> dict[str, A
                     samples[method].append((time.perf_counter() - started) / loops)
             before = statistics.median(samples["legacy"])
             after = statistics.median(samples["candidate"])
+            def legacy_call(current: Sequence[int] = values) -> bytes:
+                return legacy_integer_column(current)
+
+            def candidate_call(current: Sequence[Value] = values) -> bytes:
+                return event_blocks._column(current)
+
+            legacy_peak = _peak_traced_python_bytes(legacy_call)
+            candidate_peak = _peak_traced_python_bytes(candidate_call)
             results[name] = {
                 "tag": expected[0], "bytes": len(expected),
                 "legacy_seconds": before, "candidate_seconds": after,
                 "speedup": before / after,
+                "traced_peak_python_bytes": {
+                    "legacy": legacy_peak,
+                    "candidate": candidate_peak,
+                    "legacy_over_candidate": legacy_peak / candidate_peak,
+                },
             }
     return {"count": count, "repeats": repeats, "loops": loops,
-            "exact_bytes": True, "cases": results}
+            "exact_bytes": True, "cases": results,
+            "memory_note": (
+                "Peak Python allocations are measured in separate calls; input values "
+                "are excluded. This is not process RSS and excludes native allocations."
+            )}
 
 
 def main(argv: Sequence[str] | None = None) -> None:

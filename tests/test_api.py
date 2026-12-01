@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from marketworld.api.app import create_app
+from marketworld.api.app import app, create_app
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
@@ -30,6 +30,10 @@ def make_client(
 
 def auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+def test_imported_app_uses_in_memory_store() -> None:
+    assert app.state.run_manager._store.path == ":memory:"
 
 
 def test_observation_is_scoped_to_authenticated_participant() -> None:
