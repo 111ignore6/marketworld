@@ -141,6 +141,7 @@ class _HybridReadStore(SQLiteStore):
                     or previous != reader.head_hash or locator_count != count
                 ):
                     return False
+                reader.verify_locator_collisions()
                 self._markers[run_id] = marker
                 return True
             except (SealError, StorageError, ValueError, TypeError, sqlite3.Error):
