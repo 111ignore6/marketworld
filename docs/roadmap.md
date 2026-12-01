@@ -160,3 +160,8 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Implement bounded empirical field entropy and actual codec-cost diagnostics; add isolated V9 bounded single-block decoded cache and direct point indexing with decode-call tests.
 - [ ] Inspect reference/entropy and hybrid CI results; use measured entropy and real workload distributions to choose next codec/index experiments; benchmark point-read latency and memory before production promotion.
 - [ ] Maintain three parallel delivery tracks (storage research and architecture, measured compute performance, complete backend functionality). No indefinite blocking of independent features by acceptance of other tracks.
+
+- [x] Implement isolated single-entrant JSONL decision windows, strict round/revision-bound action batches, ordinary durable receipts, restart verification and standalone example client.
+- [ ] Certify external protocol, add own-open-order/async fill visibility, wall-clock budget and failure policy, external process isolation and resumable decision controller.
+- [x] Implement single-pass hybrid timeline/fill iterator and bounded FK-safe reconstruction batches, add exact-evidence paired scan profiler and decode-count regression.
+- [ ] Inspect actual platform CI, certify direct semantic V9 replay and incremental sealing; measure end-to-end performance and compact exact action-index candidates separately. No new capacity reduction claimed for merged read path.
