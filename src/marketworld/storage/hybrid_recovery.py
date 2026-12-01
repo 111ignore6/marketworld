@@ -37,6 +37,7 @@ class _HybridReadStore(SQLiteStore):
         self._lock = RLock()
         self._closed = False
         self._markers: dict[str, int | None] = {}
+        self._admitted_reader: EvidenceReader | None = None
         # One verified run only; never retain a full timeline or fill history.
         self._verified_registrations: tuple[str, tuple[tuple[int, str], ...]] | None = None
         self._connection = sqlite3.connect(
@@ -71,6 +72,9 @@ class _HybridReadStore(SQLiteStore):
 
     def _reader(self, run_id: str) -> EvidenceReader:
         self._ensure_open()
+        reader = self._admitted_reader
+        if reader is not None and reader.run_id == run_id:
+            return reader
         return EvidenceReader(self._connection, run_id)
 
     @staticmethod
@@ -110,6 +114,7 @@ class _HybridReadStore(SQLiteStore):
     def verify_hash_chain(self, run_id: str) -> bool:
         with self._lock:
             self._markers.pop(run_id, None)
+            self._admitted_reader = None
             self._verified_registrations = None
             try:
                 reader = self._reader(run_id)
@@ -164,6 +169,8 @@ class _HybridReadStore(SQLiteStore):
                 ):
                     return False
                 reader.verify_locator_collisions()
+                reader.admit_indexed_ranges()
+                self._admitted_reader = reader
                 self._markers[run_id] = marker
                 if registrations is not None:
                     self._verified_registrations = (run_id, tuple(registrations))

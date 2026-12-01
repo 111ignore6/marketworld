@@ -48,6 +48,7 @@ class EvidenceReader:
         self._locator_table = expected_locator
         self.db = db
         self.run_id = run_id
+        self._indexed_ranges = False
         self._cached_block: RangeBlock | None = None
         self._cached_rows: tuple[list[Row], list[Row]] | None = None
         head = db.execute(
@@ -68,12 +69,58 @@ class EvidenceReader:
         ):
             raise SealError("invalid sealed prefix boundary")
 
-    def _blocks(self, first: int, last: int) -> Iterator[RangeBlock]:
-        for row in self.db.execute(
-            f"SELECT {FIELDS} FROM sealed_blocks WHERE run_id=? "
-            "AND last_sequence>=? AND first_sequence<=? ORDER BY first_sequence",
-            (self.run_id, first, last),
+    def admit_indexed_ranges(self) -> None:
+        """Validate every range boundary before enabling a primary-key seek.
+
+        Only use in an operator-owned query-only read snapshot. This admission
+        checks metadata coverage/anchors, not the semantic hash chain or all
+        compressed bytes; every accessed block still undergoes normal decode.
+        """
+        self._indexed_ranges = False
+        if not self.db.in_transaction or self.db.execute("PRAGMA query_only").fetchone()[0] != 1:
+            raise SealError("indexed range admission requires a query-only snapshot")
+        expected = 1
+        previous = None
+        for first, last, anchor, head in self.db.execute(
+            "SELECT first_sequence,last_sequence,previous_hash,head_hash "
+            "FROM sealed_blocks WHERE run_id=? ORDER BY first_sequence",
+            (self.run_id,),
         ):
+            if (
+                type(first) is not int or type(last) is not int
+                or first != expected or not first <= last <= self.prefix
+                or anchor != previous or not isinstance(head, bytes) or len(head) != 32
+            ):
+                raise SealError("invalid sealed block catalog coverage or anchor")
+            expected = last + 1
+            previous = head
+        if expected != self.prefix + 1 or previous != self.prefix_hash:
+            raise SealError("sealed block catalog does not cover the committed prefix")
+        self._indexed_ranges = True
+
+    def _blocks(self, first: int, last: int) -> Iterator[RangeBlock]:
+        if self._indexed_ranges:
+            # After complete catalog admission the only overlapping predecessor
+            # is MAX(first_sequence <= first); retain exact decoder validation.
+            anchor = self.db.execute(
+                "SELECT first_sequence FROM sealed_blocks WHERE run_id=? "
+                "AND first_sequence<=? ORDER BY first_sequence DESC LIMIT 1",
+                (self.run_id, first),
+            ).fetchone()
+            if anchor is None:
+                raise SealError("missing sealed range predecessor")
+            cursor = self.db.execute(
+                f"SELECT {FIELDS} FROM sealed_blocks WHERE run_id=? "
+                "AND first_sequence>=? AND first_sequence<=? ORDER BY first_sequence",
+                (self.run_id, anchor[0], last),
+            )
+        else:
+            cursor = self.db.execute(
+                f"SELECT {FIELDS} FROM sealed_blocks WHERE run_id=? "
+                "AND last_sequence>=? AND first_sequence<=? ORDER BY first_sequence",
+                (self.run_id, first, last),
+            )
+        for row in cursor:
             yield RangeBlock(*row)
 
     def _decode(self, block: RangeBlock) -> tuple[list[Row], list[Row]]:
