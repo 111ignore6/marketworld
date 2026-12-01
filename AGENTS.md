@@ -152,3 +152,12 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 上一轮 42620be 全部 CI 成功：20k 四标同源恢复 3.52485→2.47858s（-29.68%），100k 压力及性能回归通过。本轮正式实现私有 prepared ledger post-state/delta，owner+mutation epoch 防陈旧/重复提交；完整预演结算只执行一次，随后在 Exchange 锁内先提交已验证订单簿再应用账本结果。所有原有约束与 journal ID 不变；不是持久化 ACID，异常资源故障仍需 fail-closed。最新交接 docs/iteration-storage-next-delta-2026-12-01.md。结果待 CI，不自动合并或迁移。
 
 本轮 2c8e4ea 基础质量 230 passed / 21 optional skips，20k 四标配对恢复 1.520956→1.437258s（-5.50%，完整状态一致），历史 writer 兼容/普通性能通过；Long-cycle 46595274862: completed/success at report update; artifact not inspected.。独立 profiler 确认结算次数 20k→10k，下一步检查撮合预演堆遍历；完整市场场景与评测须并行收敛。见 docs/iteration-storage-next-delta-2026-12-01.md。
+
+## 2026-12-01 接续开发：订单簿 frontier
+
+基线 d907ba4，候选代码 11482d8，差分测试 942376d，配对 CI 9229e3c。保留 Python 撮合和 V8/Storage Next 契约，未合并 main。
+- 预演直接检查原 heap 根；仅需更多成交时扩展 frontier，按有符号价格键裁掉不可能成交的子树（父键不大于子键，失效节点也满足此条件）。预演依然完全只读，保持价格时间优先、maker 价、成交 ID 和 self-trade 拒绝。
+- 提交成交和撤单后清理失效根，内部失效节点继续使用有界惰性删除。此变更只影响内部 heap 形状。
+- 增加 8 个固定种子的 600 步独立排序 oracle 测试，以及失效内部节点、先可成交后 self-trade 拒绝的定向测试。全量 CI 和 d907ba4 同源配对性能结果尚未确认，不宣称提升。下一步须确认匹配、撤单、resting、多标的不同形态的延迟、吞吐及完整回放等价，尤其防止提前清理根将成本转嫁到撤单路径。
+- 已读取上一轮 2c8e4ea 的长周期 job 142462710117 日志（run 46595274862 成功）：100k matched 动作、50k/50k prefix/suffix，检查点 DB 33,079,352 B，检查点/完整重放 34.2049/34.3490 s，报告峰值 RSS 94,801,920/94,535,680 B，完整导出指纹一致。10k resting 动作 DB 2,740,224 B，20k cancel 动作 DB 6,692,864 B，20k multi 动作 DB 6,946,816 B。均为上一轮单次 Linux runner 结果，不能跨 runner 因果比较，也不是 .mwn 百万级认证。
+- 下一优先级：确认当前 CI，完成同源多形态性能对照；推进 SN1 百万级完整 .mwn 归档恢复、空间与 RAM 峰值测量，再推进 SN2 双副本安全回收。市场场景与评测主功能并行，不继续无限微调撮合。
