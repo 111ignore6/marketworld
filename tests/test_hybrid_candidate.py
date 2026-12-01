@@ -6,13 +6,14 @@ from pathlib import Path
 
 import pytest
 
+from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.benchmarks.profile import run_profile
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.storage.evidence_reader import EvidenceReader
-from marketworld.storage.hybrid_candidate import _seal, build_hybrid
+from marketworld.storage.hybrid_candidate import _seal, build_hybrid, rehydrate_hybrid
 from marketworld.storage.sealed_range import (
     TIMELINE_SPEC,
     TRADE_SPEC,
@@ -20,6 +21,7 @@ from marketworld.storage.sealed_range import (
     _select_range,
 )
 from marketworld.storage.sqlite import SQLiteStore, StorageError
+from marketworld.storage.wire_schema import ARCHIVE_TABLES
 
 RUN_ID = "profile-persisted"
 
@@ -148,3 +150,56 @@ def test_rejected_receipt_survives_sealing(tmp_path: Path) -> None:
         new.execute("BEGIN")
         assert EvidenceReader(new, RUN_ID).action("poor", "rejected") == original
         assert original[9] == 0
+
+
+@pytest.mark.parametrize("workload", ["matched", "resting", "cancel", "multi"])
+def test_hybrid_rehydrates_to_exact_v8_and_recovers(tmp_path: Path, workload: str) -> None:
+    source = tmp_path / "source.sqlite3"
+    hybrid = tmp_path / "hybrid.sqlite3"
+    restored = tmp_path / "restored.sqlite3"
+    run_profile(source, pairs=12, workload=workload)
+    store = SQLiteStore(source)
+    try:
+        manager = RunManager(store)
+        manager.checkpoint_run(RUN_ID)
+        original_state = _state_fingerprint(manager.get_run(RUN_ID).export_state(
+            include_journal=False
+        ))
+        head = store.timeline_head_sequence(RUN_ID)
+    finally:
+        store.close()
+    original = source.read_bytes()
+    build_hybrid(source, hybrid, RUN_ID, through_sequence=head - 2, block_rows=3)
+    result = rehydrate_hybrid(hybrid, restored)
+    assert result["verified"] is True
+    assert source.read_bytes() == original
+    with (
+        closing(sqlite3.connect(source)) as old,
+        closing(sqlite3.connect(restored)) as new,
+    ):
+        for table, columns, keys in ARCHIVE_TABLES:
+            fields = ", ".join(name for name, _ in columns)
+            sql = f"SELECT {fields} FROM {table} ORDER BY {', '.join(keys)}"
+            assert old.execute(sql).fetchall() == new.execute(sql).fetchall()
+    store = SQLiteStore(restored)
+    try:
+        assert store.verify_hash_chain(RUN_ID)
+        assert _state_fingerprint(RunManager(store).get_run(RUN_ID).export_state(
+            include_journal=False
+        )) == original_state
+    finally:
+        store.close()
+
+
+def test_rehydration_refuses_corrupted_block_without_publication(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    hybrid = tmp_path / "hybrid.sqlite3"
+    restored = tmp_path / "restored.sqlite3"
+    run_profile(source, pairs=4)
+    build_hybrid(source, hybrid, RUN_ID, through_sequence=3)
+    with closing(sqlite3.connect(hybrid)) as db:
+        db.execute("UPDATE sealed_blocks SET digest=zeroblob(32)")
+        db.commit()
+    with pytest.raises(SealError, match="digest"):
+        rehydrate_hybrid(hybrid, restored)
+    assert not restored.exists()
