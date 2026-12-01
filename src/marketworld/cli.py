@@ -129,11 +129,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     if args.command == "reclaim-run":
         try:
-            result = reclaim_run(
+            reclaim_result = reclaim_run(
                 Path(database_path), args.archive, args.backup, args.run_id,
                 apply=args.apply, confirm_run_id=args.confirm_run_id, max_bytes=args.max_bytes,
             )
-            print(json.dumps(result, indent=2, ensure_ascii=False))
+            print(json.dumps(reclaim_result, indent=2, ensure_ascii=False))
         except Exception as exc:
             parser.exit(2, f"marketworld: {type(exc).__name__}: {exc}\\n")
         return
