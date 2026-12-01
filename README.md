@@ -292,3 +292,21 @@ python -m marketworld.benchmarks.entropy_profile --database runtime/reference-de
 ```
 
 Use the storage-next extra for Zstd. This reads a bounded ordered sample of each event table and reports per-field empirical value entropy, first-order conditional entropy, integer-delta entropy, byte entropy, cardinality and measured independent scalar/column compression costs. No raw values are exported. Sample entropy is biased for high-cardinality fields and excludes model/format/index overhead; it is not a guarantee of compression ratios. Existing v1 wire format is unchanged.
+
+### Interactive entrant decision windows v1
+
+The first external integration uses synchronous JSONL over stdin/stdout. Run the example client:
+
+```bash
+python examples/decision_client.py --manifest scenarios/reference-liquidity-halt-v1.json --workdir runtime/interactive-demo
+```
+
+Replace the example's decision policy with any AI/Harness or tools. The market process can also be started directly with `python -m marketworld.scenarios.windows --manifest ... --workdir ...`. Each request provides a protocol version, round, logical tick, action budget, participant observation and prior own receipts; reply with matching round/revision and a list of submit/cancel commands (empty means hold). Up to 16 actions per window; replies are bounded to 65,536 characters. The operator controls the process and private workspace, not the entrant's model architecture. The isolated quote provider is not a realistic calibrated market or a multi-entrant market. No hard wall-clock deadline, restartable window controller, external sandbox or formal leaderboard acceptance yet. A malformed reply aborts before executing its entrant actions; already committed background evidence remains. Do not expose the operator manifest or DB to contestants. See [decision protocol](docs/scenario-events.md).
+
+### Hybrid single-pass read comparison
+
+```bash
+python -m marketworld.benchmarks.hybrid_read_compare --database runtime/hybrid-lab/hybrid.sqlite3 --run-id profile-persisted --json-output runtime/hybrid-lab/read-compare.json
+```
+
+The isolated V9 evidence reader now streams events and associated fills in a single traversal. The offline V8 reconstruction uses FK-safe insert batches with combined row/byte budgets; it still verifies original recovery and table digests. The paired profiler alternates separate scans and merged scans on the same read snapshot, reports actual decode counts and median time, and checks exact typed stream digests. It does not measure direct V9 market replay, and new measurements are pending.
