@@ -276,3 +276,16 @@ def test_merged_events_decode_once_per_range_and_preserve_fills(
         assert list(reader.events(11, 14)) == [
             (event, fills) for event, fills in merged if 11 <= event[1] <= 14
         ]
+
+def test_hybrid_read_comparison_counts_and_digest_match(tmp_path: Path) -> None:
+    from marketworld.benchmarks.hybrid_read_compare import compare_reads
+
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "hybrid.sqlite3"
+    run_profile(source, pairs=12, workload="multi")
+    build_hybrid(source, output, RUN_ID, through_sequence=12, block_rows=3)
+    report = compare_reads(output, RUN_ID, repeats=2)
+    assert report["exact_typed_stream_digests_match"] is True
+    assert report["summary"]["separate"]["median_decodes"] == 8
+    assert report["summary"]["merged"]["median_decodes"] == 4
+    assert len(report["samples"]["merged"]) == 2
