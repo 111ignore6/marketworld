@@ -10,6 +10,11 @@ on:
       - "src/marketworld/storage/hybrid_candidate.py"
       - "src/marketworld/benchmarks/hybrid_advanced.py"
       - "src/marketworld/scenarios/batch.py"
+      - "src/marketworld/scenarios/windows.py"
+      - "src/marketworld/scenarios/information.py"
+      - "tests/test_information_windows.py"
+      - "scenarios/information-shock-v1.json"
+      - "examples/information-batch-plan.json"
       - "src/marketworld/scenarios/reference_agent.py"
       - "examples/batch-plan.json"
       - "src/marketworld/scenarios/process_decider.py"
@@ -45,6 +50,7 @@ jobs:
       - run: python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-short --pairs 5000 --identifiers short
       - run: python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-long --pairs 5000 --identifiers long
       - run: python -m marketworld.scenarios.batch --plan examples/batch-plan.json --workdir runtime/batch-ci
+      - run: python -m marketworld.scenarios.batch --plan examples/information-batch-plan.json --workdir runtime/information-batch-ci
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -52,5 +58,6 @@ jobs:
           path: |
             runtime/advanced-*/advanced-report.json
             runtime/batch-ci/batch-report.json
+            runtime/information-batch-ci/batch-report.json
           if-no-files-found: warn
           retention-days: 30
