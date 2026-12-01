@@ -32,3 +32,7 @@ Advanced cross-platform [46636101653](https://github.com/111ignore6/marketworld/
 5. Certify end-to-end operator experience, real model/Harness integration, Windows million scale and actual target machine storage/latency.
 
 No restriction on how contestants choose internally (model/Harness/tools/subagents); evaluation uses the common participant protocol. No Model vs Agent track. Keep independent metrics; optional composite only if explicitly documented. V8 remains authoritative. Neither process transport nor synthetic scenarios are formal fairness/security certification.
+
+## Follow-up: information-aware world and history seek
+
+cb1c7049/8242ecac adds opt-in JSONL v2 with separately scheduled synthetic messages and quote midpoint shocks, private execution feedback, optional information plan in batch and runnable example. Default quality 46638495054: 344 passed/21 optional skips/1 warning. V1 unchanged. Still one entrant per independent world; labels are not multi-entrant access-control certification, sidecar not an independently verified transcript. 5477ca83 adds verified contiguous catalog admission and primary-key historical seek in the offline read-only adapter; regression/measurement pending. Second million run 46636191125 remained in scale phase at last check; no new million-scale result.

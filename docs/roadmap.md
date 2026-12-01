@@ -197,3 +197,7 @@ The current development phase is backend-only. No frontend or operator UI work i
 
 - [x] Add durable private HTTP fill feed with exact multi-fill pagination, passive execution visibility and restart-safe cursor; no storage duplication. Initial default quality passed at a529c6f; sparse-window regression a26888f pending final confirmation.
 - [ ] Integrate private execution updates into versioned external decision windows, operator lifecycle/resume and formal comparison; server push remains optional and unimplemented.
+
+- [x] Opt-in JSONL v2 timed information releases, independent quote midpoint effects, private execution updates and batch example; default regression tests passed.
+- [x] Add verified catalog admission and primary-key historical range seek in read-only hybrid recovery; new tests submitted.
+- [ ] Complete cross-platform V2 batch demo and seek benchmarks; audit information-delivery provenance and add realistic market policies, independent batch recovery and ranking.

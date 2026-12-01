@@ -361,3 +361,11 @@ The direct mode constructs V9 and V10 independently from the original V8 source,
 ### Private execution feed (HTTP v1)
 
 `GET /api/v1/runs/{run_id}/fills?sequence=1&trade_index=0&limit=128` returns only the authenticated participant's own fills (including passive resting-order execution), with own order ID, side, instrument, price, quantity, execution tick and durable event/trade coordinates. Requires persistent V8 storage and the observation scope. No counterparty IDs or counterparty order IDs in this feed. Use the returned next_sequence and next_trade_index together for the next request; a page can be empty while has_more is true because each request scans at most 2048 timeline sequences. At the current head, retain the returned cursor and poll later. Limit 1..256, one additional matching row used to detect pagination. No new stored notifications, secondary index, or per-participant history copy. This is polling, not server push; the existing JSONL decision protocol is unchanged.
+
+### Information-aware external experiments (opt-in JSONL v2)
+
+```bash
+python -m marketworld.scenarios.batch --plan examples/information-batch-plan.json --workdir runtime/information-batch-demo
+```
+
+An optional case information file selects `marketworld-decision-window-v2` instead of v1. The operator-only information plan separates scheduled release time from quote-midpoint effect time, including public or entrant-tagged synthetic messages. A window receives only due messages, plus private own-side execution updates from the existing durable fill cursor (up to 256 per window, with backlog cursor and has_more). Reply with the exact protocol, round and observed revision. The original v1 request shape stays unchanged. No future schedule, numeric effect or full information file is sent over the protocol. The private information sidecar and its hash in the report support inspection; the market hash chain certifies market actions, not independently the exact news delivery transcript. The isolated single-entrant synthetic quote world is not a calibrated market, multi-entrant information-asymmetry test or security sandbox.
