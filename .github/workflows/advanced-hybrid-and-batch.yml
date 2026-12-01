@@ -10,6 +10,10 @@ on:
       - "src/marketworld/storage/hybrid_candidate.py"
       - "src/marketworld/benchmarks/hybrid_advanced.py"
       - "src/marketworld/scenarios/batch.py"
+      - "src/marketworld/scenarios/batch_state.py"
+      - "src/marketworld/scenarios/batch_status.py"
+      - "src/marketworld/evaluation/comparison.py"
+      - "tests/test_comparison.py"
       - "src/marketworld/scenarios/windows.py"
       - "src/marketworld/scenarios/information.py"
       - "tests/test_information_windows.py"
@@ -51,6 +55,8 @@ jobs:
       - run: python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-long --pairs 5000 --identifiers long
       - run: python -m marketworld.scenarios.batch --plan examples/batch-plan.json --workdir runtime/batch-ci
       - run: python -m marketworld.scenarios.batch --plan examples/information-batch-plan.json --workdir runtime/information-batch-ci
+      - run: python -m marketworld.scenarios.batch_status --workdir runtime/information-batch-ci
+      - run: python -m marketworld.scenarios.batch --plan examples/information-batch-plan.json --workdir runtime/information-batch-ci --resume
       - uses: actions/upload-artifact@v4
         if: always()
         with:

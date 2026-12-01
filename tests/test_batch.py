@@ -133,6 +133,7 @@ def test_batch_rejects_unequal_deadlines(tmp_path: Path) -> None:
 
 def test_resume_retains_completed_and_interrupted_trials(tmp_path: Path, monkeypatch) -> None:
     from marketworld.scenarios import batch
+    from marketworld.scenarios.batch_status import inspect_batch
 
     plan = _plan(tmp_path, [
         {"entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 5.0},
@@ -154,11 +155,17 @@ def test_resume_retains_completed_and_interrupted_trials(tmp_path: Path, monkeyp
     assert not (root / "trial-0002" / "result.json").exists()
     assert not (root / "batch-report.json").exists()
     assert calls == [11, 12]
+    status = inspect_batch(root)
+    assert status["terminal_trials"] == 1
+    assert status["counts"]["started_without_result"] == 1
+    assert status["counts"]["pending"] == 1
     (root / "trials.jsonl").write_text("damaged derived view")
     report = run_batch(plan, tmp_path, root, resume=True)
     assert calls == [11, 12, 13]
     assert report["scored_trials"] == 2
     assert report["failed_trials"] == report["interrupted_trials"] == 1
+    assert inspect_batch(root)["terminal_trials"] == 3
+    assert inspect_batch(root)["counts"]["interrupted"] == 1
     assert report["trials"][1]["status"] == "interrupted"
     assert report["trials"][1]["metrics"] is None
     assert report["trials"][1]["wall_seconds"] is None
