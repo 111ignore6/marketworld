@@ -317,3 +317,7 @@ Current 5932faa Linux native CI 46589295976 job 142442856330, artifact 154577247
 ## Paired recovery comparison
 
 代码 3ba255b，基础 quality 46592771539：Ruff/Mypy 40 files，220 passed / 21 optional skips / 1 warning。固定 baseline 5bd11f4 vs candidate 3ba255b，同源 20k durable actions / 10k fills、四标的、五次交替、独立子进程，[recovery-comparison 46592771659](https://github.com/111ignore6/marketworld/actions/runs/46592771659) success；artifact 15459554002 实际读取。中位恢复 1.79793577→1.743191656 s（-3.04%），hash 0.198532915→0.197189804 s，十次完整 export_state（含 journal）fingerprint 13668b30429918b3393a011d9271c3c7fbb1f25cd8a7ff1863b409a59769b880 一致。恢复计时不含 open/状态摘要。hash 约占 11.3%，进一步关注其他恢复路径。五对样本不足以宣称普遍收益或百万级承诺。
+
+## Detailed recovery stages
+
+3ba255b Linux 原生 CI 46592771491 artifact 15460401053 已读取；Linux/Windows workflow 总体成功，完整实验 46592771525、普通性能回归 46592771589 均成功。10k actions / 5k fills 的 Rust full archive 707244 B；独立 restore 1.102050 s，verified。分解（单次）：manifest 0.183 ms，decode_insert_commit 138.319 ms，pre evidence 54.881 ms，SQLite integrity/FK 9.743 ms，hash_chain 97.275 ms，recovery_other 745.558 ms，post evidence 53.896 ms；剩余约 2.2 ms 为未计入细阶段的开销。recovery_other 占总 67.65%，包括初始化、checkpoint 和 replay；并非纯撮合。哈希链占 8.83%，SQLite integrity/FK 占 0.88%。不可跨 runner 将 1.102s 与上轮 1.303s 解释为因果提速。三路投影字节相等，705483 B；Python 74.276/45.197 ms，Rust full 47.778/8.153 ms 写入/读取中位，五轮。

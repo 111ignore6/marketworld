@@ -142,3 +142,5 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 本轮恢复优化：直接解码 revision receipt，复用每个参与者 principal；拆分 SQLite integrity/FK、哈希链和其他恢复时间。早期 20590925 语义 v4 与现行 raw v4 兼容（严格限定原始 canonical 表示），不重写历史证据。新增同源、固定旧 SHA、独立子进程、完整含 journal 状态指纹对照。当前交接 docs/iteration-storage-next-replay-2026-12-01.md；CI 实测未读取前不宣称性能收益。
 
 恢复同机实测 3ba255b：220 passed /21 optional skips；20k 四标五轮恢复中位 1.79794→1.74319 s（-3.04%），全部含 journal 状态指纹一致。hash 约 11.3%；后续新增独立 CPU 热点和实际历史 writer 20590925 → V8 → .mwn 恢复 workflow，待认证；不宣称普遍提速。见本轮交接。
+
+本轮 3ba255b Linux/Windows native、完整归档及性能回归已通过；Linux 单次 10k Rust restore 1.10205s，integrity/FK 9.743ms、hash 97.275ms、其他恢复 745.558ms（67.65%）。当前实际旧 writer 与 profiler 复验 46593205270 待查；未完成 100k/1m 认证。Python 仍默认，线上 V8 不变。
