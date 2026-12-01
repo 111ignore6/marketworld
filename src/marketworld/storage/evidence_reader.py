@@ -18,6 +18,9 @@ from marketworld.storage.sealed_range import (
 )
 
 VERSION = 9
+# Bound retained decoded input; this is not a process RSS limit.
+CACHE_RAW_BYTES = 2 * 1024 * 1024
+CACHE_ROWS = 4096
 
 
 class EvidenceReader:
@@ -30,6 +33,8 @@ class EvidenceReader:
             raise SealError("evidence reader requires isolated schema v9")
         self.db = db
         self.run_id = run_id
+        self._cached_block: RangeBlock | None = None
+        self._cached_rows: tuple[list[Row], list[Row]] | None = None
         head = db.execute(
             "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
         ).fetchone()
@@ -56,6 +61,22 @@ class EvidenceReader:
         ):
             yield RangeBlock(*row)
 
+    def _decode(self, block: RangeBlock) -> tuple[list[Row], list[Row]]:
+        # Compare the complete immutable block (metadata and payload), not just
+        # its claimed digest. A changed/corrupt block must be validated anew.
+        if block == self._cached_block and self._cached_rows is not None:
+            return self._cached_rows
+        self._cached_block = None
+        self._cached_rows = None
+        decoded = decode_range(block)
+        if (
+            block.timeline_raw_bytes + block.trades_raw_bytes <= CACHE_RAW_BYTES
+            and block.timeline_count + block.trade_count <= CACHE_ROWS
+        ):
+            self._cached_block = block
+            self._cached_rows = decoded
+        return decoded
+
     def _bounds(self, first: int, last: int | None) -> tuple[int, int]:
         stop = self.head if last is None else last
         if (
@@ -77,7 +98,7 @@ class EvidenceReader:
                     raise SealError("sealed block anchor mismatch")
                 if block.last_sequence > self.prefix:
                     raise SealError("block extends beyond sealed prefix")
-                timeline, _ = decode_range(block)
+                timeline, _ = self._decode(block)
                 for row in timeline:
                     sequence = cast(int, row[1])
                     if not first <= sequence <= stop:
@@ -122,7 +143,7 @@ class EvidenceReader:
                     ))
                 ):
                     raise SealError("sealed trade range gap or overlap")
-                _, trades = decode_range(block)
+                _, trades = self._decode(block)
                 for row in trades:
                     if first <= cast(int, row[1]) <= stop:
                         yield row
@@ -140,8 +161,23 @@ class EvidenceReader:
     def timeline_at(self, sequence: int) -> Row | None:
         if not 1 <= sequence <= self.head:
             return None
-        rows = list(self.timeline(sequence, sequence))
-        return rows[0] if rows else None
+        if sequence > self.prefix:
+            rows = list(self.timeline(sequence, sequence))
+            return rows[0] if rows else None
+        blocks = self._blocks(sequence, sequence)
+        block = next(blocks, None)
+        if block is None or next(blocks, None) is not None:
+            raise SealError("missing or overlapping sealed point range")
+        if (
+            block.last_sequence > self.prefix
+            or (block.last_sequence == self.prefix and block.head_hash != self.prefix_hash)
+        ):
+            raise SealError("sealed point range boundary mismatch")
+        timeline, _ = self._decode(block)
+        row = timeline[sequence - block.first_sequence]
+        if row[1] != sequence or (sequence == self.head and row[12] != self.head_hash):
+            raise SealError("sealed point row or committed head mismatch")
+        return row
 
     def action(self, participant_id: str, action_id: str) -> Row | None:
         """Find exact raw receipt evidence, including rejected requests."""
