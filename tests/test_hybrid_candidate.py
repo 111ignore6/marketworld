@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 from marketworld.benchmarks.profile import run_profile
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
+from marketworld.runs.experiment import ExperimentConfig
 from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.hybrid_candidate import _seal, build_hybrid
 from marketworld.storage.sealed_range import (
@@ -113,3 +116,35 @@ def test_corrupt_locator_fails_closed(tmp_path: Path) -> None:
         db.execute("BEGIN")
         with pytest.raises(SealError, match="locator"):
             EvidenceReader(db, RUN_ID).action(participant, action)
+
+
+def test_rejected_receipt_survives_sealing(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "hybrid.sqlite3"
+    store = SQLiteStore(source)
+    try:
+        manager = RunManager(store)
+        manager.create_run(ExperimentConfig(
+            run_id=RUN_ID, seed=7, duration_ticks=10,
+            instruments=(InstrumentSpec("ACME", "Acme", initial_price_ticks=100),),
+        ))
+        token = manager.register_participant(RUN_ID, "poor", cash_minor=0)
+        manager.start_run(RUN_ID)
+        principal = manager.authenticate(RUN_ID, token)
+        receipt = manager.submit_order(principal, "rejected", "b1", "ACME", Side.BUY, 100, 1)
+        assert receipt.accepted is False
+        head = store.timeline_head_sequence(RUN_ID)
+    finally:
+        store.close()
+    build_hybrid(source, output, RUN_ID, through_sequence=head)
+    with (
+        closing(sqlite3.connect(source)) as old,
+        closing(sqlite3.connect(output)) as new,
+    ):
+        original = old.execute(
+            "SELECT " + ", ".join(name for name, _ in TIMELINE_SPEC[1]) +
+            " FROM timeline WHERE participant_id='poor' AND action_id='rejected'"
+        ).fetchone()
+        new.execute("BEGIN")
+        assert EvidenceReader(new, RUN_ID).action("poor", "rejected") == original
+        assert original[9] == 0
