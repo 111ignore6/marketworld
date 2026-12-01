@@ -357,3 +357,7 @@ python -m marketworld.benchmarks.million_certification --workdir runtime/million
 ```
 
 The direct mode constructs V9 and V10 independently from the original V8 source, retains the same archive/restore and fingerprint checks, and avoids clone/conversion VACUUM stages. Original clone mode is still the CLI default for comparison. All synthetic representations retained in the fresh workspace. Second pinned run [46636191125](https://github.com/111ignore6/marketworld/actions/runs/46636191125) in progress. First 100k direct build comparison saved ~79% additional sampled build disk, but final file ~6% larger. See performance-baseline.md.
+
+### Private execution feed (HTTP v1)
+
+`GET /api/v1/runs/{run_id}/fills?sequence=1&trade_index=0&limit=128` returns only the authenticated participant's own fills (including passive resting-order execution), with own order ID, side, instrument, price, quantity, execution tick and durable event/trade coordinates. Requires persistent V8 storage and the observation scope. No counterparty IDs or counterparty order IDs in this feed. Use the returned next_sequence and next_trade_index together for the next request; a page can be empty while has_more is true because each request scans at most 2048 timeline sequences. At the current head, retain the returned cursor and poll later. Limit 1..256, one additional matching row used to detect pagination. No new stored notifications, secondary index, or per-participant history copy. This is polling, not server push; the existing JSONL decision protocol is unchanged.

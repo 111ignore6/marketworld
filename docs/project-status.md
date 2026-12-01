@@ -1,0 +1,34 @@
+# MarketWorld — integrated engineering status (2026-12-01)
+
+Scope: work/storage-next; no automatic main merge or production migration. This is an engineering readiness assessment, not a percentage-complete estimate. "Implemented" does not mean production certification.
+
+| Area | Current state | Remaining gate |
+|---|---|---|
+| Multi-instrument matching/accounting | Core implemented and regression tested | More heterogeneous workloads, realistic market behavior |
+| Durable gateway, idempotency, identity | Core implemented | Operational hardening |
+| V8 evidence/checkpoints/recovery | Validated, million-action state equality | Gateway throughput and recovery latency |
+| Cold archive and terminal reclaim | Validated, 1m cold archive 71.276 MB | Further cost and temporary disk reductions |
+| V9/V10 hybrid | Offline read-only candidates, million-action correctness | Incremental seal + authoritative append, crash recovery, migration |
+| Direct V9/V10 construction | Direct V9 100k measured; V10 regression tested | Second 1m comparative run |
+| Scenario world | Versioned synthetic reference and quote windows | Information channels, richer shocks and calibrated behavior |
+| External AI integration | HTTP and JSONL, process deadline | Private execution in JSONL, process-tree isolation, external state restrictions |
+| Private order/fill visibility | HTTP exact order and cursor fill polling | JSONL integration; optional push |
+| Batch experiments | Independent seeds/entrants, explicit failures and metric summaries | Resume, resource quotas, provenance, order balancing |
+| Evaluation | Independent metric definitions and batch summaries | Official reproducibility and multi-dimensional leaderboard |
+| Usability | CLI/examples/API | Operator workflow and end-to-end product validation |
+
+## Verified resource baseline
+
+First million run [46614923134](https://github.com/111ignore6/marketworld/actions/runs/46614923134), 1m durable actions = 500k fills, synthetic four-instrument matched workload. Full evidence/state equality, V8 331.878 MB, cold 71.276 MB, V9 147.444 MB, V10 132.981 MB. Gateway 4091/s; V8/V9/V10 recovery 88.54/129.05/137.40s; sampled lab peak 1.484 GB, max stage RSS 314.09 MB. Storage core gates passed, cold 70 MB stretch and performance targets missed. Linux only at this scale. [Second pinned run 46636191125](https://github.com/111ignore6/marketworld/actions/runs/46636191125) quality and journal digest paired step passed; scale stage not complete as of this report. Direct V9 100k additional sampled build peak reduced ~79% on both platforms, final file ~6% larger. See performance-baseline.md for precise conditions.
+
+Advanced cross-platform [46636101653](https://github.com/111ignore6/marketworld/actions/runs/46636101653) at 085b8fe: 342 passed/15 optional skips/1 warning on Linux and Windows, 4 scored batch trials. Gateway default [46636975661](https://github.com/111ignore6/marketworld/actions/runs/46636975661) at a529c6f: 339 passed/21 optional skips/1 warning. These counts refer to different dependency profiles and commits.
+
+## Prioritized remaining work
+
+1. Inspect the second million report, profile actual gateway transaction and recovery bottlenecks, keep original correctness gates.
+2. Complete scenario information and private execution visibility through external protocol, bounded experiment lifecycle/resume and batch provenance.
+3. Implement transactional incremental sealed prefixes and append in isolated candidate, crash/rollback tests and exact replay before promotion.
+4. Build formal independent-metric leaderboard, controlled scenario suite, paired seed comparisons and explicit failure accounting.
+5. Certify end-to-end operator experience, real model/Harness integration, Windows million scale and actual target machine storage/latency.
+
+No restriction on how contestants choose internally (model/Harness/tools/subagents); evaluation uses the common participant protocol. No Model vs Agent track. Keep independent metrics; optional composite only if explicitly documented. V8 remains authoritative. Neither process transport nor synthetic scenarios are formal fairness/security certification.

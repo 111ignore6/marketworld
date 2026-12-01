@@ -194,3 +194,6 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Direct V10 fingerprint locator construction with forced-collision tests; default quality passes.
 - [x] Launch second pinned million-action certification with direct construction and updated digest; original gates retained; acceptance pending.
 - [ ] Compare second million results, target remaining gateway bottlenecks and checkpoint prefix validation; continue backend async fills/experiment lifecycle and online sealing separately.
+
+- [x] Add durable private HTTP fill feed with exact multi-fill pagination, passive execution visibility and restart-safe cursor; no storage duplication. Initial default quality passed at a529c6f; sparse-window regression a26888f pending final confirmation.
+- [ ] Integrate private execution updates into versioned external decision windows, operator lifecycle/resume and formal comparison; server push remains optional and unimplemented.
