@@ -34,7 +34,7 @@ VERIFY_WINDOW = 2048
 
 
 def encode_row(spec: TableSpec, row: Sequence[Any]) -> tuple[Any, ...]:
-    values = []
+    values: list[Any] = []
     for (name, kind), value in zip(spec[1], row, strict=True):
         if value is None:
             values.append(None)
@@ -62,7 +62,7 @@ def encode_row(spec: TableSpec, row: Sequence[Any]) -> tuple[Any, ...]:
 
 
 def decode_row(spec: TableSpec, row: Sequence[Any]) -> tuple[Any, ...]:
-    values = []
+    values: list[Any] = []
     for (name, kind), value in zip(spec[1], row, strict=True):
         if value is None or kind.startswith("INTEGER"):
             values.append(value)
