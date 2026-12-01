@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from marketworld.market.instruments import InstrumentSpec
-from marketworld.runs.experiment import ExperimentConfig
+from marketworld.runs.experiment import MAX_EQUITY_SAMPLES, ExperimentConfig
 from marketworld.scenarios.events import ScenarioEvent
 
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
@@ -83,6 +83,8 @@ class ScenarioManifest(StrictModel):
         if type(self.schema_version) is not int:
             raise ValueError("manifest version must be an integer")
         self.experiment("manifest-validation")
+        if 2 * (self.duration_ticks // self.equity_sample_interval_ticks + 1) > MAX_EQUITY_SAMPLES:
+            raise ValueError("reference equity sample budget exceeded")
         instrument_ids = {item.instrument_id for item in self.instruments}
         if len(instrument_ids) != len(self.instruments):
             raise ValueError("duplicate instrument ID")
