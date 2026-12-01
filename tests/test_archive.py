@@ -6,6 +6,7 @@ from zipfile import ZipFile
 import pytest
 
 from marketworld.benchmarks.storage_dictionary import run_dictionary_profile
+from marketworld.benchmarks.storage_layout import run_layout_profile
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
@@ -281,3 +282,20 @@ def test_reclaim_refuses_mismatched_raw_evidence_or_backup(tmp_path: Path) -> No
             assert connection.execute("SELECT COUNT(*) FROM archived_runs").fetchone()[0] == 0
     finally:
         store.close()
+
+
+def test_storage_layout_preserves_evidence_and_idempotency(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    _sample(source)
+    original = source.read_bytes()
+    result = run_layout_profile(source, repeats=2)
+    assert result["repeats"] == 2
+    baseline = result["summary"]["text"]
+    for mode in ("text", "dictionary", "dictionary_timestamp"):
+        item = result["summary"][mode]
+        assert item["rows"] == baseline["rows"]
+        assert item["rows"]["action_trades"] == 1
+        assert item["exact_rows_match"] is True
+        assert item["idempotency_uniqueness_checked"] is True
+        assert item["lookups_per_sample"] == 2
+    assert source.read_bytes() == original

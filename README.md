@@ -145,7 +145,7 @@ marketworld archive-db --output archives/experiment.zip
 marketworld restore-db --archive archives/experiment.zip --output runtime/restored.sqlite3
 ```
 
-`archive-db` reads `MARKETWORLD_DATABASE_PATH` (default `runtime/marketworld.sqlite3`). Restore always targets a new filename; neither command overwrites an existing file. Restore has a default 2 GiB uncompressed database limit, adjustable via `--max-bytes`. Use a local filesystem supporting hard links, such as NTFS or ext4. Temporary staging requires approximately one additional database copy plus the compressed archive during creation. Only use trusted archives; internal SHA-256 is corruption detection, not a signature or proof against coordinated tampering. Automatic retention, source deletion and remote archive storage are not provided yet. See the current iteration report for verification and measurements.
+`archive-db` reads `MARKETWORLD_DATABASE_PATH` (default `runtime/marketworld.sqlite3`). Restore always targets a new filename; neither command overwrites an existing file. Restore has a default 2 GiB uncompressed database limit, adjustable via `--max-bytes`. Use a local filesystem supporting hard links, such as NTFS or ext4. Temporary staging requires approximately one additional database copy plus the compressed archive during creation. Only use trusted archives; internal SHA-256 is corruption detection, not a signature or proof against coordinated tampering. Automatic retention and remote archive storage are not provided. Explicit offline reclamation is available below. See the current iteration report for verification and measurements.
 
 ### Archive a single terminal run
 
@@ -154,8 +154,26 @@ marketworld archive-run --run-id experiment-001 --output archives/experiment-001
 marketworld restore-db --archive archives/experiment-001.zip --output runtime/experiment-001.sqlite3
 ```
 
-This requires schema v7 and a completed or failed run. Stop database writers first. The exporter streams only the selected run's raw records into a fresh database inside one consistent source read transaction, then checks its original timeline head and uses the normal archive/recovery verification path. It does not regenerate hashes, include other runs, or remove the source. Restore publishes a new standalone database, not a merge into the active database. The isolated trade dictionary benchmark is experimental, not a product schema change:
+This requires the current schema (v8) and a completed or failed run. Stop database writers first. The exporter streams only the selected run's raw records into a fresh database inside one consistent source read transaction, then checks its original timeline head and uses the normal archive/recovery verification path. It does not regenerate hashes, include other runs, or remove the source. Restore publishes a new standalone database, not a merge into the active database. The isolated trade dictionary benchmark is experimental, not a product schema change:
 
 ```bash
 python -m marketworld.benchmarks.storage_dictionary --database runtime/experiment-001.sqlite3 --json-output dictionary-profile.json
 ```
+
+### Explicit offline archive-backed reclamation (schema v8)
+
+Keep two independent trusted archive copies, preferably on separate physical devices. Stop all writers. Preview first:
+
+```bash
+marketworld reclaim-run --run-id experiment-001 --archive archives/experiment-001.zip --backup backups/experiment-001.zip
+```
+
+Only adding `--apply --confirm-run-id experiment-001` removes hot rows in a transaction. Both archive byte checksums must match; a standalone restore must validate; every original field must match under the source lock. `marketworld list-archived` lists local archive references and prevents reuse of reclaimed IDs. Run `marketworld optimize-db` separately to reclaim pages. Two distinct files on one device do not protect against device failure. Keep both copies after reclamation. No automatic deletion is scheduled. Archive/restore requires staging disk space, trusted offline files and the documented restore size limit. Windows and million-action reclaim remain unverified.
+
+### Isolated timeline and index layout comparison
+
+```bash
+python -m marketworld.benchmarks.storage_layout --database runtime/experiment-001.sqlite3 --json-output layout.json
+```
+
+Stop writers first. Three repeated, rotated-order physical layouts compare TEXT, dictionary IDs, and dictionary IDs plus timestamp dictionary. Includes normalized trades, original idempotency unique index, symbol table and its index. All rows must decode identically, indexed receipts must match, and duplicate action IDs must fail. Bulk-load and scan timings are not production gateway throughput. Production schema stays v8.
