@@ -16,9 +16,9 @@ from unittest.mock import patch
 
 from marketworld.benchmarks.hybrid_advanced import RUN_ID, _generate, _recover_v8
 from marketworld.storage import evidence_reader
+from marketworld.storage.event_blocks import Row
 from marketworld.storage.evidence_reader import MAX_LOOKUP_BATCH, EvidenceReader
 from marketworld.storage.hybrid_direct import build_hybrid_direct
-from marketworld.storage.event_blocks import Row
 from marketworld.storage.sealed_range import RangeBlock
 
 
