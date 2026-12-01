@@ -86,3 +86,35 @@ def test_feed_requires_persistent_store() -> None:
     manager.start_run(RUN)
     client = TestClient(create_app(manager))
     assert client.get(f"/api/v1/runs/{RUN}/fills", headers=auth(token)).status_code == 503
+
+def test_sparse_feed_advances_empty_pages_and_finds_later_fill(tmp_path: Path) -> None:
+    store = SQLiteStore(tmp_path / "sparse.sqlite3")
+    try:
+        manager = RunManager(store, checkpoint_interval_events=None)
+        manager.create_run(ExperimentConfig(
+            RUN, 42, (InstrumentSpec("ACME", "Acme", initial_price_ticks=100),), 10,
+        ))
+        buyer = manager.authenticate(RUN, manager.register_participant(
+            RUN, "buyer", cash_minor=10000,
+        ))
+        seller = manager.authenticate(RUN, manager.register_participant(
+            RUN, "seller", positions={"ACME": 1},
+        ))
+        manager.start_run(RUN)
+        for index in range(2050):
+            receipt = manager.cancel_order(buyer, f"reject-{index}", "missing")
+            assert not receipt.accepted
+        assert manager.submit_order(seller, "ask", "ask", "ACME", Side.SELL, 100, 1).accepted
+        assert manager.submit_order(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1).accepted
+        first = manager.fills(seller)
+        assert first.fills == ()
+        assert first.has_more
+        assert first.next_sequence == 2049
+        second = manager.fills(seller, first.next_sequence, first.next_trade_index)
+        assert len(second.fills) == 1
+        assert second.fills[0].order_id == "ask"
+        assert not second.has_more
+        assert manager.fills(seller, second.next_sequence).fills == ()
+        assert manager.fills(seller) == first
+    finally:
+        store.close()
