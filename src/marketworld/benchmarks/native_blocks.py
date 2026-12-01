@@ -67,7 +67,9 @@ def profile(source: Path, repeats: int = 5) -> dict[str, Any]:
                     sum(1 for _ in read_events(stream))
                 profiler.disable()
                 stats = pstats.Stats(profiler)
-                entries = sorted(stats.stats.items(), key=lambda item: item[1][2], reverse=True)
+                entries = sorted(
+                    getattr(stats, "stats").items(), key=lambda item: item[1][2], reverse=True
+                )
                 hotspots[backend] = [
                     {"file": Path(key[0]).name, "line": key[1], "function": key[2],
                      "self_seconds": value[2], "cumulative_seconds": value[3]}
