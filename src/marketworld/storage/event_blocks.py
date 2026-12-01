@@ -25,6 +25,7 @@ I64 = struct.Struct(">q")
 MAX_RAW = 64 * 1024 * 1024
 MAX_STORED = MAX_RAW + 1024 * 1024
 MAX_ROWS = 16384
+PACK_CHUNK_VALUES = 32
 CODECS = ("deflate", "zstd", "lz4")
 LAYOUTS = ("row", "column")
 
@@ -96,17 +97,16 @@ def _pack(values: Sequence[int], width: int) -> bytes:
             raise BlockError("invalid native bit packing input") from exc
     if width == 0:
         return b""
+    # 32 values always end at a byte boundary for integer bit widths.
+    # Use bounded Python big integers and C-level to_bytes instead of
+    # individual byte writes. The final partial chunk retains zero padding.
     output = bytearray()
-    acc = used = 0
-    for value in values:
-        acc |= value << used
-        used += width
-        while used >= 8:
-            output.append(acc & 255)
-            acc >>= 8
-            used -= 8
-    if used:
-        output.append(acc)
+    for start in range(0, len(values), PACK_CHUNK_VALUES):
+        acc = used = 0
+        for value in values[start:start + PACK_CHUNK_VALUES]:
+            acc |= value << used
+            used += width
+        output.extend(acc.to_bytes((used + 7) // 8, "little"))
     return bytes(output)
 
 
@@ -123,18 +123,18 @@ def _unpack(reader: Reader, count: int, width: int) -> list[int]:
     if width == 0:
         return [0] * count
     values: list[int] = []
-    acc = used = pos = 0
     mask = (1 << width) - 1
-    for _ in range(count):
-        while used < width:
-            acc |= raw[pos] << used
-            pos += 1
-            used += 8
-        values.append(acc & mask)
-        acc >>= width
-        used -= width
-    if acc:
-        raise BlockError("nonzero padding bits")
+    pos = 0
+    for start in range(0, count, PACK_CHUNK_VALUES):
+        length = min(PACK_CHUNK_VALUES, count - start)
+        size = (length * width + 7) // 8
+        acc = int.from_bytes(raw[pos:pos + size], "little")
+        pos += size
+        for _ in range(length):
+            values.append(acc & mask)
+            acc >>= width
+        if acc:
+            raise BlockError("nonzero padding bits")
     return values
 
 
