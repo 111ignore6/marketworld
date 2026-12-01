@@ -12,6 +12,7 @@ from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.storage.archive import archive_database, reclaim_run, restore_database
+from marketworld.storage.archive_next import archive_next, restore_next
 from marketworld.storage.sqlite import SQLiteStore, StorageConflictError, StorageError
 
 
@@ -299,3 +300,164 @@ def test_storage_layout_preserves_evidence_and_idempotency(tmp_path: Path) -> No
         assert item["idempotency_uniqueness_checked"] is True
         assert item["lookups_per_sample"] == 2
     assert source.read_bytes() == original
+
+
+def test_next_per_run_reclaim_roundtrip_and_isolation(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "run.mwn"
+    backup = tmp_path / "backup.mwn"
+    restored = tmp_path / "restored.sqlite3"
+    token, _ = _sample(source)
+    store = SQLiteStore(source)
+    try:
+        manager = RunManager(store)
+        manager.create_run(ExperimentConfig(
+            run_id="other", seed=1,
+            instruments=(InstrumentSpec("ACME", "Acme", initial_price_ticks=100),),
+            duration_ticks=10,
+        ))
+        original_state = manager.get_run("archive-run").export_state()
+        original_timeline = store.timeline("archive-run")
+    finally:
+        store.close()
+    original = source.read_bytes()
+    result = archive_next(source, archive, codec="deflate", run_id="archive-run")
+    assert result["selected_run_id"] == "archive-run"
+    assert result["verified"] is True
+    assert result["tables"]["runs"]["rows"] == 1
+    assert result["tables"]["archived_runs"]["rows"] == 0
+    assert source.read_bytes() == original
+    shutil.copyfile(archive, backup)
+
+    with pytest.raises(StorageError, match="distinct"):
+        reclaim_run(source, archive, archive, "archive-run", archive_format="next")
+    with pytest.raises(StorageError, match="confirm"):
+        reclaim_run(source, archive, backup, "archive-run", apply=True, archive_format="next")
+    preview = reclaim_run(source, archive, backup, "archive-run", archive_format="next")
+    assert preview["applied"] is False
+    assert preview["archive_format"] == "next"
+    assert source.read_bytes() == original
+    applied = reclaim_run(
+        source, archive, backup, "archive-run", archive_format="next",
+        apply=True, confirm_run_id="archive-run",
+    )
+    assert applied["applied"] is True
+    assert applied["physical_compaction_required"] is True
+    store = SQLiteStore(source)
+    try:
+        assert [row["run_id"] for row in store.list_runs()] == ["other"]
+        assert store.verify_hash_chain("other")
+        with store.transaction() as db:
+            assert db.execute("SELECT run_id FROM archived_runs").fetchone()[0] == "archive-run"
+            for table in ("participants", "timeline", "action_trades", "checkpoints"):
+                assert db.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE run_id='archive-run'"
+                ).fetchone()[0] == 0
+        with pytest.raises(StorageConflictError):
+            store.create_run("archive-run", {})
+    finally:
+        store.close()
+    assert archive.read_bytes() == backup.read_bytes()
+    restore_next(backup, restored)
+    store = SQLiteStore(restored)
+    try:
+        manager = RunManager(store)
+        principal = manager.authenticate("archive-run", token)
+        assert len(manager.receipt(principal, "bid").trades) == 1
+        assert store.timeline("archive-run") == original_timeline
+        assert manager.get_run("archive-run").export_state() == original_state
+    finally:
+        store.close()
+
+
+def test_next_reclaim_rejects_changed_metadata_and_backup(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "run.mwn"
+    backup = tmp_path / "backup.mwn"
+    _sample(source)
+    archive_next(source, archive, codec="deflate", run_id="archive-run")
+    backup.write_bytes(b"corrupt")
+    with pytest.raises(StorageError, match="backup checksum"):
+        reclaim_run(source, archive, backup, "archive-run", archive_format="next")
+    shutil.copyfile(archive, backup)
+    store = SQLiteStore(source)
+    try:
+        with store.transaction() as db:
+            db.execute("UPDATE timeline SET created_at='changed' WHERE sequence=1")
+        assert store.verify_hash_chain("archive-run")
+    finally:
+        store.close()
+    with pytest.raises(StorageError, match="differs from live evidence"):
+        reclaim_run(
+            source, archive, backup, "archive-run", archive_format="next",
+            apply=True, confirm_run_id="archive-run",
+        )
+    store = SQLiteStore(source)
+    try:
+        assert len(store.list_runs()) == 1
+        with store.transaction() as db:
+            assert db.execute("SELECT COUNT(*) FROM archived_runs").fetchone()[0] == 0
+    finally:
+        store.close()
+
+
+def test_next_reclaim_rolls_back_directory_on_delete_failure(tmp_path: Path) -> None:
+    import sqlite3
+
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "run.mwn"
+    backup = tmp_path / "backup.mwn"
+    _sample(source)
+    archive_next(source, archive, codec="deflate", run_id="archive-run")
+    shutil.copyfile(archive, backup)
+    store = SQLiteStore(source)
+    try:
+        with store.transaction() as db:
+            db.execute(
+                "CREATE TRIGGER injected_failure BEFORE DELETE ON runs "
+                "BEGIN SELECT RAISE(ABORT, 'injected deletion failure'); END"
+            )
+    finally:
+        store.close()
+    with pytest.raises(sqlite3.IntegrityError, match="injected deletion failure"):
+        reclaim_run(
+            source, archive, backup, "archive-run", archive_format="next",
+            apply=True, confirm_run_id="archive-run",
+        )
+    store = SQLiteStore(source)
+    try:
+        assert len(store.list_runs()) == 1
+        assert store.verify_hash_chain("archive-run")
+        with store.transaction() as db:
+            assert db.execute("SELECT COUNT(*) FROM archived_runs").fetchone()[0] == 0
+    finally:
+        store.close()
+
+
+def test_next_single_run_refuses_nonterminal_and_unknown_schema(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "run.mwn"
+    _sample(source)
+    store = SQLiteStore(source)
+    try:
+        manager = RunManager(store)
+        manager.create_run(ExperimentConfig(
+            run_id="active", seed=1,
+            instruments=(InstrumentSpec("ACME", "Acme", initial_price_ticks=100),),
+            duration_ticks=10,
+        ))
+    finally:
+        store.close()
+    with pytest.raises(StorageError, match="completed or failed"):
+        archive_next(source, output, codec="deflate", run_id="active")
+    with pytest.raises(StorageError, match="unknown run"):
+        archive_next(source, output, codec="deflate", run_id="missing")
+    store = SQLiteStore(source)
+    try:
+        with store.transaction() as db:
+            db.execute("ALTER TABLE runs ADD COLUMN unexpected TEXT")
+    finally:
+        store.close()
+    with pytest.raises(StorageError, match="unrecognized source columns"):
+        archive_next(source, output, codec="deflate", run_id="archive-run")
+    assert not output.exists()
