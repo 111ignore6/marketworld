@@ -1,0 +1,115 @@
+"""Isolated V9 candidate tests; the production SQLiteStore must reject V9."""
+
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from marketworld.benchmarks.profile import run_profile
+from marketworld.participants.service import RunManager
+from marketworld.storage.evidence_reader import EvidenceReader
+from marketworld.storage.hybrid_candidate import _seal, build_hybrid
+from marketworld.storage.sealed_range import (
+    TIMELINE_SPEC,
+    TRADE_SPEC,
+    SealError,
+    _select_range,
+)
+from marketworld.storage.sqlite import SQLiteStore, StorageError
+
+RUN_ID = "profile-persisted"
+
+
+@pytest.mark.parametrize("workload", ["matched", "resting", "cancel", "multi"])
+def test_hybrid_raw_reader_and_physical_replacement(tmp_path: Path, workload: str) -> None:
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "hybrid.sqlite3"
+    run_profile(source, pairs=8, workload=workload)
+    store = SQLiteStore(source)
+    try:
+        RunManager(store).checkpoint_run(RUN_ID)
+    finally:
+        store.close()
+    original = source.read_bytes()
+    with closing(sqlite3.connect(source)) as db:
+        head = db.execute("SELECT head_sequence FROM runs").fetchone()[0]
+    through = head // 2
+    report = build_hybrid(source, output, RUN_ID, through_sequence=through, block_rows=3)
+    assert report["exact_raw_evidence_match"] is True
+    assert report["candidate_database_bytes"] == output.stat().st_size
+    assert source.read_bytes() == original
+    with (
+        closing(sqlite3.connect(source)) as old,
+        closing(sqlite3.connect(output)) as new,
+    ):
+        assert new.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert new.execute("SELECT MIN(sequence) FROM timeline").fetchone()[0] == through + 1
+        assert new.execute(
+            "SELECT COUNT(*) FROM action_trades WHERE sequence<=?", (through,),
+        ).fetchone()[0] == 0
+        assert old.execute("SELECT * FROM checkpoints").fetchall() == (
+            new.execute("SELECT * FROM checkpoints").fetchall()
+        )
+        new.execute("BEGIN")
+        reader = EvidenceReader(new, RUN_ID)
+        for first, last in ((1, head), (through, through + 1), (head, head), (2, 4)):
+            assert list(reader.timeline(first, last)) == list(
+                _select_range(old, TIMELINE_SPEC, RUN_ID, first, last)
+            )
+            assert list(reader.trades(first, last)) == list(
+                _select_range(old, TRADE_SPEC, RUN_ID, first, last)
+            )
+        for row in _select_range(old, TIMELINE_SPEC, RUN_ID, 1, head):
+            assert reader.timeline_at(row[1]) == row
+            if row[4] is not None and row[5] is not None:
+                assert reader.action(row[4], row[5]) == row
+        assert reader.action("missing", "missing") is None
+        assert list(reader.registration_ids(head)) == [
+            row[0] for row in old.execute(
+                "SELECT participant_id FROM timeline WHERE event_type='participant_registered' "
+                "ORDER BY sequence"
+            )
+        ]
+    with pytest.raises(StorageError, match="newer than supported"):
+        SQLiteStore(output)
+    with pytest.raises(FileExistsError):
+        build_hybrid(source, output, RUN_ID, through_sequence=through)
+
+
+def test_failed_seal_rolls_back_schema_blocks_locators_and_rows(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    run_profile(source, pairs=4)
+    with closing(sqlite3.connect(source, isolation_level=None)) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        head = db.execute("SELECT head_sequence FROM runs").fetchone()[0]
+        count = db.execute("SELECT COUNT(*) FROM timeline").fetchone()[0]
+        db.execute(
+            "CREATE TRIGGER injected_delete BEFORE DELETE ON timeline "
+            "BEGIN SELECT RAISE(ABORT, 'injected seal failure'); END"
+        )
+        with pytest.raises(sqlite3.IntegrityError, match="injected seal"):
+            _seal(db, RUN_ID, head, 3, "deflate")
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert db.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == count
+        assert db.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'sealed_%'"
+        ).fetchone()[0] == 0
+
+
+def test_corrupt_locator_fails_closed(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "hybrid.sqlite3"
+    run_profile(source, pairs=4)
+    with closing(sqlite3.connect(source)) as db:
+        head = db.execute("SELECT head_sequence FROM runs").fetchone()[0]
+    build_hybrid(source, output, RUN_ID, through_sequence=head)
+    with closing(sqlite3.connect(output)) as db:
+        participant, action = db.execute(
+            "SELECT participant_id,action_id FROM sealed_actions LIMIT 1"
+        ).fetchone()
+        db.execute("UPDATE sealed_actions SET sequence=1")
+        db.commit()
+        db.execute("BEGIN")
+        with pytest.raises(SealError, match="locator"):
+            EvidenceReader(db, RUN_ID).action(participant, action)
