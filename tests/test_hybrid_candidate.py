@@ -239,3 +239,40 @@ def test_point_cache_reuses_only_identical_verified_block(
         with pytest.raises(SealError, match="digest"):
             reader.timeline_at(1)
         db.rollback()
+
+
+def test_merged_events_decode_once_per_range_and_preserve_fills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.storage import evidence_reader
+
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "hybrid.sqlite3"
+    run_profile(source, pairs=12, workload="multi")
+    build_hybrid(source, output, RUN_ID, through_sequence=12, block_rows=3)
+    original_decode = evidence_reader.decode_range
+    calls = 0
+
+    def counted(block):
+        nonlocal calls
+        calls += 1
+        return original_decode(block)
+
+    monkeypatch.setattr(evidence_reader, "decode_range", counted)
+    with (
+        closing(sqlite3.connect(source)) as old,
+        closing(sqlite3.connect(output)) as new,
+    ):
+        new.execute("BEGIN")
+        reader = EvidenceReader(new, RUN_ID)
+        merged = list(reader.events())
+        assert calls == 4
+        assert [event for event, _ in merged] == list(
+            _select_range(old, TIMELINE_SPEC, RUN_ID, 1, reader.head)
+        )
+        assert [trade for _, fills in merged for trade in fills] == list(
+            _select_range(old, TRADE_SPEC, RUN_ID, 1, reader.head)
+        )
+        assert list(reader.events(11, 14)) == [
+            (event, fills) for event, fills in merged if 11 <= event[1] <= 14
+        ]
