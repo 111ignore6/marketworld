@@ -40,48 +40,58 @@ class OrderBook:
         self._validate_order(order)
         opposing_side = Side.SELL if order.side is Side.BUY else Side.BUY
         heap = self._heap(opposing_side)
-        frontier: list[tuple[tuple[int, int, str], int]] = []
-        if heap:
-            heappush(frontier, (heap[0], 0))
+        if not heap:
+            return ()
 
+        # The root is already the best candidate; avoid a redundant
+        # push/pop for the common zero-fill or single-fill preview.
+        limit_key = order.price_ticks if order.side is Side.BUY else -order.price_ticks
+        node, index = heap[0], 0
+        frontier: list[tuple[tuple[int, int, str], int]] = []
         remaining = order.quantity
         trades: list[Trade] = []
-        while frontier and remaining:
-            node, index = heappop(frontier)
+        while True:
+            price_key, sequence, resting_id = node
+            # Every descendant has a key >= its parent, even if the
+            # parent was cancelled. Non-crossing subtrees can be skipped.
+            if price_key > limit_key:
+                break
+            resting = self._resting.get(resting_id)
+            if resting is not None and resting.sequence == sequence:
+                if resting.order.participant_id == order.participant_id:
+                    raise ValueError("self-trading is not permitted")
+
+                quantity = min(remaining, resting.remaining)
+                buy = order if order.side is Side.BUY else resting.order
+                sell = resting.order if order.side is Side.BUY else order
+                trade_number = self._next_trade_number + len(trades)
+                trades.append(
+                    Trade(
+                        trade_id=f"{self.instrument_id}-{trade_number}",
+                        instrument_id=self.instrument_id,
+                        buyer_id=buy.participant_id,
+                        seller_id=sell.participant_id,
+                        price_ticks=resting.order.price_ticks,
+                        quantity=quantity,
+                        buy_order_id=buy.order_id,
+                        sell_order_id=sell.order_id,
+                        executed_at=max(order.submitted_at, resting.order.submitted_at),
+                    )
+                )
+                remaining -= quantity
+                if not remaining:
+                    break
+
+            # Defer expanding children until another candidate is needed.
             left = index * 2 + 1
             right = left + 1
-            if left < len(heap):
+            if left < len(heap) and heap[left][0] <= limit_key:
                 heappush(frontier, (heap[left], left))
-            if right < len(heap):
+            if right < len(heap) and heap[right][0] <= limit_key:
                 heappush(frontier, (heap[right], right))
-
-            _, sequence, resting_id = node
-            resting = self._resting.get(resting_id)
-            if resting is None or resting.sequence != sequence:
-                continue
-            if not self._crosses(order, resting.order):
+            if not frontier:
                 break
-            if resting.order.participant_id == order.participant_id:
-                raise ValueError("self-trading is not permitted")
-
-            quantity = min(remaining, resting.remaining)
-            buy = order if order.side is Side.BUY else resting.order
-            sell = resting.order if order.side is Side.BUY else order
-            trade_number = self._next_trade_number + len(trades)
-            trades.append(
-                Trade(
-                    trade_id=f"{self.instrument_id}-{trade_number}",
-                    instrument_id=self.instrument_id,
-                    buyer_id=buy.participant_id,
-                    seller_id=sell.participant_id,
-                    price_ticks=resting.order.price_ticks,
-                    quantity=quantity,
-                    buy_order_id=buy.order_id,
-                    sell_order_id=sell.order_id,
-                    executed_at=max(order.submitted_at, resting.order.submitted_at),
-                )
-            )
-            remaining -= quantity
+            node, index = heappop(frontier)
         return tuple(trades)
 
     def submit(self, order: Order) -> list[Trade]:
@@ -146,6 +156,11 @@ class OrderBook:
 
         self._compact_if_needed(Side.BUY)
         self._compact_if_needed(Side.SELL)
+        # Reclaim stale roots only on committed mutations. Repeated read-only
+        # previews must not pay for the same invalid best orders.
+        opposing_side = Side.SELL if order.side is Side.BUY else Side.BUY
+        if trades and self._stale_count[opposing_side]:
+            self._best_resting(opposing_side)
 
     def cancel(self, order_id: str) -> tuple[Order, int]:
         """Remove a live order and return its original order and remaining quantity."""
@@ -156,6 +171,8 @@ class OrderBook:
         self._active_count[resting.order.side] -= 1
         self._stale_count[resting.order.side] += 1
         self._compact_if_needed(resting.order.side)
+        if self._stale_count[resting.order.side]:
+            self._best_resting(resting.order.side)
         return resting.order, resting.remaining
 
     def owner_for(self, order_id: str) -> str | None:
