@@ -674,3 +674,42 @@ def test_compact_receipt_decoder_rejects_invalid_bytes(stored: bytes) -> None:
         SQLiteStore._decode_response_value(stored)
     with pytest.raises(StorageError):
         SQLiteStore._decode_response_json(stored)
+
+def test_known_absent_append_preserves_unique_and_head_fences(tmp_path) -> None:
+    from marketworld.storage.sqlite import StaleRunError
+
+    store = make_store(tmp_path)
+    try:
+        args = (
+            "run-1", "buyer", "action-1", "submit_order", 0,
+            "hash-a", {"order_id": "a"}, True, {"market_revision": 1},
+        )
+        head = store.timeline_head_sequence("run-1")
+        with pytest.raises(ValueError, match="expected head"):
+            store.record_action(*args, known_absent=True)
+        sequence = store.record_action(*args, expected_head=head, known_absent=True)
+        assert sequence == head + 1
+        before = store.timeline("run-1")
+        with pytest.raises(StaleRunError):
+            store.record_action(*args, expected_head=head, known_absent=True)
+        with pytest.raises(sqlite3.IntegrityError):
+            store.record_action(*args, expected_head=sequence, known_absent=True)
+        assert store.timeline("run-1") == before
+        assert store.record_action(*args) == sequence
+        assert store.verify_hash_chain("run-1")
+    finally:
+        store.close()
+
+
+def test_revision_receipt_hash_matches_canonical_json(tmp_path) -> None:
+    store = make_store(tmp_path)
+    try:
+        for revision in (0, 127, 128, 2**31, 2**63 - 1):
+            response = {"market_revision": revision}
+            encoded = store._encode_action_response(response, "")
+            assert isinstance(encoded, bytes)
+            assert store._decode_response_json(encoded) == store._canonical_json(response)
+        for revision in (True, -1, 2**63, "1"):
+            assert store._encode_action_response({"market_revision": revision}, "") == ""
+    finally:
+        store.close()

@@ -1,0 +1,30 @@
+name: gateway-probe-compare
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - "src/marketworld/storage/sqlite.py"
+      - "src/marketworld/participants/service.py"
+      - "src/marketworld/benchmarks/gateway_probe_compare.py"
+      - ".github/workflows/gateway-probe-compare.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.gateway_probe_compare --workdir runtime/gateway-probe --pairs 10000 --repeats 3

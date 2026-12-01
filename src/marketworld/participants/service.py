@@ -808,6 +808,7 @@ class RunManager:
                         trades,
                         run_status=run.status.value,
                         expected_head=self._heads[principal.run_id],
+                        known_absent=True,
                     )
                 except Exception as exc:
                     self._quarantine(run, exc)

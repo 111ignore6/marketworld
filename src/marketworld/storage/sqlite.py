@@ -448,25 +448,36 @@ class SQLiteStore:
         run_status: str | None = None,
         *,
         expected_head: int | None = None,
+        known_absent: bool = False,
     ) -> int:
+        """Persist an action; the gateway may skip a redundant identity probe.
+
+        known_absent is an internal fast path after the gateway has checked
+        action_record under its lock. A committed-head fence and SQLite's
+        existing UNIQUE constraint still reject conflicting concurrent writes.
+        Ordinary callers retain the full idempotent lookup contract.
+        """
+        if known_absent and expected_head is None:
+            raise ValueError("known-absent action requires an expected head")
         with self.transaction() as connection:
             position = (
                 self._next_timeline_position(connection, run_id, expected_head)
                 if expected_head is not None else None
             )
-            existing = connection.execute(
-                """
-                SELECT sequence, request_hash FROM timeline
-                WHERE run_id = ? AND participant_id = ? AND action_id = ?
-                """,
-                (run_id, participant_id, action_id),
-            ).fetchone()
-            if existing is not None:
-                if self._decode_request_hash(existing["request_hash"]) != request_hash:
-                    raise StorageConflictError(
-                        "Idempotency-Key was already used with a different request"
-                    )
-                return int(existing["sequence"])
+            if not known_absent:
+                existing = connection.execute(
+                    """
+                    SELECT sequence, request_hash FROM timeline
+                    WHERE run_id = ? AND participant_id = ? AND action_id = ?
+                    """,
+                    (run_id, participant_id, action_id),
+                ).fetchone()
+                if existing is not None:
+                    if self._decode_request_hash(existing["request_hash"]) != request_hash:
+                        raise StorageConflictError(
+                            "Idempotency-Key was already used with a different request"
+                        )
+                    return int(existing["sequence"])
 
             sequence, previous_hash = (
                 position if position is not None
@@ -474,8 +485,15 @@ class SQLiteStore:
             )
             payload_blob = self._encode_action_payload(action_type, payload)
             request_hash_blob = self._encode_request_hash(request_hash)
-            response_json = self._canonical_json(response)
-            trades_json = self._canonical_json(list(trades))
+            # Preserve byte-for-byte hash JSON while avoiding the generic
+            # encoder on the overwhelmingly common revision-only receipt.
+            stored_response = self._encode_action_response(response, "")
+            if isinstance(stored_response, bytes):
+                response_json = self._decode_response_json(stored_response)
+            else:
+                response_json = self._canonical_json(response)
+                stored_response = response_json
+            trades_json = self._canonical_json(list(trades)) if trades else "[]"
             event_hash = self._action_hash_v4(
                 self._event_hash_compact_v4(
                     previous_hash, sequence, tick, action_type, payload_blob,
@@ -494,7 +512,7 @@ class SQLiteStore:
                 (
                     run_id, sequence, tick, action_type, participant_id, action_id,
                     request_hash_blob, "", payload_blob,
-                    int(accepted), self._encode_action_response(response, response_json),
+                    int(accepted), stored_response,
                     event_hash, 4, self._timeline_now()
                 ),
             )
