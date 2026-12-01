@@ -164,7 +164,7 @@ def test_storage_uses_wal_and_reports_allocated_size(tmp_path) -> None:
     stats = store.database_stats()
 
     assert stats["journal_mode"] == "wal"
-    assert stats["schema_version"] == 7
+    assert stats["schema_version"] == 8
     assert int(stats["allocated_bytes"]) > 0
     assert int(stats["database_file_bytes"]) > 0
     assert int(stats["total_file_bytes"]) >= int(stats["database_file_bytes"])
@@ -311,7 +311,7 @@ def test_schema_v3_omits_duplicate_action_index_and_migrates_v2(tmp_path) -> Non
             for row in connection.execute("PRAGMA index_list('timeline')").fetchall()
         }
 
-    assert migrated.database_stats()["schema_version"] == 7
+    assert migrated.database_stats()["schema_version"] == 8
     assert "timeline_by_action" not in index_names
     assert migrated.verify_hash_chain("run-1") is True
     migrated.close()
@@ -428,7 +428,7 @@ def test_v7_schema_omits_unused_secondary_indexes_and_reports_page_usage(tmp_pat
         for row in store._connection.execute("PRAGMA index_list('action_trades')")
     }
 
-    assert version == 7
+    assert version == 8
     assert "timeline_by_tick" not in timeline_indexes
     assert "trades_by_instrument" not in trade_indexes
     object_bytes = store.storage_object_bytes()
@@ -513,7 +513,7 @@ def test_v4_migration_drops_unused_indexes_without_changing_evidence(tmp_path) -
     }
     record = migrated.action_record("run-1", "buyer", "action-1")
 
-    assert version == 7
+    assert version == 8
     assert "timeline_by_tick" not in timeline_indexes
     assert "trades_by_instrument" not in trade_indexes
     assert migrated.verify_hash_chain("run-1")
@@ -583,7 +583,7 @@ def test_compact_receipts_preserve_v4_hashes_and_legacy_text(tmp_path) -> None:
     store.close()
 
     migrated = SQLiteStore(path)
-    assert migrated.database_stats()["schema_version"] == 7
+    assert migrated.database_stats()["schema_version"] == 8
     assert migrated.verify_hash_chain("run-1")
     record = migrated.action_record("run-1", "buyer", "a0")
     assert record is not None and record["response"] == {"market_revision": 1}

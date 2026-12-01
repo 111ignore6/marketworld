@@ -32,7 +32,7 @@ class SQLiteStore:
     checkpoints are stored separately as compressed opaque blobs.
     """
 
-    SCHEMA_VERSION = 7
+    SCHEMA_VERSION = 8
 
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
@@ -153,7 +153,23 @@ class SQLiteStore:
                     SELECT CASE WHEN changes() != 1
                         THEN RAISE(ABORT, 'timeline head sequence mismatch') END;
                 END;
-                PRAGMA user_version = 7;
+                CREATE TABLE IF NOT EXISTS archived_runs (
+                    run_id TEXT PRIMARY KEY,
+                    head_sequence INTEGER NOT NULL,
+                    head_hash BLOB NOT NULL,
+                    archive_sha256 TEXT NOT NULL,
+                    archive_path TEXT NOT NULL,
+                    backup_path TEXT NOT NULL,
+                    reclaimed_at TEXT NOT NULL
+                ) WITHOUT ROWID;
+
+                CREATE TRIGGER IF NOT EXISTS prevent_archived_run_reuse
+                BEFORE INSERT ON runs
+                WHEN EXISTS (SELECT 1 FROM archived_runs WHERE run_id = NEW.run_id)
+                BEGIN
+                    SELECT RAISE(ABORT, 'archived run id cannot be reused');
+                END;
+                PRAGMA user_version = 8;
                 COMMIT;
                 """
                 try:
@@ -234,6 +250,26 @@ class SQLiteStore:
                 # Bump the schema so older readers cannot silently misinterpret them.
                 with self.transaction() as connection:
                     connection.execute("PRAGMA user_version = 7")
+                version = 7
+
+            if version == 7:
+                with self.transaction() as connection:
+                    connection.execute("""CREATE TABLE IF NOT EXISTS archived_runs (
+                    run_id TEXT PRIMARY KEY,
+                    head_sequence INTEGER NOT NULL,
+                    head_hash BLOB NOT NULL,
+                    archive_sha256 TEXT NOT NULL,
+                    archive_path TEXT NOT NULL,
+                    backup_path TEXT NOT NULL,
+                    reclaimed_at TEXT NOT NULL
+                ) WITHOUT ROWID;""")
+                    connection.execute("""CREATE TRIGGER IF NOT EXISTS prevent_archived_run_reuse
+                BEFORE INSERT ON runs
+                WHEN EXISTS (SELECT 1 FROM archived_runs WHERE run_id = NEW.run_id)
+                BEGIN
+                    SELECT RAISE(ABORT, 'archived run id cannot be reused');
+                END;""")
+                    connection.execute("PRAGMA user_version = 8")
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -1232,7 +1268,17 @@ class SQLiteStore:
         with self._lock:
             self._ensure_open()
             self._connection.execute("PRAGMA optimize")
-            self._connection.execute("PRAGMA incremental_vacuum(2000)")
+            # Each pragma yields a row per reclaimed page. Drain the cursor and
+            # repeat bounded batches until no further pages can be reclaimed.
+            while True:
+                before = int(self._connection.execute("PRAGMA freelist_count").fetchone()[0])
+                if before == 0:
+                    break
+                self._connection.execute("PRAGMA incremental_vacuum(2000)").fetchall()
+                after = int(self._connection.execute("PRAGMA freelist_count").fetchone()[0])
+                if after >= before:
+                    break
+            self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def close(self) -> None:
         with self._lock:

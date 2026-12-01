@@ -7,7 +7,9 @@ import os
 import sqlite3
 import time
 from contextlib import closing
+from datetime import UTC, datetime
 from hashlib import sha256
+from itertools import zip_longest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import IO, Any
@@ -82,7 +84,9 @@ def _verify_database(path: Path) -> list[dict[str, object]]:
                 "head_sequence": store.timeline_head_sequence(run_id),
             })
         if not summaries:
-            raise StorageError("refusing to archive an empty run database")
+            with store.transaction() as connection:
+                if connection.execute("SELECT 1 FROM archived_runs LIMIT 1").fetchone() is None:
+                    raise StorageError("refusing to archive an empty run database")
         return summaries
     finally:
         store.close()
@@ -259,4 +263,113 @@ def restore_database(
         "runs": runs,
         "verified": True,
         "elapsed_seconds": time.perf_counter() - started,
+    }
+
+
+def _file_sha(path: Path) -> str:
+    with path.open("rb") as stream:
+        return _digest(stream, path.stat().st_size)[1]
+
+
+def _same_run_rows(
+    live: sqlite3.Connection, archived: sqlite3.Connection, run_id: str
+) -> dict[str, int]:
+    """Compare every stored field, including metadata outside the timeline hash."""
+    counts: dict[str, int] = {}
+    for table, columns, order in (("runs", _RUN_COLUMNS, "run_id"), *_RUN_TABLES):
+        sql = f"SELECT {columns} FROM {table} WHERE run_id = ? ORDER BY {order}"
+        count = 0
+        for left, right in zip_longest(
+            live.execute(sql, (run_id,)), archived.execute(sql, (run_id,))
+        ):
+            if left != right:
+                raise StorageError(f"archive differs from live evidence: {table}")
+            count += 1
+        counts[table] = count
+    return counts
+
+
+def reclaim_run(
+    source: Path,
+    archive: Path,
+    backup: Path,
+    run_id: str,
+    *,
+    apply: bool = False,
+    confirm_run_id: str | None = None,
+    max_bytes: int = DEFAULT_MAX_RESTORE_BYTES,
+) -> dict[str, object]:
+    """Offline preview or transactional removal backed by two verified archive copies.
+
+    The operator must stop all writers and keep both archives in trusted storage.
+    This cannot protect against subsequent external deletion of archive files.
+    Physical page reclamation is a separate optimize-db operation.
+    """
+    if apply and confirm_run_id != run_id:
+        raise StorageError("apply requires explicit matching --confirm-run-id")
+    source = source.resolve(strict=True)
+    archive = archive.resolve(strict=True)
+    backup = backup.resolve(strict=True)
+    if archive.samefile(backup) or source.samefile(archive) or source.samefile(backup):
+        raise StorageError("two distinct archive files are required")
+    fingerprint = _file_sha(archive)
+    if _file_sha(backup) != fingerprint:
+        raise StorageError("archive backup checksum differs")
+    with TemporaryDirectory(prefix=".mw-reclaim-", dir=source.parent) as directory:
+        restored = Path(directory) / DB_MEMBER
+        restore_database(archive, restored, max_bytes)
+        # Only current-schema sources are eligible. No implicit source migration.
+        with (
+            closing(sqlite3.connect(source.as_uri() + ("?mode=rw" if apply else "?mode=ro"),
+                                    uri=True)) as live,
+            closing(sqlite3.connect(restored.as_uri() + "?mode=ro", uri=True)) as cold,
+        ):
+            live.execute("PRAGMA foreign_keys=ON")
+            live.execute("BEGIN IMMEDIATE" if apply else "BEGIN")
+            try:
+                if live.execute("PRAGMA user_version").fetchone()[0] != SQLiteStore.SCHEMA_VERSION:
+                    raise StorageError("upgrade source to current schema before reclaim")
+                archived_runs = cold.execute("SELECT run_id FROM runs").fetchall()
+                if archived_runs != [(run_id,)]:
+                    raise StorageError("reclaim requires a single-run archive for the target")
+                row = live.execute(
+                    "SELECT status, head_sequence, head_hash FROM runs WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()
+                if row is None or row[0] not in {"completed", "failed"}:
+                    raise StorageError("reclaim requires an existing terminal run")
+                counts = _same_run_rows(live, cold, run_id)
+                if counts["runs"] != 1 or counts["timeline"] < 1:
+                    raise StorageError("archive evidence is incomplete")
+                # Recheck both file contents while the live writer lock is held.
+                if _file_sha(archive) != fingerprint or _file_sha(backup) != fingerprint:
+                    raise StorageError("archive copies changed during verification")
+                if apply:
+                    live.execute(
+                        """
+                        INSERT INTO archived_runs(
+                            run_id, head_sequence, head_hash, archive_sha256,
+                            archive_path, backup_path, reclaimed_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (run_id, row[1], row[2], fingerprint, str(archive), str(backup),
+                         datetime.now(UTC).isoformat(timespec="seconds")),
+                    )
+                    cursor = live.execute("DELETE FROM runs WHERE run_id = ?", (run_id,))
+                    if cursor.rowcount != 1:
+                        raise StorageError("unexpected reclaim deletion count")
+                    live.commit()
+                else:
+                    live.rollback()
+            except BaseException:
+                live.rollback()
+                raise
+    return {
+        "run_id": run_id,
+        "verified_rows": counts,
+        "archive_sha256": fingerprint,
+        "archive_path": str(archive),
+        "backup_path": str(backup),
+        "applied": apply,
+        "physical_compaction_required": apply,
     }

@@ -1,4 +1,5 @@
 import json
+import shutil
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -9,8 +10,8 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
-from marketworld.storage.archive import archive_database, restore_database
-from marketworld.storage.sqlite import SQLiteStore, StorageError
+from marketworld.storage.archive import archive_database, reclaim_run, restore_database
+from marketworld.storage.sqlite import SQLiteStore, StorageConflictError, StorageError
 
 
 def _sample(path: Path) -> tuple[str, str]:
@@ -192,3 +193,91 @@ def test_dictionary_profile_preserves_normalized_fills(tmp_path: Path) -> None:
     assert result["dictionary"]["exact_rows_match"] is True
     assert result["dictionary"]["symbols"] == 4
     assert source.read_bytes() == original
+
+
+def test_reclaim_run_requires_two_copies_and_previews_before_apply(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "run.zip"
+    backup = tmp_path / "backup.zip"
+    restored = tmp_path / "restored.sqlite3"
+    token, _ = _sample(source)
+    store = SQLiteStore(source)
+    try:
+        manager = RunManager(store)
+        manager.create_run(ExperimentConfig(
+            run_id="other", seed=1,
+            instruments=(InstrumentSpec("ACME", "Acme", initial_price_ticks=100),),
+            duration_ticks=10,
+        ))
+    finally:
+        store.close()
+    archive_database(source, archive, run_id="archive-run")
+    shutil.copyfile(archive, backup)
+    before = source.read_bytes()
+    with pytest.raises(StorageError, match="distinct"):
+        reclaim_run(source, archive, archive, "archive-run")
+    with pytest.raises(StorageError, match="confirm"):
+        reclaim_run(source, archive, backup, "archive-run", apply=True)
+    assert reclaim_run(source, archive, backup, "archive-run")["applied"] is False
+    assert source.read_bytes() == before
+    assert reclaim_run(
+        source, archive, backup, "archive-run", apply=True, confirm_run_id="archive-run"
+    )["applied"] is True
+    store = SQLiteStore(source)
+    try:
+        assert [row["run_id"] for row in store.list_runs()] == ["other"]
+        assert store.verify_hash_chain("other")
+        with store.transaction() as connection:
+            assert connection.execute(
+                "SELECT run_id FROM archived_runs"
+            ).fetchone()[0] == "archive-run"
+            for table in ("participants", "timeline", "action_trades", "checkpoints"):
+                assert connection.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE run_id='archive-run'"
+                ).fetchone()[0] == 0
+        with pytest.raises(StorageConflictError):
+            store.create_run("archive-run", {})
+        store.optimize()
+    finally:
+        store.close()
+    assert archive.read_bytes() == backup.read_bytes()
+    restore_database(archive, restored)
+    store = SQLiteStore(restored)
+    try:
+        manager = RunManager(store)
+        buyer = manager.authenticate("archive-run", token)
+        assert len(manager.receipt(buyer, "bid").trades) == 1
+    finally:
+        store.close()
+
+
+def test_reclaim_refuses_mismatched_raw_evidence_or_backup(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "run.zip"
+    backup = tmp_path / "backup.zip"
+    _sample(source)
+    archive_database(source, archive, run_id="archive-run")
+    backup.write_bytes(b"bad backup")
+    with pytest.raises(StorageError, match="backup checksum"):
+        reclaim_run(source, archive, backup, "archive-run")
+    shutil.copyfile(archive, backup)
+    store = SQLiteStore(source)
+    try:
+        with store.transaction() as connection:
+            connection.execute(
+                "UPDATE timeline SET created_at = 'changed' WHERE sequence = 1"
+            )
+        assert store.verify_hash_chain("archive-run")
+    finally:
+        store.close()
+    with pytest.raises(StorageError, match="differs from live evidence"):
+        reclaim_run(
+            source, archive, backup, "archive-run", apply=True, confirm_run_id="archive-run"
+        )
+    store = SQLiteStore(source)
+    try:
+        assert len(store.list_runs()) == 1
+        with store.transaction() as connection:
+            assert connection.execute("SELECT COUNT(*) FROM archived_runs").fetchone()[0] == 0
+    finally:
+        store.close()

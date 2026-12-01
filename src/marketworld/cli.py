@@ -14,6 +14,7 @@ from marketworld.settings import checkpoint_interval_events_from_environment
 from marketworld.storage.archive import (
     DEFAULT_MAX_RESTORE_BYTES,
     archive_database,
+    reclaim_run,
     restore_database,
 )
 from marketworld.storage.sqlite import SQLiteStore
@@ -109,6 +110,14 @@ def _parser() -> argparse.ArgumentParser:
     restore.add_argument("--archive", type=Path, required=True)
     restore.add_argument("--output", type=Path, required=True)
     restore.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_RESTORE_BYTES)
+    reclaim = commands.add_parser("reclaim-run", help="preview or reclaim an archived run")
+    reclaim.add_argument("--run-id", required=True)
+    reclaim.add_argument("--archive", type=Path, required=True)
+    reclaim.add_argument("--backup", type=Path, required=True)
+    reclaim.add_argument("--apply", action="store_true")
+    reclaim.add_argument("--confirm-run-id")
+    reclaim.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_RESTORE_BYTES)
+    commands.add_parser("list-archived", help="list reclaimed run archive references")
     return parser
 
 
@@ -118,6 +127,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     database_path = os.environ.get(
         "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
     )
+    if args.command == "reclaim-run":
+        try:
+            result = reclaim_run(
+                Path(database_path), args.archive, args.backup, args.run_id,
+                apply=args.apply, confirm_run_id=args.confirm_run_id, max_bytes=args.max_bytes,
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        except Exception as exc:
+            parser.exit(2, f"marketworld: {type(exc).__name__}: {exc}\\n")
+        return
     if args.command in {"archive-db", "archive-run", "restore-db"}:
         try:
             archive_result = (
@@ -134,6 +153,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     store = SQLiteStore(database_path)
     output: dict[str, object]
     try:
+        if args.command == "list-archived":
+            with store.transaction() as connection:
+                rows = connection.execute(
+                    "SELECT run_id, head_sequence, hex(head_hash) AS head_hash, "
+                    "archive_sha256, archive_path, backup_path, reclaimed_at "
+                    "FROM archived_runs ORDER BY run_id"
+                ).fetchall()
+            print(json.dumps([dict(row) for row in rows], indent=2, ensure_ascii=False))
+            return
         if args.command == "optimize-db":
             store.optimize()
             output = {
