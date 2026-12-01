@@ -113,3 +113,5 @@ H. profile v5 已提供 matched、resting、cancel、multi 四种小规模负载
 本轮候选分支 `work/run-archive-storage-lab`：单 run 归档与独立字典编码实验，代码提交 `5d05d65`；Ruff、Mypy 和 pytest 187 passed、1 warning。产品 SQLite schema 仍为 v7；字典实验仅对隔离成交表进行物理布局对比，不修改源库。性能结果以当前 CI artifact 为准。尚未实现热库自动清理，不得删除任何唯一原始证据。
 
 最新候选：`work/timeline-layout-lab` 基于 V8 回收实现。V8 代码 `7ed2ee0` 质量与端到端性能检查通过（189 tests / 1 warning）。10k 动作回收后热库 3,391,488→53,248 B；两份 ZIP 各 971,311 B，合计 1,995,870 B，不含临时空间。禁止自动清理；仅停写者、双副本验证、全字段一致、显式确认后允许回收。Schema 仍为 V8；布局实验不改产品存储。当前报告见 `docs/iteration-timeline-layout-2026-12-01.md`。
+
+Storage Next 独立实验分支 `work/storage-next`，实现见 `src/marketworld/storage/event_blocks.py` 和 `src/marketworld/benchmarks/event_blocks.py`。代码提交 `e2358fc`：基础 Ruff/Mypy/pytest 200 passed、4 skipped（未安装可选 codec）、1 warning；专用 workflow 安装 storage-next extra，静态检查和全部测试阶段已通过，性能数据以 artifact 为准。原始 SQLite V8、归档/回收流程及交易规则不变。事件块仅含 timeline/action_trades，绝不是可独立还原的完整档案；禁止据此删除原始数据库。完整交接 `docs/iteration-storage-next-2026-12-01.md`。

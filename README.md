@@ -177,3 +177,14 @@ python -m marketworld.benchmarks.storage_layout --database runtime/experiment-00
 ```
 
 Stop writers first. Three repeated, rotated-order physical layouts compare TEXT, dictionary IDs, and dictionary IDs plus timestamp dictionary. Includes normalized trades, original idempotency unique index, symbol table and its index. All rows must decode identically, indexed receipts must match, and duplicate action IDs must fail. Bulk-load and scan timings are not production gateway throughput. Production schema stays v8.
+
+### Storage Next (experimental)
+
+The optional event-block laboratory compares adaptive column encoding and typed row encoding with Deflate, Zstandard and LZ4 on exactly the same SQLite timeline/trade evidence. It does not replace the production database or full verified archive.
+
+```bash
+python -m pip install -e ".[storage-next]"
+python -m marketworld.benchmarks.event_blocks --database runtime/marketworld.sqlite3 --json-output blocks.json
+```
+
+Stop writers before running. Use a disposable test database or a verified standalone archive restore. See [the iteration handoff](docs/iteration-storage-next-2026-12-01.md) for limitations, validation and next gates. The default installation does not require either optional codec.

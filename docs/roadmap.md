@@ -95,3 +95,10 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Implement explicit verified archive-based hot-store reclamation; 10k CI round trip passed, no automatic deletion.
 - [ ] Certify Windows and million-action archive/reclamation, including staging peak disk.
 - [x] Implement isolated timeline/trades/idempotency dictionary layout comparison with exact rows and repeated measurements; production migration remains pending.
+
+## Storage Next (isolated experimental track)
+- [x] Typed row and adaptive column event-block prototype, bounded decode, block and stream checksums.
+- [x] Optional Zstandard/LZ4 and stdlib Deflate comparison, exact evidence equality and corrupt/truncated stream tests.
+- [ ] Certify codec/layout and block-size trade-offs on real multi-tick, heterogeneous and million-action sources; quantify CPU and peak RSS.
+- [ ] Compare mature columnar formats and native SIMD alternatives with identical evidence and full metadata costs.
+- [ ] Full independently recoverable archive and fault-injected transactional sealing protocol before any hot-store replacement.

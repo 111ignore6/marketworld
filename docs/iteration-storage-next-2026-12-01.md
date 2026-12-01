@@ -15,3 +15,7 @@ Run with writers stopped. Limit: 16384 rows and 64 MiB raw per block; exceptiona
 
 ## Next gates
 Compare Parquet/Vortex/FSST on the same evidence, then full standalone archive with metadata and exact restore; compare block sizes and high-cardinality identifiers, real multi-tick data, 100k and million-action workloads, Windows CPU/RSS/disk. Only after restore and failure testing consider transactional sealed blocks with SQLite as authority for active state. No removal of per-event SHA-256 or changes to market rules.
+
+## Verification status
+
+Code e2358fc. [Default quality workflow](https://github.com/111ignore6/marketworld/actions/runs/46571687659): Ruff and mypy passed (35 source files), pytest 200 passed / 4 skipped / 1 warning. Skips are Zstandard/LZ4 cases when optional libraries are absent. [Dedicated experiment](https://github.com/111ignore6/marketworld/actions/runs/46571687940): optional dependencies installed, static and test step passed; benchmark step still running at this update. Read the JSON artifact before claiming performance results. [Ordinary performance workflow](https://github.com/111ignore6/marketworld/actions/runs/46571687731) was also triggered; no production performance claim before completion.
