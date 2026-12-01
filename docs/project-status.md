@@ -64,3 +64,8 @@ Group commit follow-up: a1876afb default 383 tests passed, 46728749222 both plat
 ## StorageLab foundation
 
 Initial common six-table evidence import/read comparison implemented, with strict configured SQLite/PG/MySQL profiles and separate DuckDB analytical profile. S0/S1 10k/100k actions workflow launched; initial static lint/type issues corrected, full results pending. Native V10 build/recovery separate. Optional drivers only, no change in production engine or mandatory dependencies. [Design and acceptance contract](storage-lab.md).
+
+
+## StorageLab S0/S1 results and embedded screening
+
+dcb3c062 46732580328 both 10k/100k completed, 395 passed each; four normalized SQL engines exact six-table/point/aggregation and native V10 state. 100k SQLite/PG/MySQL/DuckDB initial events/s 57534/13587/16659/376, DuckDB aggregate2.657ms vs SQLite22.363ms; V10 native13.939MB vs V8 32.633MB. MySQL statistics not valid physical capacity rank. bcdd7ee6 multi-values 46733762389 both scales exact; DuckDB 100k 144.307s vs previous266.046s across different runners. c83c7b2a paired column-vector compare submitted; 737ec431 physical MySQL dir accounting. LMDB optional KV same bytes/index/head rollback: 46734280540 Ubuntu397 passed, 100k LMDB37678/s vs SQLite KV26211/s, 87.577MB vs52.982MB; Windows st_blocks mypy failure fixed130d4ff7 rerun46734828282 pending. No live backend adapter or production migration. See storage-lab.md.

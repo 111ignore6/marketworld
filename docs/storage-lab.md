@@ -43,3 +43,44 @@ Status: first implementation submitted; S0/S1 CI initialized, initial Ruff and m
 ## Initial acceptance update
 
 Pinned dcb3c062 default [quality 46732580335](https://github.com/111ignore6/marketworld/actions/runs/46732580335) completed: 388 passed, 22 optional skips (including unavailable DuckDB), 1 warning. The prior line-length and heterogeneous list type errors are fixed. [StorageLab 46732580328](https://github.com/111ignore6/marketworld/actions/runs/46732580328) jobs 142947694309 (10k) and 142947693873 (100k) have passed Ruff/mypy/pytest with research dependencies and entered actual evidence comparison at last inspection. Do not infer speed rankings until reports are complete. The native baseline workflow at dcb3c062 also succeeded. Default package remains server-free.
+
+
+## S0/S1 complete (first fixed-order screening)
+
+[dcb3c062 / 46732580328](https://github.com/111ignore6/marketworld/actions/runs/46732580328), jobs 142947694309 (10k), 142947693873 (100k), both passed 395 tests/15 optional skips/1 warning. SQLite 3.46.1, PostgreSQL 16.16, MySQL 8.4.13, DuckDB 1.5.6. Both scales: all six typed tables, counts, point lookups, aggregate results and native V10 semantic recovery exact. No independent live writer adaptation.
+
+| Actions | Engine | Import s | Events/s | P95 group ms | 544 point queries ms | Aggregate ms | Reported allocation B |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 10000 | SQLite | .170799 | 58589.48 | 2.013 | 6.110 | 1.655 | 3268608 |
+| 10000 | PostgreSQL | .551838 | 18133.93 | 8.416 | 97.061 | 1.525 | 13122583 |
+| 10000 | MySQL | .767683 | 13035.32 | 16.298 | 169.722 | 4.485 | unreliable 196608 |
+| 10000 | DuckDB | 22.898040 | 437.02 | 326.430 | 602.310 | 1.923 | 4730880 |
+| 100000 | SQLite | 1.738217 | 57534.23 | 2.159 | 7.239 | 22.363 | 32808960 |
+| 100000 | PostgreSQL | 7.360257 | 13587.43 | 11.496 | 102.360 | 10.084 | 60333079 |
+| 100000 | MySQL | 6.003359 | 16658.51 | 8.569 | 199.732 | 52.680 | unreliable 1703936 |
+| 100000 | DuckDB | 266.046413 | 375.90 | 354.608 | 2970.896 | 2.657 | 33042432 |
+
+Source native V8/V10 10k bytes 3198976/1433600, V10 build/recover .425733/.682412s; 100k bytes 32632832/13938688 (57.29% reduction), build/recover 4.980612/8.227211s. Native representations separate from normalized import. All results are one sample per scale, not cross-platform or statistically controlled rankings.
+
+MySQL information_schema data_length/index_length estimates severely underreport apparent evidence volume and must not be ranked as physical file size. 737ec431 workflow adds MySQL database directory apparent/allocated bytes, full server data-dir apparent size and before/after Docker memory snapshots printed and artifacted; not peak resource telemetry. Dedicated disposable service DB only.
+
+## DuckDB ingestion follow-up
+
+bcdd7ee6 [46733762389](https://github.com/111ignore6/marketworld/actions/runs/46733762389), both 395 tests passed; parameterized multi-row INSERT replaces executemany, same group 128 and exact constraints/evidence. At 10k DuckDB 13.376171s /748.12 events/s versus prior 22.898040s; at 100k 144.306899s /693.02 events/s versus prior 266.046413s. Both scales exact. Across runner differences, not controlled attribution. Other 100k throughput in same repeat SQLite59682.47/PG17839.05/MySQL17340.25 events/s. Do not treat DuckDB's inefficient per-row ingestion as its inherent maximum.
+
+c83c7b2a introduces optional column-vector parameter binding (one list per typed column, equal-length side-by-side UNNEST), no new dependencies, preserves transaction group and checks. Existing multi_values default remains. Paired comparison `python -m marketworld.benchmarks.duckdb_ingest_compare --workdir runtime/duckdb-compare` uses the same V8 source and two reverse-order repetitions of executemany/multi_values/column_vectors; all six tables, point and aggregate checks per sample. [46734703105](https://github.com/111ignore6/marketworld/actions/runs/46734703105) pending at first doc write. Do not claim new method speed until actual report.
+
+## Embedded KV screening (LMDB vs SQLite)
+
+66edad14/b3755b54 adds `python -m marketworld.benchmarks.kv_lab --workdir runtime/kv-lab --pairs 50000`; optional LMDB only, no server or default dependency. Both backends use identical native typed row encoding, collision-free length-prefixed primary keys, action/token unique secondary keys, atomic group of timeline+fills+head fence. Initial V8 rows omit previous_hash in newer versions; corrected fence to use actual prior committed event_hash from the already semantically verified source, not the omitted field. Reopen, decode and compare all six tables and all index mappings, count and head, point lookup and duplicate-key rollback. Static metadata copied once, not an online adapter; no crash/power-loss certification. SQLite WAL/FULL and LMDB sync/metasync on, writemap/map_async off. 128 MiB map limit, file length and allocated bytes separate; map limit is not RAM. No rank comparison to normalized relational imports.
+
+[b3755b54 / 46734280540](https://github.com/111ignore6/marketworld/actions/runs/46734280540) Ubuntu job142953775555 success, 397 passed/15 skip/1 warning, both sizes exact row/index/head/rollback. Windows job142953776279 failed mypy because stat_result.st_blocks unavailable; 130d4ff7 changes allocated-byte reporting to null when unavailable, rerun [46734828282](https://github.com/111ignore6/marketworld/actions/runs/46734828282).
+
+| Actions | Engine | Events/s | P95 group ms | 544 point ms | Full verify s | File bytes |
+|---:|---|---:|---:|---:|---:|---:|
+| 10000 | SQLite KV | 34304.56 | 3.398 | 11.562 | .363561 | 5292032 |
+| 10000 | LMDB | 26755.38 | 21.639 | 6.505 | .245113 | 8724480 |
+| 100000 | SQLite KV | 26211.12 | 14.383 | 13.766 | 3.587407 | 52981760 |
+| 100000 | LMDB | 37678.42 | 4.033 | 6.600 | 2.430938 | 87576576 |
+
+100k Linux LMDB +43.75% throughput, -52.06% total point time, +65.30% file length vs SQLite KV. At 10k LMDB slower import; tradeoff, not promotion. File sizes include sidecars at measurement time, Linux allocated bytes LMDB 8720384/87572480. One fixed-order sample at each scale; multiple read transactions per identity point lookup included in timing. Windows actual allocation not measured until rerun; separate size semantics. Next repeat/rotate group-size and concurrency profiles, add redb/RocksDB only with same contract, then select any live-writer candidate.

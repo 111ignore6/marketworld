@@ -238,3 +238,9 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Implement first StorageLab import/read contract with optional SQLite/PostgreSQL/MySQL/DuckDB adapters; same-source S0/S1 matrix and native V10 comparison.
 - [ ] Complete actual S0/S1 validation, repeated/rotated resource and durability tests; then embedded KV shortlist and end-to-end online writer comparison.
 - [ ] Portable distribution gate: no required external database server, Docker, compiler or separately installed runtime; clean Windows offline launch/recovery test.
+
+
+- [x] First 10k/100k normalized SQLite/PostgreSQL/MySQL/DuckDB screening passed; identify DuckDB ingestion inefficiency and unreliable MySQL size stats.
+- [x] DuckDB multi-values import confirmed both scales; submit same-run paired column-vector screening.
+- [x] LMDB vs SQLite KV real same-byte/group/index/head rollback screening on Linux, both scales exact; Windows portability fix and rerun pending.
+- [ ] Repeat/rotate same workload, obtain actual MySQL directory/resource figures, compare embedded candidates including redb/RocksDB, concurrent runs and crash gates before architecture promotion.
