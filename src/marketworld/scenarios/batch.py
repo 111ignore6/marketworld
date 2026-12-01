@@ -131,7 +131,10 @@ def _validate_saved_trial(
     if row.get("status") not in ("scored", "unscored", "failed", "timeout", "interrupted"):
         raise ValueError("invalid saved trial status")
     wall = row.get("wall_seconds")
-    if type(wall) not in (int, float) or not math.isfinite(wall) or wall < 0:
+    if row["status"] == "interrupted":
+        if wall is not None:
+            raise ValueError("interrupted elapsed time must be unknown")
+    elif type(wall) not in (int, float) or not math.isfinite(wall) or wall < 0:
         raise ValueError("invalid saved trial elapsed time")
     metrics = row.get("metrics")
     if row["status"] == "scored":
@@ -222,6 +225,22 @@ def run_batch(
                 if result_path.is_file():
                     completed = read_control(result_path)
                     _validate_saved_trial(completed, descriptor, row["world_directory"])
+                    if completed["status"] in ("scored", "unscored"):
+                        world = trial_root / "world"
+                        saved_report = read_control(world / "report.json")
+                        if (
+                            not (world / "market.sqlite3").is_file()
+                            or saved_report.get("state_fingerprint") != completed.get(
+                                "state_fingerprint"
+                            )
+                            or saved_report.get("independent_metrics") != completed["metrics"]
+                            or saved_report.get("manifest_sha256") != descriptor["manifest_sha256"]
+                            or saved_report.get("information_sha256") != descriptor[
+                                "information_sha256"
+                            ]
+                            or saved_report.get("recovery_verified") is not True
+                        ):
+                            raise ValueError("saved world report differs from trial record")
                     trials.append(completed)
                     continue
                 if trial_root.exists():
@@ -229,7 +248,7 @@ def run_batch(
                     # Retain its evidence and count interruption, never rerun it.
                     row.update({
                         "status": "interrupted", "error_type": "InterruptedTrial",
-                        "wall_seconds": 0.0,
+                        "wall_seconds": None,
                     })
                     atomic_json(result_path, row)
                     trials.append(row)
@@ -280,14 +299,19 @@ def run_batch(
             "interrupted_trials": sum(row["status"] == "interrupted" for row in trials),
             "unscored_trials": sum(row["status"] == "unscored" for row in trials),
             "wall_seconds_this_invocation": time.perf_counter() - started,
-            "wall_seconds": sum(row["wall_seconds"] for row in trials),
+            "known_trial_wall_seconds": sum(
+                row["wall_seconds"] for row in trials if row["wall_seconds"] is not None
+            ),
+            "wall_seconds": sum(
+                row["wall_seconds"] for row in trials if row["wall_seconds"] is not None
+            ),
             "plan_fingerprint": identity["plan_fingerprint"],
             "trials": trials, "summaries": summarize_trials(trials),
             "notes": [
                 "Serial case/seed/entrant order; fresh agent process and world per trial.",
                 "Identical starting assets, declared scenario and seed per case; "
                 "entrant actions can change endogenous market state.",
-                Interrupted trials are terminal failures; no silent retries. Aggregate "
+                "Interrupted trials are terminal failures; no silent retries. Aggregate "
                 "statistics describe only scored trials and report their count.",
                 "No composite score, cross-case pooling, leaderboard rank or significance claims.",
                 "Per-window deadline covers process pipe exchange, not a total experiment quota.",

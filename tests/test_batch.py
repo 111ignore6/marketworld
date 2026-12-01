@@ -130,3 +130,65 @@ def test_batch_rejects_unequal_deadlines(tmp_path: Path) -> None:
             {"entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 1.0},
             {"entrant_id": "buy", "command": _command(BUY), "timeout_seconds": 2.0},
         ], [1])
+
+def test_resume_retains_completed_and_interrupted_trials(tmp_path: Path, monkeypatch) -> None:
+    from marketworld.scenarios import batch
+
+    plan = _plan(tmp_path, [
+        {"entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 5.0},
+    ], [11, 12, 13])
+    root = tmp_path / "batch"
+    original = batch.run_windows
+    calls = []
+
+    def interrupt(manifest, *args, **kwargs):
+        calls.append(manifest.seed)
+        if manifest.seed == 12:
+            raise KeyboardInterrupt
+        return original(manifest, *args, **kwargs)
+
+    monkeypatch.setattr(batch, "run_windows", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        run_batch(plan, tmp_path, root)
+    saved = (root / "trial-0001" / "result.json").read_bytes()
+    assert not (root / "trial-0002" / "result.json").exists()
+    assert not (root / "batch-report.json").exists()
+    assert calls == [11, 12]
+    (root / "trials.jsonl").write_text("damaged derived view")
+    report = run_batch(plan, tmp_path, root, resume=True)
+    assert calls == [11, 12, 13]
+    assert report["scored_trials"] == 2
+    assert report["failed_trials"] == report["interrupted_trials"] == 1
+    assert report["trials"][1]["status"] == "interrupted"
+    assert report["trials"][1]["metrics"] is None
+    assert report["trials"][1]["wall_seconds"] is None
+    assert (root / "trial-0001" / "result.json").read_bytes() == saved
+    assert run_batch(plan, tmp_path, root, resume=True)["trials"] == report["trials"]
+    assert calls == [11, 12, 13]
+    assert [json.loads(line) for line in (root / "trials.jsonl").read_text().splitlines()] == (
+        report["trials"]
+    )
+    (root / ".operator-lock").mkdir()
+    with pytest.raises(RuntimeError, match="locked"):
+        run_batch(plan, tmp_path, root, resume=True)
+    (root / ".operator-lock").rmdir()
+    scenario = tmp_path / "scenario.json"
+    data = json.loads(scenario.read_text())
+    data["fee_bps"] += 1
+    scenario.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="fingerprint differs"):
+        run_batch(plan, tmp_path, root, resume=True)
+
+
+def test_resume_rejects_mismatched_saved_report(tmp_path: Path) -> None:
+    plan = _plan(tmp_path, [
+        {"entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 5.0},
+    ], [11])
+    root = tmp_path / "batch"
+    run_batch(plan, tmp_path, root)
+    report = root / "trial-0001" / "world" / "report.json"
+    data = json.loads(report.read_text())
+    data["state_fingerprint"] = "invalid"
+    report.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="world report differs"):
+        run_batch(plan, tmp_path, root, resume=True)
