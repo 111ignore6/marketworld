@@ -165,3 +165,9 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 ## 2026-12-01：全归档规模认证工具
 
 新增 `src/marketworld/benchmarks/archive_scale.py`、`tests/test_archive_scale.py` 和 `.github/workflows/storage-next-scale.yml`，代码 5c152a6/03c87af、测试 3358ed8、workflow 9890ef3。运行 `python -m marketworld.benchmarks.archive_scale --workdir runtime/scale-100k --pairs 50000 --codec zstd`；百万级将 pairs 改为 500000，使用不同新目录。要求安装 storage-next extra。生成/归档（含内部恢复验证）/独立恢复/独立状态指纹四个子进程，分别记录 RSS、耗时、每100ms工作目录逻辑文件大小采样；包含临时 staging 与 sidecar，非硬性磁盘上限，Windows RSS 可为 null。要求六表摘要、run 摘要、实际文件尺寸、完整状态指纹（含 journal 摘要）相符；生成目录保留，不自动回收或迁移。CI 100k matched/multi、20k resting/cancel；1m 仍显式运行。上一轮 frontier CI 及本轮 CI 未获取结果；不得宣称通过或新提速。当前下一项：读取实际 CI、测量并修复失败，再运行 1m 和高参与者/长逻辑时间/带检查点等规模组合；随后推进 SN3 热存储事务协议和 P1 市场世界。详见 docs/storage-next.md。
+
+## 2026-12-01：Storage Next 单实验归档与回收候选
+
+本轮继续开发，不因未读取前轮 CI 停止。代码 21878e8/1536c90/780b110/db96733，测试 0a0ca71，合成回收 profiler a5b3a3e，Linux/Windows workflow e61bd9c。新增 `archive-next --run-id ID --output FILE.mwn`（只终态、同一快照内校验 V8 schema，独立六表恢复验证），`reclaim-run --format next`（默认旧 ZIP 不变）。复用双副本 SHA-256、独立恢复、live 事务内全字段与类型相等、归档目录和删除原子提交；默认预览，必须显式 apply 和 confirm-run-id；独立 optimize-db 释放物理空间。禁止真实数据应用直至验收，禁止自动删除档案，不改线上 V8/格式。当前实现需要额外单 run 临时快照和恢复 staging，后续需测峰值并优化。
+
+合成测量 `python -m marketworld.benchmarks.reclaim_next --workdir runtime/reclaim-lab --pairs 5000 --codec zstd`：终态归档、独立副本、预览/应用/物理整理、从备份独立恢复并核对完整含 journal 摘要的状态指纹；报告 DB/WAL/SHM 前后、双冷档、稳态热+冷、分阶段耗时。保留全部测试文件，稳态不含恢复验证库和报告，不是峰值。当前远端 CI 尚未获取，容器 DNS 无法克隆 github.com，未执行全量测试，无新性能实测。继续并行 SN3 热前缀封存和 P1 场景主体，不等待 CI 才设计后续功能。旧交接中 '.mwn 不能回收' 指历史版本；本段为当前实现。
