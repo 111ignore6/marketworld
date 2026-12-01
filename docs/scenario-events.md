@@ -52,3 +52,11 @@ A halt blocks new orders for the instrument, but does not cancel resting orders 
 ## Durability boundary
 
 The event definition is durably recorded before it enters the in-memory queue, and replay can reconstruct it after process restart. Event effects are currently persisted by the existing run-transition/action timeline after execution. This does not yet provide a transactional plan-record-apply boundary for all state mutations; that remains a separate persistence milestone.
+
+## Reference scenario manifest v1
+
+The private operator manifest is a strict JSON contract (`scenarios/manifest.py`): exact schema version, scenario ID, seed, logical duration, equity interval, fee basis points, instrument specifications, ordered typed halt/resume event definitions and reference policy version. Unknown fields and unsupported versions are rejected; identifier uniqueness, time/price bands, event reason, action and aggregate equity budgets are validated. The shipped example `scenarios/reference-liquidity-halt-v1.json` contains two instruments and a five-tick halt.
+
+The standalone reference runner uses a new SQLite workspace, two funded reference participants with ordinary gateway principals and deterministic named RNG streams. At each decision round strictly before duration, advance the logical clock and dispatch due events; update independent per-instrument bounded integer midpoints and draw aggressor side, skip halted instruments, post a bid and ask, cross one quote with the other participant, and cancel the unused quote. Every mutation is an ordinary durable action or typed event; no direct market writes. The manifest and its canonical digest are retained with evidence. Provider and taker policy is a controlled synthetic workload, not realistic price discovery or a policy for actual investments. Participant credentials are not exported; operator-only manifest includes future events and seed and must not be served to competitors. Report verified restart state and separate evaluation dimensions; no formal ranking.
+
+This runner is not yet an interactive external AI session, a shared-market arbitration protocol, realistic background order-flow calibration or a production scenario service. The example's action/fill/volume counts are test expectations, not yet observed CI measurements.
