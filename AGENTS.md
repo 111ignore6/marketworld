@@ -146,3 +146,5 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 本轮 3ba255b Linux/Windows native、完整归档及性能回归已通过；Linux 单次 10k Rust restore 1.10205s，integrity/FK 9.743ms、hash 97.275ms、其他恢复 745.558ms（67.65%）。当前实际旧 writer 与 profiler 复验 46593205270 待查；未完成 100k/1m 认证。Python 仍默认，线上 V8 不变。
 
 实际历史 writer 20590925 → schema6 200动作 → V8 → .mwn 已通过 artifact 15459768896，摘要未改写、完整状态一致。独立 profiler 找到 deepcopy 近120万次；追加 ledger typed detached_copy，保留可变字典隔离与所有预演校验；基准改固定紧邻旧 SHA abae612。最新质量/配对结果需读取后再确认性能。
+
+历史真实兼容性 CI 46593205270、上阶段长周期 46592771532 已成功。账本新优化 bcc6966 首次 CI 类型前向引用失败，42620be 修复；复验 46593864035/46593864032/46593864018/46593864023 尚待核对。未合并 main。
