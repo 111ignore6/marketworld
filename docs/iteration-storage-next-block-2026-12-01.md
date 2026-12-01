@@ -13,3 +13,9 @@
 
 ## 下一阶段
 基于实际数据决定 Rust 是否晋升；若收益有限，应定位 archive manifest/digest/SQLite/replay 等阶段，推进批量事务与统一状态恢复，避免仅优化编码。保持市场 benchmark 交付并行推进。
+
+## 实测与平台修复
+
+Linux measured code bfdbd19; CI 46575564367 job 142397059768; artifact 15452222580. Default quality 46575564365: 212 passed / 21 optional skips / 1 warning; Linux native 233 passed / 1 warning and 23 Rust-mode专项 tests. 10k actions, 5k fills, 15,004 rows, same snapshot, five rotated samples. Each projection identical SHA-256 and 705,461 bytes. Median Python 86.481/48.346 ms export/decode; Rust-bit 81.359/48.052 ms; Rust full block 51.851/8.509 ms (1.67x export and 5.68x decode throughput). Complete archive/restore single samples on same source: Python 1.430/1.246 s, Rust-bit 1.435/1.220 s, Rust full 1.353/1.194 s; all 707,221 B, all table manifests and verified restores equal. No assertion of stable whole-restore speedup; database construction, integrity verification and replay remain. Profiling Rust self time: row_input_bytes 35.95 ms, _batches 22.93 ms, encode_columns 12.77 ms, decode_columns 3.42 ms (instrumented separate sample). Next optimize full restore stages and batched database operations rather than isolated bit functions.
+
+前轮 b5b1d1f：performance 46575058203、100k long-cycle 46575058223 成功；Windows native 46575058183 在完成编译、ruff、mypy 后因两个 dbstat 测试失败（平台 SQLite 缺少可选 ENABLE_DBSTAT_VTAB），227 passed / 2 failed。修正两个测试按 SQLite compile option 断言支持时有真实对象数据、不支持时返回空映射，仍独立检查无用索引与恢复状态；产品证据校验不改。新增 native workflow 对这两项测试触发，增加压缩 wheel 体积记录和三路解码逐行/类型比较（计时外），待最终 CI 核对。未取得完整 Windows 验收或百万动作新格式认证。Python 仍默认，未自动启用 Rust。

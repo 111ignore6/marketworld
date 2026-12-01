@@ -62,3 +62,5 @@ Linux native paired result: byte-identical, only ~1% improvement in projection t
 ### Whole-block native candidate (kernel 0.2)
 
 Rust now performs full column block encoding and decoding (plain, dictionary, FOR, zigzag delta, bit packing), preserving v1 selection and bytes. Python default stays unchanged; rust-bit isolates the original narrow kernel, rust selects ABI 2. Source stream batching avoids a duplicate scalar-budget scan; native entry validates independently. The native decoder reuses Python dictionary objects and bounds expanded scalar input before building tuples. Compare all three paths on identical source with repeated projection timing and separate complete archive/restore samples. Certification remains pending until CI artifacts are read; no new online transaction format.
+
+Whole-block measured Linux baseline: bfdbd19, 1.67x projection export and 5.68x projection decode throughput; full archive/restore single samples improve much less. Keep Python default pending Windows/size/scale; prioritize complete restore stage profiling and fewer passes. See iteration-storage-next-block-2026-12-01.md.

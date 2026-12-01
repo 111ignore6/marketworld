@@ -11,6 +11,7 @@ import time
 from collections.abc import Sequence
 from contextlib import closing
 from hashlib import sha256
+from itertools import zip_longest
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
@@ -18,7 +19,7 @@ from typing import Any, cast
 
 from marketworld.storage.archive_next import archive_next, restore_next
 from marketworld.storage.block_kernel import use_kernel
-from marketworld.storage.event_blocks import read_events, write_events
+from marketworld.storage.event_blocks import read_events, source_rows, write_events
 
 
 def profile(source: Path, repeats: int = 5) -> dict[str, Any]:
@@ -54,6 +55,14 @@ def profile(source: Path, repeats: int = 5) -> dict[str, Any]:
                         reference = actual
                     if actual != reference or rows != sum(counts.values()):
                         raise RuntimeError("native kernel changed exact evidence stream")
+                    # Validate decoded rows outside timed sections, not just count/hash.
+                    with path.open("rb") as stream:
+                        original = ((tag, row) for tag in (1, 2) for row in source_rows(db, tag))
+                        for left, right in zip_longest(read_events(stream), original):
+                            if left is None or right is None or left != right:
+                                raise RuntimeError("native decoder changed original rows")
+                            if tuple(map(type, left[1])) != tuple(map(type, right[1])):
+                                raise RuntimeError("native decoder changed original types")
                     samples[backend].append({
                         "write_seconds": write_seconds, "read_seconds": read_seconds,
                         "bytes": actual[1], "rows": rows,
@@ -83,6 +92,7 @@ def profile(source: Path, repeats: int = 5) -> dict[str, Any]:
         "scope": "projection encode/decode including SQLite scan and Zstd, not gateway/restore",
         "repeats": repeats,
         "byte_identical": True,
+        "exact_decoded_rows_and_types": True,
         "summary": {
             name: {
                 "median_write_seconds": median([r["write_seconds"] for r in rows]),

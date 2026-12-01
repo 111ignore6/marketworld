@@ -432,8 +432,14 @@ def test_v7_schema_omits_unused_secondary_indexes_and_reports_page_usage(tmp_pat
     assert "timeline_by_tick" not in timeline_indexes
     assert "trades_by_instrument" not in trade_indexes
     object_bytes = store.storage_object_bytes()
-    assert "timeline" in object_bytes
-    assert "action_trades" in object_bytes
+    dbstat = bool(store._connection.execute(
+        "SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')"
+    ).fetchone()[0])
+    if dbstat:
+        assert "timeline" in object_bytes
+        assert "action_trades" in object_bytes
+    else:
+        assert object_bytes == {}
     assert "timeline_by_tick" not in object_bytes
     assert "trades_by_instrument" not in object_bytes
     store.close()

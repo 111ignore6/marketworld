@@ -132,3 +132,5 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 原生 Linux 配对实测完成（cee8b63 / 46574667128）：229 passed、Rust 模式专项 23 passed，705489 B 字节流完全一致，编码/解码仅约 1% 改善，不默认启用。热点是行预算、列选择、标量处理与字节读取；下一步扩大到完整批次原生处理。Windows 编译成功但旧 RSS 模块 mypy 失败，已添加平台判断，待复验；Windows RSS 暂报 null。详见本轮报告。
 
 本轮主路线：Rust/PyO3 0.2 完整列式块候选，python / rust-bit / rust 三路显式对照，Python 仍默认；.mwn v1 和市场语义不变。流式写入只对预算检查过的块跳过重复 Python 行扫描，原生入口独立验证边界。实验测量包含单次完整归档/恢复及五轮投影，不能将单次样本视为稳定性能。当前交接 docs/iteration-storage-next-block-2026-12-01.md。
+
+本轮 bfdbd19 Linux 实测（46575564367）：233 passed / 1 warning，Rust 模式 23 passed；完整块 1.67x 写、5.68x 解码，文件 705461 B 完全一致；完整归档/恢复单次约 1.353/1.194 s 对照 Python 1.430/1.246 s，均 verified，不能当作稳定全流程加速。Windows 上轮失败为可选 dbstat 未编译的测试假设，已修正而非跳过交易验证；最终平台复验待核对。下一步优化真实恢复阶段并测量峰值资源，不盲目改默认后端。

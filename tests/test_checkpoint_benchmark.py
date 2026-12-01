@@ -1,3 +1,5 @@
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -27,8 +29,15 @@ def test_checkpoint_profile_compares_identical_recovery_states(tmp_path: Path) -
     assert isinstance(checkpoint["allocated_page_bytes_added"], int)
     storage_object_bytes = checkpoint["storage_object_bytes"]
     assert isinstance(storage_object_bytes, dict)
-    assert "timeline" in storage_object_bytes
-    assert "action_trades" in storage_object_bytes
+    with closing(sqlite3.connect(":memory:")) as db:
+        dbstat = bool(db.execute(
+            "SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')"
+        ).fetchone()[0])
+    if dbstat:
+        assert "timeline" in storage_object_bytes
+        assert "action_trades" in storage_object_bytes
+    else:
+        assert storage_object_bytes == {}
     assert "timeline_by_tick" not in storage_object_bytes
     assert "trades_by_instrument" not in storage_object_bytes
     assert equivalence["exact_exported_state_match"] is True

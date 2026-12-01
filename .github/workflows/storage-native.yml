@@ -11,6 +11,8 @@ on:
       - "src/marketworld/benchmarks/checkpoints.py"
       - "tests/test_block_kernel.py"
       - "tests/test_archive_next.py"
+      - "tests/test_storage.py"
+      - "tests/test_checkpoint_benchmark.py"
       - ".github/workflows/storage-native.yml"
   workflow_dispatch:
 concurrency:
@@ -44,6 +46,7 @@ jobs:
       - name: Same-source native kernel comparison
         run: |
           mkdir -p artifacts
+          python -c "import json,os,pathlib; p=pathlib.Path(os.environ['RUNNER_TEMP']) / 'mw-wheels'; print(json.dumps({w.name:w.stat().st_size for w in p.glob('*.whl')}))" > artifacts/wheel-size.json
           python -m marketworld.benchmarks.profile --pairs 5000 --workload matched --database "$RUNNER_TEMP/native.sqlite3" --json-output artifacts/source.json
           python -m marketworld.benchmarks.native_blocks --database "$RUNNER_TEMP/native.sqlite3" --json-output artifacts/native-blocks.json
       - uses: actions/upload-artifact@v4
