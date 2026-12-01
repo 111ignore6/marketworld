@@ -8,6 +8,7 @@ on:
       - "src/marketworld/storage/sealed_range.py"
       - "src/marketworld/storage/sqlite.py"
       - "src/marketworld/benchmarks/hybrid_profile.py"
+      - "src/marketworld/benchmarks/hybrid_read_compare.py"
       - "tests/test_hybrid_candidate.py"
       - ".github/workflows/storage-next-hybrid.yml"
   workflow_dispatch:
@@ -32,10 +33,14 @@ jobs:
       - run: pytest -q
       - run: python -m marketworld.benchmarks.hybrid_profile --workdir runtime/hybrid-multi --pairs 5000 --workload multi --codec zstd
       - run: python -m marketworld.benchmarks.hybrid_profile --workdir runtime/hybrid-cancel --pairs 5000 --workload cancel --codec zstd
+      - run: python -m marketworld.benchmarks.hybrid_read_compare --database runtime/hybrid-multi/hybrid.sqlite3 --run-id profile-persisted --json-output runtime/hybrid-multi/read-compare.json
+      - run: python -m marketworld.benchmarks.hybrid_read_compare --database runtime/hybrid-cancel/hybrid.sqlite3 --run-id profile-persisted --json-output runtime/hybrid-cancel/read-compare.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: hybrid-report-${{ matrix.os }}
-          path: runtime/hybrid-*/hybrid-report.json
+          path: |
+            runtime/hybrid-*/hybrid-report.json
+            runtime/hybrid-*/read-compare.json
           if-no-files-found: warn
           retention-days: 30
