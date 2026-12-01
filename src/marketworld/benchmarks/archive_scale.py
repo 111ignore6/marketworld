@@ -16,10 +16,13 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.benchmarks.profile import WORKLOADS, _rss_peak_bytes, run_profile
+from marketworld.participants.service import RunManager
 from marketworld.storage.archive_next import archive_next, restore_next
+from marketworld.storage.sqlite import SQLiteStore
 
-STAGES = ("generate", "archive", "restore")
+STAGES = ("generate", "archive", "restore", "verify")
 CODECS = ("deflate", "zstd", "lz4")
 SAMPLE_INTERVAL = 0.1
 
@@ -38,6 +41,20 @@ def workspace_bytes(root: Path) -> int:
     return size
 
 
+def _fingerprints(path: Path) -> dict[str, str]:
+    store = SQLiteStore(path)
+    try:
+        manager = RunManager(store)
+        return {
+            str(row["run_id"]): _state_fingerprint(
+                manager.get_run(str(row["run_id"])).export_state(include_journal=False)
+            )
+            for row in store.list_runs()
+        }
+    finally:
+        store.close()
+
+
 def _worker(stage: str, root: Path, pairs: int, workload: str, codec: str) -> None:
     source = root / "source.sqlite3"
     archive = root / "source.mwn"
@@ -49,6 +66,12 @@ def _worker(stage: str, root: Path, pairs: int, workload: str, codec: str) -> No
         result = archive_next(source, archive, codec=codec)
     elif stage == "restore":
         result = restore_next(archive, root / "restored.sqlite3")
+    elif stage == "verify":
+        original = _fingerprints(source)
+        restored = _fingerprints(root / "restored.sqlite3")
+        if not original or original != restored:
+            raise RuntimeError("independent restored state fingerprint mismatch")
+        result = {"exact_state_match": True, "state_fingerprints": original}
     else:
         raise ValueError("invalid stage")
     print(json.dumps({
@@ -123,6 +146,7 @@ def run_scale(
         or archived["source_retained"] is not True
         or archived["tables"] != restored["tables"]
         or archived["runs"] != restored["runs"]
+        or stages["verify"]["result"]["exact_state_match"] is not True
     ):
         raise RuntimeError("full archive certification failed")
     source_bytes = (root / "source.sqlite3").stat().st_size
@@ -142,6 +166,7 @@ def run_scale(
         "workload": source["workload"],
         "codec": codec,
         "verified": True,
+        "exact_state_match": True,
         "source_database_bytes": source_bytes,
         "archive_bytes": archive_bytes,
         "restored_database_bytes": restored_bytes,
@@ -156,6 +181,8 @@ def run_scale(
             "Synthetic workload only; not a realistic market or online Storage Next writer.",
             "Archive creation includes its independent verified restore and row comparison.",
             "Standalone restore revalidates all six tables and semantic recovery.",
+            "A separate verification stage compares compact state fingerprints including "
+            "the full canonical accounting journal digest; not timed as archive or restore.",
             "Each stage has its own fresh process RSS high-water mark; Windows may report null.",
             "Disk peak is a sampled lower bound of logical workspace file lengths, not "
             "filesystem allocation or a hard quota; short-lived peaks may be missed.",
