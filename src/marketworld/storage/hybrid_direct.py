@@ -1,0 +1,153 @@
+"""Direct single-run hybrid construction without a full V8 clone or VACUUM."""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import closing
+from dataclasses import astuple
+from itertools import zip_longest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from marketworld.storage.archive import _destination, _publish
+from marketworld.storage.archive_next import _check_schema
+from marketworld.storage.event_blocks import table_rows
+from marketworld.storage.hybrid_candidate import DDL, _insert_sql, _verify
+from marketworld.storage.sealed_catalog import FIELDS
+from marketworld.storage.sealed_range import SealError, _select_range, build_range
+from marketworld.storage.sqlite import SQLiteStore
+from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
+
+
+def build_hybrid_direct(
+    source_path: Path, output: Path, run_id: str, *, through_sequence: int,
+    block_rows: int = 1024, codec: str = "deflate",
+) -> dict[str, int | str | bool]:
+    """Write a fresh V9 candidate from a consistent single-run V8 snapshot.
+
+    Explicitly limited to one active run; archived-run catalog is preserved.
+    The original source is never modified. The old clone/seal path stays available.
+    """
+    if (
+        type(through_sequence) is not int or through_sequence < 1
+        or type(block_rows) is not int or not 1 <= block_rows <= 16384
+    ):
+        raise ValueError("invalid hybrid range")
+    source_path = source_path.resolve(strict=True)
+    output = _destination(output)
+    suffixes = ("-wal", "-shm", "-journal")
+
+    def check_sidecars() -> None:
+        for suffix in suffixes:
+            path = Path(str(output) + suffix)
+            if path.exists() or path.is_symlink():
+                raise FileExistsError("existing output sidecar")
+
+    check_sidecars()
+    with TemporaryDirectory(prefix=".mw-direct-", dir=output.parent) as directory:
+        staged = Path(directory) / "candidate.sqlite3"
+        store = SQLiteStore(staged)
+        store.close()
+        with (
+            closing(sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True)) as source,
+            closing(sqlite3.connect(staged, isolation_level=None)) as target,
+        ):
+            source.execute("BEGIN")
+            _check_schema(source)
+            if source.execute("SELECT run_id FROM runs LIMIT 2").fetchall() != [(run_id,)]:
+                raise SealError("direct hybrid construction requires exactly one source run")
+            if source.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise SealError("source foreign key violation")
+            head = source.execute(
+                "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+            ).fetchone()
+            if head is None or not 1 <= through_sequence <= head[0]:
+                raise SealError("requested prefix exceeds committed source head")
+            anchor = source.execute(
+                "SELECT event_hash FROM timeline WHERE run_id=? AND sequence=?",
+                (run_id, through_sequence),
+            ).fetchone()
+            if anchor is None:
+                raise SealError("missing seal boundary")
+            target.execute("PRAGMA journal_mode=DELETE")
+            target.execute("PRAGMA foreign_keys=ON")
+            target.execute("BEGIN IMMEDIATE")
+            try:
+                for spec in ARCHIVE_TABLES:
+                    if spec not in TABLES:
+                        target.executemany(_insert_sql(spec), table_rows(source, spec))
+                for statement in DDL:
+                    target.execute(statement)
+                target.execute(
+                    "INSERT INTO sealed_prefix VALUES (?,?,?)",
+                    (run_id, through_sequence, anchor[0]),
+                )
+                blocks = 0
+                for first in range(1, through_sequence + 1, block_rows):
+                    block = build_range(
+                        source, run_id, first, min(first + block_rows - 1, through_sequence),
+                        codec=codec,
+                    )
+                    target.execute(
+                        f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
+                        astuple(block),
+                    )
+                    blocks += 1
+                target.executemany(
+                    "INSERT INTO sealed_actions VALUES (?,?,?,?)",
+                    source.execute(
+                        "SELECT run_id,participant_id,action_id,sequence FROM timeline "
+                        "WHERE run_id=? AND sequence<=? AND participant_id IS NOT NULL "
+                        "AND action_id IS NOT NULL ORDER BY participant_id,action_id",
+                        (run_id, through_sequence),
+                    ),
+                )
+                # Preserve the original anchor trigger for all hot inserts.
+                target.execute(
+                    "UPDATE runs SET head_sequence=?,head_hash=? WHERE run_id=?",
+                    (through_sequence, anchor[0], run_id),
+                )
+                for spec in TABLES:
+                    target.executemany(
+                        _insert_sql(spec),
+                        _select_range(source, spec, run_id, through_sequence + 1, head[0]),
+                    )
+                actual = target.execute(
+                    "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+                ).fetchone()
+                if actual != head:
+                    raise SealError("direct build changed committed head")
+                target.execute("PRAGMA user_version=9")
+                target.commit()
+            except BaseException:
+                target.rollback()
+                raise
+            locators = _verify(source, target, run_id)
+            # Unlike a backup clone, all non-event tables were copied explicitly.
+            # Compare every original field and SQLite type before publication.
+            for spec in ARCHIVE_TABLES:
+                if spec in TABLES:
+                    continue
+                for left, right in zip_longest(
+                    table_rows(source, spec), table_rows(target, spec),
+                ):
+                    if (
+                        left is None or right is None or left != right
+                        or tuple(map(type, left)) != tuple(map(type, right))
+                    ):
+                        raise SealError(f"direct build changed metadata: {spec[0]}")
+            source_bytes = int(source.execute("PRAGMA page_count").fetchone()[0]) * int(
+                source.execute("PRAGMA page_size").fetchone()[0]
+            )
+            source.rollback()
+        size = staged.stat().st_size
+        check_sidecars()
+        _publish(staged, output)
+    return {
+        "run_id": run_id, "sealed_through": through_sequence, "blocks": blocks,
+        "action_locators": locators, "source_snapshot_bytes": source_bytes,
+        "candidate_database_bytes": size, "candidate_bytes_saved": source_bytes - size,
+        "exact_raw_evidence_match": True, "exact_metadata_match": True,
+        "source_retained": True, "production_compatible": False,
+        "construction": "direct-single-run",
+    }
