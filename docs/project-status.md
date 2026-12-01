@@ -1,4 +1,6 @@
-# MarketWorld — integrated engineering status (2026-12-01)
+# MarketWorld — integrated engineering status (historical series)
+
+**Latest consolidated review (2026-12-02):** [engineering status, public-release safety gates and next priorities](engineering-review-2026-12-02.md). The table and first resource baseline below describe an earlier point in the development history; follow-up sections preserve later evidence. V8 remains authoritative; V9/V10 now have isolated independent write/seal and explicit atomic group commit candidates, not production promotion. The third million test has completed. No new test run is claimed by this documentation refresh.
 
 Scope: work/storage-next; no automatic main merge or production migration. This is an engineering readiness assessment, not a percentage-complete estimate. "Implemented" does not mean production certification.
 
