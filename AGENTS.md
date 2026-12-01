@@ -57,12 +57,12 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 
 已知未完成：
 - Plan–Record–Apply 尚未覆盖交易、撤单、推进和场景应用。生命周期提交前/后故障、完整回执重放、部分事件失败与注册顺序的故障注入测试已通过 CI；交易路径仍需分阶段迁移。
-- 检查点 v1 已实现 JSON/zlib 状态编解码、市场/订单簿/账本/随机流/事件队列/权益曲线恢复、SQLite 时间线锚定，以及只重放快照后缀。恢复使用消耗式 JSON 转换逐条释放原始账本/订单/采样记录；checkpoint blob 单个读取，编码增量送入 zlib。恢复后的账本仍保留完整会计 journal，但内部使用列式紧凑存储：账户/资产 ID 字典编码，posting 索引与常见 64 位 delta 使用数组，公共 JournalEntry 视图按需物化；超出 64 位的金额走溢出路径，不改变 Python 整数精度。耐久 SQLite 检查点不再嵌入历史 journal JSON，而是保存当前账户/预约状态与增量 SHA-256 摘要；恢复时从原始注册分配记录和规范化成交行流式重建分录，必须通过摘要、分录平衡和账户余额核对后才接受快照。公开内存 export_state 默认仍是自包含快照。存储事务默认只保留最新两个检查点 blob，旧 blob 在新检查点写入的同一事务内清理，时间线 marker 永久保留；恢复先试最新快照，再尝试前一个有效快照，均不可用才完整重放。SQLite 删除页先进入 freelist，需在无其他写入进程时运行 `marketworld optimize-db` 做增量回收。新增 checkpoint benchmark，比较有效检查点恢复与同一时间线的完整重放，并记录快照体积、创建时间、完整哈希链验证耗时和状态等价性。自动检查点现已按默认 1,000 条持久化时间线记录调度，但只在已提交的 `advance_run` 安全边界执行，绝不在参赛者下单/撤单请求中同步生成；可通过 `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS` 配置，设为 `0` 禁用。耐久快照已改为外置历史 journal，快照不再因历史成交分录本身线性膨胀；仍包含账户/订单簿/权益采样等当前状态，摘要重建尚待 100k 长周期压力测试确认内存收益。离线整库 ZIP 归档与恢复 v1 已实现；单 run 归档、自动清理、外部签名锚定仍未实现。
+- 检查点 v1 已实现 JSON/zlib 状态编解码、市场/订单簿/账本/随机流/事件队列/权益曲线恢复、SQLite 时间线锚定，以及只重放快照后缀。恢复使用消耗式 JSON 转换逐条释放原始账本/订单/采样记录；checkpoint blob 单个读取，编码增量送入 zlib。恢复后的账本仍保留完整会计 journal，但内部使用列式紧凑存储：账户/资产 ID 字典编码，posting 索引与常见 64 位 delta 使用数组，公共 JournalEntry 视图按需物化；超出 64 位的金额走溢出路径，不改变 Python 整数精度。耐久 SQLite 检查点不再嵌入历史 journal JSON，而是保存当前账户/预约状态与增量 SHA-256 摘要；恢复时从原始注册分配记录和规范化成交行流式重建分录，必须通过摘要、分录平衡和账户余额核对后才接受快照。公开内存 export_state 默认仍是自包含快照。存储事务默认只保留最新两个检查点 blob，旧 blob 在新检查点写入的同一事务内清理，时间线 marker 永久保留；恢复先试最新快照，再尝试前一个有效快照，均不可用才完整重放。SQLite 删除页先进入 freelist，需在无其他写入进程时运行 `marketworld optimize-db` 做增量回收。新增 checkpoint benchmark，比较有效检查点恢复与同一时间线的完整重放，并记录快照体积、创建时间、完整哈希链验证耗时和状态等价性。自动检查点现已按默认 1,000 条持久化时间线记录调度，但只在已提交的 `advance_run` 安全边界执行，绝不在参赛者下单/撤单请求中同步生成；可通过 `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS` 配置，设为 `0` 禁用。耐久快照已改为外置历史 journal，快照不再因历史成交分录本身线性膨胀；仍包含账户/订单簿/权益采样等当前状态，摘要重建尚待 100k 长周期压力测试确认内存收益。离线整库 ZIP 归档与恢复 v1 已实现；单 run 终态归档已实现；自动清理、外部签名锚定仍未实现。
 - 多进程 lease、fencing epoch、调度及接管还未实现；本轮保护仅避免基于旧序号的追加。
 - 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
 - 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
 - 尚无完整情景库、背景交易主体、信息不对称机制、统一批量运行器、正式排行榜或前端。
-- 历史性能样本仅对应指定工作负载及代码版本。产品基线 `272fade` 已通过 1m durable-action 认证（500k 成交，369.64 MB 数据库，检查点/完整重放状态一致）；schema v7 候选分支 `work/compact-receipts-v7` 在 workload matrix 之上新增常见回执无损变长编码与离线整库 ZIP 归档/恢复。代码提交 `2a7841a` 的 100k 压力测试通过，数据库 33.08 MB；代码提交 `be891f0` 的 Ruff、Mypy、pytest 184 passed、1 warning，后续性能和归档基准须按实际 CI 结果核对。旧版 1m 结果不能作为 schema v7 的认证。尚无 per-run 归档、自动清理、Windows 目标机验收、高参与者/事件密集/多 run 长周期、外部签名锚定和多进程 lease/fencing epoch。完整记录见 `docs/iteration-storage-archive-2026-12-01.md`。
+- 历史性能样本仅对应指定工作负载及代码版本。产品基线 `272fade` 已通过 1m durable-action 认证（500k 成交，369.64 MB 数据库，检查点/完整重放状态一致）；schema v7 候选分支 `work/compact-receipts-v7` 在 workload matrix 之上新增常见回执无损变长编码与离线整库 ZIP 归档/恢复。代码提交 `2a7841a` 的 100k 压力测试通过，数据库 33.08 MB；代码提交 `be891f0` 的 Ruff、Mypy、pytest 184 passed、1 warning，最终代码的 100k 复验与 10k 整库归档测试均已通过。旧版 1m 结果不能作为 schema v7 的认证。尚无自动清理、Windows 目标机验收、高参与者/事件密集/多 run 长周期、外部签名锚定和多进程 lease/fencing epoch。完整记录见 `docs/iteration-storage-archive-2026-12-01.md`。
 
 ## 5. 必须遵守的工程不变量
 
@@ -108,4 +108,6 @@ H. profile v5 已提供 matched、resting、cancel、multi 四种小规模负载
 - 提交代码、测试、文档；不要自动合并 main，不要提交环境/数据库/密钥。
 - 每次交接报告只需一个文档：实际变更、提交号、测试结果（命令/环境/通过失败数量）、性能数据、仍有的问题及下一步最优任务。不要把规划写成已经实现。
 
-推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md，以及最新的 docs/iteration-storage-archive-2026-12-01.md。多负载基准历史见 docs/iteration-workload-matrix-2026-12-01.md。检查点调度历史见 docs/iteration-checkpoint-scheduler-2026-12-01.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
+推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md，以及最新的 docs/iteration-run-archive-2026-12-01.md。此前 schema v7 与整库归档见 docs/iteration-storage-archive-2026-12-01.md。多负载基准历史见 docs/iteration-workload-matrix-2026-12-01.md。检查点调度历史见 docs/iteration-checkpoint-scheduler-2026-12-01.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
+
+本轮候选分支 `work/run-archive-storage-lab`：单 run 归档与独立字典编码实验，代码提交 `5d05d65`；Ruff、Mypy 和 pytest 187 passed、1 warning。产品 SQLite schema 仍为 v7；字典实验仅对隔离成交表进行物理布局对比，不修改源库。性能结果以当前 CI artifact 为准。尚未实现热库自动清理，不得删除任何唯一原始证据。
