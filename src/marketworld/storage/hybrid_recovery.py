@@ -1,0 +1,249 @@
+"""Direct, read-only semantic recovery of isolated V9 candidates.
+
+The normal RunManager replay and checkpoint validation are reused unchanged.
+No rehydrated database, temporary row table or writable V9 service is created.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+from threading import RLock
+from typing import Any, cast
+
+from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.participants.service import RunManager
+from marketworld.storage.event_blocks import Row
+from marketworld.storage.evidence_reader import VERSION, EvidenceReader
+from marketworld.storage.sealed_range import SealError
+from marketworld.storage.sqlite import SQLiteStore, StorageError
+from marketworld.storage.wire_schema import TIMELINE, TRADES
+
+_TIMELINE_NAMES = tuple(name for name, _ in TIMELINE)
+_TRADE_NAMES = tuple(name for name, _ in TRADES)
+
+
+class _HybridReadStore(SQLiteStore):
+    """Internal adapter used only by the offline recovery entry point."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = str(path)
+        self._lock = RLock()
+        self._closed = False
+        self._markers: dict[str, int | None] = {}
+        self._connection = sqlite3.connect(
+            path.resolve(strict=True).as_uri() + "?mode=ro", uri=True,
+            isolation_level=None,
+        )
+        self._connection.row_factory = sqlite3.Row
+        try:
+            self._connection.execute("PRAGMA query_only=ON")
+            self._connection.execute("BEGIN")
+            if self._connection.execute("PRAGMA user_version").fetchone()[0] != VERSION:
+                raise StorageError("direct recovery requires isolated schema v9")
+            if self._connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise StorageError("hybrid foreign key violation")
+            if [tuple(row) for row in self._connection.execute("PRAGMA integrity_check")] != [
+                ("ok",)
+            ]:
+                raise StorageError("hybrid integrity violation")
+        except BaseException:
+            self._connection.close()
+            self._closed = True
+            raise
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._closed:
+                self._connection.rollback()
+                self._connection.close()
+                self._closed = True
+
+    def _reader(self, run_id: str) -> EvidenceReader:
+        self._ensure_open()
+        return EvidenceReader(self._connection, run_id)
+
+    @staticmethod
+    def _event_fields(raw: Row) -> dict[str, Any]:
+        return dict(zip(_TIMELINE_NAMES, raw, strict=True))
+
+    def _fill_fields(self, fills: tuple[Row, ...]) -> list[dict[str, object]]:
+        return [
+            self._trade_record(dict(zip(_TRADE_NAMES, row, strict=True))) for row in fills
+        ]
+
+    def _record(
+        self, raw: Row, fills: tuple[Row, ...], previous: bytes | None, include_trades: bool,
+    ) -> dict[str, object]:
+        row = self._event_fields(raw)
+        result: dict[str, object] = {
+            "sequence": row["sequence"],
+            "tick": row["tick"],
+            "event_type": row["event_type"],
+            "participant_id": row["participant_id"],
+            "action_id": row["action_id"],
+            "request_hash": self._decode_request_hash(row["request_hash"]),
+            "payload": self._decode_stored_payload(
+                str(row["event_type"]), str(row["payload_json"]),
+                row["payload_blob"], int(row["hash_version"]),
+            ),
+            "accepted": None if row["accepted"] is None else bool(row["accepted"]),
+            "response": self._decode_response_value(row["response_json"]),
+            "previous_hash": previous,
+            "event_hash": bytes(row["event_hash"]),
+            "hash_version": row["hash_version"],
+        }
+        if include_trades:
+            result["trades"] = self._fill_fields(fills)
+        return result
+
+    def verify_hash_chain(self, run_id: str) -> bool:
+        with self._lock:
+            self._markers.pop(run_id, None)
+            try:
+                reader = self._reader(run_id)
+                if self._connection.execute(
+                    "SELECT 1 FROM timeline WHERE run_id=? AND sequence<=?",
+                    (run_id, reader.prefix),
+                ).fetchone() is not None:
+                    return False
+                previous: bytes | None = None
+                expected = 1
+                locator_count = 0
+                marker = None
+                for raw, fills in reader.events():
+                    row = self._event_fields(raw)
+                    if row["sequence"] != expected or not self._matches_event_hash(
+                        row, run_id, previous, self._fill_fields(fills),
+                    ):
+                        return False
+                    if row["event_type"] == "checkpoint_created":
+                        marker = expected
+                    if row["participant_id"] is not None and row["action_id"] is not None:
+                        if expected <= reader.prefix:
+                            locator = self._connection.execute(
+                                "SELECT sequence FROM sealed_actions WHERE run_id=? "
+                                "AND participant_id=? AND action_id=?",
+                                (run_id, row["participant_id"], row["action_id"]),
+                            ).fetchone()
+                            if locator is None or locator[0] != expected:
+                                return False
+                            locator_count += 1
+                        elif self._connection.execute(
+                            "SELECT 1 FROM sealed_actions WHERE run_id=? "
+                            "AND participant_id=? AND action_id=?",
+                            (run_id, row["participant_id"], row["action_id"]),
+                        ).fetchone() is not None:
+                            return False
+                    previous = bytes(row["event_hash"])
+                    expected += 1
+                count = self._connection.execute(
+                    "SELECT COUNT(*) FROM sealed_actions WHERE run_id=?", (run_id,),
+                ).fetchone()[0]
+                if (
+                    expected <= 1 or expected - 1 != reader.head
+                    or previous != reader.head_hash or locator_count != count
+                ):
+                    return False
+                self._markers[run_id] = marker
+                return True
+            except (SealError, StorageError, ValueError, TypeError, sqlite3.Error):
+                return False
+
+    def iter_timeline(
+        self, run_id: str, batch_size: int = 512, include_trades: bool = False,
+        after_sequence: int = 0,
+    ) -> Iterator[dict[str, object]]:
+        if batch_size <= 0 or after_sequence < 0:
+            raise ValueError("invalid timeline iteration bounds")
+        with self._lock:
+            reader = self._reader(run_id)
+            previous: bytes | None = None
+            if after_sequence:
+                anchor = reader.timeline_at(after_sequence)
+                if anchor is None:
+                    raise StorageError("timeline replay cursor does not exist")
+                previous = cast(bytes, anchor[12])
+            events: Iterator[tuple[Row, tuple[Row, ...]]]
+            if include_trades:
+                events = reader.events(after_sequence + 1)
+            else:
+                events = ((raw, ()) for raw in reader.timeline(after_sequence + 1))
+            for raw, fills in events:
+                yield self._record(raw, fills, previous, include_trades)
+                previous = cast(bytes, raw[12])
+
+    def timeline_record(
+        self, run_id: str, sequence: int, include_trades: bool = True,
+    ) -> dict[str, object] | None:
+        if sequence <= 0:
+            raise ValueError("timeline sequence must be positive")
+        with self._lock:
+            reader = self._reader(run_id)
+            raw = reader.timeline_at(sequence)
+            if raw is None:
+                return None
+            previous = None
+            if sequence > 1:
+                anchor = reader.timeline_at(sequence - 1)
+                if anchor is None:
+                    raise StorageError("missing timeline predecessor")
+                previous = cast(bytes, anchor[12])
+            fills = tuple(reader.trades(sequence, sequence)) if include_trades else ()
+            return self._record(raw, fills, previous, include_trades)
+
+    def action_record(
+        self, run_id: str, participant_id: str, action_id: str,
+    ) -> dict[str, object] | None:
+        with self._lock:
+            raw = self._reader(run_id).action(participant_id, action_id)
+            if raw is None:
+                return None
+            record = self.timeline_record(run_id, cast(int, raw[1]))
+            if record is None:
+                raise StorageError("action locator has no timeline record")
+            return {"run_id": run_id, **record}
+
+    def iter_participant_registration_ids(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[str]:
+        with self._lock:
+            yield from self._reader(run_id).registration_ids(through_sequence)
+
+    def iter_trade_records(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[dict[str, object]]:
+        with self._lock:
+            for row in self._reader(run_id).trades(1, through_sequence):
+                fields = dict(zip(_TRADE_NAMES, row, strict=True))
+                yield {"sequence": fields["sequence"], **self._trade_record(fields)}
+
+    def latest_checkpoint_marker_sequence(self, run_id: str) -> int | None:
+        with self._lock:
+            if run_id not in self._markers and not self.verify_hash_chain(run_id):
+                raise StorageError("cannot locate marker in invalid hybrid history")
+            return self._markers[run_id]
+
+
+def recover_hybrid(path: Path) -> dict[str, Any]:
+    """Validate and directly replay V9 into memory; publish only state digests."""
+    store = _HybridReadStore(path)
+    try:
+        manager = RunManager(store)
+        runs = {}
+        for record in store.list_runs():
+            run_id = str(record["run_id"])
+            run = manager.get_run(run_id)
+            runs[run_id] = {
+                "status": run.status.value,
+                "current_tick": run.current_tick,
+                "market_revision": run.market_revision,
+                "head_sequence": store.timeline_head_sequence(run_id),
+                "state_fingerprint": _state_fingerprint(run.export_state(include_journal=False)),
+            }
+        if not runs:
+            raise StorageError("no runs in hybrid candidate")
+        return {"verified": True, "direct_recovery": True, "runs": runs}
+    finally:
+        store.close()
