@@ -450,3 +450,36 @@ Relative throughput +15.93% Linux / +1.60% Windows. Different CI machines, no di
 ## Incremental sealed prefix candidate
 
 4ab265ac / 7f05558a / d19c3b8d / 89ea47fa adds an isolated same-head V9/V10 extension API, keeps old blocks byte-identical, encodes only newly sealed range, validates existing hot rows against V8 before deletion, verifies complete catalog coverage, committed head, typed raw events/fills, locator and integrity within one transaction, no VACUUM. Initial regression failed because the first predecessor belongs to sealed history, corrected to verify existing prefix anchor and exact range; subsequent lint/type fixes applied. New cross-platform comparison [46643246952](https://github.com/111ignore6/marketworld/actions/runs/46643246952) at 89ea47fa compares 100k actions, 50% ->90% existing extension vs direct rebuild. Reports retained file size/free pages and wall time, not disk peak; full verification still scans history. No incremental speed/space improvement claimed until results. Second million run 46636191125 still in scale stage at handoff.
+
+## Second complete million-action run and V10 scale regression
+
+[e870c715, run 46636191125](https://github.com/111ignore6/marketworld/actions/runs/46636191125), job 142603200186, all nine stages completed and original six-table/archive and four-representation live-state fingerprints matched (1m actions/500k fills/1,000,007 events; four instruments, short IDs, Zstd/Python block kernel). Quality 343 passed/15 skips/1 warning; actual 100k JournalEntry paired digest speedup 2.46958x. Direct V9/V10 construction and isolated restore DELETE/FULL enabled. No fenced gateway append from later commits in this run.
+
+| Stage | File bytes | Worker seconds | Peak RSS bytes |
+|---|---:|---:|---:|
+| Generate V8 | 331878400 | 325.499747 | 266399744 |
+| Full archive + verification | 71284196 | 120.771314 | 284938240 |
+| Archive restore + verification | 331878400 | 89.084141 | 268169216 |
+| Direct V9 build | 156336128 | 43.246157 | 55992320 |
+| Direct V10 build | 139284480 | 1041.283073 | 55947264 |
+| V8 recovery | — | 49.283460 | 284254208 |
+| Restored V8 recovery | — | 47.273235 | 284307456 |
+| V9 direct recovery | — | 68.038485 | 266108928 |
+| V10 direct recovery | — | 1233.614046 | 264622080 |
+
+Gateway loop 300.777312s /3324.718849 actions/s, sampled p50/p95/p99 132925/196267/344193 ns (7814 samples); checkpoint 8.484961s. Max stage RSS 284938240 B; total sampled workspace peak 1030744909 B; V9/V10 build additional peaks 156382768/139331120 B. Archive stage peak 735112750 B; restore 735114189 B. The experiment retains all five representation files; retained file bytes alone sum to 1030661604 B, so <=1GB total lab peak cannot be achieved without reducing retained bytes or explicitly changing the lab retention protocol (not a single run storage limit). Cold 100MB and hybrid capacity gates pass; 70MB cold stretch, durable throughput, recovery and total peak gates miss. V9 recovery 129.045->68.038s, checkpoint 23.219->8.485s, archive restore 120.267->89.084s, total peak 1.484->1.031GB across different CI environments; not controlled cross-commit causation. V10 catastrophic scale regression, despite exact state. Do not promote.
+
+Root cause independently reproduced on fresh SQLite 3.46.1 900k fingerprint rows: unfenced JOIN chooses SEARCH a USING PRIMARY KEY (run_id=?) and scans large locator index per 128-key batch; CROSS JOIN forces bounded wanted outer loop, SEARCH a USING PRIMARY KEY (run_id=? AND fingerprint=? AND sequence=?). Same exact counts. Local five alternating samples median .132135569s -> .000296842s (~445x) for synthetic in-memory query only. 1bd46ec7 fixes both text/fingerprint sealed and hot batch SQL without new indexes/statistics or format changes. [Locator-scale 46702998999](https://github.com/111ignore6/marketworld/actions/runs/46702998999), jobs142841380997/142841380607 both 369 passed/15 skips/1 warning; real project benchmark 900k fresh in-memory fingerprint keys, 128/sample, five alternating samples: Linux .131699132 -> .000256039s (514.37x); Windows .133327 -> .0002298s (580.19x). Exact counts and full-key plan verified. Query substep only, not full restore. Third pinned million run [46703524748](https://github.com/111ignore6/marketworld/actions/runs/46703524748), 16c3c1e4, has passed quality and preflight and entered scale phase, same workload/retention/gates, includes fenced gateway and fixed query plan. No third-run end-to-end result yet.
+
+## Incremental sealing measured and follow-up
+
+89ea47fa [46643246952](https://github.com/111ignore6/marketworld/actions/runs/46643246952), Linux/Windows both 367 passed/15 skips/1 warning. 100k actions/50k fills, same source, 50% initial to 90% sealed; single sample each. Original extension (delayed delete) vs direct rebuild:
+
+| OS / format | Extend s | Rebuild s | Before bytes | Extended bytes | Rebuilt bytes |
+|---|---:|---:|---:|---:|---:|
+| Linux V9 | 3.243008 | 3.819325 | 23371776 | 28545024 | 15519744 |
+| Linux V10 | 12.770250 | 13.333647 | 22495232 | 27033600 | 13942784 |
+| Windows V9 | 3.725934 | 4.552209 | 23367680 | 28536832 | 15515648 |
+| Windows V10 | 15.439872 | 16.927348 | 22491136 | 27033600 | 13942784 |
+
+Each extension leaves 13021184 B reusable free pages; file grows despite more compression, since all new blocks/locators inserted before old hot data deletion. V10 measurements precede join-plan fix. 3ea7f77c/904680f4 add exact per-block reclaim in one transaction (default reuse_pages=True, false delayed comparison), same range PK-order keys for both paths, same original prefix/hash/metadata/full verification, new rollback/equivalence tests. Benchmark now starts with identical copies of 50%-sealed candidate and compares delayed vs per-block vs fresh rebuild. [46703789613](https://github.com/111ignore6/marketworld/actions/runs/46703789613) queued at handoff; no new physical savings claim.

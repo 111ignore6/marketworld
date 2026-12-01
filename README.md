@@ -393,3 +393,7 @@ python -m marketworld.benchmarks.incremental_seal_compare --workdir runtime/incr
 ```
 
 Use only offline operator-owned candidate files. Full verification remains O(history); live append and delta-only certification are future work.
+
+### Committed-source hybrid replica sync
+
+An offline single-run V9/V10 candidate can now follow new committed V8 evidence via `marketworld.storage.hybrid_sync.sync_hybrid_suffix`, then extend its sealed prefix. Source and candidate must be different files; participant/archive metadata fixed, historical checkpoint overlap exact, old head must be an ancestor. Full source-snapshot equality and rollback checks before candidate commit. Existing sealed blocks retained. This is a research replica path, not an online hybrid writer. Incremental extension defaults to per-block hot page reclamation within one transaction. Second million revealed and reproduced V10 locator query-plan regression; fixed join order, third full run [46703524748](https://github.com/111ignore6/marketworld/actions/runs/46703524748) in progress. See performance-baseline.md for actual measurements and limitations.

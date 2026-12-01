@@ -212,3 +212,9 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Fenced append removes redundant identity SELECT; paired cross-platform 20k tests (359 passed, +15.93%/+1.60% throughput).
 - [x] Implement same-head offline V9/V10 incremental prefix extension with transactional exact evidence verification and rollback tests; 100k comparison started, final validation pending.
 - [ ] Extend isolated candidate to accept new durable suffix, certify crash/rollback and unchanged original proof; no promotion until gate passes.
+
+- [x] Second million exact state/evidence certification; material archive/checkpoint/V9 recovery improvements across runs, V10 catastrophic query-plan regression identified.
+- [x] Fix bounded locator join order, 900k dual-OS plan and exact count regression measured (369 passed).
+- [x] Implement committed V8 suffix sync to offline V9/V10 replica with exact metadata/history/rollback; default quality passed.
+- [x] Launch third million gate (46703524748) and identical-copy per-block reclamation comparison (46703789613).
+- [ ] Inspect third million full result and 100k reclaim comparison; pursue actual append authority, bounded incremental verification and workload-specific durable write/recovery profiling.
