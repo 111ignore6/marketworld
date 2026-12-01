@@ -13,4 +13,13 @@
 
 ## 本轮质量验证
 
-[quality 46570013981](https://github.com/111ignore6/marketworld/actions/runs/46570013981)，代码 6664ece：Ruff、Mypy（33 个源文件）、pytest 190 passed / 1 warning。布局单元测试覆盖三种布局与两次测量，真实数据逐行相等、唯一索引拒绝重复动作。实际大样本布局测量见 [performance 46570013980](https://github.com/111ignore6/marketworld/actions/runs/46570013980)，截至本次更新尚未完成，不宣称具体收益。
+[quality 46570013981](https://github.com/111ignore6/marketworld/actions/runs/46570013981)，代码 6664ece：Ruff、Mypy（33 个源文件）、pytest 190 passed / 1 warning。布局单元测试覆盖三种布局与两次测量，真实数据逐行相等、唯一索引拒绝重复动作。实际大样本布局测量见 [performance 46570013980](https://github.com/111ignore6/marketworld/actions/runs/46570013980)，已通过，artifact 15449354507 已实际读取。
+
+## 布局实测（每种布局三次，同一 runner 轮换顺序）
+
+| 负载 | TEXT | 字典 | 字典+时间戳 |
+|---|---:|---:|---:|
+| matched 5k (10006 timeline / 5000 fills) | 3325952 B | 2600960 B | 2437120 B |
+| multi 1k (2004 timeline / 1000 fills) | 675840 B | 536576 B | 503808 B |
+
+matched 的增强字典布局总文件减少 26.72%；multi 减少 25.45%。matched 对象占用：timeline 2170880→1695744 B；幂等索引 528384→299008 B；成交表 622592→430080 B；字典及其唯一索引合计 8192 B。matched 三次中位数：构建 40.45→41.28 ms；timeline 扫描 12.67→16.39 ms；成交扫描 5.28→5.61 ms；1000 次索引查询 10.57→11.31 ms。所有布局逐字段等价，重复动作拒绝检查通过。实验未包含在线事务、原始 trigger、全库恢复、长周期 timestamp 基数及高参与者规模，不得外推为生产容量或吞吐承诺。下一步先在候选迁移分支验证真实 gateway 的写入和恢复开销，尤其关注 timeline 连接扫描约 29% 的额外成本；考虑时间戳作为独立编码策略。生产 schema 仍为 V8。
