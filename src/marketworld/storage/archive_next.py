@@ -17,6 +17,7 @@ from zipfile import ZIP_STORED, ZipFile
 from marketworld.storage.archive import (
     CHUNK_SIZE,
     DEFAULT_MAX_RESTORE_BYTES,
+    _copy_run,
     _destination,
     _digest,
     _publish,
@@ -260,8 +261,9 @@ def archive_next(
     source: Path, output: Path, *, codec: str = "zstd",
     block_rows: int = 4096, block_bytes: int = DEFAULT_BLOCK_BYTES,
     max_bytes: int = DEFAULT_MAX_RESTORE_BYTES,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
-    """Archive an offline V8 database; verify a fresh independent restore before publish."""
+    """Archive an offline V8 database or one terminal run, with verified restore."""
     if type(max_bytes) is not int or max_bytes <= 0:
         raise ValueError("max_bytes must be positive")
     if not 1 <= block_bytes <= MAX_RAW:
@@ -269,6 +271,20 @@ def archive_next(
     start = time.perf_counter()
     source = source.resolve(strict=True)
     output = _destination(output)
+    if run_id is not None:
+        # Isolate exactly one terminal run in a consistent read snapshot. The
+        # regular six-table encoder/verification path then remains unchanged.
+        with TemporaryDirectory(prefix=".mw-next-run-", dir=output.parent) as folder:
+            snapshot = Path(folder) / "run.sqlite3"
+            _copy_run(source, snapshot, run_id, schema_check=_check_schema)
+            result = archive_next(
+                snapshot, output, codec=codec, block_rows=block_rows,
+                block_bytes=block_bytes, max_bytes=max_bytes,
+            )
+        return {
+            **result, "selected_run_id": run_id,
+            "elapsed_seconds": time.perf_counter() - start,
+        }
     with (
         TemporaryDirectory(prefix=".mw-next-", dir=output.parent) as folder,
         closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db,
