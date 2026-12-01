@@ -1,0 +1,188 @@
+"""Offline, lossless whole-database archives; never delete the source database."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from contextlib import closing
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, BinaryIO
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from marketworld.participants.service import RunManager
+from marketworld.storage.sqlite import SQLiteStore, StorageError
+
+FORMAT = "marketworld-sqlite-archive-v1"
+DB_MEMBER = "database.sqlite3"
+MANIFEST_MEMBER = "manifest.json"
+DEFAULT_MAX_RESTORE_BYTES = 2 * 1024**3
+CHUNK_SIZE = 1024 * 1024
+
+
+def _destination(path: Path) -> Path:
+    path = path.absolute()
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(f"refusing to overwrite {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _publish(staged: Path, destination: Path) -> None:
+    # Same-directory staging + hard link: atomically publish without overwrite,
+    # including a race with another operator. Fail closed on unsupported filesystems.
+    with staged.open("rb") as stream:
+        os.fsync(stream.fileno())
+    os.link(staged, destination)
+
+
+def _digest(stream: BinaryIO, limit: int, target: BinaryIO | None = None) -> tuple[int, str]:
+    digest = sha256()
+    total = 0
+    while chunk := stream.read(CHUNK_SIZE):
+        total += len(chunk)
+        if total > limit:
+            raise StorageError("archive database exceeds the declared size or restore limit")
+        digest.update(chunk)
+        if target is not None:
+            target.write(chunk)
+    return total, digest.hexdigest()
+
+
+def _verify_database(path: Path) -> list[dict[str, object]]:
+    """Validate SQLite structure and all run histories through normal recovery."""
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
+        if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise StorageError("archive SQLite integrity check failed")
+        if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise StorageError("archive SQLite foreign key check failed")
+        version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        if not 1 <= version <= SQLiteStore.SCHEMA_VERSION:
+            raise StorageError("unsupported archive database schema")
+        if connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='runs'"
+        ).fetchone() is None:
+            raise StorageError("archive database has no run table")
+
+    store = SQLiteStore(path)
+    try:
+        manager = RunManager(store)
+        summaries: list[dict[str, object]] = []
+        for row in store.list_runs():
+            run_id = str(row["run_id"])
+            run = manager.get_run(run_id)
+            summaries.append({
+                "run_id": run_id,
+                "status": run.status.value,
+                "tick": run.current_tick,
+                "market_revision": run.market_revision,
+                "head_sequence": store.timeline_head_sequence(run_id),
+            })
+        if not summaries:
+            raise StorageError("refusing to archive an empty run database")
+        return summaries
+    finally:
+        store.close()
+
+
+def _manifest(archive: ZipFile, max_bytes: int) -> dict[str, Any]:
+    names = archive.namelist()
+    if len(names) != 2 or set(names) != {DB_MEMBER, MANIFEST_MEMBER}:
+        raise StorageError("invalid archive member layout")
+    if archive.getinfo(MANIFEST_MEMBER).file_size > CHUNK_SIZE:
+        raise StorageError("archive manifest exceeds size limit")
+    manifest = json.loads(archive.read(MANIFEST_MEMBER))
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+        raise StorageError("unsupported archive format")
+    size = manifest.get("database_bytes")
+    fingerprint = manifest.get("database_sha256")
+    if (
+        type(size) is not int
+        or not 0 < size <= max_bytes
+        or size != archive.getinfo(DB_MEMBER).file_size
+        or not isinstance(fingerprint, str)
+        or len(fingerprint) != 64
+        or not isinstance(manifest.get("runs"), list)
+    ):
+        raise StorageError("invalid archive manifest")
+    return manifest
+
+
+def _verify_stream(
+    archive: ZipFile, manifest: dict[str, Any], target: BinaryIO | None = None
+) -> None:
+    with archive.open(DB_MEMBER) as stream:
+        size, fingerprint = _digest(stream, manifest["database_bytes"], target)
+    if (size, fingerprint) != (manifest["database_bytes"], manifest["database_sha256"]):
+        raise StorageError("archive database checksum mismatch")
+
+
+def archive_database(source: Path, output: Path) -> dict[str, object]:
+    """Create and verify a compressed SQLite backup without modifying the source."""
+    source = source.resolve(strict=True)
+    if not source.is_file():
+        raise StorageError("archive source must be an existing database file")
+    output = _destination(output)
+    with TemporaryDirectory(prefix=".mw-archive-", dir=output.parent) as directory:
+        staging = Path(directory)
+        snapshot = staging / DB_MEMBER
+        with (
+            closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as reader,
+            closing(sqlite3.connect(snapshot)) as writer,
+        ):
+            reader.backup(writer, pages=256)
+        runs = _verify_database(snapshot)
+        size = snapshot.stat().st_size
+        with snapshot.open("rb") as stream:
+            _, fingerprint = _digest(stream, size)
+        manifest = {
+            "format": FORMAT,
+            "database_bytes": size,
+            "database_sha256": fingerprint,
+            "runs": runs,
+        }
+        staged = staging / "archive.zip"
+        with ZipFile(staged, "w", compression=ZIP_DEFLATED, compresslevel=6) as archive:
+            archive.write(snapshot, DB_MEMBER)
+            archive.writestr(MANIFEST_MEMBER, json.dumps(manifest, sort_keys=True))
+        with ZipFile(staged) as archive:
+            verified = _manifest(archive, size)
+            _verify_stream(archive, verified)
+            if verified != manifest:
+                raise StorageError("archive manifest changed during write")
+        archive_bytes = staged.stat().st_size
+        _publish(staged, output)
+    return {
+        **manifest,
+        "archive_path": str(output),
+        "archive_bytes": archive_bytes,
+        "compression_ratio": size / archive_bytes,
+        "source_retained": True,
+    }
+
+
+def restore_database(
+    source: Path, output: Path, max_bytes: int = DEFAULT_MAX_RESTORE_BYTES
+) -> dict[str, object]:
+    """Restore a trusted archive to a new file after checksum and replay validation."""
+    if type(max_bytes) is not int or max_bytes <= 0:
+        raise ValueError("max_bytes must be a positive integer")
+    output = _destination(output)
+    with TemporaryDirectory(prefix=".mw-restore-", dir=output.parent) as directory:
+        staged = Path(directory) / DB_MEMBER
+        with ZipFile(source) as archive:
+            manifest = _manifest(archive, max_bytes)
+            with staged.open("xb") as target:
+                _verify_stream(archive, manifest, target)
+        runs = _verify_database(staged)
+        if runs != manifest["runs"]:
+            raise StorageError("restored run summaries differ from archive manifest")
+        _publish(staged, output)
+    return {
+        "database_path": str(output),
+        "database_bytes": output.stat().st_size,
+        "runs": runs,
+        "verified": True,
+    }
