@@ -1,0 +1,29 @@
+name: duckdb-ingest-compare
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - "src/marketworld/benchmarks/duckdb_ingest_compare.py"
+      - ".github/workflows/duckdb-ingest-compare.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next,storage-lab]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.duckdb_ingest_compare --workdir runtime/duckdb-compare
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: duckdb-ingest-compare
+          path: runtime/duckdb-compare/duckdb-compare.json

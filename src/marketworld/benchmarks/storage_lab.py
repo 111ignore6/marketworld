@@ -87,10 +87,13 @@ def decode_row(spec: TableSpec, row: Sequence[Any]) -> tuple[Any, ...]:
 class Backend:
     """Private fresh lab database; never drops or rewrites existing tables."""
 
-    def __init__(self, engine: str, root: Path) -> None:
+    def __init__(self, engine: str, root: Path, *, duckdb_method: str = "multi_values") -> None:
         if engine not in ENGINES:
             raise ValueError("unknown lab backend")
         self.engine = engine
+        if duckdb_method not in ("executemany", "multi_values", "column_vectors"):
+            raise ValueError("invalid DuckDB import method")
+        self.duckdb_method = duckdb_method
         self.path = root / f"{engine}.db"
         self.marker = "%s" if engine in ("postgresql", "mysql") else "?"
         self.db: Any = None
@@ -256,7 +259,18 @@ class Backend:
         ) + ")"
         with self.cursor() as cursor:
             encoded = [encode_row(spec, row) for row in rows]
-            if self.engine == "duckdb":
+            if self.engine == "duckdb" and self.duckdb_method == "column_vectors":
+                # All lists have identical length, so side-by-side UNNEST
+                # preserves row correspondence, including typed nulls.
+                select = ",".join(
+                    "unnest(?::BIGINT[])" if kind.startswith("INTEGER")
+                    else "unnest(?::BLOB[])" for _, kind in spec[1]
+                )
+                cursor.execute(
+                    f"INSERT INTO {self.q(spec[0])} SELECT " + select,
+                    [list(column) for column in zip(*encoded, strict=True)],
+                )
+            elif self.engine == "duckdb" and self.duckdb_method == "multi_values":
                 slots = "(" + ",".join("?" for _ in spec[1]) + ")"
                 cursor.execute(
                     f"INSERT INTO {self.q(spec[0])} VALUES " + ",".join(
@@ -337,8 +351,9 @@ def verify(
 
 def compare_engine(
     source: sqlite3.Connection, root: Path, engine: str, head: int, group: int,
+    *, duckdb_method: str = "multi_values",
 ) -> dict[str, Any]:
-    target = Backend(engine, root)
+    target = Backend(engine, root, duckdb_method=duckdb_method)
     target.connect(fresh=True)
     latencies = []
     try:
@@ -407,7 +422,7 @@ def compare_engine(
     ordered = sorted(latencies)
     return {
         "engine": engine, "settings": settings, "typed_evidence_match": True,
-        "insert_method": "multi_values" if engine == "duckdb" else "executemany",
+        "insert_method": duckdb_method if engine == "duckdb" else "executemany",
         "counts": counts, "event_import_seconds": seconds,
         "timeline_events_per_second": head / seconds,
         "event_group_count": len(latencies), "group_size": group,

@@ -41,3 +41,13 @@ def test_refuses_existing_file(tmp_path: Path) -> None:
     target.path.touch()
     with pytest.raises(ValueError, match="existence"):
         target.connect(fresh=True)
+
+def test_duckdb_ingest_methods(tmp_path: Path) -> None:
+    pytest.importorskip("duckdb")
+    from marketworld.benchmarks.duckdb_ingest_compare import compare
+
+    result = compare(tmp_path / "duck", 12, 1)
+    assert result["all_typed_evidence_match"]
+    assert set(result["median_import_seconds"]) == {
+        "executemany", "multi_values", "column_vectors",
+    }
