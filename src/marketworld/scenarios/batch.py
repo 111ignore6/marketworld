@@ -4,15 +4,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import statistics
 import time
 from collections.abc import Sequence
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from marketworld.evaluation.metrics import METRIC_DEFINITIONS
+from marketworld.scenarios.batch_state import (
+    atomic_json,
+    batch_lock,
+    canonical,
+    read_control,
+    rebuild_journal,
+)
 from marketworld.scenarios.information import InformationPlan, load_information
 from marketworld.scenarios.manifest import (
     MAX_MANIFEST_BYTES,
@@ -105,15 +114,44 @@ def summarize_trials(trials: list[dict[str, Any]]) -> list[dict[str, Any]]:
         summaries.append({
             "case_id": case_id, "entrant_id": entrant_id,
             "planned_trials": len(rows), "scored_trials": len(scored),
-            "failed_trials": sum(row["status"] in ("failed", "timeout") for row in rows),
+            "failed_trials": sum(row["status"] in ("failed", "timeout", "interrupted") for row in rows),
             "unscored_completed_trials": sum(row["status"] == "unscored" for row in rows),
             "metrics": metrics,
         })
     return summaries
 
 
-def run_batch(plan: BatchPlan, base: Path, root: Path) -> dict[str, Any]:
-    """Run each case/seed/entrant exactly once in an isolated new world.
+def _validate_saved_trial(
+    row: dict[str, Any], descriptor: dict[str, Any], world: str,
+) -> None:
+    if any(row.get(key) != value for key, value in descriptor.items()):
+        raise ValueError("saved trial identity differs")
+    if row.get("world_directory") != world:
+        raise ValueError("saved trial directory differs")
+    if row.get("status") not in ("scored", "unscored", "failed", "timeout", "interrupted"):
+        raise ValueError("invalid saved trial status")
+    wall = row.get("wall_seconds")
+    if type(wall) not in (int, float) or not math.isfinite(wall) or wall < 0:
+        raise ValueError("invalid saved trial elapsed time")
+    metrics = row.get("metrics")
+    if row["status"] == "scored":
+        if (
+            row.get("recovery_verified") is not True or not isinstance(metrics, dict)
+            or metrics.get("metric_version") != "marketworld-equity-v1"
+        ):
+            raise ValueError("saved scored trial lacks verified metrics")
+        for metric in METRIC_DEFINITIONS:
+            value = metrics.get(metric.metric_id)
+            if type(value) not in (float, int) or not math.isfinite(value):
+                raise ValueError("invalid saved metric")
+    elif metrics is not None:
+        raise ValueError("unscored trial cannot have metrics")
+
+
+def run_batch(
+    plan: BatchPlan, base: Path, root: Path, *, resume: bool = False,
+) -> dict[str, Any]:
+    """Run independent trials with explicit restart boundaries and no silent retry.
 
     Each command must be operator-trusted or separately OS-sandboxed.
     No secret values or command arguments are copied to public reports.
@@ -136,26 +174,70 @@ def run_batch(plan: BatchPlan, base: Path, root: Path) -> dict[str, Any]:
             prepared.append((
                 case, seed, ScenarioManifest.model_validate_json(json.dumps(data)), information,
             ))
+    # Commit a fingerprint of the exact plan, canonical seeded manifests and
+    # information schedules, without persisting command arguments or credentials.
+    descriptors = []
+    for case, seed, manifest, information in prepared:
+        for entrant in plan.entrants:
+            descriptors.append({
+                "trial": len(descriptors) + 1,
+                "case_id": case.case_id, "scenario_id": manifest.scenario_id,
+                "seed": seed, "entrant_id": entrant.entrant_id,
+                "timeout_seconds_per_window": entrant.timeout_seconds,
+                "manifest_sha256": sha256(canonical(
+                    manifest.model_dump(mode="json"),
+                ).encode("utf-8")).hexdigest(),
+                "information_sha256": sha256(
+                    information.canonical().encode("utf-8"),
+                ).hexdigest() if information is not None else None,
+            })
+    identity = {
+        "catalog_version": 1,
+        "plan_fingerprint": sha256(canonical({
+            "plan": plan.model_dump(mode="json"), "trials": descriptors,
+        }).encode("utf-8")).hexdigest(),
+        "trials": descriptors,
+    }
     root = root.expanduser().resolve()
-    root.mkdir(parents=True, exist_ok=False)
     trials: list[dict[str, Any]] = []
     started = time.perf_counter()
-    with (root / "trials.jsonl").open("x", encoding="utf-8") as journal:
+    with batch_lock(root, resume=resume):
+        catalog = root / "batch-identity.json"
+        if resume:
+            if read_control(catalog) != identity:
+                raise ValueError("batch plan or scenario fingerprint differs")
+        else:
+            atomic_json(catalog, identity)
+        number = 0
         for case, seed, manifest, information in prepared:
             for entrant in plan.entrants:
-                number = len(trials) + 1
+                number += 1
+                descriptor = descriptors[number - 1]
                 trial_root = root / f"trial-{number:04d}"
+                row: dict[str, Any] = {
+                    **descriptor, "world_directory": f"trial-{number:04d}/world",
+                    "metrics": None,
+                }
+                result_path = trial_root / "result.json"
+                if result_path.is_file():
+                    completed = read_control(result_path)
+                    _validate_saved_trial(completed, descriptor, row["world_directory"])
+                    trials.append(completed)
+                    continue
+                if trial_root.exists():
+                    # A prior trial started but never published a terminal record.
+                    # Retain its evidence and count interruption, never rerun it.
+                    row.update({
+                        "status": "interrupted", "error_type": "InterruptedTrial",
+                        "wall_seconds": 0.0,
+                    })
+                    atomic_json(result_path, row)
+                    trials.append(row)
+                    rebuild_journal(root, trials)
+                    continue
                 trial_root.mkdir()
                 agent_root = trial_root / "agent"
                 agent_root.mkdir()
-                row: dict[str, Any] = {
-                    "trial": number, "case_id": case.case_id,
-                    "scenario_id": manifest.scenario_id, "seed": seed,
-                    "entrant_id": entrant.entrant_id,
-                    "timeout_seconds_per_window": entrant.timeout_seconds,
-                    "world_directory": f"trial-{number:04d}/world",
-                    "metrics": None,
-                }
                 trial_started = time.perf_counter()
                 try:
                     with ProcessDecider(
@@ -184,43 +266,49 @@ def run_batch(plan: BatchPlan, base: Path, root: Path) -> dict[str, Any]:
                     # Failed trials stay in the denominator and receive no score.
                     row.update({"status": "failed", "error_type": type(exc).__name__})
                 row["wall_seconds"] = time.perf_counter() - trial_started
+                _validate_saved_trial(row, descriptor, row["world_directory"])
+                atomic_json(result_path, row)
                 trials.append(row)
-                journal.write(json.dumps(row, sort_keys=True, allow_nan=False) + "\n")
-                journal.flush()
-    result = {
-        "report_version": 1, "protocol": "marketworld-independent-batch-v1",
-        "trial_count": len(trials),
-        "scored_trials": sum(row["status"] == "scored" for row in trials),
-        "timeout_trials": sum(row["status"] == "timeout" for row in trials),
-        "failed_trials": sum(row["status"] == "failed" for row in trials),
-        "unscored_trials": sum(row["status"] == "unscored" for row in trials),
-        "wall_seconds": time.perf_counter() - started,
-        "trials": trials, "summaries": summarize_trials(trials),
-        "notes": [
-            "Serial case/seed/entrant order; fresh agent process and world per trial.",
-            "Identical starting assets, declared scenario and seed per case; "
-            "entrant actions can change endogenous market state.",
-            "No retries, omitted failures or synthetic failure metrics; aggregate "
-            "statistics describe only scored trials and report their count.",
-            "No composite score, cross-case pooling, leaderboard rank or significance claims.",
-            "Per-window deadline covers process pipe exchange, not a total experiment quota.",
-            "OS isolation, resource quotas, privacy of seed/config/evidence and external "
-            "model access are operator responsibilities; subprocess is not a sandbox.",
-        ],
-    }
-    with (root / "batch-report.json").open("x", encoding="utf-8") as output:
-        json.dump(result, output, indent=2, sort_keys=True, allow_nan=False)
-        output.write("\n")
-    return result
+                rebuild_journal(root, trials)
+        rebuild_journal(root, trials)
+        result = {
+            "report_version": 1, "protocol": "marketworld-independent-batch-v1",
+            "trial_count": len(trials),
+            "scored_trials": sum(row["status"] == "scored" for row in trials),
+            "timeout_trials": sum(row["status"] == "timeout" for row in trials),
+            "failed_trials": sum(row["status"] in ("failed", "interrupted") for row in trials),
+            "interrupted_trials": sum(row["status"] == "interrupted" for row in trials),
+            "unscored_trials": sum(row["status"] == "unscored" for row in trials),
+            "wall_seconds_this_invocation": time.perf_counter() - started,
+            "wall_seconds": sum(row["wall_seconds"] for row in trials),
+            "plan_fingerprint": identity["plan_fingerprint"],
+            "trials": trials, "summaries": summarize_trials(trials),
+            "notes": [
+                "Serial case/seed/entrant order; fresh agent process and world per trial.",
+                "Identical starting assets, declared scenario and seed per case; "
+                "entrant actions can change endogenous market state.",
+                Interrupted trials are terminal failures; no silent retries. Aggregate "
+                "statistics describe only scored trials and report their count.",
+                "No composite score, cross-case pooling, leaderboard rank or significance claims.",
+                "Per-window deadline covers process pipe exchange, not a total experiment quota.",
+                "OS isolation, resource quotas, privacy of seed/config/evidence and external "
+                "model access are operator responsibilities; subprocess is not a sandbox.",
+            ],
+        }
+        atomic_json(root / "batch-report.json", result)
+        return result
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--workdir", type=Path, required=True)
+    parser.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
     plan_path = args.plan.resolve(strict=True)
-    result = run_batch(load_batch(plan_path), plan_path.parent, args.workdir)
+    result = run_batch(
+        load_batch(plan_path), plan_path.parent, args.workdir, resume=args.resume,
+    )
     print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
     if result["failed_trials"] or result["timeout_trials"] or result["unscored_trials"]:
         raise SystemExit(1)
