@@ -168,22 +168,35 @@ def _journal_entry_record(entry: JournalEntry) -> dict[str, object]:
     }
 
 
+class _JournalDigest:
+    """Same v1 canonical bytes, bounded to one accounting entry at a time."""
+
+    def __init__(self) -> None:
+        self._encoder = json.JSONEncoder(
+            sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+        )
+        self._digest = sha256(b"marketworld-ledger-journal-v1\x00[")
+        self._first = True
+
+    def append(self, entry: JournalEntry) -> None:
+        if not self._first:
+            self._digest.update(b",")
+        self._first = False
+        # encode() uses CPython's native JSON encoder; iterencode() without
+        # _one_shot walks every small token in Python. Only one entry is encoded.
+        self._digest.update(self._encoder.encode(_journal_entry_record(entry)).encode("utf-8"))
+
+    def hexdigest(self) -> str:
+        digest = self._digest.copy()
+        digest.update(b"]")
+        return digest.hexdigest()
+
+
 def _journal_fingerprint(journal: Iterable[JournalEntry]) -> str:
-    """Hash canonical journal JSON incrementally without retaining a second copy."""
-    encoder = json.JSONEncoder(
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
-    digest = sha256(b"marketworld-ledger-journal-v1\x00")
-    digest.update(b"[")
-    for index, entry in enumerate(journal):
-        if index:
-            digest.update(b",")
-        for chunk in encoder.iterencode(_journal_entry_record(entry)):
-            digest.update(chunk.encode("utf-8"))
-    digest.update(b"]")
+    """Hash canonical journal JSON without retaining a second journal."""
+    digest = _JournalDigest()
+    for entry in journal:
+        digest.append(entry)
     return digest.hexdigest()
 
 
@@ -375,6 +388,7 @@ def _restore_ledger(
         expected_journal_digest = _text(
             data.get("journal_digest"), "ledger.journal_digest"
         )
+        journal_digest = _JournalDigest()
         for offset, entry in enumerate(journal_source):
             entry_index = offset + 1
             if not isinstance(entry, JournalEntry):
@@ -406,7 +420,8 @@ def _restore_ledger(
             except RuntimeError as exc:
                 raise CheckpointError("journal contains an unbalanced entry") from exc
             journal.append(entry)
-        if _journal_fingerprint(journal) != expected_journal_digest:
+            journal_digest.append(entry)
+        if journal_digest.hexdigest() != expected_journal_digest:
             raise CheckpointError("reconstructed journal fingerprint does not match checkpoint")
         if consume:
             data.pop("journal_externalized", None)
