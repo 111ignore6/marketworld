@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "scenario_id": "reference-liquidity-halt-v1",
+  "seed": 20261201,
+  "duration_ticks": 30,
+  "equity_sample_interval_ticks": 1,
+  "fee_bps": 10,
+  "instruments": [
+    {"instrument_id": "ACME", "name": "Acme synthetic equity", "initial_price_ticks": 10000, "max_price_ticks": 20000},
+    {"instrument_id": "BETA", "name": "Beta synthetic equity", "initial_price_ticks": 5000, "max_price_ticks": 10000, "lot_size": 2}
+  ],
+  "events": [
+    {"event_id": "halt-acme", "instrument_id": "ACME", "tick": 10, "halted": true, "reason": "reference liquidity interruption"},
+    {"event_id": "resume-acme", "instrument_id": "ACME", "tick": 15, "halted": false}
+  ],
+  "reference_policy": {"version": "quoted-noise-v1", "interval_ticks": 1, "half_spread_ticks": 2, "max_mid_move_ticks": 3}
+}
