@@ -203,7 +203,13 @@ class _HybridReadStore(SQLiteStore):
             record = self.timeline_record(run_id, cast(int, raw[1]))
             if record is None:
                 raise StorageError("action locator has no timeline record")
-            return {"run_id": run_id, **record}
+            # Preserve V8 action_record's exact field contract.
+            return {
+                "run_id": run_id, **{
+                    key: value for key, value in record.items()
+                    if key not in {"previous_hash", "event_hash", "hash_version"}
+                },
+            }
 
     def iter_participant_registration_ids(
         self, run_id: str, through_sequence: int,
@@ -217,7 +223,7 @@ class _HybridReadStore(SQLiteStore):
         with self._lock:
             for row in self._reader(run_id).trades(1, through_sequence):
                 fields = dict(zip(_TRADE_NAMES, row, strict=True))
-                yield {"sequence": fields["sequence"], **self._trade_record(fields)}
+                yield self._trade_record(fields)
 
     def latest_checkpoint_marker_sequence(self, run_id: str) -> int | None:
         with self._lock:
