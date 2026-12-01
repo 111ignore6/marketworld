@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import cast
 
 from marketworld.storage.event_blocks import Row
@@ -157,6 +157,71 @@ class EvidenceReader:
             self.db, TRADE_SPEC, self.run_id, max(first, self.prefix + 1), stop,
         ):
             yield cast(Row, tuple(record))
+
+    @staticmethod
+    def _join(
+        timeline: Iterable[Row], trades: Iterable[Row],
+    ) -> Iterator[tuple[Row, tuple[Row, ...]]]:
+        cursor = iter(trades)
+        trade = next(cursor, None)
+        for event in timeline:
+            sequence = cast(int, event[1])
+            if trade is not None and cast(int, trade[1]) < sequence:
+                raise SealError("orphan trade precedes timeline event")
+            fills: list[Row] = []
+            while trade is not None and trade[1] == sequence:
+                if trade[2] != len(fills):
+                    raise SealError("trade index gap or overlap")
+                fills.append(trade)
+                trade = next(cursor, None)
+            yield event, tuple(fills)
+        if trade is not None:
+            raise SealError("orphan trade after timeline")
+
+    def events(
+        self, first: int = 1, last: int | None = None,
+    ) -> Iterator[tuple[Row, tuple[Row, ...]]]:
+        """Merge timeline and fills with one decode per sealed block.
+
+        The reader holds only the current bounded range and one action's fills.
+        Exhaust the iterator to enforce all range and committed-head checks.
+        """
+        first, stop = self._bounds(first, last)
+        if stop < first:
+            return
+        expected = first
+        previous: bytes | None = None
+        if first <= self.prefix:
+            for block in self._blocks(first, min(stop, self.prefix)):
+                if (
+                    block.first_sequence > expected or block.last_sequence < expected
+                    or block.last_sequence > self.prefix
+                    or (previous is not None and (
+                        block.first_sequence != expected or block.previous_hash != previous
+                    ))
+                ):
+                    raise SealError("sealed event range gap or overlap")
+                timeline, trades = self._decode(block)
+                for event, fills in self._join(
+                    (row for row in timeline if first <= cast(int, row[1]) <= stop),
+                    (row for row in trades if first <= cast(int, row[1]) <= stop),
+                ):
+                    if event[1] != expected:
+                        raise SealError("sealed event sequence mismatch")
+                    if expected == self.head and event[12] != self.head_hash:
+                        raise SealError("committed head mismatch")
+                    yield event, fills
+                    expected += 1
+                previous = block.head_hash
+            if expected != min(stop, self.prefix) + 1:
+                raise SealError("missing sealed event range")
+            if stop >= self.prefix and previous != self.prefix_hash:
+                raise SealError("sealed event prefix head mismatch")
+        if stop > self.prefix:
+            yield from self._join(
+                self.timeline(max(first, self.prefix + 1), stop),
+                self.trades(max(first, self.prefix + 1), stop),
+            )
 
     def timeline_at(self, sequence: int) -> Row | None:
         if not 1 <= sequence <= self.head:
