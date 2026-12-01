@@ -1,0 +1,49 @@
+name: advanced-hybrid-and-batch
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - "src/marketworld/storage/hybrid_recovery.py"
+      - "src/marketworld/storage/compact_locator.py"
+      - "src/marketworld/storage/action_locator.py"
+      - "src/marketworld/storage/evidence_reader.py"
+      - "src/marketworld/storage/hybrid_candidate.py"
+      - "src/marketworld/benchmarks/hybrid_advanced.py"
+      - "src/marketworld/scenarios/batch.py"
+      - "src/marketworld/scenarios/process_decider.py"
+      - "tests/test_hybrid_recovery.py"
+      - "tests/test_compact_locator.py"
+      - "tests/test_batch.py"
+      - ".github/workflows/advanced-hybrid-and-batch.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: advanced-hybrid-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-short --pairs 5000 --identifiers short
+      - run: python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-long --pairs 5000 --identifiers long
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: advanced-hybrid-${{ matrix.os }}
+          path: runtime/advanced-*/advanced-report.json
+          if-no-files-found: warn
+          retention-days: 30
