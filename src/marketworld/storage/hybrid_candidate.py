@@ -21,7 +21,7 @@ from marketworld.storage.archive_next import (
     _logical_summary,
 )
 from marketworld.storage.event_blocks import Row, row_input_bytes
-from marketworld.storage.evidence_reader import VERSION, EvidenceReader
+from marketworld.storage.evidence_reader import SUPPORTED_VERSIONS, VERSION, EvidenceReader
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
     TIMELINE_SPEC,
@@ -277,8 +277,9 @@ def rehydrate_hybrid(source_path: Path, output: Path) -> dict[str, object]:
             closing(sqlite3.connect(staged, isolation_level=None)) as target,
         ):
             source.execute("BEGIN")
-            if source.execute("PRAGMA user_version").fetchone()[0] != VERSION:
-                raise SealError("rehydration requires isolated schema v9")
+            version = int(source.execute("PRAGMA user_version").fetchone()[0])
+            if version not in SUPPORTED_VERSIONS:
+                raise SealError("rehydration requires isolated schema v9 or v10")
             if source.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise SealError("hybrid source foreign key violation")
             if source.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
@@ -311,7 +312,8 @@ def rehydrate_hybrid(source_path: Path, output: Path) -> dict[str, object]:
                     ).fetchone()
                     if actual != (reader.head, reader.head_hash):
                         raise SealError("rehydration changed original timeline head")
-                for table in ("sealed_actions", "sealed_blocks", "sealed_prefix"):
+                locator = "sealed_actions" if version == VERSION else "sealed_action_fingerprints"
+                for table in (locator, "sealed_blocks", "sealed_prefix"):
                     target.execute(f"DROP TABLE {table}")
                 target.execute("PRAGMA user_version=8")
                 _check_schema(target)
