@@ -1,0 +1,204 @@
+"""Offline V9 hybrid candidate with real removal of duplicated candidate rows.
+
+Never migrate a user's V8 source in place. Only publish a new, verified file.
+The production SQLiteStore/RunManager does not open this candidate.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import closing
+from dataclasses import astuple
+from itertools import zip_longest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from marketworld.storage.archive import _destination, _publish
+from marketworld.storage.archive_next import _check_schema
+from marketworld.storage.evidence_reader import VERSION, EvidenceReader
+from marketworld.storage.sealed_catalog import FIELDS
+from marketworld.storage.sealed_range import (
+    TIMELINE_SPEC,
+    TRADE_SPEC,
+    SealError,
+    _select_range,
+    build_range,
+)
+
+DDL = (
+    """CREATE TABLE sealed_prefix (
+        run_id TEXT PRIMARY KEY REFERENCES runs(run_id) ON DELETE CASCADE,
+        last_sequence INTEGER NOT NULL CHECK(last_sequence > 0),
+        head_hash BLOB NOT NULL
+    ) WITHOUT ROWID""",
+    """CREATE TABLE sealed_blocks (
+        run_id TEXT NOT NULL REFERENCES sealed_prefix(run_id) ON DELETE CASCADE,
+        first_sequence INTEGER NOT NULL,
+        last_sequence INTEGER NOT NULL CHECK(last_sequence >= first_sequence),
+        version INTEGER NOT NULL,
+        previous_hash BLOB,
+        head_hash BLOB NOT NULL,
+        codec TEXT NOT NULL,
+        timeline_count INTEGER NOT NULL,
+        trade_count INTEGER NOT NULL,
+        timeline_raw_bytes INTEGER NOT NULL,
+        trades_raw_bytes INTEGER NOT NULL,
+        timeline BLOB NOT NULL,
+        trades BLOB NOT NULL,
+        digest BLOB NOT NULL,
+        PRIMARY KEY(run_id, first_sequence)
+    ) WITHOUT ROWID""",
+    """CREATE TABLE sealed_actions (
+        run_id TEXT NOT NULL REFERENCES sealed_prefix(run_id) ON DELETE CASCADE,
+        participant_id TEXT NOT NULL,
+        action_id TEXT NOT NULL,
+        sequence INTEGER NOT NULL CHECK(sequence > 0),
+        PRIMARY KEY(run_id, participant_id, action_id)
+    ) WITHOUT ROWID""",
+)
+
+
+def _seal(db: sqlite3.Connection, run_id: str, through: int,
+          block_rows: int, codec: str) -> int:
+    """One candidate transaction: publish blocks, locators and remove duplicate rows."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        _check_schema(db)
+        head = db.execute(
+            "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+        ).fetchone()
+        if head is None or not 1 <= through <= head[0]:
+            raise SealError("requested prefix exceeds committed source head")
+        anchor = db.execute(
+            "SELECT event_hash FROM timeline WHERE run_id=? AND sequence=?", (run_id, through),
+        ).fetchone()
+        if anchor is None:
+            raise SealError("missing seal boundary")
+        for statement in DDL:
+            db.execute(statement)
+        db.execute("INSERT INTO sealed_prefix VALUES (?,?,?)", (run_id, through, anchor[0]))
+        count = 0
+        for first in range(1, through + 1, block_rows):
+            block = build_range(
+                db, run_id, first, min(first + block_rows - 1, through), codec=codec,
+            )
+            db.execute(
+                f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' for _ in range(14))})",
+                astuple(block),
+            )
+            count += 1
+        # Preserve exact original key equality/collation, including rejected actions.
+        db.execute(
+            "INSERT INTO sealed_actions SELECT run_id,participant_id,action_id,sequence "
+            "FROM timeline WHERE run_id=? AND sequence<=? "
+            "AND participant_id IS NOT NULL AND action_id IS NOT NULL",
+            (run_id, through),
+        )
+        # V8 action_trades references timeline ON DELETE CASCADE. Delete only in
+        # the isolated copy after all blocks and locators have been written.
+        removed = db.execute(
+            "DELETE FROM timeline WHERE run_id=? AND sequence<=?", (run_id, through),
+        )
+        if removed.rowcount != through:
+            raise SealError("unexpected removed timeline row count")
+        if db.execute(
+            "SELECT 1 FROM action_trades WHERE run_id=? AND sequence<=?", (run_id, through),
+        ).fetchone() is not None:
+            raise SealError("sealed trade rows were not removed")
+        current = db.execute(
+            "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+        ).fetchone()
+        if current != head:
+            raise SealError("sealing changed committed run head")
+        db.execute("PRAGMA user_version=9")
+        db.commit()
+        return count
+    except BaseException:
+        db.rollback()
+        raise
+
+
+def _verify(source: sqlite3.Connection, candidate: sqlite3.Connection, run_id: str) -> int:
+    """Compare full raw timeline/trades and the sealed action locator to V8."""
+    candidate.execute("BEGIN")
+    try:
+        reader = EvidenceReader(candidate, run_id)
+        for spec, rows in (
+            (TIMELINE_SPEC, reader.timeline()),
+            (TRADE_SPEC, reader.trades()),
+        ):
+            original = _select_range(source, spec, run_id, 1, reader.head)
+            for left, right in zip_longest(original, rows):
+                if (
+                    left is None or right is None or tuple(left) != right
+                    or tuple(map(type, left)) != tuple(map(type, right))
+                ):
+                    raise SealError("hybrid evidence differs from source")
+        expected = source.execute(
+            "SELECT participant_id,action_id,sequence FROM timeline WHERE run_id=? "
+            "AND sequence<=? AND participant_id IS NOT NULL AND action_id IS NOT NULL "
+            "ORDER BY participant_id,action_id", (run_id, reader.prefix),
+        )
+        actual = candidate.execute(
+            "SELECT participant_id,action_id,sequence FROM sealed_actions WHERE run_id=? "
+            "ORDER BY participant_id,action_id", (run_id,),
+        )
+        count = 0
+        for left, right in zip_longest(expected, actual):
+            if left is None or right is None or left != right:
+                raise SealError("hybrid action locator differs from source")
+            count += 1
+        if candidate.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise SealError("candidate foreign key violation")
+        if candidate.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise SealError("candidate integrity violation")
+        return count
+    finally:
+        candidate.rollback()
+
+
+def build_hybrid(
+    source_path: Path, output: Path, run_id: str, *, through_sequence: int,
+    block_rows: int = 1024, codec: str = "deflate",
+) -> dict[str, int | str | bool]:
+    """Create a fenced, compacted candidate from one consistent offline snapshot."""
+    if (
+        type(through_sequence) is not int or through_sequence < 1
+        or type(block_rows) is not int or not 1 <= block_rows <= 16384
+    ):
+        raise ValueError("invalid hybrid range")
+    source_path = source_path.resolve(strict=True)
+    output = _destination(output)
+    for suffix in ("-wal", "-shm", "-journal"):
+        if Path(str(output) + suffix).exists() or Path(str(output) + suffix).is_symlink():
+            raise FileExistsError("existing output sidecar")
+    with TemporaryDirectory(prefix=".mw-hybrid-", dir=output.parent) as directory:
+        staged = Path(directory) / "candidate.sqlite3"
+        with (
+            closing(sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True)) as source,
+            closing(sqlite3.connect(staged, isolation_level=None)) as candidate,
+        ):
+            source.execute("BEGIN")
+            _check_schema(source)
+            source.backup(candidate)
+            candidate.execute("PRAGMA journal_mode=DELETE")
+            candidate.execute("PRAGMA foreign_keys=ON")
+            before = staged.stat().st_size
+            blocks = _seal(candidate, run_id, through_sequence, block_rows, codec)
+            # Physical compaction is offline and can require a second DB-sized
+            # temporary file. It is not part of a live sealing transaction.
+            candidate.execute("VACUUM")
+            locators = _verify(source, candidate, run_id)
+            after = staged.stat().st_size
+            source.rollback()
+        for suffix in ("-wal", "-shm", "-journal"):
+            if Path(str(output) + suffix).exists() or Path(str(output) + suffix).is_symlink():
+                raise FileExistsError("existing output sidecar")
+        _publish(staged, output)
+    return {
+        "run_id": run_id, "sealed_through": through_sequence, "blocks": blocks,
+        "action_locators": locators, "removed_candidate_timeline_rows": through_sequence,
+        "source_snapshot_bytes": before, "candidate_database_bytes": after,
+        "candidate_bytes_saved": before - after, "exact_raw_evidence_match": True,
+        "source_retained": True, "production_compatible": False,
+    }
