@@ -22,7 +22,8 @@ class Exchange:
     Each instrument has its own order book, but all books share one participant
     ledger. Matching is previewed without mutation. The ledger simulates the
     action using copies of only touched accounts and reservations; after
-    successful preflight, book and ledger changes are committed under one lock.
+    successful preflight, book and prepared ledger changes commit under one lock.
+    The validated settlement is not calculated again.
     The append-only journal is never copied for each participant action.
     """
 
@@ -73,12 +74,11 @@ class Exchange:
                 raise ValueError(f"duplicate order id: {order.order_id}")
             book = self._book_for(order.instrument_id)
             planned_trades = book.preview_trades(order)
-            self._ledger.validate_order_and_trades(order, planned_trades)
-
-            self._ledger.reserve_order(order)
+            plan = self._ledger._prepare_order(order, planned_trades)
+            self._ledger._check_prepared(plan)
             book._commit_preview(order, planned_trades)
+            self._ledger._commit_prepared(plan)
             for trade in planned_trades:
-                self._ledger.settle_trade(trade)
                 for matched_id in (trade.buy_order_id, trade.sell_order_id):
                     if book.remaining_for(matched_id) is None:
                         self._live_order_instrument.pop(matched_id, None)

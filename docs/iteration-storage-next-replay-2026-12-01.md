@@ -36,3 +36,8 @@
 ## 最新验收状态
 
 历史迁移与 profiler 46593205270 已成功结束；3ba255b 长周期 46592771532 也通过。账本优化初次 bcc6966 因 accounting.py 类内部返回类型前向引用未延迟求值导致质量和性能任务失败；42620be 已补 future annotations，复验 quality 46593864035、同机恢复 46593864032、长周期 46593864018、普通性能 46593864023 已启动。尚未读取复验结果，不宣称账本优化通过或确定提速。
+
+
+## Final previous-round verification
+
+Previous 42620be: quality 46593864035, recovery comparison 46593864032, long-cycle 46593864018 and performance 46593864023 succeeded. Actual artifacts 15460369107/15459759750/15461190675 inspected. Paired recovery 20k actions/10k fills, four instruments, five alternating fresh subprocesses: 3.524848596→2.478579824s median (-29.68%, 1.422x throughput); hash 0.390288→0.390474s; full state fingerprint unchanged. 100k single instrument matched checkpoint profile (tracemalloc enabled): 33,079,352 B checkpointed DB; checkpoint/full recovery 24.515835/26.380414s, peak RSS 95,064,064/93,749,248 B, full exported state digest equal. 10k matched gateway profile: 1563.47 durable actions/s, in-memory 32229.91 actions/s, DB 3,354,624 B after close. These different workload and measurement scopes must not be compared directly. No million-scale Storage Next certification.

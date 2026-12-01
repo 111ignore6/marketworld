@@ -148,3 +148,5 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 实际历史 writer 20590925 → schema6 200动作 → V8 → .mwn 已通过 artifact 15459768896，摘要未改写、完整状态一致。独立 profiler 找到 deepcopy 近120万次；追加 ledger typed detached_copy，保留可变字典隔离与所有预演校验；基准改固定紧邻旧 SHA abae612。最新质量/配对结果需读取后再确认性能。
 
 历史真实兼容性 CI 46593205270、上阶段长周期 46592771532 已成功。账本新优化 bcc6966 首次 CI 类型前向引用失败，42620be 修复；复验 46593864035/46593864032/46593864018/46593864023 尚待核对。未合并 main。
+
+上一轮 42620be 全部 CI 成功：20k 四标同源恢复 3.52485→2.47858s（-29.68%），100k 压力及性能回归通过。本轮正式实现私有 prepared ledger post-state/delta，owner+mutation epoch 防陈旧/重复提交；完整预演结算只执行一次，随后在 Exchange 锁内先提交已验证订单簿再应用账本结果。所有原有约束与 journal ID 不变；不是持久化 ACID，异常资源故障仍需 fail-closed。最新交接 docs/iteration-storage-next-delta-2026-12-01.md。结果待 CI，不自动合并或迁移。

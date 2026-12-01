@@ -1,6 +1,6 @@
 import pytest
 
-from marketworld.market.accounting import InsufficientFundsError
+from marketworld.market.accounting import InsufficientFundsError, PortfolioLedger
 from marketworld.market.exchange import Exchange
 from marketworld.market.models import Order, Side
 
@@ -72,3 +72,38 @@ def test_cancel_releases_reserved_inventory() -> None:
     result = exchange.cancel_order("ask-1")
     assert result.remaining_quantity == 4
     assert exchange.account("seller").available_position("ACME") == 10
+
+
+def test_exchange_settles_each_fill_only_once(monkeypatch) -> None:
+    exchange = make_exchange()
+    exchange.submit_order(order("ask-1", "seller", Side.SELL, 1000, 2, 1))
+    exchange.submit_order(order("ask-2", "seller", Side.SELL, 1010, 3, 1))
+    original = PortfolioLedger.settle_trade
+    calls = []
+
+    def counted(ledger, trade):
+        calls.append(trade.trade_id)
+        return original(ledger, trade)
+
+    monkeypatch.setattr(PortfolioLedger, "settle_trade", counted)
+    trades = exchange.submit_order(order("bid", "buyer", Side.BUY, 1100, 4, 2))
+    assert len(trades) == 2
+    assert calls == [trade.trade_id for trade in trades]
+    assert len(exchange.journal) == 4
+    assert exchange.best_ask == (1010, 1)
+    assert exchange.account("buyer").positions["ACME"] == 4
+
+
+def test_book_rejection_does_not_commit_prepared_ledger(monkeypatch) -> None:
+    exchange = make_exchange()
+    before = exchange.account("buyer"), exchange.journal
+
+    def reject(*args):
+        raise ValueError("injected book validation failure")
+
+    monkeypatch.setattr(exchange._books["ACME"], "_commit_preview", reject)
+    with pytest.raises(ValueError, match="injected"):
+        exchange.submit_order(order("bid", "buyer", Side.BUY, 1000, 2, 1))
+    assert (exchange.account("buyer"), exchange.journal) == before
+    assert exchange._ledger.reservation("bid") is None
+    assert exchange.open_order_count == 0

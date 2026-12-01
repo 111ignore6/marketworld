@@ -172,6 +172,18 @@ class _CompactJournal:
             )
 
 
+@dataclass(slots=True)
+class _PreparedOrder:
+    """Private, single-use plan tied to one ledger mutation epoch."""
+
+    owner: PortfolioLedger
+    epoch: int
+    accounts: dict[str, AccountState]
+    reservation_ids: set[str]
+    reservations: dict[str, OrderReservation]
+    entries: list[JournalEntry]
+
+
 class PortfolioLedger:
     """In-memory authoritative ledger; persistence is added in a later milestone.
 
@@ -191,6 +203,8 @@ class PortfolioLedger:
         self._reservations: dict[str, OrderReservation] = {}
         self._journal = _CompactJournal()
         self._entry_sequence = 0
+        self._mutation_epoch = 0
+        self._staged_entries: list[JournalEntry] | None = None
 
     def register_account(
         self,
@@ -238,6 +252,7 @@ class PortfolioLedger:
             )
         if postings:
             self._append_entry("account_opening", account_id, postings)
+        self._mutation_epoch += 1
 
     def account(self, account_id: str) -> AccountState:
         try:
@@ -277,6 +292,7 @@ class PortfolioLedger:
             remaining_quantity=order.quantity,
             cash_reserved_minor=reserve_amount,
         )
+        self._mutation_epoch += 1
 
     def validate_order_and_trades(self, order: Order, trades: tuple[Trade, ...]) -> None:
         """Preflight one order and all resulting fills using only touched state.
@@ -284,6 +300,10 @@ class PortfolioLedger:
         The candidate ledger contains only accounts and reservations involved in
         this action, not the full journal or every participant in the experiment.
         """
+        self._prepare_order(order, trades)
+
+    def _prepare_order(self, order: Order, trades: tuple[Trade, ...]) -> _PreparedOrder:
+        """Calculate a detached post-state and validated journal entries once."""
         account_ids = {order.participant_id}
         reservation_ids = {order.order_id}
         for trade in trades:
@@ -305,9 +325,38 @@ class PortfolioLedger:
         candidate._accounts = candidate_accounts
         candidate._accounts["SYSTEM:FEES"] = self._accounts["SYSTEM:FEES"].detached_copy()
         candidate._reservations = candidate_reservations
+        candidate._entry_sequence = self._entry_sequence
+        entries: list[JournalEntry] = []
+        candidate._staged_entries = entries
         candidate.reserve_order(order)
         for trade in trades:
             candidate.settle_trade(trade)
+        return _PreparedOrder(
+            self, self._mutation_epoch, candidate_accounts, reservation_ids,
+            candidate_reservations, entries,
+        )
+
+    def _check_prepared(self, plan: _PreparedOrder) -> None:
+        if plan.owner is not self or plan.epoch != self._mutation_epoch:
+            raise LedgerInvariantError("stale or foreign prepared order")
+
+    def _commit_prepared(self, plan: _PreparedOrder) -> None:
+        """Apply a private plan under the owning exchange lock, without recalculation.
+
+        The book validates its preview before calling this method. Unexpected
+        internal failures are not ordinary rejections; the run must fail closed.
+        """
+        self._check_prepared(plan)
+        for entry in plan.entries:
+            self._journal.append(entry)
+            self._entry_sequence += 1
+        self._accounts.update(plan.accounts)
+        for order_id in plan.reservation_ids:
+            if order_id in plan.reservations:
+                self._reservations[order_id] = plan.reservations[order_id]
+            else:
+                self._reservations.pop(order_id, None)
+        self._mutation_epoch += 1
 
     def validate_release_order(self, order_id: str) -> None:
         reservation = self._reservations.get(order_id)
@@ -338,6 +387,7 @@ class PortfolioLedger:
                 account.reserved_positions[reservation.instrument_id] = new_value
             else:
                 account.reserved_positions.pop(reservation.instrument_id, None)
+        self._mutation_epoch += 1
         return released_cash
 
     def settle_trade(self, trade: Trade) -> None:
@@ -421,6 +471,7 @@ class PortfolioLedger:
             del self._reservations[seller_reservation.order_id]
 
         self._append_entry("trade_settlement", trade.trade_id, postings)
+        self._mutation_epoch += 1
 
     def fee_for(self, notional_minor: int) -> int:
         if notional_minor < 0:
@@ -475,11 +526,13 @@ class PortfolioLedger:
     ) -> None:
         self._validate_balanced(postings)
         self._entry_sequence += 1
-        self._journal.append(
-            JournalEntry(
-                entry_id=f"J{self._entry_sequence:012d}",
-                reason=reason,
-                reference_id=reference_id,
-                postings=tuple(postings),
-            )
+        entry = JournalEntry(
+            entry_id=f"J{self._entry_sequence:012d}",
+            reason=reason,
+            reference_id=reference_id,
+            postings=tuple(postings),
         )
+        if self._staged_entries is not None:
+            self._staged_entries.append(entry)
+        else:
+            self._journal.append(entry)

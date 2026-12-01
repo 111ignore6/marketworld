@@ -130,3 +130,52 @@ def test_preflight_multi_fill_failure_leaves_all_authoritative_state_unchanged()
     )
     assert before == after
     assert ledger.reservation("buy-1") is None
+
+
+@pytest.mark.parametrize("fee_bps", [0, 1, 100, 9999, 10000])
+def test_prepared_commit_matches_reference_settlement(fee_bps: int) -> None:
+    reference = PortfolioLedger(fee_bps)
+    candidate = PortfolioLedger(fee_bps)
+    for ledger in (reference, candidate):
+        ledger.register_account("buyer", cash_minor=100_000)
+        ledger.register_account("seller", positions={"ACME": 9, "OTHER": 3})
+        ledger.register_account("untouched", cash_minor=123)
+        ledger.reserve_order(make_order("sell-1", "seller", Side.SELL, 999, 2))
+        ledger.reserve_order(make_order("sell-2", "seller", Side.SELL, 1001, 4))
+    incoming = make_order("buy-1", "buyer", Side.BUY, 1100, 7)
+    trades = (
+        Trade("t1", "ACME", "buyer", "seller", 999, 2, "buy-1", "sell-1", 2),
+        Trade("t2", "ACME", "buyer", "seller", 1001, 3, "buy-1", "sell-2", 2),
+    )
+    untouched = candidate._accounts["untouched"]
+    plan = candidate._prepare_order(incoming, trades)
+    assert candidate.account("buyer") == reference.account("buyer")
+    assert candidate.journal == reference.journal
+    reference.reserve_order(incoming)
+    for trade in trades:
+        reference.settle_trade(trade)
+    candidate._commit_prepared(plan)
+    assert candidate._accounts == reference._accounts
+    assert candidate._accounts["untouched"] is untouched
+    assert candidate._reservations == reference._reservations
+    assert candidate.journal == reference.journal
+    assert candidate._entry_sequence == reference._entry_sequence
+    assert candidate.release_order("buy-1") == reference.release_order("buy-1")
+    assert candidate._accounts == reference._accounts
+    with pytest.raises(LedgerInvariantError, match="stale"):
+        candidate._commit_prepared(plan)
+
+
+def test_prepared_order_is_fenced_by_owner_and_mutation() -> None:
+    ledger = PortfolioLedger()
+    ledger.register_account("buyer", cash_minor=10000)
+    order = make_order("bid", "buyer", Side.BUY, 1000, 1)
+    plan = ledger._prepare_order(order, ())
+    other = PortfolioLedger()
+    with pytest.raises(LedgerInvariantError, match="foreign"):
+        other._commit_prepared(plan)
+    ledger.register_account("other", cash_minor=1)
+    with pytest.raises(LedgerInvariantError, match="stale"):
+        ledger._commit_prepared(plan)
+    assert ledger.reservation("bid") is None
+    assert ledger.account("buyer").reserved_cash_minor == 0
