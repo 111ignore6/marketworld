@@ -10,7 +10,8 @@ from contextvars import ContextVar
 from functools import lru_cache
 from types import ModuleType
 
-_BACKEND = ContextVar("block_backend", default=os.getenv("MARKETWORLD_BLOCK_KERNEL", "python"))
+_DEFAULT_BACKEND = os.getenv("MARKETWORLD_BLOCK_KERNEL", "python")
+_BACKEND: ContextVar[str | None] = ContextVar("block_backend", default=None)
 
 
 @lru_cache(maxsize=1)
@@ -22,7 +23,7 @@ def _load_rust() -> ModuleType:
 
 
 def native_kernel() -> ModuleType | None:
-    backend = _BACKEND.get()
+    backend = _BACKEND.get() or _DEFAULT_BACKEND
     if backend == "python":
         return None
     if backend == "rust":

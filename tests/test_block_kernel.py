@@ -18,6 +18,7 @@ from marketworld.storage.event_blocks import (
     write_events,
 )
 
+
 # Fixed v1 vectors independent of either backend.
 @pytest.mark.parametrize(("values", "expected"), [
     ([None, None, None], "00000000"),
