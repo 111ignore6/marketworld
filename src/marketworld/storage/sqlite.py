@@ -44,8 +44,20 @@ class SQLiteStore:
             self.path, timeout=5.0, isolation_level=None, check_same_thread=False
         )
         self._connection.row_factory = sqlite3.Row
-        self._configure()
-        self._migrate()
+        try:
+            # Refuse future schemas before changing persistent journal settings.
+            version = int(self._connection.execute("PRAGMA user_version").fetchone()[0])
+            if version > self.SCHEMA_VERSION:
+                raise StorageError(
+                    f"database schema {version} is newer than supported "
+                    f"schema {self.SCHEMA_VERSION}"
+                )
+            self._configure()
+            self._migrate()
+        except BaseException:
+            self._connection.close()
+            self._closed = True
+            raise
 
     def _configure(self) -> None:
         connection = self._connection
