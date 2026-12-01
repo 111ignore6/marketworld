@@ -13,8 +13,8 @@ from itertools import zip_longest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from marketworld.storage.archive import _destination, _publish
-from marketworld.storage.archive_next import _check_schema
+from marketworld.storage.archive import _destination, _publish, _verify_database
+from marketworld.storage.archive_next import _check_schema, _logical_summary
 from marketworld.storage.evidence_reader import VERSION, EvidenceReader
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
@@ -201,4 +201,90 @@ def build_hybrid(
         "source_snapshot_bytes": before, "candidate_database_bytes": after,
         "candidate_bytes_saved": before - after, "exact_raw_evidence_match": True,
         "source_retained": True, "production_compatible": False,
+    }
+
+
+def rehydrate_hybrid(source_path: Path, output: Path) -> dict[str, object]:
+    """Rebuild a new V8 DB from V9 evidence, then run the original recovery engine.
+
+    This offline bridge proves reversibility; it is not an online hybrid replay path.
+    """
+    source_path = source_path.resolve(strict=True)
+    output = _destination(output)
+    suffixes = ("-wal", "-shm", "-journal")
+    for suffix in suffixes:
+        sidecar = Path(str(output) + suffix)
+        if sidecar.exists() or sidecar.is_symlink():
+            raise FileExistsError("existing output sidecar")
+    with TemporaryDirectory(prefix=".mw-rehydrate-", dir=output.parent) as directory:
+        staged = Path(directory) / "restored.sqlite3"
+        with (
+            closing(sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True)) as source,
+            closing(sqlite3.connect(staged, isolation_level=None)) as target,
+        ):
+            source.execute("BEGIN")
+            if source.execute("PRAGMA user_version").fetchone()[0] != VERSION:
+                raise SealError("rehydration requires isolated schema v9")
+            if source.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise SealError("hybrid source foreign key violation")
+            if source.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise SealError("hybrid source integrity violation")
+            run_ids = [
+                row[0] for row in source.execute("SELECT run_id FROM sealed_prefix ORDER BY run_id")
+            ]
+            if not run_ids:
+                raise SealError("hybrid source has no sealed prefix")
+            source.backup(target)
+            target.execute("PRAGMA journal_mode=DELETE")
+            target.execute("PRAGMA foreign_keys=ON")
+            target.execute("BEGIN IMMEDIATE")
+            try:
+                for run_id in run_ids:
+                    reader = EvidenceReader(source, run_id)
+                    if source.execute(
+                        "SELECT 1 FROM timeline WHERE run_id=? AND sequence<=?",
+                        (run_id, reader.prefix),
+                    ).fetchone() is not None:
+                        raise SealError("duplicate hot records inside sealed prefix")
+                    target.execute("DELETE FROM timeline WHERE run_id=?", (run_id,))
+                    target.execute(
+                        "UPDATE runs SET head_sequence=0,head_hash=NULL WHERE run_id=?",
+                        (run_id,),
+                    )
+                    for spec, rows in (
+                        (TIMELINE_SPEC, reader.timeline()),
+                        (TRADE_SPEC, reader.trades()),
+                    ):
+                        table, columns, _ = spec
+                        names = ", ".join(name for name, _ in columns)
+                        slots = ", ".join("?" for _ in columns)
+                        target.executemany(f"INSERT INTO {table} ({names}) VALUES ({slots})", rows)
+                    actual = target.execute(
+                        "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+                    ).fetchone()
+                    if actual != (reader.head, reader.head_hash):
+                        raise SealError("rehydration changed original timeline head")
+                for table in ("sealed_actions", "sealed_blocks", "sealed_prefix"):
+                    target.execute(f"DROP TABLE {table}")
+                target.execute("PRAGMA user_version=8")
+                _check_schema(target)
+                target.commit()
+            except BaseException:
+                target.rollback()
+                raise
+            original = _logical_summary(target)
+            source.rollback()
+        runs = _verify_database(staged)
+        with closing(sqlite3.connect(staged.as_uri() + "?mode=ro", uri=True)) as verified:
+            if _logical_summary(verified) != original:
+                raise SealError("semantic recovery changed reconstructed evidence")
+        for suffix in suffixes:
+            sidecar = Path(str(output) + suffix)
+            if sidecar.exists() or sidecar.is_symlink():
+                raise FileExistsError("existing output sidecar")
+        _publish(staged, output)
+    return {
+        "database_path": str(output), "database_bytes": output.stat().st_size,
+        "runs": runs, "tables": original, "verified": True,
+        "source_retained": True,
     }
