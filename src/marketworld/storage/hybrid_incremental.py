@@ -20,8 +20,11 @@ from marketworld.storage.hybrid_candidate import _verify
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
     SealError,
+    TIMELINE_SPEC,
+    TRADE_SPEC,
+    _select_range,
     build_range,
-    verify_range_source,
+    decode_range,
 )
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
 
@@ -67,7 +70,7 @@ def extend_sealed_prefix(
             ):
                 raise SealError("incremental seal requires exactly one source and candidate run")
             reader.verify_range_catalog()
-            if not reader.prefix < through_sequence <= reader.head:
+            if not 0 < reader.prefix < through_sequence <= reader.head:
                 raise SealError("incremental seal must advance the existing prefix")
             previous_prefix = reader.prefix
             expected_head = source.execute(
@@ -97,7 +100,18 @@ def extend_sealed_prefix(
                 block = build_range(source, run_id, first, last, codec=codec)
                 if block.previous_hash != anchor:
                     raise SealError("incremental range anchor differs")
-                verify_range_source(target, block)
+                # The first predecessor is sealed, not a hot timeline row.
+                # Its hash was checked above against the existing prefix.
+                for spec, decoded in zip(
+                    (TIMELINE_SPEC, TRADE_SPEC), decode_range(block), strict=True,
+                ):
+                    hot = _select_range(target, spec, run_id, first, last)
+                    for left, right in zip_longest(hot, decoded):
+                        if (
+                            left is None or right is None or left != right
+                            or tuple(map(type, left)) != tuple(map(type, right))
+                        ):
+                            raise SealError("incremental hot evidence differs from source")
                 target.execute(
                     f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
                     astuple(block),
