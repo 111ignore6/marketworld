@@ -1,0 +1,103 @@
+"""Direct V9 semantic recovery differential tests against authoritative V8."""
+
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.benchmarks.profile import run_profile
+from marketworld.participants.service import RunManager
+from marketworld.storage.hybrid_candidate import build_hybrid
+from marketworld.storage.hybrid_recovery import _HybridReadStore, recover_hybrid
+from marketworld.storage.sqlite import SQLiteStore, StorageError
+
+RUN_ID = "profile-persisted"
+
+
+@pytest.mark.parametrize("workload", ["matched", "resting", "cancel", "multi"])
+@pytest.mark.parametrize("checkpoint", [False, True])
+def test_direct_recovery_matches_v8(
+    tmp_path: Path, workload: str, checkpoint: bool,
+) -> None:
+    source = tmp_path / "source.sqlite3"
+    candidate = tmp_path / "hybrid.sqlite3"
+    run_profile(source, pairs=24, workload=workload)
+    original = SQLiteStore(source)
+    try:
+        manager = RunManager(original)
+        if checkpoint:
+            manager.checkpoint_run(RUN_ID)
+        run = manager.get_run(RUN_ID)
+        expected = _state_fingerprint(run.export_state(include_journal=False))
+        head = original.timeline_head_sequence(RUN_ID)
+        events = list(original.iter_timeline(RUN_ID, include_trades=True))
+        registrations = list(original.iter_participant_registration_ids(RUN_ID, head))
+        fills = list(original.iter_trade_records(RUN_ID, head))
+        marker = original.latest_checkpoint_marker_sequence(RUN_ID)
+        receipts = {
+            (str(row["participant_id"]), str(row["action_id"])): original.action_record(
+                RUN_ID, str(row["participant_id"]), str(row["action_id"]),
+            )
+            for row in events if row["action_id"] is not None
+        }
+    finally:
+        original.close()
+    before = source.read_bytes()
+    through = head if checkpoint else head // 2
+    build_hybrid(source, candidate, RUN_ID, through_sequence=through, block_rows=7)
+    candidate_before = candidate.read_bytes()
+    result = recover_hybrid(candidate)
+    assert result["verified"] is True
+    assert result["direct_recovery"] is True
+    assert result["runs"][RUN_ID]["state_fingerprint"] == expected
+    assert result["runs"][RUN_ID]["head_sequence"] == head
+    reader = _HybridReadStore(candidate)
+    try:
+        assert reader.verify_hash_chain(RUN_ID)
+        assert list(reader.iter_timeline(RUN_ID, include_trades=True)) == events
+        assert list(reader.iter_participant_registration_ids(RUN_ID, head)) == registrations
+        assert list(reader.iter_trade_records(RUN_ID, head)) == fills
+        assert reader.latest_checkpoint_marker_sequence(RUN_ID) == marker
+        for (pid, action_id), receipt in receipts.items():
+            assert reader.action_record(RUN_ID, pid, action_id) == receipt
+        for event in events:
+            assert reader.timeline_record(RUN_ID, int(str(event["sequence"]))) == event
+        assert reader.action_record(RUN_ID, "unknown", "unknown") is None
+        with pytest.raises(sqlite3.Error):
+            reader._connection.execute("DELETE FROM runs")
+    finally:
+        reader.close()
+    assert source.read_bytes() == before
+    assert candidate.read_bytes() == candidate_before
+
+
+@pytest.mark.parametrize("corruption", ["block", "locator", "hot_hash", "extra_locator"])
+def test_direct_recovery_rejects_corrupt_evidence(tmp_path: Path, corruption: str) -> None:
+    source = tmp_path / "source.sqlite3"
+    candidate = tmp_path / "hybrid.sqlite3"
+    run_profile(source, pairs=12)
+    build_hybrid(source, candidate, RUN_ID, through_sequence=12, block_rows=4)
+    with closing(sqlite3.connect(candidate)) as db:
+        if corruption == "block":
+            db.execute("UPDATE sealed_blocks SET digest=zeroblob(32) WHERE first_sequence=1")
+        elif corruption == "locator":
+            db.execute("DELETE FROM sealed_actions WHERE sequence=(SELECT MIN(sequence) "
+                       "FROM sealed_actions)")
+        elif corruption == "hot_hash":
+            db.execute("UPDATE timeline SET event_hash=zeroblob(32) "
+                       "WHERE sequence=(SELECT MIN(sequence) FROM timeline)")
+        else:
+            db.execute("INSERT INTO sealed_actions VALUES (?,?,?,?)",
+                       (RUN_ID, "unknown", "extra", 1))
+        db.commit()
+    with pytest.raises(StorageError, match="hash chain"):
+        recover_hybrid(candidate)
+
+
+def test_recovery_adapter_refuses_v8(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    run_profile(source, pairs=2)
+    with pytest.raises(StorageError, match="schema v9"):
+        recover_hybrid(source)
