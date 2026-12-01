@@ -1,5 +1,5 @@
 # Storage Next — event block prototype
-2026-12-01. Candidate branch work/storage-next; SQLite schema v8 remains authoritative.
+2026-12-01. Historical SN0 implementation report for work/storage-next; SQLite schema v8 remains authoritative. Following user approval, Storage Next is now the primary development direction, not a disposable experiment. Current requirements and priorities are in [storage-next.md](storage-next.md).
 
 ## Scope
 A bounded binary projection of timeline and action_trades, preserving SQLite NULL/int64/TEXT/BLOB, all original hashes, every field and key order. Row and column layouts use the same data. Columns adaptively choose plain, dictionary/bit-packed IDs, frame-of-reference integer offsets, or zigzag delta/bit packing by encoded length. Every block has a SHA-256 of its uncompressed bytes, a capped raw/stored size, and an ordered stream checksum footer. No pickle, no implicit database migration, no deletion, no online dual write. Consume the entire stream before accepting it. Internal checksums detect accidental damage, not malicious rewriting; trusted external digest/signature remains required for authenticity. This is an evidence projection, not a full restorable archive: run metadata, participant registry, checkpoints, indexes and archive catalog remain in SQLite.
@@ -18,7 +18,7 @@ Compare Parquet/Vortex/FSST on the same evidence, then full standalone archive w
 
 ## Verification status
 
-Code e2358fc. [Default quality workflow](https://github.com/111ignore6/marketworld/actions/runs/46571687659): Ruff and mypy passed (35 source files), pytest 200 passed / 4 skipped / 1 warning. Skips are Zstandard/LZ4 cases when optional libraries are absent. [Dedicated experiment](https://github.com/111ignore6/marketworld/actions/runs/46571687940): optional dependencies installed; Ruff/mypy passed, pytest 204 passed / 1 warning, benchmark completed successfully. Artifact 15450623057 downloaded and JSON inspected. [Ordinary performance workflow](https://github.com/111ignore6/marketworld/actions/runs/46571687731) was also triggered; no production performance claim before completion.
+Code e2358fc. [Default quality workflow](https://github.com/111ignore6/marketworld/actions/runs/46571687659): Ruff and mypy passed (35 source files), pytest 200 passed / 4 skipped / 1 warning. Skips are Zstandard/LZ4 cases when optional libraries are absent. [Dedicated experiment](https://github.com/111ignore6/marketworld/actions/runs/46571687940): optional dependencies installed; Ruff/mypy passed, pytest 204 passed / 1 warning, benchmark completed successfully. Artifact 15450623057 downloaded and JSON inspected. [Ordinary performance workflow](https://github.com/111ignore6/marketworld/actions/runs/46571687731) completed successfully; this verifies the ordinary regression workload, not the Storage Next online write path.
 
 
 ## Measured results

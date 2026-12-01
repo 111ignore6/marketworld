@@ -9,19 +9,19 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 - 结果必须保留独立指标；综合分仅可选，权重和版本必须公开。
 - 从零实现，不引入原项目的代码、数据、虚拟环境或生成物。当前阶段后端优先，未经用户授权不要重做前端。
 - 存储与性能是持续约束：干净项目和常规运行初始预算目标低于 1 GB；长期增长必须测量并管理。30 个模拟交易日约 1 小时是目标，不是验收事实。加速实验不得改变相同逻辑时间下的市场规则。
-- 不为假想规模引入 Redis、Kafka、Kubernetes、分布式服务。新增依赖需要实际证据；默认 Python 3.12、FastAPI、Pydantic、SQLite WAL。
+- 不为假想规模引入 Redis、Kafka、Kubernetes、分布式服务。新增依赖需要实际证据；默认 Python 3.12、FastAPI、Pydantic、SQLite WAL；Storage Next 为正式主路线，Zstd/LZ4 在过渡期保持可选依赖。新技术必须有同口径实验、依赖体积、Windows 支持及维护成本依据。
 
 ## 2. 本地接管
 
-仓库：111ignore6/marketworld；开发分支：work/clean-foundation。main 不代表最新开发状态。先检查远端 HEAD、未提交修改及已有 PR，避免覆盖用户的本地工作。
+仓库：111ignore6/marketworld；正式主开发分支：work/storage-next（用户于 2026-12-01 确认 Storage Next 为后续主路线）。work/clean-foundation 及其后续 V8 分支是历史兼容/回归基线；main 不代表最新开发状态。先检查远端 HEAD、未提交修改及已有 PR，避免覆盖用户的本地工作。
 
 在 Windows PowerShell 中，从用户指定的工作目录执行（不要覆盖原有项目文件）：
 
     git fetch origin
-    git switch work/clean-foundation
+    git switch work/storage-next
     git pull --ff-only
     py -3.12 -m venv .venv
-    .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+    .\.venv\Scripts\python.exe -m pip install -e ".[dev,storage-next]"
     .\.venv\Scripts\python.exe -m pytest -q
     .\.venv\Scripts\python.exe -m ruff check .
     .\.venv\Scripts\python.exe -m mypy
@@ -45,6 +45,9 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 | src/marketworld/settings.py | API/CLI 共享运行设置与检查点调度环境变量 | test_settings.py |
 | src/marketworld/benchmarks/profile.py | matched/resting/cancel/multi 市场形态的吞吐、存储与恢复基线 | test_benchmark_profile.py |
 | src/marketworld/benchmarks/checkpoints.py | 检查点创建、压缩、完整重放与后缀恢复对比 | test_checkpoint_benchmark.py |
+| src/marketworld/storage/event_blocks.py | Storage Next 分块编码、校验、有限制的解码 | test_event_blocks.py |
+| src/marketworld/benchmarks/event_blocks.py | 同源行式/列式与压缩算法实测 | test_event_blocks.py |
+| docs/storage-next.md | 当前主路线、兼容契约、阶段门槛 | 与实现及测试同步 |
 | docs/ | 设计、规则、路线、基线数据 | 与源代码同步 |
 
 数据流：参赛请求 -> RunManager -> ExperimentRun -> Market/Exchange/PortfolioLedger -> 持久化时间线和回执 -> 重放/评价。API 不是业务逻辑的归宿。运行中的状态所有权属于 RunManager；get_run 返回的是内部对象，不可绕开 RunManager 直接变更持久化实验。
@@ -76,6 +79,8 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 
 ## 6. 续开发优先级和验收门槛
 
+**主路线：Storage Next。** 优先按 `docs/storage-next.md` 的 SN1→SN4 交付门槛推进完整可恢复归档、真实负载认证及事务化热存储；下面的可靠性、市场世界和评估任务仍有效。不可因存储重构改变市场规则，也不可无限延后可玩市场的建设。V8 仅维护兼容/正确性及必要修复，不再把反复微调 SQLite 字段当作主要研发目标。
+
 ### P0 — 可靠性
 
 A. 先执行完整测试/静态检查，修复真实失败。重点执行 tests/test_replay_certification.py：回执差异、成交、撤单、拒绝、推进、生命周期提交前后故障、应用失败、部分场景失败及注册顺序。检查 last-committed-prefix-v1 的失败恢复语义。
@@ -104,14 +109,14 @@ H. profile v5 已提供 matched、resting、cancel、multi 四种小规模负载
 - 实现前读取当前文件和相关测试；保留原有未提交修改。
 - 测试包含正常路径、边界、异常、重启、回放一致性；若涉及存储/并发，包含独立 SQLite 连接与故障注入。
 - 运行 pytest、ruff、mypy；性能改动还需对照基线实验。无法执行时清楚写明未验证，禁止编造结果。
-- 文档随着代码更新，尤其是 docs/roadmap.md 与对应契约。README 应可在全新环境指导使用。
+- 每次代码变更必须在同一交付中更新受影响的 README、AGENTS.md、docs/storage-next.md、docs/architecture.md、docs/roadmap.md 与格式/API/迁移契约；只更新确实受影响的文档。性能数据以代码 SHA、CI、样本和测量口径标注，不得覆盖历史实测。迭代结束提供一个集中交接报告；无需为每次微小修改新增报告。README 应可在全新环境指导使用。
 - 提交代码、测试、文档；不要自动合并 main，不要提交环境/数据库/密钥。
 - 每次交接报告只需一个文档：实际变更、提交号、测试结果（命令/环境/通过失败数量）、性能数据、仍有的问题及下一步最优任务。不要把规划写成已经实现。
 
-推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md，以及最新的 docs/iteration-run-archive-2026-12-01.md。此前 schema v7 与整库归档见 docs/iteration-storage-archive-2026-12-01.md。多负载基准历史见 docs/iteration-workload-matrix-2026-12-01.md。检查点调度历史见 docs/iteration-checkpoint-scheduler-2026-12-01.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
+推荐先读 docs/storage-next.md（当前架构决策和交付门槛）、docs/architecture.md、docs/roadmap.md，以及最新迭代报告 docs/iteration-storage-next-2026-12-01.md。经济与参赛约束见 docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md；性能历史见 docs/performance-baseline.md。旧迭代报告作为历史证据，不能覆盖当前契约。
 
-本轮候选分支 `work/run-archive-storage-lab`：单 run 归档与独立字典编码实验，代码提交 `5d05d65`；Ruff、Mypy 和 pytest 187 passed、1 warning。产品 SQLite schema 仍为 v7；字典实验仅对隔离成交表进行物理布局对比，不修改源库。性能结果以当前 CI artifact 为准。尚未实现热库自动清理，不得删除任何唯一原始证据。
+历史迭代 `work/run-archive-storage-lab`：单 run 归档与独立字典编码实验，代码提交 `5d05d65`；Ruff、Mypy 和 pytest 187 passed、1 warning。产品 SQLite schema 仍为 v7；字典实验仅对隔离成交表进行物理布局对比，不修改源库。性能结果以当前 CI artifact 为准。尚未实现热库自动清理，不得删除任何唯一原始证据。
 
-最新候选：`work/timeline-layout-lab` 基于 V8 回收实现。V8 代码 `7ed2ee0` 质量与端到端性能检查通过（189 tests / 1 warning）。10k 动作回收后热库 3,391,488→53,248 B；两份 ZIP 各 971,311 B，合计 1,995,870 B，不含临时空间。禁止自动清理；仅停写者、双副本验证、全字段一致、显式确认后允许回收。Schema 仍为 V8；布局实验不改产品存储。当前报告见 `docs/iteration-timeline-layout-2026-12-01.md`。
+历史迭代：`work/timeline-layout-lab` 基于 V8 回收实现。V8 代码 `7ed2ee0` 质量与端到端性能检查通过（189 tests / 1 warning）。10k 动作回收后热库 3,391,488→53,248 B；两份 ZIP 各 971,311 B，合计 1,995,870 B，不含临时空间。禁止自动清理；仅停写者、双副本验证、全字段一致、显式确认后允许回收。Schema 仍为 V8；布局实验不改产品存储。当前报告见 `docs/iteration-timeline-layout-2026-12-01.md`。
 
-Storage Next 独立实验分支 `work/storage-next`，实现见 `src/marketworld/storage/event_blocks.py` 和 `src/marketworld/benchmarks/event_blocks.py`。代码提交 `e2358fc`：基础 Ruff/Mypy/pytest 200 passed、4 skipped（未安装可选 codec）、1 warning；专用 workflow 46571687940 安装 storage-next extra，204 passed / 1 warning，性能测试完成；列式 Zstd 真实合成负载 10000/20000 动作分别 705668/1412424 B，仅 timeline 和 action_trades 投影，不可视作完整归档。原始 SQLite V8、归档/回收流程及交易规则不变。事件块仅含 timeline/action_trades，绝不是可独立还原的完整档案；禁止据此删除原始数据库。完整交接 `docs/iteration-storage-next-2026-12-01.md`。
+Storage Next 正式主开发分支 `work/storage-next`，实现见 `src/marketworld/storage/event_blocks.py` 和 `src/marketworld/benchmarks/event_blocks.py`。代码提交 `e2358fc`：基础 Ruff/Mypy/pytest 200 passed、4 skipped（未安装可选 codec）、1 warning；专用 workflow 46571687940 安装 storage-next extra，204 passed / 1 warning，性能测试完成；列式 Zstd 真实合成负载 10000/20000 动作分别 705668/1412424 B，仅 timeline 和 action_trades 投影，不可视作完整归档。原始 SQLite V8、归档/回收流程及交易规则不变。事件块仅含 timeline/action_trades，绝不是可独立还原的完整档案；禁止据此删除原始数据库。完整交接 `docs/iteration-storage-next-2026-12-01.md`。

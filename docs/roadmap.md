@@ -1,5 +1,16 @@
 # Engineering roadmap
 
+**Current primary development line: Storage Next (`work/storage-next`).** Adopted 2026-12-01. The milestones below remain valid domain and correctness obligations; Storage Next delivery gates at the top of this roadmap take precedence for storage implementation. V8 remains the migration and regression baseline.
+
+## Current delivery sequence
+- [x] SN0: same-evidence row/column and codec comparison; 204 tests with optional codecs; 10k/20k action projections verified.
+- [ ] SN1: freeze format contract, bounded block builder, complete archive including metadata and checkpoints, standalone exact restoration and corruption/compatibility tests.
+- [ ] SN2: scale and efficiency certification; same-source Parquet/Vortex candidates, block sizes and codec levels, multi-tick/high-cardinality and 100k/1m workloads, Windows, peak RAM and disk.
+- [ ] SN3: transactional sealing, unified reads and idempotency, crash injection, migration/rollback and controlled gateway/recovery A/B.
+- [ ] SN4: promote only after full acceptance, deliver documented migration and compatibility path; continue market/scenario/evaluation development in parallel where independent.
+
+The canonical specification is [Storage Next](storage-next.md).
+
 ## M0 — clean foundation
 - [x] Private repository and package skeleton.
 - [x] Integer-tick simulation clock.
@@ -36,12 +47,12 @@
 - [x] Bounded checkpoint blob retention (two newest) and fallback to the previous valid snapshot; preserve all timeline markers.
 - [x] Offline `optimize-db` command for SQLite incremental page reclamation after checkpoint pruning.
 - [x] Deterministic 1k/5k checkpoint profile comparing creation cost, snapshot size, full-chain verification, suffix replay and exact restored-state equivalence.
-- [x] Configurable automatic checkpoint cadence at committed advance boundaries; no snapshot work on participant action paths.
+- [x] Configurable automatic checkpoint cadence at committed advance boundaries; no snapshot serialization directly in the order/cancel path; shared-lock contention remains possible.
 - [x] Consuming JSON restore, one-blob checkpoint reads, and incremental JSON-to-zlib checkpoint encoding.
 - [x] Durable checkpoint journal externalization: persist current ledger state plus an incremental digest; reconstruct historical postings from streamed registration and normalized trade evidence during restore.
 - [x] Certify externalized-journal recovery with three 100k durable-action stress runs; exact state equality and repeatable startup improvement confirmed.
 - [x] Certify 1m durable-action storage, memory and recovery on product baseline 272fade (profile v8).
-- [ ] Repeat 1m certification on schema v7 candidate after controlled throughput/recovery regression comparison.
+- [ ] Repeat 1m certification on the V8 compatibility baseline and Storage Next after controlled throughput/recovery regression comparison.
 - [x] Isolated-process recovery peak-RSS measurement and manually triggered long-cycle stress workflow.
 - [x] Implement offline, whole-database ZIP archive/restore with checksum, SQLite integrity and normal replay validation; unit tests pass.
 - [ ] Certify archive round trip at long-cycle scale and on Windows; add retention and external signature/anchor verification.
@@ -96,7 +107,7 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [ ] Certify Windows and million-action archive/reclamation, including staging peak disk.
 - [x] Implement isolated timeline/trades/idempotency dictionary layout comparison with exact rows and repeated measurements; production migration remains pending.
 
-## Storage Next (isolated experimental track)
+## Storage Next — detailed implementation checklist
 - [x] Typed row and adaptive column event-block prototype, bounded decode, block and stream checksums.
 - [x] Optional Zstandard/LZ4 and stdlib Deflate comparison, exact evidence equality and corrupt/truncated stream tests.
 - [ ] Certify codec/layout and block-size trade-offs on real multi-tick, heterogeneous and million-action sources; quantify CPU and peak RSS.

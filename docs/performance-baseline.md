@@ -1,5 +1,7 @@
 # Performance and storage baseline
 
+**Current interpretation:** Storage Next is the approved primary development direction. The records below are historical, version-specific baselines; consult [the current contract](storage-next.md) and [SN0 measured comparison](iteration-storage-next-2026-12-01.md). The 705,668 / 1,412,424-byte Zstd measurements are timeline/trade projections, not complete archives or online database measurements.
+
 ## Purpose
 
 The baseline profiler measures the same deterministic matched-order workload through:

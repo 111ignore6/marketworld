@@ -1,4 +1,6 @@
-# Architecture baseline
+# Architecture — current implementation and Storage Next target
+
+**Decision 2026-12-01:** Storage Next is the primary development direction; [its architecture contract and promotion gates](storage-next.md) govern new storage work. The implementation below describes the existing V8 authority unless explicitly marked target. No live database format has been switched by this decision.
 
 MarketWorld is a modular monolith. Package boundaries are domain boundaries, not deployment boundaries.
 
@@ -25,7 +27,7 @@ SQLite is the initial single-node authoritative store. WAL mode, foreign keys, b
 
 On restart, the run manager verifies the timeline hash chain, rebuilds the run from its immutable configuration and initial participant allocations, then restores registrations in original timeline order and replays state transitions and both accepted and rejected actions in sequence. Live action execution and replay share the same executor. Recovery recomputes request fingerprints, verifies participant registration and trade scope, compares complete action receipts (including ordered fills, cancellation quantities, released cash and rejection details), and checks advance results and logical ticks. This is deterministic replay, not a full-state snapshot per action.
 
-Persistent scenario events use a typed envelope (event ID, event type, schema version, logical tick, canonical JSON payload) and an explicit handler registry. Scheduling is appended to the hash-chained timeline before the event is enqueued. Recovery rebuilds the event queue from those schedule records and deterministically dispatches handlers when the replay reaches the corresponding logical tick. The first built-in event is an instrument-level trading halt; it is visible in market snapshots, blocks new orders, and leaves cancellation available. Opaque callback closures remain non-durable and are retained only for isolated in-process tests. Handler semantics must remain deterministic and schema changes must increment the event schema version. Checkpoint acceleration is implemented; independent archive restore remains future work.
+Persistent scenario events use a typed envelope (event ID, event type, schema version, logical tick, canonical JSON payload) and an explicit handler registry. Scheduling is appended to the hash-chained timeline before the event is enqueued. Recovery rebuilds the event queue from those schedule records and deterministically dispatches handlers when the replay reaches the corresponding logical tick. The first built-in event is an instrument-level trading halt; it is visible in market snapshots, blocks new orders, and leaves cancellation available. Opaque callback closures remain non-durable and are retained only for isolated in-process tests. Handler semantics must remain deterministic and schema changes must increment the event schema version. Checkpoint acceleration and offline SQLite archive/restore are implemented; Storage Next full standalone restore and large-scale certification remain future work.
 
 ## Lifecycle command boundary and failed-command recovery
 
@@ -146,8 +148,8 @@ ownership remain future work.
 
 - Runtime: active run configuration, participant credential digests, action/receipt timeline, and normalized fills.
 - Checkpoints: periodic compressed state images, introduced after state export/import is certified.
-- Archive: immutable closed-run evidence and manifests.
-- Maintenance: run `marketworld optimize-db` during an offline maintenance window to refresh planner statistics and incrementally reclaim up to 2,000 free pages per invocation. Do not run maintenance concurrently with another writer.
+- Archive: existing verified whole-database and terminal single-run ZIP archives. Explicit offline reclamation requires two matching copies, full row equality, confirmation, and a retained archived-run catalog entry. No automatic deletion.
+- Maintenance: run `marketworld optimize-db` during an offline maintenance window to refresh planner statistics, drain incremental vacuum in bounded 2,000-page batches until exhausted or no progress, and truncate WAL. Do not run maintenance concurrently with another writer.
 - Scratch: disposable derived data and test workspaces.
 
 ## Write fencing and process boundaries
@@ -185,3 +187,7 @@ against the database while an API process owns it. Stop the API before
 offline CLI administration and restart it afterwards. The head check is a
 safety net, not a lease, scheduler, automatic takeover mechanism, or full
 plan-record-apply command protocol. Those remain explicit roadmap items.
+
+## Target: Storage Next
+
+Retain SQLite for active authoritative transactions, identity, idempotency, expected-head fencing and catalogs during migration. Move immutable committed history into versioned lossless blocks after independent restoration is certified. Use adaptive column encoding and Zstandard as the initial cold-storage candidate, with row/Deflate/LZ4 and mature columnar formats as comparative baselines. A block is not authoritative just because its file exists. Sealing must commit a verified reference and logical range atomically with the hot-store transition, with crash-safe recovery and no gap/overlap. The first online design to evaluate is SQLite-owned sealed blobs plus a transactional range catalog, avoiding cross-file dual-write consistency; external immutable files are a subsequent candidate, not an implemented protocol. Analytics are derived and read-only with respect to authoritative evidence. See storage-next.md for acceptance gates, versioning and migration boundaries.

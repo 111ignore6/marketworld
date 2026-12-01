@@ -8,7 +8,7 @@ Participants may use any internal architecture, tools, Harnesses, or sub-agents.
 
 This is a clean implementation. No source code, database, archive, or generated artifact from the previous implementation has been imported.
 
-**Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. Development is on `work/clean-foundation`.
+**Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. The active development line is `work/storage-next`; the stacked foundation branches are compatibility and regression baselines, not the current feature target. See [Storage Next architecture and delivery gates](docs/storage-next.md).
 
 Implemented backend foundations:
 
@@ -27,7 +27,7 @@ Implemented backend foundations:
 - Semantic replay verification of full action receipts and transition results.
 - Record-before-apply lifecycle commands and last-committed-prefix recovery on unexpected execution failure.
 
-The operator UI, full scenario library, certified scoring policy, independent archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
+The operator UI, full scenario library, certified scoring policy, large-scale archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
 
 ## Quick start
 
@@ -61,7 +61,7 @@ The API uses the same SQLite database as the CLI. Set `MARKETWORLD_DATABASE_PATH
 
 **Single-writer operation:** stop the API before running an offline CLI command that modifies the database. Do not start multiple Uvicorn workers against one database. Restart the API afterwards so its in-memory state is restored. A stale writer is fenced, not automatically synchronized. HTTP 503 indicates unavailable run storage; retain the original idempotency key until the operator resolves the outcome.
 
-Checkpoints preserve open orders, account reservations, the accounting journal, scenario queue, random streams and equity samples. Recovery verifies the full timeline hash chain, tries the two newest retained snapshots and replays the suffix; if both are unusable, it falls back to full replay. Runs with pending opaque in-process callbacks cannot be checkpointed.
+Checkpoints preserve open orders, account reservations, the journal digest, scenario queue, random streams and equity samples. Durable checkpoints reconstruct historical accounting postings from registration and trade evidence on restore. Recovery verifies the full timeline hash chain, tries the two newest retained snapshots and replays the suffix; if both are unusable, it falls back to full replay. Runs with pending opaque in-process callbacks cannot be checkpointed.
 
 Automatic checkpointing defaults to every 1,000 durable timeline records, measured from the latest checkpoint marker. It runs only after an operator clock-advance command has committed; participant order and cancellation requests never wait for snapshot serialization. Configure it with `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS`; set the value to `0` to disable. The CLI `status` command reports checkpoint progress.
 
@@ -178,9 +178,9 @@ python -m marketworld.benchmarks.storage_layout --database runtime/experiment-00
 
 Stop writers first. Three repeated, rotated-order physical layouts compare TEXT, dictionary IDs, and dictionary IDs plus timestamp dictionary. Includes normalized trades, original idempotency unique index, symbol table and its index. All rows must decode identically, indexed receipts must match, and duplicate action IDs must fail. Bulk-load and scan timings are not production gateway throughput. Production schema stays v8.
 
-### Storage Next (experimental)
+### Storage Next — primary storage development line
 
-The optional event-block laboratory compares adaptive column encoding and typed row encoding with Deflate, Zstandard and LZ4 on exactly the same SQLite timeline/trade evidence. It does not replace the production database or full verified archive.
+Storage Next is the approved next-generation storage direction. Its first delivered component compares adaptive column encoding and typed row encoding with Deflate, Zstandard and LZ4 on exactly the same SQLite timeline/trade evidence. The current implementation is an evidence-block prototype, not yet a full verified archive or the online authoritative store. Zstandard is the initial preferred cold codec; the other codecs remain comparison candidates. The current V8 write path remains authoritative until the promotion gates in [docs/storage-next.md](docs/storage-next.md) pass.
 
 ```bash
 python -m pip install -e ".[storage-next]"
