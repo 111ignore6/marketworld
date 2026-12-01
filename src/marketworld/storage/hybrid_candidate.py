@@ -130,11 +130,29 @@ def _seal(db: sqlite3.Connection, run_id: str, through: int,
         raise
 
 
-def _verify(source: sqlite3.Connection, candidate: sqlite3.Connection, run_id: str) -> int:
+def _verify(
+    source: sqlite3.Connection, candidate: sqlite3.Connection, run_id: str,
+    *, within_transaction: bool = False,
+) -> int:
     """Compare full raw timeline/trades and the sealed action locator to V8."""
-    candidate.execute("BEGIN")
+    if within_transaction:
+        if not candidate.in_transaction:
+            raise SealError("verification requires active candidate transaction")
+    else:
+        candidate.execute("BEGIN")
     try:
         reader = EvidenceReader(candidate, run_id)
+        reader.verify_range_catalog()
+        source_head = source.execute(
+            "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+        ).fetchone()
+        if source_head != (reader.head, reader.head_hash):
+            raise SealError("hybrid committed head differs from source")
+        if candidate.execute(
+            "SELECT 1 FROM timeline WHERE run_id=? AND sequence<=?",
+            (run_id, reader.prefix),
+        ).fetchone() is not None:
+            raise SealError("duplicate hot records inside sealed prefix")
         original_events = _select_range(source, TIMELINE_SPEC, run_id, 1, reader.head)
         original_fills = iter(_select_range(source, TRADE_SPEC, run_id, 1, reader.head))
 
@@ -187,7 +205,8 @@ def _verify(source: sqlite3.Connection, candidate: sqlite3.Connection, run_id: s
             raise SealError("candidate integrity violation")
         return count
     finally:
-        candidate.rollback()
+        if not within_transaction:
+            candidate.rollback()
 
 
 def build_hybrid(

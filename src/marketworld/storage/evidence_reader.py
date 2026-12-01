@@ -79,6 +79,13 @@ class EvidenceReader:
         self._indexed_ranges = False
         if not self.db.in_transaction or self.db.execute("PRAGMA query_only").fetchone()[0] != 1:
             raise SealError("indexed range admission requires a query-only snapshot")
+        self.verify_range_catalog()
+        self._indexed_ranges = True
+
+    def verify_range_catalog(self) -> None:
+        """Verify complete coverage without enabling an indexed read path."""
+        if not self.db.in_transaction:
+            raise SealError("catalog verification requires a transaction")
         expected = 1
         previous = None
         for first, last, anchor, head in self.db.execute(
@@ -96,7 +103,6 @@ class EvidenceReader:
             previous = head
         if expected != self.prefix + 1 or previous != self.prefix_hash:
             raise SealError("sealed block catalog does not cover the committed prefix")
-        self._indexed_ranges = True
 
     def _blocks(self, first: int, last: int) -> Iterator[RangeBlock]:
         if self._indexed_ranges:
