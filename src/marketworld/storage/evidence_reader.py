@@ -42,7 +42,10 @@ class EvidenceReader:
         ).fetchone()
         self.prefix: int = prefix[0] if prefix else 0
         self.prefix_hash: bytes | None = prefix[1] if prefix else None
-        if not 0 <= self.prefix <= self.head:
+        if (
+            not 0 <= self.prefix <= self.head
+            or (self.prefix == 0) != (self.prefix_hash is None)
+        ):
             raise SealError("invalid sealed prefix boundary")
 
     def _blocks(self, first: int, last: int) -> Iterator[RangeBlock]:
@@ -55,7 +58,7 @@ class EvidenceReader:
 
     def _bounds(self, first: int, last: int | None) -> tuple[int, int]:
         stop = self.head if last is None else last
-        if type(first) is not int or type(stop) is not int or first < 1 or stop > self.head:
+        if type(first) is not int or type(stop) is not int or first < 1 or not 0 <= stop <= self.head:
             raise SealError("invalid evidence range")
         return first, stop
 
@@ -78,6 +81,8 @@ class EvidenceReader:
                         continue
                     if sequence != expected:
                         raise SealError("sealed timeline gap or overlap")
+                    if sequence == self.head and row[12] != self.head_hash:
+                        raise SealError("committed head mismatch")
                     yield row
                     expected += 1
                 previous = block.head_hash
@@ -91,6 +96,8 @@ class EvidenceReader:
             row = cast(Row, tuple(record))
             if row[1] != expected:
                 raise SealError("hot timeline gap or overlap")
+            if expected == self.head and row[12] != self.head_hash:
+                raise SealError("committed head mismatch")
             yield row
             expected += 1
         if expected != stop + 1:
@@ -130,7 +137,8 @@ class EvidenceReader:
     def timeline_at(self, sequence: int) -> Row | None:
         if not 1 <= sequence <= self.head:
             return None
-        return next(self.timeline(sequence, sequence), None)
+        rows = list(self.timeline(sequence, sequence))
+        return rows[0] if rows else None
 
     def action(self, participant_id: str, action_id: str) -> Row | None:
         """Find exact raw receipt evidence, including rejected requests."""
