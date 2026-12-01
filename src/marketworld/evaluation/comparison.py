@@ -77,16 +77,15 @@ def compare_trials(trials: list[dict[str, Any]]) -> list[dict[str, Any]]:
             }
             ranking: list[dict[str, Any]] = []
             if complete:
-                def ordering(entrant: str) -> tuple[float, str]:
-                    value = means[entrant]
-                    if value is None:
-                        raise ValueError("complete cohort missing mean")
-                    return -sign * value, entrant
-
-                ordered = sorted(entrants, key=ordering)
+                ordered = sorted(
+                    (-sign * value, entrant) for entrant, value in means.items()
+                    if value is not None
+                )
+                if len(ordered) != len(entrants):
+                    raise ValueError("complete cohort missing mean")
                 previous = None
                 rank = 0
-                for index, entrant in enumerate(ordered, 1):
+                for index, (_, entrant) in enumerate(ordered, 1):
                     mean = means[entrant]
                     if mean != previous:
                         rank = index
