@@ -116,3 +116,6 @@ The current development phase is backend-only. No frontend or operator UI work i
 
 - [x] Add optional Rust/PyO3 v1 bit-packing candidate, lazy Python encoding selection, differential tests and paired Linux/Windows CI.
 - [ ] Read actual native measurements and decide promotion; profile full recovery, not only codec microbenchmarks.
+
+- [x] Implement whole-block Rust column candidate, preserve reference bytes, remove redundant source budget pass, add three-way comparison and full archive/restore sample.
+- [ ] Certify final Linux/Windows native results and choose default only if measured benefits justify packaging and maintenance.

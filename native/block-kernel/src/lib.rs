@@ -2,6 +2,8 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+mod columns;
+
 const MAX_ROWS: usize = 16384;
 
 fn size(count: usize, width: usize) -> PyResult<usize> {
@@ -67,6 +69,9 @@ fn unpack(data: &[u8], count: usize, width: usize) -> PyResult<Vec<u128>> {
 #[pymodule]
 fn marketworld_block_kernel(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("WIRE_VERSION", 1)?;
+    module.add("BLOCK_API", 2)?;
+    module.add_function(wrap_pyfunction!(columns::encode_columns, module)?)?;
+    module.add_function(wrap_pyfunction!(columns::decode_columns, module)?)?;
     module.add_function(wrap_pyfunction!(pack, module)?)?;
     module.add_function(wrap_pyfunction!(unpack, module)?)?;
     Ok(())

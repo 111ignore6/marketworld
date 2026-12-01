@@ -25,3 +25,5 @@ Projection v1 is distinct from archive v1. Legacy V8 ZIP remains supported separ
 ## Native implementation compatibility
 
 The optional Rust kernel implements the same v1 packed integer representation, including 65-bit widths, exact byte length and zero padding. It is not a new codec ID, compression backend or format version. Python remains the reference; encoder choice retains the original shortest-candidate tie order. Golden vectors, eager-v1 comparison and differential tests are required for any later replacement.
+
+Kernel 0.2 whole-column backend uses the existing v1 format and codec IDs. Its ABI is separate from wire version. Native entry bounds column count to 64 (all frozen v1 tables are within this), rows, raw and expanded conservative scalar bytes. Valid archive v1 blocks written by the bounded writer satisfy these limits; pathological pre-budget projections may require the Python reference reader. No silent native fallback. Python remains the compatibility reference.

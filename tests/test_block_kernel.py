@@ -18,6 +18,8 @@ from marketworld.storage.event_blocks import (
     _scalar,
     _unpack,
     _zigzag,
+    decode_rows,
+    encode_rows,
     read_events,
     write_events,
 )
@@ -54,14 +56,14 @@ def test_native_padding_and_stream_equivalence(tmp_path: Path) -> None:
     outputs = []
     with closing(sqlite3.connect(source)) as db:
         db.execute("BEGIN")
-        for backend in ("python", "rust"):
+        for backend in ("python", "rust-bit", "rust"):
             with use_kernel(backend):
                 stream = io.BytesIO()
                 write_events(db, stream, "column", "deflate", block_rows=7)
                 outputs.append(stream.getvalue())
                 with pytest.raises(BlockError):
                     _unpack(Reader(b"\xff"), 1, 1)
-    assert outputs[0] == outputs[1]
+    assert outputs[0] == outputs[1] == outputs[2]
     with use_kernel("python"):
         expected = list(read_events(io.BytesIO(outputs[1])))
     with use_kernel("rust"):
@@ -104,3 +106,49 @@ def test_lazy_selection_matches_eager_v1() -> None:
                 ["unique-" + str(i) for i in range(n)],
             ):
                 assert _column(values) == _reference_column(values)
+
+
+def test_whole_native_block_differential() -> None:
+    pytest.importorskip("marketworld_block_kernel")
+    rng = random.Random(801)
+    for count in (1, 2, 7, 257, 4096):
+        rows = [
+            (i, -(2**63) if i % 2 else 2**63 - 1, rng.randrange(-100, 100),
+             rng.choice([None, "", "汉字", b"", b"abc", 0]), f"unique-{i}", b"\xff" * 32)
+            for i in range(count)
+        ]
+        with use_kernel("python"):
+            expected = encode_rows(rows, "column", 6)
+        with use_kernel("rust"):
+            assert encode_rows(rows, "column", 6) == expected
+            actual = decode_rows(expected, count, 6, "column")
+            assert actual == rows
+            assert [tuple(map(type, row)) for row in actual] == [
+                tuple(map(type, row)) for row in rows
+            ]
+
+
+@pytest.mark.parametrize("backend", ["python", "rust"])
+def test_whole_block_rejects_malformed_columns(backend: str) -> None:
+    if backend == "rust":
+        pytest.importorskip("marketworld_block_kernel")
+    # Truncated scalar, unknown encoding, invalid dictionary reference, bad padding.
+    columns = [
+        b"\x00\x02\x00\x00\x00\x03a",
+        b"\xff",
+        b"\x01\x00\x00\x00\x03\x02\x00\x02\x00\x00\x00\x00\x03\x00\x00\x00\x00\x03",
+        b"\x02\x01" + I64.pack(0) + b"\xff",
+    ]
+    with use_kernel(backend):
+        for column in columns:
+            with pytest.raises(BlockError):
+                decode_rows(U32.pack(len(column)) + column, 3, 1, "column")
+
+
+def test_native_expanded_budget_rejected_before_row_construction() -> None:
+    pytest.importorskip("marketworld_block_kernel")
+    # A tiny dictionary compared with its 128 MiB expanded representation.
+    blob = b"x" * (1024 * 1024)
+    column = b"\x01" + U32.pack(1) + b"\x00" + _scalar(blob)
+    with use_kernel("rust"), pytest.raises(BlockError):
+        decode_rows(U32.pack(len(column)) + column, 128, 1, "column")

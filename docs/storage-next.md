@@ -58,3 +58,7 @@ Keep Python as the reference and default. Optional Rust/PyO3 implements bounded 
 Native iteration status: code cee8b63, default quality 211 passed / 18 optional skips; Linux and Windows builds succeeded on preceding code but final native tests and paired performance are not yet certified. See docs/iteration-storage-next-native-2026-12-01.md.
 
 Linux native paired result: byte-identical, only ~1% improvement in projection timings. Retain Python default and the optional reference-equivalent bit kernel. Next candidate moves whole column/block encoding/decoding and reduces repeated Python object traversal. Windows wheel compiled, existing RSS type check failed; platform guard submitted, acceptance pending. No change to production write path.
+
+### Whole-block native candidate (kernel 0.2)
+
+Rust now performs full column block encoding and decoding (plain, dictionary, FOR, zigzag delta, bit packing), preserving v1 selection and bytes. Python default stays unchanged; rust-bit isolates the original narrow kernel, rust selects ABI 2. Source stream batching avoids a duplicate scalar-budget scan; native entry validates independently. The native decoder reuses Python dictionary objects and bounds expanded scalar input before building tuples. Compare all three paths on identical source with repeated projection timing and separate complete archive/restore samples. Certification remains pending until CI artifacts are read; no new online transaction format.

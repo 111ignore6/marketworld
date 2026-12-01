@@ -130,3 +130,5 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 本轮最终代码 `cee8b63` 的基础质量 CI 46574667079：211 passed / 18 optional skips / 1 warning，Ruff、Mypy 通过；此前两平台原生 wheel 已编译，未通过整套 CI。最终 native 46574667128、performance 46574667035 待核对；无提速承诺。详见本轮集中交接。
 
 原生 Linux 配对实测完成（cee8b63 / 46574667128）：229 passed、Rust 模式专项 23 passed，705489 B 字节流完全一致，编码/解码仅约 1% 改善，不默认启用。热点是行预算、列选择、标量处理与字节读取；下一步扩大到完整批次原生处理。Windows 编译成功但旧 RSS 模块 mypy 失败，已添加平台判断，待复验；Windows RSS 暂报 null。详见本轮报告。
+
+本轮主路线：Rust/PyO3 0.2 完整列式块候选，python / rust-bit / rust 三路显式对照，Python 仍默认；.mwn v1 和市场语义不变。流式写入只对预算检查过的块跳过重复 Python 行扫描，原生入口独立验证边界。实验测量包含单次完整归档/恢复及五轮投影，不能将单次样本视为稳定性能。当前交接 docs/iteration-storage-next-block-2026-12-01.md。

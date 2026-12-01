@@ -16,6 +16,7 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from typing import Any, cast
 
+from marketworld.storage.archive_next import archive_next, restore_next
 from marketworld.storage.block_kernel import use_kernel
 from marketworld.storage.event_blocks import read_events, write_events
 
@@ -23,7 +24,8 @@ from marketworld.storage.event_blocks import read_events, write_events
 def profile(source: Path, repeats: int = 5) -> dict[str, Any]:
     if not 1 <= repeats <= 9:
         raise ValueError("repeats must be 1..9")
-    samples: dict[str, list[dict[str, Any]]] = {"python": [], "rust": []}
+    modes = ("python", "rust-bit", "rust")
+    samples: dict[str, list[dict[str, Any]]] = {mode: [] for mode in modes}
     hotspots: dict[str, Any] = {}
     reference: tuple[str, int, int] | None = None
     with (
@@ -33,7 +35,7 @@ def profile(source: Path, repeats: int = 5) -> dict[str, Any]:
         db.execute("BEGIN")
         path = Path(directory) / "evidence.bin"
         for i in range(repeats):
-            for backend in (("python", "rust") if i % 2 == 0 else ("rust", "python")):
+            for backend in modes[i % len(modes):] + modes[:i % len(modes)]:
                 with use_kernel(backend):
                     started = time.perf_counter()
                     with path.open("wb") as stream:
@@ -57,7 +59,7 @@ def profile(source: Path, repeats: int = 5) -> dict[str, Any]:
                         "bytes": actual[1], "rows": rows,
                     })
         # Profiling is a separate run and never included in the paired timings.
-        for backend in ("python", "rust"):
+        for backend in modes:
             with use_kernel(backend):
                 profiler = cProfile.Profile()
                 profiler.enable()
@@ -75,7 +77,9 @@ def profile(source: Path, repeats: int = 5) -> dict[str, Any]:
                      "self_seconds": value[2], "cumulative_seconds": value[3]}
                     for key, value in entries[:15]
                 ]
+    archive_samples = _archive_profile(source, modes)
     return {
+        "full_archive_single_sample": archive_samples,
         "scope": "projection encode/decode including SQLite scan and Zstd, not gateway/restore",
         "repeats": repeats,
         "byte_identical": True,
@@ -90,6 +94,34 @@ def profile(source: Path, repeats: int = 5) -> dict[str, Any]:
         "samples": samples,
         "hotspots": hotspots,
     }
+
+
+
+def _archive_profile(source: Path, modes: Sequence[str]) -> dict[str, Any]:
+    """One complete archive/restore sample per mode, separate from projection medians."""
+    results: dict[str, Any] = {}
+    with TemporaryDirectory(prefix="mw-native-full-") as directory:
+        root = Path(directory)
+        expected = None
+        for mode in modes:
+            archive = root / "full.mwn"
+            restored = root / "restored.sqlite3"
+            with use_kernel(mode):
+                a = archive_next(source, archive)
+                r = restore_next(archive, restored)
+            if expected is None:
+                expected = a["tables"]
+            if a["tables"] != expected or r["tables"] != expected or not r["verified"]:
+                raise RuntimeError("native archive changed logical evidence")
+            results[mode] = {
+                "archive_bytes": a["archive_bytes"],
+                "archive_seconds": a["elapsed_seconds"],
+                "restore_seconds": r["elapsed_seconds"],
+                "verified": True,
+            }
+            archive.unlink()
+            restored.unlink()
+    return results
 
 
 def main(argv: Sequence[str] | None = None) -> None:

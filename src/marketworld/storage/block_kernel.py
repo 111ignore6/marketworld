@@ -26,18 +26,28 @@ def native_kernel() -> ModuleType | None:
     backend = _BACKEND.get() or _DEFAULT_BACKEND
     if backend == "python":
         return None
-    if backend == "rust":
+    if backend in {"rust", "rust-bit"}:
         return _load_rust()
-    raise ValueError("MARKETWORLD_BLOCK_KERNEL must be python or rust")
+    raise ValueError("MARKETWORLD_BLOCK_KERNEL must be python, rust-bit or rust")
+
+
+def native_column_kernel() -> ModuleType | None:
+    if (_BACKEND.get() or _DEFAULT_BACKEND) != "rust":
+        return None
+    module = _load_rust()
+    if getattr(module, "BLOCK_API", None) != 2:
+        raise RuntimeError("native whole-block ABI requires kernel 0.2")
+    return module
 
 
 @contextmanager
 def use_kernel(backend: str) -> Iterator[None]:
-    if backend not in {"python", "rust"}:
+    if backend not in {"python", "rust-bit", "rust"}:
         raise ValueError("unknown block kernel")
     token = _BACKEND.set(backend)
     try:
         native_kernel()
+        native_column_kernel()
         yield
     finally:
         _BACKEND.reset(token)

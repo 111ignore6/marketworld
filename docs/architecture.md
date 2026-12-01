@@ -199,3 +199,5 @@ The new archive-next/restore-next path is offline and separate from the existing
 ### Optional native computation boundary
 
 The default reference remains Python. Storage Next now includes an independently built Rust/PyO3 candidate for v1 integer bit packing and unpacking only. Explicit MARKETWORLD_BLOCK_KERNEL=rust selects it; failure does not silently switch algorithms. The Python encoder computes exact candidate lengths before building the chosen representation, with unchanged tie order and v1 bytes. Native compilation is not required in default deployments. Cross-language equivalence and paired performance certification precede promotion; the online SQLite gateway and recovery semantics remain unchanged.
+
+Native computation boundary extension: an optional Rust whole-column block encoder/decoder (kernel ABI 2) replaces per-scalar Python encoding loops for explicit rust mode. The original rust-bit mode remains a measurement control. The format, manifest, database transaction, compression codec, hash verification and market engine contracts are unchanged. Python remains default.

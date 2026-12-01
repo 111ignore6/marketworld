@@ -10,7 +10,7 @@ from collections.abc import Iterator, Sequence
 from hashlib import sha256
 from typing import IO, Any
 
-from marketworld.storage.block_kernel import native_kernel
+from marketworld.storage.block_kernel import native_column_kernel, native_kernel
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES, TableSpec
 
 type Value = int | str | bytes | None
@@ -241,11 +241,24 @@ def encode_rows(rows: Sequence[Row], layout: str, columns: int) -> bytes:
         raise BlockError("invalid block shape")
     if sum(map(row_input_bytes, rows)) + 5 * columns > MAX_RAW:
         raise BlockError("input block exceeds raw size budget")
+    return _encode_budgeted_rows(rows, layout, columns)
+
+
+def _encode_budgeted_rows(rows: Sequence[Row], layout: str, columns: int) -> bytes:
+    # Stream batches have already passed the same input byte budget in _batches.
+    # The native boundary also validates independently.
     if layout == "row":
         data = b"".join(_scalar(value) for row in rows for value in row)
     elif layout == "column":
-        parts = [_column(values) for values in zip(*rows, strict=True)]
-        data = b"".join(U32.pack(len(part)) + part for part in parts)
+        kernel = native_column_kernel()
+        if kernel is not None:
+            try:
+                data = bytes(kernel.encode_columns(rows, columns))
+            except (ValueError, TypeError, OverflowError) as exc:
+                raise BlockError("invalid native column block") from exc
+        else:
+            parts = [_column(values) for values in zip(*rows, strict=True)]
+            data = b"".join(U32.pack(len(part)) + part for part in parts)
     else:
         raise BlockError("unknown layout")
     if len(data) > MAX_RAW:
@@ -260,6 +273,12 @@ def decode_rows(data: bytes, count: int, columns: int, layout: str) -> list[Row]
     if layout == "row":
         rows = [tuple(_read_scalar(reader) for _ in range(columns)) for _ in range(count)]
     elif layout == "column":
+        kernel = native_column_kernel()
+        if kernel is not None:
+            try:
+                return list(kernel.decode_columns(data, count, columns))
+            except (ValueError, TypeError, OverflowError) as exc:
+                raise BlockError("invalid native column block") from exc
         values = [_decode_column(reader.take(reader.length()), count) for _ in range(columns)]
         rows = list(zip(*values, strict=True))
     else:
@@ -369,7 +388,7 @@ def _write_stream(
             counts[table] = 0
             for rows in _batches(table_rows(connection, spec), block_rows, block_bytes,
                                  len(columns)):
-                raw = encode_rows(rows, layout, len(columns))
+                raw = _encode_budgeted_rows(rows, layout, len(columns))
                 stored = compress(raw, codec)
                 if len(stored) > MAX_STORED:
                     raise BlockError("compressed block exceeds limit")
