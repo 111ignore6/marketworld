@@ -134,3 +134,9 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Validate prepared ledger commit (single calculation), multi-fill/fee/rejection/fencing tests and immediate-baseline recovery comparison (-5.50%, exact full state). Retain V8 persistence and full evidence checks.
 - [ ] Read prepared-plan long-cycle artifact and certify fault injection/large heterogeneous workload; investigate order-book frontier and stale heap nodes with strict price-time differential tests.
 - [ ] Advance benchmark scenario library and evaluation while storage migration is gated; do not confuse engineering microbenchmarks with product readiness.
+
+- [x] Implement price-time frontier pruning and fixed-seed sorted-oracle differential tests; paired CI configured against d907ba4.
+- [ ] Certify frontier tests and matched/resting/cancel/multi latency/recovery comparisons; inspect actual CI results.
+- [x] Implement isolated full archive scale harness, independent journal-inclusive state comparison, sampled workspace peaks and workload CI matrix.
+- [ ] Inspect actual 100k full archive/restore results, then certify 1m and Windows resource metrics; compare codecs and native/reference at equivalent scope.
+- [ ] Extend scale sources to checkpoint-rich, high-participant, long-tick, rejection and multi-run workloads; design verified per-run .mwn reclaim before SN3 hot sealing.
