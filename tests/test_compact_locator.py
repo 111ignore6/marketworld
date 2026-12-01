@@ -76,3 +76,26 @@ def test_fingerprint_corruption_rejected(tmp_path: Path) -> None:
         db.commit()
     with pytest.raises(StorageError, match="hash chain"):
         recover_hybrid(v10)
+
+def test_compact_hit_reuses_verified_original_row(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.sqlite3"
+    v9 = tmp_path / "v9.sqlite3"
+    v10 = tmp_path / "v10.sqlite3"
+    run_profile(source, pairs=6)
+    build_hybrid(source, v9, RUN_ID, through_sequence=10)
+    build_compact_locator(v9, v10)
+    with closing(sqlite3.connect(v10)) as db:
+        db.execute("BEGIN")
+        reader = EvidenceReader(db, RUN_ID)
+        raw = next(row for row in reader.timeline() if row[5] is not None)
+        original = reader.timeline_at
+        calls = 0
+
+        def counted(sequence):
+            nonlocal calls
+            calls += 1
+            return original(sequence)
+
+        monkeypatch.setattr(reader, "timeline_at", counted)
+        assert reader.action(raw[4], raw[5]) == raw
+        assert calls == 1

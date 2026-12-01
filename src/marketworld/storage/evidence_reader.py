@@ -280,17 +280,25 @@ class EvidenceReader:
             (self.run_id, fingerprint, sequence),
         ).fetchone() is not None
 
-    def sealed_action_sequence(self, participant_id: str, action_id: str) -> int | None:
-        """Return an exact hit, checking original IDs for every fingerprint collision."""
+    def _sealed_action(self, participant_id: str, action_id: str) -> Row | None:
+        """Return the verified original row, avoiding a second point lookup."""
         if self.version == VERSION:
             sealed = self.db.execute(
                 "SELECT sequence FROM sealed_actions WHERE run_id=? "
                 "AND participant_id=? AND action_id=?",
                 (self.run_id, participant_id, action_id),
             ).fetchone()
-            return int(sealed[0]) if sealed else None
+            if sealed is None:
+                return None
+            sequence = int(sealed[0])
+            if not 1 <= sequence <= self.prefix:
+                raise SealError("text locator points outside sealed prefix")
+            row = self.timeline_at(sequence)
+            if row is None or row[4:6] != (participant_id, action_id):
+                raise SealError("action locator differs from original evidence")
+            return row
         fingerprint = action_locator.action_fingerprint(participant_id, action_id)
-        match: int | None = None
+        match: Row | None = None
         for index, locator in enumerate(self.db.execute(
             "SELECT sequence FROM sealed_action_fingerprints WHERE run_id=? "
             "AND fingerprint=? ORDER BY sequence",
@@ -309,8 +317,21 @@ class EvidenceReader:
             if row[4:6] == (participant_id, action_id):
                 if match is not None:
                     raise SealError("duplicate exact action identity in sealed prefix")
-                match = sequence
+                match = row
         return match
+
+    def sealed_action_sequence(self, participant_id: str, action_id: str) -> int | None:
+        # The full verifier only needs existence for hot-tail duplicate checks.
+        # V9's text index already carries exact identity and does not decode a block.
+        if self.version == VERSION:
+            row = self.db.execute(
+                "SELECT sequence FROM sealed_actions WHERE run_id=? "
+                "AND participant_id=? AND action_id=?",
+                (self.run_id, participant_id, action_id),
+            ).fetchone()
+            return int(row[0]) if row is not None else None
+        raw = self._sealed_action(participant_id, action_id)
+        return cast(int, raw[1]) if raw is not None else None
 
     def verify_locator_collisions(self) -> None:
         """Certify uniqueness of original IDs even inside collided buckets."""
@@ -345,18 +366,20 @@ class EvidenceReader:
 
     def action(self, participant_id: str, action_id: str) -> Row | None:
         """Find exact raw receipt evidence, including rejected requests."""
-        sealed = self.sealed_action_sequence(participant_id, action_id)
+        sealed = self._sealed_action(participant_id, action_id)
         hot = self.db.execute(
             "SELECT sequence FROM timeline WHERE run_id=? AND participant_id=? AND action_id=?",
             (self.run_id, participant_id, action_id),
         ).fetchone()
-        if sealed is not None and hot:
-            raise SealError("duplicate action key across sealed and hot storage")
-        sequence = sealed if sealed is not None else (int(hot[0]) if hot else None)
-        if sequence is None:
+        if sealed is not None:
+            if hot is not None:
+                raise SealError("duplicate action key across sealed and hot storage")
+            return sealed
+        if hot is None:
             return None
-        if (sequence <= self.prefix) != (sealed is not None):
-            raise SealError("action locator points outside its storage range")
+        sequence = int(hot[0])
+        if sequence <= self.prefix:
+            raise SealError("hot locator points inside sealed prefix")
         row = self.timeline_at(sequence)
         if row is None or row[4:6] != (participant_id, action_id):
             raise SealError("action locator differs from original evidence")
