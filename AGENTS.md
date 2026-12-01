@@ -134,3 +134,5 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 本轮主路线：Rust/PyO3 0.2 完整列式块候选，python / rust-bit / rust 三路显式对照，Python 仍默认；.mwn v1 和市场语义不变。流式写入只对预算检查过的块跳过重复 Python 行扫描，原生入口独立验证边界。实验测量包含单次完整归档/恢复及五轮投影，不能将单次样本视为稳定性能。当前交接 docs/iteration-storage-next-block-2026-12-01.md。
 
 本轮 bfdbd19 Linux 实测（46575564367）：233 passed / 1 warning，Rust 模式 23 passed；完整块 1.67x 写、5.68x 解码，文件 705461 B 完全一致；完整归档/恢复单次约 1.353/1.194 s 对照 Python 1.430/1.246 s，均 verified，不能当作稳定全流程加速。Windows 上轮失败为可选 dbstat 未编译的测试假设，已修正而非跳过交易验证；最终平台复验待核对。下一步优化真实恢复阶段并测量峰值资源，不盲目改默认后端。
+
+本轮完整恢复优化：压缩流边读边校验、按表有界 executemany（1024 rows / 8 MiB 缓冲预算，超阈值单行单独处理）、按行合并摘要 update；仍保留恢复前后全逻辑证据摘要、检查点、完整性和正常回放。新增 restore_stage_seconds。前轮 effba80 的 Linux/Windows 原生复验 46575906882、quality 46575906927、performance 46575906873 全部通过。当前交接 docs/iteration-storage-next-restore-2026-12-01.md；本轮结果以实际 CI 为准。

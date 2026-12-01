@@ -42,7 +42,12 @@ def test_full_archive_exact_roundtrip(tmp_path: Path, codec: str) -> None:
     assert result["tables"]["checkpoints"]["rows"] >= 1
     assert result["tables"]["archived_runs"]["rows"] == 1
     assert source.read_bytes() == original
-    assert restore_next(archive, restored)["verified"]
+    restored_result = restore_next(archive, restored)
+    assert restored_result["verified"]
+    assert set(restored_result["restore_stage_seconds"]) == {
+        "manifest", "decode_insert_commit", "pre_recovery_evidence",
+        "integrity_and_recovery", "post_recovery_evidence",
+    }
     with closing(sqlite3.connect(source)) as a, closing(sqlite3.connect(restored)) as b:
         for table, columns, keys in ARCHIVE_TABLES:
             fields = ", ".join(name for name, _ in columns)
@@ -163,3 +168,63 @@ def test_failed_publication_preserves_source(tmp_path: Path, monkeypatch) -> Non
     assert not output.exists()
     assert source.read_bytes() == original
     assert not list(tmp_path.glob(".mw-next-*"))
+
+
+def test_stream_digest_mismatch_and_sidecars_refused(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "full.mwn"
+    bad = tmp_path / "bad.mwn"
+    output = tmp_path / "restore.sqlite3"
+    run_profile(source, pairs=4)
+    archive_next(source, archive, codec="deflate", block_rows=3)
+    with ZipFile(archive) as original, ZipFile(bad, "w") as modified:
+        manifest = json.loads(original.read("manifest.json"))
+        manifest["stream_sha256"] = "0" * 64
+        modified.writestr("manifest.json", json.dumps(manifest))
+        modified.writestr("evidence.mwa", original.read("evidence.mwa"))
+    with pytest.raises(StorageError, match="stream checksum"):
+        restore_next(bad, output)
+    assert not output.exists()
+    sidecar = Path(str(output) + "-wal")
+    sidecar.write_bytes(b"existing")
+    with pytest.raises(FileExistsError, match="sidecar"):
+        restore_next(archive, output)
+    assert sidecar.read_bytes() == b"existing"
+    assert not output.exists()
+
+
+def test_batched_restore_matches_source_across_flushes(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "full.mwn"
+    output = tmp_path / "restore.sqlite3"
+    run_profile(source, pairs=15, workload="multi")
+    monkeypatch.setattr("marketworld.storage.archive_next.INSERT_BATCH_ROWS", 3)
+    monkeypatch.setattr("marketworld.storage.archive_next.INSERT_BATCH_BYTES", 1024)
+    created = archive_next(source, archive, codec="deflate", block_rows=7)
+    restored = restore_next(archive, output)
+    assert created["tables"] == restored["tables"]
+    assert restored["verified"]
+    assert restored["tables"]["timeline"]["rows"] > 3
+
+
+def test_restore_late_batch_failure_never_publishes(tmp_path: Path, monkeypatch) -> None:
+    import marketworld.storage.archive_next as implementation
+
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "full.mwn"
+    output = tmp_path / "restore.sqlite3"
+    run_profile(source, pairs=5)
+    archive_next(source, archive, codec="deflate")
+    original = implementation._insert_batches
+
+    def fail_after_insert(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if args[2] == "timeline":
+            raise OSError("injected late insert failure")
+        return result
+
+    monkeypatch.setattr(implementation, "_insert_batches", fail_after_insert)
+    with pytest.raises(OSError, match="late insert"):
+        restore_next(archive, output)
+    assert not output.exists()
+    assert not list(tmp_path.glob(".mw-next-restore-*"))

@@ -119,3 +119,6 @@ The current development phase is backend-only. No frontend or operator UI work i
 
 - [x] Implement whole-block Rust column candidate, preserve reference bytes, remove redundant source budget pass, add three-way comparison and full archive/restore sample.
 - [ ] Certify final Linux/Windows native results and choose default only if measured benefits justify packaging and maintenance.
+
+- [x] Add single-pass stream checksum, bounded batched restore insertion, stage timings and failure/no-publication tests.
+- [ ] Profile measured restoration stages and eliminate further redundant work only with equivalent verification; 100k/1m and peak resource acceptance remain pending.

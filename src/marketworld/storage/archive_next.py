@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections.abc import Iterator
 from contextlib import closing
 from hashlib import sha256
-from itertools import zip_longest
+from itertools import groupby, zip_longest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import IO, Any, cast
 from zipfile import ZIP_STORED, ZipFile
 
 from marketworld.storage.archive import (
@@ -24,6 +25,8 @@ from marketworld.storage.archive import (
 from marketworld.storage.event_blocks import (
     DEFAULT_BLOCK_BYTES,
     MAX_RAW,
+    BlockError,
+    Row,
     read_archive_rows,
     row_input_bytes,
     table_rows,
@@ -31,6 +34,9 @@ from marketworld.storage.event_blocks import (
 )
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 from marketworld.storage.wire_schema import ARCHIVE_TABLES
+
+INSERT_BATCH_ROWS = 1024
+INSERT_BATCH_BYTES = 8 * 1024 * 1024
 
 FORMAT = "marketworld-storage-next-archive-v1"
 MEMBER = "evidence.mwa"
@@ -67,8 +73,7 @@ def _logical_summary(connection: sqlite3.Connection) -> dict[str, Any]:
         digest = sha256()
         count = 0
         for row in table_rows(connection, spec):
-            for value in row:
-                digest.update(_scalar(value))
+            digest.update(b"".join(map(_scalar, row)))
             count += 1
         result[spec[0]] = {"rows": count, "sha256": digest.hexdigest()}
     return result
@@ -122,13 +127,79 @@ def _is_sha256(value: object) -> bool:
     )
 
 
+class _StreamVerifier:
+    """Hash the exact member bytes as the decoder consumes them."""
+
+    def __init__(self, stream: IO[bytes], limit: int) -> None:
+        self.stream = stream
+        self.limit = limit
+        self.size = 0
+        self.digest = sha256()
+
+    def read(self, size: int = -1) -> bytes:
+        data = self.stream.read(size)
+        self.size += len(data)
+        if self.size > self.limit:
+            raise StorageError("Storage Next stream exceeds declared size")
+        self.digest.update(data)
+        return data
+
+    def verify(self, size: int, fingerprint: str) -> None:
+        if (self.size, self.digest.hexdigest()) != (size, fingerprint):
+            raise StorageError("Storage Next stream checksum mismatch")
+
+
+def _insert_sql(table: str, columns: tuple[tuple[str, str], ...]) -> str:
+    fields = ", ".join(name for name, _ in columns)
+    placeholders = ", ".join("?" for _ in columns)
+    return f"INSERT INTO {table} ({fields}) VALUES ({placeholders})"
+
+
+def _insert_batches(
+    rows: Iterator[Row], db: sqlite3.Connection, table: str,
+    columns: tuple[tuple[str, str], ...], remaining: int,
+) -> tuple[int, int]:
+    """Bound Python-side batching by rows and scalar bytes, preserving trigger order."""
+    sql = _insert_sql(table, columns)
+    batch: list[Row] = []
+    heads: list[tuple[object, ...]] = []
+    buffered = count = total = 0
+
+    def flush() -> None:
+        if heads:
+            db.executemany("INSERT INTO expected_heads VALUES (?, ?, ?)", heads)
+        if batch:
+            db.executemany(sql, batch)
+        heads.clear()
+        batch.clear()
+
+    for row in rows:
+        cost = row_input_bytes(row)
+        total += cost
+        if total > remaining:
+            raise StorageError("decoded evidence exceeds restore byte limit")
+        if batch and (
+            len(batch) >= INSERT_BATCH_ROWS or buffered + cost > INSERT_BATCH_BYTES
+        ):
+            flush()
+            buffered = 0
+        if table == "runs":
+            heads.append((row[0], row[6], row[7]))
+            row = (*row[:6], 0, None)
+        batch.append(row)
+        buffered += cost
+        count += 1
+    flush()
+    return count, total
+
+
 def _restore_to(source: Path, staged: Path, max_bytes: int) -> dict[str, Any]:
+    stages: dict[str, float] = {}
+    started = time.perf_counter()
     with ZipFile(source) as package:
         manifest = _manifest(package, max_bytes)
-        with package.open(MEMBER) as stream:
-            size, fingerprint = _digest(stream, manifest["stream_bytes"])
-        if (size, fingerprint) != (manifest["stream_bytes"], manifest["stream_sha256"]):
-            raise StorageError("Storage Next stream checksum mismatch")
+        stages["manifest"] = time.perf_counter() - started
+        started = time.perf_counter()
         store = SQLiteStore(staged)
         try:
             with store.transaction() as db:
@@ -137,19 +208,21 @@ def _restore_to(source: Path, staged: Path, max_bytes: int) -> dict[str, Any]:
                 counts = dict.fromkeys((spec[0] for spec in ARCHIVE_TABLES), 0)
                 total = 0
                 with package.open(MEMBER) as stream:
-                    for tag, row in read_archive_rows(stream):
-                        total += row_input_bytes(row)
-                        if total > max_bytes:
-                            raise StorageError("decoded evidence exceeds restore byte limit")
-                        table, columns, _ = ARCHIVE_TABLES[tag - 1]
-                        fields = ", ".join(name for name, _ in columns)
-                        placeholders = ", ".join("?" for _ in columns)
-                        if table == "runs":
-                            db.execute("INSERT INTO expected_heads VALUES (?, ?, ?)",
-                                       (row[0], row[6], row[7]))
-                            row = (*row[:6], 0, None)
-                        db.execute(f"INSERT INTO {table} ({fields}) VALUES ({placeholders})", row)
-                        counts[table] += 1
+                    checked = _StreamVerifier(stream, manifest["stream_bytes"])
+                    # Decoder reads only through read(); complete exhaustion checks the footer.
+                    decoded = read_archive_rows(cast(IO[bytes], checked))
+                    try:
+                        for tag, group in groupby(decoded, key=lambda pair: pair[0]):
+                            table, columns, _ = ARCHIVE_TABLES[tag - 1]
+                            count, used = _insert_batches(
+                                (row for _, row in group), db, table, columns, max_bytes - total,
+                            )
+                            counts[table] += count
+                            total += used
+                    except BlockError as exc:
+                        # Preserve the archive-facing integrity error contract.
+                        raise StorageError("Storage Next stream checksum or block invalid") from exc
+                    checked.verify(manifest["stream_bytes"], manifest["stream_sha256"])
                 if db.execute(
                     "SELECT 1 FROM runs AS r JOIN expected_heads AS e USING(run_id) "
                     "WHERE r.head_sequence != e.sequence OR r.head_hash IS NOT e.hash"
@@ -162,16 +235,24 @@ def _restore_to(source: Path, staged: Path, max_bytes: int) -> dict[str, Any]:
                         raise StorageError(f"archive row count mismatch: {table}")
         finally:
             store.close()
+        stages["decode_insert_commit"] = time.perf_counter() - started
+    started = time.perf_counter()
     with closing(sqlite3.connect(staged.as_uri() + "?mode=ro", uri=True)) as db:
         _checkpoint_digests(db)
         if _logical_summary(db) != manifest["tables"]:
             raise StorageError("restored logical evidence digest mismatch")
+    stages["pre_recovery_evidence"] = time.perf_counter() - started
+    started = time.perf_counter()
     runs = _verify_database(staged)
-    # The normal recovery path must not rewrite archived raw evidence.
+    stages["integrity_and_recovery"] = time.perf_counter() - started
+    started = time.perf_counter()
+    # Retain independent post-recovery evidence validation.
     with closing(sqlite3.connect(staged.as_uri() + "?mode=ro", uri=True)) as db:
         if _logical_summary(db) != manifest["tables"]:
             raise StorageError("recovery changed archived evidence")
-    return {"runs": runs, "tables": manifest["tables"], "verified": True}
+    stages["post_recovery_evidence"] = time.perf_counter() - started
+    return {"runs": runs, "tables": manifest["tables"], "verified": True,
+            "restore_stage_seconds": stages}
 
 
 def archive_next(
@@ -229,9 +310,17 @@ def restore_next(
         raise ValueError("max_bytes must be positive")
     start = time.perf_counter()
     output = _destination(output)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(str(output) + suffix)
+        if sidecar.exists() or sidecar.is_symlink():
+            raise FileExistsError(f"refusing existing SQLite sidecar {sidecar}")
     with TemporaryDirectory(prefix=".mw-next-restore-", dir=output.parent) as folder:
         staged = Path(folder) / "database.sqlite3"
         result = _restore_to(source, staged, max_bytes)
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = Path(str(output) + suffix)
+            if sidecar.exists() or sidecar.is_symlink():
+                raise FileExistsError(f"refusing existing SQLite sidecar {sidecar}")
         _publish(staged, output)
     return {
         **result, "database_path": str(output), "database_bytes": output.stat().st_size,
