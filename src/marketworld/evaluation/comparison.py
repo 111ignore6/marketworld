@@ -45,7 +45,10 @@ def compare_trials(trials: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 raise ValueError("comparison requires verified versioned metrics")
             for definition in METRIC_DEFINITIONS:
                 value = metrics.get(definition.metric_id)
-                if type(value) not in (int, float) or not math.isfinite(value):
+                if (
+                    not isinstance(value, (int, float)) or isinstance(value, bool)
+                    or not math.isfinite(value)
+                ):
                     raise ValueError("comparison requires finite metrics")
         elif row["status"] not in ("failed", "timeout", "interrupted", "unscored"):
             raise ValueError("unknown trial outcome")

@@ -137,7 +137,10 @@ def _validate_saved_trial(
     if row["status"] == "interrupted":
         if wall is not None:
             raise ValueError("interrupted elapsed time must be unknown")
-    elif type(wall) not in (int, float) or not math.isfinite(wall) or wall < 0:
+    elif (
+        not isinstance(wall, (int, float)) or isinstance(wall, bool)
+        or not math.isfinite(wall) or wall < 0
+    ):
         raise ValueError("invalid saved trial elapsed time")
     metrics = row.get("metrics")
     if row["status"] == "scored":
@@ -148,7 +151,10 @@ def _validate_saved_trial(
             raise ValueError("saved scored trial lacks verified metrics")
         for metric in METRIC_DEFINITIONS:
             value = metrics.get(metric.metric_id)
-            if type(value) not in (float, int) or not math.isfinite(value):
+            if (
+                not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not math.isfinite(value)
+            ):
                 raise ValueError("invalid saved metric")
     elif metrics is not None:
         raise ValueError("unscored trial cannot have metrics")
@@ -182,7 +188,7 @@ def run_batch(
             ))
     # Commit a fingerprint of the exact plan, canonical seeded manifests and
     # information schedules, without persisting command arguments or credentials.
-    descriptors = []
+    descriptors: list[dict[str, Any]] = []
     for case, seed, manifest, information in prepared:
         for entrant in plan.entrants:
             descriptors.append({
