@@ -94,6 +94,20 @@ Each shape is measured through the in-memory engine and SQLite gateway, then has
 python -m marketworld.benchmarks.checkpoints --pairs 50000
 ```
 
+### Full Storage Next archive scale certification
+
+Install the optional codecs, then create a new synthetic workspace (never point at a real run):
+
+```bash
+python -m pip install -e ".[dev,storage-next]"
+python -m marketworld.benchmarks.archive_scale --workdir runtime/scale-100k --pairs 50000 --codec zstd
+python -m marketworld.benchmarks.archive_scale --workdir runtime/scale-1m --pairs 500000 --codec zstd
+```
+
+Use `--workload multi`, `resting` or `cancel` for the other supported shapes. Matched/multi/cancel produce two actions per pair; resting produces one. The harness creates and retains the source DB, full .mwn, restored DB and JSON reports. Four fresh subprocesses isolate generation, archive creation (including its verification restore), standalone restore and independent state-fingerprint comparison. Stage reports include RSS where supported and sampled logical workspace file sizes including staging and sidecars. Sampled peaks are lower bounds, not hard quotas or filesystem allocated size. See [Storage Next](docs/storage-next.md) for gates; no production reclaim, migration or million-action success is implied.
+
+The `storage-next-scale` CI workflow schedules 100k matched, 100k multi, 20k resting and 20k cancellation actions. The 1m run stays explicit (local or manual dispatch when available).
+
 The one-million-action stress workflow is intentionally manual-only because it is a long-running certification gate. GitHub exposes `workflow_dispatch` after the workflow is present on the repository's default branch; until then, run the local command below.
 
 ```bash
