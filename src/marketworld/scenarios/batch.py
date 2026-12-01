@@ -14,6 +14,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from marketworld.evaluation.comparison import compare_trials
 from marketworld.evaluation.metrics import METRIC_DEFINITIONS
 from marketworld.scenarios.batch_state import (
     atomic_json,
@@ -114,7 +115,9 @@ def summarize_trials(trials: list[dict[str, Any]]) -> list[dict[str, Any]]:
         summaries.append({
             "case_id": case_id, "entrant_id": entrant_id,
             "planned_trials": len(rows), "scored_trials": len(scored),
-            "failed_trials": sum(row["status"] in ("failed", "timeout", "interrupted") for row in rows),
+            "failed_trials": sum(
+                row["status"] in ("failed", "timeout", "interrupted") for row in rows
+            ),
             "unscored_completed_trials": sum(row["status"] == "unscored" for row in rows),
             "metrics": metrics,
         })
@@ -307,13 +310,15 @@ def run_batch(
             ),
             "plan_fingerprint": identity["plan_fingerprint"],
             "trials": trials, "summaries": summarize_trials(trials),
+            "case_comparisons": compare_trials(trials),
             "notes": [
                 "Serial case/seed/entrant order; fresh agent process and world per trial.",
                 "Identical starting assets, declared scenario and seed per case; "
                 "entrant actions can change endogenous market state.",
                 "Interrupted trials are terminal failures; no silent retries. Aggregate "
                 "statistics describe only scored trials and report their count.",
-                "No composite score, cross-case pooling, leaderboard rank or significance claims.",
+                "Independent case rankings require a fully scored cohort; no composite, "
+                "cross-case pooling or significance claims.",
                 "Per-window deadline covers process pipe exchange, not a total experiment quota.",
                 "OS isolation, resource quotas, privacy of seed/config/evidence and external "
                 "model access are operator responsibilities; subprocess is not a sandbox.",
