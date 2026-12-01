@@ -600,3 +600,23 @@ ea881ca7 replaces byte-by-byte shifting with bounded 32-value chunks and int.to_
 | 65 | 6.989 | 8.167 | 6.822 | 8.054 |
 
 These are initial chunk-only microbenchmarks, not full decode speed. c1b80cf4 dispatches scalar packing below 8 bits based on measured regression, direct bytes/list at exactly 8 bits, chunks for wider packing and remaining nonzero widths on decode. d0ed451d/9aa0fdd0 add paired full 100k V10 construction/recovery comparison with identical source/codec/bitstream and explicitly disabled native kernels; [46738802789](https://github.com/111ignore6/marketworld/actions/runs/46738802789) pending at handoff. Default production V8 unchanged; no new format or mandatory dependency.
+
+
+## Python column selection follow-up (2026-12-02)
+
+Prior bit-dispatch comparison [46738802789](https://github.com/111ignore6/marketworld/actions/runs/46738802789), both jobs completed successfully. Same-source 100k actions, two repeats per arm, Python-only V10 direct build and recovery, exact state and retained 13,938,688 B for every sample:
+
+| OS | Legacy build s | Dispatch build s | Legacy recover s | Dispatch recover s |
+|---|---:|---:|---:|---:|
+| Linux | 5.051391 | 5.108130 | 9.125149 | 8.941175 |
+| Windows | 3.443288 | 3.470629 | 4.570107 | 4.576702 |
+
+No material full-path benefit established; wide bit-width micro gains do not imply whole-engine acceleration.
+
+New candidate 0ea35ac: homogeneous exact int columns calculate plain/dictionary/FOR/delta candidate byte sizes analytically, preserve old tie order and signed i64 validation, allocate only winning offsets/deltas/dictionary mapping and scalar bytes. Mixed/text/blob and Rust paths unchanged. No on-disk version change. 38d6ea8 independent old integer-selection oracle and profiler; 260fd67 tests all four tags, signed limits, exact bytes and decode equality. 6e8ae39 extends full V10 paired comparison with --mode column; 1a1015b adds cross-platform CI steps. Local isolated Python 3.13 prototype (not a checkout or full CI): 80 differential cases exact across all four tags; seven alternating repeats, 40 loops/sample of 4096 values, constant 1.90x, sequential 1.81x, low cardinality 1.60x, random64 1.72x, random16 1.94x candidate encoding vs old algorithm. These are exploratory algorithm-only measurements, not production throughput or latest full-repo test results. Repository clone unavailable in this runtime (DNS); full Windows/Linux workflow result not yet confirmed.
+
+Reproduce:
+```sh
+python -m marketworld.benchmarks.column_selection_compare
+python -m marketworld.benchmarks.codec_fallback_compare --mode column --workdir runtime/column-selection
+```
