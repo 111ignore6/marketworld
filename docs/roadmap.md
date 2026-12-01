@@ -233,3 +233,8 @@ The current development phase is backend-only. No frontend or operator UI work i
 
 - [x] Group commit measured cross-platform at unchanged FULL/DELETE; 389 tests each, including actual process exit boundary regression, 5.46x/9.67x local throughput at size 256. 
 - [ ] Sustain larger independent-writer runs, compare adaptive group sizes under explicit acknowledgement budget, enforce operator lock/maintenance coordination and resource limits.
+
+
+- [x] Implement first StorageLab import/read contract with optional SQLite/PostgreSQL/MySQL/DuckDB adapters; same-source S0/S1 matrix and native V10 comparison.
+- [ ] Complete actual S0/S1 validation, repeated/rotated resource and durability tests; then embedded KV shortlist and end-to-end online writer comparison.
+- [ ] Portable distribution gate: no required external database server, Docker, compiler or separately installed runtime; clean Windows offline launch/recovery test.

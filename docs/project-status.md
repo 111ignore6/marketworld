@@ -59,3 +59,8 @@ Second million 46636191125 completed exact evidence/state match: V8 331.878MB, c
 
 
 Group commit follow-up: a1876afb default 383 tests passed, 46728749222 both platforms 389 passed/15 optional skips/1 warning, including abrupt child exit before/after commit and recovered exact retries. Same-seed 4k-action samples three repeats, V10 FULL/DELETE group 1 ->256 throughput Linux986.97->5391.07/s, Windows944.48->9131.09/s. Group 128 Linux5121.81/s Windows8773.13/s; median p95 group ack25.99/15.59ms. No change in durability mode, all fingerprints/heads equal. No million independent write gate or automatic HTTP batching; V8 remains default.
+
+
+## StorageLab foundation
+
+Initial common six-table evidence import/read comparison implemented, with strict configured SQLite/PG/MySQL profiles and separate DuckDB analytical profile. S0/S1 10k/100k actions workflow launched; initial static lint/type issues corrected, full results pending. Native V10 build/recovery separate. Optional drivers only, no change in production engine or mandatory dependencies. [Design and acceptance contract](storage-lab.md).
