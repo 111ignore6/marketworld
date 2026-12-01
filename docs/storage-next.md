@@ -14,7 +14,7 @@ MarketWorld 面向完整 AI 系统的公平、可复现模拟市场评测；参�
 | 不可变历史事件 | 有版本的分块列式编码，原始类型、顺序和哈希不变 | SN0 投影；SN1 六表完整逻辑档案 |
 | 冷归档 | Zstd 为初始首选；完整独立恢复、证据清单和校验 | SN1 archive-next / restore-next 已实现；规模与兼容验收未完 |
 | 分析 | 历史列式只读数据源；Parquet/Vortex 与自研块同源比较，DuckDB 候选 | 未接入 |
-| 加速 | 分析瓶颈后选择原生 Rust/SIMD、FastLanes/FSST 或成熟库 | 未接入，不预设必须重写 |
+| 加速 | 原生 Rust/PyO3 位打包候选；根据真实热点扩展 | 可选 kernel 已提交，性能与跨平台认证待核对 |
 
 Zstd 优先不是不可撤销的承诺；按数据和真实代价选择编码。LZ4/Deflate 保留对照；热路径不得同步执行昂贵的全历史压缩。内部 SHA-256 校验只能检测损坏，不等于外部签名。保留逐事件原有摘要；派生证据省略及 BLAKE3/Merkle 是未来研究，不得暗中改变现有哈希规范。
 
@@ -50,3 +50,7 @@ Zstd 优先不是不可撤销的承诺；按数据和真实代价选择编码。
 ### SN1 当前实现与剩余门槛
 
 完整六表逻辑档案已实现，固定规范见 [storage-next-format-v1.md](storage-next-format-v1.md)，迭代报告 [SN1](iteration-storage-next-sn1-2026-12-01.md)。当前可在新文件还原 V8 热库及归档目录记录；已经回收的历史实验内容仍在外部档案，不会被新格式自动收集。完整归档创建时对同一只读快照逐字段比对重建数据库；校验清单、完整流、逐块和检查点摘要、原始哈希链与 RunManager 恢复，不修改原始库。输入字节预算不是进程硬 RSS；restore 总逻辑字节上限不是实际磁盘上限。现行回收仅接受原有 ZIP，.mwn 不用于热库删除。SN1 尚需独立历史格式 fixture、状态指纹/故障注入和规模验收，不视为已全部通过。
+
+### Native kernel decision
+
+Keep Python as the reference and default. Optional Rust/PyO3 implements bounded v1 bit packing (including 65-bit zigzag deltas); explicit opt-in only. No new core dependency or wire format. A paired same-source benchmark includes Python/native conversion cost and records profiling hotspots separately. Promote only if byte equivalence, malformed input rejection, Windows/Linux, end-to-end performance and installed size justify it. Do not rewrite gateway or replay merely because Python is slower in microbenchmarks.

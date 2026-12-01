@@ -1,0 +1,49 @@
+name: storage-next-native
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - "native/block-kernel/**"
+      - "src/marketworld/storage/block_kernel.py"
+      - "src/marketworld/storage/event_blocks.py"
+      - "src/marketworld/benchmarks/native_blocks.py"
+      - "tests/test_block_kernel.py"
+      - "tests/test_archive_next.py"
+      - ".github/workflows/storage-native.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/mw-rust-target
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]" "maturin>=1.8,<2"
+      - run: rustc --version && cargo --version
+      - run: maturin build --manifest-path native/block-kernel/Cargo.toml --release --out "$RUNNER_TEMP/mw-wheels" --interpreter python
+      - run: python -c "import glob,os,subprocess,sys; subprocess.check_call([sys.executable,'-m','pip','install',*glob.glob(os.path.join(os.environ['RUNNER_TEMP'],'mw-wheels','*.whl'))])"
+      - run: ruff check . && mypy && pytest -q
+      - run: MARKETWORLD_BLOCK_KERNEL=rust pytest -q tests/test_event_blocks.py tests/test_archive_next.py
+      - name: Same-source native kernel comparison
+        run: |
+          mkdir -p artifacts
+          python -m marketworld.benchmarks.profile --pairs 5000 --workload matched --database "$RUNNER_TEMP/native.sqlite3" --json-output artifacts/source.json
+          python -m marketworld.benchmarks.native_blocks --database "$RUNNER_TEMP/native.sqlite3" --json-output artifacts/native-blocks.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-blocks-${{ matrix.os }}
+          path: artifacts/*.json
+          retention-days: 30

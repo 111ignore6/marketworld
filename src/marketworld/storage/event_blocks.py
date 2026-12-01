@@ -10,6 +10,7 @@ from collections.abc import Iterator, Sequence
 from hashlib import sha256
 from typing import IO, Any
 
+from marketworld.storage.block_kernel import native_kernel
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES, TableSpec
 
 type Value = int | str | bytes | None
@@ -87,6 +88,14 @@ def _read_scalar(reader: Reader) -> Value:
 
 
 def _pack(values: Sequence[int], width: int) -> bytes:
+    kernel = native_kernel()
+    if kernel is not None:
+        try:
+            return bytes(kernel.pack(values, width))
+        except (ValueError, OverflowError) as exc:
+            raise BlockError("invalid native bit packing input") from exc
+    if width == 0:
+        return b""
     output = bytearray()
     acc = used = 0
     for value in values:
@@ -105,6 +114,14 @@ def _unpack(reader: Reader, count: int, width: int) -> list[int]:
     if not 0 <= width <= 65:
         raise BlockError("invalid bit width")
     raw = reader.take((count * width + 7) // 8)
+    kernel = native_kernel()
+    if kernel is not None:
+        try:
+            return list(kernel.unpack(raw, count, width))
+        except (ValueError, OverflowError) as exc:
+            raise BlockError("invalid native packed integers") from exc
+    if width == 0:
+        return [0] * count
     values: list[int] = []
     acc = used = pos = 0
     mask = (1 << width) - 1
@@ -130,27 +147,39 @@ def _zigzag(value: int) -> int:
 
 
 def _column(values: Sequence[Value]) -> bytes:
-    # Choose by actual encoded bytes, not a heuristic compression claim.
-    plain = b"\x00" + b"".join(map(_scalar, values))
+    # Calculate the exact candidate lengths before materializing a winner.
+    # Keep v1 tie order: plain, dictionary, frame of reference, delta.
     symbols: dict[Value, int] = {}
     ids = [symbols.setdefault(value, len(symbols)) for value in values]
+    scalars = [_scalar(value) for value in symbols]
+    lengths = [len(item) for item in scalars]
     width = _bits(ids)
-    dictionary = (
-        b"\x01" + U32.pack(len(symbols)) + bytes([width])
-        + b"".join(map(_scalar, symbols)) + _pack(ids, width)
-    )
-    best = min((plain, dictionary), key=len)
+    sizes = [1 + sum(lengths[i] for i in ids),
+             6 + sum(lengths) + (len(ids) * width + 7) // 8]
+    integers: list[int] = []
+    offsets: list[int] = []
+    deltas: list[int] = []
+    base = offset_width = delta_width = 0
     if all(type(value) is int for value in values):
         integers = [int(value) for value in values if isinstance(value, int)]
         base = min(integers)
         offsets = [value - base for value in integers]
-        width = _bits(offsets)
-        frame = b"\x02" + bytes([width]) + I64.pack(base) + _pack(offsets, width)
+        offset_width = _bits(offsets)
         deltas = [_zigzag(b - a) for a, b in zip(integers, integers[1:], strict=False)]
-        width = _bits(deltas)
-        delta = b"\x03" + bytes([width]) + I64.pack(integers[0]) + _pack(deltas, width)
-        best = min((best, frame, delta), key=len)
-    return best
+        delta_width = _bits(deltas)
+        sizes.extend((
+            10 + (len(offsets) * offset_width + 7) // 8,
+            10 + (len(deltas) * delta_width + 7) // 8,
+        ))
+    tag = min(range(len(sizes)), key=sizes.__getitem__)
+    if tag == 0:
+        return b"\x00" + b"".join(scalars[i] for i in ids)
+    if tag == 1:
+        return (b"\x01" + U32.pack(len(symbols)) + bytes([width])
+                + b"".join(scalars) + _pack(ids, width))
+    if tag == 2:
+        return b"\x02" + bytes([offset_width]) + I64.pack(base) + _pack(offsets, offset_width)
+    return b"\x03" + bytes([delta_width]) + I64.pack(integers[0]) + _pack(deltas, delta_width)
 
 
 def _decode_column(data: bytes, count: int) -> list[Value]:

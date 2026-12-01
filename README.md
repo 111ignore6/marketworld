@@ -199,3 +199,13 @@ marketworld restore-next --archive archives/full.mwn --output runtime/restored-n
 ```
 
 The default codec is Zstd (install the storage-next extra); `--codec deflate` requires no optional dependency. `archive-next` reads MARKETWORLD_DATABASE_PATH. The versioned .mwn container preserves all six logical V8 tables, checks every raw field against a fresh reconstructed database, and retains the source. The archive directory entries reference external old archives; their contents are not bundled. The new format is not yet accepted by reclaim-run; continue using verified V8 ZIP archives for reclamation. Restore always publishes to a new filename. Default input block budget 8 MiB and 4096 rows; adjust --block-bytes (up to 64 MiB) and --block-rows. The default --max-bytes 2 GiB caps the stored stream and conservative decoded scalar bytes, not physical SQLite/WAL or total process RAM. Staging requires a restored database and its temporary files. Treat archives as private trusted evidence, not signed proof. See [wire format](docs/storage-next-format-v1.md) and [SN1 handoff](docs/iteration-storage-next-sn1-2026-12-01.md).
+
+
+### Optional native block kernel
+
+The Python reference remains the default. For developers measuring the Rust candidate:
+```bash
+python -m pip install maturin
+maturin build --manifest-path native/block-kernel/Cargo.toml --release --out dist
+```
+Install the resulting wheel with pip. Set MARKETWORLD_BLOCK_KERNEL=rust explicitly to select it (missing/incompatible native module fails closed). No native compiler or wheel is required for the default installation. The native kernel currently covers bit packing only; Python owns archive orchestration, constraints and verification. Build artifacts and Rust target directories are not product data. Compare using python -m marketworld.benchmarks.native_blocks --database runtime/marketworld.sqlite3 --json-output native.json. See the current iteration report for actual CI results.

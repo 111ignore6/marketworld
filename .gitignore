@@ -18,3 +18,5 @@ archives/
 scratch/
 dist/
 build/
+
+native/block-kernel/target/

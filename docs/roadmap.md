@@ -113,3 +113,6 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [ ] Certify codec/layout and block-size trade-offs on real multi-tick, heterogeneous and million-action sources; quantify CPU and peak RSS.
 - [ ] Compare mature columnar formats and native SIMD alternatives with identical evidence and full metadata costs.
 - [ ] Full independently recoverable archive and fault-injected transactional sealing protocol before any hot-store replacement.
+
+- [x] Add optional Rust/PyO3 v1 bit-packing candidate, lazy Python encoding selection, differential tests and paired Linux/Windows CI.
+- [ ] Read actual native measurements and decide promotion; profile full recovery, not only codec microbenchmarks.

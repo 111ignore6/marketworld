@@ -115,7 +115,7 @@ H. profile v5 已提供 matched、resting、cancel、multi 四种小规模负载
 - 提交代码、测试、文档；不要自动合并 main，不要提交环境/数据库/密钥。
 - 每次交接报告只需一个文档：实际变更、提交号、测试结果（命令/环境/通过失败数量）、性能数据、仍有的问题及下一步最优任务。不要把规划写成已经实现。
 
-推荐先读 docs/storage-next.md（当前架构决策和交付门槛）、docs/architecture.md、docs/roadmap.md，以及最新迭代报告 docs/iteration-storage-next-sn1-2026-12-01.md 和格式规范 docs/storage-next-format-v1.md。经济与参赛约束见 docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md；性能历史见 docs/performance-baseline.md。旧迭代报告作为历史证据，不能覆盖当前契约。
+推荐先读 docs/storage-next.md（当前架构决策和交付门槛）、docs/architecture.md、docs/roadmap.md，以及最新迭代报告 docs/iteration-storage-next-native-2026-12-01.md 和格式规范 docs/storage-next-format-v1.md。经济与参赛约束见 docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md；性能历史见 docs/performance-baseline.md。旧迭代报告作为历史证据，不能覆盖当前契约。
 
 历史迭代 `work/run-archive-storage-lab`：单 run 归档与独立字典编码实验，代码提交 `5d05d65`；Ruff、Mypy 和 pytest 187 passed、1 warning。产品 SQLite schema 仍为 v7；字典实验仅对隔离成交表进行物理布局对比，不修改源库。性能结果以当前 CI artifact 为准。尚未实现热库自动清理，不得删除任何唯一原始证据。
 
@@ -123,4 +123,6 @@ H. profile v5 已提供 matched、resting、cancel、multi 四种小规模负载
 
 Storage Next 正式主开发分支 `work/storage-next`，实现见 `src/marketworld/storage/event_blocks.py` 和 `src/marketworld/benchmarks/event_blocks.py`。代码提交 `e2358fc`：基础 Ruff/Mypy/pytest 200 passed、4 skipped（未安装可选 codec）、1 warning；专用 workflow 46571687940 安装 storage-next extra，204 passed / 1 warning，性能测试完成；列式 Zstd 真实合成负载 10000/20000 动作分别 705668/1412424 B，仅 timeline 和 action_trades 投影，不可视作完整归档。原始 SQLite V8、归档/回收流程及交易规则不变。事件块仅含 timeline/action_trades，绝不是可独立还原的完整档案；禁止据此删除原始数据库。完整交接 `docs/iteration-storage-next-2026-12-01.md`。
 
-SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑归档；旧 archive-db / archive-run / reclaim-run 不改。仅归档目录记录保留外部旧档案引用，不打包历史 ZIP 内容。源库只读，独立恢复原始哈希/语义验证及逐字段相等后发布，不覆盖或自动清理。新 .mwn 尚不能用于 reclaim-run。代码 fc7af11 的基础质量检查 204 passed / 6 optional skips / 1 warning；专用 CI 46573170453 完成（210 passed / 1 warning），普通回归 46573170406 通过。同源 10k 动作：旧 ZIP 975100 B，新 .mwn 707407 B（-27.45%），独立恢复 verified=true；无检查点性能样本。f89c304 基础 CI 46573574105 通过；专用和回归复验待核对。当前格式详见 docs/storage-next-format-v1.md。SN1 后续门槛：历史兼容 fixture、完整状态指纹/故障注入、Windows、峰值资源与规模认证；不要误标 SN1 全部完成。
+SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑归档；旧 archive-db / archive-run / reclaim-run 不改。仅归档目录记录保留外部旧档案引用，不打包历史 ZIP 内容。源库只读，独立恢复原始哈希/语义验证及逐字段相等后发布，不覆盖或自动清理。新 .mwn 尚不能用于 reclaim-run。代码 fc7af11 的基础质量检查 204 passed / 6 optional skips / 1 warning；专用 CI 46573170453 完成（210 passed / 1 warning），普通回归 46573170406 通过。同源 10k 动作：旧 ZIP 975100 B，新 .mwn 707407 B（-27.45%），独立恢复 verified=true；无检查点性能样本。f89c304 基础 CI 46573574105 通过；专用 46573574147 和回归 46573574199 均成功。当前格式详见 docs/storage-next-format-v1.md。SN1 后续门槛：历史兼容 fixture、完整状态指纹/故障注入、Windows、峰值资源与规模认证；不要误标 SN1 全部完成。
+
+本轮：Python 列编码先计算精确候选长度再构造胜者；Rust/PyO3 独立可选 wheel（native/block-kernel）仅处理位打包/解包，兼容 v1 字节。默认 Python；MARKETWORLD_BLOCK_KERNEL=rust 显式选取，缺失/错误不静默回退。Windows/Linux 独立 CI 对同源字节和配对时间进行验收，结果以 artifact 为准。不得因语言替换改变交易规则、证据或引入默认 Rust 工具链。当前交接 docs/iteration-storage-next-native-2026-12-01.md。

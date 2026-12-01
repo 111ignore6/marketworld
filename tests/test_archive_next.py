@@ -7,6 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
+from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.benchmarks.profile import run_profile
 from marketworld.participants.service import RunManager
 from marketworld.storage.archive_next import archive_next, restore_next
@@ -47,6 +48,16 @@ def test_full_archive_exact_roundtrip(tmp_path: Path, codec: str) -> None:
             fields = ", ".join(name for name, _ in columns)
             sql = f"SELECT {fields} FROM {table} ORDER BY {', '.join(keys)}"
             assert a.execute(sql).fetchall() == b.execute(sql).fetchall()
+    for path in (source, restored):
+        state_store = SQLiteStore(path)
+        try:
+            state = RunManager(state_store).get_run("profile-persisted").export_state()
+            if path == source:
+                fingerprint = _state_fingerprint(state)
+            else:
+                assert _state_fingerprint(state) == fingerprint
+        finally:
+            state_store.close()
     with pytest.raises(FileExistsError):
         restore_next(archive, restored)
     with pytest.raises(FileExistsError):
@@ -135,3 +146,20 @@ def test_corrupt_source_checkpoint_refused(tmp_path: Path) -> None:
     with pytest.raises(StorageError, match="checkpoint digest mismatch"):
         archive_next(source, output, codec="deflate")
     assert not output.exists()
+
+
+def test_failed_publication_preserves_source(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "full.mwn"
+    run_profile(source, pairs=2)
+    original = source.read_bytes()
+
+    def fail(*args):
+        raise OSError("injected publication failure")
+
+    monkeypatch.setattr("marketworld.storage.archive_next._publish", fail)
+    with pytest.raises(OSError, match="injected"):
+        archive_next(source, output, codec="deflate")
+    assert not output.exists()
+    assert source.read_bytes() == original
+    assert not list(tmp_path.glob(".mw-next-*"))
