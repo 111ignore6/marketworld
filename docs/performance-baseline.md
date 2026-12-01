@@ -552,3 +552,51 @@ a1876afb [46728749222](https://github.com/111ignore6/marketworld/actions/runs/46
 | 256 | 5391.070 | 48.785 | 9131.088 | 32.048 |
 
 Size 256 vs size 1 ~5.46x Linux/~9.67x Windows. Size 128 retains ~95%/~96% of maximum tested throughput with smaller group acknowledgement delay. Median of per-sample p95, not independent request latency or queue waiting. Size 32 also useful for a low group-latency budget. No automatic size selection yet; actual workload/arrival rate and fill count matter. This is 4k-action local operator group throughput, not million-scale, HTTP, or power-loss certification. Original evidence, receipt, and synchronous setting preserved. Next benchmark sustained multi-cycle groups, then adaptive bounded group scheduling only with explicit fairness/order/ack guarantees.
+
+
+## Block size and codec policy: dual-platform 100k
+
+b20ddc95 [46736256098](https://github.com/111ignore6/marketworld/actions/runs/46736256098), jobs142960826005 Linux and142960825420 Windows, both397 passed/18 skips/1 warning. Same source within each OS, 90% prefix, V10, one build per policy, two rotated full recovery/random point query repeats, exact typed evidence and state. Query-only admitted catalog, uniform random 512 sequence samples plus 32 misses; admission excluded from query timing.
+
+| OS / policy | File B | Build s | Median full recovery s | Median point query total s |
+|---|---:|---:|---:|---:|
+| Linux Zstd256 | 14503936 | 5.262634 | 8.988631 | 1.278103 |
+| Linux Zstd1024 | 13942784 | 5.021311 | 8.820091 | 4.734588 |
+| Linux Zstd4096 | 13504512 | 4.997080 | 8.789822 | 19.431146 |
+| Linux LZ4-1024 | 15798272 | 5.560201 | 9.025898 | 4.752959 |
+| Linux auto1024 | 13942784 | 5.354249 | 8.817649 | 4.738505 |
+| Windows Zstd256 | 14503936 | 5.287817 | 7.667132 | 1.245870 |
+| Windows Zstd1024 | 13938688 | 5.215078 | 7.378626 | 4.931809 |
+| Windows Zstd4096 | 13504512 | 5.253377 | 7.267063 | 21.613383 |
+| Windows LZ4-1024 | 15798272 | 5.094831 | 8.911054 | 5.212251 |
+| Windows auto1024 | 13938688 | 5.597573 | 7.852776 | 5.111237 |
+
+256 rows ~4% larger than 1024, point totals ~3.70x/3.96x faster. 4096 rows ~3.1% smaller, ~4.10x/4.38x slower point totals. Default 1024 remains; no universal optimum. Auto selected Zstd for all 88 blocks on each OS, same payload and file length as fixed Zstd1024; no benefit on this synthetic matched workload. No default codec change.
+
+## Locality-aware batched identity queries
+
+162bb1f6 / 8eb3d40d / 04807ed0: `EvidenceReader.actions(keys)` only admitted query-only snapshot, <=512 keys and <=16 MiB distinct result row wire bytes, <=4096 UTF-8 bytes per key component; distinct keys sorted by sealed locator sequence hint, each still uses original exact action lookup including collision bucket and hot duplicates. Restore requested order and duplicates, missing keys return None. No persisted index/schema/cache increase, no automatic scheduling of independent requests. Tests forced collisions, corrupt locator, bounds, duplicates. Initial import ordering and mypy private re-export errors fixed. [46737956921](https://github.com/111ignore6/marketworld/actions/runs/46737956921) both 400 passed/18 skips/1 warning. Same V10 100k action source, 544 random identities/misses, 3 alternating samples, same cache/admission, exact raw row results.
+
+| OS | Scalar median s | Batch median s | Speedup | Decode calls scalar / batch |
+|---|---:|---:|---:|---:|
+| Linux | 3.695433 | .978639 | 3.776x | 456 /109 |
+| Windows | 5.996778 | 1.617877 | 3.707x | 456 /109 |
+
+76.1% fewer decode calls; not individual request latency, not recovery throughput, no RSS measurement. Batch sorting makes no correctness shortcut and is limited to explicit read-only query batches.
+
+## Python fallback integer bit kernel
+
+ea881ca7 replaces byte-by-byte shifting with bounded 32-value chunks and int.to_bytes/from_bytes. Byte-aligned full chunks, zero padding for final partial chunk; identical existing wire format, native path unchanged. Test all widths0..65 and lengths0,1,7,8,31,32,33,63,64,65,129; reject truncated and nonzero padding. [46738309122](https://github.com/111ignore6/marketworld/actions/runs/46738309122) both401 passed/18 skips/1 warning. 16384 values/sample, seven alternating samples, native disabled, exact bytes/values:
+
+| Width | Linux pack speedup | Linux unpack speedup | Windows pack speedup | Windows unpack speedup |
+|---:|---:|---:|---:|---:|
+| 1 | .804 | 1.155 | .999 | 1.296 |
+| 2 | .719 | 1.200 | .952 | 1.178 |
+| 4 | .930 | 1.246 | 1.074 | 1.296 |
+| 8 | 1.247 | 1.625 | 1.373 | 1.644 |
+| 16 | 1.993 | 2.691 | 2.141 | 2.786 |
+| 32 | 3.458 | 4.538 | 3.654 | 4.217 |
+| 64 | 6.552 | 7.879 | 6.294 | 7.442 |
+| 65 | 6.989 | 8.167 | 6.822 | 8.054 |
+
+These are initial chunk-only microbenchmarks, not full decode speed. c1b80cf4 dispatches scalar packing below 8 bits based on measured regression, direct bytes/list at exactly 8 bits, chunks for wider packing and remaining nonzero widths on decode. d0ed451d/9aa0fdd0 add paired full 100k V10 construction/recovery comparison with identical source/codec/bitstream and explicitly disabled native kernels; [46738802789](https://github.com/111ignore6/marketworld/actions/runs/46738802789) pending at handoff. Default production V8 unchanged; no new format or mandatory dependency.

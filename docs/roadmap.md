@@ -248,3 +248,9 @@ The current development phase is backend-only. No frontend or operator UI work i
 
 - [x] Implement opt-in minimum-payload per-block codec selection without changing persisted format; add same-source block-size/codec policy benchmark and exact regressions.
 - [ ] Complete cross-platform block policy comparison, then evaluate block byte-budget adaptation, dictionary compression and native column kernels; choose policy on size/recovery/random lookup tradeoffs.
+
+
+- [x] Complete same-source 100k block policy cross-platform; keep default Zstd1024.
+- [x] Bounded locality-ordered identity batch lookup with collision and corruption regressions; same-source dual-OS >3.7x paired query improvement.
+- [x] Python fallback exact bit chunk kernel, all widths and padding tests; initial dual-OS microbenchmarks and width-adaptive dispatch.
+- [ ] Verify paired full 100k codec build/recovery and native CI; then consider patched integer/FSST-like dictionary encodings only with exact format and dependency gates.

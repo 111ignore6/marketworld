@@ -69,3 +69,8 @@ Initial common six-table evidence import/read comparison implemented, with stric
 ## StorageLab S0/S1 results and embedded screening
 
 dcb3c062 46732580328 both 10k/100k completed, 395 passed each; four normalized SQL engines exact six-table/point/aggregation and native V10 state. 100k SQLite/PG/MySQL/DuckDB initial events/s 57534/13587/16659/376, DuckDB aggregate2.657ms vs SQLite22.363ms; V10 native13.939MB vs V8 32.633MB. MySQL statistics not valid physical capacity rank. bcdd7ee6 multi-values 46733762389 both scales exact; DuckDB 100k 144.307s vs previous266.046s across different runners. c83c7b2a paired column-vector compare submitted; 737ec431 physical MySQL dir accounting. LMDB optional KV same bytes/index/head rollback: 46734280540 Ubuntu397 passed, 100k LMDB37678/s vs SQLite KV26211/s, 87.577MB vs52.982MB; Windows st_blocks mypy failure fixed130d4ff7 rerun46734828282 pending. No live backend adapter or production migration. See storage-lab.md.
+
+
+## Follow-up: block policy, locality-aware queries, bit kernel
+
+b20ddc95 dual-OS 100k block policy complete397 tests each; 256 Zstd ~4% larger and 3.7x/3.96x faster random lookup than1024; 4096 ~3.1% smaller and >4x slower lookup. Auto all Zstd, no default change. 04807ed0 explicit bounded batch identity query (admitted read snapshot, exact scalar collision checks, sorted locator hints) both400 tests, 544-query median3.695->.979s Linux/5.997->1.618s Windows, decode456->109. ea881ca7 chunk bit kernel both401 tests, exact bytes across all widths; small-width pack slower, c1b80cf4 dispatch retains original low-width pack and direct bytes8. Paired full 100k V10 fallback build/recovery experiment submitted9aa0fdd0. No new format/mandatory dependency/production promotion. See performance-baseline.md.
