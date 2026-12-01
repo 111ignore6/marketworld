@@ -6,7 +6,9 @@ on:
       - "src/marketworld/storage/event_blocks.py"
       - "src/marketworld/benchmarks/bit_chunk_compare.py"
       - "src/marketworld/benchmarks/codec_fallback_compare.py"
+      - "src/marketworld/benchmarks/column_selection_compare.py"
       - "tests/test_bit_chunk.py"
+      - "tests/test_column_selection.py"
       - ".github/workflows/bit-chunk-compare.yml"
   workflow_dispatch:
 permissions:
@@ -30,9 +32,13 @@ jobs:
       - run: pytest -q
       - run: python -m marketworld.benchmarks.bit_chunk_compare
       - run: python -m marketworld.benchmarks.codec_fallback_compare --workdir runtime/codec-fallback
+      - run: python -m marketworld.benchmarks.column_selection_compare
+      - run: python -m marketworld.benchmarks.codec_fallback_compare --mode column --workdir runtime/column-selection
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: codec-fallback-${{ matrix.os }}
-          path: runtime/codec-fallback/codec-fallback.json
+          path: |
+            runtime/codec-fallback/codec-fallback.json
+            runtime/column-selection/codec-fallback.json
           if-no-files-found: warn
