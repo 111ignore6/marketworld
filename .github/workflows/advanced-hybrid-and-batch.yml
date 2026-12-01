@@ -8,6 +8,8 @@ on:
       - "src/marketworld/storage/action_locator.py"
       - "src/marketworld/storage/evidence_reader.py"
       - "src/marketworld/storage/hybrid_sync.py"
+      - "src/marketworld/storage/hybrid_writer.py"
+      - "tests/test_hybrid_writer.py"
       - "tests/test_hybrid_sync.py"
       - "src/marketworld/storage/hybrid_candidate.py"
       - "src/marketworld/benchmarks/hybrid_advanced.py"

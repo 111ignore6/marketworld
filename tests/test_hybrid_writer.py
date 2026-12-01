@@ -1,5 +1,7 @@
 """Independent hybrid append, sealed head, replay and cross-tier idempotency."""
 
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -72,3 +74,33 @@ def test_independent_append_and_restart(tmp_path: Path, compact: bool) -> None:
         after["runs"][RUN]["state_fingerprint"]
     )
     assert rehydrate_hybrid(candidate, tmp_path / "restored.sqlite3")["verified"] is True
+
+
+def test_standalone_seal_rolls_back_after_deleting_first_range(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.benchmarks.profile import run_profile
+    from marketworld.storage import hybrid_writer
+    from marketworld.storage.sealed_range import SealError
+
+    source = tmp_path / "source.sqlite3"
+    candidate = tmp_path / "candidate.sqlite3"
+    run_profile(source, pairs=16)
+    build_hybrid_direct(source, candidate, "profile-persisted", through_sequence=8)
+    state = recover_hybrid(candidate)
+    before = candidate.read_bytes()
+    original = hybrid_writer.build_hot_range
+
+    def fail_second(db, run_id, first, last, **kwargs):
+        if first > 9:
+            raise SealError("injected after first range reclaimed")
+        return original(db, run_id, first, last, **kwargs)
+
+    monkeypatch.setattr(hybrid_writer, "build_hot_range", fail_second)
+    with pytest.raises(SealError, match="injected"):
+        seal_hybrid_hot(candidate, "profile-persisted", through_sequence=20, block_rows=4)
+    assert recover_hybrid(candidate) == state
+    with closing(sqlite3.connect(candidate)) as db:
+        assert db.execute("SELECT last_sequence FROM sealed_prefix").fetchone()[0] == 8
+    # SQLite may change header bookkeeping, so compare logical state as above.
+    assert len(candidate.read_bytes()) == len(before)
