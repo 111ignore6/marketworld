@@ -203,6 +203,13 @@ def _restore_to(source: Path, staged: Path, max_bytes: int) -> dict[str, Any]:
         started = time.perf_counter()
         store = SQLiteStore(staged)
         try:
+            # This is a private, unpublished, fresh restore target, not the live
+            # writer. A single large WAL transaction otherwise retains another
+            # database-sized log until close. Keep rollback and FULL durability.
+            mode = store._connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+            if str(mode).lower() != "delete":
+                raise StorageError("cannot configure isolated restore journal")
+            store._connection.execute("PRAGMA synchronous=FULL")
             with store.transaction() as db:
                 db.execute("CREATE TEMP TABLE expected_heads(run_id TEXT PRIMARY KEY, "
                            "sequence INTEGER NOT NULL, hash BLOB)")
