@@ -171,3 +171,9 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 本轮继续开发，不因未读取前轮 CI 停止。代码 21878e8/1536c90/780b110/db96733，测试 0a0ca71，合成回收 profiler a5b3a3e，Linux/Windows workflow e61bd9c。新增 `archive-next --run-id ID --output FILE.mwn`（只终态、同一快照内校验 V8 schema，独立六表恢复验证），`reclaim-run --format next`（默认旧 ZIP 不变）。复用双副本 SHA-256、独立恢复、live 事务内全字段与类型相等、归档目录和删除原子提交；默认预览，必须显式 apply 和 confirm-run-id；独立 optimize-db 释放物理空间。禁止真实数据应用直至验收，禁止自动删除档案，不改线上 V8/格式。当前实现需要额外单 run 临时快照和恢复 staging，后续需测峰值并优化。
 
 合成测量 `python -m marketworld.benchmarks.reclaim_next --workdir runtime/reclaim-lab --pairs 5000 --codec zstd`：终态归档、独立副本、预览/应用/物理整理、从备份独立恢复并核对完整含 journal 摘要的状态指纹；报告 DB/WAL/SHM 前后、双冷档、稳态热+冷、分阶段耗时。保留全部测试文件，稳态不含恢复验证库和报告，不是峰值。当前远端 CI 尚未获取，容器 DNS 无法克隆 github.com，未执行全量测试，无新性能实测。继续并行 SN3 热前缀封存和 P1 场景主体，不等待 CI 才设计后续功能。旧交接中 '.mwn 不能回收' 指历史版本；本段为当前实现。
+
+## 2026-12-01：SN3.0 在线封存基础
+
+继续开发：013ad65/b6ec645 为有界单实验范围块（timeline+action_trades、原始字段与类型、连续序列/前后锚、独立摘要、列式压缩及精确原始行核对）；e64da9c/8df9da3/d7ddd97 为独立 SQLite shadow 目录，块发布与 head 同事务、整库完整校验后无覆盖发布；2c1620e 为四种负载、损坏/断裂/重复/元数据漂移/事务回滚测试；45029d6 为 seal_profile；8c38f1b 为 Windows/Linux CI。运行 `python -m marketworld.benchmarks.seal_profile --workdir runtime/seal-lab --pairs 5000 --workload multi --codec zstd`。报告实际 shadow SQLite 文件、源 timeline/trades/unique-index dbstat（可选）及耗时。它只估算封存候选空间，额外保存原始 V8，不是在线实际节省。原始语义哈希链并未被块摘要替代；单超预算范围失败，尚无自适应拆分。未进行 V9 迁移、未修改线上读写、未删除任何证据。容器实测 GitHub DNS 无法解析，未运行完整测试，CI 结果尚待核查。
+
+下一步 SN3.1：隔离 V9 候选，统一 evidence reader 覆盖 timeline/action_trades、幂等 receipt（含拒绝）、注册顺序、检查点锚与 hash verification；精确 action key -> sequence 索引；单库事务下封存块、索引与热前缀移除原子化；旧版拒绝新 schema。先验证跨边界读、重放、重复请求与故障恢复，再实测实际物理空间。继续 P1 市场世界功能，不等待 CI 才进行独立模块开发。不得擅自将 shadow 作为权威存储。详见 docs/storage-next.md。
