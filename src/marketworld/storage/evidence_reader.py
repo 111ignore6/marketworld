@@ -24,6 +24,7 @@ SUPPORTED_VERSIONS = (VERSION, action_locator.FINGERPRINT_VERSION)
 CACHE_RAW_BYTES = 2 * 1024 * 1024
 CACHE_ROWS = 4096
 MAX_COLLISION_BUCKET = 4096
+LOCATOR_BATCH_ROWS = 128
 
 
 class EvidenceReader:
@@ -279,6 +280,68 @@ class EvidenceReader:
             "AND fingerprint=? AND sequence=?",
             (self.run_id, fingerprint, sequence),
         ).fetchone() is not None
+
+    def verify_locator_batch(
+        self, keys: list[tuple[str, str, int]], *, sealed: bool,
+    ) -> bool:
+        """Verify up to 128 mappings with one indexed SQL probe batch.
+
+        Keys are decoded original event identities from the same read snapshot.
+        For hot keys, any candidate fingerprint collision still requires an
+        exact original identity comparison. No probabilistic acceptance.
+        """
+        if not keys:
+            return True
+        if len(keys) > LOCATOR_BATCH_ROWS:
+            raise SealError("locator verification batch exceeds safety budget")
+        if any(
+            (sequence <= self.prefix) != sealed or not 1 <= sequence <= self.head
+            for _, _, sequence in keys
+        ):
+            raise SealError("locator verification batch crosses storage boundary")
+        if self.version == VERSION:
+            slots = ",".join("(?,?,?)" for _ in keys)
+            params: list[str | int | bytes] = [value for key in keys for value in key]
+            params.append(self.run_id)
+            constraint = " AND a.sequence=w.sequence" if sealed else ""
+            row = self.db.execute(
+                f"WITH wanted(pid,aid,sequence) AS (VALUES {slots}) "
+                "SELECT COUNT(*) FROM wanted w JOIN sealed_actions a "
+                "ON a.participant_id=w.pid AND a.action_id=w.aid AND a.run_id=?"
+                + constraint,
+                params,
+            ).fetchone()
+            return int(row[0]) == (len(keys) if sealed else 0)
+
+        fingerprints = [
+            action_locator.action_fingerprint(pid, aid) for pid, aid, _ in keys
+        ]
+        slots = ",".join("(?,?)" for _ in keys)
+        params = []
+        for index, ((_, _, sequence), fingerprint) in enumerate(
+            zip(keys, fingerprints, strict=True)
+        ):
+            params.extend((fingerprint, sequence if sealed else index))
+        params.append(self.run_id)
+        if sealed:
+            row = self.db.execute(
+                f"WITH wanted(fp,sequence) AS (VALUES {slots}) "
+                "SELECT COUNT(*) FROM wanted w JOIN sealed_action_fingerprints a "
+                "ON a.fingerprint=w.fp AND a.sequence=w.sequence AND a.run_id=?",
+                params,
+            ).fetchone()
+            return int(row[0]) == len(keys)
+        candidates = self.db.execute(
+            f"WITH wanted(fp,ordinal) AS (VALUES {slots}) "
+            "SELECT DISTINCT w.ordinal FROM wanted w JOIN sealed_action_fingerprints a "
+            "ON a.fingerprint=w.fp AND a.run_id=?",
+            params,
+        )
+        for (index,) in candidates:
+            pid, aid, _ = keys[int(index)]
+            if self.sealed_action_sequence(pid, aid) is not None:
+                return False
+        return True
 
     def _sealed_action(self, participant_id: str, action_id: str) -> Row | None:
         """Return the verified original row, avoiding a second point lookup."""

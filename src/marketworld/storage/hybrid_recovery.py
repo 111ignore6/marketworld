@@ -15,7 +15,11 @@ from typing import Any, cast
 from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.participants.service import RunManager
 from marketworld.storage.event_blocks import Row
-from marketworld.storage.evidence_reader import SUPPORTED_VERSIONS, EvidenceReader
+from marketworld.storage.evidence_reader import (
+    LOCATOR_BATCH_ROWS,
+    SUPPORTED_VERSIONS,
+    EvidenceReader,
+)
 from marketworld.storage.sealed_range import SealError
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 from marketworld.storage.wire_schema import TIMELINE, TRADES
@@ -114,6 +118,8 @@ class _HybridReadStore(SQLiteStore):
                 expected = 1
                 locator_count = 0
                 marker = None
+                sealed_keys: list[tuple[str, str, int]] = []
+                hot_keys: list[tuple[str, str, int]] = []
                 for raw, fills in reader.events():
                     row = self._event_fields(raw)
                     if row["sequence"] != expected or not self._matches_event_hash(
@@ -123,18 +129,20 @@ class _HybridReadStore(SQLiteStore):
                     if row["event_type"] == "checkpoint_created":
                         marker = expected
                     if row["participant_id"] is not None and row["action_id"] is not None:
-                        if expected <= reader.prefix:
-                            if not reader.locator_contains(
-                                row["participant_id"], row["action_id"], expected,
-                            ):
+                        is_sealed = expected <= reader.prefix
+                        keys = sealed_keys if is_sealed else hot_keys
+                        keys.append((row["participant_id"], row["action_id"], expected))
+                        locator_count += int(is_sealed)
+                        if len(keys) == LOCATOR_BATCH_ROWS:
+                            if not reader.verify_locator_batch(keys, sealed=is_sealed):
                                 return False
-                            locator_count += 1
-                        elif reader.sealed_action_sequence(
-                            row["participant_id"], row["action_id"],
-                        ) is not None:
-                            return False
+                            keys.clear()
                     previous = bytes(row["event_hash"])
                     expected += 1
+                if not reader.verify_locator_batch(sealed_keys, sealed=True):
+                    return False
+                if not reader.verify_locator_batch(hot_keys, sealed=False):
+                    return False
                 count = reader.locator_count()
                 if (
                     expected <= 1 or expected - 1 != reader.head
