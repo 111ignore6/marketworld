@@ -1,0 +1,38 @@
+name: storage-next-experiment
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - "src/marketworld/storage/event_blocks.py"
+      - "src/marketworld/benchmarks/event_blocks.py"
+      - "tests/test_event_blocks.py"
+      - "pyproject.toml"
+      - ".github/workflows/storage-next.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check . && mypy && pytest -q
+      - name: Measure identical real evidence projections
+        run: |
+          mkdir -p artifacts
+          python -m marketworld.benchmarks.profile --pairs 5000 --workload matched --database "$RUNNER_TEMP/next-matched.sqlite3" --json-output artifacts/source-matched.json
+          python -m marketworld.benchmarks.profile --pairs 10000 --workload multi --database "$RUNNER_TEMP/next-multi.sqlite3" --json-output artifacts/source-multi.json
+          python -m marketworld.benchmarks.event_blocks --database "$RUNNER_TEMP/next-matched.sqlite3" --json-output artifacts/blocks-matched.json
+          python -m marketworld.benchmarks.event_blocks --database "$RUNNER_TEMP/next-multi.sqlite3" --json-output artifacts/blocks-multi.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storage-next-results
+          path: artifacts/*.json
+          if-no-files-found: error
+          retention-days: 30
