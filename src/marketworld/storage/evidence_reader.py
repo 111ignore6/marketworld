@@ -352,6 +352,9 @@ class EvidenceReader:
             for _, _, sequence in keys
         ):
             raise SealError("locator verification batch crosses storage boundary")
+        # CROSS JOIN fixes wanted as the outer loop. Without this, SQLite
+        # can scan the entire run index for EACH 128-key batch on fresh DBs
+        # without ANALYZE statistics (observed at 900k fingerprint rows).
         if self.version == VERSION:
             slots = ",".join("(?,?,?)" for _ in keys)
             params: list[str | int | bytes] = [value for key in keys for value in key]
@@ -359,7 +362,7 @@ class EvidenceReader:
             constraint = " AND a.sequence=w.sequence" if sealed else ""
             row = self.db.execute(
                 f"WITH wanted(pid,aid,sequence) AS (VALUES {slots}) "
-                "SELECT COUNT(*) FROM wanted w JOIN sealed_actions a "
+                "SELECT COUNT(*) FROM wanted w CROSS JOIN sealed_actions a "
                 "ON a.participant_id=w.pid AND a.action_id=w.aid AND a.run_id=?"
                 + constraint,
                 params,
@@ -379,14 +382,14 @@ class EvidenceReader:
         if sealed:
             row = self.db.execute(
                 f"WITH wanted(fp,sequence) AS (VALUES {slots}) "
-                "SELECT COUNT(*) FROM wanted w JOIN sealed_action_fingerprints a "
+                "SELECT COUNT(*) FROM wanted w CROSS JOIN sealed_action_fingerprints a "
                 "ON a.fingerprint=w.fp AND a.sequence=w.sequence AND a.run_id=?",
                 params,
             ).fetchone()
             return int(row[0]) == len(keys)
         candidates = self.db.execute(
             f"WITH wanted(fp,ordinal) AS (VALUES {slots}) "
-            "SELECT DISTINCT w.ordinal FROM wanted w JOIN sealed_action_fingerprints a "
+            "SELECT DISTINCT w.ordinal FROM wanted w CROSS JOIN sealed_action_fingerprints a "
             "ON a.fingerprint=w.fp AND a.run_id=?",
             params,
         )

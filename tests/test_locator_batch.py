@@ -77,3 +77,35 @@ def test_hot_fingerprint_collision_is_not_duplicate_identity(
     monkeypatch.setattr(action_locator, "action_fingerprint", lambda *_: b"\0" * 8)
     build_compact_locator(v9, v10)
     assert recover_hybrid(v10)["verified"] is True
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_batch_plan_never_scans_entire_run_index(tmp_path: Path, compact: bool) -> None:
+    source = tmp_path / "source.sqlite3"
+    candidate = tmp_path / "candidate.sqlite3"
+    from marketworld.storage.hybrid_direct import build_hybrid_direct
+
+    run_profile(source, pairs=160, workload="multi")
+    build_hybrid_direct(source, candidate, RUN_ID, through_sequence=160, compact=compact)
+    with closing(sqlite3.connect(candidate)) as db:
+        db.execute("BEGIN")
+        reader = EvidenceReader(db, RUN_ID)
+        statements = []
+        db.set_trace_callback(statements.append)
+        for sealed in (True, False):
+            keys = [
+                (row[4], row[5], row[1]) for row in reader.timeline(
+                    1 if sealed else reader.prefix + 1,
+                    reader.prefix if sealed else reader.head,
+                ) if row[4] is not None and row[5] is not None
+            ][:LOCATOR_BATCH_ROWS]
+            assert len(keys) == LOCATOR_BATCH_ROWS
+            assert reader.verify_locator_batch(keys, sealed=sealed)
+        db.set_trace_callback(None)
+        probes = [sql for sql in statements if sql.startswith("WITH wanted")]
+        assert len(probes) == 2
+        for sql in probes:
+            plan = [row[3] for row in db.execute("EXPLAIN QUERY PLAN " + sql)]
+            lookup = [step for step in plan if "SEARCH a " in step]
+            assert len(lookup) == 1, plan
+            assert "run_id=?" in lookup[0], plan
+            assert ("fingerprint=?" if compact else "action_id=?") in lookup[0], plan
