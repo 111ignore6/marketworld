@@ -161,3 +161,7 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 - 增加 8 个固定种子的 600 步独立排序 oracle 测试，以及失效内部节点、先可成交后 self-trade 拒绝的定向测试。全量 CI 和 d907ba4 同源配对性能结果尚未确认，不宣称提升。下一步须确认匹配、撤单、resting、多标的不同形态的延迟、吞吐及完整回放等价，尤其防止提前清理根将成本转嫁到撤单路径。
 - 已读取上一轮 2c8e4ea 的长周期 job 142462710117 日志（run 46595274862 成功）：100k matched 动作、50k/50k prefix/suffix，检查点 DB 33,079,352 B，检查点/完整重放 34.2049/34.3490 s，报告峰值 RSS 94,801,920/94,535,680 B，完整导出指纹一致。10k resting 动作 DB 2,740,224 B，20k cancel 动作 DB 6,692,864 B，20k multi 动作 DB 6,946,816 B。均为上一轮单次 Linux runner 结果，不能跨 runner 因果比较，也不是 .mwn 百万级认证。
 - 下一优先级：确认当前 CI，完成同源多形态性能对照；推进 SN1 百万级完整 .mwn 归档恢复、空间与 RAM 峰值测量，再推进 SN2 双副本安全回收。市场场景与评测主功能并行，不继续无限微调撮合。
+
+## 2026-12-01：全归档规模认证工具
+
+新增 `src/marketworld/benchmarks/archive_scale.py`、`tests/test_archive_scale.py` 和 `.github/workflows/storage-next-scale.yml`，代码 5c152a6/03c87af、测试 3358ed8、workflow 9890ef3。运行 `python -m marketworld.benchmarks.archive_scale --workdir runtime/scale-100k --pairs 50000 --codec zstd`；百万级将 pairs 改为 500000，使用不同新目录。要求安装 storage-next extra。生成/归档（含内部恢复验证）/独立恢复/独立状态指纹四个子进程，分别记录 RSS、耗时、每100ms工作目录逻辑文件大小采样；包含临时 staging 与 sidecar，非硬性磁盘上限，Windows RSS 可为 null。要求六表摘要、run 摘要、实际文件尺寸、完整状态指纹（含 journal 摘要）相符；生成目录保留，不自动回收或迁移。CI 100k matched/multi、20k resting/cancel；1m 仍显式运行。上一轮 frontier CI 及本轮 CI 未获取结果；不得宣称通过或新提速。当前下一项：读取实际 CI、测量并修复失败，再运行 1m 和高参与者/长逻辑时间/带检查点等规模组合；随后推进 SN3 热存储事务协议和 P1 市场世界。详见 docs/storage-next.md。
