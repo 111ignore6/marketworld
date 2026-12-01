@@ -4,6 +4,10 @@ MarketWorld is a reproducible benchmark for complete AI systems operating inside
 
 Participants may use any internal architecture, tools, Harnesses, or sub-agents. MarketWorld standardizes the external protocol, permissions, market rules, experiment conditions, evidence, and scoring—not how a participant thinks or computes.
 
+## Current engineering status (2026-12-02)
+
+Read the [consolidated engineering review and public-release gates](docs/engineering-review-2026-12-02.md) first. The active branch is `work/storage-next`; the default production-compatible path is still V8 SQLite. V9/V10 independent write/seal and bounded group commit are explicit experimental candidates. The third million-action synthetic certification completed with exact evidence/state equality: V10 retained 139.293 MB, recovered in 47.10 s, and the V8 durable gateway measured 4290 actions/s. See [measured conditions and unmet targets](docs/performance-baseline.md). HTTP/JSONL v1/v2, information windows and batch trial-boundary resume are implemented; official scenario/scoring certification, authenticated operator lifecycle, Windows million scale and live hybrid promotion remain open. No automatic migration or main merge. Repository publication requires the documented security gates.
+
 ## Current implementation
 
 This is a clean implementation. No source code, database, archive, or generated artifact from the previous implementation has been imported.
@@ -114,7 +118,7 @@ The one-million-action stress workflow is intentionally manual-only because it i
 python -m marketworld.benchmarks.checkpoints --pairs 500000
 ```
 
-The current uncompressed checkpoint budget is 64 MiB. Profile v8 completed one million durable actions on product baseline 272fade: 500,000 fills, approximately 369.64 MB of database bytes reported by recovery, and a 6.28 MB uncompressed checkpoint. Both recovery paths matched exactly. Schema v7 is a later candidate and has not yet been certified at that scale. That workload uses one instrument and two participants, so it does not certify more complex market shapes. Do not weaken the size limit without measuring restore memory.
+The current uncompressed checkpoint budget is 64 MiB. Profile v8 completed one million durable actions on product baseline 272fade: 500,000 fills, approximately 369.64 MB of database bytes reported by recovery, and a 6.28 MB uncompressed checkpoint. Both recovery paths matched exactly. This paragraph is the historical V6 baseline; later V8/V9/V10 million-scale results are documented in performance-baseline.md. That workload uses one instrument and two participants, so it does not certify more complex market shapes. Do not weaken the size limit without measuring restore memory.
 
 For local evaluation, enable `--equity-sample-interval-ticks` when creating a run (it must divide the duration), complete the run with `advance-run`, then use `marketworld evaluate-run --run-id demo --participant-id buyer --include-curve`. See [evaluation contract](docs/evaluation.md).
 
@@ -356,7 +360,7 @@ No original file deletion or production migration. Direct build does not create 
 python -m marketworld.benchmarks.million_certification --workdir runtime/million-direct-lab --pairs 500000 --codec zstd --construction direct
 ```
 
-The direct mode constructs V9 and V10 independently from the original V8 source, retains the same archive/restore and fingerprint checks, and avoids clone/conversion VACUUM stages. Original clone mode is still the CLI default for comparison. All synthetic representations retained in the fresh workspace. Second pinned run [46636191125](https://github.com/111ignore6/marketworld/actions/runs/46636191125) in progress. First 100k direct build comparison saved ~79% additional sampled build disk, but final file ~6% larger. See performance-baseline.md.
+The direct mode constructs V9 and V10 independently from the original V8 source, retains the same archive/restore and fingerprint checks, and avoids clone/conversion VACUUM stages. Original clone mode is still the CLI default for comparison. All synthetic representations retained in the fresh workspace. Second pinned run [46636191125](https://github.com/111ignore6/marketworld/actions/runs/46636191125) completed; its V10 query-plan regression was fixed and the third million run verified recovery in 47.10s. First 100k direct build comparison saved ~79% additional sampled build disk, but final file ~6% larger. See performance-baseline.md.
 
 ### Private execution feed (HTTP v1)
 
@@ -396,7 +400,7 @@ Use only offline operator-owned candidate files. Full verification remains O(his
 
 ### Committed-source hybrid replica sync
 
-An offline single-run V9/V10 candidate can now follow new committed V8 evidence via `marketworld.storage.hybrid_sync.sync_hybrid_suffix`, then extend its sealed prefix. Source and candidate must be different files; participant/archive metadata fixed, historical checkpoint overlap exact, old head must be an ancestor. Full source-snapshot equality and rollback checks before candidate commit. Existing sealed blocks retained. This is a research replica path, not an online hybrid writer. Incremental extension defaults to per-block hot page reclamation within one transaction. Second million revealed and reproduced V10 locator query-plan regression; fixed join order, third full run [46703524748](https://github.com/111ignore6/marketworld/actions/runs/46703524748) in progress. See performance-baseline.md for actual measurements and limitations.
+An offline single-run V9/V10 candidate can now follow new committed V8 evidence via `marketworld.storage.hybrid_sync.sync_hybrid_suffix`, then extend its sealed prefix. Source and candidate must be different files; participant/archive metadata fixed, historical checkpoint overlap exact, old head must be an ancestor. Full source-snapshot equality and rollback checks before candidate commit. Existing sealed blocks retained. This is a research replica path, not an online hybrid writer. Incremental extension defaults to per-block hot page reclamation within one transaction. Second million revealed and reproduced V10 locator query-plan regression; fixed join order, third full run [46703524748](https://github.com/111ignore6/marketworld/actions/runs/46703524748) completed with exact state and evidence equality. See performance-baseline.md for actual measurements and limitations.
 
 ### Experimental independent hybrid writer
 
