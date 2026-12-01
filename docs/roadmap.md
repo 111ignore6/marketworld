@@ -229,3 +229,7 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Implement explicit bounded group commit, post-commit acknowledgement, failed-session invalidation and subprocess exit boundary regressions.
 - [ ] Complete group-size throughput/p95 comparison; choose policy based on measured latency budget; automatic request coalescing requires explicit ordering/failure/ack protocol.
 - [ ] Investigate adaptive compression block sizing and new native kernels only after matched workload evidence; independent writer million-scale and production lifecycle remain open.
+
+
+- [x] Group commit measured cross-platform at unchanged FULL/DELETE; 389 tests each, including actual process exit boundary regression, 5.46x/9.67x local throughput at size 256. 
+- [ ] Sustain larger independent-writer runs, compare adaptive group sizes under explicit acknowledgement budget, enforce operator lock/maintenance coordination and resource limits.

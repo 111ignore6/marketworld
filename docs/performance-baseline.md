@@ -537,3 +537,18 @@ V10 final file ~40.02% smaller than V8, V9 ~39.21%; no sidecar/peak measurement.
 ## Explicit group commit candidate
 
 72f7eb6f / f4c1c6ac / a1876afb add bounded (1..256) explicit sequential action groups, one outer SQLite transaction, no receipt returned before successful commit. Same FULL/DELETE mode, original per-action hash/identity/receipt logic; no simulated fsync, schema change or weaker sync. Reject conflicting identity/auth and unexpected errors atomically; ordinary rejected orders retain ordinary evidence. Invalidate in-memory handle after failed or uncertain transaction; close/recover before retry. Includes process exit before and after commit, tests for exact sealed/hot retries and rollback; stale lock manually removed only after known child exit. Initial CI type/lint failures fixed. [46728749222](https://github.com/111ignore6/marketworld/actions/runs/46728749222) compares 1/8/32/128/256 commands on same initial V10, 4000 actions/sample, 3 alternating size-order repetitions, exact recovered state and head, group acknowledgement p50/p95 and throughput. Quality and scale comparison pending as of initial write. This is an explicit operator batch API, not transparent independent HTTP request scheduling, per-command latency or power-loss certification.
+
+
+### Group commit measured results
+
+a1876afb [46728749222](https://github.com/111ignore6/marketworld/actions/runs/46728749222) jobs142933936076 Linux /142933935316 Windows, both 389 passed/15 skips/1 warning; default quality 46728749275 383 passed/21 skips/1 warning. Includes actual subprocess abrupt exit before commit and after commit, recovery and idempotent retry. All samples same recovered state/head; 4000 actions per sample, three alternating repetitions. FULL/DELETE unchanged.
+
+| Group size | Linux actions/s | Linux median p95 group ack ms | Windows actions/s | Windows median p95 group ack ms |
+|---:|---:|---:|---:|---:|
+| 1 | 986.968 | 1.263 | 944.478 | 1.251 |
+| 8 | 2869.210 | 3.159 | 3712.211 | 2.431 |
+| 32 | 4205.016 | 8.020 | 6538.997 | 5.960 |
+| 128 | 5121.807 | 25.992 | 8773.130 | 15.593 |
+| 256 | 5391.070 | 48.785 | 9131.088 | 32.048 |
+
+Size 256 vs size 1 ~5.46x Linux/~9.67x Windows. Size 128 retains ~95%/~96% of maximum tested throughput with smaller group acknowledgement delay. Median of per-sample p95, not independent request latency or queue waiting. Size 32 also useful for a low group-latency budget. No automatic size selection yet; actual workload/arrival rate and fill count matter. This is 4k-action local operator group throughput, not million-scale, HTTP, or power-loss certification. Original evidence, receipt, and synchronous setting preserved. Next benchmark sustained multi-cycle groups, then adaptive bounded group scheduling only with explicit fairness/order/ack guarantees.
