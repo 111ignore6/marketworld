@@ -21,3 +21,7 @@ Archive scope is all logical rows in one current V8 DB, not file-page image, not
 ## Compatibility and open gates
 
 Projection v1 is distinct from archive v1. Legacy V8 ZIP remains supported separately. No automatic migration or deletion, no .mwn reclamation yet. Reader and writer on this branch support current V8 schema, not arbitrary future database versions. Historical v4 hash-format compatibility across earlier intermediate development commits needs dedicated fixtures; do not claim all historical development DBs certified. Test on Windows, high-cardinality and multi-tick data, large checkpoints and 1m actions; measure full staging disk/RSS and crash behavior.
+
+## Native implementation compatibility
+
+The optional Rust kernel implements the same v1 packed integer representation, including 65-bit widths, exact byte length and zero padding. It is not a new codec ID, compression backend or format version. Python remains the reference; encoder choice retains the original shortest-candidate tie order. Golden vectors, eager-v1 comparison and differential tests are required for any later replacement.

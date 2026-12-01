@@ -195,3 +195,7 @@ Retain SQLite for active authoritative transactions, identity, idempotency, expe
 ### SN1 implemented archive
 
 The new archive-next/restore-next path is offline and separate from the existing ZIP and reclaim commands. A stored ZIP container carries a frozen versioned column stream and per-table logical digests/counts; restore reconstructs the six V8 tables, rebuilds constraints and indexes, checks original timeline heads and checkpoint digests, validates normal recovery, and publishes only a verified new file. Archive creation also compares every original row and storage class against the independent restore. Archived-run catalog rows are references, not recursively bundled files. Input block budgets and total decoded scalar budgets are not hard RSS/disk ceilings. See storage-next-format-v1.md. No online storage switch.
+
+### Optional native computation boundary
+
+The default reference remains Python. Storage Next now includes an independently built Rust/PyO3 candidate for v1 integer bit packing and unpacking only. Explicit MARKETWORLD_BLOCK_KERNEL=rust selects it; failure does not silently switch algorithms. The Python encoder computes exact candidate lengths before building the chosen representation, with unchanged tie order and v1 bytes. Native compilation is not required in default deployments. Cross-language equivalence and paired performance certification precede promotion; the online SQLite gateway and recovery semantics remain unchanged.

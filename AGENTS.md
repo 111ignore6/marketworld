@@ -126,3 +126,5 @@ Storage Next 正式主开发分支 `work/storage-next`，实现见 `src/marketwo
 SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑归档；旧 archive-db / archive-run / reclaim-run 不改。仅归档目录记录保留外部旧档案引用，不打包历史 ZIP 内容。源库只读，独立恢复原始哈希/语义验证及逐字段相等后发布，不覆盖或自动清理。新 .mwn 尚不能用于 reclaim-run。代码 fc7af11 的基础质量检查 204 passed / 6 optional skips / 1 warning；专用 CI 46573170453 完成（210 passed / 1 warning），普通回归 46573170406 通过。同源 10k 动作：旧 ZIP 975100 B，新 .mwn 707407 B（-27.45%），独立恢复 verified=true；无检查点性能样本。f89c304 基础 CI 46573574105 通过；专用 46573574147 和回归 46573574199 均成功。当前格式详见 docs/storage-next-format-v1.md。SN1 后续门槛：历史兼容 fixture、完整状态指纹/故障注入、Windows、峰值资源与规模认证；不要误标 SN1 全部完成。
 
 本轮：Python 列编码先计算精确候选长度再构造胜者；Rust/PyO3 独立可选 wheel（native/block-kernel）仅处理位打包/解包，兼容 v1 字节。默认 Python；MARKETWORLD_BLOCK_KERNEL=rust 显式选取，缺失/错误不静默回退。Windows/Linux 独立 CI 对同源字节和配对时间进行验收，结果以 artifact 为准。不得因语言替换改变交易规则、证据或引入默认 Rust 工具链。当前交接 docs/iteration-storage-next-native-2026-12-01.md。
+
+本轮最终代码 `cee8b63` 的基础质量 CI 46574667079：211 passed / 18 optional skips / 1 warning，Ruff、Mypy 通过；此前两平台原生 wheel 已编译，未通过整套 CI。最终 native 46574667128、performance 46574667035 待核对；无提速承诺。详见本轮集中交接。

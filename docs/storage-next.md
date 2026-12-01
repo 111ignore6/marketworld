@@ -54,3 +54,5 @@ Zstd 优先不是不可撤销的承诺；按数据和真实代价选择编码。
 ### Native kernel decision
 
 Keep Python as the reference and default. Optional Rust/PyO3 implements bounded v1 bit packing (including 65-bit zigzag deltas); explicit opt-in only. No new core dependency or wire format. A paired same-source benchmark includes Python/native conversion cost and records profiling hotspots separately. Promote only if byte equivalence, malformed input rejection, Windows/Linux, end-to-end performance and installed size justify it. Do not rewrite gateway or replay merely because Python is slower in microbenchmarks.
+
+Native iteration status: code cee8b63, default quality 211 passed / 18 optional skips; Linux and Windows builds succeeded on preceding code but final native tests and paired performance are not yet certified. See docs/iteration-storage-next-native-2026-12-01.md.
