@@ -191,6 +191,7 @@ def compare_engine(
                     for row in rows_at(source, spec, 1, head):
                         store_row(target, spec, row)
             target.put(HEAD, struct.pack(">Q", 0))
+        previous = b""
         started = time.perf_counter()
         for first in range(1, head + 1, group):
             last = min(head, first + group - 1)
@@ -198,7 +199,7 @@ def compare_engine(
             fills = rows_at(source, TABLES[1], first, last)
             then = time.perf_counter()
             with target.write():
-                expected_head = struct.pack(">Q", first - 1) + (events[0][11] or b"")
+                expected_head = struct.pack(">Q", first - 1) + previous
                 if target.get(HEAD) != expected_head:
                     raise RuntimeError("KV head fence differs")
                 for row in events:
@@ -206,6 +207,7 @@ def compare_engine(
                 for row in fills:
                     store_row(target, TABLES[1], row)
                 target.put(HEAD, struct.pack(">Q", last) + events[-1][12], replace=True)
+            previous = events[-1][12]
             times.append(time.perf_counter() - then)
         elapsed = time.perf_counter() - started
         size = target.size()
