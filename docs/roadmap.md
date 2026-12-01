@@ -149,3 +149,8 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [ ] Certify actual shadow codec/catalog tests and compare measured footprint on both operating systems.
 - [ ] Implement shared evidence reader across timeline/trades/idempotency/checkpoint anchors; add sealed receipt locator and schema/version fencing in isolated V9 candidate.
 - [ ] Prove atomic hot-to-sealed migration with unchanged head/receipts/replay, crash recovery, exact state equivalence and verified physical savings before authoritative switch.
+
+- [x] Implement isolated V9 copy transaction with sealed prefix, exact action locator, candidate hot-row removal, version fence and physical compaction.
+- [x] Implement raw hybrid reader and offline verified V8 reconstruction bridge; add cross-boundary, rejected receipt, rollback and full digest/state comparison tests and profile.
+- [ ] Inspect actual Linux/Windows hybrid CI and size/speed measurements; fix any failures and compare scales and block choices.
+- [ ] Wire semantic recovery/receipt/hash/anchor access to a shared evidence interface; certify direct V9 replay and bounded incremental seal + append/fencing before considering production authority.
