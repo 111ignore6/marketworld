@@ -215,7 +215,7 @@ def run_batch(
         else:
             atomic_json(catalog, identity)
         number = 0
-        for case, seed, manifest, information in prepared:
+        for _case, _seed, manifest, information in prepared:
             for entrant in plan.entrants:
                 number += 1
                 descriptor = descriptors[number - 1]
