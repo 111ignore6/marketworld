@@ -130,17 +130,23 @@ def _verify(source: sqlite3.Connection, candidate: sqlite3.Connection, run_id: s
     candidate.execute("BEGIN")
     try:
         reader = EvidenceReader(candidate, run_id)
-        for spec, rows in (
-            (TIMELINE_SPEC, reader.timeline()),
-            (TRADE_SPEC, reader.trades()),
-        ):
-            original = _select_range(source, spec, run_id, 1, reader.head)
-            for left, right in zip_longest(original, rows):
-                if (
-                    left is None or right is None or tuple(left) != right
-                    or tuple(map(type, left)) != tuple(map(type, right))
-                ):
-                    raise SealError("hybrid evidence differs from source")
+        original_events = _select_range(source, TIMELINE_SPEC, run_id, 1, reader.head)
+        original_fills = iter(_select_range(source, TRADE_SPEC, run_id, 1, reader.head))
+
+        def exact(left: object, right: Row) -> bool:
+            return (
+                isinstance(left, tuple) and left == right
+                and tuple(map(type, left)) == tuple(map(type, right))
+            )
+
+        for left, merged in zip_longest(original_events, reader.events()):
+            if merged is None or not exact(left, merged[0]):
+                raise SealError("hybrid timeline differs from source")
+            for fill in merged[1]:
+                if not exact(next(original_fills, None), fill):
+                    raise SealError("hybrid fills differ from source")
+        if next(original_fills, None) is not None:
+            raise SealError("hybrid fills missing from candidate")
         expected = source.execute(
             "SELECT participant_id,action_id,sequence FROM timeline WHERE run_id=? "
             "AND sequence<=? AND participant_id IS NOT NULL AND action_id IS NOT NULL "

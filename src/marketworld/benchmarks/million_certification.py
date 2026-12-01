@@ -23,10 +23,12 @@ from marketworld.benchmarks.profile import _rss_peak_bytes
 from marketworld.storage.archive_next import archive_next, restore_next
 from marketworld.storage.compact_locator import build_compact_locator
 from marketworld.storage.hybrid_candidate import build_hybrid
+from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
 
 STAGES = ("generate", "archive", "restore", "v9", "v10",
           "recover-v8", "recover-restored", "recover-v9", "recover-v10")
+EXTRA_STAGES = ("v9-direct", "recover-v9-direct")
 
 
 def _worker(stage: str, root: Path, pairs: int, codec: str, identifiers: str) -> None:
@@ -52,6 +54,15 @@ def _worker(stage: str, root: Path, pairs: int, codec: str, identifiers: str) ->
             through_sequence=max(1, generated["result"]["head_sequence"] * 9 // 10),
             codec=codec,
         )
+    elif stage == "v9-direct":
+        generated = json.loads((root / "generate.json").read_text(encoding="utf-8"))
+        result = build_hybrid_direct(
+            source, root / "v9-direct.sqlite3", RUN_ID,
+            through_sequence=max(1, generated["result"]["head_sequence"] * 9 // 10),
+            codec=codec,
+        )
+    elif stage == "recover-v9-direct":
+        result = recover_hybrid(root / "v9-direct.sqlite3")
     elif stage == "v10":
         result = build_compact_locator(v9, v10)
     elif stage in ("recover-v8", "recover-restored"):
@@ -70,7 +81,8 @@ def _stage(
     stage: str, root: Path, pairs: int, codec: str, identifiers: str,
 ) -> dict[str, Any]:
     report = root / f"{stage}.json"
-    peak = workspace_bytes(root)
+    initial = workspace_bytes(root)
+    peak = initial
     samples = 0
     started = time.perf_counter()
     # SQLite may create a temporary file during VACUUM/sort. Direct it into the
@@ -99,6 +111,10 @@ def _stage(
     if data["stage"] != stage:
         raise RuntimeError("stage report mismatch")
     data["sampled_workspace_peak_bytes"] = max(peak, workspace_bytes(root))
+    data["initial_workspace_bytes"] = initial
+    data["sampled_additional_workspace_peak_bytes"] = (
+        data["sampled_workspace_peak_bytes"] - initial
+    )
     data["disk_samples"] = samples
     data["subprocess_wall_seconds"] = time.perf_counter() - started
     print(json.dumps(data, sort_keys=True, allow_nan=False), flush=True)
@@ -189,7 +205,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--pairs", type=int, default=500_000)
     parser.add_argument("--codec", choices=("zstd", "deflate", "lz4"), default="zstd")
     parser.add_argument("--identifiers", choices=("short", "long"), default="short")
-    parser.add_argument("--worker", choices=STAGES, help=argparse.SUPPRESS)
+    parser.add_argument("--worker", choices=STAGES + EXTRA_STAGES, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
         _worker(args.worker, args.workdir, args.pairs, args.codec, args.identifiers)
