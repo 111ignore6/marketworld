@@ -128,3 +128,5 @@ SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑
 本轮：Python 列编码先计算精确候选长度再构造胜者；Rust/PyO3 独立可选 wheel（native/block-kernel）仅处理位打包/解包，兼容 v1 字节。默认 Python；MARKETWORLD_BLOCK_KERNEL=rust 显式选取，缺失/错误不静默回退。Windows/Linux 独立 CI 对同源字节和配对时间进行验收，结果以 artifact 为准。不得因语言替换改变交易规则、证据或引入默认 Rust 工具链。当前交接 docs/iteration-storage-next-native-2026-12-01.md。
 
 本轮最终代码 `cee8b63` 的基础质量 CI 46574667079：211 passed / 18 optional skips / 1 warning，Ruff、Mypy 通过；此前两平台原生 wheel 已编译，未通过整套 CI。最终 native 46574667128、performance 46574667035 待核对；无提速承诺。详见本轮集中交接。
+
+原生 Linux 配对实测完成（cee8b63 / 46574667128）：229 passed、Rust 模式专项 23 passed，705489 B 字节流完全一致，编码/解码仅约 1% 改善，不默认启用。热点是行预算、列选择、标量处理与字节读取；下一步扩大到完整批次原生处理。Windows 编译成功但旧 RSS 模块 mypy 失败，已添加平台判断，待复验；Windows RSS 暂报 null。详见本轮报告。

@@ -96,6 +96,8 @@ def _state_fingerprint(state: dict[str, object]) -> str:
 
 def _peak_rss_bytes() -> int | None:
     """Return this process' peak RSS where the platform exposes it."""
+    if sys.platform == "win32":
+        return None
     try:
         import resource
     except ImportError:

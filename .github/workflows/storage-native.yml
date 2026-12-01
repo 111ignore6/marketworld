@@ -7,6 +7,8 @@ on:
       - "src/marketworld/storage/block_kernel.py"
       - "src/marketworld/storage/event_blocks.py"
       - "src/marketworld/benchmarks/native_blocks.py"
+      - "src/marketworld/benchmarks/profile.py"
+      - "src/marketworld/benchmarks/checkpoints.py"
       - "tests/test_block_kernel.py"
       - "tests/test_archive_next.py"
       - ".github/workflows/storage-native.yml"

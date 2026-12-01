@@ -70,6 +70,8 @@ def _latency_summary(samples: Sequence[int]) -> dict[str, int]:
 
 def _rss_peak_bytes() -> int | None:
     """Return process peak RSS where the stdlib exposes it."""
+    if sys.platform == "win32":
+        return None
     try:
         import resource
     except ImportError:
