@@ -46,6 +46,6 @@ marketworld restore-db --archive archives/experiment.zip --output runtime/restor
 ## 4. 验收与下一步
 
 - [代码质量 46567287193](https://github.com/111ignore6/marketworld/actions/runs/46567287193)：Ruff、Mypy 通过；184 passed、1 warning。首次归档提交 Mypy 因 ZipFile.open 返回 IO[bytes] 而失败，已修复。归档测试覆盖源文件不变、恢复凭证/成交回执、禁止覆盖、checksum 错误、体积上限、损坏源证据拒绝。
-- [归档 10k 实测及性能基准 46567287189](https://github.com/111ignore6/marketworld/actions/runs/46567287189)：已触发，完成后读取 archive-create-5k.json 和 archive-restore-5k.json，不根据未完成测试虚报压缩率。
+- [归档 10k 实测及性能基准 46567287189](https://github.com/111ignore6/marketworld/actions/runs/46567287189)：已成功。原数据库 3,350,528 B，ZIP 974,732 B（3.44 倍压缩，减少 70.91%）；创建含验证耗时 1.224 s、还原含验证 1.163 s。恢复 revision 10,000、head 10,004、状态 running、verified=true，源文件保留。该 10k 合成负载结果不能作为百万级归档压缩率承诺；源数据库并未自动删除。最终代码 matched 5k 增量仍为 330.5472 B/action、吞吐 866 actions/s、恢复 5.20 s，进一步表明共享 runner 时延波动显著。
 - [最终代码 100k 复验 46567287236](https://github.com/111ignore6/marketworld/actions/runs/46567287236)：已触发，完成后重新判断回执解码修改对恢复的影响。
 - 下一步：同机器多次交替 A/B；百万动作 V7；整库归档大规模实测与 Windows；基于实际重复字段的 integer dictionary 设计、单 run 归档/验证和显式清理流程。完整审计证据保留。不得自动删除唯一原始副本，不以跳过完整证据验证换取速度。
