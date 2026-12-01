@@ -80,7 +80,7 @@ def compare(root: Path, pairs: int = 50000, repeats: int = 2) -> dict[str, Any]:
         "notes": [
             "Same source, 90% sealed V10, 1024-row Zstd, alternating order.",
             "Native bit and column kernels explicitly disabled in both paths.",
-            "Build includes complete exact raw evidence verification; recover includes semantic replay.",
+            "Build includes exact raw evidence verification; recovery includes semantic replay.",
             "Legacy wrappers are only used on valid generated data; not a production decoder.",
             "File length and state agree; per-width tests separately assert exact packed bytes.",
             "Retained lab copies, no RSS or disk peak assertion.",
