@@ -65,7 +65,10 @@ jobs:
           mkdir -p runtime
           docker exec ${{ job.services.postgres.id }} du -sb /var/lib/postgresql/data > runtime/server-before.txt
           docker exec ${{ job.services.mysql.id }} du -sb /var/lib/mysql >> runtime/server-before.txt
+          docker exec ${{ job.services.mysql.id }} du -sb /var/lib/mysql/mwlab_compare >> runtime/server-before.txt
+          docker exec ${{ job.services.mysql.id }} du -s -B1 /var/lib/mysql/mwlab_compare >> runtime/server-before.txt
           docker stats --no-stream ${{ job.services.postgres.id }} ${{ job.services.mysql.id }} >> runtime/server-before.txt
+          cat runtime/server-before.txt
       - name: Same-source evidence comparison
         run: >-
           python -m marketworld.benchmarks.storage_lab
@@ -77,7 +80,10 @@ jobs:
           mkdir -p runtime
           docker exec ${{ job.services.postgres.id }} du -sb /var/lib/postgresql/data > runtime/server-after.txt
           docker exec ${{ job.services.mysql.id }} du -sb /var/lib/mysql >> runtime/server-after.txt
+          docker exec ${{ job.services.mysql.id }} du -sb /var/lib/mysql/mwlab_compare >> runtime/server-after.txt
+          docker exec ${{ job.services.mysql.id }} du -s -B1 /var/lib/mysql/mwlab_compare >> runtime/server-after.txt
           docker stats --no-stream ${{ job.services.postgres.id }} ${{ job.services.mysql.id }} >> runtime/server-after.txt
+          cat runtime/server-after.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
