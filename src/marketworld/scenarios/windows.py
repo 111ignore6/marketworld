@@ -1,0 +1,252 @@
+"""Versioned JSONL decision windows for arbitrary external participant systems."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
+from typing import Annotated, Any, Literal, TextIO
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.market.models import Side
+from marketworld.participants.service import ActionReceipt, RunManager
+from marketworld.runs.experiment import RunStatus
+from marketworld.scenarios.manifest import MAX_REFERENCE_ACTIONS, ScenarioManifest
+from marketworld.scenarios.randomness import SeededRandomStreams
+from marketworld.scenarios.reference import load_manifest
+from marketworld.storage.sqlite import SQLiteStore
+
+PROTOCOL = "marketworld-decision-window-v1"
+ENTRANT = "entrant"
+PROVIDER = "window-provider"
+MAX_ACTIONS = 16
+MAX_REPLY_CHARS = 65536
+OrderID = Annotated[str, Field(min_length=1, max_length=96, pattern=r"^\S+$")]
+
+
+class WindowModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+
+class Submit(WindowModel):
+    kind: Literal["submit"]
+    order_id: OrderID
+    instrument_id: Annotated[str, Field(min_length=1, max_length=128)]
+    side: Literal["buy", "sell"]
+    price_ticks: Annotated[int, Field(gt=0, le=2**31 - 1)]
+    quantity: Annotated[int, Field(gt=0, le=2**31 - 1)]
+
+
+class Cancel(WindowModel):
+    kind: Literal["cancel"]
+    order_id: OrderID
+
+
+WindowAction = Annotated[Submit | Cancel, Field(discriminator="kind")]
+
+
+class Decision(WindowModel):
+    protocol: Literal["marketworld-decision-window-v1"]
+    round: Annotated[int, Field(gt=0)]
+    observed_revision: Annotated[int, Field(ge=0)]
+    actions: Annotated[tuple[WindowAction, ...], Field(max_length=MAX_ACTIONS)]
+
+
+DecisionProvider = Callable[[dict[str, Any]], str]
+
+
+def _public_receipt(receipt: ActionReceipt) -> dict[str, Any]:
+    # Only the entrant's own receipts are sent, never background credentials.
+    return asdict(receipt)
+
+
+def run_windows(
+    manifest: ScenarioManifest,
+    root: Path,
+    decide: DecisionProvider,
+    run_id: str = "interactive",
+) -> dict[str, Any]:
+    """One entrant, one isolated market, deterministic logical-time arbitration.
+
+    The operator owns the callback. It receives only participant-visible data,
+    must not receive the manifest, seed, provider account or future events.
+    No external participant code runs inside the market engine by default.
+    """
+    canonical = json.dumps(
+        manifest.model_dump(mode="json"), sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    )
+    manifest = ScenarioManifest.model_validate_json(canonical)
+    if manifest.rounds * (MAX_ACTIONS + 4 * len(manifest.instruments)) > MAX_REFERENCE_ACTIONS:
+        raise ValueError("decision-window action budget exceeded")
+    config = manifest.experiment(run_id)
+    root = root.expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=False)
+    (root / "manifest.json").write_text(canonical + "\n", encoding="utf-8")
+    db = root / "market.sqlite3"
+    store = SQLiteStore(db)
+    started = time.perf_counter()
+    entrant_actions = accepted = fills = provider_actions = 0
+    previous_receipts: list[dict[str, Any]] = []
+    try:
+        manager = RunManager(store)
+        run = manager.create_run(config)
+        cash = sum(
+            item.max_price_ticks * item.lot_size * manifest.rounds * 3
+            for item in manifest.instruments
+        )
+        inventory = {
+            item.instrument_id: item.lot_size * manifest.rounds
+            for item in manifest.instruments
+        }
+        provider = manager.authenticate(run_id, manager.register_participant(
+            run_id, PROVIDER, cash, inventory.copy(),
+        ))
+        entrant = manager.authenticate(run_id, manager.register_participant(
+            run_id, ENTRANT, cash, inventory.copy(),
+        ))
+        for event in manifest.events:
+            manager.schedule_scenario_event(run_id, event.event())
+        manager.start_run(run_id)
+        policy = manifest.reference_policy
+        rng = SeededRandomStreams(manifest.seed)
+        mid = {item.instrument_id: item.initial_price_ticks for item in manifest.instruments}
+        for index in range(1, manifest.rounds + 1):
+            tick = index * policy.interval_ticks
+            manager.advance_run(run_id, tick)
+            quotes: list[str] = []
+            for instrument_index, item in enumerate(manifest.instruments):
+                instrument = item.instrument_id
+                move = rng.stream(f"window-mid-v1:{instrument}").randint(
+                    -policy.max_mid_move_ticks, policy.max_mid_move_ticks,
+                )
+                spread = policy.half_spread_ticks
+                midpoint = min(
+                    item.max_price_ticks - spread,
+                    max(item.min_price_ticks + spread, mid[instrument] + move),
+                )
+                mid[instrument] = midpoint
+                if run.snapshot(instrument).trading_halted:
+                    continue
+                for side, price in ((Side.BUY, midpoint - spread),
+                                    (Side.SELL, midpoint + spread)):
+                    order = f"window-{index}-{instrument_index}-{side.value}"
+                    receipt = manager.submit_order(
+                        provider, order, order, instrument, side, price, item.lot_size,
+                    )
+                    provider_actions += 1
+                    if not receipt.accepted:
+                        raise RuntimeError(f"provider quote rejected: {receipt.error_code}")
+                    quotes.append(order)
+            observation = manager.observation(entrant)
+            request = {
+                "protocol": PROTOCOL,
+                "round": index,
+                "tick": tick,
+                "max_actions": MAX_ACTIONS,
+                "observation": asdict(observation),
+                "previous_receipts": previous_receipts,
+            }
+            reply = decide(request)
+            if not isinstance(reply, str) or len(reply) > MAX_REPLY_CHARS:
+                raise ValueError("decision response exceeds protocol budget")
+            decision = Decision.model_validate_json(reply)
+            if (
+                decision.round != index
+                or decision.observed_revision != observation.market_revision
+            ):
+                raise ValueError("decision does not match current observation window")
+            previous_receipts = []
+            for slot, action in enumerate(decision.actions):
+                action_id = f"decision-{index}-{slot}"
+                # Entrant-local IDs cannot collide with operator quote IDs.
+                order_id = "entrant:" + action.order_id
+                if isinstance(action, Submit):
+                    receipt = manager.submit_order(
+                        entrant, action_id, order_id, action.instrument_id,
+                        Side(action.side), action.price_ticks, action.quantity,
+                    )
+                else:
+                    receipt = manager.cancel_order(entrant, action_id, order_id)
+                entrant_actions += 1
+                accepted += int(receipt.accepted)
+                fills += len(receipt.trades)
+                previous_receipts.append(_public_receipt(receipt))
+            # Quotes can have filled against entrant resting orders or actions.
+            # Cancel all quote IDs through the ordinary gateway; a missing/filled
+            # quote is a legitimate durable rejection, not a fabricated success.
+            for order in quotes:
+                manager.cancel_order(provider, order + "-close", order)
+                provider_actions += 1
+        manager.advance_run(run_id, config.duration_ticks)
+        if run.status is not RunStatus.COMPLETED or not store.verify_hash_chain(run_id):
+            raise RuntimeError("interactive experiment did not complete or verify")
+        state = _state_fingerprint(run.export_state(include_journal=False))
+        metrics = asdict(run.evaluate_participant(ENTRANT))
+        market = [asdict(run.snapshot(item.instrument_id)) for item in manifest.instruments]
+    finally:
+        store.close()
+    reopened = SQLiteStore(db)
+    try:
+        recovered = RunManager(reopened).get_run(run_id)
+        if _state_fingerprint(recovered.export_state(include_journal=False)) != state:
+            raise RuntimeError("interactive experiment recovery differs")
+    finally:
+        reopened.close()
+    report = {
+        "protocol": PROTOCOL, "report_version": 1, "run_id": run_id,
+        "scenario_id": manifest.scenario_id,
+        "manifest_sha256": sha256(canonical.encode("utf-8")).hexdigest(),
+        "state_fingerprint": state, "recovery_verified": True,
+        "rounds": manifest.rounds, "entrant_actions": entrant_actions,
+        "entrant_accepted": accepted, "entrant_action_fills": fills,
+        "provider_actions": provider_actions,
+        "independent_metrics": metrics, "market": market,
+        "final_receipts": previous_receipts,
+        "database_bytes": db.stat().st_size,
+        "wall_seconds_including_decisions_and_recovery": time.perf_counter() - started,
+        "scope": "single entrant isolated quote-window-v1; not leaderboard certified",
+    }
+    with (root / "report.json").open("x", encoding="utf-8") as output:
+        json.dump(report, output, indent=2, sort_keys=True, allow_nan=False)
+        output.write("\n")
+    return report
+
+
+def stdio_decider(reader: TextIO, writer: TextIO) -> DecisionProvider:
+    """Synchronous JSONL transport; the operator controls process/time limits."""
+    def decide(request: dict[str, Any]) -> str:
+        writer.write(json.dumps(request, ensure_ascii=False, allow_nan=False) + "\n")
+        writer.flush()
+        line = reader.readline(MAX_REPLY_CHARS + 2)
+        if not line or not line.endswith("\n") or len(line) > MAX_REPLY_CHARS + 1:
+            raise ValueError("missing, incomplete or oversized decision line")
+        return line.rstrip("\n")
+    return decide
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--workdir", type=Path, required=True)
+    parser.add_argument("--run-id", default="interactive")
+    args = parser.parse_args(argv)
+    try:
+        report = run_windows(
+            load_manifest(args.manifest), args.workdir,
+            stdio_decider(sys.stdin, sys.stdout), args.run_id,
+        )
+        print(json.dumps({"type": "completed", "report": report}, allow_nan=False), flush=True)
+    except Exception as exc:
+        parser.exit(2, f"marketworld: {type(exc).__name__}: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
