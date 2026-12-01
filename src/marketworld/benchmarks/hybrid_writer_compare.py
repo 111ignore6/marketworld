@@ -132,7 +132,10 @@ def compare(root: Path, pairs: int, cycles: int, codec: str = "zstd") -> dict[st
         if not store.verify_hash_chain(RUN):
             raise RuntimeError("final V8 hash chain failed")
         expected = _state_fingerprint(manager.get_run(RUN).export_state(include_journal=False))
-    if any(recover_hybrid(path)["runs"][RUN]["state_fingerprint"] != expected for path in (v9, v10)):
+    if any(
+        recover_hybrid(path)["runs"][RUN]["state_fingerprint"] != expected
+        for path in (v9, v10)
+    ):
         raise RuntimeError("final restart state differs")
     report = {
         "initial_actions": pairs * 2, "actions_per_cycle": pairs * 2,
