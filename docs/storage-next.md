@@ -68,3 +68,5 @@ Whole-block measured Linux baseline: bfdbd19, 1.67x projection export and 5.68x 
 ### Restore pipeline stage accounting
 
 The full archive reader verifies the compressed member in the same pass as decoding, before committing the disposable staging transaction. All table inserts are grouped in bounded batches; primary-key order, expected timeline heads, constraints and independent pre/post-recovery logical summaries remain mandatory. No unsafe bulk-load mode. Restore reports per-stage wall time; refuse existing SQLite sidecars. Native projection acceleration is not equivalent to end-to-end restore speed. Previous effba80 Linux/Windows native CI passed; Python remains default until scale and deployment gates.
+
+Restoration measurement: on 5932faa Linux, a 10k-action single Rust full restore took 1.303 s, with 78.14% in combined integrity/recovery and 12.04% decode/insert/commit. Next work must separately profile integrity, hash chain, checkpoint and replay; cross-run timings are not a controlled old/new speedup. Previous effba80 Windows/Linux native acceptance passed. New Windows verification pending at report time.
