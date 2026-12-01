@@ -15,7 +15,7 @@ from typing import Any, cast
 from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.participants.service import RunManager
 from marketworld.storage.event_blocks import Row
-from marketworld.storage.evidence_reader import VERSION, EvidenceReader
+from marketworld.storage.evidence_reader import SUPPORTED_VERSIONS, EvidenceReader
 from marketworld.storage.sealed_range import SealError
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 from marketworld.storage.wire_schema import TIMELINE, TRADES
@@ -40,8 +40,10 @@ class _HybridReadStore(SQLiteStore):
         try:
             self._connection.execute("PRAGMA query_only=ON")
             self._connection.execute("BEGIN")
-            if self._connection.execute("PRAGMA user_version").fetchone()[0] != VERSION:
-                raise StorageError("direct recovery requires isolated schema v9")
+            if self._connection.execute("PRAGMA user_version").fetchone()[0] not in (
+                SUPPORTED_VERSIONS
+            ):
+                raise StorageError("direct recovery requires isolated schema v9 or v10")
             if self._connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise StorageError("hybrid foreign key violation")
             if [tuple(row) for row in self._connection.execute("PRAGMA integrity_check")] != [
@@ -122,25 +124,18 @@ class _HybridReadStore(SQLiteStore):
                         marker = expected
                     if row["participant_id"] is not None and row["action_id"] is not None:
                         if expected <= reader.prefix:
-                            locator = self._connection.execute(
-                                "SELECT sequence FROM sealed_actions WHERE run_id=? "
-                                "AND participant_id=? AND action_id=?",
-                                (run_id, row["participant_id"], row["action_id"]),
-                            ).fetchone()
-                            if locator is None or locator[0] != expected:
+                            if not reader.locator_contains(
+                                row["participant_id"], row["action_id"], expected,
+                            ):
                                 return False
                             locator_count += 1
-                        elif self._connection.execute(
-                            "SELECT 1 FROM sealed_actions WHERE run_id=? "
-                            "AND participant_id=? AND action_id=?",
-                            (run_id, row["participant_id"], row["action_id"]),
-                        ).fetchone() is not None:
+                        elif reader.sealed_action_sequence(
+                            row["participant_id"], row["action_id"],
+                        ) is not None:
                             return False
                     previous = bytes(row["event_hash"])
                     expected += 1
-                count = self._connection.execute(
-                    "SELECT COUNT(*) FROM sealed_actions WHERE run_id=?", (run_id,),
-                ).fetchone()[0]
+                count = reader.locator_count()
                 if (
                     expected <= 1 or expected - 1 != reader.head
                     or previous != reader.head_hash or locator_count != count
