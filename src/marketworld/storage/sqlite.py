@@ -433,6 +433,16 @@ class SQLiteStore:
             for row in rows
         )
 
+    def _existing_action(
+        self, connection: sqlite3.Connection, run_id: str, participant_id: str, action_id: str,
+    ) -> tuple[int, object] | None:
+        row = connection.execute(
+            "SELECT sequence,request_hash FROM timeline "
+            "WHERE run_id=? AND participant_id=? AND action_id=?",
+            (run_id, participant_id, action_id),
+        ).fetchone()
+        return (int(row[0]), row[1]) if row is not None else None
+
     def record_action(
         self,
         run_id: str,
@@ -465,19 +475,13 @@ class SQLiteStore:
                 if expected_head is not None else None
             )
             if not known_absent:
-                existing = connection.execute(
-                    """
-                    SELECT sequence, request_hash FROM timeline
-                    WHERE run_id = ? AND participant_id = ? AND action_id = ?
-                    """,
-                    (run_id, participant_id, action_id),
-                ).fetchone()
+                existing = self._existing_action(connection, run_id, participant_id, action_id)
                 if existing is not None:
-                    if self._decode_request_hash(existing["request_hash"]) != request_hash:
+                    if self._decode_request_hash(existing[1]) != request_hash:
                         raise StorageConflictError(
                             "Idempotency-Key was already used with a different request"
                         )
-                    return int(existing["sequence"])
+                    return existing[0]
 
             sequence, previous_hash = (
                 position if position is not None

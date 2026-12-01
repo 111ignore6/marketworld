@@ -1,0 +1,231 @@
+"""Experimental single-run V9/V10 append authority; never auto-migrate V8."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+from threading import RLock
+from typing import cast
+
+from marketworld.participants.service import RunManager
+from marketworld.storage.evidence_reader import SUPPORTED_VERSIONS, EvidenceReader
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+from marketworld.storage.sqlite import StaleRunError, StorageError
+from marketworld.storage.wire_schema import TRADES
+
+
+class _HybridWriteStore(_HybridReadStore):
+    """One cooperative writer; read caches never survive a snapshot."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = str(path)
+        self._lock = RLock()
+        self._closed = False
+        self._markers = {}
+        self._admitted_reader = None
+        self._verified_registrations = None
+        self._connection = sqlite3.connect(
+            path.as_uri() + "?mode=rw", uri=True, timeout=5.0,
+            isolation_level=None, check_same_thread=False,
+        )
+        self._connection.row_factory = sqlite3.Row
+        try:
+            db = self._connection
+            if db.execute("PRAGMA user_version").fetchone()[0] not in SUPPORTED_VERSIONS:
+                raise StorageError("experimental writer requires V9/V10 candidate")
+            if db.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
+                raise StorageError("experimental writer requires DELETE journal")
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("PRAGMA busy_timeout=5000")
+            with self.snapshot():
+                rows = db.execute("SELECT run_id FROM runs LIMIT 2").fetchall()
+                if len(rows) != 1:
+                    raise StorageError("experimental writer requires exactly one run")
+                reader = EvidenceReader(db, str(rows[0][0]))
+                if not reader.prefix:
+                    raise StorageError("experimental writer requires a sealed prefix")
+                if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                    raise StorageError("hybrid foreign key violation")
+                if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
+                    raise StorageError("hybrid integrity violation")
+        except BaseException:
+            self.close()
+            raise
+
+    def _clear_read_caches(self) -> None:
+        self._admitted_reader = None
+        self._markers.clear()
+        self._verified_registrations = None
+
+    @contextmanager
+    def snapshot(self) -> Iterator[None]:
+        with self._lock:
+            self._ensure_open()
+            if self._connection.in_transaction:
+                yield
+                return
+            self._clear_read_caches()
+            self._connection.execute("PRAGMA query_only=ON")
+            try:
+                self._connection.execute("BEGIN")
+                yield
+            finally:
+                self._connection.rollback()
+                self._clear_read_caches()
+                self._connection.execute("PRAGMA query_only=OFF")
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            self._clear_read_caches()
+            try:
+                with super().transaction() as db:
+                    yield db
+            finally:
+                self._clear_read_caches()
+
+    def create_run(self, run_id: str, config: Mapping[str, object]) -> None:
+        raise StorageError("create runs in V8 before building an experimental candidate")
+
+    @staticmethod
+    def _next_timeline_position(
+        connection: sqlite3.Connection, run_id: str, expected_head: int | None = None,
+    ) -> tuple[int, bytes | None]:
+        row = connection.execute(
+            "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+        ).fetchone()
+        if row is None:
+            raise StorageError("unknown hybrid run")
+        head = int(row[0])
+        digest = bytes(row[1])
+        if expected_head is not None and head != expected_head:
+            raise StaleRunError("stale hybrid timeline head")
+        hot = connection.execute(
+            "SELECT sequence,event_hash FROM timeline WHERE run_id=? "
+            "ORDER BY sequence DESC LIMIT 1", (run_id,),
+        ).fetchone()
+        anchor = hot if hot is not None else connection.execute(
+            "SELECT last_sequence,head_hash FROM sealed_prefix WHERE run_id=?", (run_id,),
+        ).fetchone()
+        if anchor is None or tuple(anchor) != (head, digest):
+            raise StorageError("hybrid append anchor differs from committed head")
+        return head + 1, digest
+
+    def _existing_action(
+        self, connection: sqlite3.Connection, run_id: str, participant_id: str, action_id: str,
+    ) -> tuple[int, object] | None:
+        reader = EvidenceReader(connection, run_id)
+        raw = reader.action(participant_id, action_id)
+        return (cast(int, raw[1]), raw[6]) if raw is not None else None
+
+    def record_action(
+        self, run_id: str, participant_id: str, action_id: str, action_type: str,
+        tick: int, request_hash: str, payload: Mapping[str, object], accepted: bool,
+        response: Mapping[str, object], trades: Sequence[Mapping[str, object]] = (),
+        run_status: str | None = None, *, expected_head: int | None = None,
+        known_absent: bool = False,
+    ) -> int:
+        # The hot UNIQUE index cannot enforce uniqueness against sealed history.
+        if known_absent and expected_head is None:
+            raise ValueError("known-absent action requires an expected head")
+        return super().record_action(
+            run_id, participant_id, action_id, action_type, tick, request_hash,
+            payload, accepted, response, trades, run_status,
+            expected_head=expected_head, known_absent=False,
+        )
+
+    def verify_hash_chain(self, run_id: str) -> bool:
+        with self.snapshot():
+            return super().verify_hash_chain(run_id)
+
+    def iter_timeline(
+        self, run_id: str, batch_size: int = 512, include_trades: bool = False,
+        after_sequence: int = 0,
+    ) -> Iterator[dict[str, object]]:
+        with self.snapshot():
+            yield from super().iter_timeline(run_id, batch_size, include_trades, after_sequence)
+
+    def timeline_record(
+        self, run_id: str, sequence: int, include_trades: bool = True,
+    ) -> dict[str, object] | None:
+        with self.snapshot():
+            return super().timeline_record(run_id, sequence, include_trades)
+
+    def action_record(
+        self, run_id: str, participant_id: str, action_id: str,
+    ) -> dict[str, object] | None:
+        with self.snapshot():
+            return super().action_record(run_id, participant_id, action_id)
+
+    def iter_participant_registration_ids(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[str]:
+        with self.snapshot():
+            yield from super().iter_participant_registration_ids(run_id, through_sequence)
+
+    def iter_trade_records(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[dict[str, object]]:
+        with self.snapshot():
+            yield from super().iter_trade_records(run_id, through_sequence)
+
+    def latest_checkpoint_marker_sequence(self, run_id: str) -> int | None:
+        with self.snapshot():
+            return super().latest_checkpoint_marker_sequence(run_id)
+
+    def participant_fill_rows(
+        self, run_id: str, participant_id: str, first: int, trade_index: int,
+        through: int, limit: int,
+    ) -> list[dict[str, object]]:
+        if (
+            type(first) is not int or type(trade_index) is not int
+            or type(through) is not int or type(limit) is not int
+            or not 1 <= first <= through + 1 or not 0 <= trade_index <= 2**63 - 1
+            or through > 2**63 - 2 or through - first >= 2048
+            or not 1 <= limit <= 257
+        ):
+            raise ValueError("invalid fill range")
+        with self.snapshot():
+            reader = self._reader(run_id)
+            if first > reader.prefix:
+                return super().participant_fill_rows(
+                    run_id, participant_id, first, trade_index, through, limit,
+                )
+            result: list[dict[str, object]] = []
+            for row in reader.trades(first, through):
+                if (row[1] == first and cast(int, row[2]) < trade_index) or (
+                    participant_id not in (row[5], row[6])
+                ):
+                    continue
+                result.append(dict(zip((name for name, _ in TRADES), row, strict=True)))
+                if len(result) == limit:
+                    break
+            return result
+
+
+@contextmanager
+def open_hybrid_manager(path: Path) -> Iterator[RunManager]:
+    """Recover once, then accept writes without a V8 source or replica sync.
+
+    Caller must exclude ALL other writers including offline seal/sync and raw
+    SQLite tools. The lock prevents other cooperative sessions only.
+    """
+    path = path.resolve(strict=True)
+    lock = path.with_name(path.name + ".writer-lock")
+    try:
+        lock.mkdir()
+    except FileExistsError as exc:
+        raise StorageError("hybrid candidate writer lock exists") from exc
+    try:
+        store = _HybridWriteStore(path)
+        try:
+            with store.snapshot():
+                manager = RunManager(store)
+            yield manager
+        finally:
+            store.close()
+    finally:
+        lock.rmdir()
