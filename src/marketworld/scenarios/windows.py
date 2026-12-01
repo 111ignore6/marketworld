@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal, TextIO
 from pydantic import BaseModel, ConfigDict, Field
 
 from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.evaluation.metrics import EvaluationInputError
 from marketworld.market.models import Side
 from marketworld.participants.service import ActionReceipt, RunManager
 from marketworld.runs.experiment import RunStatus
@@ -189,7 +190,14 @@ def run_windows(
         if run.status is not RunStatus.COMPLETED or not store.verify_hash_chain(run_id):
             raise RuntimeError("interactive experiment did not complete or verify")
         state = _state_fingerprint(run.export_state(include_journal=False))
-        metrics = asdict(run.evaluate_participant(ENTRANT))
+        metrics: dict[str, Any] | None = None
+        evaluation_error: str | None = None
+        try:
+            metrics = asdict(run.evaluate_participant(ENTRANT))
+        except EvaluationInputError as exc:
+            # A bankrupt/undefined curve is a valid completed experiment, not
+            # a fabricated metric or a storage failure.
+            evaluation_error = str(exc)
         market = [asdict(run.snapshot(item.instrument_id)) for item in manifest.instruments]
     finally:
         store.close()
@@ -208,7 +216,7 @@ def run_windows(
         "rounds": manifest.rounds, "entrant_actions": entrant_actions,
         "entrant_accepted": accepted, "entrant_action_fills": fills,
         "provider_actions": provider_actions,
-        "independent_metrics": metrics, "market": market,
+        "independent_metrics": metrics, "evaluation_error": evaluation_error, "market": market,
         "final_receipts": previous_receipts,
         "database_bytes": db.stat().st_size,
         "wall_seconds_including_decisions_and_recovery": time.perf_counter() - started,
