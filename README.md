@@ -212,7 +212,7 @@ marketworld archive-next --output archives/full.mwn
 marketworld restore-next --archive archives/full.mwn --output runtime/restored-next.sqlite3
 ```
 
-The default codec is Zstd (install the storage-next extra); `--codec deflate` requires no optional dependency. `archive-next` reads MARKETWORLD_DATABASE_PATH. The versioned .mwn container preserves all six logical V8 tables, checks every raw field against a fresh reconstructed database, and retains the source. The archive directory entries reference external old archives; their contents are not bundled. The new format is not yet accepted by reclaim-run; continue using verified V8 ZIP archives for reclamation. Restore always publishes to a new filename. Default input block budget 8 MiB and 4096 rows; adjust --block-bytes (up to 64 MiB) and --block-rows. The default --max-bytes 2 GiB caps the stored stream and conservative decoded scalar bytes, not physical SQLite/WAL or total process RAM. Staging requires a restored database and its temporary files. Treat archives as private trusted evidence, not signed proof. See [wire format](docs/storage-next-format-v1.md) and [SN1 handoff](docs/iteration-storage-next-sn1-2026-12-01.md).
+The default codec is Zstd (install the storage-next extra); `--codec deflate` requires no optional dependency. `archive-next` reads MARKETWORLD_DATABASE_PATH. The versioned .mwn container preserves all six logical V8 tables, checks every raw field against a fresh reconstructed database, and retains the source. The archive directory entries reference external old archives; their contents are not bundled. The new format can be selected explicitly for terminal-run reclamation via `reclaim-run --format next`; the candidate requires Linux/Windows and scale acceptance before production use. Legacy ZIP remains the default. Restore always publishes to a new filename. Default input block budget 8 MiB and 4096 rows; adjust --block-bytes (up to 64 MiB) and --block-rows. The default --max-bytes 2 GiB caps the stored stream and conservative decoded scalar bytes, not physical SQLite/WAL or total process RAM. Staging requires a restored database and its temporary files. Treat archives as private trusted evidence, not signed proof. See [wire format](docs/storage-next-format-v1.md) and [SN1 handoff](docs/iteration-storage-next-sn1-2026-12-01.md).
 
 
 ### Optional native block kernel
@@ -229,3 +229,28 @@ Storage Next restore results now report `restore_stage_seconds` for manifest, ve
 Archive restore additionally reports `recovery_detail_seconds` (SQLite integrity/FK, hash chain, other recovery). The recovery comparison workflow pins the prior code SHA and checks full exported state across fresh processes on the same offline synthetic source; timing excludes database open and state hashing.
 
 The matching engine now stages touched ledger state and balanced journal entries once per order, applies the prepared result under the exchange lock and retains all existing validations. This does not change durable SQLite semantics. See the latest iteration handoff for verification status and limitations.
+
+
+### Storage Next terminal-run archive and reclaim (candidate)
+
+Stop all writers before archiving or reclaiming. Create a new isolated terminal-run archive:
+
+```bash
+marketworld archive-next --run-id experiment-001 --output archives/experiment-001.mwn
+```
+
+Copy it to a distinct trusted backup file (preferably another device). Preview:
+
+```bash
+marketworld reclaim-run --format next --run-id experiment-001 --archive archives/experiment-001.mwn --backup backups/experiment-001.mwn
+```
+
+Only after acceptance and independent backup retention, append `--apply --confirm-run-id experiment-001` to the same command to delete that run's hot rows. Use `marketworld optimize-db` separately to reclaim physical pages. Existing archives remain untouched. Restore either .mwn copy to a new database with `restore-next`. File equality is not a guarantee against later deletion, device failure or filesystem crash; never use hard links as the two copies.
+
+Synthetic end-to-end measurement (new workspace only):
+
+```bash
+python -m marketworld.benchmarks.reclaim_next --workdir runtime/reclaim-lab --pairs 5000 --codec zstd
+```
+
+This reports hot database/WAL/SHM sizes before reclaim and after physical optimization, both cold copies' sizes, and recovery equivalence from the backup. It intentionally retains the restored verification database and reports; the reported steady-state hot+cold total excludes those artifacts. No automatic production cleanup.
