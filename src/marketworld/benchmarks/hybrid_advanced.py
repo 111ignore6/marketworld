@@ -16,9 +16,11 @@ from random import Random
 from typing import Any
 
 from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.benchmarks.profile import percentile
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
+from marketworld.runs.checkpoint import CheckpointError
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.storage.compact_locator import build_compact_locator
 from marketworld.storage.evidence_reader import EvidenceReader
@@ -29,7 +31,9 @@ from marketworld.storage.sqlite import SQLiteStore
 RUN_ID = "advanced-hybrid"
 
 
-def _generate(path: Path, pairs: int, identifiers: str) -> int:
+def _generate(
+    path: Path, pairs: int, identifiers: str, report: dict[str, Any] | None = None,
+) -> int:
     store = SQLiteStore(path)
     try:
         manager = RunManager(store)
@@ -44,20 +48,61 @@ def _generate(path: Path, pairs: int, identifiers: str) -> int:
             RUN_ID, "seller", positions={spec.instrument_id: pairs // 4 + 1 for spec in specs},
         ))
         manager.start_run(RUN_ID)
+        samples: list[int] = []
+        fills = 0
+        started = time.perf_counter()
         for index in range(pairs):
             instrument = specs[index % 4].instrument_id
             for principal, side in ((seller, Side.SELL), (buyer, Side.BUY)):
                 label = f"{side.value}-action-{index}"
                 action = sha512(label.encode()).hexdigest() if identifiers == "long" else label
+                sample = report is not None and index % 128 == 0
+                before = time.perf_counter_ns() if sample else 0
                 receipt = manager.submit_order(
                     principal, action, f"{side.value}-order-{index}",
                     instrument, side, 100, 1,
                 )
+                if sample:
+                    samples.append(time.perf_counter_ns() - before)
                 if not receipt.accepted:
                     raise RuntimeError("synthetic action rejected")
+                fills += len(receipt.trades)
+        elapsed = time.perf_counter() - started
+        if fills != pairs:
+            raise RuntimeError("unexpected synthetic fill count")
         manager.advance_run(RUN_ID, 2)
-        manager.checkpoint_run(RUN_ID)
-        return store.timeline_head_sequence(RUN_ID)
+        checkpoint_error = None
+        checkpoint_started = time.perf_counter()
+        try:
+            manager.checkpoint_run(RUN_ID)
+        except CheckpointError as exc:
+            if report is None:
+                raise
+            checkpoint_error = str(exc)
+        checkpoint_seconds = time.perf_counter() - checkpoint_started
+        head = store.timeline_head_sequence(RUN_ID)
+        if report is not None:
+            run = manager.get_run(RUN_ID)
+            if run.market_revision != 2 * pairs:
+                raise RuntimeError("unexpected market revision")
+            report.update({
+                "durable_actions": 2 * pairs,
+                "fills": fills,
+                "durable_action_seconds": elapsed,
+                "durable_actions_per_second": 2 * pairs / elapsed,
+                "latency_samples": len(samples),
+                "sampled_p50_ns": percentile(samples, 50),
+                "sampled_p95_ns": percentile(samples, 95),
+                "sampled_p99_ns": percentile(samples, 99),
+                "checkpoint_seconds": checkpoint_seconds,
+                "checkpoint_error": checkpoint_error,
+                "checkpoint_written": checkpoint_error is None,
+                "head_sequence": head,
+                "live_state_fingerprint": _state_fingerprint(
+                    run.export_state(include_journal=False)
+                ),
+            })
+        return head
     finally:
         store.close()
 
