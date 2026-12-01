@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, BinaryIO
+from typing import IO, Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from marketworld.participants.service import RunManager
@@ -33,12 +34,12 @@ def _destination(path: Path) -> Path:
 def _publish(staged: Path, destination: Path) -> None:
     # Same-directory staging + hard link: atomically publish without overwrite,
     # including a race with another operator. Fail closed on unsupported filesystems.
-    with staged.open("rb") as stream:
+    with staged.open("r+b") as stream:
         os.fsync(stream.fileno())
     os.link(staged, destination)
 
 
-def _digest(stream: BinaryIO, limit: int, target: BinaryIO | None = None) -> tuple[int, str]:
+def _digest(stream: IO[bytes], limit: int, target: IO[bytes] | None = None) -> tuple[int, str]:
     digest = sha256()
     total = 0
     while chunk := stream.read(CHUNK_SIZE):
@@ -111,7 +112,7 @@ def _manifest(archive: ZipFile, max_bytes: int) -> dict[str, Any]:
 
 
 def _verify_stream(
-    archive: ZipFile, manifest: dict[str, Any], target: BinaryIO | None = None
+    archive: ZipFile, manifest: dict[str, Any], target: IO[bytes] | None = None
 ) -> None:
     with archive.open(DB_MEMBER) as stream:
         size, fingerprint = _digest(stream, manifest["database_bytes"], target)
@@ -121,6 +122,7 @@ def _verify_stream(
 
 def archive_database(source: Path, output: Path) -> dict[str, object]:
     """Create and verify a compressed SQLite backup without modifying the source."""
+    started = time.perf_counter()
     source = source.resolve(strict=True)
     if not source.is_file():
         raise StorageError("archive source must be an existing database file")
@@ -160,6 +162,7 @@ def archive_database(source: Path, output: Path) -> dict[str, object]:
         "archive_bytes": archive_bytes,
         "compression_ratio": size / archive_bytes,
         "source_retained": True,
+        "elapsed_seconds": time.perf_counter() - started,
     }
 
 
@@ -167,6 +170,7 @@ def restore_database(
     source: Path, output: Path, max_bytes: int = DEFAULT_MAX_RESTORE_BYTES
 ) -> dict[str, object]:
     """Restore a trusted archive to a new file after checksum and replay validation."""
+    started = time.perf_counter()
     if type(max_bytes) is not int or max_bytes <= 0:
         raise ValueError("max_bytes must be a positive integer")
     output = _destination(output)
@@ -185,4 +189,5 @@ def restore_database(
         "database_bytes": output.stat().st_size,
         "runs": runs,
         "verified": True,
+        "elapsed_seconds": time.perf_counter() - started,
     }

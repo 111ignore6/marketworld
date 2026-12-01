@@ -1456,7 +1456,7 @@ class SQLiteStore:
         if not isinstance(stored, bytes) or stored[:1] != b"\x01":
             raise StorageError("unsupported compact receipt encoding")
         revision, end = cls._decode_uvarint(memoryview(stored), 1)
-        if end != len(stored) or stored[1:] != cls._encode_uvarint(revision):
+        if end != len(stored) or (end > 2 and stored[-1] == 0):
             raise StorageError("noncanonical compact receipt encoding")
         return f'{{"market_revision":{revision}}}'
 
