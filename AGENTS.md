@@ -111,3 +111,5 @@ H. profile v5 已提供 matched、resting、cancel、multi 四种小规模负载
 推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md，以及最新的 docs/iteration-run-archive-2026-12-01.md。此前 schema v7 与整库归档见 docs/iteration-storage-archive-2026-12-01.md。多负载基准历史见 docs/iteration-workload-matrix-2026-12-01.md。检查点调度历史见 docs/iteration-checkpoint-scheduler-2026-12-01.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。
 
 本轮候选分支 `work/run-archive-storage-lab`：单 run 归档与独立字典编码实验，代码提交 `5d05d65`；Ruff、Mypy 和 pytest 187 passed、1 warning。产品 SQLite schema 仍为 v7；字典实验仅对隔离成交表进行物理布局对比，不修改源库。性能结果以当前 CI artifact 为准。尚未实现热库自动清理，不得删除任何唯一原始证据。
+
+最新候选：`work/timeline-layout-lab` 基于 V8 回收实现。V8 代码 `7ed2ee0` 质量与端到端性能检查通过（189 tests / 1 warning）。10k 动作回收后热库 3,391,488→53,248 B；两份 ZIP 各 971,311 B，合计 1,995,870 B，不含临时空间。禁止自动清理；仅停写者、双副本验证、全字段一致、显式确认后允许回收。Schema 仍为 V8；布局实验不改产品存储。当前报告见 `docs/iteration-timeline-layout-2026-12-01.md`。

@@ -92,4 +92,6 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Per-run terminal archive export with source-head equality, isolated run restore and source preservation tests.
 - [x] Offline dictionary-coded trade layout experiment; no production schema migration.
 - [ ] Measure dictionary layout under larger and heterogeneous identifiers; certify whole-product effect before migration.
-- [ ] Design explicit verified archive-based hot-store reclamation; no automatic deletion.
+- [x] Implement explicit verified archive-based hot-store reclamation; 10k CI round trip passed, no automatic deletion.
+- [ ] Certify Windows and million-action archive/reclamation, including staging peak disk.
+- [x] Implement isolated timeline/trades/idempotency dictionary layout comparison with exact rows and repeated measurements; production migration remains pending.

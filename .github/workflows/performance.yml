@@ -31,7 +31,7 @@ jobs:
           python -m marketworld.benchmarks.profile --pairs 1000 --workload matched --json-output artifacts/performance-profile-matched-1k.json
           python -m marketworld.benchmarks.profile --pairs 1000 --workload resting --json-output artifacts/performance-profile-resting-1k.json
           python -m marketworld.benchmarks.profile --pairs 1000 --workload cancel --json-output artifacts/performance-profile-cancel-1k.json
-          python -m marketworld.benchmarks.profile --pairs 1000 --workload multi --json-output artifacts/performance-profile-multi-1k.json
+          python -m marketworld.benchmarks.profile --pairs 1000 --workload multi --database "$RUNNER_TEMP/mw-layout-multi.sqlite3" --json-output artifacts/performance-profile-multi-1k.json
           python -m marketworld.benchmarks.profile --pairs 5000 --workload matched --database "$RUNNER_TEMP/mw-archive-source.sqlite3" --json-output artifacts/performance-profile-matched-5k.json
           MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/mw-archive-source.sqlite3" python -m marketworld.cli archive-db --output "$RUNNER_TEMP/mw-archive.zip" > artifacts/archive-create-5k.json
           python -m marketworld.cli restore-db --archive "$RUNNER_TEMP/mw-archive.zip" --output "$RUNNER_TEMP/mw-archive-restored.sqlite3" > artifacts/archive-restore-5k.json
@@ -40,6 +40,8 @@ jobs:
           MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/mw-archive-source.sqlite3" python -m marketworld.cli archive-run --run-id profile-persisted --output "$RUNNER_TEMP/mw-single.zip" > artifacts/archive-single-create-5k.json
           python -m marketworld.cli restore-db --archive "$RUNNER_TEMP/mw-single.zip" --output "$RUNNER_TEMP/mw-single-restored.sqlite3" > artifacts/archive-single-restore-5k.json
           python -m marketworld.benchmarks.storage_dictionary --database "$RUNNER_TEMP/mw-single-restored.sqlite3" --json-output artifacts/storage-dictionary-5k.json
+          python -m marketworld.benchmarks.storage_layout --database "$RUNNER_TEMP/mw-single-restored.sqlite3" --json-output artifacts/storage-layout-matched-5k.json
+          python -m marketworld.benchmarks.storage_layout --database "$RUNNER_TEMP/mw-layout-multi.sqlite3" --json-output artifacts/storage-layout-multi-1k.json
           cp "$RUNNER_TEMP/mw-single.zip" "$RUNNER_TEMP/mw-single-backup.zip"
           stat --format='%s' "$RUNNER_TEMP/mw-archive-source.sqlite3" > artifacts/reclaim-before-bytes.txt
           MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/mw-archive-source.sqlite3" python -m marketworld.cli reclaim-run --run-id profile-persisted --archive "$RUNNER_TEMP/mw-single.zip" --backup "$RUNNER_TEMP/mw-single-backup.zip" > artifacts/reclaim-preview.json
