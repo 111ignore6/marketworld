@@ -207,3 +207,8 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Default quality 351 passed after lint/type fixes; prior v2 and indexed history advanced cross-platform CI passed.
 - [ ] Confirm new full cross-platform CLI resume/demo, add real model/version provenance, mid-trial decision replay design and operator API/resource isolation.
 - [ ] Read second million final report before claiming new performance gains; target durable throughput and online seal separately.
+
+- [x] Previous batch operator resume/status/rank cross-platform integration passed (357 tests).
+- [x] Fenced append removes redundant identity SELECT; paired cross-platform 20k tests (359 passed, +15.93%/+1.60% throughput).
+- [x] Implement same-head offline V9/V10 incremental prefix extension with transactional exact evidence verification and rollback tests; 100k comparison started, final validation pending.
+- [ ] Extend isolated candidate to accept new durable suffix, certify crash/rollback and unchanged original proof; no promotion until gate passes.

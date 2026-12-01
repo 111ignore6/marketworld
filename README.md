@@ -383,3 +383,13 @@ python -m marketworld.scenarios.batch --plan examples/information-batch-plan.jso
 New workspaces contain an operator-only batch-identity.json, one atomic result.json per attempted trial, a derived trials.jsonl and final batch-report.json. Resume requires the identical plan and canonical seeded manifest/information fingerprints. Completed/failed/timed-out trials are retained; an existing trial directory without a terminal result becomes interrupted (unknown elapsed time, no metrics), and only unstarted trials execute. Completed result records are cross-checked against the saved world report and DB existence, not a new full semantic verification. No recovery of a running agent's internal state or automatic retry. Legacy workspaces without this catalog cannot resume. A leftover .operator-lock requires operator confirmation that prior controller and descendants have exited before manual removal; never remove it to start competing controllers. The directory must be private and operator-trusted.
 
 The final report adds case_comparisons: five independent metric rankings by mean over the same seeds only when the entire case cohort is scored; ties share competition rank. Incomplete cohorts retain coverage and descriptive jointly scored paired differences/wins/ties/losses but receive no ranking. No composite or cross-case rank, inference, or official competition certification. status is a read-only best-effort snapshot and can be used while a batch runs.
+
+### Incremental sealing (offline candidate only)
+
+The existing isolated V9/V10 candidate can advance its sealed prefix against the exact same committed single-run V8 source using `marketworld.storage.hybrid_incremental.extend_sealed_prefix`. This is an explicit research API, not a production writer: a single rollback-safe transaction preserves the old compressed blocks, builds only newly sealed ranges, compares original hot evidence before deletion, validates all raw evidence, exact locator mappings, metadata, catalog coverage and FK/integrity before committing. No V8 mutation, clone, VACUUM or automatic migration. Freed pages remain reusable inside SQLite; file length need not decrease. Compare against a fresh direct build:
+
+```bash
+python -m marketworld.benchmarks.incremental_seal_compare --workdir runtime/incremental-v10 --pairs 50000 --compact
+```
+
+Use only offline operator-owned candidate files. Full verification remains O(history); live append and delta-only certification are future work.
