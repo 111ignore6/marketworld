@@ -85,6 +85,8 @@ def _compare(source: sqlite3.Connection, restored: Path) -> None:
 def _manifest(package: ZipFile, max_bytes: int) -> dict[str, Any]:
     if sorted(package.namelist()) != sorted([MEMBER, MANIFEST]):
         raise StorageError("invalid Storage Next member layout")
+    if any(package.getinfo(name).compress_type != ZIP_STORED for name in (MEMBER, MANIFEST)):
+        raise StorageError("outer Storage Next ZIP members must be stored")
     if package.getinfo(MANIFEST).file_size > CHUNK_SIZE:
         raise StorageError("manifest exceeds size limit")
     manifest = json.loads(package.read(MANIFEST))
@@ -101,7 +103,23 @@ def _manifest(package: ZipFile, max_bytes: int) -> dict[str, Any]:
         or set(manifest["tables"]) != {spec[0] for spec in ARCHIVE_TABLES}
     ):
         raise StorageError("invalid Storage Next manifest")
+    for entry in manifest["tables"].values():
+        if (
+            not isinstance(entry, dict) or set(entry) != {"rows", "sha256"}
+            or type(entry["rows"]) is not int or entry["rows"] < 0
+            or not _is_sha256(entry["sha256"])
+        ):
+            raise StorageError("invalid Storage Next table manifest")
+    if not _is_sha256(manifest["stream_sha256"]):
+        raise StorageError("invalid Storage Next stream digest")
     return manifest
+
+
+def _is_sha256(value: object) -> bool:
+    return (
+        isinstance(value, str) and len(value) == 64
+        and all(char in "0123456789abcdef" for char in value)
+    )
 
 
 def _restore_to(source: Path, staged: Path, max_bytes: int) -> dict[str, Any]:

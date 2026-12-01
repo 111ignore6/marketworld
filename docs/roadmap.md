@@ -4,7 +4,7 @@
 
 ## Current delivery sequence
 - [x] SN0: same-evidence row/column and codec comparison; 204 tests with optional codecs; 10k/20k action projections verified.
-- [ ] SN1: freeze format contract, bounded block builder, complete archive including metadata and checkpoints, standalone exact restoration and corruption/compatibility tests.
+- [ ] SN1: complete production acceptance of the logical archive. Initial implementation delivered: frozen field schema, row/byte-bounded builder, full six-table archive, exact standalone restore, corruption and no-overwrite tests. Remaining: historical-format fixtures, full state fingerprint and fault-injection certification, large-scale and Windows validation, then explicitly integrate with reclamation.
 - [ ] SN2: scale and efficiency certification; same-source Parquet/Vortex candidates, block sizes and codec levels, multi-tick/high-cardinality and 100k/1m workloads, Windows, peak RAM and disk.
 - [ ] SN3: transactional sealing, unified reads and idempotency, crash injection, migration/rollback and controlled gateway/recovery A/B.
 - [ ] SN4: promote only after full acceptance, deliver documented migration and compatibility path; continue market/scenario/evaluation development in parallel where independent.

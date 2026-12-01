@@ -180,7 +180,7 @@ Stop writers first. Three repeated, rotated-order physical layouts compare TEXT,
 
 ### Storage Next — primary storage development line
 
-Storage Next is the approved next-generation storage direction. Its first delivered component compares adaptive column encoding and typed row encoding with Deflate, Zstandard and LZ4 on exactly the same SQLite timeline/trade evidence. The current implementation is an evidence-block prototype, not yet a full verified archive or the online authoritative store. Zstandard is the initial preferred cold codec; the other codecs remain comparison candidates. The current V8 write path remains authoritative until the promotion gates in [docs/storage-next.md](docs/storage-next.md) pass.
+Storage Next is the approved next-generation storage direction. Its first delivered component compares adaptive column encoding and typed row encoding with Deflate, Zstandard and LZ4 on exactly the same SQLite timeline/trade evidence. SN1 adds full logical database archives and standalone verified restoration; the new format is not yet the online authoritative store or a reclamation input. Zstandard is the initial preferred cold codec; the other codecs remain comparison candidates. The current V8 write path remains authoritative until the promotion gates in [docs/storage-next.md](docs/storage-next.md) pass.
 
 ```bash
 python -m pip install -e ".[storage-next]"
@@ -188,3 +188,14 @@ python -m marketworld.benchmarks.event_blocks --database runtime/marketworld.sql
 ```
 
 Stop writers before running. Use a disposable test database or a verified standalone archive restore. See [the iteration handoff](docs/iteration-storage-next-2026-12-01.md) for limitations, validation and next gates. The default installation does not require either optional codec.
+
+### Storage Next full logical archive (SN1)
+
+Stop all writers. Use a schema-v8 database and a local filesystem supporting hard links.
+
+```bash
+marketworld archive-next --output archives/full.mwn
+marketworld restore-next --archive archives/full.mwn --output runtime/restored-next.sqlite3
+```
+
+The default codec is Zstd (install the storage-next extra); `--codec deflate` requires no optional dependency. `archive-next` reads MARKETWORLD_DATABASE_PATH. The versioned .mwn container preserves all six logical V8 tables, checks every raw field against a fresh reconstructed database, and retains the source. The archive directory entries reference external old archives; their contents are not bundled. The new format is not yet accepted by reclaim-run; continue using verified V8 ZIP archives for reclamation. Restore always publishes to a new filename. Default input block budget 8 MiB and 4096 rows; adjust --block-bytes (up to 64 MiB) and --block-rows. The default --max-bytes 2 GiB caps the stored stream and conservative decoded scalar bytes, not physical SQLite/WAL or total process RAM. Staging requires a restored database and its temporary files. Treat archives as private trusted evidence, not signed proof. See [wire format](docs/storage-next-format-v1.md) and [SN1 handoff](docs/iteration-storage-next-sn1-2026-12-01.md).

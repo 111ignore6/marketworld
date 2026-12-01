@@ -1,8 +1,9 @@
 import io
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
@@ -93,5 +94,44 @@ def test_source_schema_extension_refused(tmp_path: Path) -> None:
         db.execute("CREATE TABLE unexpected (x TEXT)")
         db.commit()
     with pytest.raises(StorageError, match="unrecognized source tables"):
+        archive_next(source, output, codec="deflate")
+    assert not output.exists()
+
+
+def test_invalid_table_manifest_and_outer_codec_refused(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "full.mwn"
+    bad = tmp_path / "bad.mwn"
+    output = tmp_path / "bad.sqlite3"
+    run_profile(source, pairs=2)
+    archive_next(source, archive, codec="deflate")
+    with ZipFile(archive) as original, ZipFile(bad, "w") as modified:
+        manifest = json.loads(original.read("manifest.json"))
+        manifest["tables"]["timeline"]["rows"] = True
+        modified.writestr("manifest.json", json.dumps(manifest))
+        modified.writestr("evidence.mwa", original.read("evidence.mwa"))
+    with pytest.raises(StorageError, match="table manifest"):
+        restore_next(bad, output)
+    assert not output.exists()
+    with ZipFile(archive) as original, ZipFile(bad, "w", compression=ZIP_DEFLATED) as modified:
+        for name in original.namelist():
+            modified.writestr(name, original.read(name))
+    with pytest.raises(StorageError, match="must be stored"):
+        restore_next(bad, output)
+    assert not output.exists()
+
+
+def test_corrupt_source_checkpoint_refused(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    output = tmp_path / "full.mwn"
+    run_profile(source, pairs=2)
+    store = SQLiteStore(source)
+    try:
+        RunManager(store).checkpoint_run("profile-persisted")
+        with store.transaction() as db:
+            db.execute("UPDATE checkpoints SET state_blob = ?", (b"corrupt",))
+    finally:
+        store.close()
+    with pytest.raises(StorageError, match="checkpoint digest mismatch"):
         archive_next(source, output, codec="deflate")
     assert not output.exists()

@@ -45,6 +45,8 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 | src/marketworld/settings.py | API/CLI 共享运行设置与检查点调度环境变量 | test_settings.py |
 | src/marketworld/benchmarks/profile.py | matched/resting/cancel/multi 市场形态的吞吐、存储与恢复基线 | test_benchmark_profile.py |
 | src/marketworld/benchmarks/checkpoints.py | 检查点创建、压缩、完整重放与后缀恢复对比 | test_checkpoint_benchmark.py |
+| src/marketworld/storage/wire_schema.py | 冻结 v1 字段/表 tag | test_archive_next.py |
+| src/marketworld/storage/archive_next.py | 完整逻辑归档、独立验证恢复、无覆盖发布 | test_archive_next.py |
 | src/marketworld/storage/event_blocks.py | Storage Next 分块编码、校验、有限制的解码 | test_event_blocks.py |
 | src/marketworld/benchmarks/event_blocks.py | 同源行式/列式与压缩算法实测 | test_event_blocks.py |
 | docs/storage-next.md | 当前主路线、兼容契约、阶段门槛 | 与实现及测试同步 |
@@ -113,10 +115,12 @@ H. profile v5 已提供 matched、resting、cancel、multi 四种小规模负载
 - 提交代码、测试、文档；不要自动合并 main，不要提交环境/数据库/密钥。
 - 每次交接报告只需一个文档：实际变更、提交号、测试结果（命令/环境/通过失败数量）、性能数据、仍有的问题及下一步最优任务。不要把规划写成已经实现。
 
-推荐先读 docs/storage-next.md（当前架构决策和交付门槛）、docs/architecture.md、docs/roadmap.md，以及最新迭代报告 docs/iteration-storage-next-2026-12-01.md。经济与参赛约束见 docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md；性能历史见 docs/performance-baseline.md。旧迭代报告作为历史证据，不能覆盖当前契约。
+推荐先读 docs/storage-next.md（当前架构决策和交付门槛）、docs/architecture.md、docs/roadmap.md，以及最新迭代报告 docs/iteration-storage-next-sn1-2026-12-01.md 和格式规范 docs/storage-next-format-v1.md。经济与参赛约束见 docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md；性能历史见 docs/performance-baseline.md。旧迭代报告作为历史证据，不能覆盖当前契约。
 
 历史迭代 `work/run-archive-storage-lab`：单 run 归档与独立字典编码实验，代码提交 `5d05d65`；Ruff、Mypy 和 pytest 187 passed、1 warning。产品 SQLite schema 仍为 v7；字典实验仅对隔离成交表进行物理布局对比，不修改源库。性能结果以当前 CI artifact 为准。尚未实现热库自动清理，不得删除任何唯一原始证据。
 
 历史迭代：`work/timeline-layout-lab` 基于 V8 回收实现。V8 代码 `7ed2ee0` 质量与端到端性能检查通过（189 tests / 1 warning）。10k 动作回收后热库 3,391,488→53,248 B；两份 ZIP 各 971,311 B，合计 1,995,870 B，不含临时空间。禁止自动清理；仅停写者、双副本验证、全字段一致、显式确认后允许回收。Schema 仍为 V8；布局实验不改产品存储。当前报告见 `docs/iteration-timeline-layout-2026-12-01.md`。
 
 Storage Next 正式主开发分支 `work/storage-next`，实现见 `src/marketworld/storage/event_blocks.py` 和 `src/marketworld/benchmarks/event_blocks.py`。代码提交 `e2358fc`：基础 Ruff/Mypy/pytest 200 passed、4 skipped（未安装可选 codec）、1 warning；专用 workflow 46571687940 安装 storage-next extra，204 passed / 1 warning，性能测试完成；列式 Zstd 真实合成负载 10000/20000 动作分别 705668/1412424 B，仅 timeline 和 action_trades 投影，不可视作完整归档。原始 SQLite V8、归档/回收流程及交易规则不变。事件块仅含 timeline/action_trades，绝不是可独立还原的完整档案；禁止据此删除原始数据库。完整交接 `docs/iteration-storage-next-2026-12-01.md`。
+
+SN1 当前实现：`archive-next` / `restore-next`，V8 六张表的完整逻辑归档；旧 archive-db / archive-run / reclaim-run 不改。仅归档目录记录保留外部旧档案引用，不打包历史 ZIP 内容。源库只读，独立恢复原始哈希/语义验证及逐字段相等后发布，不覆盖或自动清理。新 .mwn 尚不能用于 reclaim-run。代码 fc7af11 的基础质量检查 204 passed / 6 optional skips / 1 warning；专用 CI 的测试阶段已通过，最终规模数据见对应 artifact。当前格式详见 docs/storage-next-format-v1.md。SN1 后续门槛：历史兼容 fixture、完整状态指纹/故障注入、Windows、峰值资源与规模认证；不要误标 SN1 全部完成。
