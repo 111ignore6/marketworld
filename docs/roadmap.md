@@ -144,3 +144,8 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Implement terminal-run .mwn archive, explicit format-aware transactional reclaim, exact typed evidence comparison and synthetic dual-copy reclamation profile.
 - [ ] Certify rollback, nonterminal/schema/metadata rejection, actual physical page savings, independent backup restore and legacy regressions on Linux/Windows; do not use real data before acceptance.
 - [ ] Improve per-run archive staging footprint and design online transactional sealed prefixes (SN3); no automatic evidence removal.
+
+- [x] Implement SN3.0 bounded single-run range codec, atomic contiguous shadow catalog, source equality and fault injection tests, size/timing projection workflow.
+- [ ] Certify actual shadow codec/catalog tests and compare measured footprint on both operating systems.
+- [ ] Implement shared evidence reader across timeline/trades/idempotency/checkpoint anchors; add sealed receipt locator and schema/version fencing in isolated V9 candidate.
+- [ ] Prove atomic hot-to-sealed migration with unchanged head/receipts/replay, crash recovery, exact state equivalence and verified physical savings before authoritative switch.
