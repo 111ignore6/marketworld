@@ -10,6 +10,9 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from marketworld.storage.archive import _destination, _publish
 
 from marketworld.storage.sealed_range import (
     RangeBlock,
@@ -145,7 +148,7 @@ def verify_catalog(
     return last
 
 
-def build_shadow(
+def _build_staged_shadow(
     source_path: Path,
     catalog_path: Path,
     run_id: str,
@@ -197,3 +200,32 @@ def build_shadow(
         "verified": True,
         "source_rows_retained": True,
     }
+
+
+def build_shadow(
+    source_path: Path,
+    catalog_path: Path,
+    run_id: str,
+    *,
+    through_sequence: int,
+    block_rows: int = 1024,
+    codec: str = "deflate",
+) -> dict[str, int | str | bool]:
+    """Publish a new verified shadow file, leaving no public partial catalog on failure."""
+    catalog_path = _destination(catalog_path)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(str(catalog_path) + suffix)
+        if sidecar.exists() or sidecar.is_symlink():
+            raise FileExistsError(f"refusing existing SQLite sidecar {sidecar}")
+    with TemporaryDirectory(prefix=".mw-seal-", dir=catalog_path.parent) as directory:
+        staged = Path(directory) / "shadow.sqlite3"
+        result = _build_staged_shadow(
+            source_path, staged, run_id, through_sequence=through_sequence,
+            block_rows=block_rows, codec=codec,
+        )
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = Path(str(catalog_path) + suffix)
+            if sidecar.exists() or sidecar.is_symlink():
+                raise FileExistsError(f"refusing existing SQLite sidecar {sidecar}")
+        _publish(staged, catalog_path)
+    return result
