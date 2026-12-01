@@ -13,10 +13,14 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from marketworld.evaluation.metrics import METRIC_DEFINITIONS
-from marketworld.scenarios.manifest import MAX_MANIFEST_BYTES, ScenarioManifest
+from marketworld.scenarios.manifest import (
+    MAX_MANIFEST_BYTES,
+    MAX_REFERENCE_ACTIONS,
+    ScenarioManifest,
+)
 from marketworld.scenarios.process_decider import DecisionTimeout, ProcessDecider
 from marketworld.scenarios.reference import load_manifest
-from marketworld.scenarios.windows import run_windows
+from marketworld.scenarios.windows import MAX_ACTIONS, run_windows
 
 MAX_TRIALS = 128
 ID = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
@@ -61,6 +65,8 @@ class BatchPlan(BatchModel):
             raise ValueError("duplicate case ID")
         if len({entrant.entrant_id for entrant in self.entrants}) != len(self.entrants):
             raise ValueError("duplicate entrant ID")
+        if len({entrant.timeout_seconds for entrant in self.entrants}) != 1:
+            raise ValueError("entrants must share the same decision timeout budget")
         if len(self.entrants) * sum(len(case.seeds) for case in self.cases) > MAX_TRIALS:
             raise ValueError("batch trial budget exceeded")
         return self
@@ -114,6 +120,8 @@ def run_batch(plan: BatchPlan, base: Path, root: Path) -> dict[str, Any]:
     prepared: list[tuple[Case, int, ScenarioManifest]] = []
     for case in plan.cases:
         manifest = load_manifest((base / case.manifest).resolve(strict=True))
+        if manifest.rounds * (MAX_ACTIONS + 4 * len(manifest.instruments)) > MAX_REFERENCE_ACTIONS:
+            raise ValueError("scenario exceeds decision-window action budget")
         for seed in case.seeds:
             data = manifest.model_dump(mode="json")
             data["seed"] = seed
