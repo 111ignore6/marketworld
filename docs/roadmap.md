@@ -244,3 +244,7 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] DuckDB multi-values import confirmed both scales; submit same-run paired column-vector screening.
 - [x] LMDB vs SQLite KV real same-byte/group/index/head rollback screening on Linux, both scales exact; Windows portability fix and rerun pending.
 - [ ] Repeat/rotate same workload, obtain actual MySQL directory/resource figures, compare embedded candidates including redb/RocksDB, concurrent runs and crash gates before architecture promotion.
+
+
+- [x] Implement opt-in minimum-payload per-block codec selection without changing persisted format; add same-source block-size/codec policy benchmark and exact regressions.
+- [ ] Complete cross-platform block policy comparison, then evaluate block byte-budget adaptation, dictionary compression and native column kernels; choose policy on size/recovery/random lookup tradeoffs.

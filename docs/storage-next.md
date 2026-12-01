@@ -198,3 +198,10 @@ Third million 46703524748 successful: V10 build33.31s, recovery47.10s, retained1
 
 
 Group commit cross-platform acceptance 46728749222 completed, 389 passed each, real subprocess exit tests and exact recovered states passed. Paired 4k-action workload FULL/DELETE 1->256 groups ~5.46x/~9.67x throughput, 128-group near maximum with lower confirmation delay. See performance-baseline.md. No automatic group policy or production change.
+
+
+### Optional per-block compression policy
+
+b20ddc95 adds opt-in codec="auto" to build_range and build_hot_range: encode existing column layout once, compress each block's timeline/fills with Zstd, Deflate, LZ4, retain the smallest combined compressed payload, ties prefer that order. Both optional codec dependencies required; failure is explicit. Only concrete existing codec labels persisted, no schema or reader format changes. Keeps all exact typed round-trip and digest checks. Objective is minimum payload bytes among tested codecs at fixed block boundary, NOT guaranteed smaller physical SQLite file or faster execution. Additional compression CPU and bounded temporary buffers, no default change.
+
+`python -m marketworld.benchmarks.block_policy_compare --workdir runtime/block-policy` compares 100k actions from same V8, 90% sealed, V10 variants Zstd256/1024/4096, LZ4-1024 and auto-1024. Exact raw builds, full semantic recovery, uniform random identity probes across whole history plus misses, rotated two recovery/lookup repetitions, report actual codec distribution, payload/file size, build/recovery/point timings. Catalog admission excluded from point timing, warm cache; build measured once per policy. Cross-platform [46736256098](https://github.com/111ignore6/marketworld/actions/runs/46736256098) launched, no measured benefit claimed yet. Current V8 production and fixed default codec unchanged.
