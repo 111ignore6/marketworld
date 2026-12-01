@@ -14,7 +14,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from marketworld.storage.archive import _destination, _publish, _verify_database
-from marketworld.storage.archive_next import _check_schema, _logical_summary
+from marketworld.storage.archive_next import (
+    INSERT_BATCH_BYTES,
+    INSERT_BATCH_ROWS,
+    _check_schema,
+    _logical_summary,
+)
+from marketworld.storage.event_blocks import Row, row_input_bytes
 from marketworld.storage.evidence_reader import VERSION, EvidenceReader
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
@@ -24,6 +30,7 @@ from marketworld.storage.sealed_range import (
     _select_range,
     build_range,
 )
+from marketworld.storage.wire_schema import TableSpec
 
 DDL = (
     """CREATE TABLE sealed_prefix (
@@ -204,6 +211,53 @@ def build_hybrid(
     }
 
 
+def _insert_sql(spec: TableSpec) -> str:
+    table, columns, _ = spec
+    names = ", ".join(name for name, _ in columns)
+    slots = ", ".join("?" for _ in columns)
+    return f"INSERT INTO {table} ({names}) VALUES ({slots})"
+
+
+def _restore_events(target: sqlite3.Connection, reader: EvidenceReader) -> None:
+    """Restore event/fill batches in FK-safe order without a second block scan."""
+    if not target.in_transaction:
+        raise SealError("event restore requires an active target transaction")
+    timeline_sql = _insert_sql(TIMELINE_SPEC)
+    trade_sql = _insert_sql(TRADE_SPEC)
+    events: list[Row] = []
+    trades: list[Row] = []
+    buffered_bytes = 0
+
+    def flush() -> None:
+        nonlocal buffered_bytes
+        if events:
+            target.executemany(timeline_sql, events)
+        if trades:
+            target.executemany(trade_sql, trades)
+        events.clear()
+        trades.clear()
+        buffered_bytes = 0
+
+    for event, fills in reader.events():
+        size = row_input_bytes(event) + sum(map(row_input_bytes, fills))
+        count = 1 + len(fills)
+        if (
+            len(events) + len(trades) + count > INSERT_BATCH_ROWS
+            or buffered_bytes + size > INSERT_BATCH_BYTES
+        ):
+            flush()
+        # An individual large action already exists in the authoritative input.
+        # Do not duplicate its fill collection into the batch or split its event.
+        if count > INSERT_BATCH_ROWS or size > INSERT_BATCH_BYTES:
+            target.execute(timeline_sql, event)
+            target.executemany(trade_sql, fills)
+            continue
+        events.append(event)
+        trades.extend(fills)
+        buffered_bytes += size
+    flush()
+
+
 def rehydrate_hybrid(source_path: Path, output: Path) -> dict[str, object]:
     """Rebuild a new V8 DB from V9 evidence, then run the original recovery engine.
 
@@ -251,14 +305,7 @@ def rehydrate_hybrid(source_path: Path, output: Path) -> dict[str, object]:
                         "UPDATE runs SET head_sequence=0,head_hash=NULL WHERE run_id=?",
                         (run_id,),
                     )
-                    for spec, rows in (
-                        (TIMELINE_SPEC, reader.timeline()),
-                        (TRADE_SPEC, reader.trades()),
-                    ):
-                        table, columns, _ = spec
-                        names = ", ".join(name for name, _ in columns)
-                        slots = ", ".join("?" for _ in columns)
-                        target.executemany(f"INSERT INTO {table} ({names}) VALUES ({slots})", rows)
+                    _restore_events(target, reader)
                     actual = target.execute(
                         "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
                     ).fetchone()
