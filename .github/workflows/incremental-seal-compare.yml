@@ -1,0 +1,37 @@
+name: incremental-seal-compare
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - "src/marketworld/storage/hybrid_incremental.py"
+      - "src/marketworld/benchmarks/incremental_seal_compare.py"
+      - ".github/workflows/incremental-seal-compare.yml"
+      - "tests/test_hybrid_incremental.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.incremental_seal_compare --workdir runtime/incremental-v9 --pairs 50000
+      - run: python -m marketworld.benchmarks.incremental_seal_compare --workdir runtime/incremental-v10 --pairs 50000 --compact
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: incremental-seal-${{ matrix.os }}
+          path: runtime/incremental-*/comparison.json
+          if-no-files-found: warn
