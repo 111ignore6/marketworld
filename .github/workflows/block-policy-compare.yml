@@ -1,0 +1,36 @@
+name: block-policy-compare
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - "src/marketworld/storage/sealed_range.py"
+      - "src/marketworld/benchmarks/block_policy_compare.py"
+      - "tests/test_block_policy_compare.py"
+      - ".github/workflows/block-policy-compare.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.block_policy_compare --workdir runtime/block-policy
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: block-policy-${{ matrix.os }}
+          path: runtime/block-policy/block-policy.json
+          if-no-files-found: warn

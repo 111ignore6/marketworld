@@ -202,7 +202,7 @@ def build_range(
     if (
         not run_id or type(first) is not int or type(last) is not int
         or not 1 <= first <= last or last - first + 1 > MAX_ROWS
-        or codec not in CODECS or not 1 <= byte_budget <= MAX_RAW
+        or codec not in (*CODECS, "auto") or not 1 <= byte_budget <= MAX_RAW
     ):
         raise SealError("invalid range settings")
     if connection.execute("PRAGMA user_version").fetchone()[0] != 8:
@@ -234,7 +234,7 @@ def build_hot_range(
     if (
         not run_id or type(first) is not int or type(last) is not int
         or not 1 <= first <= last or last - first + 1 > MAX_ROWS
-        or codec not in CODECS or not 1 <= byte_budget <= MAX_RAW
+        or codec not in (*CODECS, "auto") or not 1 <= byte_budget <= MAX_RAW
         or connection.execute("PRAGMA user_version").fetchone()[0] not in (9, 10)
     ):
         raise SealError("invalid hybrid range settings")
@@ -268,12 +268,25 @@ def _encode_range(
         raise SealError("invalid source head hash")
     raw_timeline = encode_rows(timeline, "column", len(TIMELINE))
     raw_trades = encode_rows(trades, "column", len(TRADES)) if trades else b""
+    # Adaptive compression is an opt-in construction policy, not a new
+    # persisted codec. Evaluate the actual payload bytes, including framing.
+    # Missing optional dependencies fail explicitly rather than silently
+    # altering the candidate set. Only the best payload pair is retained.
+    choices = ("zstd", "deflate", "lz4") if codec == "auto" else (codec,)
+    best: tuple[int, str, bytes, bytes] | None = None
+    for choice in choices:
+        encoded_timeline = compress(raw_timeline, choice)
+        encoded_trades = compress(raw_trades, choice) if trades else b""
+        size = len(encoded_timeline) + len(encoded_trades)
+        if best is None or size < best[0]:
+            best = (size, choice, encoded_timeline, encoded_trades)
+    if best is None:
+        raise SealError("no compression candidate")
+    _, selected, encoded_timeline, encoded_trades = best
     block = RangeBlock(
-        VERSION, run_id, first, last, previous, head_hash, codec,
+        VERSION, run_id, first, last, previous, head_hash, selected,
         len(timeline), len(trades), len(raw_timeline), len(raw_trades),
-        compress(raw_timeline, codec),
-        compress(raw_trades, codec) if trades else b"",
-        b"",
+        encoded_timeline, encoded_trades, b"",
     )
     block = replace(block, digest=_digest(block))
     decoded = decode_range(block)
