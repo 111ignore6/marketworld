@@ -1,6 +1,6 @@
 # MarketWorld — integrated engineering status (historical series)
 
-**Latest consolidated review (2026-12-02):** [engineering status, public-release safety gates and next priorities](engineering-review-2026-12-02.md). The table and first resource baseline below describe an earlier point in the development history; follow-up sections preserve later evidence. V8 remains authoritative; V9/V10 now have isolated independent write/seal and explicit atomic group commit candidates, not production promotion. The third million test has completed. No new test run is claimed by this documentation refresh.
+**Latest consolidated review (2026-12-02):** [engineering status, public-release safety gates and next priorities](engineering-review-2026-12-02.md). The table and first resource baseline below describe an earlier point in the development history; follow-up sections preserve later evidence. V8 remains authoritative; V9/V10 have isolated write/seal, group-commit, and externally anchored incremental sync/seal candidates, not production promotion. The third million test has completed. The local anchored-evidence follow-up passed 416 tests (18 optional skips, 1 warning); this does not certify production or power-loss behavior.
 
 Scope: work/storage-next; no automatic main merge or production migration. This is an engineering readiness assessment, not a percentage-complete estimate. "Implemented" does not mean production certification.
 
@@ -10,7 +10,7 @@ Scope: work/storage-next; no automatic main merge or production migration. This 
 | Durable gateway, idempotency, identity | Core implemented | Operational hardening |
 | V8 evidence/checkpoints/recovery | Validated, million-action state equality | Gateway throughput and recovery latency |
 | Cold archive and terminal reclaim | Validated, 1m cold archive 71.276 MB | Further cost and temporary disk reductions |
-| V9/V10 hybrid | Offline read-only candidates, million-action correctness | Incremental seal + authoritative append, crash recovery, migration |
+| V9/V10 hybrid | Isolated offline candidates; anchored V8 suffix sync and incremental seal implemented and measured at 100k | Hard-process interruption, external key/token lifecycle, historical proof API, larger-scale and migration gates |
 | Direct V9/V10 construction | Direct V9 100k measured; V10 regression tested | Second 1m comparative run |
 | Scenario world | Versioned synthetic reference and quote windows | Information channels, richer shocks and calibrated behavior |
 | External AI integration | HTTP and JSONL, process deadline | Private execution in JSONL, process-tree isolation, external state restrictions |
@@ -29,11 +29,15 @@ Advanced cross-platform [46636101653](https://github.com/111ignore6/marketworld/
 
 1. Inspect the second million report, profile actual gateway transaction and recovery bottlenecks, keep original correctness gates.
 2. Complete scenario information and private execution visibility through external protocol, bounded experiment lifecycle/resume and batch provenance.
-3. Implement transactional incremental sealed prefixes and append in isolated candidate, crash/rollback tests and exact replay before promotion.
+3. Exercise externally anchored sync/seal under hard process interruption and key/token persistence failures; complete historical proof and 1m scale gates before any promotion.
 4. Build formal independent-metric leaderboard, controlled scenario suite, paired seed comparisons and explicit failure accounting.
 5. Certify end-to-end operator experience, real model/Harness integration, Windows million scale and actual target machine storage/latency.
 
 No restriction on how contestants choose internally (model/Harness/tools/subagents); evaluation uses the common participant protocol. No Model vs Agent track. Keep independent metrics; optional composite only if explicitly documented. V8 remains authoritative. Neither process transport nor synthetic scenarios are formal fairness/security certification.
+
+## Follow-up: externally anchored evidence candidate (2026-12-02)
+
+The isolated V9/V10 candidate can now sync newly committed V8 suffixes and seal new prefixes using a caller-held HMAC-SHA256 token, then recover safely from a lost post-commit token response. A 100k-action, 16-round local growth comparison matched recovered state and passed the final full source audit; incremental rounds took 6.782 s vs 45.135 s for full sync/seal, and the anchored path including initial anchor and final audit took 17.908 s (2.52x lower wall time for the 16 full-path rounds). Final file lengths differed by 0.78%. This remains an offline candidate: older anchored bytes require periodic full audits, MMR inclusion proofs and key lifecycle are not implemented, and V8 remains authoritative. See [the iteration report](iteration-incremental-evidence-2026-12-02.md).
 
 ## Follow-up: information-aware world and history seek
 
@@ -76,3 +80,8 @@ dcb3c062 46732580328 both 10k/100k completed, 395 passed each; four normalized S
 ## Follow-up: block policy, locality-aware queries, bit kernel
 
 b20ddc95 dual-OS 100k block policy complete397 tests each; 256 Zstd ~4% larger and 3.7x/3.96x faster random lookup than1024; 4096 ~3.1% smaller and >4x slower lookup. Auto all Zstd, no default change. 04807ed0 explicit bounded batch identity query (admitted read snapshot, exact scalar collision checks, sorted locator hints) both400 tests, 544-query median3.695->.979s Linux/5.997->1.618s Windows, decode456->109. ea881ca7 chunk bit kernel both401 tests, exact bytes across all widths; small-width pack slower, c1b80cf4 dispatch retains original low-width pack and direct bytes8. Paired full 100k V10 fallback build/recovery experiment submitted9aa0fdd0. No new format/mandatory dependency/production promotion. See performance-baseline.md.
+
+
+## Follow-up: local Windows baseline and column allocation profile
+
+At `4544de7`, the selected Python 3.12 Windows environment passed Ruff, Mypy (85 source files) and 406 tests; 18 optional integrations were skipped and one upstream Starlette/HTTPX deprecation warning remains. The 100k V10 paired comparison recovered exact states and equal-sized files. Lazy integer selection reduced per-column peak traced Python allocations by 3.46x–7.87x, while end-to-end build/recovery times stayed within 1% locally. Windows process peak working set was about 90.5 MB for the complete comparison workspace. Detailed samples and limitations: [local handoff report](iteration-local-storage-validation-2026-12-02.md). V8 remains authoritative; incremental trusted-prefix verification is still unimplemented.

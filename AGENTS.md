@@ -48,6 +48,9 @@ MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现�
 | src/marketworld/storage/wire_schema.py | 冻结 v1 字段/表 tag | test_archive_next.py |
 | src/marketworld/storage/archive_next.py | 完整逻辑归档、独立验证恢复、无覆盖发布 | test_archive_next.py |
 | src/marketworld/storage/event_blocks.py | Storage Next 分块编码、校验、有限制的解码 | test_event_blocks.py |
+| src/marketworld/storage/incremental_anchor.py | 外部 HMAC 锚点、完整源/候选审计、追加式块摘要 | test_hybrid_anchored.py |
+| src/marketworld/storage/hybrid_anchored.py | 隔离 V9/V10 外部锚定后缀同步与增量封存 | test_hybrid_anchored.py |
+| src/marketworld/benchmarks/incremental_evidence_compare.py | 全量与外部锚定同步/封存对照 | 本机增长型 100k 报告 |
 | src/marketworld/benchmarks/event_blocks.py | 同源行式/列式与压缩算法实测 | test_event_blocks.py |
 | docs/storage-next.md | 当前主路线、兼容契约、阶段门槛 | 与实现及测试同步 |
 | docs/ | 设计、规则、路线、基线数据 | 与源代码同步 |
@@ -305,3 +308,14 @@ b20ddc95 [46736256098](https://github.com/111ignore6/marketworld/actions/runs/46
 162bb1f6/8eb3d40d/04807ed0 EvidenceReader.actions(keys) requires admitted query_only snapshot, max512 keys/4096 UTF8 bytes per component/16MiB distinct returned row wire bytes (not RSS), sort unique keys by earliest sealed locator sequence hint, still original exact action incl all collision/hot duplicate checks, preserve original order/repeats/misses, cache unchanged. Forced collision/corrupt locator/limits regressions. Ruff import and mypy re-export initial fixes. [46737956921](https://github.com/111ignore6/marketworld/actions/runs/46737956921) Linux142966898655/Win142966899365 both400 passed/18skip/1warning, same V10 100k/544 random points+misses, 3 paired alternating, exact row: median Linux scalar3.69543262/batch.978639108s (3.776x), Win5.9967779/1.6178774s (3.707x), both decode456->109 (-76.1%). Explicit batch, not single-request speed/HTTP scheduling.
 
 ea881ca7 bounded 32-int chunk pack/unpack using int.to_bytes/from_bytes, same bitstream, native unchanged; all widths0..65 and counts0/1/7/8/31/32/33/63/64/65/129 exact + padding/truncation. [46738309122](https://github.com/111ignore6/marketworld/actions/runs/46738309122) both401 passed/18skip/1warning, 16384 ints/7 alternating reps, native disabled, initial chunk-only Linux pack width1/2/4 .804/.719/.930x (regression), width8/16/32/64/65 1.247/1.993/3.458/6.552/6.989x, unpack1.625/2.691/4.538/7.879/8.167x; Win corresponding pack1.373/2.141/3.654/6.294/6.822, unpack1.644/2.786/4.217/7.442/8.054. c1b80cf4 uses scalar packing <8, direct bytes/list ==8, chunks wider pack + remaining decode. Initial micro only, not full restore. d0ed451d/9aa0fdd0 paired full `benchmarks.codec_fallback_compare` same-source100k V10 90% Zstd1024 legacy vs dispatched Python fallback, native bit+column disabled, 2 alternating repeats, exact state/file length, CI [46738802789](https://github.com/111ignore6/marketworld/actions/runs/46738802789) pending; initial E501 fixed. Read actual result before claiming overall speed. V8 production default unchanged; no new file format/mandatory dependency/main merge. Next verify native compatibility and full paired results, research patched integer/string codecs and adaptive budget based on real column distribution.
+
+
+## 2026-12-02：本机接管基线与惰性整数列候选验收
+
+用户指定的 Windows 项目目录已从 public 仓库克隆到 `work/storage-next`；本地起始状态与远端交接提交 `568d70d` 一致，PR #6 保持 open，未合并其他研究分支或 main。代码提交 `4544de7` 已提交到本地分支，未推送。
+
+Windows/Python 3.12.0（i5-13500H、16 GiB）完成 Ruff、Mypy（85 个源文件）和完整 Pytest：406 passed、18 optional skips、1 Starlette/HTTPX 弃用警告。测试中的全局 FastAPI app 现在使用 `:memory:`，防止导入测试模块时创建仓库默认数据库。可选 Rust 内核、LMDB、DuckDB 未安装，所以对应测试跳过。
+
+`column_selection_compare` 现提供独立 tracemalloc 峰值列分配；六类整数列保持全部四种 v1 tag 的字节一致，局部峰值分配下降 3.46x–7.87x。Windows 100k V10 配对构建/完整恢复为 3.858/5.412 秒旧路径、3.832/5.445 秒候选，文件均 13,934,592 B，完整状态一致；构建时间约快 0.67%，恢复约慢 0.61%。进程峰值工作集约 90.5 MB，含源库和多份对照库的采样工作区峰值约 88.4 MB。精确口径见 `docs/iteration-local-storage-validation-2026-12-02.md` 和 `docs/performance-baseline.md`。
+
+V8 仍是权威存储，V9/V10 未升权威。本机后续阶段已实现隔离的外部 HMAC 锚定 V8 后缀同步和增量封存；100k actions / 16 轮增长负载中，锚定轮次为 6.782 s，完整路径为 45.135 s；计入建锚和最终完整审计后为 17.908 s。完整审计仍是发现旧前缀事后变更的机制。MMR 历史包含证明、密钥/令牌托管、硬中断、长历史规模和生产迁移认证仍未完成。最新代码/质量/性能边界见 `docs/iteration-incremental-evidence-2026-12-02.md`；本机 Ruff、Mypy、Pytest 最终结果更新为 416 passed、18 skipped、1 warning。不得把候选解释为生产兼容或提升 V8 权威。

@@ -23,7 +23,7 @@
 - [块策略 46736256098](https://github.com/111ignore6/marketworld/actions/runs/46736256098)：256 行 Zstd 块约 +4% 体积，随机查询约 3.7–3.96x 快于 1024；仍保留 1024 基准。[位内核 46738309122](https://github.com/111ignore6/marketworld/actions/runs/46738309122) ea881ca7 两平台 401 passed/18 skips/1 warning，保持字节一致；低位宽性能回退后改用混合 dispatch，最新全流程配对尚未核实。
 - 更完整测量及严格口径见 performance-baseline.md、project-status.md、storage-lab.md。不要将不同版本、耐久模式或子步骤跑分混为一谈。
 
-## 3. 公开前审查（未放行）
+## 3. 历史公开前审查快照（后续状态见第5节）
 
 当前 GitHub metadata 为 private，admin 权限存在。八条分支、六个开放 Draft PR；main→work/storage-next 比较返回 209 个变更路径，未见 .env 实体、数据库、归档或密钥类文件名；不代表全仓库或历史扫描。.gitignore 排除运行数据和真实环境文件，.env.example 普通配置。抽查 quality、million-action-certification、storage-lab、advanced-hybrid-and-batch、group-commit-compare、storage-native、reference-world-and-entropy 工作流以及示例计划和信息场景；未见明显真实凭证，storage-lab 使用临时 CI 测试口令。若干工作流上传 artifact，历史内容尚未检查。当前分支 LICENSE 未找到；未擅自决定许可。
 - [ ] 对所有 refs/历史执行凭证与敏感内容扫描，检查删除/重命名文件、私有路径/作者信息、第三方版权；发现真凭证先吊销轮换，必要时协调历史清理。
@@ -49,3 +49,5 @@ P2 发布与运行：Windows/Linux 可移植分发、操作管理 API/OpenAPI、
 用户确认直接公开，不再要求完整安全审查作为前置条件；随后 GitHub metadata 核查为 public。上文安全审查记录保留为历史，不代表当前可见性，也不代表通过完整安全认证。研发重心仍是基础设施、存储算法、数据库工程；市场场景及排行榜暂不抢占主要资源。
 
 本轮提交整数列精确候选长度选择（0ea35ac）、差分测试（260fd67）、独立 profiler（38d6ea8）、V10 全路径对照（6e8ae39）与跨平台 CI（1a1015b）。完整结果与局部原型口径见 [performance-baseline.md](performance-baseline.md)。上一轮 bit dispatch 全路径对照已通过，收益很小。下一步确认新候选全量 CI 和真实端到端收益；优先研究增量证据验证与长期封存成本、索引布局和读放大，而不是继续孤立微优化。V8 默认不变。
+
+接管后跨平台整数列 CI `46744180646` 两端通过；100k V10 构建/恢复变化不超过 1.9%。整数列 tracemalloc 峰值下降 3.46x–7.87x，但未形成全路径显著提速。后续本机增量证据阶段新增外部 HMAC 锚点、V8 后缀同步及 V9/V10 增量封存：100k actions、16 轮下，锚定轮次 6.782 s，全量轮次 45.135 s；计入建锚与末尾完整审计后为 17.908 s，恢复状态匹配。本机最终全量检查为 416 passed、18 optional skips、1 warning。硬中断、密钥/令牌托管、历史 MMR 包含证明和生产兼容验证仍未完成；V8 继续作为权威路径。旧整数列接管细节见[本机交接报告](iteration-local-storage-validation-2026-12-02.md)，新阶段数据见[增量证据迭代报告](iteration-incremental-evidence-2026-12-02.md)。

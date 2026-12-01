@@ -16,7 +16,7 @@ MarketWorld 面向完整 AI 系统的公平、可复现模拟市场评测；参�
 | 分析 | 历史列式只读数据源；Parquet/Vortex 与自研块同源比较，DuckDB 候选 | 未接入 |
 | 加速 | 原生 Rust/PyO3 位打包候选；根据真实热点扩展 | 可选 kernel 已提交，性能与跨平台认证待核对 |
 
-Zstd 优先不是不可撤销的承诺；按数据和真实代价选择编码。LZ4/Deflate 保留对照；热路径不得同步执行昂贵的全历史压缩。内部 SHA-256 校验只能检测损坏，不等于外部签名。保留逐事件原有摘要；派生证据省略及 BLAKE3/Merkle 是未来研究，不得暗中改变现有哈希规范。
+Zstd 优先不是不可撤销的承诺；按数据和真实代价选择编码。LZ4/Deflate 保留对照；热路径不得同步执行昂贵的全历史压缩。内部 SHA-256 校验只能检测损坏，不等于外部签名。保留逐事件原有摘要；隔离候选现用 SHA-256 MMR 累计封存块摘要并以外部 HMAC 认证，尚无历史块包含证明。任何正式格式变更都必须版本化，不得暗中改变现有哈希规范。
 
 ## 3. 不变契约
 
@@ -212,3 +212,14 @@ b20ddc95 adds opt-in codec="auto" to build_range and build_hot_range: encode exi
 `EvidenceReader.actions(keys)` is a bounded explicit query-only snapshot API, not a mutation or request scheduler. Requires prior indexed range admission. Up to 512 original (participant_id, action_id) pairs, each component <=4096 UTF-8 bytes, <=16 MiB distinct result wire bytes. Sort unique keys by earliest sealed locator sequence (hint only), execute exact existing action lookup for each key, restore input order and duplicates. All original collision and hot/sealed duplicate validation remains. Cache still one bounded block; no new index/format. 100k dual-OS 544-point paired 3.78x/3.71x, decode456->109. See performance-baseline.md. Not a process RSS cap or per-request latency guarantee.
 
 Bit fallback now dispatches by width: old scalar pack <8, direct bytes/list at8, bounded 32-value integer chunks wider pack and remaining decode, exact previous byte format incl partial padding; Rust unchanged. Initial all-width chunk-only paired tests passed, low width pack regression motivated dispatch. Full V10 same-source 100k build/recovery paired experiment pending. Auto codec and block-size tests complete; keep Zstd1024 policy baseline, prefer smaller blocks only when random point workloads justify size tradeoff. No schema migration.
+
+
+### Python integer-column candidate: allocation measurement
+
+Commit `4544de7` adds a separate tracemalloc measurement to the paired integer-column microbenchmark and preserves the four v1 tags and byte oracle. On six 4096-value distributions, peak traced Python allocations fell by 3.46x–7.87x; time improved 1.04x–1.64x locally. The cross-platform 100k V10 build/recovery comparison changed end-to-end time by less than 1.9% and retained identical file lengths and recovered state. Keep the candidate for reduced temporary allocation, with no overall storage-engine speedup claim. Full details and the Windows process/workspace measurements are in [the local report](iteration-local-storage-validation-2026-12-02.md). V8 remains authoritative.
+
+### Externally anchored incremental evidence candidate
+
+`storage/incremental_anchor.py` builds or checks a caller-held HMAC-SHA256 token only after full V8/V9/V10 evidence comparison and semantic recovery. It commits the sealed block digest sequence into an append-only MMR frontier/root and records both the sealed prefix head and source V8 head. Keep the key and token outside the candidate DB. `storage/hybrid_anchored.py` adds opt-in `sync_hybrid_suffix_anchored` and `extend_sealed_prefix_anchored` for isolated V9/V10 files: verify new source hash-chain rows, compare new hot/sealed evidence and locators, sync current metadata/checkpoints, and commit before returning the replacement token. Retry with the prior token validates and adopts a committed but unacknowledged suffix.
+
+This is not a production trust upgrade. The MMR has no historical membership-proof API, key custody is not integrated, and routine incremental operations trust previously anchored block bytes; only `audit_incremental_anchor` detects later modification of that older prefix through a new complete comparison and recovery. The API reports `production_compatible=False`; retain V8 authority. On the local 100k/16-round growing source, incremental sync/seal took 6.782s vs 45.135s full verification; including initial anchor and final full audit took 17.908s (2.52x lower than the full-path rounds). Recovered states matched; final V10 files differed by 0.78% in length due to page reuse history. See [the anchored evidence report](iteration-incremental-evidence-2026-12-02.md) for exact timings, sampled resources, and test boundaries.
