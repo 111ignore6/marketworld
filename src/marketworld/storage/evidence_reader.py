@@ -1,0 +1,164 @@
+"""Isolated V9 evidence reader; never used by the production V8 store."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from typing import cast
+
+from marketworld.storage.event_blocks import Row
+from marketworld.storage.sealed_catalog import FIELDS
+from marketworld.storage.sealed_range import (
+    TIMELINE_SPEC,
+    TRADE_SPEC,
+    RangeBlock,
+    SealError,
+    _select_range,
+    decode_range,
+)
+
+VERSION = 9
+
+
+class EvidenceReader:
+    """Read one consistent hybrid snapshot; callers own the read transaction."""
+
+    def __init__(self, db: sqlite3.Connection, run_id: str) -> None:
+        if not db.in_transaction:
+            raise SealError("evidence reader requires a read transaction")
+        if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
+            raise SealError("evidence reader requires isolated schema v9")
+        self.db = db
+        self.run_id = run_id
+        head = db.execute(
+            "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+        ).fetchone()
+        if head is None:
+            raise SealError("unknown run")
+        self.head: int = head[0]
+        self.head_hash: bytes = head[1]
+        prefix = db.execute(
+            "SELECT last_sequence,head_hash FROM sealed_prefix WHERE run_id=?", (run_id,),
+        ).fetchone()
+        self.prefix: int = prefix[0] if prefix else 0
+        self.prefix_hash: bytes | None = prefix[1] if prefix else None
+        if not 0 <= self.prefix <= self.head:
+            raise SealError("invalid sealed prefix boundary")
+
+    def _blocks(self, first: int, last: int) -> Iterator[RangeBlock]:
+        for row in self.db.execute(
+            f"SELECT {FIELDS} FROM sealed_blocks WHERE run_id=? "
+            "AND last_sequence>=? AND first_sequence<=? ORDER BY first_sequence",
+            (self.run_id, first, last),
+        ):
+            yield RangeBlock(*row)
+
+    def _bounds(self, first: int, last: int | None) -> tuple[int, int]:
+        stop = self.head if last is None else last
+        if type(first) is not int or type(stop) is not int or first < 1 or stop > self.head:
+            raise SealError("invalid evidence range")
+        return first, stop
+
+    def timeline(self, first: int = 1, last: int | None = None) -> Iterator[Row]:
+        first, stop = self._bounds(first, last)
+        if stop < first:
+            return
+        expected = first
+        previous: bytes | None = None
+        if first <= self.prefix:
+            for block in self._blocks(first, min(stop, self.prefix)):
+                if previous is not None and block.previous_hash != previous:
+                    raise SealError("sealed block anchor mismatch")
+                if block.last_sequence > self.prefix:
+                    raise SealError("block extends beyond sealed prefix")
+                timeline, _ = decode_range(block)
+                for row in timeline:
+                    sequence = cast(int, row[1])
+                    if not first <= sequence <= stop:
+                        continue
+                    if sequence != expected:
+                        raise SealError("sealed timeline gap or overlap")
+                    yield row
+                    expected += 1
+                previous = block.head_hash
+            if expected != min(stop, self.prefix) + 1:
+                raise SealError("missing sealed timeline")
+            if stop >= self.prefix and previous != self.prefix_hash:
+                raise SealError("sealed prefix head mismatch")
+        for record in _select_range(
+            self.db, TIMELINE_SPEC, self.run_id, max(first, self.prefix + 1), stop,
+        ):
+            row = cast(Row, tuple(record))
+            if row[1] != expected:
+                raise SealError("hot timeline gap or overlap")
+            yield row
+            expected += 1
+        if expected != stop + 1:
+            raise SealError("missing timeline suffix")
+
+    def trades(self, first: int = 1, last: int | None = None) -> Iterator[Row]:
+        first, stop = self._bounds(first, last)
+        if stop < first:
+            return
+        expected = first
+        previous: bytes | None = None
+        if first <= self.prefix:
+            for block in self._blocks(first, min(stop, self.prefix)):
+                if (
+                    block.first_sequence > expected or block.last_sequence < expected
+                    or block.last_sequence > self.prefix
+                    or (previous is not None and (
+                        block.first_sequence != expected or block.previous_hash != previous
+                    ))
+                ):
+                    raise SealError("sealed trade range gap or overlap")
+                _, trades = decode_range(block)
+                for row in trades:
+                    if first <= cast(int, row[1]) <= stop:
+                        yield row
+                expected = block.last_sequence + 1
+                previous = block.head_hash
+            if expected <= min(stop, self.prefix):
+                raise SealError("missing sealed trade range")
+            if stop >= self.prefix and previous != self.prefix_hash:
+                raise SealError("sealed trade prefix head mismatch")
+        for record in _select_range(
+            self.db, TRADE_SPEC, self.run_id, max(first, self.prefix + 1), stop,
+        ):
+            yield cast(Row, tuple(record))
+
+    def timeline_at(self, sequence: int) -> Row | None:
+        if not 1 <= sequence <= self.head:
+            return None
+        return next(self.timeline(sequence, sequence), None)
+
+    def action(self, participant_id: str, action_id: str) -> Row | None:
+        """Find exact raw receipt evidence, including rejected requests."""
+        sealed = self.db.execute(
+            "SELECT sequence FROM sealed_actions WHERE run_id=? "
+            "AND participant_id=? AND action_id=?",
+            (self.run_id, participant_id, action_id),
+        ).fetchone()
+        hot = self.db.execute(
+            "SELECT sequence FROM timeline WHERE run_id=? AND participant_id=? AND action_id=?",
+            (self.run_id, participant_id, action_id),
+        ).fetchone()
+        if sealed and hot:
+            raise SealError("duplicate action key across sealed and hot storage")
+        match = sealed if sealed else hot
+        if match is None:
+            return None
+        sequence = match[0]
+        if (sequence <= self.prefix) != bool(sealed):
+            raise SealError("action locator points outside its storage range")
+        row = self.timeline_at(sequence)
+        if row is None or row[4:6] != (participant_id, action_id):
+            raise SealError("action locator differs from original evidence")
+        return row
+
+    def registration_ids(self, through_sequence: int) -> Iterator[str]:
+        for row in self.timeline(1, through_sequence):
+            if row[3] == "participant_registered":
+                if not isinstance(row[4], str) or not row[4]:
+                    raise SealError("invalid participant registration")
+                yield row[4]
