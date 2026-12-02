@@ -438,20 +438,19 @@ def _restore_ledger(
     if entry_sequence != len(journal):
         raise CheckpointError("ledger journal cursor does not match its entries")
 
-    # Reconcile settled balances from the append-only accounting journal.
+    # Index only the positions actually present in the reconstructed journal.
+    # Avoid scanning every account/asset pair once per participant.
+    journal_positions: dict[str, set[str]] = defaultdict(set)
+    for owner, asset in journal_balances:
+        if asset.startswith("POSITION:"):
+            journal_positions[owner].add(asset.removeprefix("POSITION:"))
     for account_id, account in accounts.items():
-        expected_cash = journal_balances[(account_id, "CASH")]
-        if account.cash_minor != expected_cash:
+        if account.cash_minor != journal_balances.get((account_id, "CASH"), 0):
             raise CheckpointError(f"cash balance does not reconcile for {account_id}")
-        position_assets = {
-            asset.removeprefix("POSITION:")
-            for owner, asset in journal_balances
-            if owner == account_id and asset.startswith("POSITION:")
-        }
-        for instrument_id in set(account.positions).union(position_assets):
-            if account.positions.get(instrument_id, 0) != journal_balances[
-                (account_id, f"POSITION:{instrument_id}")
-            ]:
+        for instrument_id in set(account.positions).union(journal_positions.get(account_id, set())):
+            if account.positions.get(instrument_id, 0) != journal_balances.get(
+                (account_id, f"POSITION:{instrument_id}"), 0
+            ):
                 raise CheckpointError(
                     f"position balance does not reconcile for {account_id}/{instrument_id}"
                 )
@@ -465,13 +464,19 @@ def _restore_ledger(
             reserved_positions[
                 (reservation.participant_id, reservation.instrument_id)
             ] += reservation.remaining_quantity
+    reserved_instruments: dict[str, set[str]] = defaultdict(set)
+    for owner, instrument_id in reserved_positions:
+        reserved_instruments[owner].add(instrument_id)
     for account_id, account in accounts.items():
         if account.reserved_cash_minor != reserved_cash[account_id]:
             raise CheckpointError(f"cash reservations do not reconcile for {account_id}")
-        for instrument_id in instrument_ids:
-            if account.reserved_positions.get(instrument_id, 0) != reserved_positions[
-                (account_id, instrument_id)
-            ]:
+        # Both sources were already validated against known instruments.
+        for instrument_id in set(account.reserved_positions).union(
+            reserved_instruments.get(account_id, set())
+        ):
+            if account.reserved_positions.get(instrument_id, 0) != reserved_positions.get(
+                (account_id, instrument_id), 0
+            ):
                 raise CheckpointError(
                     f"position reservations do not reconcile for {account_id}/{instrument_id}"
                 )
