@@ -32,6 +32,8 @@ MAX_CACHED_REGISTRATIONS = 4096
 class _HybridReadStore(SQLiteStore):
     """Internal adapter used only by the offline recovery entry point."""
 
+    _owns_connection = True
+
     def __init__(self, path: Path, *, snapshot: sqlite3.Connection | None = None) -> None:
         self.path = str(path)
         self._lock = RLock()
