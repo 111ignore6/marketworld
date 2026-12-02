@@ -729,3 +729,22 @@ Three-arm V10 comparison: same genesis and code including transaction-local auth
 All four reports have exact_final_semantic_state=true. Greedy gives +30.27% Linux and +26.13% Windows at eight clients; at one client -0.52%/-0.17%. Timed grouping loses 23.53%/70.41% at one client. OS timer/scheduling effects are plausible but not independently profiled. Set greedy (32 max, zero artificial wait) as sole normal default in `8572740`; retain timed/single settings internally for benchmark comparisons. No new on-disk format or operator-visible mode proliferation. In-process HTTP excludes real network transport; this is not deterministic fairness or a million-action run.
 
 Quality run [46915077424](https://github.com/111ignore6/marketworld/actions/runs/46915077424) is fully green on both platforms (500 passed, 26 skipped, one warning, 117 source files). New code exposed one Ruff long-line and one Mypy cancel credential union issue; corrected in `ef900b1` and `a1f26c8`. Latest default-change full quality remains pending at this documentation point. Next prioritize complete experiment orchestration and deterministic action windows, then re-measure V10 sustained storage/recovery at realistic history lengths rather than indefinitely tune tiny HTTP workloads.
+
+
+## V10 request-pipeline instrumentation and WAL/FULL lab (2026-12-02)
+
+Previous zero-wait production policy quality run [46917284046](https://github.com/111ignore6/marketworld/actions/runs/46917284046) is confirmed green on both platforms. Commit `33e39ae` introduces async receipt waiting via the existing writer Future; queued actions are marked running before admission, so cancellation of an HTTP waiter does not cancel an accepted action or invalidate the worker. No change to storage format, scope checks, idempotency, FIFO or commit-before-receipt. The only normal wait path is asynchronous; a thread-wait parameter exists solely to measure the same admission/worker code. The writer remains single-threaded.
+
+Linux specialty job 143595520533 in [46919177238](https://github.com/111ignore6/marketworld/actions/runs/46919177238), commit `556c067`, passed 30 tests and the pipeline experiment. Eight concurrent in-process clients, 300 noncrossing submit/cancel pairs (600 actions), three rotated repeats, same genesis, max group 32, zero wait, FULL sync. Medians of the three sample metrics:
+
+| Arm | actions/s | P50 ms | P95 ms | writer execution s | sampled peak database family bytes |
+|---|---:|---:|---:|---:|---:|
+| thread wait / DELETE | 558.674 | 13.270 | 23.471 | 1.0616 | 270928 |
+| async wait / DELETE | 562.597 | 12.619 | 25.062 | 1.0101 | 270936 |
+| async wait / WAL | 655.074 | 10.981 | 24.268 | 0.8611 | 3967040 |
+
+Async versus thread wait +0.70%; WAL versus async DELETE +16.44% with about 14.64x sampled peak database-family bytes. Final file about 233 KB and exact final semantic state in all arms. WAL is private-copy only, auto-checkpoint 1000 pages and explicit TRUNCATE/checkpoint plus return to DELETE before release; peak sampled every 10 ms can miss transient spikes. No abrupt crash or power-loss certification; default journal remains DELETE/FULL.
+
+Writer phase median aggregate wall time for async DELETE: lock 0.054 ms, begin/fence 170.625 ms, action execution (including storage queries and inserts) 547.986 ms, commit/cleanup 263.015 ms, auth 1.779 ms (subset of action execution). Median writer execution 1.0101 s vs median whole workload 1.0665 s (~94.7% ratio of medians, not a causal decomposition). WAL commit/cleanup median 125.899 ms. Phase medians need not sum exactly; queue wait sums overlap across requests. Results do not isolate Python CPU from SQL inside actions, or represent production transport latency. The main opportunity in this workload is writer-side action/transaction costs, not simply changing wire protocols. Windows pipeline results pending at entry time.
+
+A separate typed-codec lab added in `edfc330` compares JSON+Pydantic, Pydantic direct JSON, msgspec JSON and msgspec MessagePack on 30k valid order records with exact normalized field equality. msgspec installed only in the specialty job; no production dependency. Coercion/error semantics and real HTTP overhead are explicitly excluded. The six B023 loop-closure Ruff diagnostics in the benchmark monitor were fixed by binding the monitor inputs in the same commit. New Linux quality success observed on `edfc330`; final Windows quality and codec results still pending. Do not add transport stacks based on isolated decode speed alone.
