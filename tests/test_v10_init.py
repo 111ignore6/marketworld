@@ -32,7 +32,7 @@ def test_init_only_retains_v10_and_serves(tmp_path: Path, capsys: pytest.Capture
     config = tmp_path / "run.json"
     config.write_text(json.dumps(manifest()), encoding="utf-8")
     output = tmp_path / "run.db"
-    main(["v10", "init", "--manifest", str(config), "--output", str(output)])
+    main(["init", "--manifest", str(config), "--output", str(output)])
     report = json.loads(capsys.readouterr().out)
     assert report["verified"] and report["retained_v8_source"] is False
     assert set(tmp_path.iterdir()) == {config, output}

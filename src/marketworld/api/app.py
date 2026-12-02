@@ -32,8 +32,7 @@ from marketworld.participants.service import (
     RunNotFoundError,
 )
 from marketworld.runs.experiment import AdvanceResult
-from marketworld.settings import checkpoint_interval_events_from_environment
-from marketworld.storage.sqlite import SQLiteStore, StorageError
+from marketworld.storage.sqlite import StorageError
 
 
 class SubmitOrderBody(BaseModel):
@@ -64,18 +63,11 @@ def create_app(
     manager: RunManager | None = None, *, v10_path: Path | None = None,
     operator_token: str | None = None,
 ) -> FastAPI:
-    """Keep the participant protocol identical; V10 is explicitly opted in."""
+    """V10 is the sole deployed backend; manager injection is a test seam."""
     if manager is not None and v10_path is not None:
         raise ValueError("manager injection and V10 path are mutually exclusive")
     if manager is None and v10_path is None:
-        backend = os.getenv("MARKETWORLD_BACKEND", "v8")
-        if backend == "v10":
-            configured = os.getenv("MARKETWORLD_DATABASE_PATH")
-            if not configured or configured == ":memory:":
-                raise ValueError("V10 requires an explicit existing database path")
-            v10_path = Path(configured)
-        elif backend != "v8":
-            raise ValueError("MARKETWORLD_BACKEND must be v8 or v10")
+        v10_path = Path(os.getenv("MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"))
 
     if v10_path is not None and operator_token is None:
         operator_token = os.getenv("MARKETWORLD_OPERATOR_TOKEN")
@@ -104,18 +96,7 @@ def create_app(
         description="A deterministic market simulation benchmark for AI systems.",
         lifespan=lifespan,
     )
-    if v10_path is not None:
-        app.state.run_manager = None
-    elif manager is not None:
-        app.state.run_manager = manager
-    else:
-        database_path = os.environ.get(
-            "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
-        )
-        app.state.run_manager = RunManager(
-            SQLiteStore(database_path),
-            checkpoint_interval_events=checkpoint_interval_events_from_environment(),
-        )
+    app.state.run_manager = manager
 
     def gateway() -> RunManager | V10Gateway:
         selected = app.state.run_manager

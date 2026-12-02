@@ -1,4 +1,4 @@
-"""Explicit V10 lifecycle CLI; never implicitly select or migrate a store."""
+"""Normal single-run V10 operator CLI; no implicit legacy database creation."""
 
 from __future__ import annotations
 
@@ -21,6 +21,9 @@ from marketworld.storage.v10_init import initialize_v10, read_manifest
 
 def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     commands = parser.add_subparsers(dest="v10_command", required=True)
+    serve = commands.add_parser("serve", help="serve a verified V10 experiment on loopback")
+    serve.add_argument("--database", type=Path, required=True)
+    serve.add_argument("--port", type=int, default=8000, choices=range(1, 65536), metavar="PORT")
     init = commands.add_parser("init", help="initialize one V10 experiment without retaining V8")
     init.add_argument("--manifest", type=Path, required=True)
     init.add_argument("--output", type=Path, required=True)
@@ -109,12 +112,21 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="marketworld v10")
+    parser = argparse.ArgumentParser(prog="marketworld")
     add_v10_commands(parser)
     try:
-        print(json.dumps(execute_v10(parser.parse_args(argv)), indent=2, ensure_ascii=False))
+        args = parser.parse_args(argv)
+        if args.v10_command == "serve":
+            import uvicorn
+
+            from marketworld.api.app import create_app
+
+            uvicorn.run(create_app(v10_path=args.database), host="127.0.0.1",
+                        port=args.port, workers=1)
+            return
+        print(json.dumps(execute_v10(args), indent=2, ensure_ascii=False))
     except Exception as exc:
-        parser.exit(2, f"marketworld v10: {type(exc).__name__}: {exc}\n")
+        parser.exit(2, f"marketworld: {type(exc).__name__}: {exc}\n")
 
 
 if __name__ == "__main__":

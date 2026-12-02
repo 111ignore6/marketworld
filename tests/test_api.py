@@ -32,8 +32,8 @@ def auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_imported_app_uses_in_memory_store() -> None:
-    assert app.state.run_manager._store.path == ":memory:"
+def test_imported_app_does_not_open_a_database() -> None:
+    assert app.state.run_manager is None
 
 
 def test_observation_is_scoped_to_authenticated_participant() -> None:
