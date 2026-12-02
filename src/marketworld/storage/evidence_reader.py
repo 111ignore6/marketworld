@@ -424,15 +424,23 @@ class EvidenceReader:
                 raise SealError("action locator differs from original evidence")
             return row
         fingerprint = action_locator.action_fingerprint(participant_id, action_id)
-        match: Row | None = None
-        for index, locator in enumerate(self.db.execute(
+        candidates = self.db.execute(
             "SELECT sequence FROM sealed_action_fingerprints WHERE run_id=? "
             "AND fingerprint=? ORDER BY sequence",
             (self.run_id, fingerprint),
-        )):
+        )
+        return self._resolve_fingerprint(
+            participant_id, action_id, fingerprint, (int(row[0]) for row in candidates),
+        )
+
+    def _resolve_fingerprint(
+        self, participant_id: str, action_id: str, fingerprint: bytes,
+        candidates: Iterable[int],
+    ) -> Row | None:
+        match: Row | None = None
+        for index, sequence in enumerate(candidates):
             if index >= MAX_COLLISION_BUCKET:
                 raise SealError("fingerprint collision bucket exceeds safety budget")
-            sequence = int(locator[0])
             if not 1 <= sequence <= self.prefix:
                 raise SealError("fingerprint locator points outside sealed prefix")
             row = self.timeline_at(sequence)
@@ -492,18 +500,49 @@ class EvidenceReader:
 
     def action(self, participant_id: str, action_id: str) -> Row | None:
         """Find exact raw receipt evidence, including rejected requests."""
-        sealed = self._sealed_action(participant_id, action_id)
-        hot = self.db.execute(
-            "SELECT sequence FROM timeline WHERE run_id=? AND participant_id=? AND action_id=?",
-            (self.run_id, participant_id, action_id),
-        ).fetchone()
+        if self.version == VERSION:
+            sealed = self._sealed_action(participant_id, action_id)
+            hot = self.db.execute(
+                "SELECT sequence FROM timeline WHERE run_id=? "
+                "AND participant_id=? AND action_id=?",
+                (self.run_id, participant_id, action_id),
+            ).fetchone()
+            hot_sequence = int(hot[0]) if hot is not None else None
+        else:
+            fingerprint = action_locator.action_fingerprint(participant_id, action_id)
+            # One SQLite VM invocation for the common absent action. Both arms
+            # retain their indexed equality probes and never infer exact identity
+            # from a fingerprint alone. The extra two rows expose overflow even
+            # when a hot hit is present.
+            candidates = self.db.execute(
+                "SELECT 0,sequence FROM sealed_action_fingerprints "
+                "WHERE run_id=? AND fingerprint=? "
+                "UNION ALL SELECT 1,sequence FROM timeline "
+                "WHERE run_id=? AND participant_id=? AND action_id=? LIMIT ?",
+                (self.run_id, fingerprint, self.run_id, participant_id, action_id,
+                 MAX_COLLISION_BUCKET + 2),
+            ).fetchall()
+            if not candidates:
+                return None
+            cold_sequences: list[int] = []
+            hot_sequence = None
+            for tier, sequence_value in candidates:
+                if tier == 0:
+                    cold_sequences.append(int(sequence_value))
+                elif hot_sequence is None:
+                    hot_sequence = int(sequence_value)
+                else:
+                    raise SealError("duplicate hot action key")
+            sealed = self._resolve_fingerprint(
+                participant_id, action_id, fingerprint, cold_sequences,
+            )
         if sealed is not None:
-            if hot is not None:
+            if hot_sequence is not None:
                 raise SealError("duplicate action key across sealed and hot storage")
             return sealed
-        if hot is None:
+        if hot_sequence is None:
             return None
-        sequence = int(hot[0])
+        sequence = hot_sequence
         if sequence <= self.prefix:
             raise SealError("hot locator points inside sealed prefix")
         row = self.timeline_at(sequence)
