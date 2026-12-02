@@ -7,7 +7,7 @@ from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
-from test_group_commit import RUN, candidate
+from test_group_commit import candidate
 from test_v10_api import BASE, CONTROL, OPERATOR, auth, order
 
 from marketworld.api.app import create_app
