@@ -163,3 +163,13 @@ wall time, and reports it separately. The lab reports pre/post SST counts.
 A local Windows smoke with 512 actions reduced nine SSTs to one, with 18.2 ms
 elapsed and exact reopen verification. This stress configuration is separate
 from the cross-engine throughput screening.
+
+The Ubuntu forced-flush job in
+[run 46877101888](https://github.com/111ignore6/marketworld/actions/runs/46877101888)
+passed exact reopen and rollback checks at 10,000 actions. At commit 16d71e7,
+10 SSTs became one in 19.8 ms. Logical directory bytes were 1,656,149 before,
+2,705,375 at the sole interior sample, and 1,617,125 after. Thus endpoint file
+sizes miss at least 1,049,226 B of observed transient workspace for that run.
+Eight groups per forced flush was the configured interval; forced flushes took
+28.4 ms in total. The single interior sample does not bound the maximum.
+[Ubuntu report](storage-lab-rocks-compaction-ubuntu-46877101888.json).

@@ -1,0 +1,58 @@
+{
+  "actions": 10000,
+  "fills": 5000,
+  "timeline_events": 10007,
+  "results": [
+    {
+      "engine": "rocksdb",
+      "typed_evidence_match": true,
+      "rollback_verified": true,
+      "keys": 25015,
+      "group_size": 128,
+      "event_import_seconds": 0.42860335000000305,
+      "events_per_second": 23347.927635189808,
+      "p50_group_seconds": 0.004657715999996981,
+      "p95_group_seconds": 0.005845722000003661,
+      "full_verify_seconds": 0.3751311199999918,
+      "point_query_seconds": 0.010297104999807516,
+      "point_query_count": 544,
+      "size": {
+        "file_bytes": 1656149,
+        "allocated_bytes": 1691648,
+        "map_limit_bytes": null
+      },
+      "size_finalize_seconds": 0.003035291000003326,
+      "manual_compaction": {
+        "before_bytes": {
+          "sst": 1576308,
+          "wal": 0,
+          "other": 79841
+        },
+        "after_bytes": {
+          "sst": 1528511,
+          "wal": 0,
+          "other": 88614
+        },
+        "before_sst_files": 10,
+        "after_sst_files": 1,
+        "sampled_peak_bytes": 2705375,
+        "interval_samples": 1,
+        "sample_interval_ms": 10,
+        "wall_seconds": 0.019816805999994358,
+        "process_cpu_seconds": 0.01833396800000031
+      },
+      "forced_flush_seconds": 0.028371906999979046,
+      "forced_flush_every_groups": 8
+    }
+  ],
+  "source_state_fingerprint": "b0d53c796717d472025da9ba4e9c48127796379b80801c2f3e363ee0e1029589",
+  "notes": [
+    "Same bytes, primary keys, action/token indexes and atomic head update.",
+    "SQLite WAL/FULL; LMDB sync/metasync; RocksDB raw WriteBatch with WAL and sync.",
+    "RocksDB manual compaction follows import/flush timing; reported separately.",
+    "Static six-table import; no live writer or semantic recovery adapter.",
+    "Point lookup includes row decode. No independent crash or power-loss certificate.",
+    "File length and allocated bytes reported separately; LMDB map limit is not RAM.",
+    "One fixed-order sample; no final ranking or comparison to normalized SQL throughput."
+  ]
+}
