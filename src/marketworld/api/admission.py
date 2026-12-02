@@ -35,7 +35,7 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
 
     def __init__(
         self, execute: Callable[[Sequence[Callable[[], _T]]], Sequence[_T | Exception]],
-        *, group_size: int = 32, capacity: int = 256, wait_seconds: float = 0.001,
+        *, group_size: int = 32, capacity: int = 256, wait_seconds: float = 0.0,
     ) -> None:
         if not 1 <= group_size <= capacity <= 1024 or not 0 <= wait_seconds <= 0.05:
             raise ValueError("invalid admission bounds")

@@ -770,7 +770,16 @@ run both 8-client 500-pair and 1-client 150-pair workloads. All arms use
 transaction-local authentication and the same V10 code, full durability and
 recovery; this isolates admission policy, not the effect of authentication
 alone. Serial reference V8/V10 comparison remains a separate measurement.
-The default remains timed coalescing until results establish an appropriate
-replacement. No new persistent format or second live engine. Changes
+The default is now greedy coalescing with zero collection wait. The Linux
+three-arm trial showed 30.27% higher eight-client throughput than single
+transactions, versus 34.73% for timed grouping; single-client greedy was
+within 0.52% of single, whereas timed lost 23.53%. Prior Windows timed
+experiment showed no material throughput improvement. New Windows three-arm
+results are pending at this decision; reevaluate if measurements contradict it. No new persistent format or second live engine. Changes
 4915344 and ef900b1 are submitted; new specialty and full quality runs
 must be verified before claiming performance gains.
+
+The default change retains a single production policy (max 32, zero wait). The timed
+parameter is retained for bounded performance comparisons, not a second runtime
+backend. A deterministic queue regression verifies greedy FIFO coalescing while
+the writer is busy. No artificial delay when only one request is ready.

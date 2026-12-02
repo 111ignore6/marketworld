@@ -68,7 +68,7 @@ class AdvanceBody(BaseModel):
 def create_app(
     manager: RunManager | None = None, *, v10_path: Path | None = None,
     operator_token: str | None = None,
-    action_group_size: int = 32, action_wait_seconds: float = 0.001,
+    action_group_size: int = 32, action_wait_seconds: float = 0.0,
 ) -> FastAPI:
     """V10 is the sole deployed backend; manager injection is a test seam."""
     if manager is not None and v10_path is not None:

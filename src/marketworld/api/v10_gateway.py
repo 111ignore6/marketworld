@@ -57,7 +57,7 @@ class V10Gateway:
 
     def __init__(
         self, store: _HybridWriteStore, manager: RunManager, run_id: str,
-        *, group_size: int = 32, wait_seconds: float = 0.001,
+        *, group_size: int = 32, wait_seconds: float = 0.0,
     ) -> None:
         self._store = store
         self._manager = manager
@@ -280,7 +280,7 @@ class V10Gateway:
 
 @contextmanager
 def open_v10_gateway(
-    path: Path, *, group_size: int = 32, wait_seconds: float = 0.001,
+    path: Path, *, group_size: int = 32, wait_seconds: float = 0.0,
 ) -> Iterator[V10Gateway]:
     """Acquire the operator lock and fully recover before accepting requests."""
     with _operator_store(path) as store:
