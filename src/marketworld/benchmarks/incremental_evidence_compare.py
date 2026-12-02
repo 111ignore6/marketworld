@@ -18,7 +18,7 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
-from marketworld.storage.compact_locator import prepare_locator_range_index
+from marketworld.storage.compact_locator import RANGE_LOCATOR_SQL, prepare_locator_range_index
 from marketworld.storage.hybrid_anchored import (
     extend_sealed_prefix_anchored,
     sync_hybrid_suffix_anchored,
@@ -208,6 +208,35 @@ def compare(
         json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8",
     )
     return result
+
+
+def _catalog_query_stats(path: Path, run_id: str, first: int, last: int) -> dict[str, Any]:
+    """Measure catalog queries after the timed maintenance rounds."""
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        results = {}
+        for label, sql, params in (
+            ("block_count", "SELECT COUNT(*) FROM sealed_blocks WHERE run_id=?", (run_id,)),
+            ("locator_range", RANGE_LOCATOR_SQL, (run_id, first, last)),
+        ):
+            plan = [row[3] for row in db.execute("EXPLAIN QUERY PLAN " + sql, params)]
+            steps = 0
+
+            def progress() -> int:
+                nonlocal steps
+                steps += 1
+                return 0
+
+            db.set_progress_handler(progress, 1)
+            try:
+                rows = db.execute(sql, params).fetchall()
+            finally:
+                db.set_progress_handler(None, 0)
+            wall, cpu, _ = _timed(lambda sql=sql, params=params: db.execute(sql, params).fetchall())
+            results[label] = {
+                "plan": plan, "vm_steps": steps, "wall_seconds": wall, "cpu_seconds": cpu,
+                "blocks_or_locator_rows": rows[0][0] if label == "block_count" else len(rows),
+            }
+        return results
 
 
 def compare_growing_source(
@@ -447,11 +476,17 @@ def compare_growing_source(
                         key=benchmark_key,
                     ),
                 )
+                last = int(round_details[-1]["through_sequence"])
+                first = int(round_details[-2]["through_sequence"]) + 1
                 indexed_report = {
                     "rounds": indexed_samples,
                     "final_audit_wall_seconds": indexed_audit_wall,
                     "final_audit_cpu_seconds": indexed_audit_cpu,
                     "database_bytes": indexed_path.stat().st_size,
+                    "catalog_queries": {
+                        arm: _catalog_query_stats(path, "profile-persisted", first, last)
+                        for arm, path in (("anchored", anchored_path), ("indexed", indexed_path))
+                    },
                 }
 
             full_wall = sum(

@@ -324,3 +324,28 @@ def test_anchor_syncs_new_authoritative_suffix_then_seals(
         )["verified"] is True
     finally:
         store.close()
+
+def test_anchor_audit_uses_pinned_candidate_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.storage import incremental_anchor
+
+    source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
+    run_profile(source, pairs=20)
+    build_hybrid_direct(source, candidate, RUN_ID, through_sequence=8, block_rows=4, compact=True)
+    with closing(sqlite3.connect(candidate)) as db:
+        assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+    original = incremental_anchor._verify
+
+    def compare_then_mutate(*args: Any, **kwargs: Any) -> int:
+        result = original(*args, **kwargs)
+        with closing(sqlite3.connect(candidate)) as writer, writer:
+            writer.execute("UPDATE sealed_blocks SET digest=zeroblob(32) WHERE first_sequence=1")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(incremental_anchor, "_verify", compare_then_mutate)
+        token = create_incremental_anchor(source, candidate, RUN_ID, key=KEY)
+
+    with pytest.raises(ValueError):
+        audit_incremental_anchor(source, candidate, RUN_ID, token, key=KEY)
