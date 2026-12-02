@@ -1,0 +1,1 @@
+2026-12-02: exact transaction-local absence proof versus full double lookup; 4000 matched actions, three repeats.
