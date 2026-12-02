@@ -16,10 +16,15 @@ from marketworld.storage.hybrid_candidate import rehydrate_hybrid
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.sqlite import StorageError
+from marketworld.storage.v10_init import initialize_v10, read_manifest
 
 
 def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     commands = parser.add_subparsers(dest="v10_command", required=True)
+    init = commands.add_parser("init", help="initialize one V10 experiment without retaining V8")
+    init.add_argument("--manifest", type=Path, required=True)
+    init.add_argument("--output", type=Path, required=True)
+    init.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="deflate")
     build = commands.add_parser("build", help="construct a new V10 from a single-run V8")
     build.add_argument("--source", type=Path, required=True)
     build.add_argument("--output", type=Path, required=True)
@@ -69,6 +74,8 @@ def inspect_v10(path: Path) -> dict[str, object]:
 
 def execute_v10(args: argparse.Namespace) -> dict[str, object]:
     command = args.v10_command
+    if command == "init":
+        return initialize_v10(args.output, read_manifest(args.manifest), codec=args.codec)
     if command == "build":
         built = build_hybrid_direct(
             args.source, args.output, args.run_id, through_sequence=args.through_sequence,
