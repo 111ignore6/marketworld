@@ -17,6 +17,7 @@ from marketworld.storage.evidence_reader import (
     SUPPORTED_VERSIONS,
     VERSION,
     EvidenceReader,
+    ReceiptBlockCache,
 )
 from marketworld.storage.hybrid_recovery import _HybridReadStore
 from marketworld.storage.incremental_anchor import (
@@ -33,7 +34,7 @@ from marketworld.storage.wire_schema import TRADES
 
 
 class _HybridWriteStore(_HybridReadStore):
-    """One cooperative writer; read caches never survive a snapshot."""
+    """One cooperative writer; only exact decoded content survives snapshots."""
 
     def __init__(self, path: Path) -> None:
         self.path = str(path)
@@ -46,6 +47,7 @@ class _HybridWriteStore(_HybridReadStore):
         self._group_failed = False
         self._absent_probe: tuple[str, str, str, int] | None = None
         self._group_action_reader: EvidenceReader | None = None
+        self._receipt_cache: ReceiptBlockCache | None = ReceiptBlockCache()
         self._connection = sqlite3.connect(
             path.as_uri() + "?mode=rw", uri=True, timeout=5.0,
             isolation_level=None, check_same_thread=False,
@@ -228,7 +230,9 @@ class _HybridWriteStore(_HybridReadStore):
             self._absent_probe = None
             reader = self._group_action_reader
             if reader is None or reader.run_id != run_id:
-                reader = self._reader(run_id)
+                reader = EvidenceReader(
+                    self._connection, run_id, receipt_cache=self._receipt_cache,
+                )
                 if self._group_active and not self._group_failed:
                     # Reuse only in the pinned transaction until the next mutation.
                     # Every nested transaction clears the reader before and after writes.

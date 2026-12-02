@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+from bisect import bisect_left, bisect_right
+from collections import OrderedDict
 from collections.abc import Iterable, Iterator, Sequence
 from typing import cast
 
@@ -30,10 +32,64 @@ MAX_LOOKUP_RESULT_BYTES = 16 * 1024 * 1024
 MAX_LOOKUP_KEY_BYTES = 4096
 
 
+class ReceiptBlockCache:
+    """Small LRU of decoded immutable blocks, not a cached storage snapshot.
+
+    Every lookup must supply the complete current database block. Exact equality
+    (including compressed bytes and metadata) is required even across groups.
+    Only the owning store's locked action path uses this cache.
+    """
+
+    def __init__(self) -> None:
+        self._entries: OrderedDict[
+            tuple[str, int], tuple[RangeBlock, tuple[list[Row], list[Row]]]
+        ] = OrderedDict()
+        self._bytes = 0
+        self._rows = 0
+
+    @staticmethod
+    def _weight(block: RangeBlock) -> tuple[int, int]:
+        return (
+            block.timeline_raw_bytes + block.trades_raw_bytes
+            + len(block.timeline) + len(block.trades),
+            block.timeline_count + block.trade_count,
+        )
+
+    def _remove(self, key: tuple[str, int]) -> None:
+        block, _ = self._entries.pop(key)
+        weight, rows = self._weight(block)
+        self._bytes -= weight
+        self._rows -= rows
+
+    def decode(self, block: RangeBlock) -> tuple[list[Row], list[Row]]:
+        key = (block.run_id, block.first_sequence)
+        entry = self._entries.get(key)
+        if entry is not None:
+            if entry[0] == block:
+                self._entries.move_to_end(key)
+                return entry[1]
+            self._remove(key)
+        decoded = decode_range(block)
+        weight, rows = self._weight(block)
+        if weight <= CACHE_RAW_BYTES and rows <= CACHE_ROWS:
+            while self._entries and (
+                len(self._entries) >= 4 or self._bytes + weight > CACHE_RAW_BYTES
+                or self._rows + rows > CACHE_ROWS
+            ):
+                self._remove(next(iter(self._entries)))
+            self._entries[key] = (block, decoded)
+            self._bytes += weight
+            self._rows += rows
+        return decoded
+
+
 class EvidenceReader:
     """Read one consistent hybrid snapshot; callers own the read transaction."""
 
-    def __init__(self, db: sqlite3.Connection, run_id: str) -> None:
+    def __init__(
+        self, db: sqlite3.Connection, run_id: str,
+        *, receipt_cache: ReceiptBlockCache | None = None,
+    ) -> None:
         if not db.in_transaction:
             raise SealError("evidence reader requires a read transaction")
         self.version: int = db.execute("PRAGMA user_version").fetchone()[0]
@@ -52,6 +108,7 @@ class EvidenceReader:
         self.db = db
         self.run_id = run_id
         self._indexed_ranges = False
+        self._receipt_cache = receipt_cache
         self._cached_block: RangeBlock | None = None
         self._cached_rows: tuple[list[Row], list[Row]] | None = None
         head = db.execute(
@@ -132,6 +189,8 @@ class EvidenceReader:
             yield RangeBlock(*row)
 
     def _decode(self, block: RangeBlock) -> tuple[list[Row], list[Row]]:
+        if self._receipt_cache is not None:
+            return self._receipt_cache.decode(block)
         # Compare the complete immutable block (metadata and payload), not just
         # its claimed digest. A changed/corrupt block must be validated anew.
         if block == self._cached_block and self._cached_rows is not None:
@@ -214,9 +273,14 @@ class EvidenceReader:
                 ):
                     raise SealError("sealed trade range gap or overlap")
                 _, trades = self._decode(block)
-                for row in trades:
-                    if first <= cast(int, row[1]) <= stop:
-                        yield row
+                # Decoding verifies ascending sequence and contiguous fill indexes.
+                # Interior ranges need no search; boundary ranges use binary seeks.
+                if first <= block.first_sequence and block.last_sequence <= stop:
+                    yield from trades
+                else:
+                    low = bisect_left(trades, first, key=lambda row: cast(int, row[1]))
+                    high = bisect_right(trades, stop, key=lambda row: cast(int, row[1]))
+                    yield from trades[low:high]
                 expected = block.last_sequence + 1
                 previous = block.head_hash
             if expected <= min(stop, self.prefix):
