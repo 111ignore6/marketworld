@@ -329,3 +329,58 @@ python -m marketworld.benchmarks.locator_acceleration_compare --workdir runtime/
 ```
 
 Next: benchmark physical compaction and publication IO, design generation-pinned mapped segment files with explicit lifetime and crash recovery, compare filter space/latency across levels, and profile verified end-to-end lookup before selecting defaults. Existing SQLite index is authoritative; these optional structures add resources when used alongside it. No production switch.
+
+
+## V10 convergence and operator lifecycle (2026-12-02)
+
+Development decision: V10 remains the primary Storage Next engineering line. Do
+not create a V11 branch merely because recovery, storage or throughput targets
+are unmet. Keep schema version 10 stable where possible. Packed/segmented
+locators, Bloom, mmap, streaming compaction, authenticated checkpoints, and
+optional Rust kernels are V10 research tracks, not a separate product. If a
+future incompatible durable representation is justified by evidence, propose a
+versioned migration with explicit conversion, rollback/export and same-source
+certification; do not change the schema number or authority silently.
+
+The `marketworld v10` command group wraps existing single-run operations. Stop
+all other writers first, work on disposable copies until certification, and
+use explicit paths (the normal MARKETWORLD_DATABASE_PATH is not selected).
+Default codec deflate requires no optional codec installation; Zstd/LZ4 require
+the storage-next extra. Source and V10 files are retained; output paths must
+not exist. A failed post-construction semantic verification leaves the
+published candidate available for diagnosis and the command exits nonzero.
+Do not treat inspect as verification. Seal and checkpoint acquire the existing
+cooperative writer lock and require schema 10 in the writer snapshot.
+The CLI is for ordinary local operations, not an external-anchor publication
+protocol; for anchored experiments continue using GroupWriter.seal with the
+explicit token and key plus publish_anchor. No key or token is printed by these
+commands. No automatic migration, deletion, HTTP backend switch or V8 change.
+
+```powershell
+# Replace the example run ID, paths and sequence with your own committed values.
+marketworld v10 build --source runtime/source.db --output runtime/v10.db --run-id experiment-001 --through-sequence 1000 --codec zstd
+marketworld v10 inspect --database runtime/v10.db
+marketworld v10 verify --database runtime/v10.db
+marketworld v10 checkpoint --database runtime/v10.db
+# Use the checkpoint sequence returned by the previous command, if it advances the prefix.
+marketworld v10 seal --database runtime/v10.db --through-sequence 1001 --codec zstd
+marketworld v10 export-v8 --database runtime/v10.db --output runtime/restored-v8.db
+```
+
+The standalone equivalent is `python -m marketworld.storage.v10_operator`.
+The lifecycle regression constructs a V10 from a real V8 fixture, refuses an
+existing output, writes two orders, inspects, checkpoints, seals, verifies,
+exports V8 and checks the original head and hash chain. Additional tests reject
+V8/V9 commands and a V9 writer session under the explicit V10 version fence.
+No full checkout/CI result obtained for these additions. CLI does not yet offer
+direct participant trading or run creation in V10; use the existing operator
+Python API, and do not promote the default service until the integration and
+scale gates below are met.
+
+Priority: independent V10 multi-workload long-cycle certification, stable
+operator APIs and full recovery/fault gates; then opt-in faster history lookup,
+streaming compaction, incremental verified maintenance, and checkpoint/ledger
+recovery. Finish service backend selection and single-run lifecycle integration
+before expanding format research. V8 remains the default authority; V9 remains
+a regression baseline. Preserve all prior benchmark evidence and do not
+interpret local locator microbenchmarks as V10 whole-engine performance.
