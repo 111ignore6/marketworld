@@ -207,3 +207,42 @@ def test_append_consistency_across_mmr_peaks(tmp_path: Path) -> None:
     proof = build_append_consistency(nodes, tokens[0], token, key=KEY)
     with pytest.raises(SealError, match="does not match"):
         verify_append_consistency(rewritten, token, proof, key=KEY)
+
+def test_block_range_proofs_cover_boundaries_and_reject_tampering(tmp_path: Path) -> None:
+    from marketworld.storage.anchor_proof import (
+        build_block_range_proof,
+        build_proof_nodes,
+        verify_block_range,
+    )
+
+    source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
+    run_profile(source, pairs=20)
+    build_hybrid_direct(source, candidate, RUN, through_sequence=28, compact=True, block_rows=4)
+    token = create_incremental_anchor(source, candidate, RUN, key=KEY)
+    nodes = build_proof_nodes(candidate, token, key=KEY)
+    with closing(sqlite3.connect(candidate)) as db:
+        blocks = [RangeBlock(*row) for row in db.execute(
+            f"SELECT {FIELDS} FROM sealed_blocks ORDER BY first_sequence",
+        )]
+    for first in range(1, 29):
+        for last in range(first, 29):
+            proof = build_block_range_proof(nodes, first, last)
+            chosen = blocks[(first - 1) // 4:(last - 1) // 4 + 1]
+            verify_block_range(iter(chosen), proof, token, first_sequence=first,
+                               last_sequence=last, key=KEY)
+
+    proof = build_block_range_proof(nodes, 7, 22)
+    chosen = blocks[1:6]
+    for bad in (chosen[:-1], [*chosen, chosen[-1]], list(reversed(chosen)),
+                [replace(chosen[0], timeline=b"bad"), *chosen[1:]]):
+        with pytest.raises(ValueError):
+            verify_block_range(bad, proof, token, first_sequence=7, last_sequence=22, key=KEY)
+    for bad_proof in (
+        replace(proof, siblings=()),
+        replace(proof, siblings=(*proof.siblings, bytes(32))),
+        replace(proof, siblings=(bytes(32), *proof.siblings[1:])),
+        replace(proof, first_ordinal=0),
+    ):
+        with pytest.raises(SealError):
+            verify_block_range(chosen, bad_proof, token, first_sequence=7,
+                               last_sequence=22, key=KEY)

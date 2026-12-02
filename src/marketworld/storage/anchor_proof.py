@@ -295,3 +295,97 @@ def build_append_consistency(
     result = tuple(proof)
     verify_append_consistency(old_token, new_token, result, key=key)
     return result
+
+@dataclass(frozen=True, slots=True)
+class BlockRangeProof:
+    first_ordinal: int
+    block_count: int
+    siblings: tuple[bytes, ...]
+
+
+def _range_peaks(
+    anchor: PrefixAnchor, first: int, stop: int,
+) -> Iterable[tuple[int, int, bytes]]:
+    if not 0 <= first < stop <= anchor.block_count:
+        raise SealError("block range outside anchor")
+    start = 0
+    for level in reversed(range(len(anchor.frontier))):
+        peak = anchor.frontier[level]
+        if peak is None:
+            continue
+        end = start + (1 << level)
+        if start < stop and first < end:
+            yield start, level, peak
+        start = end
+
+
+def build_block_range_proof(
+    nodes: ProofNodes, first_sequence: int, last_sequence: int,
+) -> BlockRangeProof:
+    """Collect boundary siblings for the blocks covering a requested interval."""
+    if not 1 <= first_sequence <= last_sequence <= nodes.anchor.through_sequence:
+        raise SealError("sequence range outside anchor")
+    first = bisect_left(nodes.starts, first_sequence + 1) - 1
+    stop = bisect_left(nodes.starts, last_sequence + 1)
+    siblings = []
+
+    def visit(start: int, level: int) -> None:
+        end = start + (1 << level)
+        if end <= first or stop <= start:
+            offset = (start >> level) * 32
+            siblings.append(nodes.levels[level][offset:offset + 32])
+        elif not (first <= start and end <= stop):
+            visit(start, level - 1)
+            visit(start + (1 << (level - 1)), level - 1)
+
+    for start, level, _ in _range_peaks(nodes.anchor, first, stop):
+        visit(start, level)
+    return BlockRangeProof(first, stop - first, tuple(siblings))
+
+
+def verify_block_range(
+    blocks: Iterable[RangeBlock], proof: BlockRangeProof, token: bytes, *,
+    first_sequence: int, last_sequence: int, key: bytes,
+) -> None:
+    """Stream and verify exactly the authenticated blocks covering the interval."""
+    anchor = decode_anchor(token, key)
+    if not 1 <= first_sequence <= last_sequence <= anchor.through_sequence:
+        raise SealError("sequence range outside anchor")
+    first = proof.first_ordinal
+    stop = first + proof.block_count
+    if len(proof.siblings) > 2 * len(anchor.frontier):
+        raise SealError("oversized block range proof")
+    rows = iter(blocks)
+    siblings = iter(proof.siblings)
+    previous_end: int | None = None
+
+    def visit(start: int, level: int) -> bytes:
+        nonlocal previous_end
+        end = start + (1 << level)
+        if end <= first or stop <= start:
+            digest = next(siblings, None)
+            if type(digest) is not bytes or len(digest) != 32:
+                raise SealError("missing or malformed range sibling")
+            return digest
+        if level:
+            return _parent(visit(start, level - 1), visit(start + (1 << (level - 1)), level - 1))
+        block = next(rows, None)
+        if (
+            block is None or block.run_id != anchor.run_id
+            or block.last_sequence > anchor.through_sequence
+            or (previous_end is None and not block.first_sequence <= first_sequence
+                <= block.last_sequence)
+            or (previous_end is not None and block.first_sequence != previous_end + 1)
+            or (start == stop - 1 and not block.first_sequence <= last_sequence
+                <= block.last_sequence)
+        ):
+            raise SealError("block range has incorrect coverage")
+        decode_range(block)
+        previous_end = block.last_sequence
+        return _block_leaf(anchor.run_id, anchor.version, block)
+
+    for start, level, peak in _range_peaks(anchor, first, stop):
+        if visit(start, level) != peak:
+            raise SealError("block range does not match authenticated peak")
+    if next(rows, None) is not None or next(siblings, None) is not None:
+        raise SealError("extra data in block range proof")
