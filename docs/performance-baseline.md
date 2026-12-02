@@ -896,3 +896,68 @@ only with adversarial corruption checks. WAL remains lab-only, pending
 normal crashed-session ownership and recovery and sustained log-budget
 validation. No auto-delete of stale lock or WAL. Windows retest and final
 full quality pending at this entry.
+
+
+## Bounded exact-content receipt cache and ordered fill lookup (2026-12-03)
+
+Prior engine-gate retest [46925279436](https://github.com/111ignore6/marketworld/actions/runs/46925279436)
+succeeded on both platforms: Windows median 32-retry group DELETE 65.071 ms,
+WAL 57.311 ms, compared with the preceding run 417.695/421.802 ms.
+Cross-run hosted runner timing is not a causal speedup. Prior quality
+[46925279132](https://github.com/111ignore6/marketworld/actions/runs/46925279132)
+fully green, 512 passed, 26 skipped, one warning and 121 source files
+checked on each platform.
+
+Commit `34f9bad` adds an owner-local bounded LRU of decoded immutable
+sealed blocks used only by the locked receipt action path. Every hit
+requires exact equality of the complete freshly read RangeBlock, including
+compressed payload, not a claimed digest or sequence alone. Current
+locator probes, database snapshot, head/prefix checks and transaction
+invalidation remain. No cached negative lookup or persistent authority.
+Maximum four entries, 4096 rows and 2 MiB aggregate encoded input
+(raw column encoding plus stored payload); not an RSS cap. Binary-search
+boundary fill ranges use the ascending trade sequence invariant validated
+by decode_range; full interior ranges yield directly. Regression checks
+cross-group zero additional decode for a retained working set, mutation
+invalidation of the reader, changed compressed bytes despite identical
+claimed digest, and cache bounds.
+
+Commit `8a597d6` adds paired same-code receipt-cache benchmark.
+[46928723408](https://github.com/111ignore6/marketworld/actions/runs/46928723408)
+passed on both platforms (four specialty tests each). Each arm opens
+the same sealed 4,000-action database and retries 640 receipts in 20
+groups of 32, alternating two clustered windows in different blocks,
+three alternating repetitions. Both arms use binary fill seeks.
+Control disables only the shared cache; startup and final recovery
+excluded. Median results:
+
+| Platform | Group-local receipts/s | Shared receipts/s | Speedup | Decode calls | Cache rows | Cache encoded bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Linux | 1126.371 | 3083.993 | 2.738x | 60 -> 3 | 3077 | 449088 |
+| Windows | 859.256 | 2283.134 | 2.657x | 60 -> 3 | 3077 | 449198 |
+
+Exact receipts and recovered state in all arms. 95% fewer decodes
+for this clustered working set. Not random cold miss performance,
+not network throughput and not a new full-recovery result.
+
+The same specialty run also repeated the 12,000-action four-arm
+V8/V10 engine gate. Linux DELETE median write 3918.220 vs 4843.472
+actions/s (V10 +23.6%); Linux WAL 6668.691 vs 5815.465;
+Windows DELETE 4724.831 vs 3576.709; Windows WAL 6416.253 vs 4514.275.
+Only the Linux DELETE write gate and all retained storage gates pass;
+all recovery and lifecycle gates fail, exact state and receipt
+comparison passes. Median WAL 32-retry group after independent reopen:
+Linux V8 1.118 ms vs V10 29.650 ms; Windows V8 1.565 vs V10 40.111 ms.
+These independent-reopen groups include initial decode, unlike the
+warm repeated-window benchmark. Hosted runner variability remains high;
+do not declare comprehensive superiority. Next prioritize cold first
+access and full audit/recovery, not larger unbounded caches. Compare
+smaller independently decodable blocks, native range decoding and
+validation, and point receipt projection from already validated blocks.
+
+Quality [46928723434](https://github.com/111ignore6/marketworld/actions/runs/46928723434)
+flagged two Mypy errors in the new benchmark (receipt list annotation and
+decoder import from a non-exporting module); `1ed026f` fixes both without
+changing runtime behavior or weakening checks. Latest quality/specialty
+rerun pending at entry time. WAL remains experimental. No format change,
+V11, dependency change or main merge.
