@@ -160,3 +160,50 @@ def test_read_authenticated_sequence_from_candidate(tmp_path: Path) -> None:
         read_authenticated_block(candidate, 1, token, key=KEY)
     with pytest.raises(SealError):
         build_proof_nodes(candidate, token, key=KEY)
+
+def test_append_consistency_across_mmr_peaks(tmp_path: Path) -> None:
+    from marketworld.storage.anchor_proof import (
+        build_append_consistency,
+        build_proof_nodes,
+        verify_append_consistency,
+    )
+    from marketworld.storage.hybrid_anchored import extend_sealed_prefix_anchored
+    from marketworld.storage.incremental_anchor import (
+        _frontier_root,
+        decode_anchor,
+        encode_anchor,
+    )
+
+    source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
+    run_profile(source, pairs=24)
+    build_hybrid_direct(source, candidate, RUN, through_sequence=4, compact=True, block_rows=4)
+    token = create_incremental_anchor(source, candidate, RUN, key=KEY)
+    tokens = [token]
+    for end in range(8, 41, 4):
+        report = extend_sealed_prefix_anchored(
+            source, candidate, RUN, through_sequence=end, anchor_token=token,
+            key=KEY, block_rows=4,
+        )
+        token = report["anchor_token"]
+        assert isinstance(token, bytes)
+        nodes = build_proof_nodes(candidate, token, key=KEY)
+        for old in [*tokens, token]:
+            proof = build_append_consistency(nodes, old, token, key=KEY)
+            verify_append_consistency(old, token, proof, key=KEY)
+            if proof:
+                with pytest.raises(SealError):
+                    verify_append_consistency(old, token, (bytes(32), *proof[1:]), key=KEY)
+                with pytest.raises(SealError):
+                    verify_append_consistency(old, token, proof[:-1], key=KEY)
+                with pytest.raises(SealError):
+                    verify_append_consistency(token, old, proof, key=KEY)
+        tokens.append(token)
+
+    old = decode_anchor(tokens[0], KEY)
+    frontier = (bytes(32),)
+    rewritten = encode_anchor(
+        replace(old, frontier=frontier, root=_frontier_root(frontier, old.block_count)), KEY,
+    )
+    proof = build_append_consistency(nodes, tokens[0], token, key=KEY)
+    with pytest.raises(SealError, match="does not match"):
+        verify_append_consistency(rewritten, token, proof, key=KEY)

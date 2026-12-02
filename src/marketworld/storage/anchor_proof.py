@@ -230,3 +230,68 @@ def read_authenticated_block(
         block = RangeBlock(*row)
         verify_block_inclusion(block, proof, token, key=key)
         return block, proof
+
+def _suffix_subtrees(old_count: int, new_count: int) -> Iterable[tuple[int, int]]:
+    """Yield the maximal aligned subtrees that cover the appended block interval."""
+    while old_count < new_count:
+        size = min(old_count & -old_count, 1 << ((new_count - old_count).bit_length() - 1))
+        yield old_count, size.bit_length() - 1
+        old_count += size
+
+
+def _check_append_pair(old: PrefixAnchor, new: PrefixAnchor) -> None:
+    if (
+        (old.run_id, old.version) != (new.run_id, new.version)
+        or old.block_count > new.block_count
+        or old.through_sequence > new.through_sequence
+        or old.source_head_sequence > new.source_head_sequence
+        or (old.source_head_sequence == new.source_head_sequence
+            and old.source_head_hash != new.source_head_hash)
+        or (old.block_count == new.block_count) != (old.through_sequence == new.through_sequence)
+        or (old.block_count == new.block_count and old.head_hash != new.head_hash)
+    ):
+        raise SealError("anchors do not describe a forward transition")
+
+
+def verify_append_consistency(
+    old_token: bytes, new_token: bytes, proof: tuple[bytes, ...], *, key: bytes,
+) -> None:
+    """Verify that the new sealed block commitment extends the old commitment."""
+    old = decode_anchor(old_token, key)
+    new = decode_anchor(new_token, key)
+    _check_append_pair(old, new)
+    layout = tuple(_suffix_subtrees(old.block_count, new.block_count))
+    if len(proof) != len(layout) or any(
+        type(node) is not bytes or len(node) != 32 for node in proof
+    ):
+        raise SealError("invalid append consistency proof")
+    frontier = list(old.frontier)
+    for (_, level), digest in zip(layout, proof, strict=True):
+        while level < len(frontier) and (left := frontier[level]) is not None:
+            digest = _parent(left, digest)
+            frontier[level] = None
+            level += 1
+        if level == len(frontier):
+            frontier.append(digest)
+        else:
+            frontier[level] = digest
+    if tuple(frontier) != new.frontier:
+        raise SealError("append proof does not match new anchor")
+
+
+def build_append_consistency(
+    nodes: ProofNodes, old_token: bytes, new_token: bytes, *, key: bytes,
+) -> tuple[bytes, ...]:
+    """Extract an append proof from checked nodes of the newer anchor."""
+    old = decode_anchor(old_token, key)
+    new = decode_anchor(new_token, key)
+    _check_append_pair(old, new)
+    if nodes.anchor != new:
+        raise SealError("proof index belongs to a different anchor")
+    proof = []
+    for start, level in _suffix_subtrees(old.block_count, new.block_count):
+        offset = (start >> level) * 32
+        proof.append(nodes.levels[level][offset:offset + 32])
+    result = tuple(proof)
+    verify_append_consistency(old_token, new_token, result, key=key)
+    return result
