@@ -17,6 +17,7 @@ from typing import cast
 
 from marketworld.storage import action_locator
 from marketworld.storage.archive_next import _check_schema
+from marketworld.storage.compact_locator import RANGE_LOCATOR_SQL
 from marketworld.storage.event_blocks import Row, table_rows
 from marketworld.storage.evidence_reader import VERSION, EvidenceReader
 from marketworld.storage.hybrid_candidate import _insert_sql
@@ -191,8 +192,7 @@ def _verify_new_locators(
             count += 1
         return count
     actual = candidate.execute(
-        "SELECT fingerprint,sequence FROM sealed_action_fingerprints WHERE run_id=? "
-        "AND sequence BETWEEN ? AND ? ORDER BY sequence",
+        RANGE_LOCATOR_SQL,
         (run_id, first, last),
     )
     count = 0
@@ -236,10 +236,6 @@ def _read_unanchored_blocks(
         previous = block.head_hash
     if expected != prefix + 1 or previous != prefix_hash:
         raise SealError("unanchored sealed prefix is incomplete")
-    _verify_new_locators(
-        source, candidate, anchor.run_id, anchor.through_sequence + 1, prefix,
-        anchor.version,
-    )
     return frontier, count
 
 
@@ -516,6 +512,11 @@ def sync_hybrid_suffix_anchored(
             frontier, block_count = _read_unanchored_blocks(
                 source, target, anchor, reader.prefix, cast(bytes, reader.prefix_hash),
             )
+            if reader.prefix > anchor.through_sequence:
+                _verify_new_locators(
+                    source, target, run_id, anchor.through_sequence + 1, reader.prefix,
+                    reader.version,
+                )
             candidate_head = int(old[5])
             if candidate_head > anchor.source_head_sequence:
                 hot_first = max(reader.prefix + 1, anchor.source_head_sequence + 1)

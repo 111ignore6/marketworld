@@ -32,7 +32,7 @@ MAX_CACHED_REGISTRATIONS = 4096
 class _HybridReadStore(SQLiteStore):
     """Internal adapter used only by the offline recovery entry point."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, snapshot: sqlite3.Connection | None = None) -> None:
         self.path = str(path)
         self._lock = RLock()
         self._closed = False
@@ -40,14 +40,18 @@ class _HybridReadStore(SQLiteStore):
         self._admitted_reader: EvidenceReader | None = None
         # One verified run only; never retain a full timeline or fill history.
         self._verified_registrations: tuple[str, tuple[tuple[int, str], ...]] | None = None
-        self._connection = sqlite3.connect(
+        self._owns_connection = snapshot is None
+        self._connection = snapshot if snapshot is not None else sqlite3.connect(
             path.resolve(strict=True).as_uri() + "?mode=ro", uri=True,
             isolation_level=None,
         )
         self._connection.row_factory = sqlite3.Row
         try:
-            self._connection.execute("PRAGMA query_only=ON")
-            self._connection.execute("BEGIN")
+            if self._owns_connection:
+                self._connection.execute("PRAGMA query_only=ON")
+                self._connection.execute("BEGIN")
+            elif not self._connection.in_transaction:
+                raise StorageError("hybrid recovery requires an active snapshot")
             if self._connection.execute("PRAGMA user_version").fetchone()[0] not in (
                 SUPPORTED_VERSIONS
             ):
@@ -59,15 +63,17 @@ class _HybridReadStore(SQLiteStore):
             ]:
                 raise StorageError("hybrid integrity violation")
         except BaseException:
-            self._connection.close()
+            if self._owns_connection:
+                self._connection.close()
             self._closed = True
             raise
 
     def close(self) -> None:
         with self._lock:
             if not self._closed:
-                self._connection.rollback()
-                self._connection.close()
+                if self._owns_connection:
+                    self._connection.rollback()
+                    self._connection.close()
                 self._closed = True
 
     def _reader(self, run_id: str) -> EvidenceReader:
@@ -273,7 +279,13 @@ class _HybridReadStore(SQLiteStore):
 
 def recover_hybrid(path: Path) -> dict[str, Any]:
     """Validate and directly replay V9 into memory; publish only state digests."""
-    store = _HybridReadStore(path)
+    return _recover_hybrid(path)
+
+
+def _recover_hybrid(
+    path: Path, snapshot: sqlite3.Connection | None = None,
+) -> dict[str, Any]:
+    store = _HybridReadStore(path, snapshot=snapshot)
     try:
         manager = RunManager(store)
         runs = {}

@@ -22,7 +22,7 @@ from typing import cast
 from marketworld.storage.archive_next import _check_schema
 from marketworld.storage.event_blocks import table_rows
 from marketworld.storage.hybrid_candidate import _verify
-from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.hybrid_recovery import _recover_hybrid
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import RangeBlock, SealError, decode_range
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
@@ -92,18 +92,22 @@ def _frontier_root(frontier: tuple[bytes | None, ...] | list[bytes | None], coun
     return root
 
 
+def _block_leaf(run_id: str, version: int, block: RangeBlock) -> bytes:
+    run = run_id.encode("utf-8")
+    return sha256(
+        _LEAF_DOMAIN + version.to_bytes(2, "big") + len(run).to_bytes(4, "big")
+        + run + block.first_sequence.to_bytes(8, "big")
+        + block.last_sequence.to_bytes(8, "big") + block.digest,
+    ).digest()
+
+
 def _append_block(
     frontier: list[bytes | None], count: int, run_id: str, version: int,
     block: RangeBlock,
 ) -> tuple[list[bytes | None], int]:
     if count < 0 or len(frontier) != count.bit_length():
         raise SealError("invalid prior evidence frontier")
-    run = run_id.encode("utf-8")
-    leaf = sha256(
-        _LEAF_DOMAIN + version.to_bytes(2, "big") + len(run).to_bytes(4, "big")
-        + run + block.first_sequence.to_bytes(8, "big")
-        + block.last_sequence.to_bytes(8, "big") + block.digest,
-    ).digest()
+    leaf = _block_leaf(run_id, version, block)
     level = 0
     while level < len(frontier) and frontier[level] is not None:
         left = frontier[level]
@@ -230,6 +234,7 @@ def _full_audited_anchor(
         closing(sqlite3.connect(candidate_path.as_uri() + "?mode=ro", uri=True)) as candidate,
     ):
         source.execute("BEGIN")
+        candidate.execute("BEGIN")
         _check_schema(source)
         if (
             source.execute("SELECT run_id FROM runs LIMIT 2").fetchall() != [(run_id,)]
@@ -248,55 +253,56 @@ def _full_audited_anchor(
                     or tuple(map(type, left)) != tuple(map(type, right))
                 ):
                     raise SealError(f"anchor audit metadata differs: {spec[0]}")
-        _verify(source, candidate, run_id)
-        recovered = recover_hybrid(candidate_path)
+        _verify(source, candidate, run_id, within_transaction=True)
+        try:
+            recovered = _recover_hybrid(candidate_path, candidate)
+        finally:
+            candidate.row_factory = None
         run = recovered.get("runs", {}).get(run_id)
         if not recovered.get("verified") or not isinstance(run, dict):
             raise SealError("candidate semantic recovery failed during anchor audit")
-        with closing(sqlite3.connect(candidate_path.as_uri() + "?mode=ro", uri=True)) as audited:
-            audited.execute("BEGIN")
-            prefix = audited.execute(
-                "SELECT last_sequence,head_hash FROM sealed_prefix WHERE run_id=?", (run_id,),
-            ).fetchone()
-            if prefix is None or type(prefix[0]) is not int or not isinstance(prefix[1], bytes):
-                raise SealError("anchor audit requires a non-empty sealed prefix")
-            source_head = audited.execute(
-                "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
-            ).fetchone()
+        prefix = candidate.execute(
+            "SELECT last_sequence,head_hash FROM sealed_prefix WHERE run_id=?", (run_id,),
+        ).fetchone()
+        if prefix is None or type(prefix[0]) is not int or not isinstance(prefix[1], bytes):
+            raise SealError("anchor audit requires a non-empty sealed prefix")
+        source_head = candidate.execute(
+            "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+        ).fetchone()
+        if (
+            run.get("head_sequence") != source_head[0]
+            or not isinstance(source_head[1], bytes)
+        ):
+            raise SealError("semantic recovery head changed during anchor audit")
+        frontier: list[bytes | None] = []
+        block_count = 0
+        expected_first = 1
+        previous: bytes | None = None
+        for row in candidate.execute(
+            f"SELECT {FIELDS} FROM sealed_blocks WHERE run_id=? ORDER BY first_sequence",
+            (run_id,),
+        ):
+            block = RangeBlock(*row)
+            decode_range(block)
             if (
-                run.get("head_sequence") != source_head[0]
-                or not isinstance(source_head[1], bytes)
+                block.first_sequence != expected_first
+                or block.previous_hash != previous
+                or block.last_sequence > prefix[0]
             ):
-                raise SealError("semantic recovery head changed during anchor audit")
-            frontier: list[bytes | None] = []
-            block_count = 0
-            expected_first = 1
-            previous: bytes | None = None
-            for row in audited.execute(
-                f"SELECT {FIELDS} FROM sealed_blocks WHERE run_id=? ORDER BY first_sequence",
-                (run_id,),
-            ):
-                block = RangeBlock(*row)
-                decode_range(block)
-                if (
-                    block.first_sequence != expected_first
-                    or block.previous_hash != previous
-                    or block.last_sequence > prefix[0]
-                ):
-                    raise SealError("anchor audit found an invalid sealed prefix")
-                frontier, block_count = _append_block(
-                    frontier, block_count, run_id, version, block,
-                )
-                expected_first = block.last_sequence + 1
-                previous = block.head_hash
-            if expected_first != prefix[0] + 1 or previous != prefix[1]:
-                raise SealError("anchor audit found incomplete sealed coverage")
-            root = _frontier_root(frontier, block_count)
-            anchor = PrefixAnchor(
-                run_id, version, prefix[0], prefix[1], block_count,
-                tuple(frontier), root, source_head[0], source_head[1],
+                raise SealError("anchor audit found an invalid sealed prefix")
+            frontier, block_count = _append_block(
+                frontier, block_count, run_id, version, block,
             )
-            return encode_anchor(anchor, key), anchor
+            expected_first = block.last_sequence + 1
+            previous = block.head_hash
+        if expected_first != prefix[0] + 1 or previous != prefix[1]:
+            raise SealError("anchor audit found incomplete sealed coverage")
+        root = _frontier_root(frontier, block_count)
+        anchor = PrefixAnchor(
+            run_id, version, prefix[0], prefix[1], block_count,
+            tuple(frontier), root, source_head[0], source_head[1],
+        )
+        return encode_anchor(anchor, key), anchor
 
 
 def create_incremental_anchor(

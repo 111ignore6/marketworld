@@ -18,6 +18,7 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
+from marketworld.storage.compact_locator import prepare_locator_range_index
 from marketworld.storage.hybrid_anchored import (
     extend_sealed_prefix_anchored,
     sync_hybrid_suffix_anchored,
@@ -211,7 +212,7 @@ def compare(
 
 def compare_growing_source(
     workdir: Path, *, pairs: int = 50000, rounds: int = 4,
-    block_rows: int = 1024,
+    block_rows: int = 1024, locator_range_index: bool = False,
 ) -> dict[str, Any]:
     """Compare repeated source growth, suffix sync, and sealing on one run.
 
@@ -290,6 +291,11 @@ def compare_growing_source(
                 through_sequence=initial_prefix, block_rows=block_rows,
                 codec="zstd", compact=True,
             )
+            index_wall = index_cpu = 0.0
+            if locator_range_index:
+                index_wall, index_cpu, _ = _timed(
+                    lambda: prepare_locator_range_index(anchored_path),
+                )
             bootstrap_wall, bootstrap_cpu, anchor_token = _timed(
                 lambda: create_incremental_anchor(
                     source, anchored_path, "profile-persisted", key=benchmark_key,
@@ -412,6 +418,11 @@ def compare_growing_source(
                 "actions": pairs * 2,
                 "rounds": rounds,
                 "block_rows": block_rows,
+                "locator_range_index": {
+                    "enabled": locator_range_index,
+                    "build_wall_seconds": index_wall,
+                    "build_cpu_seconds": index_cpu,
+                },
                 "initial_head_sequence": initial_head,
                 "initial_sealed_prefix": initial_prefix,
                 "timeline_head_sequence": store.timeline_head_sequence("profile-persisted"),
@@ -483,13 +494,16 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--growing-source", action="store_true",
         help="append committed V8 evidence before every sync/seal round",
     )
+    parser.add_argument("--locator-range-index", action="store_true")
     args = parser.parse_args(argv)
+    if args.locator_range_index and not args.growing_source:
+        parser.error("--locator-range-index requires --growing-source")
     if args.growing_source:
         if args.workload != "matched":
             parser.error("--growing-source currently supports only matched workload")
         result = compare_growing_source(
             args.workdir, pairs=args.pairs, rounds=args.rounds,
-            block_rows=args.block_rows,
+            block_rows=args.block_rows, locator_range_index=args.locator_range_index,
         )
     else:
         result = compare(

@@ -1,0 +1,111 @@
+"""Index and local authentication regressions for Storage Next."""
+
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from marketworld.benchmarks.profile import run_profile
+from marketworld.storage.anchor_proof import build_block_inclusion, verify_block_inclusion
+from marketworld.storage.compact_locator import RANGE_LOCATOR_SQL, prepare_locator_range_index
+from marketworld.storage.hybrid_anchored import _verify_new_locators
+from marketworld.storage.hybrid_direct import build_hybrid_direct
+from marketworld.storage.incremental_anchor import create_incremental_anchor
+from marketworld.storage.sealed_catalog import FIELDS
+from marketworld.storage.sealed_range import RangeBlock, SealError
+
+RUN = "profile-persisted"
+KEY = b"x" * 32
+
+
+def test_indexed_range_checks_exact_locator_set(tmp_path: Path) -> None:
+    source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
+    run_profile(source, pairs=20)
+    build_hybrid_direct(source, candidate, RUN, through_sequence=28, compact=True, block_rows=4)
+    prepare_locator_range_index(candidate)
+    with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(candidate)) as dst:
+        params = (RUN, 13, 24)
+        plan = dst.execute("EXPLAIN QUERY PLAN " + RANGE_LOCATOR_SQL, params).fetchall()
+        assert any("sealed_fingerprints_by_sequence" in row[3] and "sequence>?" in row[3]
+                   for row in plan)
+        assert _verify_new_locators(src, dst, *params, 10) > 0
+        dst.execute("INSERT INTO sealed_action_fingerprints VALUES (?,?,?)", (RUN, b"z"*8, 16))
+        with pytest.raises(SealError):
+            _verify_new_locators(src, dst, *params, 10)
+        dst.rollback()
+        dst.execute("DELETE FROM sealed_action_fingerprints WHERE run_id=? AND sequence=16", (RUN,))
+        with pytest.raises(SealError):
+            _verify_new_locators(src, dst, *params, 10)
+
+
+def test_block_proofs_cover_all_peaks_and_authenticate_payload(tmp_path: Path) -> None:
+    source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
+    run_profile(source, pairs=20)
+    build_hybrid_direct(source, candidate, RUN, through_sequence=28, compact=True, block_rows=4)
+    token = create_incremental_anchor(source, candidate, RUN, key=KEY)
+    with closing(sqlite3.connect(candidate)) as db:
+        blocks = [RangeBlock(*row) for row in db.execute(
+            f"SELECT {FIELDS} FROM sealed_blocks ORDER BY first_sequence",
+        )]
+    assert len(blocks) == 7
+    for start, stop in ((0, 4), (4, 6), (6, 7)):
+        for ordinal in range(start, stop):
+            block = blocks[ordinal]
+            proof = build_block_inclusion(blocks[start:stop], ordinal, token, key=KEY)
+            verify_block_inclusion(block, proof, token, key=KEY)
+            with pytest.raises(ValueError):
+                verify_block_inclusion(replace(block, timeline=b"damage"), proof, token, key=KEY)
+            with pytest.raises(SealError):
+                verify_block_inclusion(replace(block, run_id="other"), proof, token, key=KEY)
+    with pytest.raises(SealError):
+        build_block_inclusion(reversed(blocks[:4]), 2, token, key=KEY)
+
+def test_external_anchor_compare_and_replace(tmp_path: Path) -> None:
+    from marketworld.storage.anchor_state import load_anchor, publish_anchor
+    from marketworld.storage.hybrid_anchored import extend_sealed_prefix_anchored
+
+    source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
+    state = tmp_path / "state.db"
+    run_profile(source, pairs=20)
+    build_hybrid_direct(source, candidate, RUN, through_sequence=8, compact=True, block_rows=4)
+    original = create_incremental_anchor(source, candidate, RUN, key=KEY)
+    publish_anchor(state, original, expected=None, key=KEY)
+    child = """
+import os
+import sys
+from pathlib import Path
+from marketworld.storage.anchor_state import load_anchor
+from marketworld.storage.hybrid_anchored import extend_sealed_prefix_anchored
+source, candidate, state = map(Path, sys.argv[1:])
+key = b"x" * 32
+extend_sealed_prefix_anchored(
+    source, candidate, "profile-persisted", through_sequence=20,
+    anchor_token=load_anchor(state, key=key), key=key, block_rows=4,
+)
+os._exit(17)
+"""
+    interrupted = subprocess.run(
+        [sys.executable, "-c", child, str(source), str(candidate), str(state)],
+        check=False, timeout=30,
+    )
+    assert interrupted.returncode == 17
+    result = extend_sealed_prefix_anchored(
+        source, candidate, RUN, through_sequence=20, anchor_token=original, key=KEY, block_rows=4,
+    )
+    replacement = result["anchor_token"]
+    assert isinstance(replacement, bytes)
+    assert load_anchor(state, key=KEY) == original
+    with pytest.raises(SealError, match="stale expectation"):
+        publish_anchor(state, replacement, expected=None, key=KEY)
+    assert load_anchor(state, key=KEY) == original
+    publish_anchor(state, replacement, expected=original, key=KEY)
+    publish_anchor(state, replacement, expected=original, key=KEY)
+    with pytest.raises(SealError, match="roll back"):
+        publish_anchor(state, original, expected=replacement, key=KEY)
+    with pytest.raises(SealError):
+        load_anchor(state, key=b"y" * 32)
+    assert load_anchor(state, key=KEY) == replacement

@@ -22,6 +22,26 @@ DDL = """CREATE TABLE sealed_action_fingerprints (
 ) WITHOUT ROWID"""
 
 
+RANGE_INDEX_DDL = (
+    "CREATE INDEX IF NOT EXISTS sealed_fingerprints_by_sequence "
+    "ON sealed_action_fingerprints(run_id,sequence)"
+)
+RANGE_LOCATOR_SQL = (
+    "SELECT fingerprint,sequence FROM sealed_action_fingerprints WHERE run_id=? "
+    "AND sequence BETWEEN ? AND ? ORDER BY sequence,fingerprint"
+)
+
+
+def prepare_locator_range_index(candidate_path: Path) -> None:
+    """Build an optional covering index for offline V10 range verification."""
+    path = candidate_path.resolve(strict=True)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("PRAGMA user_version").fetchone() != (10,):
+            raise SealError("locator range index requires an isolated V10 candidate")
+        db.execute(RANGE_INDEX_DDL)
+
+
 def _index_bytes(db: sqlite3.Connection, name: str) -> int | None:
     try:
         row = db.execute("SELECT SUM(pgsize) FROM dbstat WHERE name=?", (name,)).fetchone()
