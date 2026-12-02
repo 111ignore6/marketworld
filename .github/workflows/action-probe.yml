@@ -22,15 +22,20 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,storage-next]"
-      - run: python -m pytest -q tests/test_action_probe_reuse.py tests/test_group_commit.py tests/test_v10_api.py tests/test_v10_admission.py
+      - run: python -m pytest -q tests/test_action_probe_reuse.py tests/test_wal_budget.py tests/test_group_commit.py tests/test_v10_api.py tests/test_v10_admission.py
       - run: >-
           python -m marketworld.benchmarks.action_probe_compare
           --workdir runtime/action-probe --pairs 2000 --repeats 3
+      - run: >-
+          python -m marketworld.benchmarks.wal_budget_compare
+          --workdir runtime/wal-budget --pairs 2000 --repeats 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: action-probe-${{ matrix.os }}
-          path: runtime/action-probe/action-probe.json
+          path: |
+            runtime/action-probe/action-probe.json
+            runtime/wal-budget/wal-budget.json
           retention-days: 7
           if-no-files-found: warn
       - name: Publish diagnostic run pointer
