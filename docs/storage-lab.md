@@ -125,3 +125,12 @@ commit and present together after commit. Windows local verification passed for 
 three adapters with an ASCII temporary directory. In the RocksDB before-commit case
 the buffered group has not yet been sent to WriteBatch. This test covers process exit,
 and leaves in-commit interruption and power-loss certification open.
+
+### RocksDB compaction measurement
+
+After the ordinary flush and file measurement, the RocksDB arm now separately times
+manual full-range compaction. The report includes process CPU and wall time, logical
+SST/WAL/other file lengths before and after, and maximum directory length observed
+by a 10 ms sampler. A zero interior sample count means only the endpoints were
+observed. These samples do not establish an allocation or peak bound. Exact reopen
+verification runs after compaction. The three-engine local regression passed.

@@ -13,6 +13,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
 from pathlib import Path
 from random import Random
+from threading import Event, Thread
 from typing import Any
 
 from marketworld.benchmarks.hybrid_advanced import RUN_ID, _generate, _recover_v8
@@ -183,6 +184,49 @@ class KV:
         }
 
 
+def _rocks_file_bytes(path: Path) -> dict[str, int]:
+    totals = {"sst": 0, "wal": 0, "other": 0}
+    for item in path.iterdir():
+        try:
+            stat = item.stat()
+        except FileNotFoundError:
+            # RocksDB can retire an SST while its directory is being sampled.
+            continue
+        kind = {".sst": "sst", ".log": "wal"}.get(item.suffix, "other")
+        totals[kind] += stat.st_size
+    return totals
+
+
+def _measure_rocks_compaction(target: KV) -> dict[str, Any]:
+    before = _rocks_file_bytes(target.path)
+    stop = Event()
+    peak = sum(before.values())
+    samples = 0
+
+    def sample() -> None:
+        nonlocal peak, samples
+        while not stop.wait(0.01):
+            peak = max(peak, sum(_rocks_file_bytes(target.path).values()))
+            samples += 1
+
+    worker = Thread(target=sample, name="rocksdb-file-sampler")
+    worker.start()
+    wall, cpu = time.perf_counter(), time.process_time()
+    try:
+        target.db.compact_range(None, None)
+        wall_seconds, cpu_seconds = time.perf_counter() - wall, time.process_time() - cpu
+    finally:
+        stop.set()
+        worker.join()
+    after = _rocks_file_bytes(target.path)
+    return {
+        "before_bytes": before, "after_bytes": after,
+        "sampled_peak_bytes": max(peak, sum(after.values())),
+        "interval_samples": samples, "sample_interval_ms": 10,
+        "wall_seconds": wall_seconds, "process_cpu_seconds": cpu_seconds,
+    }
+
+
 def store_row(target: KV, spec: TableSpec, row: Row) -> None:
     key = primary(spec, row)
     target.put(key, encode_rows([row], "row", len(spec[1])))
@@ -253,6 +297,7 @@ def compare_engine(
         then = time.perf_counter()
         size = target.size()
         size_finalize_seconds = time.perf_counter() - then
+        compaction = _measure_rocks_compaction(target) if engine == "rocksdb" else None
     finally:
         target.close()
     then = time.perf_counter()
@@ -299,7 +344,7 @@ def compare_engine(
         "p95_group_seconds": ordered[(len(ordered) * 95 + 99) // 100 - 1],
         "full_verify_seconds": verified - opened, "point_query_seconds": point_seconds,
         "point_query_count": len(keys), "size": size,
-        "size_finalize_seconds": size_finalize_seconds,
+        "size_finalize_seconds": size_finalize_seconds, "manual_compaction": compaction,
     }
 
 
@@ -322,6 +367,7 @@ def run_lab(root: Path, pairs: int, group: int, engines: Sequence[str]) -> dict[
         "notes": [
             "Same bytes, primary keys, action/token indexes and atomic head update.",
             "SQLite WAL/FULL; LMDB sync/metasync; RocksDB raw WriteBatch with WAL and sync.",
+            "RocksDB manual compaction follows import/flush timing; reported separately.",
             "Static six-table import; no live writer or semantic recovery adapter.",
             "Point lookup includes row decode. No independent crash or power-loss certificate.",
             "File length and allocated bytes reported separately; LMDB map limit is not RAM.",

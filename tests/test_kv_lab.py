@@ -21,6 +21,11 @@ def test_kv_lab(tmp_path: Path, engine: str) -> None:
     assert result["rollback_verified"]
     assert result["keys"] > 32
     assert result["size"]["file_bytes"] > 0
+    if engine == "rocksdb":
+        compaction = result["manual_compaction"]
+        assert compaction["before_bytes"]["sst"] > 0
+        assert compaction["after_bytes"]["sst"] > 0
+        assert compaction["sampled_peak_bytes"] >= sum(compaction["after_bytes"].values())
 
 @pytest.mark.parametrize("engine", ["sqlite", "lmdb", "rocksdb"])
 def test_kv_batch_process_exit(tmp_path: Path, engine: str) -> None:
