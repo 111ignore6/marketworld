@@ -45,6 +45,7 @@ class _HybridWriteStore(_HybridReadStore):
         self._group_active = False
         self._group_failed = False
         self._absent_probe: tuple[str, str, str, int] | None = None
+        self._group_action_reader: EvidenceReader | None = None
         self._connection = sqlite3.connect(
             path.as_uri() + "?mode=rw", uri=True, timeout=5.0,
             isolation_level=None, check_same_thread=False,
@@ -76,6 +77,7 @@ class _HybridWriteStore(_HybridReadStore):
 
     def _clear_read_caches(self) -> None:
         self._absent_probe = None
+        self._group_action_reader = None
         self._admitted_reader = None
         self._markers.clear()
         self._verified_registrations = None
@@ -224,7 +226,13 @@ class _HybridWriteStore(_HybridReadStore):
     ) -> dict[str, object] | None:
         with self.snapshot():
             self._absent_probe = None
-            reader = self._reader(run_id)
+            reader = self._group_action_reader
+            if reader is None or reader.run_id != run_id:
+                reader = self._reader(run_id)
+                if self._group_active and not self._group_failed:
+                    # Reuse only in the pinned transaction until the next mutation.
+                    # Every nested transaction clears the reader before and after writes.
+                    self._group_action_reader = reader
             record = self._action_record_from_reader(reader, participant_id, action_id)
             if record is None and self._group_active and not self._group_failed:
                 self._absent_probe = (run_id, participant_id, action_id, reader.head)
