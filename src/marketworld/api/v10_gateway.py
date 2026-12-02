@@ -194,7 +194,7 @@ class V10Gateway:
         ))
 
     def cancel_order(
-        self, principal: ParticipantPrincipal, action_id: str, order_id: str,
+        self, principal: ParticipantPrincipal | ActionIdentity, action_id: str, order_id: str,
         expected_revision: int | None = None,
     ) -> ActionReceipt:
         self._validate_action((action_id, order_id), expected_revision)
