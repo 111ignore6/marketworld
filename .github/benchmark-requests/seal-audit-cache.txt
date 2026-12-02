@@ -1,0 +1,1 @@
+2026-12-03: semantic summary cache versus fresh full audit; 12000 actions, 6 seals, 3 repeats, Python kernel.
