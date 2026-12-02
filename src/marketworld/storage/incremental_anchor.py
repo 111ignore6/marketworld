@@ -23,8 +23,7 @@ from marketworld.storage.archive_next import _check_schema
 from marketworld.storage.event_blocks import table_rows
 from marketworld.storage.hybrid_candidate import _verify
 from marketworld.storage.hybrid_recovery import _recover_hybrid
-from marketworld.storage.sealed_catalog import FIELDS
-from marketworld.storage.sealed_range import RangeBlock, SealError, decode_range
+from marketworld.storage.sealed_range import RangeBlock, SealError
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
 
 _FORMAT = "marketworld-incremental-evidence-anchor-v1"
@@ -109,9 +108,14 @@ def _append_block(
     frontier: list[bytes | None], count: int, run_id: str, version: int,
     block: RangeBlock,
 ) -> tuple[list[bytes | None], int]:
-    if count < 0 or len(frontier) != count.bit_length():
-        raise SealError("invalid prior evidence frontier")
-    leaf = _block_leaf(run_id, version, block)
+    return _append_leaf(frontier, count, _block_leaf(run_id, version, block))
+
+
+def _append_leaf(
+    frontier: list[bytes | None], count: int, leaf: bytes,
+) -> tuple[list[bytes | None], int]:
+    if count < 0 or len(frontier) != count.bit_length() or len(leaf) != 32:
+        raise SealError("invalid prior evidence frontier or leaf")
     level = 0
     while level < len(frontier) and frontier[level] is not None:
         left = frontier[level]
@@ -124,6 +128,53 @@ def _append_block(
     else:
         frontier[level] = leaf
     return frontier, count + 1
+
+
+def _scan_verified_frontier(
+    db: sqlite3.Connection, run_id: str, version: int, through: int, head_hash: bytes,
+    *, old: PrefixAnchor | None = None,
+) -> tuple[list[bytes | None], int]:
+    """Accumulate headers after full payload verification in this same snapshot.
+
+    Private helper: this does not validate compressed payloads. Callers must
+    already have checked the entire evidence chain without leaving the
+    transaction. Keep the complete directory scan and old-prefix comparison.
+    """
+    if not db.in_transaction:
+        raise SealError("verified frontier scan requires an active transaction")
+    frontier: list[bytes | None] = []
+    count = 0
+    expected_first = 1
+    previous: bytes | None = None
+    matched = old is None
+    for first, last, predecessor, head, digest in db.execute(
+        "SELECT first_sequence,last_sequence,previous_hash,head_hash,digest "
+        "FROM sealed_blocks WHERE run_id=? ORDER BY first_sequence",
+        (run_id,),
+    ):
+        if (
+            type(first) is not int or type(last) is not int
+            or first != expected_first or not first <= last <= through
+            or predecessor != previous
+            or not isinstance(head, bytes) or len(head) != 32
+            or not isinstance(digest, bytes) or len(digest) != 32
+        ):
+            raise SealError("anchor audit found an invalid sealed prefix")
+        frontier, count = _append_leaf(
+            frontier, count, _leaf_digest(run_id, version, first, last, digest),
+        )
+        if old is not None and last == old.through_sequence:
+            matched = (
+                count == old.block_count and tuple(frontier) == old.frontier
+                and head == old.head_hash
+            )
+        expected_first = last + 1
+        previous = head
+    if expected_first != through + 1 or previous != head_hash:
+        raise SealError("anchor audit found incomplete sealed coverage")
+    if not matched:
+        raise SealError("standalone candidate changed the anchored sealed prefix")
+    return frontier, count
 
 
 def _payload(anchor: PrefixAnchor) -> dict[str, object]:
@@ -278,29 +329,11 @@ def _full_audited_anchor(
             or not isinstance(source_head[1], bytes)
         ):
             raise SealError("semantic recovery head changed during anchor audit")
-        frontier: list[bytes | None] = []
-        block_count = 0
-        expected_first = 1
-        previous: bytes | None = None
-        for row in candidate.execute(
-            f"SELECT {FIELDS} FROM sealed_blocks WHERE run_id=? ORDER BY first_sequence",
-            (run_id,),
-        ):
-            block = RangeBlock(*row)
-            decode_range(block)
-            if (
-                block.first_sequence != expected_first
-                or block.previous_hash != previous
-                or block.last_sequence > prefix[0]
-            ):
-                raise SealError("anchor audit found an invalid sealed prefix")
-            frontier, block_count = _append_block(
-                frontier, block_count, run_id, version, block,
-            )
-            expected_first = block.last_sequence + 1
-            previous = block.head_hash
-        if expected_first != prefix[0] + 1 or previous != prefix[1]:
-            raise SealError("anchor audit found incomplete sealed coverage")
+        # _verify and semantic recovery both ran in this pinned transaction.
+        # Reuse their payload validation; only project headers to form the MMR.
+        frontier, block_count = _scan_verified_frontier(
+            candidate, run_id, version, prefix[0], prefix[1],
+        )
         root = _frontier_root(frontier, block_count)
         anchor = PrefixAnchor(
             run_id, version, prefix[0], prefix[1], block_count,
