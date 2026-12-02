@@ -1091,3 +1091,33 @@ against V8, including sealing, restart, exact receipts, and retained
 storage. No production default changed. Quality line-length correction
 included in next commit. Native jobs are marker-triggered; actual
 results must be checked before claiming an engine speedup.
+
+
+Linux native-wide [46933012616](https://github.com/111ignore6/marketworld/actions/runs/46933012616)
+at `98ae16e` passed 31 native codec/cache/locator tests and 24 native-configured
+recovery/API tests, including the 66-width independent oracle. All 128/256/1024
+policy raw row/type and recovered state comparisons passed. No isolated
+Rust old/new performance arm: C++ timings justify the algorithm candidate
+but cannot be used as a measured speedup of Rust or of the engine.
+
+Linux native engine gate [46933041614](https://github.com/111ignore6/marketworld/actions/runs/46933041614)
+at `c245e35` succeeded, with 31+24 native tests and all exact receipts/state.
+Same 12,000 actions and FULL grouping, V10 native/256 rows:
+ 
+| Policy | V8 write/s | V10 write/s | V8 final recovery s | V10 final recovery s | V8 median lifecycle s | V10 median lifecycle s |
+|---|---:|---:|---:|---:|---:|---:|
+| DELETE | 5852.392 | 5647.687 | 0.445384 | 0.458388 | 0.899093 | 1.163335 |
+| WAL | 7519.407 | 6664.765 | 0.459952 | 0.463412 | 0.702520 | 1.055413 |
+
+Final retained V8 3,276,800 bytes vs V10 2,101,248 (-35.88%).
+WAL final recovery gap +0.75%, DELETE +2.92%; write and lifecycle gates
+still fail. Median 32-retry WAL 1.174 vs 12.003 ms; not parity.
+The near-recovery parity is a same-run comparison, not proof of sustained
+or million-action superiority. New native configuration combines
+kernel and 256-row policy; does not isolate the new wide unpack path.
+Windows native engine-gate and latest full quality still pending at
+entry time. A Ruff E501 in the engine gate was corrected in `3be907d`.
+Next isolate native wide-unpack speed on actual encoded columns, then
+profile exact event hash verification and reduce complete seal/reopen
+lifecycle work without removing integrity guarantees. Keep production
+default unchanged until dual-platform and larger-scale evidence.
