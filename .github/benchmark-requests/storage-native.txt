@@ -1,0 +1,1 @@
+2026-12-02: explicit V10 native locator 0.3.0 compilation and paired million synthetic locator records, no million-action market workload.
