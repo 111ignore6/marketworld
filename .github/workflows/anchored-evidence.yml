@@ -25,12 +25,17 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,storage-next]"
-      - run: python -m pytest -q tests/test_anchor_proof.py tests/test_hybrid_anchored.py tests/test_hybrid_writer.py
+      - run: python -m pytest -q tests/test_anchor_proof.py tests/test_anchor_frontier.py tests/test_hybrid_anchored.py tests/test_hybrid_writer.py
       - run: >-
           python -m marketworld.benchmarks.incremental_evidence_compare
           --workdir runtime/anchor-ci --pairs 500 --rounds 3
           --growing-source --fixed-delta-pairs 50
+      - run: >-
+          python -m marketworld.benchmarks.anchor_frontier_compare
+          --workdir runtime/frontier-ci --pairs 8000 --repeats 3
       - uses: actions/upload-artifact@v4
         with:
           name: anchor-evidence-${{ matrix.os }}
-          path: runtime/anchor-ci/incremental-evidence.json
+          path: |
+            runtime/anchor-ci/incremental-evidence.json
+            runtime/frontier-ci/frontier-compare.json
