@@ -443,3 +443,81 @@ the million rows here are synthetic locator records. Native wheel packaging
 is still a build/test path, not an installed release. Next: collect native
 results, measure actual V10 verified lookup including block decoding, then
 use profiles to target checkpoint and ledger restoration. Keep V8 default.
+
+
+### Incremental canonical journal digest and sparse checkpoint reconciliation (2026-12-02)
+
+The V10 development line remains the priority. Do not rewrite a hot loop in a
+new language when eliminating duplicate work offers a larger and safer gain.
+This change also benefits the V8 reference engine because both use the same
+checkpoint and accounting implementation.
+
+The shared JournalDigest maintains the original domain-separated SHA-256
+commitment over the canonical v1 JSON array. CompactJournal now lazily caches
+a private digest state and the number of immutable entries covered. An export
+extends only the pending tail; the final closing bracket is hashed on a copy,
+not the cached state. The first export is still linear; repeated unchanged
+exports are constant-time for the journal hash alone. Failed encoding leaves
+the cached prefix unchanged. No new durable fields, digest format, checkpoint
+schema or ledger authority. The cache is process-local and never loaded
+directly from disk. Ledger mutation/export must remain serialized by the owning
+run. Detached preflight ledgers allocate no digest until used.
+
+Externalized journal restoration still reconstructs and validates every entry,
+checks balance invariants and compares the complete canonical digest to the
+checkpoint. After matching, the already-computed digest is copied into the
+restored compact journal, so final state fingerprinting or subsequent
+checkpoints need not rehash the verified prefix. The existing checkpoint
+helper names are preserved. Full chain verification, journal reconstruction,
+checkpoint semantics and fallback remain intact; restart is not O(delta).
+
+Sparse reconciliation groups the actual journal position keys and outstanding
+sell reservation keys by owner once, then checks the union with recorded
+account positions/reservations. Both sides have already been validated against
+known instruments. This avoids scanning every posting relation per account and
+avoids materializing a zero-valued reservation entry for every account x
+instrument combination. Unknown assets, missing/excess balances and
+reservations still fail. Reconcile complexity becomes proportional to the
+populated relations and account count, rather than the dense cross product.
+
+Actual isolated container experiments (Python 3.13.5; manually recreated
+relevant class/loops, not a full checkout):
+
+- Starting with 100,000 balanced five-posting journal entries, warm the
+  incremental prefix once. Append 1,000 entries each round, five rounds,
+  alternate full versus cached hashing on the same journal. All five
+  SHA-256 commitments match. Full median 1.090323289 s, incremental median
+  0.009760918 s, approximately 111.70x for digest maintenance. Full samples
+  [0.977088,1.090323,1.071175,1.116892,1.110666]; incremental
+  [0.009739,0.009761,0.010363,0.009283,0.010232]. Excludes append, initial
+  warmup, disk IO, checkpoint serialization and full recovery. Independent
+  canonical JSON checks covered Unicode, control characters, >64-bit amounts,
+  empty/continued hashes and digest-copy/count checks.
+- 1,000 accounts, 512 instruments, one actual position and reservation per
+  account, five alternating sparse/dense loop comparisons. Median
+  0.173137018 s -> 0.001344557 s (128.77x for the reconciliation loops).
+  Dense reservation map reached 512,000 keys; sparse map retained 1,000.
+  The new grouping sets have their own memory cost; no process RSS measured.
+  Same valid balances checked; checked-in regression cases test missing
+  positions and reservations in embedded and externalized checkpoints.
+
+The dedicated dual-platform journal-recovery workflow runs the new and old
+canonical digest tests, checkpoint persistence, V10 operator and hybrid
+recovery tests. The same-source benchmark constructs a 4-instrument V10 with
+8,000 actions, a valid checkpoint, and runs three alternating full-rehash and
+cache-reuse recoveries. Exact recovered-state equality and hash call counts
+(2*(pairs+2) vs pairs+2) are required; a fallback to full replay is not counted
+as checkpoint reuse. Both arms retain complete evidence and accounting
+verification, and use the same sparse reconciliation. Reproduce with:
+
+```powershell
+python -m marketworld.benchmarks.journal_recovery_compare --workdir runtime/journal-local --pairs 4000 --repeats 3
+```
+
+GitHub DNS prevented a complete checkout in this environment. Native
+compilation from the prior round and new integration CI have not been
+confirmed; no end-to-end V10 speedup or full test pass is asserted. V8 stays
+default, V10 schema unchanged. Next: confirm recovery results, profile
+remaining canonical event verification and checkpoint reconstruction,
+then compare existing Rust column kernel with a C/C++ alternative only for
+measured hotspots. Do not add required toolchains or a new format prematurely.
