@@ -48,7 +48,9 @@ def compare(root: Path, *, pairs: int = 500, workers: int = 8, repeats: int = 3)
                 stop = Event()
                 peak = [path.stat().st_size]
 
-                def sample_size() -> None:
+                def sample_size(
+                    path: Path = path, stop: Event = stop, peak: list[int] = peak,
+                ) -> None:
                     while not stop.is_set():
                         total = 0
                         for suffix in ("", "-wal", "-shm", "-journal"):
