@@ -11,7 +11,7 @@ from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.benchmarks.profile import run_profile
 from marketworld.participants.service import RunManager
 from marketworld.storage.archive_next import archive_next, restore_next
-from marketworld.storage.event_blocks import BlockError, read_events, write_events
+from marketworld.storage.event_blocks import BlockError, read_events, row_input_bytes, write_events
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 from marketworld.storage.wire_schema import ARCHIVE_TABLES
 
@@ -112,6 +112,43 @@ def test_corruption_and_budget_fail_without_publication(tmp_path: Path) -> None:
     with pytest.raises((BlockError, sqlite3.DataError)):
         archive_next(source, bad.with_suffix(".small"), codec="deflate", block_bytes=32)
     assert not bad.with_suffix(".small").exists()
+
+
+@pytest.mark.parametrize("omit_chain_hashes", [False, True])
+def test_restore_decoded_budget_counts_reconstructed_chain(
+    tmp_path: Path, omit_chain_hashes: bool,
+) -> None:
+    source = tmp_path / "source.sqlite3"
+    archive = tmp_path / "full.mwn"
+    rejected = tmp_path / "rejected.sqlite3"
+    restored = tmp_path / "restored.sqlite3"
+    run_profile(source, pairs=3)
+    if omit_chain_hashes:
+        with closing(sqlite3.connect(source)) as db:
+            db.execute(
+                "UPDATE timeline SET previous_hash=(SELECT prior.event_hash FROM timeline AS prior "
+                "WHERE prior.run_id=timeline.run_id AND prior.sequence=timeline.sequence-1) "
+                "WHERE sequence>1"
+            )
+            db.commit()
+    with closing(sqlite3.connect(source)) as db:
+        evidence_bytes = 0
+        for table, columns, keys in ARCHIVE_TABLES:
+            fields = ",".join(name for name, _ in columns)
+            order = ",".join(keys)
+            evidence_bytes += sum(
+                row_input_bytes(tuple(row))
+                for row in db.execute(f"SELECT {fields} FROM {table} ORDER BY {order}")
+            )
+    archive_next(
+        source, archive, codec="deflate", omit_chain_hashes=omit_chain_hashes,
+    )
+    with ZipFile(archive) as package:
+        assert package.getinfo("evidence.mwa").file_size < evidence_bytes
+    with pytest.raises(StorageError, match="decoded evidence exceeds"):
+        restore_next(archive, rejected, max_bytes=evidence_bytes - 1)
+    assert not rejected.exists()
+    assert restore_next(archive, restored, max_bytes=evidence_bytes)["verified"] is True
 
 
 def test_projection_splits_by_byte_budget(tmp_path: Path) -> None:
