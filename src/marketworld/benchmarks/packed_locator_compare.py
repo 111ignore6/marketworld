@@ -16,6 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from marketworld.benchmarks.profile import _rss_peak_bytes
 from marketworld.storage.packed_locator import PackedLocator, write_locator
 
 _RUN = "profile-persisted"
@@ -147,6 +148,7 @@ def compare(
         report.update({
             "workload": "synthetic" if synthetic_rows is not None else "v10-matched",
             "candidate_database_bytes": candidate.stat().st_size,
+        "process_peak_rss_bytes": _rss_peak_bytes(),
             "python": platform.python_version(), "os": platform.system(),
             "sqlite": sqlite3.sqlite_version,
         })

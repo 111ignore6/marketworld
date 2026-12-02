@@ -1,1 +1,2 @@
 2026-12-02: explicit mapped locator, blocked Bloom, real V10 activated-filter regression and bounded benchmark.
+2026-12-03: Re-measure the packed locator on one million rows across Windows/Linux and report process peak RSS, exact rows, lookup latency, and packed versus SQLite bytes.

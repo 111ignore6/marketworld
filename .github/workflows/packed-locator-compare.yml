@@ -17,7 +17,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,7 +30,7 @@ jobs:
           tests/test_locator_acceleration.py
       - run: >-
           python -m marketworld.benchmarks.packed_locator_compare
-          --workdir runtime/packed-synthetic --synthetic-rows 100000 --repeats 5
+          --workdir runtime/packed-synthetic --synthetic-rows 1000000 --repeats 7
       - run: >-
           python -m marketworld.benchmarks.packed_locator_compare
           --workdir runtime/packed-real --pairs 10000 --repeats 5
