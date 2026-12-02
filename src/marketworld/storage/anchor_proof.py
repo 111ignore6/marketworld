@@ -389,3 +389,50 @@ def verify_block_range(
             raise SealError("block range does not match authenticated peak")
     if next(rows, None) is not None or next(siblings, None) is not None:
         raise SealError("extra data in block range proof")
+
+def read_authenticated_range(
+    path: Path, first_sequence: int, last_sequence: int, token: bytes, *,
+    key: bytes, nodes: ProofNodes,
+) -> tuple[tuple[RangeBlock, ...], BlockRangeProof]:
+    """Return a verified range bounded to 128 blocks and 16 MiB compressed payload."""
+    anchor = decode_anchor(token, key)
+    if nodes.anchor != anchor:
+        raise SealError("proof index belongs to a different anchor")
+    proof = build_block_range_proof(nodes, first_sequence, last_sequence)
+    if proof.block_count > 128:
+        raise SealError("authenticated range exceeds 128 block budget")
+    blocks = []
+    uri = path.resolve(strict=True).as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.execute("BEGIN")
+        if db.execute("PRAGMA user_version").fetchone() != (anchor.version,):
+            raise SealError("candidate version differs from anchor")
+        first = nodes.starts[proof.first_ordinal]
+        last = nodes.starts[proof.first_ordinal + proof.block_count - 1]
+        params = (anchor.run_id, first, last)
+        lengths = db.execute(
+            "SELECT count(*),sum(length(timeline)+length(trades)),"
+            "max(length(timeline)),max(length(trades)) FROM sealed_blocks "
+            "WHERE run_id=? AND first_sequence BETWEEN ? AND ? "
+            "AND typeof(timeline)='blob' AND typeof(trades)='blob'",
+            params,
+        ).fetchone()
+        count, total, timeline_max, trades_max = lengths
+        if count != proof.block_count:
+            raise SealError("authenticated range directory changed")
+        if total > 16 * 1024 * 1024 or max(timeline_max, trades_max) > MAX_STORED:
+            raise SealError("authenticated range exceeds payload budget")
+
+        def stream() -> Iterable[RangeBlock]:
+            for row in db.execute(
+                f"SELECT {FIELDS} FROM sealed_blocks "
+                "WHERE run_id=? AND first_sequence BETWEEN ? AND ? ORDER BY first_sequence",
+                params,
+            ):
+                block = RangeBlock(*row)
+                blocks.append(block)
+                yield block
+
+        verify_block_range(stream(), proof, token, first_sequence=first_sequence,
+                           last_sequence=last_sequence, key=key)
+    return tuple(blocks), proof

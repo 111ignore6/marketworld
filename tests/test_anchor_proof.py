@@ -224,6 +224,7 @@ def test_block_range_proofs_cover_boundaries_and_reject_tampering(tmp_path: Path
     from marketworld.storage.anchor_proof import (
         build_block_range_proof,
         build_proof_nodes,
+        read_authenticated_range,
         verify_block_range,
     )
 
@@ -245,6 +246,10 @@ def test_block_range_proofs_cover_boundaries_and_reject_tampering(tmp_path: Path
 
     proof = build_block_range_proof(nodes, 7, 22)
     chosen = blocks[1:6]
+    assert read_authenticated_range(candidate, 7, 22, token, key=KEY, nodes=nodes) == (
+        tuple(chosen), proof,
+    )
+
     for bad in (chosen[:-1], [*chosen, chosen[-1]], list(reversed(chosen)),
                 [replace(chosen[0], timeline=b"bad"), *chosen[1:]]):
         with pytest.raises(ValueError):
@@ -258,6 +263,11 @@ def test_block_range_proofs_cover_boundaries_and_reject_tampering(tmp_path: Path
         with pytest.raises(SealError):
             verify_block_range(chosen, bad_proof, token, first_sequence=7,
                                last_sequence=22, key=KEY)
+    with closing(sqlite3.connect(candidate)) as db, db:
+        db.execute("UPDATE sealed_blocks SET timeline=zeroblob(16777217) WHERE first_sequence=5")
+    with pytest.raises(SealError, match="payload budget"):
+        read_authenticated_range(candidate, 7, 22, token, key=KEY, nodes=nodes)
+
 
 def test_anchor_publication_recovers_from_sqlite_full(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
