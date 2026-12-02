@@ -71,6 +71,9 @@ def _sample(client: TestClient, token: str, pairs: int, workers: int) -> dict[st
         "p95_ms": 1000 * latencies[(95 * len(latencies) + 99) // 100 - 1],
         "groups": stats["groups"], "largest_group": stats["largest_group"],
         "mean_group": stats["actions"] / stats["groups"],
+        "queue_wait_ns": stats["queue_wait_ns"],
+        "worker_execution_ns": stats["worker_execution_ns"],
+        "writer_phase_ns": status.json()["writer_phase_ns"],
     }
 
 

@@ -67,7 +67,9 @@ class V10Gateway:
         self._lock = RLock()
         self._usable = True
         self._data_version = store._connection.execute("PRAGMA data_version").fetchone()[0]
-        self._phase_ns = dict.fromkeys(("lock", "begin_and_fence", "actions", "commit", "auth"), 0)
+        self._phase_ns = dict.fromkeys(
+            ("lock", "begin_and_fence", "actions", "commit", "auth"), 0,
+        )
         self._admission = ActionAdmission[ActionReceipt](
             self._commit_actions, group_size=group_size, wait_seconds=wait_seconds,
         )
@@ -298,9 +300,17 @@ class V10Gateway:
 @contextmanager
 def open_v10_gateway(
     path: Path, *, group_size: int = 32, wait_seconds: float = 0.0,
+    experimental_wal: bool = False,
 ) -> Iterator[V10Gateway]:
     """Acquire the operator lock and fully recover before accepting requests."""
     with _operator_store(path) as store:
+        if experimental_wal:
+            # Only the benchmark uses this private-copy experiment.
+            db = store._connection
+            if db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
+                raise StorageError("WAL experiment unavailable")
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("PRAGMA wal_autocheckpoint=1000")
         with store.snapshot():
             db = store._connection
             if db.execute("PRAGMA user_version").fetchone()[0] != FINGERPRINT_VERSION:
@@ -318,3 +328,9 @@ def open_v10_gateway(
             yield gateway
         finally:
             gateway.close()
+            if experimental_wal:
+                db = store._connection
+                if db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] != 0:
+                    raise StorageError("WAL experiment checkpoint busy")
+                if db.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+                    raise StorageError("WAL experiment could not restore DELETE mode")

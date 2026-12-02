@@ -71,7 +71,7 @@ def create_app(
     manager: RunManager | None = None, *, v10_path: Path | None = None,
     operator_token: str | None = None,
     action_group_size: int = 32, action_wait_seconds: float = 0.0,
-    async_action_wait: bool = True,
+    async_action_wait: bool = True, experimental_wal: bool = False,
 ) -> FastAPI:
     """V10 is the sole deployed backend; manager injection is a test seam."""
     if manager is not None and v10_path is not None:
@@ -92,6 +92,7 @@ def create_app(
         if v10_path is not None:
             with open_v10_gateway(
                 v10_path, group_size=action_group_size, wait_seconds=action_wait_seconds,
+                experimental_wal=experimental_wal,
             ) as gateway:
                 application.state.run_manager = gateway
                 try:

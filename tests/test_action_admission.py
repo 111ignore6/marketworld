@@ -1,5 +1,6 @@
 """Concurrent admission, durability, bounded overload and shutdown."""
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import monotonic, sleep
@@ -79,3 +80,32 @@ def test_greedy_groups_waiting_actions_in_fifo_order() -> None:
     assert batches == [[0], [1, 2]]
     assert admission.stats()["groups"] == 2
     assert admission.stats()["largest_group"] == 2
+
+
+def test_cancelled_async_waiter_does_not_cancel_admitted_action() -> None:
+    started, release = Event(), Event()
+
+    def execute(operations):
+        started.set()
+        assert release.wait(5)
+        return [operation() for operation in operations]
+
+    admission = ActionAdmission[int](execute)
+    future = admission.enqueue(lambda: 42)
+
+    async def cancel_waiter():
+        wrapped = asyncio.wrap_future(future)
+        wrapped.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await wrapped
+        await asyncio.sleep(0)
+
+    try:
+        assert started.wait(5)
+        asyncio.run(cancel_waiter())
+        assert not future.cancelled()
+    finally:
+        release.set()
+        admission.close()
+    assert future.result(timeout=5) == 42
+    assert admission.stats()["actions"] == 1
