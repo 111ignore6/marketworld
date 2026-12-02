@@ -22,3 +22,8 @@ def test_engine_gate(tmp_path: Path, workload: str) -> None:
             diagnostics = row[arm]["storage_diagnostics"]
             assert sum(diagnostics["file_family_bytes"].values()) == row[arm]["retained_bytes"]
             assert diagnostics["sqlite_page_count"] > 0
+            objects = diagnostics["sqlite_object_page_bytes"]
+            if objects is not None:
+                assert sum(objects.values()) <= (
+                    diagnostics["sqlite_page_count"] * diagnostics["sqlite_page_size"]
+                )

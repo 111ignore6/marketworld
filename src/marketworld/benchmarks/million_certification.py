@@ -20,6 +20,7 @@ from typing import Any
 from marketworld.benchmarks.archive_scale import workspace_bytes
 from marketworld.benchmarks.hybrid_advanced import RUN_ID, _generate, _recover_v8
 from marketworld.benchmarks.profile import _rss_peak_bytes
+from marketworld.benchmarks.storage_metrics import storage_diagnostics
 from marketworld.storage.archive_next import archive_next, restore_next
 from marketworld.storage.compact_locator import build_compact_locator
 from marketworld.storage.hybrid_candidate import build_hybrid
@@ -168,6 +169,13 @@ def run_certification(
         ("v8", "v8.sqlite3"), ("archive", "full.mwn"),
         ("restored", "restored.sqlite3"), ("v9", "v9.sqlite3"), ("v10", "v10.sqlite3"),
     )}
+    storage = {
+        name: storage_diagnostics(root / filename)
+        for name, filename in (
+            ("v8", "v8.sqlite3"), ("restored", "restored.sqlite3"),
+            ("v9", "v9.sqlite3"), ("v10", "v10.sqlite3"),
+        )
+    }
     peak = max(stage["sampled_workspace_peak_bytes"] for stage in stages.values())
     rss_values = [stage["peak_rss_bytes"] for stage in stages.values()
                   if stage["peak_rss_bytes"] is not None]
@@ -193,7 +201,8 @@ def run_certification(
         "construction": construction,
         "fills": pairs, "million_action_scale": is_million,
         "exact_state_match": True, "exact_archive_tables_match": True,
-        "database_bytes": sizes, "archive_bytes_per_action": sizes["archive"] / (2 * pairs),
+        "database_bytes": sizes, "storage_diagnostics": storage,
+        "archive_bytes_per_action": sizes["archive"] / (2 * pairs),
         "sampled_workspace_peak_bytes": peak,
         "max_stage_peak_rss_bytes": max(rss_values) if rss_values else None,
         "million_action_performance_gates": gates, "stages": stages,

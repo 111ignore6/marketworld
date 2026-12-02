@@ -8,17 +8,17 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import sqlite3
 import statistics
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.benchmarks.storage_metrics import storage_diagnostics
 from marketworld.benchmarks.wal_budget_compare import family_bytes, lab_writer
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
@@ -112,41 +112,6 @@ def _reference_commit(
     return tuple(receipts)
 
 
-def _storage_diagnostics(path: Path) -> dict[str, Any]:
-    """Break persistent file-family and SQLite page costs down when available."""
-    family = {}
-    for suffix in ("", "-wal", "-shm", "-journal"):
-        name = path.name + suffix
-        try:
-            family[name] = path.with_name(name).stat().st_size
-        except FileNotFoundError:
-            continue
-    page_count = page_size = freelist_count = None
-    try:
-        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            page_count = int(db.execute("PRAGMA page_count").fetchone()[0])
-            page_size = int(db.execute("PRAGMA page_size").fetchone()[0])
-            freelist_count = int(db.execute("PRAGMA freelist_count").fetchone()[0])
-            rows = db.execute(
-                """
-                SELECT s.type || ':' || d.name, SUM(d.pgsize)
-                FROM dbstat AS d JOIN sqlite_schema AS s ON s.name = d.name
-                GROUP BY s.type, d.name ORDER BY s.type, d.name
-                """,
-            ).fetchall()
-    except sqlite3.OperationalError:
-        object_bytes = None
-    else:
-        object_bytes = {str(name): int(page_bytes) for name, page_bytes in rows}
-    return {
-        "file_family_bytes": family,
-        "sqlite_page_count": page_count,
-        "sqlite_page_size": page_size,
-        "sqlite_freelist_pages": freelist_count,
-        "sqlite_object_page_bytes": object_bytes,
-    }
-
-
 def _cycle(
     path: Path, arm: str, commands: list[Command], codec: str, block_rows: int,
     expected_trades: int,
@@ -224,7 +189,7 @@ def _cycle(
         "retry_startup_seconds": retry_open - retry_start,
         "retry_group_ms": 1000 * (retry_end - retry_open),
         "sampled_peak_family_bytes": peak, "retained_bytes": family_bytes(path),
-        "storage_diagnostics": _storage_diagnostics(path),
+        "storage_diagnostics": storage_diagnostics(path),
         "head_sequence": head, "state_fingerprint": identity[1],
     }, tuple(receipts))
 
