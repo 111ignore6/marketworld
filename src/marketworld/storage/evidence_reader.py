@@ -273,10 +273,15 @@ class EvidenceReader:
                 ):
                     raise SealError("sealed event range gap or overlap")
                 timeline, trades = self._decode(block)
-                for event, fills in self._join(
-                    (row for row in timeline if first <= cast(int, row[1]) <= stop),
-                    (row for row in trades if first <= cast(int, row[1]) <= stop),
-                ):
+                # decode_range already validates every row against its block
+                # bounds. Only boundary blocks need an additional row filter.
+                if first <= block.first_sequence and block.last_sequence <= stop:
+                    event_rows: Iterable[Row] = timeline
+                    trade_rows: Iterable[Row] = trades
+                else:
+                    event_rows = (row for row in timeline if first <= cast(int, row[1]) <= stop)
+                    trade_rows = (row for row in trades if first <= cast(int, row[1]) <= stop)
+                for event, fills in self._join(event_rows, trade_rows):
                     if event[1] != expected:
                         raise SealError("sealed event sequence mismatch")
                     if expected == self.head and event[12] != self.head_hash:
