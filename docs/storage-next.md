@@ -592,3 +592,55 @@ network transport and uses small initial history; no HTTP batch coalescing.
 No latest execution result available because checkout DNS fails in this
 development environment; code and test definitions are committed, not
 certified. V8 stays default. See docs/roadmap.md for remaining product gates.
+
+
+### V10 single-authority initialization and promotion policy (2026-12-02)
+
+V10 is the intended sole normal operating backend after certification.
+V8 is a migration/export/reference tool, not a permanent parallel live store.
+No dual writes or mandatory retained V8 copy. Existing databases must never
+be silently deleted or converted. The new `marketworld v10 init --manifest
+run.json --output runtime/run.db` initializes and starts a single experiment.
+Example manifest:
+
+```json
+{
+  "run_id": "demo",
+  "seed": 42,
+  "duration_ticks": 30,
+  "equity_sample_interval_ticks": 1,
+  "instruments": [
+    {"instrument_id": "ACME", "name": "Acme", "initial_price_ticks": 100}
+  ],
+  "participants": [
+    {"participant_id": "buyer", "cash_minor": 10000},
+    {"participant_id": "seller", "positions": {"ACME": 10}}
+  ]
+}
+```
+
+Internally reuse a private temporary V8 genesis database for initial config,
+registration, scenario scheduling, start and checkpoint only. Construct V10
+in the same private workspace, fully recover and compare the initial state
+fingerprint/head, and publish without overwrite. Remove the private workspace
+on normal completion or handled failure. This is not a native empty-schema
+V10 constructor: temporary V8 data exists during initialization, not during
+trading. Abnormal process termination may leave staging files; never remove
+unrelated user data. Only V10 is retained on successful return. The generated
+participant tokens are returned once: save securely, avoid terminal logs or
+CI output containing them. Interruption after publication but before token
+receipt requires operator handling; no credential rotation implemented yet.
+Input is bounded to a 4 MiB manifest, 512 instruments, 1024 participants,
+10000 scenario events. Existing output and sidecars are refused.
+
+The V10 promotion gate requires confirmed clean dual-platform initialization,
+HTTP lifecycle/restart, idempotency, failure/rollback and seal/recover
+regressions, same-durability performance comparison, and independent long-cycle
+scale verification. Keep V8 as default only until gates pass; then switch
+normal initialization/service defaults to V10, retain explicit V8 export and
+legacy-reader compatibility as tools, and retire duplicated normal operation
+paths. No live dual-write or automatic source deletion. The new test verifies
+that only the V10 database and input manifest remain and a restarted service
+retries actions without adding history. Full checkout still fails DNS and the
+CI connector did not return confirmed push runs; no new certification or
+default switch claimed.
