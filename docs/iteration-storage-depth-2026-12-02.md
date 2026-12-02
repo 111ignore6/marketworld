@@ -164,3 +164,20 @@ V9/V10 回归移走 V8 源后追加、封存、验证新旧令牌的追加证明
 写者，在明确子进程已退出后才由测试操作者清理自己创建的锁。生产环境
 也需清点持有者后人工处理。该矩阵覆盖进程退出及 SQLite 事务恢复，
 磁盘耗尽和硬断电仍需独立验证。
+
+## 独立写入多负载放大
+
+hybrid_writer_compare 现在以 V8 同源审计启动 V10 外部令牌，随后每轮
+独立追加和封存，发布新令牌并核验恢复状态。执行先后顺序随轮次旋转；
+CSV 之外的逐轮记录为 writer-progress.jsonl，全部校验通过才发布
+writer-report.json。两个文件均不包含密钥或令牌。实际令牌库和合成数据库
+留在被忽略的 runtime 下。支持多标的成交、同标的成交和挂单后撤单；
+V8 与 V10 均使用 DELETE journal 和 FULL sync。--skip-v9 可控制放大实验
+副本数，限制总量为每臂 100 万动作及最多 64 个维护轮次。
+
+本机分档运行命令：
+
+    python -m marketworld.benchmarks.hybrid_writer_compare --workdir runtime/writer-200k-multi --pairs 20000 --cycles 4 --workload multi --skip-v9
+    python -m marketworld.benchmarks.hybrid_writer_compare --workdir runtime/writer-1m-cancel --pairs 50000 --cycles 9 --workload cancel --skip-v9
+
+这些规模仍需逐轮核实，参数可用并不能证明验收完成。
