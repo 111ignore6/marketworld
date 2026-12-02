@@ -1121,3 +1121,72 @@ Next isolate native wide-unpack speed on actual encoded columns, then
 profile exact event hash verification and reduce complete seal/reopen
 lifecycle work without removing integrity guarantees. Keep production
 default unchanged until dual-platform and larger-scale evidence.
+
+
+## Infrastructure bottleneck audit and bounded seal cadence (2026-12-03)
+
+Prior native engine gate [46933041614](https://github.com/111ignore6/marketworld/actions/runs/46933041614)
+is confirmed successful on both OSes. Windows WAL median V8/V10 write
+9092.831/6722.343 actions/s, lifecycle 0.602736/1.012085 s,
+final independent recovery 0.399558/0.399465 s. Final retained bytes
+3276800/2101248. Final cycle (4000 actions) breakdown, seconds:
+V8 startup 0.260910, write 0.438320, checkpoint 0.031850, seal 0,
+close 0.003027; V10 startup 0.262374, write 0.605199, checkpoint
+0.032373, seal 0.310368, close 0.002145. The roughly 0.478352 s
+extra lifecycle is dominated by 0.310368 s seal and 0.166879 s
+write differences; recovery now near parity in this sample, not
+proof of sustained parity. Prior fixed quality run
+[46933099387](https://github.com/111ignore6/marketworld/actions/runs/46933099387)
+green on both. No new production native default.
+
+Code inspection: each new action reconstructed EvidenceReader, checking
+user_version, locator table layout, and current head/prefix in three
+separate Python/SQLite calls. `1ce0a30` fuses these into a single
+outer indexed SELECT using SQLite table-valued pragma_user_version
+and schema subqueries. It does not reuse stale layout or head state;
+the same table count/name and boundary checks remain, including
+unexpected duplicate locator tables. One outer VM invocation still
+has an internal pragma trace record, not a claim of only one underlying
+operation. Local SQLite 3.46.1 isolated in-memory test (synthetic
+runs/prefix/fingerprint schema, 50,000 calls x seven alternating samples,
+equal header tuples, unexpected table creation and rollback checked):
+median 0.355688 -> 0.329446 s (-7.38% elapsed). No engine throughput
+claim. New regression exercises both V9 and V10 and rollback.
+
+Structural issue: every seal performs a complete post-seal chain,
+locator, range catalog, FK and integrity audit of accumulated history
+in addition to hot preflight and exact block roundtrip. With fixed
+chunks and K seals, full post-audit work grows as O(K^2) in K.
+For six equal 2000-action cycles, eager sealing covers approximately
+42000 action-visits in post-audits, versus 18000 if sealing every
+three cycles, ignoring genesis/checkpoint rows; hot-preflight work
+is unchanged. This is an analytical count, not measured time.
+New infrastructure_profile experiment keeps one writer session,
+same 32-action groups, WAL/FULL 256 pages, native kernel and 256-row
+Zstd blocks. Same checkpoint cadence, eager vs at most three cycles
+of unsealed actions, final seal mandatory, all actual seals retain
+hot preflight and complete post-audit. Measures lifecycle, write,
+checkpoint, total and max seal pause, final recovery, sampled peak
+database family and retained bytes; separate cProfile/SQL trace
+diagnostic run outside timing samples. No new deployment policy.
+The hot bound is a row-count trigger in this synthetic workload,
+not a hard disk quota. Exact final economic recovery required.
+
+The initial trace closure Ruff B023 was corrected in `92e3c8c`.
+Latest Linux quality [46933776822](https://github.com/111ignore6/marketworld/actions/runs/46933776822)
+green: 515 passed, 28 skipped, one warning, 124 checked source files.
+Latest Windows quality/native-profile results pending at entry time.
+
+Proposed next architecture: authenticated immutable historical segments
+with bounded mutable tail and separate build/commit stages. Candidate
+compression/validation may be prepared in bounded memory outside the
+writer-critical interval, but publication must fence ownership and
+recheck exact original rows and prefix/head, with atomic SQLite
+replacement; crash-safe old evidence remains authoritative until commit.
+No automatic assumption that a sealed block is trusted forever.
+For true O(delta) audit, explicitly design and test trusted incremental
+anchor/manifest, corruption and rollback detection, exact locator
+uniqueness and independent full audit. Existing optional incremental
+anchor proof code should be reused rather than add a second format.
+Avoid replacing full audit by a cached success flag. Normal service
+still DELETE/FULL; WAL/alternative cadence remain experimental.
