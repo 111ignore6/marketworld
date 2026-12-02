@@ -199,6 +199,18 @@ def test_append_consistency_across_mmr_peaks(tmp_path: Path) -> None:
                     verify_append_consistency(token, old, proof, key=KEY)
         tokens.append(token)
 
+    from marketworld.storage.anchor_state import load_anchor, publish_anchor
+
+    path = tmp_path / "state.db"
+    publish_anchor(path, tokens[0], expected=None, key=KEY)
+    proof = build_append_consistency(nodes, tokens[0], token, key=KEY)
+    with pytest.raises(SealError):
+        publish_anchor(path, token, expected=tokens[0], key=KEY, append_proof=proof[:-1])
+    assert load_anchor(path, key=KEY) == tokens[0]
+    publish_anchor(path, token, expected=tokens[0], key=KEY, append_proof=proof)
+    publish_anchor(path, token, expected=tokens[0], key=KEY, append_proof=proof)
+    assert load_anchor(path, key=KEY) == token
+
     old = decode_anchor(tokens[0], KEY)
     frontier = (bytes(32),)
     rewritten = encode_anchor(

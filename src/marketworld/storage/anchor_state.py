@@ -4,18 +4,25 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from marketworld.storage.anchor_proof import verify_append_consistency
 from marketworld.storage.incremental_anchor import decode_anchor
 from marketworld.storage.sealed_range import SealError
 
 
 def publish_anchor(
     path: Path, token: bytes, *, expected: bytes | None, key: bytes,
+    append_proof: tuple[bytes, ...] | None = None,
 ) -> None:
     """Compare and replace after candidate commit, with idempotent publication.
 
     Use a dedicated path outside the candidate database, in a trusted directory.
     The HMAC key belongs to the caller and is never persisted here.
+    When supplied, append_proof binds the replacement to the previous sealed prefix.
     """
+    if append_proof is not None:
+        if expected is None:
+            raise ValueError("an append proof requires a previous anchor")
+        verify_append_consistency(expected, token, append_proof, key=key)
     updated = decode_anchor(token, key)
     if expected is not None:
         old = decode_anchor(expected, key)
