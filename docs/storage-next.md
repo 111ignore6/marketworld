@@ -312,3 +312,20 @@ python -m marketworld.benchmarks.segmented_locator_compare --workdir runtime/seg
 ```
 
 Next: validate full integration and persistent crash boundaries, measure read amplification at non-power-of-two levels, memory/file-backed mapping, segment filters, and actual physical rewrite/journal costs. Then consider a standalone format with compact immutable segments as authority only after verified completeness, rollback/recovery and hot uniqueness tests. Do not delete existing V10 locators or promote V8 replacement yet.
+
+
+### File-backed packed lookup and blocked Bloom segment probes (2026-12-02)
+
+e548beb shares the exact packed-format parser between the existing immutable bytes API and a separate read-only mmap context. The mapped reader checks a caller-held SHA-256 digest and complete format, does not allocate a full Python bytes copy, and closes the mapping on context exit. This is a **borrowed operator-owned immutable file** API: external writes or truncation are unsupported and unsafe even with ACCESS_READ; a digest check at open is not a defense against concurrent mutation. It is not connected to SQLite BLOB sidecars, compaction publication or the authoritative writer. Mapping does not imply low RSS, because admission reads every page.
+
+A 64-bit blocked Bloom filter uses eight bits per locator row, four bit probes, and multiply-high bucket selection from the existing uniform fingerprint. Filters are rebuilt from all rows of each immutable admitted segment, never deserialized from untrusted storage. Segments below 128 rows remain unfiltered. Negative probes skip that segment; positives execute the original exact candidate lookup. Preserve the shared collision limit and original sequence ordering. a31d92b exposes optional `open_verified_locator(..., filtered=True)` only AFTER the existing full pinned SQL/anchor admission. Original participant/action identity confirmation remains unchanged, and defaults remain off. Filters add approximately one byte of RAM per row; they are not persisted or included in the authentication tag.
+
+Actual isolated container probe, Python 3.13.5, manually recreated upstream segmented implementation (not full repo): 31 rounds of 4,000 random records, 124,000 rows, 5 live segments, packed payload 1,121,250 B, filters 124,000 B, build 0.148 s. Nine alternating warm samples of 3,000 queries per workload; all candidate lists equal. Existing-key plain/filtered medians 52.356/29.468 ms (1.78x); random-key 48.352/14.311 ms (3.38x); mixed 1,000 existing and 2,000 random 52.188/20.938 ms (2.49x). For 3,000 random queries, 511 of 15,000 possible segment probes remained (96.59% skipped). This is a fingerprint candidate microbenchmark excluding SQL, block decoding and original identity checks.
+
+Separate digest+format admission of a 1,241,050-byte single packed file: Python tracemalloc peak bytes-backed 1,245,588 B, mapped 6,380 B; elapsed with tracing 0.654/0.656 s respectively. No admission speedup claim; mmap pages and OS page cache excluded from tracemalloc. Nine isolated pytest cases passed for filtered equivalence, collision bounds, empty/small/large maps, digest mismatch, malformed files, closed map access and immutable bytes contract. Full repository cloning still fails DNS. New integration tests include a 160-action V10 cancel workload that actually activates the Bloom filter, and the existing packed workflow explicitly requests a bounded synthetic comparison on both OSes.
+
+```powershell
+python -m marketworld.benchmarks.locator_acceleration_compare --workdir runtime/locator-accel --rounds 31 --batch 4000 --repeats 9
+```
+
+Next: benchmark physical compaction and publication IO, design generation-pinned mapped segment files with explicit lifetime and crash recovery, compare filter space/latency across levels, and profile verified end-to-end lookup before selecting defaults. Existing SQLite index is authoritative; these optional structures add resources when used alongside it. No production switch.

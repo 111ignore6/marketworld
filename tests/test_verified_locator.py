@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from marketworld.market.models import Side
-from marketworld.storage.group_commit import Submit, open_group_writer
+from marketworld.storage.group_commit import Cancel, Submit, open_group_writer
 from marketworld.storage.incremental_anchor import create_incremental_anchor
 from marketworld.storage.locator_snapshot import load_snapshot, publish_snapshot
 from marketworld.storage.sealed_range import SealError
@@ -52,3 +52,38 @@ def test_verified_locator_extension(tmp_path: Path, filtered: bool) -> None:
     with pytest.raises(SealError, match="authoritative index"):
         with open_verified_locator(path, updated, key=key, previous=incomplete):
             pass
+
+
+def test_verified_locator_filter_is_active(tmp_path: Path) -> None:
+    path, _, seller = candidate(tmp_path)
+    key = b"f" * 32
+    token = create_incremental_anchor(tmp_path / "initial.sqlite3", path, RUN, key=key)
+    with open_group_writer(path, RUN) as writer:
+        commands: list[Submit | Cancel] = []
+        for i in range(80):
+            order = f"order-{i}"
+            commands.extend((
+                Submit(seller, f"ask-{i}", order, "ACME", Side.SELL, 100, 1),
+                Cancel(seller, f"cancel-{i}", order),
+            ))
+        receipts = writer.commit(commands)
+        assert all(receipt.accepted for receipt in receipts)
+        head = writer.checkpoint()
+        report = writer.seal(through_sequence=head, anchor_token=token, key=key)
+    token = report["anchor_token"]
+    assert isinstance(token, bytes)
+    with open_verified_locator(path, token, key=key) as plain:
+        expected = [
+            plain.sealed_action_sequence("seller", command.action_id) for command in commands
+        ]
+        assert all(sequence is not None for sequence in expected)
+        snapshot = plain.snapshot
+    with open_verified_locator(path, token, key=key, previous=snapshot,
+                               filtered=True) as accelerated:
+        assert accelerated.filter_bytes >= 160
+        assert [
+            accelerated.sealed_action_sequence("seller", command.action_id)
+            for command in commands
+        ] == expected
+        assert accelerated.sealed_action_sequence("buyer", "ask-0") is None
+        assert accelerated.sealed_action_sequence("seller", "missing") is None
