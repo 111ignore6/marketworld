@@ -49,6 +49,8 @@ class SealAuditCache:
         self.misses = 0
         self.reused_rows = 0
         self.verified_rows = 0
+        self.digest_bytes = 0
+        self.budget_rejections = 0
 
     def _summarize(
         self, reader: EvidenceReader, block: RangeBlock, check: EventCheck,
@@ -58,6 +60,8 @@ class SealAuditCache:
         if old is not None:
             # The stored digest is untrusted. Hash the actual current bytes.
             # Equality to the independently verified digest binds every field.
+            if block.digest == old.digest:
+                self.digest_bytes += len(block.timeline) + len(block.trades)
             if block.digest == old.digest and _digest(block) == old.digest:
                 self.hits += 1
                 self.reused_rows += old.rows
@@ -105,6 +109,8 @@ class SealAuditCache:
             self._entries[key] = summary
             self.rows += summary.rows
             self.bytes += summary.weight
+        else:
+            self.budget_rejections += 1
         return summary
 
     def summaries(self, reader: EvidenceReader, check: EventCheck) -> Iterator[AuditSummary]:
