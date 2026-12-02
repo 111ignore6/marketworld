@@ -45,6 +45,16 @@ from marketworld.storage.sqlite import (
 logger = logging.getLogger(__name__)
 
 
+def _canonical_json_scalar(value: object) -> str | None:
+    if value is None:
+        return "null"
+    if type(value) is bool:
+        return "true" if value else "false"
+    if type(value) is int:
+        return str(value)
+    return None
+
+
 class GatewayError(Exception):
     """Base class for participant gateway errors."""
 
@@ -723,11 +733,12 @@ class RunManager:
     @staticmethod
     def _request_fingerprint(payload: Mapping[str, object]) -> str:
         action_type = payload.get("action_type")
-        if action_type == "submit_order" and len(payload) == 7 and all(
-            key in payload for key in (
+        if (
+            type(action_type) is str and action_type == "submit_order"
+            and len(payload) == 7 and all(key in payload for key in (
                 "order_id", "instrument_id", "side", "price_ticks", "quantity",
                 "expected_revision",
-            )
+            ))
         ):
             order_id = payload["order_id"]
             instrument_id = payload["instrument_id"]
@@ -735,24 +746,16 @@ class RunManager:
             price = payload["price_ticks"]
             quantity = payload["quantity"]
             revision = payload["expected_revision"]
+            encoded_revision = _canonical_json_scalar(revision)
+            encoded_price = _canonical_json_scalar(price)
+            encoded_quantity = _canonical_json_scalar(quantity)
             if (
                 isinstance(order_id, str) and isinstance(instrument_id, str)
                 and isinstance(side, str)
                 and type(price) in (int, bool) and type(quantity) in (int, bool)
-                and (revision is None or type(revision) in (int, bool))
+                and encoded_revision is not None and encoded_price is not None
+                and encoded_quantity is not None
             ):
-                encoded_revision = (
-                    "null" if revision is None else
-                    "true" if revision is True else
-                    "false" if revision is False else str(revision)
-                )
-                encoded_price = (
-                    "true" if price is True else "false" if price is False else str(price)
-                )
-                encoded_quantity = (
-                    "true" if quantity is True else
-                    "false" if quantity is False else str(quantity)
-                )
                 canonical = (
                     '{"action_type":"submit_order","expected_revision":'
                     f"{encoded_revision},\"instrument_id\":{encode_basestring_ascii(instrument_id)},"
@@ -761,19 +764,15 @@ class RunManager:
                     f'"side":{encode_basestring_ascii(side)}' + "}"
                 )
                 return sha256(canonical.encode("utf-8")).hexdigest()
-        elif action_type == "cancel_order" and len(payload) == 3 and all(
-            key in payload for key in ("order_id", "expected_revision")
+        elif (
+            type(action_type) is str and action_type == "cancel_order"
+            and len(payload) == 3
+            and all(key in payload for key in ("order_id", "expected_revision"))
         ):
             order_id = payload["order_id"]
             revision = payload["expected_revision"]
-            if isinstance(order_id, str) and (
-                revision is None or type(revision) in (int, bool)
-            ):
-                encoded_revision = (
-                    "null" if revision is None else
-                    "true" if revision is True else
-                    "false" if revision is False else str(revision)
-                )
+            encoded_revision = _canonical_json_scalar(revision)
+            if isinstance(order_id, str) and encoded_revision is not None:
                 canonical = (
                     '{"action_type":"cancel_order","expected_revision":'
                     f"{encoded_revision},\"order_id\":{encode_basestring_ascii(order_id)}"

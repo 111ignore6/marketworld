@@ -89,3 +89,24 @@ def test_standard_submit_and_cancel_shapes_skip_generic_json() -> None:
     with patch("marketworld.participants.service.json.dumps", side_effect=AssertionError):
         for payload in payloads:
             assert len(RunManager._request_fingerprint(payload)) == 64
+
+
+def test_string_subclass_cannot_impersonate_a_fastpath_action_type() -> None:
+    class SpoofedActionType(str):
+        def __eq__(self, other: object) -> bool:
+            return other == "submit_order" or super().__eq__(other)
+
+        __hash__ = str.__hash__
+
+    payload = {
+        "action_type": SpoofedActionType("other"),
+        "order_id": "order",
+        "instrument_id": "ACME",
+        "side": "buy",
+        "price_ticks": 1,
+        "quantity": 1,
+        "expected_revision": None,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    expected = hashlib.sha256(encoded).hexdigest()
+    assert RunManager._request_fingerprint(payload) == expected
