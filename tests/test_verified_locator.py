@@ -87,3 +87,11 @@ def test_verified_locator_filter_is_active(tmp_path: Path) -> None:
         ] == expected
         assert accelerated.sealed_action_sequence("buyer", "ask-0") is None
         assert accelerated.sealed_action_sequence("seller", "missing") is None
+        keys = [("seller", command.action_id) for command in reversed(commands)]
+        keys.extend([("buyer", "ask-0"), ("seller", "missing"), keys[0]])
+        assert accelerated.sealed_action_sequences(keys) == tuple(
+            accelerated.sealed_action_sequence(*key) for key in keys
+        )
+        assert accelerated.sealed_action_sequences([]) == ()
+        with pytest.raises(SealError):
+            accelerated.sealed_action_sequences([keys[0]] * 513)
