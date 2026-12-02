@@ -25,7 +25,7 @@ from marketworld.storage.sqlite import SQLiteStore, StorageError
 RUN = "group"
 
 
-def candidate(tmp_path: Path, compact: bool = True):
+def candidate(tmp_path: Path, compact: bool = True, *, sampling_interval: int | None = None):
     source = tmp_path / "initial.sqlite3"
     target = tmp_path / "hybrid.sqlite3"
     store = SQLiteStore(source)
@@ -33,6 +33,7 @@ def candidate(tmp_path: Path, compact: bool = True):
         manager = RunManager(store)
         manager.create_run(ExperimentConfig(
             RUN, 42, (InstrumentSpec("ACME", "Acme", initial_price_ticks=100),), 10,
+            equity_sample_interval_ticks=sampling_interval,
         ))
         buyer = manager.register_participant(RUN, "buyer", cash_minor=10000)
         seller = manager.register_participant(RUN, "seller", positions={"ACME": 10})
