@@ -60,6 +60,7 @@ class GroupWriter:
         self._manager = manager
         self._run_id = run_id
         self._usable = True
+        self._batch_absence = False
         self._data_version = self._store._connection.execute(
             "PRAGMA data_version"
         ).fetchone()[0]
@@ -117,6 +118,15 @@ class GroupWriter:
             try:
                 with self._store.action_group():
                     self._require_owned_snapshot()
+                    if self._batch_absence and len(batch) > 1:
+                        principals = tuple(
+                            self._manager.authenticate(self._run_id, command.token)
+                            for command in batch
+                        )
+                        self._store.prefetch_absent_actions(self._run_id, tuple(dict.fromkeys(
+                            (principal.participant_id, command.action_id)
+                            for command, principal in zip(batch, principals, strict=True)
+                        )))
                     for command in batch:
                         principal = self._manager.authenticate(self._run_id, command.token)
                         if isinstance(command, Submit):
