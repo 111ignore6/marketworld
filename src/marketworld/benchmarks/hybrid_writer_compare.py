@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
 import secrets
 import shutil
+import sqlite3
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Event, Thread
 from typing import Any
 
+from marketworld.benchmarks.archive_scale import workspace_bytes
 from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.benchmarks.profile import _rss_peak_bytes
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
@@ -68,7 +73,7 @@ def trade_pairs(
             raise RuntimeError("unexpected synthetic order outcome")
 
 
-def compare(
+def _compare(
     root: Path, pairs: int, cycles: int, codec: str = "zstd", *,
     workload: str = "matched", include_v9: bool = True,
 ) -> dict[str, Any]:
@@ -193,9 +198,47 @@ def compare(
             "Experimental single-run independent writer, no source synchronization.",
             "Synthetic actions; execution order rotates each cycle; one sample per arm per cycle.",
             "Standalone seal fully verifies old/new chain and does not VACUUM.",
-            "File lengths exclude journals and do not measure workspace peak.",
+            "Per-arm database lengths exclude journals.",
             "Not a production SLA or hard-crash/power-loss certification.",
         ],
+    }
+    return report
+
+
+def compare(
+    root: Path, pairs: int, cycles: int, codec: str = "zstd", *,
+    workload: str = "matched", include_v9: bool = True,
+) -> dict[str, Any]:
+    root = root.resolve()
+    stopped = Event()
+    peak = 0
+    samples = 0
+    interval = 0.1
+
+    def sample() -> None:
+        nonlocal peak, samples
+        while not stopped.wait(interval):
+            peak = max(peak, workspace_bytes(root))
+            samples += 1
+
+    observer = Thread(target=sample, name="writer-workspace-sampler")
+    observer.start()
+    started, cpu = time.perf_counter(), time.process_time()
+    try:
+        report = _compare(root, pairs, cycles, codec, workload=workload, include_v9=include_v9)
+    finally:
+        stopped.set()
+        observer.join()
+    report["resources"] = {
+        "workspace_file_bytes_sampled_peak": max(peak, workspace_bytes(root)),
+        "workspace_interval_samples": samples,
+        "workspace_sample_interval_seconds": interval,
+        "process_peak_rss_bytes": _rss_peak_bytes(),
+        "process_cpu_seconds": time.process_time() - cpu,
+        "wall_seconds": time.perf_counter() - started,
+        "os": platform.system(),
+        "python": platform.python_version(),
+        "sqlite": sqlite3.sqlite_version,
     }
     (root / "writer-report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8",
