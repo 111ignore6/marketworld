@@ -82,7 +82,9 @@ class V10Gateway:
                 with self._store.action_group():
                     self._check()
                     return operation()
-            except (AuthorizationError, IdempotencyConflictError, RunNotFoundError, ControlConflict):
+            except (
+                AuthorizationError, IdempotencyConflictError, RunNotFoundError, ControlConflict,
+            ):
                 # These are checked before command execution by RunManager.
                 raise
             except Exception as exc:
@@ -97,6 +99,8 @@ class V10Gateway:
         self._read(lambda: None)
 
     def authenticate(self, run_id: str, token: str) -> ParticipantPrincipal:
+        if not 1 <= len(token) <= 4096:
+            raise AuthenticationError("invalid bearer token")
         return self._read(lambda: self._manager.authenticate(run_id, token))
 
     def observation(self, principal: ParticipantPrincipal) -> ParticipantObservation:
@@ -113,11 +117,23 @@ class V10Gateway:
     def receipt(self, principal: ParticipantPrincipal, action_id: str) -> ActionReceipt:
         return self._read(lambda: self._manager.receipt(principal, action_id))
 
+    @staticmethod
+    def _validate_action(
+        identifiers: tuple[str, ...], expected_revision: int | None,
+    ) -> None:
+        if any(not 1 <= len(value.encode("utf-8")) <= 4096 for value in identifiers):
+            raise ValueError("action identifier exceeds bounds")
+        if expected_revision is not None and not 0 <= expected_revision < 2**63:
+            raise ValueError("expected revision exceeds bounds")
+
     def submit_order(
         self, principal: ParticipantPrincipal, action_id: str, order_id: str,
         instrument_id: str, side: Side, price_ticks: int, quantity: int,
         expected_revision: int | None = None,
     ) -> ActionReceipt:
+        self._validate_action((action_id, order_id, instrument_id), expected_revision)
+        if not 1 <= price_ticks < 2**63 or not 1 <= quantity < 2**63:
+            raise ValueError("order integer exceeds bounds")
         return self._write(lambda: self._manager.submit_order(
             principal, action_id, order_id, instrument_id, side, price_ticks, quantity,
             expected_revision,
@@ -127,10 +143,10 @@ class V10Gateway:
         self, principal: ParticipantPrincipal, action_id: str, order_id: str,
         expected_revision: int | None = None,
     ) -> ActionReceipt:
+        self._validate_action((action_id, order_id), expected_revision)
         return self._write(lambda: self._manager.cancel_order(
             principal, action_id, order_id, expected_revision,
         ))
-
 
     def status(self) -> dict[str, object]:
         def read() -> dict[str, object]:
@@ -185,7 +201,7 @@ def open_v10_gateway(path: Path) -> Iterator[V10Gateway]:
             if len(rows) != 1:
                 raise StorageError("V10 service requires exactly one run")
             run_id = str(rows[0][0])
-            manager = RunManager(store)
+            manager = RunManager(store, checkpoint_interval_events=None)
             manager.get_run(run_id)
             gateway = V10Gateway(store, manager, run_id)
         try:
