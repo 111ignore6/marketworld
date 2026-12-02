@@ -773,3 +773,56 @@ Isolated development-container SQLite 3.46.1 WAL budget screening (not MarketWor
 | WAL 1000 pages | 38572.26 | 4951568 | 921600 |
 
 256 pages retained 95.5% of 1000-page throughput and lowered sampled peak by 59.7% in the synthetic lab. This is a screening result only. Next validate bounded WAL with real V10, long readers, abrupt exit and reopening before any production decision. SQLite journal_size_limit controls retained file size on reset, not a hard bound on active WAL. Official references https://sqlite.org/wal.html and https://sqlite.org/pragma.html. Consider SQLite statement counters/scanstatus (https://www.sqlite.org/c3ref/stmt_status.html) and APSW only as profiling lab alternatives; adopt native Rust/C++ batch execution only on measured bottlenecks with exact differential checks. No new engine or format.
+
+
+## Real V10 bounded WAL and head-query fusion (2026-12-03)
+
+Previous exact-probe run [46921888512](https://github.com/111ignore6/marketworld/actions/runs/46921888512) is now confirmed successful on both platforms (31 tests each, one warning). Windows median 3003.599 -> 3240.873 actions/s (+7.90%), Linux 3535.221 -> 3886.653 (+9.94%). Previous full quality [46921888460](https://github.com/111ignore6/marketworld/actions/runs/46921888460) green on both: 505 passed, 26 skipped, one warning, 119 checked source files.
+
+Commit `a4ab8bd` adds actual V10 same-source grouped WAL comparison and
+long-reader/abrupt-exit tests. [46923557025](https://github.com/111ignore6/marketworld/actions/runs/46923557025)
+succeeded on both Linux (job 143611747284) and Windows (143611746750), 33
+tests passed per platform, one warning. Each sample uses 2,000 matched
+pairs, 4,000 actions, 32-action groups, FULL synchronization; three
+rotated repetitions on a single copied V10 genesis. WAL uses
+journal_size_limit=0, different autocheckpoint page thresholds, and
+TRUNCATE/checkpoint plus return to DELETE on clean exit. Medians:
+
+| Mode | Linux actions/s | Windows actions/s | sampled peak family bytes (both) | final bytes (both) |
+|---|---:|---:|---:|---:|
+| DELETE | 4147.729 | 8071.937 | 1163264 | 1163264 |
+| WAL 64 pages | 4771.597 | 9870.701 | 1509232 | 1163264 |
+| WAL 256 pages | 5075.230 | 10254.777 | 2210184 | 1163264 |
+| WAL 1000 pages | 5155.709 | 10435.203 | 5184992 | 1163264 |
+
+256 pages gives +22.36% Linux / +27.04% Windows versus DELETE,
+retains 98.44% / 98.27% of 1000-page throughput, and reduces sampled
+peak family space by 57.37% versus 1000 pages. Linux group P95
+15.363 -> 8.326 ms; Windows 4.158 -> 3.607 ms. All arms have exact
+semantic state equality and identical final bytes. SQLite 3.46.1 Linux,
+3.49.1 Windows. Post-commit sampling can miss transient rollback-journal
+peaks; these numbers are not hard runtime resource caps. Final checkpoint
+excluded from throughput (256-page close median 2.963/2.052 ms).
+This is a matched-action group-writer benchmark, not HTTP throughput or
+million-action sustained workload. Abrupt exit test uses child os._exit
+during an uncommitted group after committed receipts; recovery retains only
+committed actions, explicit disposable-file cleanup and idempotent reopen
+succeed. Pinned reader test confirms checkpoint starvation despite a
+one-page trigger. No power-cut test. Default service remains DELETE/FULL:
+256 pages is leading experimental policy, not a deployment decision.
+Next test realistic long-history sealing/checkpoints and controlled
+reader lifetimes, explicit crashed-session ownership/reopen handling and
+disk budget admission; do not automatically delete WAL or writer lock.
+
+Commit `5027443` fuses the declared head and actual append anchor into one
+indexed query, still preferring hot tail when present and comparing both
+sequence and hash, plus expected head. Reader initialization fuses the
+run and prefix metadata queries without changing schema checks. Isolated
+in-memory SQLite 3.46.1 container microbenchmark (not the full V10 engine):
+40,000 repeated queries per sample, seven alternating samples, synthetic
+10,000 hot rows, one fully sealed run, exact tuples for hot/sealed/missing.
+Median hot 0.16413 -> 0.14345 s (1.144x), fully sealed 0.22130 -> 0.12687 s
+(1.744x). Query plan uses run, timeline and prefix indexes. No aggregate
+engine throughput claim for this change. Actual V10 regression tests check
+both tail types, stale head, missing run and corrupted declared hash
+rollback. Latest head-fusion full quality pending at documentation time.
