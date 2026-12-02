@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import struct
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from mmap import mmap
 from typing import BinaryIO, Generic, Self, TypeVar
+
+from marketworld.storage.locator_kernel import native_locator_kernel
 
 _MAGIC = b"MWPLI1\x00\x00"
 _HEADER = struct.Struct(">8sBBIQ")
@@ -186,3 +188,39 @@ class PackedLocator(_PackedView[bytes]):
         if type(data) is not bytes:
             raise ValueError("invalid locator buffer")
         return cls._admit(data)
+
+
+    def _validate_records(self, buckets: int) -> None:
+        kernel = native_locator_kernel()
+        if kernel is None:
+            super()._validate_records(buckets)
+        else:
+            kernel.validate_locator(self.data)
+
+    def candidates_many(
+        self, fingerprints: Sequence[bytes], *, limit: int = 64,
+    ) -> tuple[tuple[int, ...], ...]:
+        """Bounded batch of exact fingerprint candidates, preserving input order.
+
+        Use only on an immutable buffer admitted by open(). The optional native
+        path avoids thousands of Python calls; original identity checks are
+        still the caller's responsibility.
+        """
+        if len(fingerprints) > 4096 or type(limit) is not int or not 1 <= limit <= 4096:
+            raise ValueError("invalid locator batch dimensions")
+        probes = tuple(fingerprints)
+        if len(probes) > 4096 or any(type(fp) is not bytes or len(fp) != 8 for fp in probes):
+            raise ValueError("invalid locator batch fingerprint")
+        kernel = native_locator_kernel()
+        if kernel is not None:
+            values: list[list[int]] = kernel.locator_candidates(self.data, probes, limit)
+            return tuple(tuple(row) for row in values)
+        output: list[tuple[int, ...]] = []
+        total = 0
+        for fp in probes:
+            row = self.candidates(fp, limit=limit)
+            total += len(row)
+            if total > 65536:
+                raise ValueError("locator batch result budget exceeded")
+            output.append(row)
+        return tuple(output)
