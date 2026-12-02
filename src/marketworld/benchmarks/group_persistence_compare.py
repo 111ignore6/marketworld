@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import shutil
 import statistics
 import time
@@ -23,6 +24,11 @@ ARMS = (
     ("transaction_local_bulk", True),
     ("transaction_local_single", False),
 )
+
+
+def _percentile(values: Sequence[float], quantile: float) -> float:
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(quantile * len(ordered)) - 1)]
 
 
 def _values_row_count(statement: str) -> int:
@@ -91,8 +97,11 @@ def _sample(
         accepted_actions = 0
         rejected_actions = 0
         trade_count = 0
+        group_commit_latencies: list[float] = []
         for offset in range(0, len(commands), 256):
+            group_started = time.perf_counter()
             receipts = writer.commit(commands[offset:offset + 256])
+            group_commit_latencies.append(time.perf_counter() - group_started)
             accepted_actions += sum(receipt.accepted for receipt in receipts)
             rejected_actions += sum(not receipt.accepted for receipt in receipts)
             trade_count += sum(len(receipt.trades) for receipt in receipts)
@@ -121,14 +130,21 @@ def _sample(
     if recovered.get("verified") is not True:
         raise RuntimeError("paired candidate failed independent recovery")
     row: dict[str, float | int] = {
-        "write_seconds": elapsed,
-        "write_actions_per_second": len(commands) / elapsed,
         "accepted_actions": accepted_actions,
         "rejected_actions": rejected_actions,
         "trade_records": trade_count,
     }
     if trace_sql:
         row.update(counts)
+    else:
+        row.update({
+            "write_seconds": elapsed,
+            "write_actions_per_second": len(commands) / elapsed,
+            "group_commit_p50_ms": _percentile(group_commit_latencies, 0.50) * 1000,
+            "group_commit_p95_ms": _percentile(group_commit_latencies, 0.95) * 1000,
+            "group_commit_p99_ms": _percentile(group_commit_latencies, 0.99) * 1000,
+            "group_commit_samples": len(group_commit_latencies),
+        })
     return row, recovered
 
 
@@ -225,6 +241,15 @@ def compare(
             "write_actions_per_second": statistics.median(
                 row["write_actions_per_second"] for row in rows
             ),
+            "group_commit_p50_ms": statistics.median(
+                row["group_commit_p50_ms"] for row in rows
+            ),
+            "group_commit_p95_ms": statistics.median(
+                row["group_commit_p95_ms"] for row in rows
+            ),
+            "group_commit_p99_ms": statistics.median(
+                row["group_commit_p99_ms"] for row in rows
+            ),
         }
         for name, rows in samples.items()
     }
@@ -241,6 +266,8 @@ def compare(
             "Single-persistence arms force the writer's existing per-action INSERT path.",
             "Both arms reuse the transaction-local head; this isolates persistence batching.",
             "Results measure GroupWriter local write throughput, not HTTP throughput.",
+            "Commit percentiles measure each 256-action GroupWriter acknowledgment; "
+            "they are not API request latency.",
         ],
     }
     (root / "group-persistence-compare.json").write_text(
