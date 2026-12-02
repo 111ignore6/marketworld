@@ -6,6 +6,7 @@ from array import array
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from marketworld.market.journal_digest import JournalDigest
 from marketworld.market.models import Order, Side, Trade
 
 
@@ -103,6 +104,7 @@ class _CompactJournal:
         "_posting_assets",
         "_posting_deltas",
         "_overflow_deltas",
+        "_digest",
     )
 
     def __init__(self) -> None:
@@ -117,6 +119,7 @@ class _CompactJournal:
         self._posting_assets = array("I")
         self._posting_deltas = array("q")
         self._overflow_deltas: dict[int, int] = {}
+        self._digest = JournalDigest()
 
     @staticmethod
     def _intern(value: str, values: list[str], indexes: dict[str, int]) -> int:
@@ -154,7 +157,11 @@ class _CompactJournal:
         return len(self._reasons)
 
     def __iter__(self) -> Iterator[JournalEntry]:
-        for index, reason in enumerate(self._reasons):
+        yield from self._iter_from(0)
+
+    def _iter_from(self, first: int) -> Iterator[JournalEntry]:
+        for index in range(first, len(self)):
+            reason = self._reasons[index]
             start = self._posting_offsets[index]
             end = self._posting_offsets[index + 1]
             postings = tuple(
@@ -170,6 +177,27 @@ class _CompactJournal:
             yield JournalEntry(
                 f"J{index + 1:012d}", reason, self._reference_ids[index], postings
             )
+
+
+    def fingerprint(self) -> str:
+        """Extend a private hash prefix over newly appended immutable entries only.
+
+        The owning ledger serializes append/export. Failed digest computation
+        leaves the previous prefix intact. Closing the canonical JSON array
+        for a checkpoint never finalizes the cached appendable hash state.
+        """
+        if self._digest.count != len(self):
+            candidate = self._digest.copy()
+            for entry in self._iter_from(candidate.count):
+                candidate.append(entry)
+            self._digest = candidate
+        return self._digest.hexdigest()
+
+    def _adopt_verified_digest(self, digest: JournalDigest) -> None:
+        """Internal restore path only, after reconstructing and verifying every entry."""
+        if digest.count != len(self):
+            raise LedgerInvariantError("verified journal digest count differs")
+        self._digest = digest.copy()
 
 
 @dataclass(slots=True)
