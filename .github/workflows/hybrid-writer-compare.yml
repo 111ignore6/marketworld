@@ -28,9 +28,13 @@ jobs:
       - run: mypy
       - run: pytest -q
       - run: python -m marketworld.benchmarks.hybrid_writer_compare --workdir runtime/hybrid-writer --pairs 2000 --cycles 3
+      - run: >-
+          python -m marketworld.benchmarks.hybrid_writer_compare
+          --workdir runtime/hybrid-writer-resting --pairs 1000 --cycles 4
+          --workload resting --skip-v9
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: hybrid-writer-${{ matrix.os }}
-          path: runtime/hybrid-writer/writer-report.json
+          path: runtime/hybrid-writer*/writer-report.json
           if-no-files-found: warn

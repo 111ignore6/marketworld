@@ -14,7 +14,7 @@ def test_writer_compare_smoke(tmp_path: Path) -> None:
         assert cycle["representations"]["v10"]["seal"]["verified"] is True
 
 def test_anchored_writer_workloads(tmp_path: Path) -> None:
-    for workload in ("multi", "cancel"):
+    for workload in ("multi", "cancel", "resting"):
         report = compare(tmp_path / workload, 6, 2, "deflate",
                          workload=workload, include_v9=False)
         assert report["total_actions"] == 36

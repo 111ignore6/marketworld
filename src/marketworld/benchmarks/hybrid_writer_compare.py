@@ -58,10 +58,13 @@ def trade_pairs(
             ).accepted:
                 raise RuntimeError("unexpected synthetic cancel outcome")
             continue
+        price = 99 if workload == "resting" else 100
+        expected_fills = int(workload != "resting")
         bid = manager.submit_order(
-            buyer, f"b{index}", f"b{index}", instrument, Side.BUY, 100, 1,
+            buyer, f"b{index}", f"b{index}", instrument, Side.BUY, price, 1,
         )
-        if not ask.accepted or not bid.accepted or len(bid.trades) != 1:
+        if (not ask.accepted or not bid.accepted or ask.trades
+                or len(bid.trades) != expected_fills):
             raise RuntimeError("unexpected synthetic order outcome")
 
 
@@ -72,7 +75,8 @@ def compare(
     total_pairs = pairs * (cycles + 1)
     if (
         not 1 <= cycles <= 64 or not 1 <= pairs or total_pairs > 500_000
-        or workload not in {"matched", "multi", "cancel"}
+        or workload not in {"matched", "multi", "cancel", "resting"}
+        or (workload == "resting" and total_pairs > 50_000)
     ):
         raise ValueError("invalid writer comparison size")
     root = root.resolve()
@@ -205,7 +209,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--pairs", type=int, default=2000)
     parser.add_argument("--cycles", type=int, default=3)
     parser.add_argument("--codec", choices=("zstd", "deflate", "lz4"), default="zstd")
-    parser.add_argument("--workload", choices=("matched", "multi", "cancel"), default="matched")
+    parser.add_argument(
+        "--workload", choices=("matched", "multi", "cancel", "resting"), default="matched",
+    )
     parser.add_argument("--skip-v9", action="store_true")
     args = parser.parse_args(argv)
     print(json.dumps(compare(args.workdir, args.pairs, args.cycles, args.codec,
