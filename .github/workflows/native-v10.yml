@@ -34,11 +34,16 @@ jobs:
       - run: >-
           python -m marketworld.benchmarks.native_v10_compare
           --workdir runtime/native-v10 --pairs 6000 --repeats 3 --probes 128
+      - run: >-
+          MARKETWORLD_BLOCK_KERNEL=rust python -m marketworld.benchmarks.engine_gate
+          --workdir runtime/native-engine-gate --pairs 2000 --cycles 3 --block-rows 256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: native-v10-${{ matrix.os }}
-          path: runtime/native-v10/native-v10.json
+          path: |
+            runtime/native-v10/native-v10.json
+            runtime/native-engine-gate/engine-gate.json
           retention-days: 7
           if-no-files-found: warn
       - name: Publish diagnostic run pointer

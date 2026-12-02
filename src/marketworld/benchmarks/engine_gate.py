@@ -105,7 +105,7 @@ def _reference_commit(
 
 
 def _cycle(
-    path: Path, arm: str, commands: list[Submit], codec: str,
+    path: Path, arm: str, commands: list[Submit], codec: str, block_rows: int,
 ) -> tuple[dict[str, Any], tuple[ActionReceipt, ...]]:
     wal = arm.endswith("_wal")
     hybrid = arm.startswith("v10")
@@ -121,7 +121,7 @@ def _cycle(
             written = time.perf_counter()
             head = writer.checkpoint()
             checkpointed = time.perf_counter()
-            writer.seal(through_sequence=head, codec=codec, hot_preflight=True)
+            writer.seal(through_sequence=head, codec=codec, block_rows=block_rows, hot_preflight=True)
             sealed = time.perf_counter()
             peak = max(peak, family_bytes(path))
     else:
@@ -184,9 +184,12 @@ def _cycle(
 
 def compare(
     root: Path, *, pairs: int = 2000, cycles: int = 3, codec: str = "zstd",
+    block_rows: int = 1024,
 ) -> dict[str, Any]:
     if not 16 <= pairs <= 20000 or not 1 <= cycles <= 16 or pairs * cycles > 100000:
         raise ValueError("invalid engine gate workload")
+    if not 1 <= block_rows <= 16384:
+        raise ValueError("invalid engine gate block size")
     root.mkdir(parents=True, exist_ok=False)
     results: list[dict[str, Any]] = []
     with TemporaryDirectory(dir=root) as directory:
@@ -203,7 +206,7 @@ def compare(
             genesis = manager.checkpoint_run(RUN)
         initial = folder / "v10-initial.db"
         build_hybrid_direct(source, initial, RUN, through_sequence=genesis,
-                            codec=codec, compact=True)
+                            codec=codec, block_rows=block_rows, compact=True)
         paths = {arm: folder / f"{arm}.db" for arm in ARMS}
         for arm, path in paths.items():
             shutil.copyfile(initial if arm.startswith("v10") else source, path)
@@ -219,7 +222,7 @@ def compare(
             expected: tuple[ActionReceipt, ...] | None = None
             offset = cycle % len(ARMS)
             for arm in ARMS[offset:] + ARMS[:offset]:
-                row, receipts = _cycle(paths[arm], arm, commands, codec)
+                row, receipts = _cycle(paths[arm], arm, commands, codec, block_rows)
                 if expected is None:
                     expected = receipts
                 elif receipts != expected:
@@ -252,6 +255,7 @@ def compare(
     }
     report = {
         "pairs_per_cycle": pairs, "cycles": cycles, "actions_per_engine": 2 * pairs * cycles,
+        "block_rows": block_rows, "codec": codec,
         "exact_receipts_and_final_state": True, "medians": medians, "cycles_detail": results,
         "performance_gates": gates,
         "notes": [
@@ -276,9 +280,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--pairs", type=int, default=2000)
     parser.add_argument("--cycles", type=int, default=3)
     parser.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="zstd")
+    parser.add_argument("--block-rows", type=int, default=1024)
     args = parser.parse_args(argv)
     print(json.dumps(compare(args.workdir, pairs=args.pairs, cycles=args.cycles,
-                             codec=args.codec), indent=2))
+                             codec=args.codec, block_rows=args.block_rows), indent=2))
 
 
 if __name__ == "__main__":
