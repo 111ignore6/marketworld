@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from test_group_commit import RUN, candidate
 
 from marketworld.market.models import Side
 from marketworld.storage.group_commit import Cancel, Submit, open_group_writer
@@ -11,8 +12,6 @@ from marketworld.storage.locator_snapshot import load_snapshot, publish_snapshot
 from marketworld.storage.sealed_range import SealError
 from marketworld.storage.segmented_locator import SegmentedLocator
 from marketworld.storage.verified_locator import open_verified_locator
-
-from test_group_commit import RUN, candidate
 
 
 @pytest.mark.parametrize("filtered", [False, True])

@@ -6,14 +6,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from test_group_commit import RUN, candidate
 
 from marketworld.api.app import create_app
 from marketworld.storage.group_commit import open_group_writer
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.hybrid_writer import _HybridWriteStore
 from marketworld.storage.sqlite import StorageError
-
-from test_group_commit import RUN, candidate
 
 OPERATOR = "op-" + "x" * 40
 BASE = f"/api/v1/runs/{RUN}"
@@ -152,7 +151,8 @@ def test_v10_evaluation_after_completion(tmp_path: Path) -> None:
         assert metrics["total_return"] == 0
         assert metrics["maximum_drawdown"] == 0
         assert metrics["end_tick"] == 10
-        assert client.get(CONTROL + "/evaluation/missing", headers=auth(OPERATOR)).status_code == 422
+        missing = client.get(CONTROL + "/evaluation/missing", headers=auth(OPERATOR))
+        assert missing.status_code == 422
         assert client.get("/health").status_code == 200
 
 

@@ -6,14 +6,13 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from test_group_commit import RUN, candidate
 
 from marketworld.cli import main
 from marketworld.market.models import Side
 from marketworld.storage.group_commit import Submit, open_group_writer
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.sqlite import SQLiteStore
-
-from test_group_commit import RUN, candidate
 
 
 def test_v10_operator_lifecycle(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

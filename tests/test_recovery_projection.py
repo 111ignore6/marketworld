@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from marketworld.benchmarks.profile import run_profile
-from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.event_blocks import Row
+from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import _project_trade, recover_hybrid
 from marketworld.storage.sqlite import SQLiteStore
