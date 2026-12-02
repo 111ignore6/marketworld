@@ -704,3 +704,28 @@ Each sample uses 8 concurrent TestClient threads, 500 noncrossing buy/cancel pai
 Linux throughput +28.43%, P95 -17.63%, transactions -63.2%. Windows throughput +0.63%, P95 +6.09%, transactions -87.1%; no material throughput improvement established. Maximum observed group 7 (Linux) and 8 (Windows). The timing difference may involve collection wait, platform scheduling or HTTP overhead; not profiled yet. Do not extrapolate to matching-heavy, long-history, actual network or deterministic multi-agent fairness. Concurrent arrival order differs, but exact final semantic state and independent replay match. Next compare zero-wait greedy grouping versus timed collection, measure low-load delay and authentication/transaction costs, then choose one sensible default rather than add user-facing mode proliferation.
 
 Quality at `4e70cd8` [46913372115](https://github.com/111ignore6/marketworld/actions/runs/46913372115) confirmed dual-platform 497 passed, 26 skipped, one warning. The concurrent admission change had one Ruff unused import; `c2fe2ae` fixed it. Its [quality run 46915077424](https://github.com/111ignore6/marketworld/actions/runs/46915077424) confirms Linux Ruff, Mypy (117 source files) and 500 passed, 26 skipped, one warning in 29.06 s. Windows Ruff and Mypy passed, full Pytest pending at the time of this entry. No checks disabled.
+
+
+## Transaction-local authentication and zero-wait admission selection (2026-12-02)
+
+Confirmed [46916745841](https://github.com/111ignore6/marketworld/actions/runs/46916745841) at `4915344`: both hosted Linux/Windows HTTP specialty jobs succeeded (28 passed, one warning each). The serial matched-pair V8/V10 same-source equal DELETE/FULL comparison reported exact semantic state match and median throughput:
+
+| Runner | V8 actions/s | V10 actions/s | V10 relative throughput |
+|---|---:|---:|---:|
+| Linux | 325.125 | 304.468 | 93.65% |
+| Windows | 180.581 | 173.430 | 96.04% |
+
+The deficit is now 6.35% / 3.96% in this run, rather than the 8.40% / 9.71% in the earlier run. Hosted runner differences prevent attributing this cross-run change solely to authentication. Within each run the two engines used matched durability and alternating repeats.
+
+Three-arm V10 comparison: same genesis and code including transaction-local authentication, three rotated repetitions, noncrossing buy/cancel pairs. Eight-client case 500 pairs per arm; single-client case 150 pairs. Single=group 1/no wait, greedy=group 32/no wait, timed=group 32/1 ms. Median actions/s:
+
+| Runner / clients | Single | Greedy | Timed |
+|---|---:|---:|---:|
+| Linux / 8 | 264.450 | 344.498 | 356.284 |
+| Windows / 8 | 190.376 | 240.127 | 213.310 |
+| Linux / 1 | 301.692 | 300.126 | 230.712 |
+| Windows / 1 | 176.751 | 176.449 | 52.297 |
+
+All four reports have exact_final_semantic_state=true. Greedy gives +30.27% Linux and +26.13% Windows at eight clients; at one client -0.52%/-0.17%. Timed grouping loses 23.53%/70.41% at one client. OS timer/scheduling effects are plausible but not independently profiled. Set greedy (32 max, zero artificial wait) as sole normal default in `8572740`; retain timed/single settings internally for benchmark comparisons. No new on-disk format or operator-visible mode proliferation. In-process HTTP excludes real network transport; this is not deterministic fairness or a million-action run.
+
+Quality run [46915077424](https://github.com/111ignore6/marketworld/actions/runs/46915077424) is fully green on both platforms (500 passed, 26 skipped, one warning, 117 source files). New code exposed one Ruff long-line and one Mypy cancel credential union issue; corrected in `ef900b1` and `a1f26c8`. Latest default-change full quality remains pending at this documentation point. Next prioritize complete experiment orchestration and deterministic action windows, then re-measure V10 sustained storage/recovery at realistic history lengths rather than indefinitely tune tiny HTTP workloads.
