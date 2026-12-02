@@ -246,3 +246,43 @@ def test_block_range_proofs_cover_boundaries_and_reject_tampering(tmp_path: Path
         with pytest.raises(SealError):
             verify_block_range(chosen, bad_proof, token, first_sequence=7,
                                last_sequence=22, key=KEY)
+
+def test_anchor_publication_recovers_from_sqlite_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.storage.anchor_state import load_anchor, publish_anchor
+    from marketworld.storage.incremental_anchor import PrefixAnchor, _frontier_root, encode_anchor
+
+    state = tmp_path / "anchor.db"
+    with closing(sqlite3.connect(state)) as db:
+        db.execute("PRAGMA page_size=512")
+        db.execute("VACUUM")
+
+    def token_for(count: int) -> bytes:
+        frontier = tuple(bytes([level]) * 32 for level in range(count.bit_length()))
+        return encode_anchor(PrefixAnchor(
+            RUN, 10, count, bytes(32), count, frontier, _frontier_root(frontier, count),
+            count, bytes(32),
+        ), KEY)
+
+    old = token_for(1)
+    replacement = token_for((1 << 20) - 1)
+    publish_anchor(state, old, expected=None, key=KEY)
+    connect = sqlite3.connect
+
+    def bounded_connect(path: Path) -> sqlite3.Connection:
+        db = connect(path)
+        pages = db.execute("PRAGMA page_count").fetchone()[0]
+        assert db.execute(f"PRAGMA max_page_count={pages}").fetchone() == (pages,)
+        return db
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", bounded_connect)
+        with pytest.raises(sqlite3.OperationalError) as failure:
+            publish_anchor(state, replacement, expected=old, key=KEY)
+        assert failure.value.sqlite_errorcode == sqlite3.SQLITE_FULL
+    assert load_anchor(state, key=KEY) == old
+    publish_anchor(state, replacement, expected=old, key=KEY)
+    assert load_anchor(state, key=KEY) == replacement
+    with closing(connect(state)) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

@@ -169,7 +169,7 @@ V9/V10 回归移走 V8 源后追加、封存、验证新旧令牌的追加证明
 
 hybrid_writer_compare 现在以 V8 同源审计启动 V10 外部令牌，随后每轮
 独立追加和封存，发布新令牌并核验恢复状态。执行先后顺序随轮次旋转；
-CSV 之外的逐轮记录为 writer-progress.jsonl，全部校验通过才发布
+逐轮记录为 writer-progress.jsonl，全部校验通过才发布
 writer-report.json。两个文件均不包含密钥或令牌。实际令牌库和合成数据库
 留在被忽略的 runtime 下。支持多标的成交、同标的成交和挂单后撤单；
 V8 与 V10 均使用 DELETE journal 和 FULL sync。--skip-v9 可控制放大实验
@@ -181,3 +181,10 @@ V8 与 V10 均使用 DELETE journal 和 FULL sync。--skip-v9 可控制放大实
     python -m marketworld.benchmarks.hybrid_writer_compare --workdir runtime/writer-1m-cancel --pairs 50000 --cycles 9 --workload cancel --skip-v9
 
 这些规模仍需逐轮核实，参数可用并不能证明验收完成。
+
+### SQLite 容量耗尽的令牌发布
+
+在隔离测试库使用 512 字节页，将本次连接的 max_page_count 限制为
+当前页数，再尝试用更大的有效 HMAC 令牌置换旧令牌。实际 SQLite 返回
+SQLITE_FULL，旧令牌仍可认证读取。解除连接页数限制后，同一发布请求成功，
+且完整性检查通过。实验只限制测试库可用页数，宿主磁盘耗尽和硬断电仍未验证。
