@@ -3,17 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/evidence_reader.py"
-      - "src/marketworld/storage/hybrid_candidate.py"
-      - "src/marketworld/storage/sealed_range.py"
-      - "src/marketworld/storage/sqlite.py"
-      - "src/marketworld/benchmarks/hybrid_profile.py"
-      - "src/marketworld/benchmarks/hybrid_read_compare.py"
-      - "tests/test_hybrid_candidate.py"
-      - ".github/workflows/storage-next-hybrid.yml"
+      - ".github/benchmark-requests/storage-next-hybrid.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   hybrid:
     strategy:
@@ -43,4 +40,4 @@ jobs:
             runtime/hybrid-*/hybrid-report.json
             runtime/hybrid-*/read-compare.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

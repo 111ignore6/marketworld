@@ -3,13 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/benchmarks/kv_lab.py"
-      - "tests/test_kv_lab.py"
-      - "pyproject.toml"
-      - ".github/workflows/kv-lab.yml"
+      - ".github/benchmark-requests/kv-lab.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   lab:
     strategy:
@@ -36,6 +37,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 7
           name: kv-lab-${{ matrix.os }}
           path: runtime/kv-*/kv-report.json
           if-no-files-found: warn

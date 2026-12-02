@@ -3,13 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/hybrid_incremental.py"
-      - "src/marketworld/benchmarks/incremental_seal_compare.py"
-      - ".github/workflows/incremental-seal-compare.yml"
-      - "tests/test_hybrid_incremental.py"
+      - ".github/benchmark-requests/incremental-seal-compare.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     strategy:
@@ -32,6 +33,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 7
           name: incremental-seal-${{ matrix.os }}
           path: runtime/incremental-*/comparison.json
           if-no-files-found: warn

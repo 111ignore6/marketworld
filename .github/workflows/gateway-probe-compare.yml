@@ -3,13 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/sqlite.py"
-      - "src/marketworld/participants/service.py"
-      - "src/marketworld/benchmarks/gateway_probe_compare.py"
-      - ".github/workflows/gateway-probe-compare.yml"
+      - ".github/benchmark-requests/gateway-probe-compare.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     strategy:

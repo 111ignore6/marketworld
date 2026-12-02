@@ -3,13 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/evidence_reader.py"
-      - "src/marketworld/benchmarks/locator_scale.py"
-      - "tests/test_locator_batch.py"
-      - ".github/workflows/locator-scale.yml"
+      - ".github/benchmark-requests/locator-scale.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     strategy:

@@ -3,13 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/evidence_reader.py"
-      - "src/marketworld/benchmarks/batch_lookup_compare.py"
-      - "tests/test_batch_lookup.py"
-      - ".github/workflows/batch-lookup-compare.yml"
+      - ".github/benchmark-requests/batch-lookup-compare.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     strategy:
@@ -32,4 +33,5 @@ jobs:
         if: always()
         with:
           name: batch-lookup-${{ matrix.os }}
+          retention-days: 7
           path: runtime/batch-lookup/batch-lookup.json

@@ -3,7 +3,7 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - ".github/workflows/million-action-certification.yml"
+      - ".github/benchmark-requests/million-action-certification.txt"
   workflow_dispatch:
     inputs:
       pairs:
@@ -13,6 +13,10 @@ on:
         required: true
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   certify:
     runs-on: ubuntu-latest
@@ -40,4 +44,4 @@ jobs:
           name: million-action-certification
           path: ${{ runner.temp }}/million-certification/*.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

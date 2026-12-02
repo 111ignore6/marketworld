@@ -3,35 +3,7 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/hybrid_recovery.py"
-      - "src/marketworld/storage/compact_locator.py"
-      - "src/marketworld/storage/action_locator.py"
-      - "src/marketworld/storage/evidence_reader.py"
-      - "src/marketworld/storage/hybrid_sync.py"
-      - "src/marketworld/storage/hybrid_writer.py"
-      - "tests/test_hybrid_writer.py"
-      - "tests/test_hybrid_sync.py"
-      - "src/marketworld/storage/hybrid_candidate.py"
-      - "src/marketworld/benchmarks/hybrid_advanced.py"
-      - "src/marketworld/scenarios/batch.py"
-      - "src/marketworld/scenarios/batch_state.py"
-      - "src/marketworld/scenarios/batch_status.py"
-      - "src/marketworld/evaluation/comparison.py"
-      - "tests/test_comparison.py"
-      - "src/marketworld/scenarios/windows.py"
-      - "src/marketworld/scenarios/information.py"
-      - "tests/test_information_windows.py"
-      - "scenarios/information-shock-v1.json"
-      - "examples/information-batch-plan.json"
-      - "src/marketworld/scenarios/reference_agent.py"
-      - "examples/batch-plan.json"
-      - "src/marketworld/scenarios/process_decider.py"
-      - "tests/test_hybrid_recovery.py"
-      - "tests/test_hybrid_registration_cache.py"
-      - "tests/test_locator_batch.py"
-      - "tests/test_compact_locator.py"
-      - "tests/test_batch.py"
-      - ".github/workflows/advanced-hybrid-and-batch.yml"
+      - ".github/benchmark-requests/advanced-hybrid-and-batch.txt"
   workflow_dispatch:
 permissions:
   contents: read
@@ -70,4 +42,4 @@ jobs:
             runtime/batch-ci/batch-report.json
             runtime/information-batch-ci/batch-report.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

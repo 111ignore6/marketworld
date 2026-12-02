@@ -321,3 +321,23 @@ Windows/Python 3.12.0（i5-13500H、16 GiB）完成 Ruff、Mypy（85 个源文�
 V8 仍是权威存储，V9/V10 未升权威。本机后续阶段已实现隔离的外部 HMAC 锚定 V8 后缀同步和增量封存；100k actions / 16 轮增长负载中，锚定轮次为 6.782 s，完整路径为 45.135 s；计入建锚和最终完整审计后为 17.908 s。完整审计仍是发现旧前缀事后变更的机制。MMR 历史包含证明、密钥/令牌托管、硬中断、长历史规模和生产迁移认证仍未完成。最新代码/质量/性能边界见 `docs/iteration-incremental-evidence-2026-12-02.md`；本机 Ruff、Mypy、Pytest 最终结果更新为 416 passed、18 skipped、1 warning。不得把候选解释为生产兼容或提升 V8 权威。
 
 See [Storage Next locator range and historical authentication results](docs/iteration-storage-depth-2026-12-02.md) for the opt-in index, block proofs and external anchor publication.
+
+
+### CI resource policy (2026-12-02)
+
+Keep ordinary code pushes to one quality workflow (standard Ubuntu/Windows runners,
+lint, typing and tests; stale runs on the same ref are cancelled). Documentation-only
+pushes do not run quality. All 26 specialized workflows now require explicit
+operator selection; they no longer start merely because storage code changes.
+Use `workflow_dispatch` when registered on the default branch. Until main is
+integrated, edit only the corresponding
+`.github/benchmark-requests/<workflow-file-stem>.txt` on work/storage-next to
+request that workflow with its existing push/default configuration. A request is
+a deliberate benchmark launch, not a file to update on every commit. Never store
+keys or private data there. A marker change for a million-action workflow can
+launch a million-action job; check its default before requesting it. Standard
+hosted runners only; avoid paid larger runners or external services. Retain small
+benchmark artifacts for seven days where configured and archive important verified
+JSON summaries in docs before expiration. Batch related edits into one
+non-destructive commit, and do not claim CI passed until logs confirm completion.
+Do not rewrite branch history or merge main solely to enable manual dispatch.

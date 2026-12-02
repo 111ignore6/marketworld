@@ -3,15 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/archive.py"
-      - "src/marketworld/storage/archive_next.py"
-      - "src/marketworld/cli.py"
-      - "src/marketworld/benchmarks/reclaim_next.py"
-      - "tests/test_archive.py"
-      - ".github/workflows/storage-next-reclaim.yml"
+      - ".github/benchmark-requests/storage-next-reclaim.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   reclaim:
     strategy:
@@ -36,4 +35,4 @@ jobs:
           name: next-reclaim-${{ matrix.os }}
           path: runtime/reclaim-ci/reclaim-report.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

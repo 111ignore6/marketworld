@@ -3,14 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/group_commit.py"
-      - "src/marketworld/storage/hybrid_writer.py"
-      - "src/marketworld/benchmarks/group_commit_compare.py"
-      - "tests/test_group_commit.py"
-      - ".github/workflows/group-commit-compare.yml"
+      - ".github/benchmark-requests/group-commit-compare.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     strategy:
@@ -32,6 +32,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 7
           name: group-commit-${{ matrix.os }}
           path: runtime/group-commit/group-report.json
           if-no-files-found: warn

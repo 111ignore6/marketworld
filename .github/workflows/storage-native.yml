@@ -3,21 +3,7 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "native/block-kernel/**"
-      - "src/marketworld/storage/block_kernel.py"
-      - "src/marketworld/storage/event_blocks.py"
-      - "src/marketworld/storage/archive_next.py"
-      - "src/marketworld/storage/archive.py"
-      - "src/marketworld/storage/sqlite.py"
-      - "src/marketworld/participants/service.py"
-      - "src/marketworld/benchmarks/native_blocks.py"
-      - "src/marketworld/benchmarks/profile.py"
-      - "src/marketworld/benchmarks/checkpoints.py"
-      - "tests/test_block_kernel.py"
-      - "tests/test_archive_next.py"
-      - "tests/test_storage.py"
-      - "tests/test_checkpoint_benchmark.py"
-      - ".github/workflows/storage-native.yml"
+      - ".github/benchmark-requests/storage-native.txt"
   workflow_dispatch:
 concurrency:
   group: storage-native-${{ github.ref }}
@@ -57,4 +43,4 @@ jobs:
         with:
           name: native-blocks-${{ matrix.os }}
           path: artifacts/*.json
-          retention-days: 30
+          retention-days: 7

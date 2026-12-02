@@ -3,15 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/**"
-      - "src/marketworld/benchmarks/*compare.py"
-      - "tests/test_anchor*.py"
-      - "tests/test_recovery_projection.py"
-      - "tests/test_hybrid_anchored.py"
-      - "tests/test_hybrid_writer.py"
-      - ".github/workflows/anchored-evidence.yml"
+      - ".github/benchmark-requests/anchored-evidence.txt"
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   verify:
     strategy:
@@ -40,6 +39,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: anchor-evidence-${{ matrix.os }}
+          retention-days: 7
           path: |
             runtime/anchor-ci/incremental-evidence.json
             runtime/frontier-ci/frontier-compare.json

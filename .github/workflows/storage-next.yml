@@ -3,18 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/event_blocks.py"
-      - "src/marketworld/storage/wire_schema.py"
-      - "src/marketworld/storage/archive_next.py"
-      - "src/marketworld/cli.py"
-      - "tests/test_archive_next.py"
-      - "src/marketworld/benchmarks/event_blocks.py"
-      - "tests/test_event_blocks.py"
-      - "pyproject.toml"
-      - ".github/workflows/storage-next.yml"
+      - ".github/benchmark-requests/storage-next.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   experiment:
     runs-on: ubuntu-latest
@@ -42,4 +38,4 @@ jobs:
           name: storage-next-results
           path: artifacts/*.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7

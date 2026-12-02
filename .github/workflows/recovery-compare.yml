@@ -3,19 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/sqlite.py"
-      - "src/marketworld/participants/service.py"
-      - "src/marketworld/market/accounting.py"
-      - "src/marketworld/market/exchange.py"
-      - "src/marketworld/market/order_book.py"
-      - "tests/test_order_book_frontier.py"
-      - "tests/test_exchange.py"
-      - "tests/test_accounting.py"
-      - "src/marketworld/benchmarks/recovery_compare.py"
-      - ".github/workflows/recovery-compare.yml"
+      - ".github/benchmark-requests/recovery-compare.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     runs-on: ubuntu-latest
@@ -88,4 +83,4 @@ jobs:
         with:
           name: recovery-comparison
           path: artifacts/*.json
-          retention-days: 30
+          retention-days: 7

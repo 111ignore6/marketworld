@@ -3,9 +3,7 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/benchmarks/archive_scale.py"
-      - "tests/test_archive_scale.py"
-      - ".github/workflows/storage-next-scale.yml"
+      - ".github/benchmark-requests/storage-next-scale.txt"
   workflow_dispatch:
     inputs:
       pairs:
@@ -15,6 +13,10 @@ on:
         required: true
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   quality:
     runs-on: ubuntu-latest
@@ -66,4 +68,4 @@ jobs:
           name: storage-next-scale-${{ matrix.workload }}
           path: ${{ runner.temp }}/scale-${{ matrix.workload }}/*.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

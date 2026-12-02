@@ -1,0 +1,1 @@
+2026-12-02: explicitly verify pending anchored evidence, frontier and recovery projection candidates; existing synthetic defaults only.

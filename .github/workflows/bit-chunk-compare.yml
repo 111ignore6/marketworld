@@ -3,16 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/event_blocks.py"
-      - "src/marketworld/benchmarks/bit_chunk_compare.py"
-      - "src/marketworld/benchmarks/codec_fallback_compare.py"
-      - "src/marketworld/benchmarks/column_selection_compare.py"
-      - "tests/test_bit_chunk.py"
-      - "tests/test_column_selection.py"
-      - ".github/workflows/bit-chunk-compare.yml"
+      - ".github/benchmark-requests/bit-chunk-compare.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     strategy:
@@ -38,6 +36,7 @@ jobs:
         if: always()
         with:
           name: codec-fallback-${{ matrix.os }}
+          retention-days: 7
           path: |
             runtime/codec-fallback/codec-fallback.json
             runtime/column-selection/codec-fallback.json

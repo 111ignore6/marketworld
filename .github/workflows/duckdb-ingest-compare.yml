@@ -3,11 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/benchmarks/duckdb_ingest_compare.py"
-      - ".github/workflows/duckdb-ingest-compare.yml"
+      - ".github/benchmark-requests/duckdb-ingest-compare.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     runs-on: ubuntu-latest
@@ -25,5 +28,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 7
           name: duckdb-ingest-compare
           path: runtime/duckdb-compare/duckdb-compare.json

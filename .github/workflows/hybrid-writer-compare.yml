@@ -3,14 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/hybrid_writer.py"
-      - "src/marketworld/benchmarks/hybrid_writer_compare.py"
-      - "src/marketworld/benchmarks/seal_admission_compare.py"
-      - "tests/test_hybrid_writer*.py"
-      - ".github/workflows/hybrid-writer-compare.yml"
+      - ".github/benchmark-requests/hybrid-writer-compare.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     strategy:
@@ -39,6 +39,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 7
           name: hybrid-writer-${{ matrix.os }}
           path: |
             runtime/hybrid-writer*/writer-report.json

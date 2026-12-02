@@ -3,19 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/scenarios/**"
-      - "src/marketworld/benchmarks/entropy_profile.py"
-      - "src/marketworld/storage/evidence_reader.py"
-      - "scenarios/**"
-      - "tests/test_reference_scenario.py"
-      - "tests/test_decision_windows.py"
-      - "examples/decision_client.py"
-      - "tests/test_entropy_profile.py"
-      - "tests/test_hybrid_candidate.py"
-      - ".github/workflows/reference-world-and-entropy.yml"
+      - ".github/benchmark-requests/reference-world-and-entropy.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -41,4 +36,4 @@ jobs:
           name: reference-world-and-entropy
           path: artifacts/*.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

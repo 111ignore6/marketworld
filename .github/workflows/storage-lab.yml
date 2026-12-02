@@ -3,12 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/benchmarks/storage_lab.py"
-      - "tests/test_storage_lab.py"
-      - ".github/workflows/storage-lab.yml"
+      - ".github/benchmark-requests/storage-lab.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   lab:
     runs-on: ubuntu-latest
@@ -87,6 +89,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 7
           name: storage-lab-${{ matrix.pairs }}
           path: |
             runtime/storage-lab/*.json

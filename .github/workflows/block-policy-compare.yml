@@ -3,13 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/sealed_range.py"
-      - "src/marketworld/benchmarks/block_policy_compare.py"
-      - "tests/test_block_policy_compare.py"
-      - ".github/workflows/block-policy-compare.yml"
+      - ".github/benchmark-requests/block-policy-compare.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     strategy:
@@ -32,5 +33,6 @@ jobs:
         if: always()
         with:
           name: block-policy-${{ matrix.os }}
+          retention-days: 7
           path: runtime/block-policy/block-policy.json
           if-no-files-found: warn

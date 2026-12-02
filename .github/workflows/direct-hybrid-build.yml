@@ -3,10 +3,7 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - ".github/workflows/direct-hybrid-build.yml"
-      - "src/marketworld/storage/hybrid_direct.py"
-      - "src/marketworld/benchmarks/direct_build_compare.py"
-      - "tests/test_hybrid_direct.py"
+      - ".github/benchmark-requests/direct-hybrid-build.txt"
   workflow_dispatch:
     inputs:
       pairs:
@@ -16,6 +13,10 @@ on:
         required: true
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compare:
     strategy:
@@ -38,5 +39,6 @@ jobs:
         if: always()
         with:
           name: direct-build-${{ matrix.os }}
+          retention-days: 7
           path: runtime/direct-build/*.json
           if-no-files-found: warn

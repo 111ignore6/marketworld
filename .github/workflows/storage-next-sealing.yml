@@ -3,15 +3,14 @@ on:
   push:
     branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/storage/sealed_range.py"
-      - "src/marketworld/storage/sealed_catalog.py"
-      - "src/marketworld/benchmarks/seal_profile.py"
-      - "src/marketworld/storage/event_blocks.py"
-      - "tests/test_sealed_catalog.py"
-      - ".github/workflows/storage-next-sealing.yml"
+      - ".github/benchmark-requests/storage-next-sealing.txt"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   verify:
     strategy:
@@ -37,4 +36,4 @@ jobs:
           name: sealed-range-${{ matrix.os }}
           path: runtime/seal-*/seal-report.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
