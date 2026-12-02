@@ -384,3 +384,62 @@ recovery. Finish service backend selection and single-run lifecycle integration
 before expanding format research. V8 remains the default authority; V9 remains
 a regression baseline. Preserve all prior benchmark evidence and do not
 interpret local locator microbenchmarks as V10 whole-engine performance.
+
+
+### V10 native locator and batched verified identity lookup (2026-12-02)
+
+The V10 line remains the sole primary storage development line; no schema
+migration or V11 branch. 8a5229e replaces Python packed-record format admission's
+reconstruction of full fingerprint/sequence tuples with direct lexicographic
+comparison of fixed-width big-endian suffix+sequence bytes. Each bucket still
+checks monotonic directory bounds, positive sequence and maximum sequence,
+strict row order, and complete coverage. The packed wire format is unchanged.
+
+Actual isolated Python 3.13.5 test (not a complete checkout): 1,000,000 sorted
+random fingerprint rows, 9,262,170 encoded bytes, 7 alternating warm samples.
+The recreated original tuple validation loop median was 384.447 ms; direct
+record comparison 157.552 ms (2.44x, 59.02% lower elapsed time). Both loops
+rejected injected out-of-range directory, zero sequence and excessive sequence.
+This measures the validation loop only; the old probe inlined record reads,
+rather than using all of the original class method calls. No construction,
+IO, recovery or overall V10 speedup claim.
+
+Native extension 0.3.0 adds LOCATOR_API=1 alongside unchanged BLOCK_API=2 and
+WIRE_VERSION=1. Python remains the default. Explicit
+MARKETWORLD_LOCATOR_KERNEL=rust enables native validation of immutable packed
+bytes and native candidate batches. Missing/incompatible extension fails closed.
+The native parser independently checks canonical header, sizes, directory,
+strict ordering and sequence bounds. The query function checks shape and
+bounds and is used only on previously admitted immutable bytes; it is not a
+complete admission of arbitrary buffers. No unsafe Rust code, no format change,
+no mandatory native dependency, no mmap-to-bytes copy. The mmap context retains
+the Python validator. At most 4096 fingerprints per candidate batch, 4096
+collisions per fingerprint and 65536 total candidate sequences; retain exact
+input order, duplicates and all candidates. Segmented and filtered batches
+enforce the same aggregate budgets across segments. The verified V10 interface
+`sealed_action_sequences(keys)` accepts at most 512 identity pairs, deduplicates
+fingerprints, sorts candidate sequences to improve block locality, verifies
+the fingerprint and original participant/action ID for every candidate, and
+restores the original query order/duplicates. It is sealed-only, read-only,
+and requires the existing pinned full admission. Not a writer uniqueness
+shortcut or proof of hot absence. Existing SQL locator remains authoritative.
+
+```powershell
+python -m pip install "maturin>=1.8,<2"
+maturin build --manifest-path native/block-kernel/Cargo.toml --release --out dist
+# Install the matching 0.3.0 wheel for the host platform, then explicitly select:
+$env:MARKETWORLD_LOCATOR_KERNEL = "rust"
+python -m marketworld.benchmarks.native_locator_compare --rows 1000000 --repeats 7 --json-output runtime/native-locator.json
+```
+
+The dual-platform native workflow builds the wheel, checks the new ABI and
+runs Python/native differential tests (including empty/malformed buffers,
+collisions, limits, segmented/filtered queries and exact original-ID checks),
+then compares admission and 3000 fingerprint lookups on the same bytes with
+7 alternating repeats. Full checkout failed GitHub DNS in the development
+container and rustc/cargo were absent; actual Rust compilation and integration
+results are pending CI, not claimed. No million-action market run launched;
+the million rows here are synthetic locator records. Native wheel packaging
+is still a build/test path, not an installed release. Next: collect native
+results, measure actual V10 verified lookup including block decoding, then
+use profiles to target checkpoint and ledger restoration. Keep V8 default.
