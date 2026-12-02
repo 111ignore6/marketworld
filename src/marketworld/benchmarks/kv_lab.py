@@ -22,7 +22,7 @@ from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES, TableSpec
 
 HEAD = b"H"
 MAP_BYTES = 128 * 1024 * 1024
-ENGINES = ("sqlite", "lmdb")
+ENGINES = ("sqlite", "lmdb", "rocksdb")
 
 
 def key_part(value: object) -> bytes:
@@ -68,6 +68,7 @@ class KV:
             raise ValueError("unexpected KV path existence")
         self.db: Any
         self.txn: Any = None
+        self.pending: dict[bytes, bytes] | None = None
         if engine == "sqlite":
             self.db = sqlite3.connect(self.path, isolation_level=None)
             self.db.execute("PRAGMA journal_mode=WAL")
@@ -81,6 +82,14 @@ class KV:
                 str(self.path), map_size=MAP_BYTES, create=fresh, subdir=True,
                 sync=True, metasync=True, writemap=False, map_async=False,
             )
+        elif engine == "rocksdb":
+            self.rocks = importlib.import_module("rocksdict")
+            options = self.rocks.Options(raw_mode=True)
+            options.create_if_missing(fresh)
+            self.db = self.rocks.Rdict(str(self.path), options)
+            self.write_options = self.rocks.WriteOptions()
+            self.write_options.sync = True
+            self.write_options.disable_wal = False
         else:
             raise ValueError("unknown KV backend")
 
@@ -94,6 +103,18 @@ class KV:
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
+        elif self.engine == "rocksdb":
+            if self.pending is not None:
+                raise RuntimeError("nested RocksDB batch")
+            self.pending = {}
+            try:
+                yield
+                batch = self.rocks.WriteBatch(raw_mode=True)
+                for key, value in self.pending.items():
+                    batch.put(key, value)
+                self.db.write(batch, self.write_options)
+            finally:
+                self.pending = None
         else:
             with self.db.begin(write=True) as txn:
                 self.txn = txn
@@ -106,6 +127,12 @@ class KV:
         if self.engine == "sqlite":
             sql = "INSERT OR REPLACE" if replace else "INSERT"
             self.db.execute(sql + " INTO kv VALUES (?,?)", (key, value))
+        elif self.engine == "rocksdb":
+            if self.pending is None:
+                raise RuntimeError("write outside RocksDB batch")
+            if not replace and self.get(key) is not None:
+                raise RuntimeError("duplicate KV evidence key")
+            self.pending[key] = value
         elif not self.txn.put(key, value, overwrite=replace):
             raise RuntimeError("duplicate KV evidence key")
 
@@ -113,6 +140,11 @@ class KV:
         if self.engine == "sqlite":
             row = self.db.execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone()
             return bytes(row[0]) if row is not None else None
+        if self.engine == "rocksdb":
+            if self.pending is not None and key in self.pending:
+                return self.pending[key]
+            value = self.db.get(key)
+            return bytes(value) if value is not None else None
         if self.txn is not None:
             value = self.txn.get(key)
         else:
@@ -123,6 +155,8 @@ class KV:
     def count(self) -> int:
         if self.engine == "sqlite":
             return int(self.db.execute("SELECT COUNT(*) FROM kv").fetchone()[0])
+        if self.engine == "rocksdb":
+            return sum(1 for _ in self.db.keys())
         return int(self.db.stat()["entries"])
 
     def close(self) -> None:
@@ -132,6 +166,10 @@ class KV:
         if self.engine == "sqlite":
             self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             paths = [p for p in self.path.parent.glob(self.path.name + "*") if p.is_file()]
+        elif self.engine == "rocksdb":
+            self.db.flush_wal(True)
+            self.db.flush(True)
+            paths = [p for p in self.path.iterdir() if p.is_file()]
         else:
             self.db.sync(True)
             paths = list(self.path.iterdir())
@@ -212,7 +250,9 @@ def compare_engine(
             previous = events[-1][12]
             times.append(time.perf_counter() - then)
         elapsed = time.perf_counter() - started
+        then = time.perf_counter()
         size = target.size()
+        size_finalize_seconds = time.perf_counter() - then
     finally:
         target.close()
     then = time.perf_counter()
@@ -259,6 +299,7 @@ def compare_engine(
         "p95_group_seconds": ordered[(len(ordered) * 95 + 99) // 100 - 1],
         "full_verify_seconds": verified - opened, "point_query_seconds": point_seconds,
         "point_query_count": len(keys), "size": size,
+        "size_finalize_seconds": size_finalize_seconds,
     }
 
 
@@ -280,7 +321,7 @@ def run_lab(root: Path, pairs: int, group: int, engines: Sequence[str]) -> dict[
         "source_state_fingerprint": state[RUN_ID]["state_fingerprint"],
         "notes": [
             "Same bytes, primary keys, action/token indexes and atomic head update.",
-            "SQLite WAL/FULL; LMDB sync/metasync on, writemap/map_async off.",
+            "SQLite WAL/FULL; LMDB sync/metasync; RocksDB raw WriteBatch with WAL and sync.",
             "Static six-table import; no live writer or semantic recovery adapter.",
             "Point lookup includes row decode. No independent crash or power-loss certificate.",
             "File length and allocated bytes reported separately; LMDB map limit is not RAM.",

@@ -100,3 +100,18 @@ c83c7b2a [46734703105](https://github.com/111ignore6/marketworld/actions/runs/46
 ### Embedded candidates for the same durability contract
 
 The official [redb repository](https://github.com/cberner/redb) describes a pure-Rust embedded KV engine under MIT or Apache-2.0. The [RocksDB overview](https://github.com/meta/rocksdb/wiki/RocksDB-Overview) documents an embedded C++ engine with point/range reads and multiple durability options. A bounded StorageLab comparison should feed both engines the existing normalized event/locator/head groups and validate atomic publication and exact recovery before timing. For RocksDB, include flushed WAL, compaction output, peak space, and tail pauses in the reported cost. For redb, record page growth and sustained read-transaction effects. Neither adapter was measured in this iteration, and the selected Windows shell did not expose a native build toolchain.
+
+### RocksDB raw-key adapter
+
+The optional StorageLab RocksDB arm uses [RocksDict](https://github.com/rocksdict/RocksDict)
+with raw keys and values. The single lab writer stages each group, checks duplicate
+keys against both the pending group and the database, then publishes it as a single
+WriteBatch with WAL enabled and synchronous writes. The batch includes the head fence,
+rows and locators. Reopen verification checks exact typed bytes, lookup, and an aborted
+duplicate-key batch. Final file measurement separately times WAL sync and memtable flush.
+It does not force manual compaction or include a compaction steady-state measurement.
+
+The Windows smoke passed for SQLite, LMDB and RocksDB. This host's LMDB 3.0.0 binding
+failed to open the test directory under a non-ASCII temporary path, so the local smoke
+used an ASCII temporary directory. The dual-platform workflow runs 10k in forward and
+reverse engine order and a 100k screening sample. Reports are published as CI artifacts.
