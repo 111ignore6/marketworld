@@ -46,7 +46,8 @@ jobs:
           --workdir runtime/request-fingerprint --pairs 5000 --repeats 5 --scenario mixed
       - run: >-
           python -m marketworld.benchmarks.request_fingerprint_compare
-          --target uvarint --workdir runtime/uvarint --pairs 5000 --repeats 5 --scenario mixed
+          --target timeline-timestamp --workdir runtime/timeline-timestamp
+          --pairs 5000 --repeats 5 --scenario mixed
       - run: python -m pytest -q tests/test_canonical_hash_fastpath.py tests/test_seal_source_reuse.py
       - run: >-
           MARKETWORLD_BLOCK_KERNEL=rust python -m marketworld.benchmarks.canonical_seal_compare
@@ -60,7 +61,7 @@ jobs:
             runtime/native-engine-gate/engine-gate.json
             runtime/infra-profile/infrastructure-profile.json
             runtime/request-fingerprint/request-fingerprint-compare.json
-            runtime/uvarint/uvarint-compare.json
+            runtime/timeline-timestamp/timeline-timestamp-compare.json
             runtime/canonical-seal/canonical-seal.json
           retention-days: 7
           if-no-files-found: warn

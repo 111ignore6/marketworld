@@ -1436,7 +1436,11 @@ class SQLiteStore:
     @staticmethod
     def _timeline_now() -> str:
         """Compact ISO-8601 basic UTC timestamp for append-only timeline rows."""
-        return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        now = datetime.now(UTC)
+        return (
+            f"{now.year:04d}{now.month:02d}{now.day:02d}T"
+            f"{now.hour:02d}{now.minute:02d}{now.second:02d}Z"
+        )
 
     @staticmethod
     def _encode_request_hash(value: str) -> bytes:
@@ -1470,8 +1474,6 @@ class SQLiteStore:
     def _encode_uvarint(value: int) -> bytes:
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**63:
             raise ValueError("compact action integer is outside the supported range")
-        if type(value) is int and value < 0x80:
-            return bytes((value,))
         encoded = bytearray()
         while value >= 0x80:
             encoded.append((value & 0x7F) | 0x80)

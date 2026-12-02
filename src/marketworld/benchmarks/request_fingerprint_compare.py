@@ -11,6 +11,7 @@ import statistics
 import time
 from collections.abc import Sequence
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -31,15 +32,8 @@ def _reference_fingerprint(payload: dict[str, object]) -> str:
     ).hexdigest()
 
 
-def _reference_uvarint(value: int) -> bytes:
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**63:
-        raise ValueError("compact action integer is outside the supported range")
-    encoded = bytearray()
-    while value >= 0x80:
-        encoded.append((value & 0x7F) | 0x80)
-        value >>= 7
-    encoded.append(value)
-    return bytes(encoded)
+def _reference_timeline_now() -> str:
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _percentile(values: Sequence[float], quantile: float) -> float:
@@ -91,7 +85,7 @@ def _sample(
         )
     else:
         patcher = patch.object(
-            SQLiteStore, "_encode_uvarint", staticmethod(_reference_uvarint),
+            SQLiteStore, "_timeline_now", staticmethod(_reference_timeline_now),
         )
     commit_latencies: list[float] = []
     accepted = rejected = trades = 0
@@ -146,8 +140,8 @@ def compare(
         raise ValueError("repeats must be between 1 and 5")
     if scenario not in {"matched", "mixed"}:
         raise ValueError("scenario must be matched or mixed")
-    if target not in {"request-fingerprint", "uvarint"}:
-        raise ValueError("target must be request-fingerprint or uvarint")
+    if target not in {"request-fingerprint", "timeline-timestamp"}:
+        raise ValueError("target must be request-fingerprint or timeline-timestamp")
     root.mkdir(parents=True, exist_ok=False)
     run_id = f"action-encoding-{target}"
     source = root / "initial.sqlite3"
@@ -213,13 +207,13 @@ def compare(
             (
                 "Fast arm uses field-specialized canonical JSON for exact submit/cancel shapes."
                 if target == "request-fingerprint" else
-                "Fast arm directly returns the one-byte uvarint representation."
+                "Fast arm formats the existing UTC timestamp from numeric fields."
             ),
             (
                 "Reference arm uses json.dumps(sort_keys=True,separators=(',',':')) "
                 "for every action."
                 if target == "request-fingerprint" else
-                "Reference arm uses the original bytearray uvarint loop for every value."
+                "Reference arm formats the UTC timestamp using datetime.strftime."
             ),
             "Both arms use the same FULL/DELETE GroupWriter, market rules, and recovery.",
             "Latency percentiles describe 256-action group acknowledgements, not each action/API.",
@@ -240,7 +234,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--scenario", choices=("matched", "mixed"), default="mixed")
     parser.add_argument(
-        "--target", choices=("request-fingerprint", "uvarint"),
+        "--target", choices=("request-fingerprint", "timeline-timestamp"),
         default="request-fingerprint",
     )
     args = parser.parse_args(argv)

@@ -297,5 +297,6 @@ See [Storage Next locator range and historical authentication results](iteration
 - [x] Implement a canonical request-fingerprint fast path for exact submit/cancel payloads, with byte-identical fingerprints and exact independent recovery.
 - [x] Repeat the 10k mixed FULL/DELETE request-fingerprint benchmark five times on Windows/Linux CI; median throughput gains were +1.8%/+3.7%, with equal retained bytes and exact independent recovery.
 - [ ] Extend encoding comparisons to heterogeneous identifiers and larger/fill-heavy batches; measure memory and API-level latency before treating group-ack percentile changes as representative.
-- [x] Add a validated one-byte uvarint encoding fast path for values below 128, preserving the existing format and validation.
-- [ ] Certify uvarint fast path on Windows/Linux under the same 10k mixed FULL/DELETE workload; accept or remove it based on repeatability and exact recovery.
+- [x] Evaluate one-byte uvarint direct return with the same 10k mixed FULL/DELETE workload on Windows/Linux; gains did not repeat (+1.6%/-1.0%), so remove the fast path and retain the original loop.
+- [x] Replace per-action strftime formatting with equivalent compact UTC field formatting; fixed-date equivalence and local 10k mixed exact-recovery benchmark completed.
+- [ ] Certify timeline timestamp formatting across Windows/Linux and retain it only if end-to-end gains repeat without changing persisted timestamp representation.
