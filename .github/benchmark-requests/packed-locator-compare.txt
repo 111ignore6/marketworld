@@ -1,1 +1,1 @@
-2026-12-02: explicitly request bounded packed locator format and V10 index comparison.
+2026-12-02: segmented binary-carry, authenticated sidecar and pinned V10 admission; bounded two-platform experiment.
