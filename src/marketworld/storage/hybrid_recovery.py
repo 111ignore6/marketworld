@@ -20,6 +20,7 @@ from marketworld.storage.evidence_reader import (
     SUPPORTED_VERSIONS,
     EvidenceReader,
 )
+from marketworld.storage.seal_audit_cache import SealAuditCache
 from marketworld.storage.sealed_range import SealError
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 from marketworld.storage.wire_schema import TIMELINE
@@ -51,6 +52,8 @@ class _HybridReadStore(SQLiteStore):
     """Internal adapter used only by the offline recovery entry point."""
 
     _owns_connection = True
+    # Explicit lab opt-in only. A fresh independent recovery always fully audits.
+    _seal_audit_cache: SealAuditCache | None = None
 
     def __init__(self, path: Path, *, snapshot: sqlite3.Connection | None = None) -> None:
         self.path = str(path)
@@ -154,7 +157,35 @@ class _HybridReadStore(SQLiteStore):
                 registrations: list[tuple[int, str]] | None = []
                 sealed_keys: list[tuple[str, str, int]] = []
                 hot_keys: list[tuple[str, str, int]] = []
-                for raw, fills in reader.events():
+                cache = self._seal_audit_cache
+                if cache is not None:
+                    def check(raw: Row, fills: tuple[Row, ...], anchor: bytes | None) -> bool:
+                        return self._matches_event_hash(
+                            self._event_fields(raw), run_id, anchor, self._fill_fields(fills),
+                        )
+
+                    for summary in cache.summaries(reader, check):
+                        if summary.first != expected:
+                            return False
+                        expected = summary.last + 1
+                        previous = summary.head
+                        if summary.marker is not None:
+                            marker = summary.marker
+                        if registrations is not None:
+                            if len(registrations) + len(summary.registrations) > (
+                                MAX_CACHED_REGISTRATIONS
+                            ):
+                                registrations = None
+                            else:
+                                registrations.extend(summary.registrations)
+                        locator_count += len(summary.keys)
+                        for key in summary.keys:
+                            sealed_keys.append(key)
+                            if len(sealed_keys) == LOCATOR_BATCH_ROWS:
+                                if not reader.verify_locator_batch(sealed_keys, sealed=True):
+                                    return False
+                                sealed_keys.clear()
+                for raw, fills in reader.events(expected):
                     row = self._event_fields(raw)
                     if row["sequence"] != expected or not self._matches_event_hash(
                         row, run_id, previous, self._fill_fields(fills),
