@@ -5,6 +5,7 @@ on:
     paths:
       - "src/marketworld/storage/hybrid_writer.py"
       - "src/marketworld/benchmarks/hybrid_writer_compare.py"
+      - "src/marketworld/benchmarks/seal_admission_compare.py"
       - "tests/test_hybrid_writer*.py"
       - ".github/workflows/hybrid-writer-compare.yml"
   workflow_dispatch:
@@ -32,9 +33,14 @@ jobs:
           python -m marketworld.benchmarks.hybrid_writer_compare
           --workdir runtime/hybrid-writer-resting --pairs 1000 --cycles 4
           --workload resting --skip-v9
+      - run: >-
+          python -m marketworld.benchmarks.seal_admission_compare
+          --workdir runtime/seal-admission --pairs 8000 --repeats 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: hybrid-writer-${{ matrix.os }}
-          path: runtime/hybrid-writer*/writer-report.json
+          path: |
+            runtime/hybrid-writer*/writer-report.json
+            runtime/seal-admission/seal-admission.json
           if-no-files-found: warn
