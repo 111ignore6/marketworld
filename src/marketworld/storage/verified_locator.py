@@ -11,6 +11,7 @@ from pathlib import Path
 
 from marketworld.storage.action_locator import FINGERPRINT_VERSION, action_fingerprint
 from marketworld.storage.evidence_reader import MAX_COLLISION_BUCKET, EvidenceReader
+from marketworld.storage.filtered_locator import FilteredLocator
 from marketworld.storage.hybrid_recovery import _recover_hybrid
 from marketworld.storage.incremental_anchor import _scan_verified_frontier, decode_anchor
 from marketworld.storage.sealed_range import SealError
@@ -28,13 +29,19 @@ class VerifiedLocator:
 
     snapshot: SegmentedLocator
     _reader: EvidenceReader
+    _filtered: FilteredLocator | None = None
+
+    @property
+    def filter_bytes(self) -> int:
+        return self._filtered.filter_bytes if self._filtered is not None else 0
 
     def sealed_action_sequence(self, participant_id: str, action_id: str) -> int | None:
         if not self._reader.db.in_transaction:
             raise SealError("verified locator requires its original snapshot")
         fp = action_fingerprint(participant_id, action_id)
         match = None
-        for sequence in self.snapshot.candidates(fp, limit=MAX_COLLISION_BUCKET):
+        locator = self._filtered if self._filtered is not None else self.snapshot
+        for sequence in locator.candidates(fp, limit=MAX_COLLISION_BUCKET):
             row = self._reader.timeline_at(sequence)
             if (
                 row is None or not isinstance(row[4], str) or not isinstance(row[5], str)
@@ -51,7 +58,7 @@ class VerifiedLocator:
 @contextmanager
 def open_verified_locator(
     candidate: Path, token: bytes, *, key: bytes,
-    previous: SegmentedLocator | None = None,
+    previous: SegmentedLocator | None = None, filtered: bool = False,
 ) -> Iterator[VerifiedLocator]:
     """Admit in one pinned read transaction, with SQLite still authoritative.
 
@@ -59,6 +66,8 @@ def open_verified_locator(
     A previous snapshot may be extended, but its complete rows are checked
     again. This is deliberately not a delta-only audit or a schema migration.
     """
+    if type(filtered) is not bool:
+        raise ValueError("filtered must be boolean")
     anchor = decode_anchor(token, key)
     if anchor.version != FINGERPRINT_VERSION:
         raise SealError("segmented locator requires V10")
@@ -112,4 +121,5 @@ def open_verified_locator(
             if packed is None or packed != authoritative:
                 raise SealError("packed locator differs from complete authoritative index")
         reader.admit_indexed_ranges()
-        yield VerifiedLocator(snapshot, reader)
+        accelerator = FilteredLocator(snapshot) if filtered else None
+        yield VerifiedLocator(snapshot, reader, accelerator)

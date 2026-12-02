@@ -15,7 +15,8 @@ from marketworld.storage.verified_locator import open_verified_locator
 from test_group_commit import RUN, candidate
 
 
-def test_verified_locator_extension(tmp_path: Path) -> None:
+@pytest.mark.parametrize("filtered", [False, True])
+def test_verified_locator_extension(tmp_path: Path, filtered: bool) -> None:
     path, buyer, seller = candidate(tmp_path)
     key = b"k" * 32
     token = create_incremental_anchor(tmp_path / "initial.sqlite3", path, RUN, key=key)
@@ -34,7 +35,8 @@ def test_verified_locator_extension(tmp_path: Path) -> None:
     with pytest.raises(SealError, match="anchor"):
         with open_verified_locator(path, token, key=key):
             pass
-    with open_verified_locator(path, updated, key=key, previous=first) as admitted:
+    with open_verified_locator(path, updated, key=key, previous=first,
+                               filtered=filtered) as admitted:
         assert admitted.sealed_action_sequence("buyer", "bid") is not None
         assert admitted.sealed_action_sequence("seller", "ask") is not None
         assert admitted.sealed_action_sequence("seller", "bid") is None
