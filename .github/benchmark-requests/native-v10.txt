@@ -1,1 +1,2 @@
 2026-12-03: native complete V10 recovery and exact random evidence, 128/256/1024 rows, 12000 actions, three repeats.
+2026-12-03: adaptive native wide-word unpack, exact all widths and tail tests, V10 differential.

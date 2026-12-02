@@ -152,3 +152,26 @@ def test_native_expanded_budget_rejected_before_row_construction() -> None:
     column = b"\x01" + U32.pack(1) + b"\x00" + _scalar(blob)
     with use_kernel("rust"), pytest.raises(BlockError):
         decode_rows(U32.pack(len(column)) + column, 128, 1, "column")
+
+
+def test_native_word_window_all_widths_and_tails() -> None:
+    kernel = pytest.importorskip("marketworld_block_kernel")
+    rng = random.Random(421)
+    for width in range(66):
+        for count in (0, 1, 2, 7, 31, 32, 257, 16384):
+            values = [rng.getrandbits(width) for _ in range(count)]
+            # Independent little-endian integer oracle, bounded by test shape.
+            chunks = []
+            for start in range(0, count, 32):
+                batch = values[start:start + 32]
+                packed = sum(value << (index * width) for index, value in enumerate(batch))
+                chunks.append(packed.to_bytes((len(batch) * width + 7) // 8, "little"))
+            raw = b"".join(chunks)
+            assert list(kernel.unpack(raw, count, width)) == values
+            assert bytes(kernel.pack(values, width)) == raw
+            if count * width % 8:
+                corrupt = raw[:-1] + bytes([raw[-1] | 128])
+                with pytest.raises(ValueError, match="padding"):
+                    kernel.unpack(corrupt, count, width)
+            with pytest.raises(ValueError):
+                kernel.unpack(raw + b"\x00", count, width)

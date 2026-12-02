@@ -43,6 +43,14 @@ fn unpack(data: &[u8], count: usize, width: usize) -> PyResult<Vec<u128>> {
     if data.len() != size(count, width)? {
         return Err(PyValueError::new_err("invalid packed length"));
     }
+    // The exact format is unchanged. Wide values benefit from word loads
+    // rather than a byte-at-a-time accumulator. Retain the narrow path.
+    if width == 0 {
+        return Ok(vec![0; count]);
+    }
+    if width >= 16 {
+        return unpack_wide(data, count, width);
+    }
     let mut values = Vec::with_capacity(count);
     let mask = (1u128 << width) - 1;
     let mut acc = 0u128;
@@ -62,6 +70,58 @@ fn unpack(data: &[u8], count: usize, width: usize) -> PyResult<Vec<u128>> {
     }
     if acc != 0 {
         return Err(PyValueError::new_err("nonzero padding bits"));
+    }
+    Ok(values)
+}
+
+
+// The length is already bounded and exact at the public entry point.
+// No unaligned pointer casts, unsafe loads, or reads past the input slice.
+fn unpack_wide(data: &[u8], count: usize, width: usize) -> PyResult<Vec<u128>> {
+    let tail = count * width % 8;
+    if tail != 0 && data.last().is_some_and(|last| *last >> tail != 0) {
+        return Err(PyValueError::new_err("nonzero padding bits"));
+    }
+    // Aligned common widths admit a simple fixed-stride loop.
+    match width {
+        16 => return Ok(data.chunks_exact(2).map(|b| {
+            u128::from(u16::from_le_bytes([b[0], b[1]]))
+        }).collect()),
+        32 => return Ok(data.chunks_exact(4).map(|b| {
+            u128::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        }).collect()),
+        64 => return Ok(data.chunks_exact(8).map(|b| {
+            u128::from(u64::from_le_bytes(
+                [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]
+            ))
+        }).collect()),
+        _ => {}
+    }
+    let mask = (1u128 << width) - 1;
+    let mut values = Vec::with_capacity(count);
+    let mut bit = 0usize;
+    for _ in 0..count {
+        let pos = bit / 8;
+        let shift = bit % 8;
+        let remaining = &data[pos..];
+        let lo = if remaining.len() >= 8 {
+            u64::from_le_bytes(
+                [remaining[0], remaining[1], remaining[2], remaining[3],
+                 remaining[4], remaining[5], remaining[6], remaining[7]]
+            )
+        } else {
+            let mut tail_bytes = [0u8; 8];
+            tail_bytes[..remaining.len()].copy_from_slice(remaining);
+            u64::from_le_bytes(tail_bytes)
+        };
+        let hi = if width + shift > 64 {
+            // width + shift <= 72: at most one extra byte.
+            u128::from(remaining[8])
+        } else {
+            0
+        };
+        values.push(((u128::from(lo) | (hi << 64)) >> shift) & mask);
+        bit += width;
     }
     Ok(values)
 }
