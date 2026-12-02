@@ -3,3 +3,4 @@
 2026-12-03: matched V8 versus Rust V10 256-row engine gate, FULL durability and lifecycle cost.
 2026-12-03: single-statement reader admission, phased infrastructure profile and bounded seal cadence.
 2026-12-03: bind diagnostic trace phase to sample lifetime.
+2026-12-03: canonical encoder C-string path and source identity reuse, matched compound experiment.

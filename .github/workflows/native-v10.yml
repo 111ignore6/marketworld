@@ -41,6 +41,10 @@ jobs:
       - run: >-
           MARKETWORLD_BLOCK_KERNEL=rust python -m marketworld.benchmarks.infrastructure_profile
           --workdir runtime/infra-profile --pairs 1000 --cycles 6 --repeats 3
+      - run: python -m pytest -q tests/test_canonical_hash_fastpath.py tests/test_seal_source_reuse.py
+      - run: >-
+          MARKETWORLD_BLOCK_KERNEL=rust python -m marketworld.benchmarks.canonical_seal_compare
+          --workdir runtime/canonical-seal --pairs 4000 --repeats 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -49,6 +53,7 @@ jobs:
             runtime/native-v10/native-v10.json
             runtime/native-engine-gate/engine-gate.json
             runtime/infra-profile/infrastructure-profile.json
+            runtime/canonical-seal/canonical-seal.json
           retention-days: 7
           if-no-files-found: warn
       - name: Publish diagnostic run pointer
