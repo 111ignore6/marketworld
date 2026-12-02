@@ -33,6 +33,7 @@ def build_hybrid_direct(
     source_path: Path, output: Path, run_id: str, *, through_sequence: int,
     block_rows: int = 1024, codec: str = "deflate", compact: bool = False,
     omit_chain_hashes: bool = False, omit_locator_run_id: bool = False,
+    vacuum_candidate: bool = False,
 ) -> dict[str, int | str | bool]:
     """Write a fresh V9 or V10 candidate from a consistent single-run V8 snapshot.
 
@@ -169,6 +170,8 @@ def build_hybrid_direct(
                         or tuple(map(type, left)) != tuple(map(type, right))
                     ):
                         raise SealError(f"direct build changed metadata: {spec[0]}")
+            if vacuum_candidate:
+                target.execute("VACUUM")
             source_bytes = int(source.execute("PRAGMA page_count").fetchone()[0]) * int(
                 source.execute("PRAGMA page_size").fetchone()[0]
             )
@@ -186,4 +189,5 @@ def build_hybrid_direct(
         "range_block_version": 2 if omit_chain_hashes else 1,
         "omitted_chain_hashes": omit_chain_hashes,
         "omitted_locator_run_id": omit_locator_run_id,
+        "vacuum_candidate": vacuum_candidate,
     }

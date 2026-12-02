@@ -89,8 +89,10 @@ def test_direct_compact_build_without_intermediate_v9(
 
 
 @pytest.mark.parametrize("forced_collision", [False, True])
+@pytest.mark.parametrize("vacuum_candidate", [False, True])
 def test_direct_single_run_locator_elides_repeated_run_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forced_collision: bool,
+    vacuum_candidate: bool,
 ) -> None:
     from marketworld.storage import action_locator
 
@@ -109,9 +111,11 @@ def test_direct_single_run_locator_elides_repeated_run_id(
     result = build_hybrid_direct(
         source, compact, RUN_ID, through_sequence=head, block_rows=4,
         compact=True, omit_chain_hashes=True, omit_locator_run_id=True,
+        vacuum_candidate=vacuum_candidate,
     )
     assert result["version"] == action_locator.SINGLE_RUN_FINGERPRINT_VERSION
     assert result["omitted_locator_run_id"] is True
+    assert result["vacuum_candidate"] is vacuum_candidate
     assert result["exact_raw_evidence_match"] is True
     assert result["exact_metadata_match"] is True
     assert recover_hybrid(compact) == recover_hybrid(baseline)

@@ -20,7 +20,7 @@ The APIs expose this layout only through explicit `omit_chain_hashes=True` optio
 
 The direct builder accepts one active source run, so v11 stores each eight-byte fingerprint and sequence once in `sealed_action_fingerprint_rows(fingerprint,sequence)`, keyed by both values. It stores the run ID once in `sealed_prefix` and exposes the existing logical `sealed_action_fingerprints(run_id,fingerprint,sequence)` shape through a view. `EvidenceReader` and independent recovery use the view; exact participant/action IDs are still loaded from the original event and compared, including under forced fingerprint collisions. The view's lookup plans retain primary-key seeks.
 
-V11 is an explicitly versioned, read-only offline candidate layout. Its construction requires the single-run direct builder, while the ordinary V9/V10 writer path remains unchanged. It can be independently recovered and rehydrated to V8; it is not currently an online append/seal format.
+V11 is an explicitly versioned, read-only offline candidate layout. Its construction requires the single-run direct builder, while the ordinary V9/V10 writer path remains unchanged. It can be independently recovered and rehydrated to V8; it is not currently an online append/seal format. The certification may optionally run SQLite `VACUUM` after construction to compact its B-trees; the resulting file still undergoes the normal independent recovery.
 
 ## Evidence and limits
 

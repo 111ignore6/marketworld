@@ -36,6 +36,7 @@ def _worker(
     stage: str, root: Path, pairs: int, codec: str, identifiers: str,
     construction: str = "clone", omit_chain_hashes: bool = False,
     seal_percent: int = 90, omit_locator_run_id: bool = False,
+    vacuum_candidate: bool = False,
 ) -> None:
     source = root / "v8.sqlite3"
     cold = root / "full.mwn"
@@ -79,6 +80,7 @@ def _worker(
                 ),
                 codec=codec, compact=True, omit_chain_hashes=omit_chain_hashes,
                 omit_locator_run_id=omit_locator_run_id,
+                vacuum_candidate=vacuum_candidate,
             )
         else:
             result = build_compact_locator(v9, v10)
@@ -98,6 +100,7 @@ def _stage(
     stage: str, root: Path, pairs: int, codec: str, identifiers: str,
     construction: str = "clone", omit_chain_hashes: bool = False,
     seal_percent: int = 90, omit_locator_run_id: bool = False,
+    vacuum_candidate: bool = False,
 ) -> dict[str, Any]:
     report = root / f"{stage}.json"
     initial = workspace_bytes(root)
@@ -114,6 +117,7 @@ def _stage(
         "--identifiers", identifiers, "--worker", stage,
         "--construction", construction, "--seal-percent", str(seal_percent),
         *(["--omit-locator-run-id"] if omit_locator_run_id else []),
+        *(["--vacuum-candidate"] if vacuum_candidate else []),
     ]
     if omit_chain_hashes:
         command.append("--omit-chain-hashes")
@@ -149,6 +153,7 @@ def run_certification(
     root: Path, pairs: int = 500_000, codec: str = "zstd", identifiers: str = "short",
     construction: str = "clone", omit_chain_hashes: bool = False,
     seal_percent: int = 90, omit_locator_run_id: bool = False,
+    vacuum_candidate: bool = False,
 ) -> dict[str, Any]:
     if type(pairs) is not int or not 1 <= pairs <= 500_000:
         raise ValueError("pairs must be 1..500000")
@@ -160,6 +165,8 @@ def run_certification(
         raise ValueError("hashless range blocks require direct construction")
     if omit_locator_run_id and construction != "direct":
         raise ValueError("run-id-free fingerprint locators require direct construction")
+    if vacuum_candidate and construction != "direct":
+        raise ValueError("candidate VACUUM requires direct construction")
     if type(seal_percent) is not int or not 1 <= seal_percent <= 100:
         raise ValueError("seal_percent must be 1..100")
     root = root.expanduser().resolve()
@@ -167,7 +174,7 @@ def run_certification(
     stages = {
         stage: _stage(
             stage, root, pairs, codec, identifiers, construction, omit_chain_hashes,
-            seal_percent, omit_locator_run_id,
+            seal_percent, omit_locator_run_id, vacuum_candidate,
         ) for stage in STAGES
     }
     generated = stages["generate"]["result"]
@@ -222,6 +229,7 @@ def run_certification(
         "omitted_chain_hashes": omit_chain_hashes,
         "sealed_prefix_percent": seal_percent,
         "omitted_locator_run_id": omit_locator_run_id,
+        "vacuum_candidate": vacuum_candidate,
         "fills": pairs, "million_action_scale": is_million,
         "exact_state_match": True, "exact_archive_tables_match": True,
         "database_bytes": sizes, "storage_diagnostics": storage,
@@ -259,17 +267,19 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--omit-chain-hashes", action="store_true")
     parser.add_argument("--seal-percent", type=int, choices=range(1, 101), default=90)
     parser.add_argument("--omit-locator-run-id", action="store_true")
+    parser.add_argument("--vacuum-candidate", action="store_true")
     parser.add_argument("--worker", choices=STAGES + EXTRA_STAGES, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
         _worker(args.worker, args.workdir, args.pairs, args.codec, args.identifiers,
                 args.construction, args.omit_chain_hashes, args.seal_percent,
-                args.omit_locator_run_id)
+                args.omit_locator_run_id, args.vacuum_candidate)
     else:
         print(json.dumps(run_certification(
             args.workdir, args.pairs, args.codec, args.identifiers, args.construction,
             args.omit_chain_hashes, args.seal_percent,
             args.omit_locator_run_id,
+            args.vacuum_candidate,
         ), indent=2, sort_keys=True, allow_nan=False), flush=True)
 
 
