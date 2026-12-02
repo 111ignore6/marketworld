@@ -1,5 +1,6 @@
 """Versioned participant HTTP API."""
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import Annotated, cast
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
@@ -69,6 +71,7 @@ def create_app(
     manager: RunManager | None = None, *, v10_path: Path | None = None,
     operator_token: str | None = None,
     action_group_size: int = 32, action_wait_seconds: float = 0.0,
+    async_action_wait: bool = True,
 ) -> FastAPI:
     """V10 is the sole deployed backend; manager injection is a test seam."""
     if manager is not None and v10_path is not None:
@@ -143,7 +146,7 @@ def create_app(
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
-    def identity_for_action(
+    async def identity_for_action(
         run_id: str,
         credentials: Annotated[
             HTTPAuthorizationCredentials | None, Depends(bearer)
@@ -159,7 +162,7 @@ def create_app(
             return ActionIdentity(run_id, token)
         # Reference-engine test seam; production V10 authenticates in the group.
         try:
-            return selected.authenticate(run_id, token)
+            return await run_in_threadpool(selected.authenticate, run_id, token)
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
@@ -218,7 +221,7 @@ def create_app(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/api/v1/runs/{run_id}/orders", response_model=None, tags=["participant"])
-    def submit_order(
+    async def submit_order(
         run_id: str,
         body: SubmitOrderBody,
         idempotency_key: Annotated[
@@ -231,7 +234,7 @@ def create_app(
             if isinstance(selected, RunManager) and isinstance(principal, ActionIdentity):
                 raise StorageError("action backend changed during request")
             if isinstance(selected, V10Gateway):
-                return selected.submit_order(
+                future = selected.enqueue_submit_order(
                     principal,
                     idempotency_key,
                     body.order_id,
@@ -241,8 +244,12 @@ def create_app(
                     body.quantity,
                     body.expected_revision,
                 )
+                if async_action_wait:
+                    return await asyncio.wrap_future(future)
+                return await run_in_threadpool(future.result)
             assert isinstance(principal, ParticipantPrincipal)
-            return selected.submit_order(
+            return await run_in_threadpool(
+                selected.submit_order,
                 principal,
                 idempotency_key,
                 body.order_id,
@@ -285,7 +292,7 @@ def create_app(
         response_model=None,
         tags=["participant"],
     )
-    def cancel_order(
+    async def cancel_order(
         run_id: str,
         order_id: str,
         body: CancelOrderBody,
@@ -299,11 +306,15 @@ def create_app(
             if isinstance(selected, RunManager) and isinstance(principal, ActionIdentity):
                 raise StorageError("action backend changed during request")
             if isinstance(selected, V10Gateway):
-                return selected.cancel_order(
+                future = selected.enqueue_cancel_order(
                     principal, idempotency_key, order_id, body.expected_revision
                 )
+                if async_action_wait:
+                    return await asyncio.wrap_future(future)
+                return await run_in_threadpool(future.result)
             assert isinstance(principal, ParticipantPrincipal)
-            return selected.cancel_order(
+            return await run_in_threadpool(
+                selected.cancel_order,
                 principal, idempotency_key, order_id, body.expected_revision
             )
         except AuthenticationError as exc:

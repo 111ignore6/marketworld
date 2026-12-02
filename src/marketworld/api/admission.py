@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
 from threading import Condition, Thread
-from time import monotonic
+from time import monotonic, perf_counter_ns
 from typing import Generic, TypeVar
 
 from marketworld.storage.sqlite import StorageError
@@ -23,6 +23,7 @@ class AdmissionFull(RuntimeError):
 class _Pending(Generic[_T]):  # noqa: UP046
     operation: Callable[[], _T]
     result: Future[_T]
+    admitted_ns: int
 
 
 class ActionAdmission(Generic[_T]):  # noqa: UP046
@@ -50,10 +51,12 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
         self._actions = 0
         self._largest_group = 0
         self._rejected = 0
+        self._queue_wait_ns = 0
+        self._execution_ns = 0
         self._thread = Thread(target=self._run, name="marketworld-admission", daemon=True)
         self._thread.start()
 
-    def submit(self, operation: Callable[[], _T]) -> _T:
+    def enqueue(self, operation: Callable[[], _T]) -> Future[_T]:
         result: Future[_T] = Future()
         with self._condition:
             if self._closed:
@@ -61,9 +64,14 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
             if len(self._queue) >= self._capacity:
                 self._rejected += 1
                 raise AdmissionFull("action queue full; retry with the same idempotency key")
-            self._queue.append(_Pending(operation, result))
+            # Admitted actions execute even if the HTTP waiter is cancelled.
+            result.set_running_or_notify_cancel()
+            self._queue.append(_Pending(operation, result, perf_counter_ns()))
             self._condition.notify()
-        return result.result()
+        return result
+
+    def submit(self, operation: Callable[[], _T]) -> _T:
+        return self.enqueue(operation).result()
 
     def stats(self) -> dict[str, int]:
         with self._condition:
@@ -71,6 +79,8 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
                 "groups": self._groups, "actions": self._actions,
                 "largest_group": self._largest_group, "queue_depth": len(self._queue),
                 "queue_rejections": self._rejected,
+                "queue_wait_ns": self._queue_wait_ns,
+                "worker_execution_ns": self._execution_ns,
             }
 
     def _run(self) -> None:
@@ -89,6 +99,7 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
                     self._queue.popleft()
                     for _ in range(min(self._group_size, len(self._queue)))
                 ]
+            started = perf_counter_ns()
             try:
                 outcomes = tuple(self._execute([item.operation for item in batch]))
                 if len(outcomes) != len(batch):
@@ -98,6 +109,8 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
                 outcomes = tuple(StorageError("action group unavailable") for _ in batch)
             else:
                 with self._condition:
+                    self._queue_wait_ns += sum(started - item.admitted_ns for item in batch)
+                    self._execution_ns += perf_counter_ns() - started
                     self._groups += 1
                     self._actions += len(batch)
                     self._largest_group = max(self._largest_group, len(batch))

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from threading import RLock
+from time import perf_counter_ns
 from typing import TypeVar
 
 from marketworld.api.admission import ActionAdmission
@@ -65,6 +67,7 @@ class V10Gateway:
         self._lock = RLock()
         self._usable = True
         self._data_version = store._connection.execute("PRAGMA data_version").fetchone()[0]
+        self._phase_ns = dict.fromkeys(("lock", "begin_and_fence", "actions", "commit", "auth"), 0)
         self._admission = ActionAdmission[ActionReceipt](
             self._commit_actions, group_size=group_size, wait_seconds=wait_seconds,
         )
@@ -116,11 +119,14 @@ class V10Gateway:
     def _commit_actions(
         self, operations: Sequence[Callable[[], ActionReceipt]],
     ) -> Sequence[ActionReceipt | Exception]:
+        started = perf_counter_ns()
         with self._lock:
+            locked = perf_counter_ns()
             outcomes: list[ActionReceipt | Exception] = []
             try:
                 with self._store.action_group():
                     self._check()
+                    fenced = perf_counter_ns()
                     for operation in operations:
                         try:
                             outcomes.append(operation())
@@ -129,6 +135,12 @@ class V10Gateway:
                         ) as exc:
                             # RunManager raises these before market mutation.
                             outcomes.append(exc)
+                    executed = perf_counter_ns()
+                committed = perf_counter_ns()
+                self._phase_ns["lock"] += locked - started
+                self._phase_ns["begin_and_fence"] += fenced - locked
+                self._phase_ns["actions"] += executed - fenced
+                self._phase_ns["commit"] += committed - executed
                 return outcomes
             except BaseException as exc:
                 self._usable = False
@@ -153,7 +165,11 @@ class V10Gateway:
         if isinstance(identity, ActionIdentity):
             if not 1 <= len(identity.token) <= 4096:
                 raise AuthenticationError("invalid bearer token")
-            return self._manager.authenticate(identity.run_id, identity.token)
+            started = perf_counter_ns()
+            try:
+                return self._manager.authenticate(identity.run_id, identity.token)
+            finally:
+                self._phase_ns["auth"] += perf_counter_ns() - started
         return identity
 
     def observation(self, principal: ParticipantPrincipal) -> ParticipantObservation:
@@ -179,26 +195,26 @@ class V10Gateway:
         if expected_revision is not None and not 0 <= expected_revision < 2**63:
             raise ValueError("expected revision exceeds bounds")
 
-    def submit_order(
+    def enqueue_submit_order(
         self, principal: ParticipantPrincipal | ActionIdentity, action_id: str, order_id: str,
         instrument_id: str, side: Side, price_ticks: int, quantity: int,
         expected_revision: int | None = None,
-    ) -> ActionReceipt:
+    ) -> Future[ActionReceipt]:
         self._validate_action((action_id, order_id, instrument_id), expected_revision)
         if not 1 <= price_ticks < 2**63 or not 1 <= quantity < 2**63:
             raise ValueError("order integer exceeds bounds")
-        return self._admission.submit(lambda: self._manager.submit_order(
+        return self._admission.enqueue(lambda: self._manager.submit_order(
             self._action_principal(principal), action_id, order_id, instrument_id,
             side, price_ticks, quantity,
             expected_revision,
         ))
 
-    def cancel_order(
+    def enqueue_cancel_order(
         self, principal: ParticipantPrincipal | ActionIdentity, action_id: str, order_id: str,
         expected_revision: int | None = None,
-    ) -> ActionReceipt:
+    ) -> Future[ActionReceipt]:
         self._validate_action((action_id, order_id), expected_revision)
-        return self._admission.submit(lambda: self._manager.cancel_order(
+        return self._admission.enqueue(lambda: self._manager.cancel_order(
             self._action_principal(principal), action_id, order_id, expected_revision,
         ))
 
@@ -213,6 +229,7 @@ class V10Gateway:
                 "market_revision": run.market_revision,
                 "checkpoint": self._manager.checkpoint_status(self._run_id),
                 "admission": self._admission.stats(),
+                "writer_phase_ns": dict(self._phase_ns),
             }
         return self._read(read)
 
