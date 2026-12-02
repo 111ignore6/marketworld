@@ -97,7 +97,7 @@ def compare(root: Path, *, pairs: int = 2000, repeats: int = 3) -> dict[str, Any
             "Same V10 code, genesis, workload, hot preflight and full post-audit.",
             "Prepare uses separate read-only snapshot; publish rechecks exact source rows.",
             "Publish wall time includes writer lock and commit, not measured lock wait.",
-            "WAL/FULL, 32-action groups, 256-row zstd blocks, same native kernel.",
+            "WAL/FULL, 32-action groups, 256-row zstd blocks, same Python reference kernel.",
             "No concurrent writer in timing trial; no claim of actual online latency.",
         ],
     }

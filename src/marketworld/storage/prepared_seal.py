@@ -9,8 +9,8 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import cast
 
-from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.event_blocks import CODECS, DEFAULT_BLOCK_BYTES
+from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.sealed_range import (
     TIMELINE_SPEC,
     TRADE_SPEC,

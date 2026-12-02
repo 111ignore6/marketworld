@@ -1293,3 +1293,44 @@ for static checks. Native and full quality results pending at entry.
 The next architectural milestone remains bounded two-stage seal
 preparation/publication and externally anchored incremental audit,
 not removal of complete audits by assumption.
+
+
+## Two-stage seal preparation and exact-source atomic publication (2026-12-03)
+
+Previous canonical fastpath quality [46934517558](https://github.com/111ignore6/marketworld/actions/runs/46934517558)
+is confirmed green on both OSes. Native compound timing not yet verified.
+
+`cb02160` introduces a bounded experimental PreparedSeal proposal,
+produced in a separate query-only SQLite snapshot, closed before return.
+No extra persistent file, format, external database, or dependency.
+One plan covers at most 4096 timeline rows and 16 MiB aggregate
+encoded/raw-column accounting; this is not an RSS bound.
+Preparation holds no GroupWriter lock during compression. DELETE
+readers may delay commits; WAL permits concurrent readers/writers but
+actual concurrent online latency has not yet been measured.
+
+Publication takes the existing exclusive writer lock and transaction,
+checks cooperative ownership/data_version, runs full hot preflight,
+validates run/version, current prefix and anchor, exact planned block
+coverage and preparation-head hash. Additional appended actions are
+allowed, provided the original history is intact. Every candidate block
+is decoded, compared against the current source with exact values and
+storage classes, and its locator keys derived from those verified rows.
+The original atomic replacement, deletion counts, complete chain and
+locator audit, FK/integrity checks and unchanged head fence remain.
+A failure rolls back the entire batch and invalidates the writer;
+no candidate authority persists. No incremental old-history trust.
+
+`b48aa1d` adds tests for append between stages, digest, stale prefix,
+source head, and exact metadata mismatch injected after the first block
+was replaced, proving atomic rollback even for data outside event hashes.
+A marker-triggered prepared-seal workflow compares inline vs prepared
+publication on 4000 matched actions/2000 fills, 32-action groups,
+WAL/FULL 256-page lab policy, Zstd 256-row blocks, three alternating
+samples using the Python kernel, exact final economic recovery.
+Reports preparation, publication and total wall time separately.
+Publication includes lock acquisition, audit and commit; not measured
+lock wait or concurrent HTTP latency. Original service remains inline
+DELETE/FULL; no automatic promotion. Initial import-order Ruff issue
+in [46934737918](https://github.com/111ignore6/marketworld/actions/runs/46934737918)
+fixed in this commit. New quality and specialty results pending at entry.
