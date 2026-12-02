@@ -28,7 +28,7 @@ jobs:
       - run: >-
           python -m marketworld.benchmarks.incremental_evidence_compare
           --workdir runtime/anchor-ci --pairs 500 --rounds 3
-          --growing-source --locator-range-index
+          --growing-source --fixed-delta-pairs 50
       - uses: actions/upload-artifact@v4
         with:
           name: anchor-evidence-${{ matrix.os }}

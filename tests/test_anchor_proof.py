@@ -102,6 +102,14 @@ os._exit(17)
     with pytest.raises(SealError, match="stale expectation"):
         publish_anchor(state, replacement, expected=None, key=KEY)
     assert load_anchor(state, key=KEY) == original
+    with closing(sqlite3.connect(f"file:{state.as_posix()}?mode=ro", uri=True)) as reader:
+        reader.execute("BEGIN")
+        reader.execute("SELECT token FROM anchor_state").fetchone()
+        # A rollback-journal reader pins the old token and blocks publication at commit.
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            publish_anchor(state, replacement, expected=original, key=KEY)
+        assert reader.execute("SELECT token FROM anchor_state").fetchone() == (original,)
+    assert load_anchor(state, key=KEY) == original
     publish_anchor(state, replacement, expected=original, key=KEY)
     publish_anchor(state, replacement, expected=original, key=KEY)
     with pytest.raises(SealError, match="roll back"):
@@ -109,3 +117,8 @@ os._exit(17)
     with pytest.raises(SealError):
         load_anchor(state, key=b"y" * 32)
     assert load_anchor(state, key=KEY) == replacement
+
+    with closing(sqlite3.connect(state)) as db, db:
+        db.execute("UPDATE anchor_state SET token=?", (replacement[:-1],))
+    with pytest.raises(SealError):
+        load_anchor(state, key=KEY)

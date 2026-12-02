@@ -212,16 +212,23 @@ def compare(
 
 def compare_growing_source(
     workdir: Path, *, pairs: int = 50000, rounds: int = 4,
-    block_rows: int = 1024, locator_range_index: bool = False,
+    block_rows: int = 1024, locator_range_index: bool = False, fixed_delta_pairs: int | None = None,
 ) -> dict[str, Any]:
     """Compare repeated source growth, suffix sync, and sealing on one run.
 
     Each round appends matched actions and a checkpoint to a live V8 source,
     then synchronizes and seals two isolated V10 replicas. The normal arm uses
     the existing full verifier; the candidate arm uses the external anchor.
+    Fixed-delta mode begins fully sealed and adds a third, indexed anchor arm.
     """
     if not 2 <= pairs <= 50000 or not 2 <= rounds <= 16 or pairs < rounds:
         raise ValueError("pairs must be 2..50000, rounds 2..16, and pairs >= rounds")
+    if fixed_delta_pairs is not None and (
+        type(fixed_delta_pairs) is not int or not 1 <= fixed_delta_pairs <= 2500
+    ):
+        raise ValueError("fixed_delta_pairs must be 1..2500")
+    if fixed_delta_pairs is not None and pairs <= rounds * fixed_delta_pairs:
+        raise ValueError("fixed increments must leave a nonempty history")
     if type(block_rows) is not int or not 1 <= block_rows <= 16384:
         raise ValueError("invalid block row count")
     root = workdir.resolve()
@@ -231,6 +238,7 @@ def compare_growing_source(
         source = lab / "source.sqlite3"
         full_path = lab / "full.sqlite3"
         anchored_path = lab / "anchored.sqlite3"
+        indexed_path = lab / "indexed.sqlite3"
         store = SQLiteStore(source)
         try:
             manager = RunManager(store, checkpoint_interval_events=None)
@@ -266,6 +274,8 @@ def compare_growing_source(
                     generated_pairs += 1
 
             base_pairs = pairs // 2
+            if fixed_delta_pairs is not None:
+                base_pairs = pairs - rounds * fixed_delta_pairs
             remaining = pairs - base_pairs
             per_round = [remaining // rounds] * rounds
             for index in range(remaining % rounds):
@@ -281,6 +291,13 @@ def compare_growing_source(
             append_generation_cpu_seconds = 0.0
 
             initial_prefix = max(1, initial_head // 2)
+            if fixed_delta_pairs is not None:
+                initial_prefix = initial_head
+                build_hybrid_direct(
+                    source, indexed_path, "profile-persisted",
+                    through_sequence=initial_prefix, block_rows=block_rows,
+                    codec="zstd", compact=True,
+                )
             build_hybrid_direct(
                 source, full_path, "profile-persisted",
                 through_sequence=initial_prefix, block_rows=block_rows,
@@ -302,6 +319,12 @@ def compare_growing_source(
                 ),
             )
 
+            indexed_token = anchor_token
+            if fixed_delta_pairs is not None:
+                index_wall, index_cpu, _ = _timed(
+                    lambda: prepare_locator_range_index(indexed_path),
+                )
+            indexed_samples: list[dict[str, Any]] = []
             full_samples: list[dict[str, Any]] = []
             anchored_samples: list[dict[str, Any]] = []
             round_details: list[dict[str, Any]] = []
@@ -314,9 +337,13 @@ def compare_growing_source(
                 append_generation_seconds += time.perf_counter() - append_started
                 append_generation_cpu_seconds += time.process_time() - append_cpu_started
                 head = store.timeline_head_sequence("profile-persisted")
-                order = ("full", "anchored") if index % 2 == 0 else (
+                order: tuple[str, ...] = ("full", "anchored") if index % 2 == 0 else (
                     "anchored", "full",
                 )
+                if fixed_delta_pairs is not None:
+                    arms = ("full", "anchored", "indexed")
+                    rotation = index % len(arms)
+                    order = arms[rotation:] + arms[:rotation]
                 detail: dict[str, Any] = {
                     "round": index + 1, "new_pairs": pair_count,
                     "through_sequence": head,
@@ -343,28 +370,30 @@ def compare_growing_source(
                         }
                         full_samples.append(sample)
                     else:
+                        path = indexed_path if arm == "indexed" else anchored_path
+                        token = indexed_token if arm == "indexed" else anchor_token
                         sync_wall, sync_cpu, sync_report = _timed(
-                            lambda anchor_token=anchor_token:
+                            lambda token=token, path=path:
                                 sync_hybrid_suffix_anchored(
-                                    source, anchored_path, "profile-persisted",
-                                    anchor_token=anchor_token, key=benchmark_key,
+                                    source, path, "profile-persisted",
+                                    anchor_token=token, key=benchmark_key,
                                 ),
                         )
                         next_anchor = sync_report["anchor_token"]
                         if not isinstance(next_anchor, bytes):
                             raise RuntimeError("anchored sync did not return an external token")
                         seal_wall, seal_cpu, seal_report = _timed(
-                            lambda head=head, next_anchor=next_anchor:
+                            lambda head=head, next_anchor=next_anchor, path=path:
                                 extend_sealed_prefix_anchored(
-                                    source, anchored_path, "profile-persisted",
+                                    source, path, "profile-persisted",
                                     through_sequence=head, anchor_token=next_anchor,
                                     key=benchmark_key, block_rows=block_rows,
                                     codec="zstd", reuse_pages=True,
                                 ),
                         )
-                        anchor_token = seal_report["anchor_token"]
+                        token = seal_report["anchor_token"]
                         if (
-                            not isinstance(anchor_token, bytes)
+                            not isinstance(token, bytes)
                             or seal_report["incremental_suffix_exact_match"] is not True
                         ):
                             raise RuntimeError("anchored verifier rejected growing source evidence")
@@ -382,7 +411,12 @@ def compare_growing_source(
                                 seal_report["verified_suffix_rows"]
                             ),
                         }
-                        anchored_samples.append(sample)
+                        if arm == "indexed":
+                            indexed_token = token
+                            indexed_samples.append(sample)
+                        else:
+                            anchor_token = token
+                            anchored_samples.append(sample)
                     detail[arm] = sample
                 round_details.append(detail)
 
@@ -396,6 +430,23 @@ def compare_growing_source(
             ))
             if audit["verified"] is not True:
                 raise RuntimeError("final complete audit rejected the growing candidate")
+
+            indexed_report = None
+            if fixed_delta_pairs is not None:
+                if recover_hybrid(indexed_path)["runs"] != full_state:
+                    raise RuntimeError("indexed state differs")
+                indexed_audit_wall, indexed_audit_cpu, _ = _timed(
+                    lambda: audit_incremental_anchor(
+                        source, indexed_path, "profile-persisted", indexed_token,
+                        key=benchmark_key,
+                    ),
+                )
+                indexed_report = {
+                    "rounds": indexed_samples,
+                    "final_audit_wall_seconds": indexed_audit_wall,
+                    "final_audit_cpu_seconds": indexed_audit_cpu,
+                    "database_bytes": indexed_path.stat().st_size,
+                }
 
             full_wall = sum(
                 row["sync_wall_seconds"] + row["seal_wall_seconds"]
@@ -416,10 +467,14 @@ def compare_growing_source(
             result = {
                 "workload": "matched-source-growth",
                 "actions": pairs * 2,
+                "initial_history_actions": base_pairs * 2,
+                "fixed_delta_actions": None if fixed_delta_pairs is None else fixed_delta_pairs * 2,
+                "indexed_verification": indexed_report,
+                "final_state": full_state,
                 "rounds": rounds,
                 "block_rows": block_rows,
                 "locator_range_index": {
-                    "enabled": locator_range_index,
+                    "enabled": locator_range_index or fixed_delta_pairs is not None,
                     "build_wall_seconds": index_wall,
                     "build_cpu_seconds": index_cpu,
                 },
@@ -495,7 +550,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="append committed V8 evidence before every sync/seal round",
     )
     parser.add_argument("--locator-range-index", action="store_true")
+    parser.add_argument("--fixed-delta-pairs", type=int)
     args = parser.parse_args(argv)
+    if args.fixed_delta_pairs is not None and (not args.growing_source or args.locator_range_index):
+        parser.error("--fixed-delta-pairs requires growth mode and controls its own index arm")
     if args.locator_range_index and not args.growing_source:
         parser.error("--locator-range-index requires --growing-source")
     if args.growing_source:
@@ -504,6 +562,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         result = compare_growing_source(
             args.workdir, pairs=args.pairs, rounds=args.rounds,
             block_rows=args.block_rows, locator_range_index=args.locator_range_index,
+            fixed_delta_pairs=args.fixed_delta_pairs,
         )
     else:
         result = compare(
