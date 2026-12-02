@@ -119,7 +119,7 @@ class _CompactJournal:
         self._posting_assets = array("I")
         self._posting_deltas = array("q")
         self._overflow_deltas: dict[int, int] = {}
-        self._digest = JournalDigest()
+        self._digest: JournalDigest | None = None
 
     @staticmethod
     def _intern(value: str, values: list[str], indexes: dict[str, int]) -> int:
@@ -186,8 +186,8 @@ class _CompactJournal:
         leaves the previous prefix intact. Closing the canonical JSON array
         for a checkpoint never finalizes the cached appendable hash state.
         """
-        if self._digest.count != len(self):
-            candidate = self._digest.copy()
+        if self._digest is None or self._digest.count != len(self):
+            candidate = self._digest.copy() if self._digest is not None else JournalDigest()
             for entry in self._iter_from(candidate.count):
                 candidate.append(entry)
             self._digest = candidate
