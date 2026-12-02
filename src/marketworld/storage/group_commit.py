@@ -191,10 +191,16 @@ class GroupWriter:
 
 
 @contextmanager
-def open_group_writer(path: Path, run_id: str) -> Iterator[GroupWriter]:
+def open_group_writer(
+    path: Path, run_id: str, *, required_version: int | None = None,
+) -> Iterator[GroupWriter]:
     """Exclusive cooperative operator session, with original FULL/DELETE durability."""
     with _operator_store(path) as store:
         with store.snapshot():
+            if required_version is not None and store._connection.execute(
+                "PRAGMA user_version"
+            ).fetchone()[0] != required_version:
+                raise StorageError("group writer schema version differs")
             manager = RunManager(store)
             manager.get_run(run_id)
             writer = GroupWriter(store, manager, run_id)
