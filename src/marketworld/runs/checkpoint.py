@@ -27,6 +27,7 @@ from marketworld.market.accounting import (
     _CompactJournal,
 )
 from marketworld.market.exchange import Exchange
+from marketworld.market.journal_digest import JournalDigest, journal_entry_record
 from marketworld.market.market import Market, _InstrumentState
 from marketworld.market.models import Order, Side
 from marketworld.market.order_book import OrderBook, _RestingOrder
@@ -152,49 +153,11 @@ def _account_record(account: AccountState) -> dict[str, object]:
     }
 
 
-def _journal_entry_record(entry: JournalEntry) -> dict[str, object]:
-    return {
-        "entry_id": entry.entry_id,
-        "reason": entry.reason,
-        "reference_id": entry.reference_id,
-        "postings": [
-            {
-                "account_id": posting.account_id,
-                "asset": posting.asset,
-                "delta": posting.delta,
-            }
-            for posting in entry.postings
-        ],
-    }
-
-
-class _JournalDigest:
-    """Same v1 canonical bytes, bounded to one accounting entry at a time."""
-
-    def __init__(self) -> None:
-        self._encoder = json.JSONEncoder(
-            sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
-        )
-        self._digest = sha256(b"marketworld-ledger-journal-v1\x00[")
-        self._first = True
-
-    def append(self, entry: JournalEntry) -> None:
-        if not self._first:
-            self._digest.update(b",")
-        self._first = False
-        # encode() uses CPython's native JSON encoder; iterencode() without
-        # _one_shot walks every small token in Python. Only one entry is encoded.
-        self._digest.update(self._encoder.encode(_journal_entry_record(entry)).encode("utf-8"))
-
-    def hexdigest(self) -> str:
-        digest = self._digest.copy()
-        digest.update(b"]")
-        return digest.hexdigest()
-
-
 def _journal_fingerprint(journal: Iterable[JournalEntry]) -> str:
     """Hash canonical journal JSON without retaining a second journal."""
-    digest = _JournalDigest()
+    if isinstance(journal, _CompactJournal):
+        return journal.fingerprint()
+    digest = JournalDigest()
     for entry in journal:
         digest.append(entry)
     return digest.hexdigest()
@@ -224,7 +187,7 @@ def _ledger_record(
     }
     if include_journal:
         record["journal"] = [
-            _journal_entry_record(entry) for entry in ledger._journal
+            journal_entry_record(entry) for entry in ledger._journal
         ]
     else:
         record["journal_externalized"] = True
@@ -388,7 +351,7 @@ def _restore_ledger(
         expected_journal_digest = _text(
             data.get("journal_digest"), "ledger.journal_digest"
         )
-        journal_digest = _JournalDigest()
+        journal_digest = JournalDigest()
         for offset, entry in enumerate(journal_source):
             entry_index = offset + 1
             if not isinstance(entry, JournalEntry):
@@ -423,6 +386,7 @@ def _restore_ledger(
             journal_digest.append(entry)
         if journal_digest.hexdigest() != expected_journal_digest:
             raise CheckpointError("reconstructed journal fingerprint does not match checkpoint")
+        journal._adopt_verified_digest(journal_digest)
         if consume:
             data.pop("journal_externalized", None)
             data.pop("journal_digest", None)
