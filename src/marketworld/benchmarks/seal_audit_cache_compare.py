@@ -94,7 +94,8 @@ def compare(root: Path, *, pairs: int = 1000, cycles: int = 6, repeats: int = 3)
         for arm, rows in samples.items()
     }
     result = {
-        "actions": pairs * cycles * 2, "cycles": cycles, "repeats": repeats, "samples": samples, "medians": medians,
+        "actions": pairs * cycles * 2, "cycles": cycles, "repeats": repeats,
+        "samples": samples, "medians": medians,
         "exact_recovered_state": True,
         "notes": [
             "Same V10 code, genesis, workload, hot preflight, locator and catalog checks.",

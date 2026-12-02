@@ -1349,3 +1349,50 @@ preparation, then publish the unchanged older prefix and recover the
 new head. The test demonstrates concurrency semantics, not latency.
 Latest quality and Windows benchmark pending at this entry. No production
 default change; no full incremental authentication or automatic worker.
+
+
+## Session-local sealed semantic audit reuse (2026-12-03)
+
+Prior prepared-seal [46934918524](https://github.com/111ignore6/marketworld/actions/runs/46934918524)
+confirmed successful on both platforms, including the controlled pinned
+WAL read-snapshot/append regression. Prior full quality
+[46934918540](https://github.com/111ignore6/marketworld/actions/runs/46934918540)
+green on both: 525 passed, 28 skipped, one warning, 127 checked source
+files. Previous Windows prepared-seal [46934804203](https://github.com/111ignore6/marketworld/actions/runs/46934804203)
+inline 331.749 ms vs publication 274.302 ms (-17.32%); preparation
+116.694 ms, total 391.492 ms (+18.01%); equal retained bytes and state.
+Still a tradeoff, not default promotion.
+
+Existing external HMAC/MMR anchor commits to historical block digests,
+but it does not prove that every currently stored old compressed byte
+and every locator is unchanged. A fast append proof must not be used
+as a substitute for those checks. Commit `13470cd` adds an experimental
+session-local semantic summary cache, private opt-in only. For each
+current block, verify coverage and predecessor, and on a hit recompute
+its complete content digest including compressed bytes and metadata
+against the digest verified during the prior semantic audit. On miss
+run decode, exact event hashes and fill join validation. Summaries
+contain last hash, original action keys, registration identities and
+latest checkpoint marker. Freshly verify all locator mappings, total
+cardinality, exact collision identities, complete catalog and hot chain
+on every invocation. Full foreign-key and integrity checks during seal
+remain. Fresh independent recoveries always take the original complete
+audit path. No persisted trust, external anchor integration, or format
+change. At most 256 summaries, 65536 timeline rows, 8 MiB logical
+identity/metadata accounting, not an RSS limit; when full, do not
+evict admitted prefix entries just to cache a scan tail. Changed
+blocks must revalidate. Corruption retaining an old claimed digest
+and missing current locator mapping regression cases for V9 and V10;
+rollback followed by independent recovery must succeed.
+
+`cf9a858` adds same-genesis, 12000 matched actions, 6000 fills, six
+seals, 32-action groups, WAL/FULL lab policy, 256-row Zstd blocks,
+three alternating samples (Python kernel) with or without cache.
+Tracks seal and lifecycle seconds, reused/fully verified row counts,
+logical summary bytes, retained DB and independent recovered state.
+No full control row counter (zero means uninstrumented). Latest
+specialty and quality pending. This approach still scans and hashes
+all historical compressed bytes and rechecks all locators, so it is
+not asymptotically O(delta) I/O or a substitute for external rollback
+protection. The next goal is measured benefit on larger histories
+and native kernel, with bounded memory, before any runtime decision.
