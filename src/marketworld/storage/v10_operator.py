@@ -18,6 +18,7 @@ from marketworld.storage.group_commit import open_group_writer
 from marketworld.storage.hybrid_candidate import rehydrate_hybrid
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.locator_migration import migrate_v10_to_v11
 from marketworld.storage.sqlite import StorageError
 from marketworld.storage.v10_init import initialize_v10, read_manifest
 
@@ -42,6 +43,11 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
         "--omit-locator-run-id", action="store_true",
         help="build schema 11's single-run locator layout",
     )
+    migrate = commands.add_parser(
+        "migrate-v11", help="create a verified V11 single-run locator copy of a V10 database",
+    )
+    migrate.add_argument("--database", type=Path, required=True, help="V10 source to retain")
+    migrate.add_argument("--output", type=Path, required=True, help="new V11 output path")
     for command in ("inspect", "verify", "checkpoint", "seal", "export-v8"):
         sub = commands.add_parser(command)
         sub.add_argument("--database", type=Path, required=True)
@@ -91,6 +97,8 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
     command = args.v10_command
     if command == "init":
         return initialize_v10(args.output, read_manifest(args.manifest), codec=args.codec)
+    if command == "migrate-v11":
+        return migrate_v10_to_v11(args.database, args.output)
     if command == "build":
         built = build_hybrid_direct(
             args.source, args.output, args.run_id, through_sequence=args.through_sequence,

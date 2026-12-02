@@ -1580,9 +1580,20 @@ All three alternating samples recovered identical states. Both files exceed
 the 10k V8 source (3,387,392 B), so this small scale does not meet the storage
 target. The locator saving is expected to scale with action count, but the
 million-action online result is unmeasured. V11 remains opt-in and isolated;
-there is no in-place V10 migration or default-format change. Reproduction uses
+no format changes happen automatically. `marketworld migrate-v11 --database
+<v10-source> --output <new-v11-file>` creates a separately verified V11 copy
+and retains the V10 source. Any external V10 anchor must be reissued for the
+new schema. Migration has only small-scale correctness coverage so far; the
+million-action migration result is unmeasured. A dedicated staged certification
+now measures full-seal V10 construction, copy migration, byte-preserved source,
+independent V11 recovery, file-family size and sampled disk/RSS at the pinned
+million workload; its scale result remains pending. Reproduction uses
 `python -m marketworld.benchmarks.online_locator_compare --workdir
 runtime/online-locator --pairs 5000 --workload matched --repeats 3`.
+The dedicated migration certification command is
+`python -m marketworld.benchmarks.v11_migration_certification --workdir
+runtime/v11-migration --pairs 500000`; it is intended for the bounded hosted
+runner; use fewer pairs for a local smoke after checking memory and disk headroom.
 
 | Representation | File bytes | Change from V8 |
 |---|---:|---:|
@@ -1591,7 +1602,7 @@ runtime/online-locator --pairs 5000 --workload matched --repeats 3`.
 | V11 (100% prefix, no post-build VACUUM) | 65,024,000 | -80.4% |
 | Full cold archive | 71,276,117 | -78.5% |
 
-The V11 database has 977 sealed blocks and 1,000,000 action locators. `sealed_blocks` occupies 41,107,456 B, the run-id-free fingerprint rows 18,706,432 B, and checkpoints 5,083,136 B; remaining objects are each 4,096 B. The V11 file is below the 80% target ceiling of 66,375,680 B by 1,351,680 B. VACUUM is not needed to cross the target; a separately requested post-build VACUUM comparison is pending. V8 durable write throughput was 5,160 actions/s, and sampled workspace peak was 956,476,431 B. The 1 GB workspace gate passed, with limited headroom.
+The V11 database has 977 sealed blocks and 1,000,000 action locators. `sealed_blocks` occupies 41,107,456 B, the run-id-free fingerprint rows 18,706,432 B, and checkpoints 5,083,136 B; remaining objects are each 4,096 B. The V11 file is below the 80% target ceiling of 66,375,680 B by 1,351,680 B. VACUUM is not needed to cross the target; a separate post-build VACUUM comparison measured a further 2.53% reduction at a higher peak disk cost below. V8 durable write throughput was 5,160 actions/s, and sampled workspace peak was 956,476,431 B. The 1 GB workspace gate passed, with limited headroom.
 
 The pre-optimization V11 direct recovery took 90.03 s and 252,485,632 B peak RSS; exact recovery passed, but this misses the 30 s stretch target. A local 10k-action cProfile on the same full-prefix hashless V11 shape found 2.149 s end-to-end recovery and 0.496 s in `verify_hash_chain`. Range decoding already reconstructed and checked every v2 event hash, so recovery redundantly recomputed each sealed hash. A verified-catalog fast path now skips only that duplicate per-event SHA work when every sealed block is v2 and the full prefix is decoded; hot events and v1 blocks retain per-event checks. Regression instrumentation confirms zero redundant hash checks over a fully sealed prefix and exactly one check per hot event on a partial prefix.
 

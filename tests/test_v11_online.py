@@ -12,6 +12,7 @@ from marketworld.market.models import Side
 from marketworld.storage.group_commit import Submit, open_group_writer
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.locator_migration import migrate_v10_to_v11
 from marketworld.storage.v10_operator import inspect_v10
 
 
@@ -70,3 +71,46 @@ def test_v11_runless_locator_online_append_and_seal(
             "SELECT COUNT(*) FROM sealed_action_fingerprint_rows",
         ).fetchone()[0] > 0
     assert recover_hybrid(v11) == expected
+
+
+def test_v10_to_v11_migration_retains_source_and_recovers_exactly(
+    tmp_path: Path,
+) -> None:
+    source, _, _ = candidate(tmp_path)
+    output = tmp_path / "migrated-v11.sqlite3"
+    original = source.read_bytes()
+    expected = recover_hybrid(source)
+
+    report = migrate_v10_to_v11(source, output)
+
+    assert report["source_retained"] is True
+    assert report["exact_independent_recovery_match"] is True
+    assert report["external_v10_anchor_reissue_required"] is True
+    assert source.read_bytes() == original
+    assert inspect_v10(output)["version"] == 11
+    assert recover_hybrid(output) == expected
+
+
+def test_v10_to_v11_migration_does_not_publish_failed_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.storage import locator_migration
+    from marketworld.storage.sqlite import StorageError
+
+    source, _, _ = candidate(tmp_path)
+    output = tmp_path / "failed-v11.sqlite3"
+    original = source.read_bytes()
+    recover = locator_migration.recover_hybrid
+    calls = 0
+
+    def reject_migrated(path: Path) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        return recover(path) if calls == 1 else {"verified": False}
+
+    monkeypatch.setattr(locator_migration, "recover_hybrid", reject_migrated)
+    with pytest.raises(StorageError, match="changed independently recovered state"):
+        migrate_v10_to_v11(source, output)
+    assert calls == 2
+    assert not output.exists()
+    assert source.read_bytes() == original

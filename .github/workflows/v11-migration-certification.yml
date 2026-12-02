@@ -1,0 +1,45 @@
+name: v11-migration-certification
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths: [".github/benchmark-requests/v11-migration-certification.txt"]
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: "Matched pairs (500000 = 1 million durable actions)"
+        type: number
+        default: 500000
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  certify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: >-
+          ruff check src/marketworld/storage/locator_migration.py
+          src/marketworld/benchmarks/v11_migration_certification.py
+          tests/test_v11_online.py && mypy
+      - run: python -m pytest -q tests/test_v11_online.py tests/test_hybrid_recovery.py
+      - name: Certify million-action V10-to-V11 migration
+        env:
+          PAIRS: ${{ inputs.pairs || 500000 }}
+        run: >-
+          python -u -m marketworld.benchmarks.v11_migration_certification
+          --workdir "$RUNNER_TEMP/v11-migration-certification" --pairs "$PAIRS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v11-migration-certification
+          path: ${{ runner.temp }}/v11-migration-certification/*.json
+          if-no-files-found: warn
+          retention-days: 7
