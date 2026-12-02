@@ -14,8 +14,15 @@ from marketworld.participants.service import RunManager
 from marketworld.storage import action_locator
 from marketworld.storage.evidence_reader import SUPPORTED_VERSIONS, VERSION, EvidenceReader
 from marketworld.storage.hybrid_recovery import _HybridReadStore
+from marketworld.storage.incremental_anchor import (
+    PrefixAnchor,
+    _append_block,
+    _frontier_root,
+    decode_anchor,
+    encode_anchor,
+)
 from marketworld.storage.sealed_catalog import FIELDS
-from marketworld.storage.sealed_range import SealError, build_hot_range
+from marketworld.storage.sealed_range import RangeBlock, SealError, build_hot_range
 from marketworld.storage.sqlite import StaleRunError, StorageError
 from marketworld.storage.wire_schema import TRADES
 
@@ -271,10 +278,44 @@ def open_hybrid_manager(path: Path) -> Iterator[RunManager]:
         yield manager
 
 
+def _advance_seal_anchor(db: sqlite3.Connection, reader: EvidenceReader,
+                         old: PrefixAnchor, key: bytes) -> bytes:
+    if (
+        (reader.run_id, reader.version) != (old.run_id, old.version)
+        or reader.prefix_hash is None or reader.prefix < old.through_sequence
+        or reader.head < old.source_head_sequence or reader.head_hash is None
+    ):
+        raise SealError("standalone candidate does not extend the external anchor")
+    record = reader.timeline_at(old.source_head_sequence)
+    if record is None or record[12] != old.source_head_hash:
+        raise SealError("standalone candidate changed the anchored head")
+    frontier: list[bytes | None] = []
+    count = 0
+    matched = False
+    for row in db.execute(
+        f"SELECT {FIELDS} FROM sealed_blocks WHERE run_id=? ORDER BY first_sequence",
+        (reader.run_id,),
+    ):
+        block = RangeBlock(*row)
+        frontier, count = _append_block(frontier, count, reader.run_id, reader.version, block)
+        if block.last_sequence == old.through_sequence:
+            matched = (
+                count == old.block_count and tuple(frontier) == old.frontier
+                and block.head_hash == old.head_hash
+            )
+    if not matched:
+        raise SealError("standalone candidate changed the anchored sealed prefix")
+    return encode_anchor(PrefixAnchor(
+        reader.run_id, reader.version, reader.prefix, reader.prefix_hash, count,
+        tuple(frontier), _frontier_root(frontier, count), reader.head, reader.head_hash,
+    ), key)
+
+
 def seal_hybrid_hot(
     path: Path, run_id: str, *, through_sequence: int,
     block_rows: int = 1024, codec: str = "deflate",
-) -> dict[str, int | bool]:
+    anchor_token: bytes | None = None, key: bytes | None = None,
+) -> dict[str, int | bool | bytes]:
     """Seal a standalone candidate's hot suffix, without a V8 source.
 
     Separate offline operator session, full semantic recovery before mutation
@@ -286,6 +327,9 @@ def seal_hybrid_hot(
         or type(block_rows) is not int or not 1 <= block_rows <= 16384
     ):
         raise ValueError("invalid seal range")
+    if (anchor_token is None) != (key is None):
+        raise ValueError("anchor token and key must be supplied together")
+    old = decode_anchor(anchor_token, key) if anchor_token is not None and key is not None else None
     with _operator_store(path) as store:
         with store.snapshot():
             RunManager(store)
@@ -294,7 +338,8 @@ def seal_hybrid_hot(
                 raise SealError("invalid original hybrid evidence")
             reader = EvidenceReader(db, run_id)
             prefix, head = reader.prefix, reader.head
-            if not prefix < through_sequence <= head:
+            retry = old is not None and old.through_sequence < prefix == through_sequence
+            if not retry and not prefix < through_sequence <= head:
                 raise SealError("seal must advance the prefix within the committed head")
             blocks = 0
             for first in range(prefix + 1, through_sequence + 1, block_rows):
@@ -343,10 +388,17 @@ def seal_hybrid_hot(
             after = EvidenceReader(db, run_id)
             if after.head != head or after.head_hash != reader.head_hash:
                 raise SealError("sealing changed committed head")
+            next_token = (
+                _advance_seal_anchor(db, after, old, key)
+                if old is not None and key is not None else None
+            )
             free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
             size = int(db.execute("PRAGMA page_size").fetchone()[0])
-        return {
+        report: dict[str, int | bool | bytes] = {
             "previous_prefix": prefix, "sealed_through": through_sequence,
             "head_sequence": head, "new_blocks": blocks,
             "reusable_free_page_bytes": free * size, "verified": True,
         }
+        if next_token is not None:
+            report["anchor_token"] = next_token
+        return report

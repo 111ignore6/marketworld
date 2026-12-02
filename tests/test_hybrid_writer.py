@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,10 +11,17 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import IdempotencyConflictError, RunManager
 from marketworld.runs.experiment import ExperimentConfig
+from marketworld.storage.anchor_proof import build_append_consistency, build_proof_nodes
 from marketworld.storage.hybrid_candidate import rehydrate_hybrid
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+from marketworld.storage.incremental_anchor import (
+    create_incremental_anchor,
+    decode_anchor,
+    encode_anchor,
+)
+from marketworld.storage.sealed_range import SealError
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 
 RUN = "writer-test"
@@ -42,6 +50,8 @@ def test_independent_append_and_restart(tmp_path: Path, compact: bool) -> None:
     finally:
         store.close()
     build_hybrid_direct(source, candidate, RUN, through_sequence=head, compact=compact)
+    key = b"v" * 32
+    original_token = create_incremental_anchor(source, candidate, RUN, key=key)
     source.rename(tmp_path / "retained-source.sqlite3")
     with open_hybrid_manager(candidate) as manager:
         with pytest.raises(StorageError, match="lock"):
@@ -62,7 +72,24 @@ def test_independent_append_and_restart(tmp_path: Path, compact: bool) -> None:
         manager.checkpoint_run(RUN)
     after = recover_hybrid(candidate)
     final_head = after["runs"][RUN]["head_sequence"]
-    seal = seal_hybrid_hot(candidate, RUN, through_sequence=final_head, block_rows=2)
+    invalid_token = encode_anchor(
+        replace(decode_anchor(original_token, key), source_head_hash=bytes(32)), key,
+    )
+    with pytest.raises(SealError, match="changed the anchored head"):
+        seal_hybrid_hot(candidate, RUN, through_sequence=final_head, block_rows=2,
+                        anchor_token=invalid_token, key=key)
+    with closing(sqlite3.connect(candidate)) as db:
+        assert db.execute("SELECT last_sequence FROM sealed_prefix").fetchone()[0] == head
+    seal = seal_hybrid_hot(candidate, RUN, through_sequence=final_head, block_rows=2,
+                           anchor_token=original_token, key=key)
+    token = seal["anchor_token"]
+    assert isinstance(token, bytes)
+    nodes = build_proof_nodes(candidate, token, key=key)
+    assert build_append_consistency(nodes, original_token, token, key=key)
+    retry = seal_hybrid_hot(candidate, RUN, through_sequence=final_head, block_rows=2,
+                            anchor_token=original_token, key=key)
+    assert retry["new_blocks"] == 0
+    assert retry["anchor_token"] == token
     assert seal["verified"] is True
     assert recover_hybrid(candidate) == after
     with open_hybrid_manager(candidate) as manager:
@@ -81,7 +108,6 @@ def test_standalone_seal_rolls_back_after_deleting_first_range(
 ) -> None:
     from marketworld.benchmarks.profile import run_profile
     from marketworld.storage import hybrid_writer
-    from marketworld.storage.sealed_range import SealError
 
     source = tmp_path / "source.sqlite3"
     candidate = tmp_path / "candidate.sqlite3"
