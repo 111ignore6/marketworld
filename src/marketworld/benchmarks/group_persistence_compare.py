@@ -15,7 +15,7 @@ from typing import Any
 
 from marketworld.benchmarks.wal_budget_compare import lab_writer
 from marketworld.market.models import Side
-from marketworld.storage.group_commit import Submit
+from marketworld.storage.group_commit import Cancel, Submit
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.v10_init import InitManifest, initialize_v10
 
@@ -55,8 +55,9 @@ def _values_row_count(statement: str) -> int:
 
 
 def _sample(
-    source: Path, root: Path, run_id: str, commands: tuple[Submit, ...], *,
-    bulk_persistence: bool, trace_sql: bool,
+    source: Path, root: Path, run_id: str,
+    commands: tuple[Submit | Cancel, ...], *,
+    bulk_persistence: bool, trace_sql: bool, scenario: str,
 ) -> tuple[dict[str, float | int], dict[str, Any]]:
     arm = next(name for name, bulk in ARMS if bulk == bulk_persistence)
     path = root / f"{arm}.sqlite3"
@@ -87,10 +88,14 @@ def _sample(
 
             db.set_trace_callback(trace)
         started = time.perf_counter()
+        accepted_actions = 0
+        rejected_actions = 0
+        trade_count = 0
         for offset in range(0, len(commands), 256):
             receipts = writer.commit(commands[offset:offset + 256])
-            if not all(receipt.accepted for receipt in receipts):
-                raise RuntimeError("paired write produced a rejected receipt")
+            accepted_actions += sum(receipt.accepted for receipt in receipts)
+            rejected_actions += sum(not receipt.accepted for receipt in receipts)
+            trade_count += sum(len(receipt.trades) for receipt in receipts)
         elapsed = time.perf_counter() - started
         if trace_sql:
             db.set_trace_callback(None)
@@ -98,23 +103,45 @@ def _sample(
             counts["max_timeline_rows_per_statement"] = max(
                 (rows for _, rows in timeline_shapes), default=0,
             )
+    expected_rejections = (
+        0 if scenario == "matched"
+        else 2 * sum(index % 4 == 2 for index in range(len(commands) // 2))
+    )
+    expected_trades = (
+        len(commands) // 2 if scenario == "matched"
+        else sum(index % 4 in (0, 3) for index in range(len(commands) // 2))
+    )
+    if rejected_actions != expected_rejections or trade_count != expected_trades:
+        raise RuntimeError(
+            "paired workload produced unexpected receipts or fills: "
+            f"rejections={rejected_actions}/{expected_rejections}, "
+            f"trades={trade_count}/{expected_trades}"
+        )
     recovered = recover_hybrid(path)
     if recovered.get("verified") is not True:
         raise RuntimeError("paired candidate failed independent recovery")
     row: dict[str, float | int] = {
         "write_seconds": elapsed,
         "write_actions_per_second": len(commands) / elapsed,
+        "accepted_actions": accepted_actions,
+        "rejected_actions": rejected_actions,
+        "trade_records": trade_count,
     }
     if trace_sql:
         row.update(counts)
     return row, recovered
 
 
-def compare(root: Path, *, pairs: int = 1000, repeats: int = 3) -> dict[str, Any]:
+def compare(
+    root: Path, *, pairs: int = 1000, repeats: int = 3,
+    scenario: str = "matched",
+) -> dict[str, Any]:
     if type(pairs) is not int or not 16 <= pairs <= 5000:
         raise ValueError("pairs must be between 16 and 5000")
     if type(repeats) is not int or not 1 <= repeats <= 5:
         raise ValueError("repeats must be between 1 and 5")
+    if scenario not in {"matched", "mixed"}:
+        raise ValueError("scenario must be 'matched' or 'mixed'")
     root.mkdir(parents=True, exist_ok=False)
     run_id = "group-persistence"
     source = root / "initial.sqlite3"
@@ -125,21 +152,44 @@ def compare(root: Path, *, pairs: int = 1000, repeats: int = 3) -> dict[str, Any
         "instruments": [{"instrument_id": "ACME", "name": "Acme", "initial_price_ticks": 100}],
         "participants": [
             {"participant_id": "buyer", "cash_minor": 100 * pairs},
-            {"participant_id": "seller", "positions": {"ACME": pairs}},
+            {"participant_id": "seller", "cash_minor": 0, "positions": {"ACME": pairs}},
         ],
     })
     initial = initialize_v10(source, manifest)
     tokens = initial["participant_tokens"]
     if not isinstance(tokens, dict):
         raise RuntimeError("initialization did not return participant tokens")
-    commands = tuple(
-        command
-        for index in range(pairs)
-        for command in (
-            Submit(tokens["seller"], f"ask-{index}", f"ask-{index}", "ACME", Side.SELL, 100, 1),
-            Submit(tokens["buyer"], f"bid-{index}", f"bid-{index}", "ACME", Side.BUY, 100, 1),
-        )
-    )
+    command_rows: list[Submit | Cancel] = []
+    for index in range(pairs):
+        seller = tokens["seller"]
+        buyer = tokens["buyer"]
+        kind = index % 4
+        if scenario == "matched" or kind in (0, 3):
+            quantity = 2 if scenario == "mixed" and kind == 3 else 1
+            command_rows.extend((
+                Submit(
+                    seller, f"ask-{index}", f"ask-{index}",
+                    "ACME", Side.SELL, 100, quantity,
+                ),
+                Submit(
+                    buyer, f"bid-{index}", f"bid-{index}",
+                    "ACME", Side.BUY, 100, quantity,
+                ),
+            ))
+        elif kind == 1:
+            resting_id = f"rest-{index}"
+            command_rows.extend((
+                Submit(seller, f"resting-{index}", resting_id, "ACME", Side.SELL, 200, 1),
+                Cancel(seller, f"cancel-{index}", resting_id),
+            ))
+        else:
+            command_rows.extend((
+                Submit(seller, f"reject-buy-{index}", f"reject-buy-{index}",
+                       "ACME", Side.BUY, 100, 1, expected_revision=0),
+                Submit(buyer, f"reject-sell-{index}", f"reject-sell-{index}",
+                       "ACME", Side.SELL, 100, 1, expected_revision=0),
+            ))
+    commands = tuple(command_rows)
     samples: dict[str, list[dict[str, float | int]]] = {name: [] for name, _ in ARMS}
     expected: dict[str, Any] | None = None
     with TemporaryDirectory(dir=root) as scratch:
@@ -151,6 +201,7 @@ def compare(root: Path, *, pairs: int = 1000, repeats: int = 3) -> dict[str, Any
                 row, recovered = _sample(
                     source, work, run_id, commands,
                     bulk_persistence=bulk_persistence, trace_sql=False,
+                    scenario=scenario,
                 )
                 samples[name].append(row)
                 if expected is None:
@@ -163,6 +214,7 @@ def compare(root: Path, *, pairs: int = 1000, repeats: int = 3) -> dict[str, Any
             row, recovered = _sample(
                 source, work, run_id, commands,
                 bulk_persistence=bulk_persistence, trace_sql=True,
+                scenario=scenario,
             )
             if recovered != expected:
                 raise RuntimeError("traced recovery differs from timed samples")
@@ -178,6 +230,7 @@ def compare(root: Path, *, pairs: int = 1000, repeats: int = 3) -> dict[str, Any
     }
     result = {
         "actions": len(commands), "pairs": pairs, "repeats": repeats,
+        "scenario": scenario,
         "group_limit": 256, "batch_absence_enabled": True,
         "journal_mode": "DELETE", "synchronous": "FULL",
         "medians": medians, "samples": samples,
@@ -201,8 +254,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--workdir", type=Path, required=True)
     parser.add_argument("--pairs", type=int, default=1000)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--scenario", choices=("matched", "mixed"), default="matched")
     args = parser.parse_args(argv)
-    print(json.dumps(compare(args.workdir, pairs=args.pairs, repeats=args.repeats), indent=2))
+    print(json.dumps(compare(
+        args.workdir, pairs=args.pairs, repeats=args.repeats, scenario=args.scenario,
+    ), indent=2))
 
 
 if __name__ == "__main__":

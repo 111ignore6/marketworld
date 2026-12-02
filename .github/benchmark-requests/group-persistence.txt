@@ -1,1 +1,1 @@
-Run the paired FULL/DELETE transaction-local group persistence comparison on the current branch.
+Run paired FULL/DELETE transaction-local group persistence comparisons for matched and mixed order, cancel, and rejection workloads on both operating systems.

@@ -28,10 +28,16 @@ jobs:
       - run: >-
           python -m marketworld.benchmarks.group_persistence_compare
           --workdir runtime/group-persistence --pairs 5000 --repeats 5
+      - run: >-
+          python -m marketworld.benchmarks.group_persistence_compare
+          --workdir runtime/group-persistence-mixed --pairs 5000 --repeats 5
+          --scenario mixed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           retention-days: 7
           name: group-persistence-${{ matrix.os }}
-          path: runtime/group-persistence/group-persistence-compare.json
+          path: |
+            runtime/group-persistence/group-persistence-compare.json
+            runtime/group-persistence-mixed/group-persistence-compare.json
           if-no-files-found: warn
