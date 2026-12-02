@@ -22,3 +22,11 @@ def test_uvarint_encoding_matches_reference(value: int) -> None:
 def test_uvarint_rejects_values_outside_storage_contract(value: object) -> None:
     with pytest.raises(ValueError, match="outside the supported range"):
         SQLiteStore._encode_uvarint(value)  # type: ignore[arg-type]
+
+
+def test_integer_subclass_retains_original_comparison_behavior() -> None:
+    class OddInt(int):
+        def __lt__(self, other: object) -> bool:
+            return True
+
+    assert SQLiteStore._encode_uvarint(OddInt(200)) == b"\xc8\x01"
