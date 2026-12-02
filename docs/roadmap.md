@@ -295,4 +295,5 @@ See [Storage Next locator range and historical authentication results](iteration
 - [x] Certify matched and mixed group bulk persistence plus 256-action acknowledgment latency on Windows/Linux CI; latest repeat showed +4.6%/+6.2% Linux and +16.9%/+18.4% Windows throughput with exact independent recovery.
 - [ ] Stabilize platform-specific write results, extend heterogeneous identifiers and larger/fill-heavy workloads, and measure memory plus API/request P95/P99 before any production promotion.
 - [x] Implement a canonical request-fingerprint fast path for exact submit/cancel payloads, with byte-identical fingerprints and exact independent recovery.
-- [ ] Replicate the local five-run 10k mixed FULL/DELETE result (+1.4% median throughput, same retained bytes) on Windows/Linux CI; reject or retain based on repeatability, then profile broader batches and API latency.
+- [x] Repeat the 10k mixed FULL/DELETE request-fingerprint benchmark five times on Windows/Linux CI; median throughput gains were +1.8%/+3.7%, with equal retained bytes and exact independent recovery.
+- [ ] Extend encoding comparisons to heterogeneous identifiers and larger/fill-heavy batches; measure memory and API-level latency before treating group-ack percentile changes as representative.
