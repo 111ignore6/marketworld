@@ -115,3 +115,13 @@ The Windows smoke passed for SQLite, LMDB and RocksDB. This host's LMDB 3.0.0 bi
 failed to open the test directory under a non-ASCII temporary path, so the local smoke
 used an ASCII temporary directory. The dual-platform workflow runs 10k in forward and
 reverse engine order and a 100k screening sample. Reports are published as CI artifacts.
+
+### Process exit around KV publication
+
+The three StorageLab adapters now share a subprocess regression. The child exits
+without closing the engine immediately before or after group publication. On reopen,
+the parent checks that the event, action locator, and head are absent together before
+commit and present together after commit. Windows local verification passed for all
+three adapters with an ASCII temporary directory. In the RocksDB before-commit case
+the buffered group has not yet been sent to WriteBatch. This test covers process exit,
+and leaves in-commit interruption and power-loss certification open.
