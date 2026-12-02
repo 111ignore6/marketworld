@@ -42,3 +42,29 @@ BlockInclusion 使用从零开始的块序号及从叶到峰的 SHA-256 兄弟�
 表中只含同步与封存。建锚、辅助索引构建及最后的完整审计耗时见[逐轮 JSON](fixed-growth-three-arms-2026-12-02.json)。两套工作负载的三个恢复状态一致，两条锚定路径均通过末尾完整审计。每档一次运行，每次三轮轮换执行顺序。覆盖索引整库时间变化约 0.3% 和 2.5%，在此口径下不足以抵消约 22% 和 26% 的最终文件空间增量，继续保持显式选项。仅靠两个规模点不能推断复杂度。未采集全程峰值 RSS 或各阶段 VM 指令，因此不报告这两项的峰值或细分归因。
 
 新代码提交 3d2f2f4 的 GitHub 质量检查和 Linux/Windows 锚定专项均通过。专项执行三臂 smoke 与令牌故障回归，上传两平台 JSON。
+
+## 按序列读取并认证历史块
+
+read_authenticated_block(path, sequence, token, key=...) 在单个只读 SQLite
+事务内寻找覆盖目标序列的块。接口按目录中该块之前的条目数计算序号，读取
+所在 MMR 峰的范围与摘要，生成原 v1 锚点兼容的包含证明，只取出并解码目标
+块的压缩负载。返回 RangeBlock 和 BlockInclusion，可用原验证接口复验。
+越界序列、错误版本、目标负载损坏及同一峰的摘要不匹配会被拒绝。
+
+没有新增索引或改变数据库格式。目标查询使用 (run_id, first_sequence)；
+序号 COUNT 与峰查询 OFFSET 仍可能随历史增长。投影减少了传入 Python 的
+压缩字节，SQLite 物理页访问仍需单独测量。峰内其他块只通过目录摘要参与，
+其他块的负载损坏仍依靠读取各块或完整审计发现。历史块读取不要求在线 V8，
+信任取决于此前认证的外部锚点与可信的密钥保管。
+
+同机测试使用 16,000 条 matched 动作和 250 个 Zstd 封存块。每个序列预热一次，
+随后测 7 次完整读取的中位数。目标负载 5.16–5.59 kB，位于 128 块的峰时，
+同峰全部负载为 662 kB，兄弟摘要为 224 字节。四个中位数为 2.49–4.67 ms。
+最大 OFFSET 的样点虽然只需两个头部，仍是本次最慢点。保留原始 JSON 供复查。
+这些结果未隔离 COUNT、OFFSET、哈希和解码耗时，也未测物理页 I/O。
+
+复现命令：
+
+    python -m marketworld.benchmarks.authenticated_block_read --workdir runtime
+
+[Windows 逐点结果](authenticated-block-read-windows.json)

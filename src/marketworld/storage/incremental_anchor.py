@@ -93,11 +93,15 @@ def _frontier_root(frontier: tuple[bytes | None, ...] | list[bytes | None], coun
 
 
 def _block_leaf(run_id: str, version: int, block: RangeBlock) -> bytes:
+    return _leaf_digest(run_id, version, block.first_sequence, block.last_sequence, block.digest)
+
+
+def _leaf_digest(run_id: str, version: int, first: int, last: int, digest: bytes) -> bytes:
     run = run_id.encode("utf-8")
     return sha256(
         _LEAF_DOMAIN + version.to_bytes(2, "big") + len(run).to_bytes(4, "big")
-        + run + block.first_sequence.to_bytes(8, "big")
-        + block.last_sequence.to_bytes(8, "big") + block.digest,
+        + run + first.to_bytes(8, "big")
+        + last.to_bytes(8, "big") + digest,
     ).digest()
 
 
