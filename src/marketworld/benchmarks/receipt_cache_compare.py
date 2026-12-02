@@ -13,11 +13,12 @@ from typing import Any
 from unittest.mock import patch
 
 from marketworld.market.models import Side
+from marketworld.participants.service import ActionReceipt
 from marketworld.storage import evidence_reader
 from marketworld.storage.event_blocks import Row
 from marketworld.storage.group_commit import Submit, open_group_writer
 from marketworld.storage.hybrid_recovery import recover_hybrid
-from marketworld.storage.sealed_range import RangeBlock
+from marketworld.storage.sealed_range import RangeBlock, decode_range
 from marketworld.storage.v10_init import InitManifest, initialize_v10
 
 RUN = "receipt-cache"
@@ -46,7 +47,7 @@ def compare(root: Path, *, pairs: int = 2000, repeats: int = 3) -> dict[str, Any
             for i in range(pairs)
             for pid, side in (("seller", Side.SELL), ("buyer", Side.BUY))
         ]
-        receipts = []
+        receipts: list[ActionReceipt] = []
         with open_group_writer(path, RUN) as writer:
             for offset in range(0, len(commands), 32):
                 receipts.extend(writer.commit(commands[offset:offset + 32]))
@@ -58,7 +59,7 @@ def compare(root: Path, *, pairs: int = 2000, repeats: int = 3) -> dict[str, Any
         # Alternate two 32-action windows in different blocks, each spanning
         # matched fills. No action mutation during timed retries.
         batches = [tuple(range(32)), tuple(range(1024, 1056))] * 10
-        original = evidence_reader.decode_range
+        original = decode_range
         count = 0
 
         def counted(block: RangeBlock) -> tuple[list[Row], list[Row]]:
