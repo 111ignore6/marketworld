@@ -826,3 +826,73 @@ Median hot 0.16413 -> 0.14345 s (1.144x), fully sealed 0.22130 -> 0.12687 s
 engine throughput claim for this change. Actual V10 regression tests check
 both tail types, stale head, missing run and corrupted declared hash
 rollback. Latest head-fusion full quality pending at documentation time.
+
+
+## Matched V8/V10 engine acceptance gate (2026-12-03)
+
+User direction: V10 must aim to outperform the V8 reference across write throughput,
+recovery, historical queries, retained storage, and lifecycle cost, not merely compress
+history. Preserve exact receipts, economic state, and FULL durability. V8 remains a
+reference/export format only, not another deployed backend. Comparison results
+must not be hidden when a dimension fails.
+
+Previous head-fusion quality [46923887919](https://github.com/111ignore6/marketworld/actions/runs/46923887919)
+confirmed both platforms green: 509 passed, 26 skipped, one warning,
+120 source files checked by Mypy.
+
+`8d168b0` adds engine-gate: V8 reference-only grouped transaction adapter
+and actual V10 GroupWriter, matched initial state and deterministic ordered
+commands, 32-action groups, FULL on both DELETE and WAL (256-page threshold).
+Three successive cycles of 4000 actions / 2000 fills, cumulative 12000 actions
+per arm. Both checkpoint each cycle; V10 additionally seals (zstd, hot
+preflight and complete post-seal verification). Compare every receipt and
+independent recovered state. Measure startup, write, checkpoint, seal,
+close, full recovery, first 32 sealed/hot retries, sampled peak database
+family and retained bytes. No VACUUM, no network; growing-history cycle
+medians are not identical-size repeated samples. Benchmark runs complete
+even if performance gates fail, to retain evidence. V8 reference grouping
+is not a new production interface.
+
+Baseline [46924872783](https://github.com/111ignore6/marketworld/actions/runs/46924872783)
+succeeded on both platforms (one smoke test each). Median write actions/s,
+median complete lifecycle seconds, median 32-retry group milliseconds:
+
+| Platform / policy | V8 write/s | V10 write/s | V8 lifecycle s | V10 lifecycle s | V8 retry ms | V10 retry ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Linux DELETE | 6851.791 | 6137.164 | 0.624 | 1.018 | 0.854 | 192.758 |
+| Linux WAL | 9391.778 | 8868.410 | 0.638 | 0.908 | 0.837 | 198.822 |
+| Windows DELETE | 3617.766 | 3181.009 | 1.368 | 2.197 | 2.077 | 417.695 |
+| Windows WAL | 4890.502 | 4141.886 | 1.084 | 1.910 | 2.026 | 421.802 |
+
+Final retained bytes 3,276,800 -> 2,117,632 (-35.38%) across arms. Final
+WAL recovery Linux 0.345 -> 0.491 s, Windows 0.659 -> 1.022 s. Every
+receipt and final state matched. For both policies on both OSes, only
+the retained-space performance gate passed; write, recovery, lifecycle
+gates did not. This exposes an especially severe cold-retry bottleneck.
+
+`bdb8698` combines the exact hot index probe and cold fingerprint probe
+into one indexed compound SQL statement for V10; the absent case performs
+one statement after reader setup. Positive candidates still decode and
+check original identities, reject cross-tier duplicates and enforce the
+collision bucket bound. V9 reference path unchanged. `0a0049d` reuses the
+same EvidenceReader and bounded exact block decode cache only inside the
+pinned active action group; clears it at every nested mutation/transaction
+boundary. No persistent reader metadata or proof reused across groups.
+Regressions exercise cold/hot identity, exact retries, decode count,
+read-after-write and invalidation.
+
+Linux retest [46925279436](https://github.com/111ignore6/marketworld/actions/runs/46925279436)
+at `0a0049d` passed all three specialty tests and exact receipt/state
+comparison. Median 32-retry latency DELETE V10 38.127 ms, WAL V10 38.071 ms,
+versus previous run 192.758/198.822 ms. Hosted runners differ; this is
+cross-run evidence, not an isolated causal speedup. Current WAL write
+V8 6841.552/s vs V10 5517.910/s, lifecycle 0.771 vs 1.440 s, retry
+V8 1.159 vs V10 38.071 ms. Final storage identical to baseline; final
+WAL recovery V8 0.442 vs V10 0.691 s. Write, recovery and lifecycle
+gates remain failed. Do not claim comprehensive engine superiority.
+Next profile decode, range point lookups and block-local fill extraction;
+consider native typed verification and exact bounded content-keyed cache
+only with adversarial corruption checks. WAL remains lab-only, pending
+normal crashed-session ownership and recovery and sustained log-budget
+validation. No auto-delete of stale lock or WAL. Windows retest and final
+full quality pending at this entry.
