@@ -1,2 +1,3 @@
 2026-12-03: matched V8/V10 DELETE and WAL FULL, 12000 actions per engine, three increasing-history cycles.
 2026-12-03: fused locator probes and transaction-local sealed receipt reader locality.
+2026-12-03: exact-content bounded cache, binary fill seek, isolated repeated sealed-receipt workload.

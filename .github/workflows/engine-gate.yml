@@ -25,11 +25,16 @@ jobs:
       - run: >-
           python -m marketworld.benchmarks.engine_gate
           --workdir runtime/engine-gate --pairs 2000 --cycles 3
+      - run: >-
+          python -m marketworld.benchmarks.receipt_cache_compare
+          --workdir runtime/receipt-cache --pairs 2000 --repeats 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: engine-gate-${{ matrix.os }}
-          path: runtime/engine-gate/engine-gate.json
+          path: |
+            runtime/engine-gate/engine-gate.json
+            runtime/receipt-cache/receipt-cache.json
           retention-days: 7
           if-no-files-found: warn
       - name: Publish diagnostic run pointer
