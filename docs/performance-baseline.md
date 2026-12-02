@@ -1416,3 +1416,7 @@ Linux passed; benchmark line length failure at `cf9a858` fixed in
 ## Cache saturation certification (2026-12-03)
 
 The 12k specialty run 46935206794 is confirmed successful on Linux and Windows; Windows timing not retrieved. Commits 035092b and 40821fa add independent block/row/byte budget saturation regression tests and enforce/report admission budgets and hit/miss counts in the paired benchmark. The 80k-action, ten-seal comparison crosses the 65536-row budget, subject also to the block and logical byte limits. No production policy or storage format change. New results pending; no million-action performance claim.
+
+## Seal growth instrumentation (2026-12-03)
+
+Commits 53f3fdd and 0b2505e measure cumulative compressed payload bytes rehashed on candidate cache hits, admission rejection attempts, and per-cycle seal timings. Digest bytes exclude metadata, cache misses, locator scans and SQLite integrity checks; they are not total disk I/O. Admission rejections count attempts, not distinct blocks. Per-cycle samples remain separate from scalar medians. Commit e0dc057 requests the 80k-action cross-budget comparison again with these metrics. No production policy, format or cryptographic verification changes; no new measured speedup. The previous 80k request returned no push workflow runs through the available API. Next use the growth profile to separate semantic work from byte hashing and locator validation before considering an authenticated incremental publication design.
