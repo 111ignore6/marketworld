@@ -85,3 +85,5 @@ b20ddc95 dual-OS 100k block policy complete397 tests each; 256 Zstd ~4% larger a
 ## Follow-up: local Windows baseline and column allocation profile
 
 At `4544de7`, the selected Python 3.12 Windows environment passed Ruff, Mypy (85 source files) and 406 tests; 18 optional integrations were skipped and one upstream Starlette/HTTPX deprecation warning remains. The 100k V10 paired comparison recovered exact states and equal-sized files. Lazy integer selection reduced per-column peak traced Python allocations by 3.46x–7.87x, while end-to-end build/recovery times stayed within 1% locally. Windows process peak working set was about 90.5 MB for the complete comparison workspace. Detailed samples and limitations: [local handoff report](iteration-local-storage-validation-2026-12-02.md). V8 remains authoritative; incremental trusted-prefix verification is still unimplemented.
+
+See [Storage Next locator range and historical authentication results](iteration-storage-depth-2026-12-02.md) for the opt-in index, block proofs and external anchor publication.

@@ -319,3 +319,5 @@ Windows/Python 3.12.0（i5-13500H、16 GiB）完成 Ruff、Mypy（85 个源文�
 `column_selection_compare` 现提供独立 tracemalloc 峰值列分配；六类整数列保持全部四种 v1 tag 的字节一致，局部峰值分配下降 3.46x–7.87x。Windows 100k V10 配对构建/完整恢复为 3.858/5.412 秒旧路径、3.832/5.445 秒候选，文件均 13,934,592 B，完整状态一致；构建时间约快 0.67%，恢复约慢 0.61%。进程峰值工作集约 90.5 MB，含源库和多份对照库的采样工作区峰值约 88.4 MB。精确口径见 `docs/iteration-local-storage-validation-2026-12-02.md` 和 `docs/performance-baseline.md`。
 
 V8 仍是权威存储，V9/V10 未升权威。本机后续阶段已实现隔离的外部 HMAC 锚定 V8 后缀同步和增量封存；100k actions / 16 轮增长负载中，锚定轮次为 6.782 s，完整路径为 45.135 s；计入建锚和最终完整审计后为 17.908 s。完整审计仍是发现旧前缀事后变更的机制。MMR 历史包含证明、密钥/令牌托管、硬中断、长历史规模和生产迁移认证仍未完成。最新代码/质量/性能边界见 `docs/iteration-incremental-evidence-2026-12-02.md`；本机 Ruff、Mypy、Pytest 最终结果更新为 416 passed、18 skipped、1 warning。不得把候选解释为生产兼容或提升 V8 权威。
+
+See [Storage Next locator range and historical authentication results](docs/iteration-storage-depth-2026-12-02.md) for the opt-in index, block proofs and external anchor publication.

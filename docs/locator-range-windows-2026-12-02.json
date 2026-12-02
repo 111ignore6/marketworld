@@ -1,0 +1,157 @@
+{
+  "scope": "in-memory query only, warm cache, six alternating samples",
+  "baseline_commit": "d37503e",
+  "sqlite": "3.42.0",
+  "python": "3.12.0",
+  "system": "Windows",
+  "samples": [
+    {
+      "history_locators": 25000,
+      "new_locators": 5000,
+      "arms": {
+        "baseline": {
+          "plan": [
+            "SEARCH sealed_action_fingerprints USING PRIMARY KEY (run_id=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          "vm_steps_lower_bound": 170000
+        },
+        "candidate": {
+          "plan": [
+            "SEARCH sealed_action_fingerprints USING COVERING INDEX sealed_fingerprints_by_sequence (run_id=? AND sequence>? AND sequence<?)"
+          ],
+          "vm_steps_lower_bound": 25000
+        }
+      },
+      "wall_median_seconds": {
+        "baseline": 0.004056249978020787,
+        "candidate": 0.002370400005020201
+      },
+      "cpu_median_seconds": {
+        "baseline": 0.0,
+        "candidate": 0.0
+      },
+      "added_page_bytes": 606208,
+      "exact_rows": true
+    },
+    {
+      "history_locators": 100000,
+      "new_locators": 5000,
+      "arms": {
+        "baseline": {
+          "plan": [
+            "SEARCH sealed_action_fingerprints USING PRIMARY KEY (run_id=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          "vm_steps_lower_bound": 470000
+        },
+        "candidate": {
+          "plan": [
+            "SEARCH sealed_action_fingerprints USING COVERING INDEX sealed_fingerprints_by_sequence (run_id=? AND sequence>? AND sequence<?)"
+          ],
+          "vm_steps_lower_bound": 25000
+        }
+      },
+      "wall_median_seconds": {
+        "baseline": 0.0071195999917108566,
+        "candidate": 0.002291849988978356
+      },
+      "cpu_median_seconds": {
+        "baseline": 0.0078125,
+        "candidate": 0.0
+      },
+      "added_page_bytes": 2195456,
+      "exact_rows": true
+    },
+    {
+      "history_locators": 250000,
+      "new_locators": 5000,
+      "arms": {
+        "baseline": {
+          "plan": [
+            "SEARCH sealed_action_fingerprints USING PRIMARY KEY (run_id=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          "vm_steps_lower_bound": 1070000
+        },
+        "candidate": {
+          "plan": [
+            "SEARCH sealed_action_fingerprints USING COVERING INDEX sealed_fingerprints_by_sequence (run_id=? AND sequence>? AND sequence<?)"
+          ],
+          "vm_steps_lower_bound": 25000
+        }
+      },
+      "wall_median_seconds": {
+        "baseline": 0.013112700020428747,
+        "candidate": 0.0023497499933000654
+      },
+      "cpu_median_seconds": {
+        "baseline": 0.015625,
+        "candidate": 0.0
+      },
+      "added_page_bytes": 5361664,
+      "exact_rows": true
+    },
+    {
+      "history_locators": 500000,
+      "new_locators": 5000,
+      "arms": {
+        "baseline": {
+          "plan": [
+            "SEARCH sealed_action_fingerprints USING PRIMARY KEY (run_id=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          "vm_steps_lower_bound": 2070000
+        },
+        "candidate": {
+          "plan": [
+            "SEARCH sealed_action_fingerprints USING COVERING INDEX sealed_fingerprints_by_sequence (run_id=? AND sequence>? AND sequence<?)"
+          ],
+          "vm_steps_lower_bound": 25000
+        }
+      },
+      "wall_median_seconds": {
+        "baseline": 0.023096399992937222,
+        "candidate": 0.00237574998755008
+      },
+      "cpu_median_seconds": {
+        "baseline": 0.0234375,
+        "candidate": 0.0
+      },
+      "added_page_bytes": 10645504,
+      "exact_rows": true
+    },
+    {
+      "history_locators": 1000000,
+      "new_locators": 5000,
+      "arms": {
+        "baseline": {
+          "plan": [
+            "SEARCH sealed_action_fingerprints USING PRIMARY KEY (run_id=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          "vm_steps_lower_bound": 4070000
+        },
+        "candidate": {
+          "plan": [
+            "SEARCH sealed_action_fingerprints USING COVERING INDEX sealed_fingerprints_by_sequence (run_id=? AND sequence>? AND sequence<?)"
+          ],
+          "vm_steps_lower_bound": 25000
+        }
+      },
+      "wall_median_seconds": {
+        "baseline": 0.04158464996726252,
+        "candidate": 0.002262549998704344
+      },
+      "cpu_median_seconds": {
+        "baseline": 0.046875,
+        "candidate": 0.0
+      },
+      "added_page_bytes": 21213184,
+      "exact_rows": true
+    }
+  ],
+  "candidate_commit": "3a49545",
+  "cpu": "Intel Core i5-13500H",
+  "memory_gib": 16
+}

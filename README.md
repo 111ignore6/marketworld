@@ -454,3 +454,5 @@ python -m marketworld.benchmarks.group_commit_compare --workdir runtime/group-la
 ### Optional StorageLab research
 
 `python -m marketworld.benchmarks.storage_lab --workdir runtime/lab-local --pairs 5000` compares a fresh SQLite lab import against the verified source. Optional `.[storage-lab,storage-next]` enables PostgreSQL, MySQL and DuckDB; the server engines require dedicated empty mwlab_* databases, never production. CI starts disposable server containers for S0/S1. Default installation and portable distribution policy remain server-free. See [StorageLab contract](docs/storage-lab.md). No results claimed before complete verification.
+
+See [Storage Next locator range and historical authentication results](docs/iteration-storage-depth-2026-12-02.md) for the opt-in index, block proofs and external anchor publication.

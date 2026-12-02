@@ -257,3 +257,5 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Add independent peak traced Python allocation measurement for lazy integer-column selection; document the gap between microbenchmark and full V10 results.
 - [x] Implement an isolated externally HMAC-anchored V9/V10 candidate for V8 suffix sync and incremental seal, with complete audit fallback, corruption/token-loss/rollback regressions, and a 100k-action 16-round growth comparison.
 - [ ] Add historical MMR inclusion proofs and explicit key/token persistence lifecycle; exercise hard process termination and larger history/round scales, then re-evaluate the candidate before any production change. V8 remains authoritative.
+
+See [Storage Next locator range and historical authentication results](iteration-storage-depth-2026-12-02.md) for the opt-in index, block proofs and external anchor publication.
