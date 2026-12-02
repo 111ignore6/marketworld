@@ -16,13 +16,13 @@ from marketworld.storage.evidence_reader import SUPPORTED_VERSIONS, VERSION, Evi
 from marketworld.storage.hybrid_recovery import _HybridReadStore
 from marketworld.storage.incremental_anchor import (
     PrefixAnchor,
-    _append_block,
     _frontier_root,
+    _scan_verified_frontier,
     decode_anchor,
     encode_anchor,
 )
 from marketworld.storage.sealed_catalog import FIELDS
-from marketworld.storage.sealed_range import RangeBlock, SealError, build_hot_range
+from marketworld.storage.sealed_range import SealError, build_hot_range
 from marketworld.storage.sqlite import StaleRunError, StorageError
 from marketworld.storage.wire_schema import TRADES
 
@@ -289,22 +289,11 @@ def _advance_seal_anchor(db: sqlite3.Connection, reader: EvidenceReader,
     record = reader.timeline_at(old.source_head_sequence)
     if record is None or record[12] != old.source_head_hash:
         raise SealError("standalone candidate changed the anchored head")
-    frontier: list[bytes | None] = []
-    count = 0
-    matched = False
-    for row in db.execute(
-        f"SELECT {FIELDS} FROM sealed_blocks WHERE run_id=? ORDER BY first_sequence",
-        (reader.run_id,),
-    ):
-        block = RangeBlock(*row)
-        frontier, count = _append_block(frontier, count, reader.run_id, reader.version, block)
-        if block.last_sequence == old.through_sequence:
-            matched = (
-                count == old.block_count and tuple(frontier) == old.frontier
-                and block.head_hash == old.head_hash
-            )
-    if not matched:
-        raise SealError("standalone candidate changed the anchored sealed prefix")
+    # The caller has verified the complete chain in the same write transaction.
+    # Do not transfer compressed history into Python a second time.
+    frontier, count = _scan_verified_frontier(
+        db, reader.run_id, reader.version, reader.prefix, reader.prefix_hash, old=old,
+    )
     return encode_anchor(PrefixAnchor(
         reader.run_id, reader.version, reader.prefix, reader.prefix_hash, count,
         tuple(frontier), _frontier_root(frontier, count), reader.head, reader.head_hash,
