@@ -341,3 +341,19 @@ benchmark artifacts for seven days where configured and archive important verifi
 JSON summaries in docs before expiration. Batch related edits into one
 non-destructive commit, and do not claim CI passed until logs confirm completion.
 Do not rewrite branch history or merge main solely to enable manual dispatch.
+
+
+### Storage version discipline (2026-12-02)
+
+V10 is the active Storage Next product and optimization line. Do not open a
+V11 development branch simply to improve performance. Keep existing format
+compatibility when possible; treat packed/segmented locators, memory mapping,
+compaction, authenticated recovery and optional native kernels as V10
+implementation work. Require an explicit incompatible-format proposal,
+migration/export and differential certification before changing the persistent
+schema. The V10 CLI lifecycle and acceptance tests are in
+`storage/v10_operator.py` and `tests/test_v10_operator.py`; see
+`docs/storage-next.md` for exact operations and boundaries. V8 stays default
+until verified independent scale and service integration gates pass. Focus on
+measured engine-level performance and usable end-to-end operations, not
+separate version proliferation.
