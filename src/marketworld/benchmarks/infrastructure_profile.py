@@ -79,14 +79,16 @@ def compare(
                 seals: list[float] = []
                 phases = {key: cProfile.Profile() for key in ("write", "seal", "recovery")}
                 counts: Counter[str] = Counter()
-                active = "idle"
+                active = ["idle"]
 
-                def trace(sql: str, counts: Counter[str] = counts) -> None:
+                def trace(
+                    sql: str, counts: Counter[str] = counts, phase: list[str] = active,
+                ) -> None:
                     normalized = sql.lstrip().upper()
                     if normalized.startswith("--"):
                         return
                     name = normalized.split(None, 1)[0] if normalized else "empty"
-                    counts[f"{active}:{name}"] += 1
+                    counts[f"{phase[0]}:{name}"] += 1
 
                 start = time.perf_counter()
                 with lab_writer(path, RUN, 256) as writer:
@@ -96,7 +98,7 @@ def compare(
                     hot = 0
                     fills = 0
                     for cycle, commands in enumerate(batches):
-                        active = "write"
+                        active[0] = "write"
                         before = time.perf_counter()
                         if instrumented:
                             phases["write"].enable()
@@ -109,7 +111,7 @@ def compare(
                         if instrumented:
                             phases["write"].disable()
                         write_seconds += time.perf_counter() - before
-                        active = "checkpoint"
+                        active[0] = "checkpoint"
                         before = time.perf_counter()
                         head = writer.checkpoint()
                         checkpoint_seconds += time.perf_counter() - before
@@ -117,7 +119,7 @@ def compare(
                         # Bound the unsealed suffix by three cycles. Full audit
                         # stays mandatory at every actual seal.
                         if arm == "eager" or hot >= 3 * (2 * pairs + 1) or cycle == cycles - 1:
-                            active = "seal"
+                            active[0] = "seal"
                             before = time.perf_counter()
                             if instrumented:
                                 phases["seal"].enable()
