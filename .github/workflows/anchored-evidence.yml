@@ -6,6 +6,7 @@ on:
       - "src/marketworld/storage/**"
       - "src/marketworld/benchmarks/*compare.py"
       - "tests/test_anchor*.py"
+      - "tests/test_recovery_projection.py"
       - "tests/test_hybrid_anchored.py"
       - "tests/test_hybrid_writer.py"
       - ".github/workflows/anchored-evidence.yml"
@@ -18,14 +19,14 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,storage-next]"
-      - run: python -m pytest -q tests/test_anchor_proof.py tests/test_anchor_frontier.py tests/test_hybrid_anchored.py tests/test_hybrid_writer.py
+      - run: python -m pytest -q tests/test_anchor_proof.py tests/test_anchor_frontier.py tests/test_hybrid_anchored.py tests/test_hybrid_writer.py tests/test_recovery_projection.py
       - run: >-
           python -m marketworld.benchmarks.incremental_evidence_compare
           --workdir runtime/anchor-ci --pairs 500 --rounds 3
@@ -33,9 +34,13 @@ jobs:
       - run: >-
           python -m marketworld.benchmarks.anchor_frontier_compare
           --workdir runtime/frontier-ci --pairs 8000 --repeats 3
+      - run: >-
+          python -m marketworld.benchmarks.recovery_projection_compare
+          --workdir runtime/recovery-projection --pairs 8000 --repeats 3
       - uses: actions/upload-artifact@v4
         with:
           name: anchor-evidence-${{ matrix.os }}
           path: |
             runtime/anchor-ci/incremental-evidence.json
             runtime/frontier-ci/frontier-compare.json
+            runtime/recovery-projection/recovery-projection.json
