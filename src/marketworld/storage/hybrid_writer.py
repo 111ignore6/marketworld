@@ -142,8 +142,21 @@ class _HybridWriteStore(_HybridReadStore):
     def _next_timeline_position(
         connection: sqlite3.Connection, run_id: str, expected_head: int | None = None,
     ) -> tuple[int, bytes | None]:
+        # Fetch the declared head and actual tail anchor in one indexed statement.
+        # Prefer the hot tail when present; never trust the declared head alone.
         row = connection.execute(
-            "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+            """
+            SELECT r.head_sequence,r.head_hash,
+                   CASE WHEN t.sequence IS NOT NULL THEN t.sequence ELSE p.last_sequence END,
+                   CASE WHEN t.sequence IS NOT NULL THEN t.event_hash ELSE p.head_hash END
+            FROM runs r
+            LEFT JOIN timeline t ON t.run_id=r.run_id AND t.sequence=(
+                SELECT sequence FROM timeline WHERE run_id=r.run_id
+                ORDER BY sequence DESC LIMIT 1
+            )
+            LEFT JOIN sealed_prefix p ON p.run_id=r.run_id
+            WHERE r.run_id=?
+            """, (run_id,),
         ).fetchone()
         if row is None:
             raise StorageError("unknown hybrid run")
@@ -151,14 +164,7 @@ class _HybridWriteStore(_HybridReadStore):
         digest = bytes(row[1])
         if expected_head is not None and head != expected_head:
             raise StaleRunError("stale hybrid timeline head")
-        hot = connection.execute(
-            "SELECT sequence,event_hash FROM timeline WHERE run_id=? "
-            "ORDER BY sequence DESC LIMIT 1", (run_id,),
-        ).fetchone()
-        anchor = hot if hot is not None else connection.execute(
-            "SELECT last_sequence,head_hash FROM sealed_prefix WHERE run_id=?", (run_id,),
-        ).fetchone()
-        if anchor is None or tuple(anchor) != (head, digest):
+        if (row[2], row[3]) != (head, digest):
             raise StorageError("hybrid append anchor differs from committed head")
         return head + 1, digest
 

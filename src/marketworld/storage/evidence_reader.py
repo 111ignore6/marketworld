@@ -55,17 +55,16 @@ class EvidenceReader:
         self._cached_block: RangeBlock | None = None
         self._cached_rows: tuple[list[Row], list[Row]] | None = None
         head = db.execute(
-            "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+            "SELECT r.head_sequence,r.head_hash,p.last_sequence,p.head_hash "
+            "FROM runs r LEFT JOIN sealed_prefix p ON p.run_id=r.run_id WHERE r.run_id=?",
+            (run_id,),
         ).fetchone()
         if head is None:
             raise SealError("unknown run")
         self.head: int = head[0]
         self.head_hash: bytes = head[1]
-        prefix = db.execute(
-            "SELECT last_sequence,head_hash FROM sealed_prefix WHERE run_id=?", (run_id,),
-        ).fetchone()
-        self.prefix: int = prefix[0] if prefix else 0
-        self.prefix_hash: bytes | None = prefix[1] if prefix else None
+        self.prefix: int = head[2] if head[2] is not None else 0
+        self.prefix_hash: bytes | None = head[3]
         if (
             not 0 <= self.prefix <= self.head
             or (self.prefix == 0) != (self.prefix_hash is None)
