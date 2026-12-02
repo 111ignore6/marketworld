@@ -292,4 +292,5 @@ See [Storage Next locator range and historical authentication results](iteration
 - [ ] Continue lowering direct recovery (still 2.0x V8 at 39.67s); V11 stays offline until online append, crash/restart and production lifecycle gates pass.
 - [x] Reuse the verified transaction-local append head in bounded groups; 10k-action FULL/DELETE comparison reduced fused head queries 98.8%, improved median write throughput 4.2%, and retained the final SQLite head/tail commit fence.
 - [x] Stage ordered timeline evidence and batch group persistence (64-row timeline INSERT, 512-fill executemany); same-source 10k-action FULL/DELETE comparison improved median local GroupWriter throughput 11.0%, with exact independent recovery and 98.4% fewer unique timeline INSERT shapes.
-- [ ] Extend writer comparison to high-fill, rejection-heavy, and heterogeneous workloads; profile memory and p95/p99, then certify cross-platform CI before any production promotion.
+- [x] Certify matched-pair group bulk persistence on Windows and Linux CI with exact independent recovery; measured +3.1% Linux and +15.0% Windows median throughput (local Windows +11.0%).
+- [ ] Extend to rejection-heavy/cancel and heterogeneous identifier workloads; profile memory and p95/p99 plus fill-heavy limits before any production promotion.

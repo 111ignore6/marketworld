@@ -1580,7 +1580,15 @@ Five alternating samples on the same Windows/Python 3.12 host used the same V10 
 | Per-action INSERT | 0.926 s | 10,799 actions/s | 10,000 | 1 |
 | Group-staged multi-row INSERT | 0.834 s | 11,987 actions/s | 157 | 64 |
 
-This measured workload improved median write throughput by 11.0% and reduced the number of distinct timeline INSERT statements by 98.4%. The raw SQLite trace repeats parent statements for trigger execution, so the SQL diagnostic deduplicates exact expanded statement shapes; the reported count is not a trigger invocation count. Trace timing is discarded because tracing materially slows bulk SQL. This evidence covers the bounded local GroupWriter workload, not API throughput, p95/p99 latency, high-fill worst cases, or million-action online writing. The result artifact is `runtime/group-persistence-2x2-final/group-persistence-2x2.json` (ignored runtime output).
+On the Windows/Python 3.12 development host, this measured workload improved median write throughput by 11.0%. A dedicated paired workflow [46973333099](https://github.com/111ignore6/marketworld/actions/runs/46973333099) repeated the same five-run, 10,000-action comparison on hosted Linux and Windows runners:
+
+| Platform | Per-action path | Group-bulk path | Median throughput gain | Unique timeline INSERT shapes |
+|---|---:|---:|---:|---:|
+| Local Windows host | 10,799 actions/s | 11,987 actions/s | +11.0% | 10,000 -> 157 |
+| GitHub Ubuntu runner | 13,606 actions/s | 14,026 actions/s | +3.1% | 10,000 -> 157 |
+| GitHub Windows runner | 5,940 actions/s | 6,832 actions/s | +15.0% | 10,000 -> 157 |
+
+Every sample on all three hosts independently recovered to the same exact state. The workflows used synthetic, fully matched pairs (5,000 fills) and FULL/DELETE; they do not cover cancellation/rejection mixes, API throughput, p95/p99 latency or million-action online writing. The raw SQLite trace repeats parent statements for trigger execution, so the SQL diagnostic deduplicates exact expanded statement shapes; the reported count is not a trigger invocation count. Trace timing is discarded because tracing materially slows bulk SQL. The local result artifact is `runtime/group-persistence-2x2-final/group-persistence-2x2.json` (ignored runtime output); cross-platform JSONs are attached to the workflow run.
 
 ### Storage target follow-up: block policy and compression-level probes
 
