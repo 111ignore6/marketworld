@@ -1334,3 +1334,18 @@ lock wait or concurrent HTTP latency. Original service remains inline
 DELETE/FULL; no automatic promotion. Initial import-order Ruff issue
 in [46934737918](https://github.com/111ignore6/marketworld/actions/runs/46934737918)
 fixed in this commit. New quality and specialty results pending at entry.
+
+
+Linux prepared-seal [46934804203](https://github.com/111ignore6/marketworld/actions/runs/46934804203)
+at `b48aa1d` passed 26 tests and all exact-state paired samples. Median
+inline/prepare+publish: publication 188.883/146.275 ms (-22.56%);
+preparation 0/60.468 ms; total seal 188.883/206.743 ms (+9.46%);
+recovery 158.536/156.524 ms; final retained 1224704 bytes both.
+This is a tradeoff, not a net serial performance gain. Independent
+read-only preparation may be useful for service responsiveness under WAL.
+Added a controlled overlapping reader/writer regression: pause preparation
+inside its read snapshot, commit another action before releasing the
+preparation, then publish the unchanged older prefix and recover the
+new head. The test demonstrates concurrency semantics, not latency.
+Latest quality and Windows benchmark pending at this entry. No production
+default change; no full incremental authentication or automatic worker.

@@ -1,11 +1,14 @@
 """Prepared seal is a bounded proposal, never a trusted snapshot."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 
 import pytest
 from test_group_commit import RUN, candidate
 
+from marketworld.benchmarks.wal_budget_compare import lab_writer
 from marketworld.market.models import Side
 from marketworld.storage.group_commit import Submit, open_group_writer
 from marketworld.storage.hybrid_recovery import recover_hybrid
@@ -94,3 +97,41 @@ def test_publish_exact_source_check_rolls_back_even_after_first_block(
             assert db.execute(
                 "SELECT COUNT(*) FROM timeline WHERE created_at='changed'",
             ).fetchone()[0] == 0
+
+
+def test_wal_prepare_snapshot_does_not_hold_writer_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.storage import prepared_seal
+
+    path, buyer, _ = candidate(tmp_path)
+    entered, release = Event(), Event()
+    original = prepared_seal._encode_range
+
+    def paused(*args, **kwargs):
+        entered.set()
+        if not release.wait(15):
+            raise RuntimeError("test did not release preparation")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(prepared_seal, "_encode_range", paused)
+    with lab_writer(path, RUN, 256) as writer:
+        first = Submit(buyer, "first", "first", "ACME", Side.BUY, 100, 1)
+        assert writer.commit((first,))[0].accepted
+        head = writer.checkpoint()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(writer.prepare_seal, through_sequence=head, block_rows=2)
+            try:
+                assert entered.wait(5)
+                # Preparation has an open read snapshot and is deliberately
+                # blocked. An independent writer commit must still complete.
+                later = Submit(buyer, "later", "later", "ACME", Side.BUY, 100, 1)
+                assert writer.commit((later,))[0].accepted
+                assert not future.done()
+            finally:
+                release.set()
+            plan = future.result(timeout=10)
+        result = writer.publish_prepared(plan)
+        assert result["sealed_through"] == head
+        assert result["head_sequence"] == head + 1
+    assert recover_hybrid(path)["runs"][RUN]["head_sequence"] == head + 1

@@ -1,1 +1,2 @@
 2026-12-03: bounded two-phase prepare/publish, 4000 matched actions, 3 alternating samples, Python reference kernel.
+2026-12-03: controlled overlapping WAL writer/read-only preparation test and corrected benchmark metadata.
