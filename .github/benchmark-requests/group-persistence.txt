@@ -1,0 +1,1 @@
+Run the paired FULL/DELETE transaction-local group persistence comparison on the current branch.

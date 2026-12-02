@@ -1,0 +1,37 @@
+name: group-persistence-compare
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/group-persistence.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: >-
+          python -m marketworld.benchmarks.group_persistence_compare
+          --workdir runtime/group-persistence --pairs 5000 --repeats 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          retention-days: 7
+          name: group-persistence-${{ matrix.os }}
+          path: runtime/group-persistence/group-persistence-compare.json
+          if-no-files-found: warn
