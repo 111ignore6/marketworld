@@ -58,8 +58,6 @@ def _actions(client: TestClient, buyer: str, seller: str, pairs: int) -> dict[st
 
 
 def compare(root: Path, *, pairs: int = 500, repeats: int = 3) -> dict[str, Any]:
-    # Import with MARKETWORLD_DATABASE_PATH=:memory: in benchmark invocations
-    # to avoid the existing default V8 module-level application file.
     from marketworld.api.app import create_app
 
     if not 1 <= pairs <= 10000 or not 1 <= repeats <= 5:
@@ -111,7 +109,9 @@ def compare(root: Path, *, pairs: int = 500, repeats: int = 3) -> dict[str, Any]
                         store.close()
                 else:
                     started = time.perf_counter()
-                    with TestClient(create_app(v10_path=path)) as client:
+                    with TestClient(create_app(
+                        v10_path=path, action_group_size=1, action_wait_seconds=0,
+                    )) as client:
                         startup = time.perf_counter() - started
                         sample = _actions(client, buyer, seller, pairs)
                     recovered = recover_hybrid(path)

@@ -27,15 +27,20 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,storage-next]"
-      - run: python -m pytest -q tests/test_api.py tests/test_v10_api.py tests/test_v10_operator.py tests/test_v10_init.py
+      - run: python -m pytest -q tests/test_api.py tests/test_v10_api.py tests/test_v10_operator.py tests/test_v10_init.py tests/test_action_admission.py tests/test_v10_admission.py
       - run: >-
           python -m marketworld.benchmarks.v10_http_compare
           --workdir runtime/v10-http --pairs 500 --repeats 3
+      - run: >-
+          python -m marketworld.benchmarks.http_admission_compare
+          --workdir runtime/http-admission --pairs 500 --workers 8 --repeats 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: v10-http-${{ matrix.os }}
-          path: runtime/v10-http/v10-http.json
+          path: |
+            runtime/v10-http/v10-http.json
+            runtime/http-admission/http-admission.json
           retention-days: 7
           if-no-files-found: warn
       - name: Publish diagnostic run pointer
