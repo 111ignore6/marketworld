@@ -1,6 +1,8 @@
 """Independent hybrid append, sealed head, replay and cross-tier idempotency."""
 
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
@@ -130,3 +132,83 @@ def test_standalone_seal_rolls_back_after_deleting_first_range(
         assert db.execute("SELECT last_sequence FROM sealed_prefix").fetchone()[0] == 8
     # SQLite may change header bookkeeping, so compare logical state as above.
     assert len(candidate.read_bytes()) == len(before)
+
+def test_standalone_seal_and_token_publication_survive_process_exit(tmp_path: Path) -> None:
+    from marketworld.benchmarks.profile import run_profile
+    from marketworld.storage.anchor_state import load_anchor, publish_anchor
+
+    run_id = "profile-persisted"
+    key = b"v" * 32
+    source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
+    state = tmp_path / "state.db"
+    run_profile(source, pairs=16)
+    build_hybrid_direct(source, candidate, run_id, through_sequence=8, compact=True)
+    initial = create_incremental_anchor(source, candidate, run_id, key=key)
+    source.rename(tmp_path / "retained.db")
+    publish_anchor(state, initial, expected=None, key=key)
+    original = recover_hybrid(candidate)
+    child = """
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+from marketworld.storage import anchor_state, hybrid_writer
+
+candidate, state = map(Path, sys.argv[1:3])
+phase = sys.argv[3]
+key = b"v" * 32
+old = anchor_state.load_anchor(state, key=key)
+if phase == "candidate_before":
+    original_advance = hybrid_writer._advance_seal_anchor
+    def advance_then_exit(*args):
+        original_advance(*args)
+        os._exit(73)
+    hybrid_writer._advance_seal_anchor = advance_then_exit
+
+report = hybrid_writer.seal_hybrid_hot(
+    candidate, "profile-persisted", through_sequence=20, block_rows=4,
+    anchor_token=old, key=key,
+)
+if phase == "candidate_after":
+    os._exit(73)
+
+class ExitAtCommit(sqlite3.Connection):
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None and phase == "publication_before":
+            os._exit(73)
+        result = super().__exit__(exc_type, exc, tb)
+        if exc_type is None and phase == "publication_after":
+            os._exit(73)
+        return result
+
+connect = sqlite3.connect
+sqlite3.connect = lambda *args, **kwargs: connect(*args, factory=ExitAtCommit, **kwargs)
+anchor_state.publish_anchor(state, report["anchor_token"], expected=old, key=key)
+"""
+    for phase, prefix in (
+        ("candidate_before", 8), ("candidate_after", 20),
+        ("publication_before", 20), ("publication_after", 20),
+    ):
+        result = subprocess.run(
+            [sys.executable, "-c", child, str(candidate), str(state), phase],
+            check=False, timeout=30,
+        )
+        assert result.returncode == 73
+        if phase == "candidate_before":
+            with pytest.raises(StorageError, match="writer lock"):
+                seal_hybrid_hot(candidate, run_id, through_sequence=20)
+            # The child has exited and this test owns the isolated candidate.
+            candidate.with_name(candidate.name + ".writer-lock").rmdir()
+        with closing(sqlite3.connect(candidate)) as db:
+            assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert db.execute("SELECT last_sequence FROM sealed_prefix").fetchone() == (prefix,)
+        assert recover_hybrid(candidate) == original
+        token = load_anchor(state, key=key)
+        if phase != "publication_after":
+            assert token == initial
+        else:
+            assert decode_anchor(token, key).through_sequence == 20
+            assert build_append_consistency(
+                build_proof_nodes(candidate, token, key=key), initial, token, key=key,
+            )
