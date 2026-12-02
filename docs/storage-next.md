@@ -521,3 +521,74 @@ default, V10 schema unchanged. Next: confirm recovery results, profile
 remaining canonical event verification and checkpoint reconstruction,
 then compare existing Rust column kernel with a C/C++ alternative only for
 measured hotspots. Do not add required toolchains or a new format prematurely.
+
+
+### Explicit V10 HTTP backend and operator lifecycle (2026-12-02)
+
+V10 remains the active optimization line. The existing FastAPI v1 participant
+protocol now supports a separately selected V10 single-run database. V8
+remains the default; no conversion or fallback occurs at V10 startup.
+Construct the V10 from a prepared, started V8 experiment using the explicit
+CLI, preserving the participant bearer tokens and source database. For local
+experiments use PowerShell (replace the database path):
+
+```powershell
+$env:MARKETWORLD_BACKEND = "v10"
+$env:MARKETWORLD_DATABASE_PATH = "runtime/v10.db"
+# Optional: use a distinct random operator secret, retained only for this session.
+$env:MARKETWORLD_OPERATOR_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(32))"
+python -m uvicorn marketworld.api.app:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+No operator routes are registered without the separate 32–512 character
+operator credential. Never reuse a participant credential for this purpose;
+do not log or put secrets in URLs. Use the usual Authorization: Bearer header
+with participant tokens on existing observation, order, cancel, own-order,
+fill and receipt endpoints. The separate operator token authorizes:
+`GET /api/v1/operator/run`,
+`POST /api/v1/operator/advance` (JSON until_tick, max_events default 1000,
+bounded 1..10000),
+`POST /api/v1/operator/pause`,
+`POST /api/v1/operator/resume`,
+`POST /api/v1/operator/checkpoint`, and
+`GET /api/v1/operator/evaluation/{participant_id}` (completed, equity-sampled
+experiment only). Independent metrics remain uncombined.
+
+The V10 lifespan opens a FULL/DELETE writer under the existing cooperative
+directory lock, verifies schema 10 and exact single-run identity, performs
+full recovery before serving, and releases the lock on normal shutdown.
+Requests serialize through the gateway lock; reads pin a SQLite snapshot,
+writes use an outer durable action-group transaction, and both check
+data_version and committed head. HTTP responses are returned only after
+successful write commit. Invalid authorization, preflight conflicts and
+ordinary durable rejected receipts preserve their protocol meaning; unexpected
+storage failures invalidate the service and return generic 503 rather than
+speculative receipts or internals. Health checks readiness. V10 request ID
+and integer bounds are checked before mutation. Explicit operator checkpoints
+are used instead of auto-checkpointing in this first service integration.
+
+Operate one process, one worker, no reload, on loopback; this is not a
+publicly hardened multi-tenant service. Exclude external writers and file
+replacement. Cooperating lock directories can survive abrupt process death;
+operator must confirm no live writer and recover before removing a stale
+lock. Stop the service before offline seal/export. Direct V10 creation,
+service-owned sealing/anchor publication, multi-run orchestration, background
+maintenance, HTTP batching, admission scheduling, TLS, rate limits, request
+size limits and operator token rotation are not implemented here. Neither
+new compact sidecars nor Rust are required or made authoritative by the HTTP
+adapter. To resume a V8 service, explicitly set MARKETWORLD_BACKEND=v8 and
+point MARKETWORLD_DATABASE_PATH at the correct V8 file.
+
+The real-candidate regressions cover authorization separation, matching,
+idempotent retry/conflict, private order/fills/receipts, pause/resume/advance,
+checkpoint, completed-run metrics, offline seal and restart, writer lock
+exclusion, wrong schema, external same-head mutation and injected write
+failure. A bounded two-platform workflow runs existing API and new V10 API/CLI
+tests, then compares V8 versus V10 on identical source copies with equal
+DELETE/FULL durability using in-process TestClient: 500 matched pairs,
+three alternating repetitions. Record startup, request p50/p95, action
+throughput, file size and exact final semantic fingerprint. This excludes
+network transport and uses small initial history; no HTTP batch coalescing.
+No latest execution result available because checkout DNS fails in this
+development environment; code and test definitions are committed, not
+certified. V8 stays default. See docs/roadmap.md for remaining product gates.
