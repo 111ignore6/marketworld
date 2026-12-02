@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from marketworld.storage.locator_filter import BlockedBloom
-from marketworld.storage.segmented_locator import SegmentedLocator
+from marketworld.storage.segmented_locator import SegmentedLocator, _candidate_batch
 
 
 class FilteredLocator:
@@ -37,3 +39,13 @@ class FilteredLocator:
             if len(result) > limit:
                 raise ValueError("filtered locator collision budget exceeded")
         return tuple(result)
+
+
+    def candidates_many(
+        self, fingerprints: Sequence[bytes], *, limit: int = 64,
+    ) -> tuple[tuple[int, ...], ...]:
+        def include(index: int, fp: bytes) -> bool:
+            bloom = self._filters[index]
+            return bloom is None or bloom.may_contain(fp)
+
+        return _candidate_batch(self._snapshot.segments, fingerprints, limit, include)
