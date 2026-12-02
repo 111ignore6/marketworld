@@ -1,0 +1,524 @@
+{
+  "commit": "3d2f2f4",
+  "platform": "Windows",
+  "cpu": "i5-13500H",
+  "memory_gib": 16,
+  "runs": [
+    {
+      "workload": "matched-source-growth",
+      "actions": 40000,
+      "initial_history_actions": 25000,
+      "fixed_delta_actions": 5000,
+      "indexed_verification": {
+        "rounds": [
+          {
+            "through_sequence": 30007,
+            "sync_wall_seconds": 0.3092088000266813,
+            "sync_cpu_seconds": 0.3125,
+            "seal_wall_seconds": 0.5481196999899112,
+            "seal_cpu_seconds": 0.53125,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          {
+            "through_sequence": 35009,
+            "sync_wall_seconds": 0.30556839995551854,
+            "sync_cpu_seconds": 0.296875,
+            "seal_wall_seconds": 0.550858500006143,
+            "seal_cpu_seconds": 0.546875,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          {
+            "through_sequence": 40011,
+            "sync_wall_seconds": 0.3175490999710746,
+            "sync_cpu_seconds": 0.3125,
+            "seal_wall_seconds": 0.5674248000141233,
+            "seal_cpu_seconds": 0.5625,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          }
+        ],
+        "final_audit_wall_seconds": 6.039595500042196,
+        "final_audit_cpu_seconds": 6.03125,
+        "database_bytes": 7122944
+      },
+      "final_state": {
+        "profile-persisted": {
+          "status": "running",
+          "current_tick": 3,
+          "market_revision": 40000,
+          "head_sequence": 40011,
+          "state_fingerprint": "15f731ff39cb2ded05a8eb8f1f23e7723c15f12ce952d9ee775eb5101b6c5f78"
+        }
+      },
+      "rounds": 3,
+      "block_rows": 1024,
+      "locator_range_index": {
+        "enabled": true,
+        "build_wall_seconds": 0.028246100002434105,
+        "build_cpu_seconds": 0.03125
+      },
+      "initial_head_sequence": 25005,
+      "initial_sealed_prefix": 25005,
+      "timeline_head_sequence": 40011,
+      "source_generation": {
+        "initial_wall_seconds": 3.738219699996989,
+        "initial_cpu_seconds": 3.3125,
+        "appended_rounds_wall_seconds": 5.076778500049841,
+        "appended_rounds_cpu_seconds": 4.78125
+      },
+      "full_verification": {
+        "rounds": [
+          {
+            "through_sequence": 30007,
+            "sync_wall_seconds": 0.8785032000159845,
+            "sync_cpu_seconds": 0.875,
+            "seal_wall_seconds": 1.1313139999983832,
+            "seal_cpu_seconds": 1.140625,
+            "sync_appended_rows": 5002
+          },
+          {
+            "through_sequence": 35009,
+            "sync_wall_seconds": 1.0582346000010148,
+            "sync_cpu_seconds": 1.0625,
+            "seal_wall_seconds": 1.2991704000160098,
+            "seal_cpu_seconds": 1.296875,
+            "sync_appended_rows": 5002
+          },
+          {
+            "through_sequence": 40011,
+            "sync_wall_seconds": 1.211961599998176,
+            "sync_cpu_seconds": 1.203125,
+            "seal_wall_seconds": 1.6262924000038765,
+            "seal_cpu_seconds": 1.5625,
+            "sync_appended_rows": 5002
+          }
+        ],
+        "total_sync_and_seal_wall_seconds": 7.205476200033445,
+        "total_sync_and_seal_cpu_seconds": 7.140625
+      },
+      "anchored_verification": {
+        "anchor_bootstrap_wall_seconds": 2.759621499979403,
+        "anchor_bootstrap_cpu_seconds": 2.765625,
+        "rounds": [
+          {
+            "through_sequence": 30007,
+            "sync_wall_seconds": 0.3070727000012994,
+            "sync_cpu_seconds": 0.296875,
+            "seal_wall_seconds": 0.5356268000323325,
+            "seal_cpu_seconds": 0.53125,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          {
+            "through_sequence": 35009,
+            "sync_wall_seconds": 0.311450999986846,
+            "sync_cpu_seconds": 0.3125,
+            "seal_wall_seconds": 0.5460826000198722,
+            "seal_cpu_seconds": 0.546875,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          {
+            "through_sequence": 40011,
+            "sync_wall_seconds": 0.3183660000213422,
+            "sync_cpu_seconds": 0.3125,
+            "seal_wall_seconds": 0.5877580000087619,
+            "seal_cpu_seconds": 0.578125,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          }
+        ],
+        "total_sync_and_seal_wall_seconds": 2.606357100070454,
+        "total_sync_and_seal_cpu_seconds": 2.578125,
+        "total_with_bootstrap_wall_seconds": 5.365978600049857,
+        "total_with_bootstrap_cpu_seconds": 5.34375,
+        "final_full_audit_wall_seconds": 6.00084330001846,
+        "final_full_audit_cpu_seconds": 6.0,
+        "total_with_bootstrap_and_audit_wall_seconds": 11.366821900068317,
+        "full_rounds_vs_anchored_rounds_speedup": 2.764577501616593,
+        "full_rounds_vs_anchored_with_bootstrap_and_audit_speedup": 0.633904205008274
+      },
+      "exact_recovered_state_match": true,
+      "equal_final_database_bytes": true,
+      "database_bytes": {
+        "full": 5824512,
+        "anchored": 5824512
+      },
+      "rounds_detail": [
+        {
+          "round": 1,
+          "new_pairs": 2500,
+          "through_sequence": 30007,
+          "full": {
+            "through_sequence": 30007,
+            "sync_wall_seconds": 0.8785032000159845,
+            "sync_cpu_seconds": 0.875,
+            "seal_wall_seconds": 1.1313139999983832,
+            "seal_cpu_seconds": 1.140625,
+            "sync_appended_rows": 5002
+          },
+          "anchored": {
+            "through_sequence": 30007,
+            "sync_wall_seconds": 0.3070727000012994,
+            "sync_cpu_seconds": 0.296875,
+            "seal_wall_seconds": 0.5356268000323325,
+            "seal_cpu_seconds": 0.53125,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          "indexed": {
+            "through_sequence": 30007,
+            "sync_wall_seconds": 0.3092088000266813,
+            "sync_cpu_seconds": 0.3125,
+            "seal_wall_seconds": 0.5481196999899112,
+            "seal_cpu_seconds": 0.53125,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          }
+        },
+        {
+          "round": 2,
+          "new_pairs": 2500,
+          "through_sequence": 35009,
+          "anchored": {
+            "through_sequence": 35009,
+            "sync_wall_seconds": 0.311450999986846,
+            "sync_cpu_seconds": 0.3125,
+            "seal_wall_seconds": 0.5460826000198722,
+            "seal_cpu_seconds": 0.546875,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          "indexed": {
+            "through_sequence": 35009,
+            "sync_wall_seconds": 0.30556839995551854,
+            "sync_cpu_seconds": 0.296875,
+            "seal_wall_seconds": 0.550858500006143,
+            "seal_cpu_seconds": 0.546875,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          "full": {
+            "through_sequence": 35009,
+            "sync_wall_seconds": 1.0582346000010148,
+            "sync_cpu_seconds": 1.0625,
+            "seal_wall_seconds": 1.2991704000160098,
+            "seal_cpu_seconds": 1.296875,
+            "sync_appended_rows": 5002
+          }
+        },
+        {
+          "round": 3,
+          "new_pairs": 2500,
+          "through_sequence": 40011,
+          "indexed": {
+            "through_sequence": 40011,
+            "sync_wall_seconds": 0.3175490999710746,
+            "sync_cpu_seconds": 0.3125,
+            "seal_wall_seconds": 0.5674248000141233,
+            "seal_cpu_seconds": 0.5625,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          "full": {
+            "through_sequence": 40011,
+            "sync_wall_seconds": 1.211961599998176,
+            "sync_cpu_seconds": 1.203125,
+            "seal_wall_seconds": 1.6262924000038765,
+            "seal_cpu_seconds": 1.5625,
+            "sync_appended_rows": 5002
+          },
+          "anchored": {
+            "through_sequence": 40011,
+            "sync_wall_seconds": 0.3183660000213422,
+            "sync_cpu_seconds": 0.3125,
+            "seal_wall_seconds": 0.5877580000087619,
+            "seal_cpu_seconds": 0.578125,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          }
+        }
+      ],
+      "notes": [
+        "A live V8 source grows after each paired sync/seal round.",
+        "Full arm runs full suffix sync and full-prefix verification each round.",
+        "Anchored arm checks new source hash suffixes and seals new rows.",
+        "Bootstrap and final audit are separately reported and included in the total.",
+        "Candidate databases are temporary and removed after reporting.",
+        "Wall/CPU timings only; no process RSS or allocated-disk claim."
+      ]
+    },
+    {
+      "workload": "matched-source-growth",
+      "actions": 100000,
+      "initial_history_actions": 85000,
+      "fixed_delta_actions": 5000,
+      "indexed_verification": {
+        "rounds": [
+          {
+            "through_sequence": 90007,
+            "sync_wall_seconds": 0.33756460004951805,
+            "sync_cpu_seconds": 0.34375,
+            "seal_wall_seconds": 0.6304919000249356,
+            "seal_cpu_seconds": 0.625,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          {
+            "through_sequence": 95009,
+            "sync_wall_seconds": 0.31850049999775365,
+            "sync_cpu_seconds": 0.328125,
+            "seal_wall_seconds": 0.6291534999618307,
+            "seal_cpu_seconds": 0.625,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          {
+            "through_sequence": 100011,
+            "sync_wall_seconds": 0.3409931000205688,
+            "sync_cpu_seconds": 0.3125,
+            "seal_wall_seconds": 0.6333890000241809,
+            "seal_cpu_seconds": 0.609375,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          }
+        ],
+        "final_audit_wall_seconds": 16.09832979994826,
+        "final_audit_cpu_seconds": 16.078125,
+        "database_bytes": 16371712
+      },
+      "final_state": {
+        "profile-persisted": {
+          "status": "running",
+          "current_tick": 3,
+          "market_revision": 100000,
+          "head_sequence": 100011,
+          "state_fingerprint": "782394baba617dbcc89fdf181e81bc5a7388b7f2b7cb75acec4c99d465ea1b7c"
+        }
+      },
+      "rounds": 3,
+      "block_rows": 1024,
+      "locator_range_index": {
+        "enabled": true,
+        "build_wall_seconds": 0.10337620001519099,
+        "build_cpu_seconds": 0.09375
+      },
+      "initial_head_sequence": 85005,
+      "initial_sealed_prefix": 85005,
+      "timeline_head_sequence": 100011,
+      "source_generation": {
+        "initial_wall_seconds": 18.192824899975676,
+        "initial_cpu_seconds": 16.84375,
+        "appended_rounds_wall_seconds": 7.148595699924044,
+        "appended_rounds_cpu_seconds": 6.875
+      },
+      "full_verification": {
+        "rounds": [
+          {
+            "through_sequence": 90007,
+            "sync_wall_seconds": 3.092449299991131,
+            "sync_cpu_seconds": 3.078125,
+            "seal_wall_seconds": 3.3284657999756746,
+            "seal_cpu_seconds": 3.296875,
+            "sync_appended_rows": 5002
+          },
+          {
+            "through_sequence": 95009,
+            "sync_wall_seconds": 3.0220751000451855,
+            "sync_cpu_seconds": 3.015625,
+            "seal_wall_seconds": 3.3707952000549994,
+            "seal_cpu_seconds": 3.359375,
+            "sync_appended_rows": 5002
+          },
+          {
+            "through_sequence": 100011,
+            "sync_wall_seconds": 3.3132469999836758,
+            "sync_cpu_seconds": 3.3125,
+            "seal_wall_seconds": 3.688223499979358,
+            "seal_cpu_seconds": 3.6875,
+            "sync_appended_rows": 5002
+          }
+        ],
+        "total_sync_and_seal_wall_seconds": 19.815255900030024,
+        "total_sync_and_seal_cpu_seconds": 19.75
+      },
+      "anchored_verification": {
+        "anchor_bootstrap_wall_seconds": 13.267038699996192,
+        "anchor_bootstrap_cpu_seconds": 13.21875,
+        "rounds": [
+          {
+            "through_sequence": 90007,
+            "sync_wall_seconds": 0.3388251999858767,
+            "sync_cpu_seconds": 0.34375,
+            "seal_wall_seconds": 0.6635754000162706,
+            "seal_cpu_seconds": 0.640625,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          {
+            "through_sequence": 95009,
+            "sync_wall_seconds": 0.3334524999954738,
+            "sync_cpu_seconds": 0.296875,
+            "seal_wall_seconds": 0.6256150999688543,
+            "seal_cpu_seconds": 0.59375,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          {
+            "through_sequence": 100011,
+            "sync_wall_seconds": 0.3381447999854572,
+            "sync_cpu_seconds": 0.328125,
+            "seal_wall_seconds": 0.6635693999705836,
+            "seal_cpu_seconds": 0.65625,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          }
+        ],
+        "total_sync_and_seal_wall_seconds": 2.963182399922516,
+        "total_sync_and_seal_cpu_seconds": 2.859375,
+        "total_with_bootstrap_wall_seconds": 16.230221099918708,
+        "total_with_bootstrap_cpu_seconds": 16.078125,
+        "final_full_audit_wall_seconds": 15.80610310001066,
+        "final_full_audit_cpu_seconds": 15.796875,
+        "total_with_bootstrap_and_audit_wall_seconds": 32.03632419992937,
+        "full_rounds_vs_anchored_rounds_speedup": 6.687153615838219,
+        "full_rounds_vs_anchored_with_bootstrap_and_audit_speedup": 0.6185246402292842
+      },
+      "exact_recovered_state_match": true,
+      "equal_final_database_bytes": false,
+      "database_bytes": {
+        "full": 12894208,
+        "anchored": 12992512
+      },
+      "rounds_detail": [
+        {
+          "round": 1,
+          "new_pairs": 2500,
+          "through_sequence": 90007,
+          "full": {
+            "through_sequence": 90007,
+            "sync_wall_seconds": 3.092449299991131,
+            "sync_cpu_seconds": 3.078125,
+            "seal_wall_seconds": 3.3284657999756746,
+            "seal_cpu_seconds": 3.296875,
+            "sync_appended_rows": 5002
+          },
+          "anchored": {
+            "through_sequence": 90007,
+            "sync_wall_seconds": 0.3388251999858767,
+            "sync_cpu_seconds": 0.34375,
+            "seal_wall_seconds": 0.6635754000162706,
+            "seal_cpu_seconds": 0.640625,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          "indexed": {
+            "through_sequence": 90007,
+            "sync_wall_seconds": 0.33756460004951805,
+            "sync_cpu_seconds": 0.34375,
+            "seal_wall_seconds": 0.6304919000249356,
+            "seal_cpu_seconds": 0.625,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          }
+        },
+        {
+          "round": 2,
+          "new_pairs": 2500,
+          "through_sequence": 95009,
+          "anchored": {
+            "through_sequence": 95009,
+            "sync_wall_seconds": 0.3334524999954738,
+            "sync_cpu_seconds": 0.296875,
+            "seal_wall_seconds": 0.6256150999688543,
+            "seal_cpu_seconds": 0.59375,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          "indexed": {
+            "through_sequence": 95009,
+            "sync_wall_seconds": 0.31850049999775365,
+            "sync_cpu_seconds": 0.328125,
+            "seal_wall_seconds": 0.6291534999618307,
+            "seal_cpu_seconds": 0.625,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          "full": {
+            "through_sequence": 95009,
+            "sync_wall_seconds": 3.0220751000451855,
+            "sync_cpu_seconds": 3.015625,
+            "seal_wall_seconds": 3.3707952000549994,
+            "seal_cpu_seconds": 3.359375,
+            "sync_appended_rows": 5002
+          }
+        },
+        {
+          "round": 3,
+          "new_pairs": 2500,
+          "through_sequence": 100011,
+          "indexed": {
+            "through_sequence": 100011,
+            "sync_wall_seconds": 0.3409931000205688,
+            "sync_cpu_seconds": 0.3125,
+            "seal_wall_seconds": 0.6333890000241809,
+            "seal_cpu_seconds": 0.609375,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          },
+          "full": {
+            "through_sequence": 100011,
+            "sync_wall_seconds": 3.3132469999836758,
+            "sync_cpu_seconds": 3.3125,
+            "seal_wall_seconds": 3.688223499979358,
+            "seal_cpu_seconds": 3.6875,
+            "sync_appended_rows": 5002
+          },
+          "anchored": {
+            "through_sequence": 100011,
+            "sync_wall_seconds": 0.3381447999854572,
+            "sync_cpu_seconds": 0.328125,
+            "seal_wall_seconds": 0.6635693999705836,
+            "seal_cpu_seconds": 0.65625,
+            "sync_appended_rows": 5002,
+            "sync_verified_suffix_rows": 5002,
+            "seal_verified_suffix_rows": 5002
+          }
+        }
+      ],
+      "notes": [
+        "A live V8 source grows after each paired sync/seal round.",
+        "Full arm runs full suffix sync and full-prefix verification each round.",
+        "Anchored arm checks new source hash suffixes and seals new rows.",
+        "Bootstrap and final audit are separately reported and included in the total.",
+        "Candidate databases are temporary and removed after reporting.",
+        "Wall/CPU timings only; no process RSS or allocated-disk claim."
+      ]
+    }
+  ]
+}
