@@ -668,3 +668,21 @@ python -m marketworld.benchmarks.recovery_projection_compare --workdir runtime/r
 ```
 
 Next: confirm all pending CI, profile prefix lifecycle validation and journal restoration at increasing history lengths; study authenticated checkpoint commitments and session-bounded reuse only with explicit trust and fallback. Do not omit complete historical verification or economic checks merely to reduce scan count.
+
+
+## V10 single-engine HTTP acceptance and equal-durability baseline (2026-12-02)
+
+Confirmed workflow [46912203480](https://github.com/111ignore6/marketworld/actions/runs/46912203480), tested commit `e5d4083`. Linux job 143570394247 and Windows job 143570393705 both succeeded, each with 25 tests passed (one warning), covering API, V10 operator/init, trade/receipt isolation, online seal, restart and fault paths. Both same-source comparison reports have exact_semantic_state_match=true. No new large-scale or native certification implied.
+
+Each arm processes 500 matched pairs (1,000 sequential actions) per sample, three alternating samples. In-process TestClient, no network transport, no HTTP group coalescing, small initial sealed prefix. Both use DELETE/FULL durability; final verification outside timing. The median of the three per-sample throughput and latency statistics is:
+
+| Runner | Engine | actions/s | p50 ms | p95 ms | startup ms | final bytes |
+|---|---|---:|---:|---:|---:|---:|
+| Linux | V8 reference | 265.359 | 3.674 | 4.341 | 12.007 | 311296 |
+| Linux | V10 | 243.056 | 3.990 | 4.746 | 11.543 | 323584 |
+| Windows | V8 reference | 208.451 | 4.706 | 5.325 | 10.417 | 311296 |
+| Windows | V10 | 188.214 | 5.177 | 5.968 | 12.679 | 323584 |
+
+V10 throughput is 8.40% lower on Linux and 9.71% lower on Windows. For this intentionally small workload (only genesis sealed, trading tail hot), the hybrid metadata overhead is 12,288 bytes; do not extrapolate these file sizes to the million-action sealed-history test. Next profile request admission, auth and transaction boundaries; consider bounded group commit only after preserving participant isolation and deterministic execution.
+
+CI access recovery: commit `e5d4083` publishes trusted push run pointers as commit statuses; the mechanism was confirmed by reading both current workflow results and full failed-job logs. Quality run [46912203567](https://github.com/111ignore6/marketworld/actions/runs/46912203567) stopped on six Ruff diagnostics; `8618861` fixed them. Both runners in [46913112522](https://github.com/111ignore6/marketworld/actions/runs/46913112522) passed Ruff and exposed eight Mypy diagnostics; `4e70cd8` addresses those diagnostics. Full suite on that fix still pending at documentation time. No checks disabled or failure ignored.
