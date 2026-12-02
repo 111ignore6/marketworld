@@ -29,6 +29,10 @@ def test_filtered_equivalence(rounds: int) -> None:
         rng.getrandbits(64).to_bytes(8, "big") for _ in range(500)
     ]:
         assert filtered.candidates(fp, limit=4096) == snapshot.candidates(fp, limit=4096)
+    probes = [fp for fp, _ in snapshot.rows()][::31] + [b"x" * 8, b"\0" * 8]
+    assert filtered.candidates_many(probes, limit=4096) == snapshot.candidates_many(
+        probes, limit=4096,
+    )
     if rounds >= 7:
         with pytest.raises(ValueError):
             filtered.candidates(b"x" * 8)
