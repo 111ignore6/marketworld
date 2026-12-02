@@ -1,0 +1,144 @@
+"""Single-run V10 participant gateway with fenced, durable request boundaries."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from threading import RLock
+from typing import TypeVar
+
+from marketworld.market.models import Side
+from marketworld.participants.service import (
+    ActionReceipt,
+    AuthenticationError,
+    AuthorizationError,
+    FillFeedUnavailableError,
+    FillPage,
+    IdempotencyConflictError,
+    OpenOrderNotFoundError,
+    OwnOrderObservation,
+    ParticipantObservation,
+    ParticipantPrincipal,
+    ReceiptNotFoundError,
+    RunManager,
+    RunNotFoundError,
+)
+from marketworld.storage.action_locator import FINGERPRINT_VERSION
+from marketworld.storage.hybrid_writer import _HybridWriteStore, _operator_store
+from marketworld.storage.sqlite import StorageError
+
+_T = TypeVar("_T")
+
+
+class V10Gateway:
+    """One exclusive cooperative session; no public mutable manager escape."""
+
+    def __init__(self, store: _HybridWriteStore, manager: RunManager, run_id: str) -> None:
+        self._store = store
+        self._manager = manager
+        self._run_id = run_id
+        self._lock = RLock()
+        self._usable = True
+        self._data_version = store._connection.execute("PRAGMA data_version").fetchone()[0]
+
+    def _check(self) -> None:
+        db = self._store._connection
+        if not self._usable:
+            raise StorageError("V10 gateway requires restart")
+        if not db.in_transaction:
+            raise StorageError("V10 gateway requires a pinned transaction")
+        if db.execute("PRAGMA data_version").fetchone()[0] != self._data_version:
+            raise StorageError("external database commit detected")
+        self._manager.get_run(self._run_id)
+
+    def _read(self, operation: Callable[[], _T]) -> _T:
+        with self._lock:
+            try:
+                with self._store.snapshot():
+                    self._check()
+                    return operation()
+            except (
+                AuthenticationError, AuthorizationError, ReceiptNotFoundError,
+                OpenOrderNotFoundError, RunNotFoundError, FillFeedUnavailableError, ValueError,
+            ):
+                raise
+            except Exception as exc:
+                self._usable = False
+                raise StorageError("V10 read requires operator recovery") from exc
+
+    def _write(self, operation: Callable[[], _T]) -> _T:
+        with self._lock:
+            try:
+                with self._store.action_group():
+                    self._check()
+                    return operation()
+            except (AuthorizationError, IdempotencyConflictError, RunNotFoundError):
+                # These are checked before command execution by RunManager.
+                raise
+            except Exception as exc:
+                self._usable = False
+                raise StorageError("V10 write requires operator recovery") from exc
+
+    def close(self) -> None:
+        with self._lock:
+            self._usable = False
+
+    def ready(self) -> None:
+        self._read(lambda: None)
+
+    def authenticate(self, run_id: str, token: str) -> ParticipantPrincipal:
+        return self._read(lambda: self._manager.authenticate(run_id, token))
+
+    def observation(self, principal: ParticipantPrincipal) -> ParticipantObservation:
+        return self._read(lambda: self._manager.observation(principal))
+
+    def fills(
+        self, principal: ParticipantPrincipal, sequence: int, trade_index: int, limit: int,
+    ) -> FillPage:
+        return self._read(lambda: self._manager.fills(principal, sequence, trade_index, limit))
+
+    def own_order(self, principal: ParticipantPrincipal, order_id: str) -> OwnOrderObservation:
+        return self._read(lambda: self._manager.own_order(principal, order_id))
+
+    def receipt(self, principal: ParticipantPrincipal, action_id: str) -> ActionReceipt:
+        return self._read(lambda: self._manager.receipt(principal, action_id))
+
+    def submit_order(
+        self, principal: ParticipantPrincipal, action_id: str, order_id: str,
+        instrument_id: str, side: Side, price_ticks: int, quantity: int,
+        expected_revision: int | None = None,
+    ) -> ActionReceipt:
+        return self._write(lambda: self._manager.submit_order(
+            principal, action_id, order_id, instrument_id, side, price_ticks, quantity,
+            expected_revision,
+        ))
+
+    def cancel_order(
+        self, principal: ParticipantPrincipal, action_id: str, order_id: str,
+        expected_revision: int | None = None,
+    ) -> ActionReceipt:
+        return self._write(lambda: self._manager.cancel_order(
+            principal, action_id, order_id, expected_revision,
+        ))
+
+
+@contextmanager
+def open_v10_gateway(path: Path) -> Iterator[V10Gateway]:
+    """Acquire the operator lock and fully recover before accepting requests."""
+    with _operator_store(path) as store:
+        with store.snapshot():
+            db = store._connection
+            if db.execute("PRAGMA user_version").fetchone()[0] != FINGERPRINT_VERSION:
+                raise StorageError("V10 service requires schema 10")
+            rows = db.execute("SELECT run_id FROM runs LIMIT 2").fetchall()
+            if len(rows) != 1:
+                raise StorageError("V10 service requires exactly one run")
+            run_id = str(rows[0][0])
+            manager = RunManager(store)
+            manager.get_run(run_id)
+            gateway = V10Gateway(store, manager, run_id)
+        try:
+            yield gateway
+        finally:
+            gateway.close()
