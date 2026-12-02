@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
@@ -14,7 +16,7 @@ from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.scenarios.events import ScenarioEvent
 from marketworld.storage.archive import _destination, _publish
-from marketworld.storage.hybrid_direct import build_hybrid_direct
+from marketworld.storage.hybrid_candidate import _seal
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 
@@ -83,8 +85,8 @@ def initialize_v10(
 ) -> dict[str, object]:
     """Create, start and verify one run, then publish only its V10 file.
 
-    Reuse the existing genesis writer in a private disposable workspace.
-    No historical trading workload is copied and no V8 source is retained.
+    Reuse the shared hot-row schema in one private staged database.
+    Seal genesis in place; no source database or full clone is created.
     A process crash may leave the private workspace for operator cleanup.
     """
     instruments = tuple(
@@ -116,9 +118,8 @@ def initialize_v10(
     check_sidecars()
     tokens: dict[str, str] = {}
     with TemporaryDirectory(prefix=".mw-init-", dir=output.parent) as directory:
-        source = Path(directory) / "genesis.db"
         staged = Path(directory) / "v10.db"
-        store = SQLiteStore(source)
+        store = SQLiteStore(staged)
         try:
             manager = RunManager(store, checkpoint_interval_events=None)
             manager.create_run(config)
@@ -134,14 +135,19 @@ def initialize_v10(
                 ))
             manager.start_run(config.run_id)
             head = manager.checkpoint_run(config.run_id)
+            if not store.verify_hash_chain(config.run_id):
+                raise StorageError("invalid genesis evidence")
             expected = _state_fingerprint(
                 manager.get_run(config.run_id).export_state(include_journal=False),
             )
         finally:
             store.close()
-        build_hybrid_direct(
-            source, staged, config.run_id, through_sequence=head, codec=codec, compact=True,
-        )
+        with closing(sqlite3.connect(staged, isolation_level=None)) as db:
+            if db.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+                raise StorageError("V10 initialization requires DELETE journal")
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA synchronous=FULL")
+            _seal(db, config.run_id, head, 1024, codec, compact=True)
         report = recover_hybrid(staged)
         recovered = report["runs"][config.run_id]
         if (

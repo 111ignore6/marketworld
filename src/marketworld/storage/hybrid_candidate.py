@@ -13,6 +13,7 @@ from itertools import zip_longest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from marketworld.storage import action_locator
 from marketworld.storage.archive import _destination, _publish, _verify_database
 from marketworld.storage.archive_next import (
     INSERT_BATCH_BYTES,
@@ -71,7 +72,7 @@ DDL = (
 
 
 def _seal(db: sqlite3.Connection, run_id: str, through: int,
-          block_rows: int, codec: str) -> int:
+          block_rows: int, codec: str, *, compact: bool = False) -> int:
     """One candidate transaction: publish blocks, locators and remove duplicate rows."""
     db.execute("BEGIN IMMEDIATE")
     try:
@@ -86,8 +87,14 @@ def _seal(db: sqlite3.Connection, run_id: str, through: int,
         ).fetchone()
         if anchor is None:
             raise SealError("missing seal boundary")
-        for statement in DDL:
+        for statement in DDL[:2]:
             db.execute(statement)
+        if compact:
+            from marketworld.storage.compact_locator import DDL as FINGERPRINT_DDL
+
+            db.execute(FINGERPRINT_DDL)
+        else:
+            db.execute(DDL[2])
         db.execute("INSERT INTO sealed_prefix VALUES (?,?,?)", (run_id, through, anchor[0]))
         count = 0
         for first in range(1, through + 1, block_rows):
@@ -100,12 +107,25 @@ def _seal(db: sqlite3.Connection, run_id: str, through: int,
             )
             count += 1
         # Preserve exact original key equality/collation, including rejected actions.
-        db.execute(
-            "INSERT INTO sealed_actions SELECT run_id,participant_id,action_id,sequence "
-            "FROM timeline WHERE run_id=? AND sequence<=? "
-            "AND participant_id IS NOT NULL AND action_id IS NOT NULL",
-            (run_id, through),
-        )
+        if compact:
+            keys = db.execute(
+                "SELECT run_id,participant_id,action_id,sequence FROM timeline "
+                "WHERE run_id=? AND sequence<=? "
+                "AND participant_id IS NOT NULL AND action_id IS NOT NULL",
+                (run_id, through),
+            )
+            db.executemany(
+                "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
+                ((rid, action_locator.action_fingerprint(pid, aid), seq)
+                 for rid, pid, aid, seq in keys),
+            )
+        else:
+            db.execute(
+                "INSERT INTO sealed_actions SELECT run_id,participant_id,action_id,sequence "
+                "FROM timeline WHERE run_id=? AND sequence<=? "
+                "AND participant_id IS NOT NULL AND action_id IS NOT NULL",
+                (run_id, through),
+            )
         # V8 action_trades references timeline ON DELETE CASCADE. Delete only in
         # the isolated copy after all blocks and locators have been written.
         removed = db.execute(
@@ -122,7 +142,8 @@ def _seal(db: sqlite3.Connection, run_id: str, through: int,
         ).fetchone()
         if current != head:
             raise SealError("sealing changed committed run head")
-        db.execute("PRAGMA user_version=9")
+        version = action_locator.FINGERPRINT_VERSION if compact else 9
+        db.execute(f"PRAGMA user_version={version}")
         db.commit()
         return count
     except BaseException:

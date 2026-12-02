@@ -1,6 +1,8 @@
 """Single-authority V10 initialization and refusal to overwrite user data."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -38,6 +40,13 @@ def test_init_only_retains_v10_and_serves(
     report = json.loads(capsys.readouterr().out)
     assert report["verified"] and report["retained_v8_source"] is False
     assert set(tmp_path.iterdir()) == {config, output}
+    with closing(sqlite3.connect(output)) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 10
+        assert db.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM sealed_prefix").fetchone()[0] == 1
+        assert db.execute(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE name='sealed_actions'"
+        ).fetchone()[0] == 0
     tokens = report["participant_tokens"]
     monkeypatch.setenv("MARKETWORLD_DATABASE_PATH", str(output))
     for _ in range(2):
