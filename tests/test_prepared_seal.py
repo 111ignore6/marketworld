@@ -55,3 +55,42 @@ def test_prepared_publish_rejects_stale_or_tampered(
         with pytest.raises(SealError):
             writer.publish_prepared(plan)
     assert recover_hybrid(path) == before
+
+
+def test_publish_exact_source_check_rolls_back_even_after_first_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.storage import hybrid_writer
+
+    path, buyer, _ = candidate(tmp_path)
+    with open_group_writer(path, RUN) as writer:
+        writer.commit(tuple(
+            Submit(buyer, f"bid-{i}", f"bid-{i}", "ACME", Side.BUY, 100, 1)
+            for i in range(3)
+        ))
+        head = writer.checkpoint()
+        plan = writer.prepare_seal(through_sequence=head, block_rows=1)
+        before = recover_hybrid(path)
+        original = hybrid_writer.verify_prepared_block
+
+        def inject(db, block):
+            if block.first_sequence == plan.prefix + 2:
+                # Metadata is outside the event hash; exact row comparison
+                # must reject this change even when semantic hash is intact.
+                db.execute("UPDATE timeline SET created_at=? WHERE sequence=?",
+                           ("changed", block.first_sequence))
+            return original(db, block)
+
+        monkeypatch.setattr(hybrid_writer, "verify_prepared_block", inject)
+        with pytest.raises(SealError, match="differs from current source"):
+            writer.publish_prepared(plan)
+    assert recover_hybrid(path) == before
+    with open_group_writer(path, RUN) as writer:
+        with writer._store.snapshot():
+            db = writer._store._connection
+            assert db.execute("SELECT last_sequence FROM sealed_prefix").fetchone()[0] == (
+                plan.prefix
+            )
+            assert db.execute(
+                "SELECT COUNT(*) FROM timeline WHERE created_at='changed'",
+            ).fetchone()[0] == 0
