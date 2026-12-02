@@ -339,6 +339,16 @@ def create_app(
             selected.resume()
             return {"status": "running"}
 
+        @app.get("/api/v1/operator/evaluation/{participant_id}", tags=["operator"])
+        def operator_evaluation(
+            participant_id: str,
+            selected: Annotated[V10Gateway, Depends(operator_gateway)],
+        ) -> dict[str, object]:
+            try:
+                return selected.evaluate(participant_id)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+
         @app.post("/api/v1/operator/checkpoint", tags=["operator"])
         def operator_checkpoint(
             selected: Annotated[V10Gateway, Depends(operator_gateway)],
