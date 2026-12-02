@@ -1,0 +1,63 @@
+{
+  "system": "Windows",
+  "sqlite": "3.42.0",
+  "python": "3.12.0",
+  "blocks": 250,
+  "database_bytes": 2854912,
+  "samples": [
+    {
+      "sequence": 1,
+      "ordinal": 0,
+      "peak_headers": 128,
+      "peak_offset": 0,
+      "sibling_bytes": 224,
+      "target_payload_bytes": 5594,
+      "full_peak_payload_bytes": 661886,
+      "wall_seconds_median": {
+        "scan": 0.002809550001984462,
+        "nodes": 0.0015442500298377126
+      }
+    },
+    {
+      "sequence": 8000,
+      "ordinal": 124,
+      "peak_headers": 128,
+      "peak_offset": 0,
+      "sibling_bytes": 224,
+      "target_payload_bytes": 5165,
+      "full_peak_payload_bytes": 661886,
+      "wall_seconds_median": {
+        "scan": 0.0028578999917954206,
+        "nodes": 0.0015118500159587711
+      }
+    },
+    {
+      "sequence": 8193,
+      "ordinal": 128,
+      "peak_headers": 64,
+      "peak_offset": 128,
+      "sibling_bytes": 192,
+      "target_payload_bytes": 5169,
+      "full_peak_payload_bytes": 330906,
+      "wall_seconds_median": {
+        "scan": 0.0032929499866440892,
+        "nodes": 0.0015542999899480492
+      }
+    },
+    {
+      "sequence": 16000,
+      "ordinal": 249,
+      "peak_headers": 2,
+      "peak_offset": 248,
+      "sibling_bytes": 32,
+      "target_payload_bytes": 5164,
+      "full_peak_payload_bytes": 10341,
+      "wall_seconds_median": {
+        "scan": 0.0052002500160597265,
+        "nodes": 0.0016717000107746571
+      }
+    }
+  ],
+  "node_digest_bytes": 15808,
+  "node_build_seconds": 0.0035726999631151557
+}

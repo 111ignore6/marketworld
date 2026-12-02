@@ -1,6 +1,7 @@
 """Historical block inclusion against the existing authenticated MMR frontier."""
 
 import sqlite3
+from bisect import bisect_left
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
@@ -103,8 +104,79 @@ def _build_proof(leaves: Iterable[bytes], ordinal: int, anchor: PrefixAnchor) ->
     return BlockInclusion(ordinal, tuple(node for node in siblings if node is not None))
 
 
+@dataclass(frozen=True, slots=True)
+class ProofNodes:
+    """Rebuildable in-memory index for one authenticated prefix."""
+
+    anchor: PrefixAnchor
+    starts: tuple[int, ...]
+    levels: tuple[bytes, ...]
+
+    @property
+    def digest_bytes(self) -> int:
+        return sum(map(len, self.levels))
+
+    def proof(self, first: int) -> BlockInclusion:
+        ordinal = bisect_left(self.starts, first)
+        if ordinal == len(self.starts) or self.starts[ordinal] != first:
+            raise SealError("block start absent from proof index")
+        _, height, _ = _peak(self.anchor, ordinal)
+        siblings = []
+        for level in range(height):
+            offset = ((ordinal >> level) ^ 1) * 32
+            siblings.append(self.levels[level][offset:offset + 32])
+        return BlockInclusion(ordinal, tuple(siblings))
+
+
+def build_proof_nodes(path: Path, token: bytes, *, key: bytes) -> ProofNodes:
+    """Check directory peaks once and pack complete subtrees into fixed-width arrays."""
+    anchor = decode_anchor(token, key)
+    if anchor.block_count > 100_000:
+        raise SealError("proof index exceeds 100,000 block budget")
+    starts: list[int] = []
+    leaves = bytearray()
+    expected_first = 1
+    uri = path.resolve(strict=True).as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.execute("BEGIN")
+        if db.execute("PRAGMA user_version").fetchone() != (anchor.version,):
+            raise SealError("candidate version differs from anchor")
+        for first, last, digest in db.execute(
+            "SELECT first_sequence,last_sequence,digest FROM sealed_blocks "
+            "WHERE run_id=? AND first_sequence<=? ORDER BY first_sequence",
+            (anchor.run_id, anchor.through_sequence),
+        ):
+            if (
+                len(starts) >= anchor.block_count or first != expected_first
+                or not first <= last <= anchor.through_sequence
+                or not isinstance(digest, bytes) or len(digest) != 32
+            ):
+                raise SealError("invalid authenticated proof directory")
+            starts.append(first)
+            leaves.extend(_leaf_digest(anchor.run_id, anchor.version, first, last, digest))
+            expected_first = last + 1
+    if len(starts) != anchor.block_count or expected_first != anchor.through_sequence + 1:
+        raise SealError("incomplete authenticated proof directory")
+    levels = [bytes(leaves)]
+    while len(levels[-1]) >= 64:
+        data = levels[-1]
+        levels.append(b"".join(
+            _parent(data[i:i + 32], data[i + 32:i + 64])
+            for i in range(0, len(data) - 63, 64)
+        ))
+    offset = 0
+    for level in reversed(range(len(anchor.frontier))):
+        peak = anchor.frontier[level]
+        if peak is not None:
+            node = (offset >> level) * 32
+            if levels[level][node:node + 32] != peak:
+                raise SealError("proof directory does not match authenticated peak")
+            offset += 1 << level
+    return ProofNodes(anchor, tuple(starts), tuple(levels))
+
+
 def read_authenticated_block(
-    path: Path, sequence: int, token: bytes, *, key: bytes,
+    path: Path, sequence: int, token: bytes, *, key: bytes, nodes: ProofNodes | None = None,
 ) -> tuple[RangeBlock, BlockInclusion]:
     """Read one sealed block from a pinned snapshot and authenticate it against the token."""
     anchor = decode_anchor(token, key)
@@ -123,25 +195,31 @@ def read_authenticated_block(
         if target is None or not target[0] <= sequence <= target[1] <= anchor.through_sequence:
             raise SealError("missing authenticated block range")
         first = target[0]
-        ordinal = db.execute(
-            "SELECT count(*) FROM sealed_blocks WHERE run_id=? AND first_sequence<?",
-            (anchor.run_id, first),
-        ).fetchone()[0]
-        start, height, _ = _peak(anchor, ordinal)
+        if nodes is not None:
+            if nodes.anchor != anchor:
+                raise SealError("proof index belongs to a different anchor")
+            proof = nodes.proof(first)
+        else:
+            ordinal = db.execute(
+                "SELECT count(*) FROM sealed_blocks WHERE run_id=? AND first_sequence<?",
+                (anchor.run_id, first),
+            ).fetchone()[0]
+            start, height, _ = _peak(anchor, ordinal)
 
-        def leaves() -> Iterable[bytes]:
-            for lo, hi, digest in db.execute(
-                "SELECT first_sequence,last_sequence,digest FROM sealed_blocks "
-                "WHERE run_id=? AND first_sequence<=? ORDER BY first_sequence LIMIT ? OFFSET ?",
-                (anchor.run_id, anchor.through_sequence, 1 << height, start),
-            ):
-                if not 1 <= lo <= hi <= anchor.through_sequence or not isinstance(digest, bytes):
-                    raise SealError("invalid block header")
-                if len(digest) != 32:
-                    raise SealError("invalid block digest length")
-                yield _leaf_digest(anchor.run_id, anchor.version, lo, hi, digest)
+            def leaves() -> Iterable[bytes]:
+                for lo, hi, digest in db.execute(
+                    "SELECT first_sequence,last_sequence,digest FROM sealed_blocks "
+                    "WHERE run_id=? AND first_sequence<=? ORDER BY first_sequence LIMIT ? OFFSET ?",
+                    (anchor.run_id, anchor.through_sequence, 1 << height, start),
+                ):
+                    if (not 1 <= lo <= hi <= anchor.through_sequence
+                            or not isinstance(digest, bytes)):
+                        raise SealError("invalid block header")
+                    if len(digest) != 32:
+                        raise SealError("invalid block digest length")
+                    yield _leaf_digest(anchor.run_id, anchor.version, lo, hi, digest)
 
-        proof = _build_proof(leaves(), ordinal, anchor)
+            proof = _build_proof(leaves(), ordinal, anchor)
         row = db.execute(
             f"SELECT {FIELDS} FROM sealed_blocks WHERE run_id=? AND first_sequence=? "
             "AND length(timeline)<=? AND length(trades)<=?",

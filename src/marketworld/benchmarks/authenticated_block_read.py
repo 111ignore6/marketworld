@@ -11,7 +11,7 @@ from contextlib import closing
 from pathlib import Path
 
 from marketworld.benchmarks.profile import run_profile
-from marketworld.storage.anchor_proof import _peak, read_authenticated_block
+from marketworld.storage.anchor_proof import _peak, build_proof_nodes, read_authenticated_block
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.incremental_anchor import create_incremental_anchor, decode_anchor
 
@@ -31,14 +31,24 @@ def main() -> None:
         key = bytes(32)
         token = create_incremental_anchor(source, candidate, RUN, key=key)
         anchor = decode_anchor(token, key)
+        started = time.perf_counter()
+        nodes = build_proof_nodes(candidate, token, key=key)
+        build_seconds = time.perf_counter() - started
         with closing(sqlite3.connect(candidate)) as db:
             for sequence in (1, 8000, 8193, 16000):
-                timings = []
-                read_authenticated_block(candidate, sequence, token, key=key)
-                for _ in range(7):
-                    start = time.perf_counter()
-                    block, proof = read_authenticated_block(candidate, sequence, token, key=key)
-                    timings.append(time.perf_counter() - start)
+                timings: dict[str, list[float]] = {"scan": [], "nodes": []}
+                expected = read_authenticated_block(candidate, sequence, token, key=key)
+                for trial in range(8):
+                    for arm in list(timings)[::1 if trial % 2 == 0 else -1]:
+                        start = time.perf_counter()
+                        actual = read_authenticated_block(
+                            candidate, sequence, token, key=key,
+                            nodes=nodes if arm == "nodes" else None,
+                        )
+                        timings[arm].append(time.perf_counter() - start)
+                        if actual != expected:
+                            raise RuntimeError("indexed proof differs from scan")
+                block, proof = expected
                 offset, height, _ = _peak(anchor, proof.ordinal)
                 full_payload = db.execute(
                     "SELECT sum(bytes) FROM (SELECT length(timeline)+length(trades) AS bytes "
@@ -50,11 +60,12 @@ def main() -> None:
                     "peak_offset": offset, "sibling_bytes": len(proof.siblings) * 32,
                     "target_payload_bytes": len(block.timeline) + len(block.trades),
                     "full_peak_payload_bytes": full_payload,
-                    "wall_seconds_median": statistics.median(timings),
+                    "wall_seconds_median": {k: statistics.median(v) for k, v in timings.items()},
                 })
         result = {"system": platform.system(), "sqlite": sqlite3.sqlite_version,
                   "python": platform.python_version(), "blocks": anchor.block_count,
-                  "database_bytes": candidate.stat().st_size, "samples": samples}
+                  "database_bytes": candidate.stat().st_size, "samples": samples,
+                  "node_digest_bytes": nodes.digest_bytes, "node_build_seconds": build_seconds}
     print(json.dumps(result, indent=2))
 
 

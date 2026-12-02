@@ -124,16 +124,27 @@ os._exit(17)
         load_anchor(state, key=KEY)
 
 def test_read_authenticated_sequence_from_candidate(tmp_path: Path) -> None:
-    from marketworld.storage.anchor_proof import read_authenticated_block
+    from marketworld.storage.anchor_proof import build_proof_nodes, read_authenticated_block
 
     source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
     run_profile(source, pairs=20)
     build_hybrid_direct(source, candidate, RUN, through_sequence=28, compact=True, block_rows=4)
     token = create_incremental_anchor(source, candidate, RUN, key=KEY)
+    nodes = build_proof_nodes(candidate, token, key=KEY)
     for sequence in (1, 4, 5, 17, 24, 25, 28):
         block, proof = read_authenticated_block(candidate, sequence, token, key=KEY)
         assert block.first_sequence <= sequence <= block.last_sequence
         assert proof.ordinal == (sequence - 1) // 4
+        assert read_authenticated_block(candidate, sequence, token, key=KEY, nodes=nodes) == (
+            block, proof,
+        )
+    corrupt_nodes = replace(nodes, levels=(bytes(len(nodes.levels[0])), *nodes.levels[1:]))
+    with pytest.raises(SealError, match="does not match"):
+        read_authenticated_block(candidate, 1, token, key=KEY, nodes=corrupt_nodes)
+    wrong_anchor = replace(nodes.anchor, source_head_hash=bytes(32))
+    with pytest.raises(SealError, match="different anchor"):
+        read_authenticated_block(candidate, 1, token, key=KEY,
+                                 nodes=replace(nodes, anchor=wrong_anchor))
     for sequence in (0, 29):
         with pytest.raises(SealError):
             read_authenticated_block(candidate, sequence, token, key=KEY)
@@ -142,8 +153,10 @@ def test_read_authenticated_sequence_from_candidate(tmp_path: Path) -> None:
     # Unrelated payloads are neither decoded nor certified by a point read.
     read_authenticated_block(candidate, 1, token, key=KEY)
     with pytest.raises(ValueError):
-        read_authenticated_block(candidate, 5, token, key=KEY)
+        read_authenticated_block(candidate, 5, token, key=KEY, nodes=nodes)
     with closing(sqlite3.connect(candidate)) as db, db:
         db.execute("UPDATE sealed_blocks SET digest=zeroblob(32) WHERE first_sequence=5")
     with pytest.raises(SealError):
         read_authenticated_block(candidate, 1, token, key=KEY)
+    with pytest.raises(SealError):
+        build_proof_nodes(candidate, token, key=KEY)
