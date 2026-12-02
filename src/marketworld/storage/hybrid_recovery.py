@@ -247,23 +247,35 @@ class _HybridReadStore(SQLiteStore):
             fills = tuple(reader.trades(sequence, sequence)) if include_trades else ()
             return self._record(raw, fills, previous, include_trades)
 
+    def _action_record_from_reader(
+        self, reader: EvidenceReader, participant_id: str, action_id: str,
+    ) -> dict[str, object] | None:
+        raw = reader.action(participant_id, action_id)
+        if raw is None:
+            return None
+        sequence = cast(int, raw[1])
+        previous = None
+        if sequence > 1:
+            anchor = reader.timeline_at(sequence - 1)
+            if anchor is None:
+                raise StorageError("missing timeline predecessor")
+            previous = cast(bytes, anchor[12])
+        record = self._record(raw, tuple(reader.trades(sequence, sequence)), previous, True)
+        # Reuse the original evidence row and reader; preserve the V8 receipt contract.
+        return {
+            "run_id": reader.run_id, **{
+                key: value for key, value in record.items()
+                if key not in {"previous_hash", "event_hash", "hash_version"}
+            },
+        }
+
     def action_record(
         self, run_id: str, participant_id: str, action_id: str,
     ) -> dict[str, object] | None:
         with self._lock:
-            raw = self._reader(run_id).action(participant_id, action_id)
-            if raw is None:
-                return None
-            record = self.timeline_record(run_id, cast(int, raw[1]))
-            if record is None:
-                raise StorageError("action locator has no timeline record")
-            # Preserve V8 action_record's exact field contract.
-            return {
-                "run_id": run_id, **{
-                    key: value for key, value in record.items()
-                    if key not in {"previous_hash", "event_hash", "hash_version"}
-                },
-            }
+            return self._action_record_from_reader(
+                self._reader(run_id), participant_id, action_id,
+            )
 
     def iter_participant_registration_ids(
         self, run_id: str, through_sequence: int,

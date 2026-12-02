@@ -44,6 +44,7 @@ class _HybridWriteStore(_HybridReadStore):
         self._verified_registrations = None
         self._group_active = False
         self._group_failed = False
+        self._absent_probe: tuple[str, str, str, int] | None = None
         self._connection = sqlite3.connect(
             path.as_uri() + "?mode=rw", uri=True, timeout=5.0,
             isolation_level=None, check_same_thread=False,
@@ -74,6 +75,7 @@ class _HybridWriteStore(_HybridReadStore):
             raise
 
     def _clear_read_caches(self) -> None:
+        self._absent_probe = None
         self._admitted_reader = None
         self._markers.clear()
         self._verified_registrations = None
@@ -174,14 +176,25 @@ class _HybridWriteStore(_HybridReadStore):
         run_status: str | None = None, *, expected_head: int | None = None,
         known_absent: bool = False,
     ) -> int:
-        # The hot UNIQUE index cannot enforce uniqueness against sealed history.
+        # The hot UNIQUE index alone cannot enforce uniqueness against sealed history.
+        # Only an exact, single-use lookup in this same write group can skip the probe.
         if known_absent and expected_head is None:
             raise ValueError("known-absent action requires an expected head")
-        return super().record_action(
-            run_id, participant_id, action_id, action_type, tick, request_hash,
-            payload, accepted, response, trades, run_status,
-            expected_head=expected_head, known_absent=False,
-        )
+        with self._lock:
+            proof = self._absent_probe
+            self._absent_probe = None
+            admitted = (
+                known_absent and self._group_active and not self._group_failed
+                and self._connection.in_transaction
+                and proof == (run_id, participant_id, action_id, expected_head)
+            )
+            # The base writer still compares the expected head and actual tail anchor;
+            # a changed head cannot consume an old absence proof.
+            return super().record_action(
+                run_id, participant_id, action_id, action_type, tick, request_hash,
+                payload, accepted, response, trades, run_status,
+                expected_head=expected_head, known_absent=admitted,
+            )
 
     def verify_hash_chain(self, run_id: str) -> bool:
         with self.snapshot():
@@ -204,7 +217,12 @@ class _HybridWriteStore(_HybridReadStore):
         self, run_id: str, participant_id: str, action_id: str,
     ) -> dict[str, object] | None:
         with self.snapshot():
-            return super().action_record(run_id, participant_id, action_id)
+            self._absent_probe = None
+            reader = self._reader(run_id)
+            record = self._action_record_from_reader(reader, participant_id, action_id)
+            if record is None and self._group_active and not self._group_failed:
+                self._absent_probe = (run_id, participant_id, action_id, reader.head)
+            return record
 
     def iter_participant_registration_ids(
         self, run_id: str, through_sequence: int,

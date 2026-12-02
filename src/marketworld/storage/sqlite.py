@@ -520,8 +520,8 @@ class SQLiteStore:
                     event_hash, 4, self._timeline_now()
                 ),
             )
-            for index, trade in enumerate(trades):
-                connection.execute(
+            if trades:
+                connection.executemany(
                     """
                     INSERT INTO action_trades(
                         run_id, sequence, trade_index, trade_id, instrument_id,
@@ -530,10 +530,13 @@ class SQLiteStore:
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        run_id, sequence, index, trade["trade_id"], trade["instrument_id"],
-                        trade["buyer_id"], trade["seller_id"], trade["price_ticks"],
-                        trade["quantity"], trade["buy_order_id"], trade["sell_order_id"],
-                        trade["executed_at"]
+                        (
+                            run_id, sequence, index, trade["trade_id"], trade["instrument_id"],
+                            trade["buyer_id"], trade["seller_id"], trade["price_ticks"],
+                            trade["quantity"], trade["buy_order_id"], trade["sell_order_id"],
+                            trade["executed_at"]
+                        )
+                        for index, trade in enumerate(trades)
                     ),
                 )
             if run_status is not None:
