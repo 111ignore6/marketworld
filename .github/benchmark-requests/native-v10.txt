@@ -1,3 +1,4 @@
 2026-12-03: native complete V10 recovery and exact random evidence, 128/256/1024 rows, 12000 actions, three repeats.
 2026-12-03: adaptive native wide-word unpack, exact all widths and tail tests, V10 differential.
 2026-12-03: matched V8 versus Rust V10 256-row engine gate, FULL durability and lifecycle cost.
+2026-12-03: single-statement reader admission, phased infrastructure profile and bounded seal cadence.

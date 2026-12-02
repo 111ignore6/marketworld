@@ -92,17 +92,27 @@ class EvidenceReader:
     ) -> None:
         if not db.in_transaction:
             raise SealError("evidence reader requires a read transaction")
-        self.version: int = db.execute("PRAGMA user_version").fetchone()[0]
+        # A single VM invocation admits the exact current schema and reads the
+        # head/prefix. No layout certificate survives an action or transaction.
+        head = db.execute(
+            "SELECT r.head_sequence,r.head_hash,p.last_sequence,p.head_hash,"
+            "(SELECT user_version FROM pragma_user_version),"
+            "(SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
+            "AND name IN ('sealed_actions','sealed_action_fingerprints')),"
+            "(SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name IN ('sealed_actions','sealed_action_fingerprints') LIMIT 1) "
+            "FROM runs r LEFT JOIN sealed_prefix p ON p.run_id=r.run_id WHERE r.run_id=?",
+            (run_id,),
+        ).fetchone()
+        if head is None:
+            raise SealError("unknown run")
+        self.version: int = head[4]
         if self.version not in SUPPORTED_VERSIONS:
             raise SealError("evidence reader requires isolated hybrid schema v9 or v10")
         expected_locator = (
             "sealed_actions" if self.version == VERSION else "sealed_action_fingerprints"
         )
-        locator_tables = {row[0] for row in db.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' "
-            "AND name IN ('sealed_actions','sealed_action_fingerprints')"
-        )}
-        if locator_tables != {expected_locator}:
+        if head[5] != 1 or head[6] != expected_locator:
             raise SealError("hybrid action locator layout mismatch")
         self._locator_table = expected_locator
         self.db = db
@@ -111,13 +121,6 @@ class EvidenceReader:
         self._receipt_cache = receipt_cache
         self._cached_block: RangeBlock | None = None
         self._cached_rows: tuple[list[Row], list[Row]] | None = None
-        head = db.execute(
-            "SELECT r.head_sequence,r.head_hash,p.last_sequence,p.head_hash "
-            "FROM runs r LEFT JOIN sealed_prefix p ON p.run_id=r.run_id WHERE r.run_id=?",
-            (run_id,),
-        ).fetchone()
-        if head is None:
-            raise SealError("unknown run")
         self.head: int = head[0]
         self.head_hash: bytes = head[1]
         self.prefix: int = head[2] if head[2] is not None else 0
