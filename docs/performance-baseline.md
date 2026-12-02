@@ -1487,3 +1487,50 @@ python -m marketworld.benchmarks.group_commit_compare --workdir runtime/v10-base
 | 256 | 7,835 | 8,999 | +14.9% | 37.58/29.39 ms |
 
 前后为同机连续实验、各自三次重复，工作负载与耐久级别相同，但旧版与新版样本没有逐轮交错，因此先视为局部证据。收益随组大小上升，符合减少状态 UPDATE 次数的预期；更大的交错配对和异质负载实验仍需执行。它只影响显式事务组/多动作写入，不代表单请求 HTTP 的吞吐增长。
+
+## 本机 V8/V10 同源小规模门禁（2026-12-03）
+
+复现命令：
+
+```powershell
+python -m marketworld.benchmarks.engine_gate --workdir runtime/v10-baseline/engine-gate --pairs 1000 --cycles 2 --codec zstd --block-rows 256
+```
+
+该样本使用同一初始世界和有序匹配动作，每引擎累计 4,000 个 durable actions；组大小 32、FULL 同步。WAL 对照使用 256 页自动检查点并在关闭时截断。V10 每周期额外封存并验证。两周期数据跨增长历史取中位数，精确回执与最终状态指纹一致；这是同机小样本筛查，不能替代百万规模认证。
+
+| 配置 | 引擎 | 写入 actions/s | 独立恢复 s | 生命周期 s | 保留字节 |
+|---|---|---:|---:|---:|---:|
+| DELETE/FULL | V8 | 5,513 | 0.106 | 0.417 | 841,728 |
+| DELETE/FULL | V10 | 5,131 | 0.143 | 0.583 | 741,376 |
+| WAL/FULL | V8 | 7,906 | 0.104 | 0.307 | 841,728 |
+| WAL/FULL | V10 | 7,328 | 0.149 | 0.541 | 741,376 |
+
+本样本中 V10 保留库小 11.9%；DELETE 下写入慢 6.9%、恢复慢 34.7%、生命周期慢 39.7%；WAL 下写入慢 7.3%、恢复慢 42.9%、生命周期慢 76.2%。V10 重试组中位耗时也更高（DELETE 5.45 ms 对 1.05 ms，WAL 5.50 ms 对 0.99 ms）。这确认当前代码仍未达到“综合性能超过 V8”的要求；差距主要落在生命周期/封存与独立恢复，接下来需把封存和恢复分阶段剖析，并在复杂工作负载及更大历史上验证。
+
+## V8/V10 workload-shape storage screen (2026-12-03)
+
+`engine_gate` now accepts `--workload matched|resting|cancel|mixed|multi` and compares one generated action stream through V8 reference and V10, preserving 32-action groups, FULL sync, checkpoint/restart and exact receipts/state. `multi` uses four participants and two instruments; `mixed` cycles through matched, non-crossing resting orders, and submit/cancel pairs. Example:
+
+```powershell
+python -m marketworld.benchmarks.engine_gate --workdir runtime/v10-matrix/multi --pairs 1000 --cycles 2 --block-rows 256 --workload multi
+```
+
+Local 4,000-action screens on the same Windows host, with two growing cycles, show the V10 retained file-family reductions below. All four representations recovered to identical final economic state; every V10 arm still had lower write throughput, slower independent recovery, and longer lifecycle time in this small sample.
+
+| Shape | V8 retained B | V10 retained B | V10 reduction | Reduction target |
+|---|---:|---:|---:|---:|
+| Matched | 841,728 | 741,376 | 11.9% | 80% |
+| Resting | 796,672 | 731,136 | 8.2% | 80% |
+| Cancel | 911,360 | 786,432 | 13.7% | 80% |
+| Mixed | 858,112 | 759,808 | 11.5% | 80% |
+| Multi-participant / multi-instrument | 872,448 | 763,904 | 12.4% | 80% |
+
+These are 4k-action feasibility screens, not million-scale storage certifications. The 1m matched baseline remains 331,878,400 B for V8 and 139,292,672 B for V10 (58.0% lower). The separately verified 71,283,415 B full archive is 78.5% below V8 but is not yet the V10 live-store representation. The new 80% requirement therefore needs an actual live-store storage redesign, while retaining independent restart and complete evidence verification.
+
+### Storage target follow-up: block policy and compression-level probes
+
+On this Windows/Python 3.12 host, a same-source 10,000-action block-policy screen compared five V10 candidates (5,000 fills, 90% sealed, exact rows, recovered state and 544 identity probes). The 4,096-row Zstd candidate was the smallest at 1,388,544 B versus 1,433,600 B at 1,024 rows (-3.1%), but random probe median regressed from 2.78 s to 12.44 s; the 256-row candidate used 1,482,752 B and probed in 0.81 s. Recovery medians stayed near 0.462 s. This small result rejects raising the default block size as a storage-only change: it saves too little and materially worsens sampled lookup latency. The run was 10k actions and is not a scale claim.
+
+An isolated encoder probe reused the exact 10k-action source ranges and recompressed identical decoded Zstd payloads at levels 3/6/9/12/15/19. Payload bytes were 715,415 / 709,947 / 707,263 / 707,237 / 699,281 / 680,725. Level 19 reduced these payloads 4.85% versus level 3, with encode time rising from 0.004 s to 0.306 s for this small set. A second same-source end-to-end probe retained exact restore/recovery checks: full `.mwn` archive was 734,611 B at default level 3 and 704,812 B at level 19 (-4.06%); create-and-verify time rose 0.924 s to 1.279 s (+38.4%). Direct V10 candidate was 1,433,600 B and 0.396 s build at level 3 versus 1,396,736 B and 0.716 s at level 19 (-2.57%, +80.6% build time); independent recovery remained 0.465/0.451 s. This is one 10k-action feasibility sample, not a million-scale result. Level 19 is not accepted as a default: it misses the 80% candidate target and raises sealing/build CPU substantially. Codec-level choice is not yet recorded in the v1 format metadata, so any integration needs an explicit reproducibility/versioning decision.
+
+`engine_gate` reports persistent main/WAL/SHM/journal bytes, SQLite page count, page size and freelist count for every arm. When the runtime SQLite build exposes `dbstat`, it also reports per-table/index page bytes; otherwise that optional object breakdown is null. This makes the next storage experiment able to separate compressed evidence, locators, remaining tables and page overhead instead of inferring the source of the 80% gap from total file length.

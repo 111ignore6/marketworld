@@ -8,10 +8,11 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sqlite3
 import statistics
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import TemporaryDirectory
@@ -23,7 +24,7 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import ActionReceipt, RunManager
 from marketworld.runs.experiment import ExperimentConfig
-from marketworld.storage.group_commit import Submit
+from marketworld.storage.group_commit import Cancel, Command, Submit
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.sqlite import SQLiteStore, StorageError
@@ -90,22 +91,65 @@ def _reference(path: Path, wal: bool) -> Iterator[_ReferenceGroupStore]:
 
 
 def _reference_commit(
-    store: _ReferenceGroupStore, manager: RunManager, commands: Sequence[Submit],
+    store: _ReferenceGroupStore, manager: RunManager, commands: Sequence[Command],
 ) -> tuple[ActionReceipt, ...]:
     receipts = []
     with store.group():
         manager.get_run(RUN)
         for command in commands:
             principal = manager.authenticate(RUN, command.token)
-            receipts.append(manager.submit_order(
-                principal, command.action_id, command.order_id, command.instrument_id,
-                command.side, command.price_ticks, command.quantity, command.expected_revision,
-            ))
+            if isinstance(command, Submit):
+                receipt = manager.submit_order(
+                    principal, command.action_id, command.order_id, command.instrument_id,
+                    command.side, command.price_ticks, command.quantity,
+                    command.expected_revision,
+                )
+            else:
+                receipt = manager.cancel_order(
+                    principal, command.action_id, command.order_id, command.expected_revision,
+                )
+            receipts.append(receipt)
     return tuple(receipts)
 
 
+def _storage_diagnostics(path: Path) -> dict[str, Any]:
+    """Break persistent file-family and SQLite page costs down when available."""
+    family = {}
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        name = path.name + suffix
+        try:
+            family[name] = path.with_name(name).stat().st_size
+        except FileNotFoundError:
+            continue
+    page_count = page_size = freelist_count = None
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            page_count = int(db.execute("PRAGMA page_count").fetchone()[0])
+            page_size = int(db.execute("PRAGMA page_size").fetchone()[0])
+            freelist_count = int(db.execute("PRAGMA freelist_count").fetchone()[0])
+            rows = db.execute(
+                """
+                SELECT s.type || ':' || d.name, SUM(d.pgsize)
+                FROM dbstat AS d JOIN sqlite_schema AS s ON s.name = d.name
+                GROUP BY s.type, d.name ORDER BY s.type, d.name
+                """,
+            ).fetchall()
+    except sqlite3.OperationalError:
+        object_bytes = None
+    else:
+        object_bytes = {str(name): int(page_bytes) for name, page_bytes in rows}
+    return {
+        "file_family_bytes": family,
+        "sqlite_page_count": page_count,
+        "sqlite_page_size": page_size,
+        "sqlite_freelist_pages": freelist_count,
+        "sqlite_object_page_bytes": object_bytes,
+    }
+
+
 def _cycle(
-    path: Path, arm: str, commands: list[Submit], codec: str, block_rows: int,
+    path: Path, arm: str, commands: list[Command], codec: str, block_rows: int,
+    expected_trades: int,
 ) -> tuple[dict[str, Any], tuple[ActionReceipt, ...]]:
     wal = arm.endswith("_wal")
     hybrid = arm.startswith("v10")
@@ -141,7 +185,7 @@ def _cycle(
     closed = time.perf_counter()
     if not all(receipt.accepted for receipt in receipts):
         raise RuntimeError("unexpected action rejection")
-    if sum(len(receipt.trades) for receipt in receipts) != len(commands) // 2:
+    if sum(len(receipt.trades) for receipt in receipts) != expected_trades:
         raise RuntimeError("unexpected fill count")
     recovery_start = time.perf_counter()
     if hybrid:
@@ -180,30 +224,50 @@ def _cycle(
         "retry_startup_seconds": retry_open - retry_start,
         "retry_group_ms": 1000 * (retry_end - retry_open),
         "sampled_peak_family_bytes": peak, "retained_bytes": family_bytes(path),
+        "storage_diagnostics": _storage_diagnostics(path),
         "head_sequence": head, "state_fingerprint": identity[1],
     }, tuple(receipts))
 
 
 def compare(
     root: Path, *, pairs: int = 2000, cycles: int = 3, codec: str = "zstd",
-    block_rows: int = 1024,
+    block_rows: int = 1024, workload: str = "matched",
 ) -> dict[str, Any]:
     if not 16 <= pairs <= 20000 or not 1 <= cycles <= 16 or pairs * cycles > 100000:
         raise ValueError("invalid engine gate workload")
     if not 1 <= block_rows <= 16384:
         raise ValueError("invalid engine gate block size")
+    if workload not in {"matched", "resting", "cancel", "mixed", "multi"}:
+        raise ValueError("invalid engine gate workload shape")
     root.mkdir(parents=True, exist_ok=False)
     results: list[dict[str, Any]] = []
     with TemporaryDirectory(dir=root) as directory:
         folder = Path(directory)
         source = folder / "initial.db"
+        instrument_ids = ("ACME", "BETA") if workload == "multi" else ("ACME",)
+        lane_count = 2 if workload == "multi" else 1
         with _reference(source, False) as store:
             manager = RunManager(store, checkpoint_interval_events=None)
             manager.create_run(ExperimentConfig(
-                RUN, 42, (InstrumentSpec("ACME", "Acme", initial_price_ticks=100),), 100,
+                RUN, 42,
+                tuple(InstrumentSpec(
+                    instrument_id, instrument_id.title(), initial_price_ticks=100,
+                ) for instrument_id in instrument_ids),
+                100,
             ))
-            buyer = manager.register_participant(RUN, "buyer", cash_minor=100 * pairs * cycles)
-            seller = manager.register_participant(RUN, "seller", positions={"ACME": pairs * cycles})
+            buyers = [
+                manager.register_participant(
+                    RUN, f"buyer-{lane}", cash_minor=100 * pairs * cycles,
+                )
+                for lane in range(lane_count)
+            ]
+            sellers = [
+                manager.register_participant(
+                    RUN, f"seller-{lane}",
+                    positions={instrument_id: pairs * cycles for instrument_id in instrument_ids},
+                )
+                for lane in range(lane_count)
+            ]
             manager.start_run(RUN)
             genesis = manager.checkpoint_run(RUN)
         initial = folder / "v10-initial.db"
@@ -213,18 +277,53 @@ def compare(
         for arm, path in paths.items():
             shutil.copyfile(initial if arm.startswith("v10") else source, path)
         for cycle in range(cycles):
-            commands = [
-                Submit(token, f"{name}-{i}", f"{name}-{i}", "ACME", side, 100, 1)
-                for i in range(cycle * pairs, (cycle + 1) * pairs)
-                for name, token, side in (
-                    ("ask", seller, Side.SELL), ("bid", buyer, Side.BUY),
-                )
-            ]
+            commands: list[Command] = []
+            expected_trades = 0
+            for index in range(cycle * pairs, (cycle + 1) * pairs):
+                lane = (index // 2) % lane_count
+                instrument_id = instrument_ids[index % len(instrument_ids)]
+                buyer, seller = buyers[lane], sellers[lane]
+                shape = workload
+                if workload == "mixed":
+                    shape = ("matched", "resting", "cancel")[index % 3]
+                if shape in {"matched", "multi"}:
+                    commands.extend((
+                        Submit(
+                            seller, f"ask-{index}", f"ask-{index}", instrument_id,
+                            Side.SELL, 100, 1,
+                        ),
+                        Submit(
+                            buyer, f"bid-{index}", f"bid-{index}", instrument_id,
+                            Side.BUY, 100, 1,
+                        ),
+                    ))
+                    expected_trades += 1
+                elif shape == "resting":
+                    commands.extend((
+                        Submit(
+                            seller, f"ask-{index}", f"ask-{index}", instrument_id,
+                            Side.SELL, 101, 1,
+                        ),
+                        Submit(
+                            buyer, f"bid-{index}", f"bid-{index}", instrument_id,
+                            Side.BUY, 99, 1,
+                        ),
+                    ))
+                else:
+                    commands.extend((
+                        Submit(
+                            seller, f"ask-{index}", f"ask-{index}", instrument_id,
+                            Side.SELL, 101, 1,
+                        ),
+                        Cancel(seller, f"cancel-{index}", f"ask-{index}"),
+                    ))
             rows: dict[str, Any] = {}
             expected: tuple[ActionReceipt, ...] | None = None
             offset = cycle % len(ARMS)
             for arm in ARMS[offset:] + ARMS[:offset]:
-                row, receipts = _cycle(paths[arm], arm, commands, codec, block_rows)
+                row, receipts = _cycle(
+                    paths[arm], arm, commands, codec, block_rows, expected_trades,
+                )
                 if expected is None:
                     expected = receipts
                 elif receipts != expected:
@@ -257,11 +356,15 @@ def compare(
     }
     report = {
         "pairs_per_cycle": pairs, "cycles": cycles, "actions_per_engine": 2 * pairs * cycles,
+        "workload": workload,
         "block_rows": block_rows, "codec": codec,
         "exact_receipts_and_final_state": True, "medians": medians, "cycles_detail": results,
+        "final_storage_diagnostics": {
+            arm: results[-1][arm]["storage_diagnostics"] for arm in ARMS
+        },
         "performance_gates": gates,
         "notes": [
-            "Same genesis, ordered matched commands, 32-action groups and FULL sync.",
+            f"Same genesis, ordered {workload} commands, 32-action groups and FULL sync.",
             "Reference V8 grouping is a benchmark adapter only; no production V8 backend.",
             "Both engines checkpoint each cycle; V10 additionally seals and verifies.",
             "WAL uses 256-page autocheckpoint, explicit truncate and DELETE at close.",
@@ -283,9 +386,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--cycles", type=int, default=3)
     parser.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="zstd")
     parser.add_argument("--block-rows", type=int, default=1024)
+    parser.add_argument(
+        "--workload", choices=("matched", "resting", "cancel", "mixed", "multi"),
+        default="matched",
+    )
     args = parser.parse_args(argv)
     print(json.dumps(compare(args.workdir, pairs=args.pairs, cycles=args.cycles,
-                             codec=args.codec, block_rows=args.block_rows), indent=2))
+                             codec=args.codec, block_rows=args.block_rows,
+                             workload=args.workload), indent=2))
 
 
 if __name__ == "__main__":

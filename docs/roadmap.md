@@ -133,6 +133,7 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Typed row and adaptive column event-block prototype, bounded decode, block and stream checksums.
 - [x] Optional Zstandard/LZ4 and stdlib Deflate comparison, exact evidence equality and corrupt/truncated stream tests.
 - [ ] Certify codec/layout and block-size trade-offs on real multi-tick, heterogeneous and million-action sources; quantify CPU and peak RSS.
+- [ ] Reach the 80% storage-reduction engineering target on the pinned million-action V8/V10 workload: V10's complete, independently recoverable persistent file family must be at most 20% of V8 after equivalent checkpoint/close. Count SQLite main/WAL/SHM files, all indexes, retained checkpoints and any external segments; report peak staging separately. Preserve the same evidence, durability and independent recovery checks.
 - [ ] Compare mature columnar formats and native SIMD alternatives with identical evidence and full metadata costs.
 - [ ] Full independently recoverable archive and fault-injected transactional sealing protocol before any hot-store replacement.
 
