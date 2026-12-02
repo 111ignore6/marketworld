@@ -22,6 +22,7 @@ from marketworld.storage.hybrid_writer import (
     _validate_seal_request,
     _verify_hot_preflight,
 )
+from marketworld.storage.prepared_seal import PreparedSeal, prepare_seal
 from marketworld.storage.sqlite import StorageError
 
 MAX_GROUP_ACTIONS = 256
@@ -180,6 +181,38 @@ class GroupWriter:
                     self._manager.get_run(self._run_id)
                     if checked is not None:
                         report["hot_preflight_rows"] = checked
+                return report
+            except BaseException:
+                self._usable = False
+                raise
+
+    def prepare_seal(
+        self, *, through_sequence: int, block_rows: int = 256, codec: str = "deflate",
+    ) -> PreparedSeal:
+        """Read-only candidate preparation without holding the writer lock."""
+        with self._lock:
+            self._require_usable()
+            path = Path(self._store.path)
+        return prepare_seal(
+            path, self._run_id, through_sequence=through_sequence,
+            block_rows=block_rows, codec=codec,
+        )
+
+    def publish_prepared(self, plan: PreparedSeal) -> dict[str, int | bool | bytes]:
+        """Publish only exact current evidence; retain complete pre-commit audit."""
+        with self._lock:
+            self._require_usable()
+            try:
+                with self._store.transaction() as db:
+                    self._require_owned_snapshot()
+                    checked = _verify_hot_preflight(self._store, db, self._run_id)
+                    report = _seal_in_transaction(
+                        self._store, db, self._run_id, through_sequence=plan.through,
+                        block_rows=plan.block_rows, codec=plan.codec, old=None, key=None,
+                        prepared=plan,
+                    )
+                    self._manager.get_run(self._run_id)
+                    report["hot_preflight_rows"] = checked
                 return report
             except BaseException:
                 self._usable = False

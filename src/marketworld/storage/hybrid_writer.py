@@ -27,6 +27,7 @@ from marketworld.storage.incremental_anchor import (
     decode_anchor,
     encode_anchor,
 )
+from marketworld.storage.prepared_seal import PreparedSeal, admit_prepared, verify_prepared_block
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import SealError, build_hot_range
 from marketworld.storage.sqlite import StaleRunError, StorageError
@@ -407,6 +408,7 @@ def _seal_in_transaction(
     store: _HybridWriteStore, db: sqlite3.Connection, run_id: str, *,
     through_sequence: int, block_rows: int, codec: str,
     old: PrefixAnchor | None, key: bytes | None,
+    prepared: PreparedSeal | None = None,
 ) -> dict[str, int | bool | bytes]:
     """Rewrite verified evidence inside the caller's fenced write transaction."""
     if not db.in_transaction or db.execute("PRAGMA query_only").fetchone()[0] != 0:
@@ -416,11 +418,21 @@ def _seal_in_transaction(
     retry = old is not None and old.through_sequence < prefix == through_sequence
     if not retry and not prefix < through_sequence <= head:
         raise SealError("seal must advance the prefix within the committed head")
+    if prepared is not None:
+        if (prepared.through, prepared.block_rows, prepared.codec) != (
+            through_sequence, block_rows, codec,
+        ):
+            raise SealError("prepared seal settings differ")
+        admit_prepared(prepared, reader)
     blocks = 0
     for first in range(prefix + 1, through_sequence + 1, block_rows):
         last = min(first + block_rows - 1, through_sequence)
-        keys: list[tuple[str, str, str, int]] = []
-        block = build_hot_range(db, run_id, first, last, codec=codec, identity_sink=keys)
+        if prepared is None:
+            keys: list[tuple[str, str, str, int]] = []
+            block = build_hot_range(db, run_id, first, last, codec=codec, identity_sink=keys)
+        else:
+            block = prepared.blocks[blocks]
+            keys = verify_prepared_block(db, block)
         db.execute(
             f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
             astuple(block),
