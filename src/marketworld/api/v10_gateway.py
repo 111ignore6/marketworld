@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from threading import RLock
 from typing import TypeVar
 
+from marketworld.api.admission import ActionAdmission
 from marketworld.market.models import Side
 from marketworld.participants.service import (
     ActionReceipt,
@@ -46,13 +47,19 @@ class ControlConflict(RuntimeError):
 class V10Gateway:
     """One exclusive cooperative session; no public mutable manager escape."""
 
-    def __init__(self, store: _HybridWriteStore, manager: RunManager, run_id: str) -> None:
+    def __init__(
+        self, store: _HybridWriteStore, manager: RunManager, run_id: str,
+        *, group_size: int = 32, wait_seconds: float = 0.001,
+    ) -> None:
         self._store = store
         self._manager = manager
         self._run_id = run_id
         self._lock = RLock()
         self._usable = True
         self._data_version = store._connection.execute("PRAGMA data_version").fetchone()[0]
+        self._admission = ActionAdmission[ActionReceipt](
+            self._commit_actions, group_size=group_size, wait_seconds=wait_seconds,
+        )
 
     def _check(self) -> None:
         db = self._store._connection
@@ -98,7 +105,27 @@ class V10Gateway:
                 self._usable = False
                 raise StorageError("V10 write requires operator recovery") from exc
 
+    def _commit_actions(
+        self, operations: Sequence[Callable[[], ActionReceipt]],
+    ) -> Sequence[ActionReceipt | Exception]:
+        with self._lock:
+            outcomes: list[ActionReceipt | Exception] = []
+            try:
+                with self._store.action_group():
+                    self._check()
+                    for operation in operations:
+                        try:
+                            outcomes.append(operation())
+                        except (AuthorizationError, IdempotencyConflictError) as exc:
+                            # RunManager raises these before market mutation.
+                            outcomes.append(exc)
+                return outcomes
+            except BaseException as exc:
+                self._usable = False
+                raise StorageError("V10 action group requires recovery") from exc
+
     def close(self) -> None:
+        self._admission.close()
         with self._lock:
             self._usable = False
 
@@ -141,7 +168,7 @@ class V10Gateway:
         self._validate_action((action_id, order_id, instrument_id), expected_revision)
         if not 1 <= price_ticks < 2**63 or not 1 <= quantity < 2**63:
             raise ValueError("order integer exceeds bounds")
-        return self._write(lambda: self._manager.submit_order(
+        return self._admission.submit(lambda: self._manager.submit_order(
             principal, action_id, order_id, instrument_id, side, price_ticks, quantity,
             expected_revision,
         ))
@@ -151,7 +178,7 @@ class V10Gateway:
         expected_revision: int | None = None,
     ) -> ActionReceipt:
         self._validate_action((action_id, order_id), expected_revision)
-        return self._write(lambda: self._manager.cancel_order(
+        return self._admission.submit(lambda: self._manager.cancel_order(
             principal, action_id, order_id, expected_revision,
         ))
 
@@ -165,6 +192,7 @@ class V10Gateway:
                 "duration_ticks": run.config.duration_ticks,
                 "market_revision": run.market_revision,
                 "checkpoint": self._manager.checkpoint_status(self._run_id),
+                "admission": self._admission.stats(),
             }
         return self._read(read)
 
@@ -231,7 +259,9 @@ class V10Gateway:
 
 
 @contextmanager
-def open_v10_gateway(path: Path) -> Iterator[V10Gateway]:
+def open_v10_gateway(
+    path: Path, *, group_size: int = 32, wait_seconds: float = 0.001,
+) -> Iterator[V10Gateway]:
     """Acquire the operator lock and fully recover before accepting requests."""
     with _operator_store(path) as store:
         with store.snapshot():
@@ -244,7 +274,9 @@ def open_v10_gateway(path: Path) -> Iterator[V10Gateway]:
             run_id = str(rows[0][0])
             manager = RunManager(store, checkpoint_interval_events=None)
             manager.get_run(run_id)
-            gateway = V10Gateway(store, manager, run_id)
+            gateway = V10Gateway(
+                store, manager, run_id, group_size=group_size, wait_seconds=wait_seconds,
+            )
         try:
             yield gateway
         finally:

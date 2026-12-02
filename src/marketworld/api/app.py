@@ -14,6 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from marketworld import __version__
+from marketworld.api.admission import AdmissionFull
 from marketworld.api.v10_gateway import ControlConflict, V10Gateway, open_v10_gateway
 from marketworld.market.models import Side
 from marketworld.participants.service import (
@@ -62,6 +63,7 @@ class AdvanceBody(BaseModel):
 def create_app(
     manager: RunManager | None = None, *, v10_path: Path | None = None,
     operator_token: str | None = None,
+    action_group_size: int = 32, action_wait_seconds: float = 0.001,
 ) -> FastAPI:
     """V10 is the sole deployed backend; manager injection is a test seam."""
     if manager is not None and v10_path is not None:
@@ -80,7 +82,9 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         if v10_path is not None:
-            with open_v10_gateway(v10_path) as gateway:
+            with open_v10_gateway(
+                v10_path, group_size=action_group_size, wait_seconds=action_wait_seconds,
+            ) as gateway:
                 application.state.run_manager = gateway
                 try:
                     yield
@@ -103,6 +107,12 @@ def create_app(
         if selected is None:
             raise StorageError("service is not ready")
         return cast(RunManager | V10Gateway, selected)
+
+    @app.exception_handler(AdmissionFull)
+    async def admission_full(request: Request, exc: AdmissionFull) -> JSONResponse:
+        return JSONResponse(
+            status_code=429, content={"detail": str(exc), "code": "action_queue_full"},
+        )
 
     @app.exception_handler(StorageError)
     async def storage_unavailable(request: Request, exc: StorageError) -> JSONResponse:
