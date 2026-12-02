@@ -1,0 +1,50 @@
+name: native-v10
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths: [".github/benchmark-requests/native-v10.txt"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]" "maturin>=1.8,<2"
+      - run: rustc --version && cargo --version
+      - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/mw-rust-target" >> "$GITHUB_ENV"
+      - run: maturin build --manifest-path native/block-kernel/Cargo.toml --release --out "$RUNNER_TEMP/mw-wheels" --interpreter python
+      - run: python -c "import glob,os,subprocess,sys; subprocess.check_call([sys.executable,'-m','pip','install',*glob.glob(os.path.join(os.environ['RUNNER_TEMP'],'mw-wheels','*.whl'))])"
+      - run: python -c "import marketworld_block_kernel as k; assert k.WIRE_VERSION == 1 and k.BLOCK_API == 2 and k.LOCATOR_API == 1"
+      - run: python -m pytest -q tests/test_block_kernel.py tests/test_native_locator.py tests/test_native_v10_range.py tests/test_group_receipt_cache.py
+      - run: MARKETWORLD_BLOCK_KERNEL=rust python -m pytest -q tests/test_hybrid_recovery.py tests/test_v10_api.py tests/test_v10_init.py tests/test_engine_gate.py
+      - run: >-
+          python -m marketworld.benchmarks.native_v10_compare
+          --workdir runtime/native-v10 --pairs 6000 --repeats 3 --probes 128
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-v10-${{ matrix.os }}
+          path: runtime/native-v10/native-v10.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Publish diagnostic run pointer
+        if: always() && github.event_name == 'push'
+        env:
+          MW_CI_STATUS: ${{ job.status }}
+          MW_CI_CONTEXT: native-v10/${{ matrix.os }}
+          MW_CI_TOKEN: ${{ github.token }}
+        run: python .github/scripts/publish_ci_status.py

@@ -12,6 +12,7 @@ from hashlib import sha256
 from itertools import zip_longest
 from typing import cast
 
+from marketworld.storage.block_kernel import native_column_kernel
 from marketworld.storage.event_blocks import (
     CODECS,
     DEFAULT_BLOCK_BYTES,
@@ -180,9 +181,13 @@ def decode_range(block: RangeBlock) -> tuple[list[Row], list[Row]]:
         decompress(block.trades, block.codec, block.trades_raw_bytes),
         block.trade_count, len(TRADES), "column",
     ) if block.trade_count else []
-    for rows, columns in ((timeline, TIMELINE), (trades, TRADES)):
-        if sum(map(row_input_bytes, rows)) + 5 * len(columns) > MAX_RAW:
-            raise SealError("decoded scalar budget exceeded")
+    # Whole-column ABI 2 enforces the same expanded scalar budget during
+    # decoding, before constructing Python rows. Do not repeat that scan.
+    # The Python and bit-only paths still require the full budget check.
+    if native_column_kernel() is None:
+        for rows, columns in ((timeline, TIMELINE), (trades, TRADES)):
+            if sum(map(row_input_bytes, rows)) + 5 * len(columns) > MAX_RAW:
+                raise SealError("decoded scalar budget exceeded")
     _validate_rows(block, timeline, trades)
     return timeline, trades
 
