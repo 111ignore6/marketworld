@@ -16,7 +16,12 @@ from marketworld.benchmarks.wal_budget_compare import lab_writer
 from marketworld.market.models import Side
 from marketworld.storage.group_commit import Submit
 from marketworld.storage.hybrid_recovery import recover_hybrid
-from marketworld.storage.seal_audit_cache import SealAuditCache
+from marketworld.storage.seal_audit_cache import (
+    MAX_SUMMARIES,
+    MAX_SUMMARY_BYTES,
+    MAX_SUMMARY_ROWS,
+    SealAuditCache,
+)
 from marketworld.storage.v10_init import InitManifest, initialize_v10
 
 RUN = "seal-audit-cache"
@@ -80,11 +85,20 @@ def compare(root: Path, *, pairs: int = 1000, cycles: int = 6, repeats: int = 3)
                     expected = recovered
                 if recovered != expected or not recovered["verified"] or fills != pairs * cycles:
                     raise RuntimeError("market evidence changed")
+                if cache is not None and (
+                    len(cache._entries) > MAX_SUMMARIES
+                    or cache.rows > MAX_SUMMARY_ROWS
+                    or cache.bytes > MAX_SUMMARY_BYTES
+                ):
+                    raise RuntimeError("audit cache exceeded admission budget")
                 samples[arm].append({
                     "seal_seconds": seal_seconds, "lifecycle_seconds": lifecycle,
                     "reused_rows": cache.reused_rows if cache else 0,
                     "verified_rows": cache.verified_rows if cache else 0,
                     "cache_rows": cache.rows if cache else 0,
+                    "cache_blocks": len(cache._entries) if cache else 0,
+                    "cache_hits": cache.hits if cache else 0,
+                    "cache_misses": cache.misses if cache else 0,
                     "cache_logical_bytes": cache.bytes if cache else 0,
                     "recovery_seconds": recovery_seconds, "bytes": path.stat().st_size,
                 })
@@ -97,6 +111,11 @@ def compare(root: Path, *, pairs: int = 1000, cycles: int = 6, repeats: int = 3)
         "actions": pairs * cycles * 2, "cycles": cycles, "repeats": repeats,
         "samples": samples, "medians": medians,
         "exact_recovered_state": True,
+        "cache_budget": {
+            "blocks": MAX_SUMMARIES,
+            "rows": MAX_SUMMARY_ROWS,
+            "logical_bytes": MAX_SUMMARY_BYTES,
+        },
         "notes": [
             "Same V10 code, genesis, workload, hot preflight, locator and catalog checks.",
             "Summary hits rehash all current compressed content, not only claimed digest.",
