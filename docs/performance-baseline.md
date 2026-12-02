@@ -1008,3 +1008,30 @@ including exact cross-block identity checks. Maturin abi3 wheel packaging
 (https://pyo3.rs/main/building-and-distribution) can avoid a user-side
 Rust toolchain if native certification supports promotion. No claim
 of SIMD, SHA-NI, parallel verification or new native speedup yet.
+
+
+Linux native-v10 [46930564195](https://github.com/111ignore6/marketworld/actions/runs/46930564195)
+(job 143637711675, commit `3f5bda5`) successfully built and installed the
+release wheel, passed 30 native/codec/cache tests and 24 native-configured
+recovery/API/engine-gate tests (one warning), and completed all exact
+differential samples. Same 3,825,664-byte V8 source, 12,000 actions/6,000
+fills, fully sealed V10. Median:
+
+| Rows/block | V10 bytes | Python recovery s | Rust recovery s | Python 128 points s | Rust 128 points s |
+|---|---:|---:|---:|---:|---:|
+| 128 | 1761280 | 0.533674 | 0.348779 | 0.103901 | 0.017548 |
+| 256 | 1540096 | 0.514718 | 0.331995 | 0.190127 | 0.028444 |
+| 1024 | 1470464 | 0.508171 | 0.332814 | 0.673999 | 0.090523 |
+
+At 256 rows, Rust recovers 35.5% faster in elapsed time than Python and
+point evidence is 6.68x faster than Python on the same file. Compared
+with Python 1024, Rust 256 point evidence is 23.70x faster, recovery
+34.67% less elapsed time, with 4.74% more retained file bytes. The
+comparison changes both kernel and block size; it is not an isolated
+single algorithm speedup. 256/Rust is a promising candidate because
+128/Rust uses 14.36% more space than 256/Rust and offers lower point
+latency but slower full recovery in this sample. No V8 performance
+comparison for these timed read/recovery samples and no full production
+promotion yet. Windows native build and latest full quality remain
+unconfirmed at this entry. The Linux result justifies native-wheel
+packaging and a native-configured matched engine gate next.
