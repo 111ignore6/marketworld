@@ -17,8 +17,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   certify:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,7 +46,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: v11-migration-certification
+          name: v11-migration-certification-${{ matrix.os }}
           path: ${{ runner.temp }}/v11-migration-certification/*.json
           if-no-files-found: warn
           retention-days: 7

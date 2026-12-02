@@ -1576,6 +1576,8 @@ seal and full recovery code paths. No V10 data is migrated or changed.
 | Online seal, median | 0.635 s | 0.647 s | +1.9% |
 | Independent recovery, median | 0.786 s | 0.785 s | -0.2% |
 
+The hosted Linux/Windows repeat [46993967504](https://github.com/111ignore6/marketworld/actions/runs/46993967504) also passed all three alternating samples on each platform with exact state equality. The retained files were 3,444,736 B (V10) and 3,428,352 B (V11), a 0.48% reduction on both platforms. Median online seal was 0.534/0.530 s on Windows (-0.8%) and 0.479/0.473 s on Linux (-1.3%); independent recovery was 0.652/0.661 s on Windows (+1.4%) and 0.629/0.634 s on Linux (+0.7%). This confirms cross-platform correctness and small locator-size savings, not an overall throughput gain.
+
 All three alternating samples recovered identical states. Both files exceed
 the 10k V8 source (3,387,392 B), so this small scale does not meet the storage
 target. The locator saving is expected to scale with action count, but the
@@ -1712,3 +1714,25 @@ The profile also measured 12,000 `datetime.strftime` calls at 0.100 s on Windows
 | Windows | 4,742 → 5,011 | +5.7% | 53.38 → 50.46 | 58.24 → 54.69 | 62.29 → 57.55 |
 
 Both arms independently recovered the same state and retained equal database sizes (3,751,936 B per arm on both platforms). The 40 group acknowledgments per sample make tail percentiles coarse; they remain group-level measurements, not per-action or API latency. The separate quality run [46984410096](https://github.com/111ignore6/marketworld/actions/runs/46984410096) passed on Windows and Ubuntu.
+
+### V11 million-action V10-to-V11 migration certification
+
+The hosted [migration certification run 46993967609](https://github.com/111ignore6/marketworld/actions/runs/46993967609) completed on Ubuntu with Python 3.12.16 and SQLite 3.46.1 at commit f995a373eada710bb7739f994cc091153ca37599. Its deterministic synthetic source contains 500,000 matched pairs, 1,000,000 durable actions and 500,000 fills. The workflow generated a V8 baseline, built a fully sealed Zstandard/hashless-v2 V10 file, copied and rewrote it to V11, then independently recovered V11 against the V8 state.
+
+| Representation | Complete file-family bytes |
+|---|---:|
+| V8 source | 331,911,168 |
+| Full-prefix hashless V10 | 83,148,800 |
+| Migrated V11 | 63,373,312 |
+
+The migrated V11 file occupies 19.09% of the V8 source family, a measured **80.91% reduction**. It is 3,008,921 B below the 20% ceiling of 66,382,233 B. The final V11 file is 19,775,488 B smaller than the matched full-prefix V10 copy. Locator rewrite plus VACUUM reclaimed 39,219,200 B from the larger transient staged file before VACUUM; that transient size is relevant to peak-disk planning and is included in the workspace sample. The V8 family count includes its 32,768-byte SHM file; the V10 and V11 families each contain only the main database after close. This is a full-prefix, synthetic migration result, not a general production ratio.
+
+Exact state and metadata matched, independent V11 recovery verified, and the V10 source file's SHA-256 remained unchanged. V10 remains available for rollback. The V11 output requires a newly issued external anchor because the schema-10 anchor does not cover the migrated file. The maximum stage RSS was 460,451,840 B; the 100 ms workspace sampling observed 581,173,377 B peak across retained stage files. V10 construction took 49.43 s, the migration stage 178.94 s, and independent V11 recovery 87.00 s. The generated V8 writer completed 1,000,000 actions at 9,602 actions/s; this does not measure the online V11 writer. The Windows million migration job and the 90% / 100% sealing and VACUUM matrix remain open.
+
+### V11 online locator and native-kernel hosted comparison
+
+The dual-platform [native V10 run 46993967504](https://github.com/111ignore6/marketworld/actions/runs/46993967504) also exercised online V10/V11 sealing with three alternating 10,000-action samples per OS. Both arms recovered identical state. V10 used 3,444,736 B and V11 3,428,352 B (-0.48%) on both platforms. Median online seal time changed by -0.8% on Windows and -1.3% on Linux; recovery changed by +1.4% on Windows and +0.7% on Linux. This confirms cross-platform correctness and near-neutral small-workload timings, not a meaningful online storage or speed improvement.
+
+On the same workflow, the optional Rust block/locator kernel passed exact raw-row and recovered-state checks. For a 128-row block size, a 128-probe locator run took 22.5 ms versus 115.5 ms on Windows and 16.3 ms versus 97.5 ms on Linux; full recovery took 303.8 versus 515.9 ms on Windows and 269.4 versus 452.3 ms on Linux. Across 128, 256 and 1,024-row blocks, point probes improved roughly 5.1–7.5× and full recovery 1.6–1.7× in this 12,000-action sample. Larger blocks reduced file size but increased point-lookup time. The Rust path remains optional until a larger mixed workload, install/package cost, RSS and end-to-end API effects are measured.
+
+The paired three-cycle engine_gate still failed strict write and lifecycle gates: V10 retained 1,679,360 B versus 2,273,280 B for V8 (-26.1%), while median V10 write throughput fell by 4–23% depending on platform and durability policy. Recovery was approximately even. A separate 8,000-action canonical-seal comparison measured a 5.3% Windows and 6.6% Linux throughput gain for the fused writer, with seal time down 9.0% / 9.9%, recovery down 6.5% / 7.3%, equal file size and exact recovered state. Keep these scoped to their benchmark arms; they do not erase the broader V10 lifecycle gate failure.

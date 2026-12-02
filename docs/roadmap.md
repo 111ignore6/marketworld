@@ -134,19 +134,22 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Optional Zstandard/LZ4 and stdlib Deflate comparison, exact evidence equality and corrupt/truncated stream tests.
 - [x] Add opt-in versioned hashless archive/range blocks that reconstruct exact previous/event hashes and retain full logical digests.
 - [x] Certify an offline million-action V11 candidate with hashless blocks and a single-run locator: 65,024,000 B versus 331,878,400 B for matched V8 (-80.4%), exact independent recovery and archive digests.
-- [ ] Extend the 80% result to explicit migration and online sealing at million scale; compare 90% and 100% prefixes with/without VACUUM, measure CPU/RSS/peak disk, and certify Windows before promotion.
+- [x] Certify Linux million-action V10-to-V11 full-prefix migration: 63,373,312 B / 331,911,168 B = 19.09% remaining (80.91% reduction), exact independent recovery, byte-identical retained V10 source, 460,451,840 B maximum stage RSS and 581,173,377 B sampled workspace peak.
+- [x] Run 10k online V10/V11 locator A/B on Windows and Linux with exact state recovery; V11 saves 0.48% and seal/recovery timings stay within 1.4%.
+- [ ] Compare 90% and 100% prefixes with and without VACUUM on the same million-action source; repeat migration at million scale on Windows and measure million-action online sealing before promotion.
 - [ ] Certify codec/layout and block-size trade-offs on real multi-tick, heterogeneous and million-action sources; quantify CPU and peak RSS.
 - [ ] Promote the run-id-free locator as the normal V10 format only after million-scale online file-family, recovery, peak RSS/disk and Windows certification; keep schema 10 readable and migrate by explicit new-file copy.
-- [x] Exercise the run-id-free schema 11 locator through the existing V10 service, append/idempotency and prepared/direct online seal paths with exact independent recovery. A 10k Windows A/B saved 0.48% with near-equal seal/recovery time.
-- [x] Add non-destructive `migrate-v11`: retain the V10 source, rewrite the locator in a new staged copy, vacuum, independently recover exact state, and refuse publication on mismatch. External schema-10 anchors require reissuance. Million-scale migration, peak staging and cross-platform certification remain open.
+- [x] Exercise the run-id-free schema 11 locator through the existing V10 service, append/idempotency and prepared/direct online seal paths with exact independent recovery. The 10k hosted Linux/Windows A/B [46993967504](https://github.com/111ignore6/marketworld/actions/runs/46993967504) matched state and saved 0.48%; seal/recovery timing shifts stayed within 1.4%.
+- [x] Add non-destructive `migrate-v11`: retain the V10 source, rewrite the locator in a new staged copy, vacuum, independently recover exact state, and refuse publication on mismatch. External schema-10 anchors require reissuance. Linux million-scale migration, stage RSS and peak workspace passed; Windows million-scale repeat remains open.
 - [ ] Compare mature columnar formats and native SIMD alternatives with identical evidence and full metadata costs.
 - [ ] Full independently recoverable archive and fault-injected transactional sealing protocol before any hot-store replacement.
 
 - [x] Add optional Rust/PyO3 v1 bit-packing candidate, lazy Python encoding selection, differential tests and paired Linux/Windows CI.
-- [ ] Read actual native measurements and decide promotion; profile full recovery, not only codec microbenchmarks.
+- [x] Review dual-platform native block/locator results: 12k-action point probes improve 5.1–7.5× and recovery 1.6–1.7×; keep Rust optional because the larger engine gate still shows write/lifecycle regressions.
+- [ ] Repeat native comparison on larger mixed/fill-heavy workloads and include RSS, packaging/install cost and end-to-end request latency before promotion.
 
 - [x] Implement whole-block Rust column candidate, preserve reference bytes, remove redundant source budget pass, add three-way comparison and full archive/restore sample.
-- [ ] Certify final Linux/Windows native results and choose default only if measured benefits justify packaging and maintenance.
+- [ ] Certify final Linux/Windows native results at million scale and choose a default only if measured end-to-end benefits justify packaging and maintenance.
 
 - [x] Add single-pass stream checksum, bounded batched restore insertion, stage timings and failure/no-publication tests.
 - [ ] Profile measured restoration stages and eliminate further redundant work only with equivalent verification; 100k/1m and peak resource acceptance remain pending.
@@ -290,9 +293,11 @@ See [Storage Next locator range and historical authentication results](iteration
 
 ### Storage size target update (2026-12-03)
 - [x] Certify a million-action offline V11 candidate at or below 20% of matched V8 bytes: 65,024,000 B / 331,878,400 B = 19.6%, with exact state and archive-table recovery.
-- [x] Compare optional post-build VACUUM: it saves 1,642,496 B but exceeds the sampled 1 GB workspace gate, so keep it out of the default scale path.
+- [x] Certify explicit Linux million-action V10-to-V11 migration at 63,373,312 B / 331,911,168 B = 19.09% remaining (80.91% reduction), exact independent recovery and unchanged V10 source.
+- [ ] Repeat the explicit migration on Windows and compare 90% / 100% sealed prefixes with and without VACUUM on the same source.
+- [x] Measure VACUUM peak disk in both contexts: an earlier multi-artifact direct-candidate sample reached 1,019,958,007 B; the fresh V10-to-V11 migration workflow with VACUUM peaked at 581,173,377 B. Keep the migration staged and account for its own source, temporary and output files.
 - [x] Certify the verified-catalog duplicate-hash optimization at million scale: exact state/evidence passed and direct recovery improved 90.03s -> 79.24s (-12.0%) without weaker checks.
-- [ ] Continue lowering direct recovery (still 2.0x V8 at 39.67s); V11 stays offline until online append, crash/restart and production lifecycle gates pass.
+- [ ] Continue lowering direct recovery (still 2.0x V8 at 39.67s); keep V11 opt-in until million-action online append/sealing, crash/restart and production lifecycle gates pass.
 - [x] Reuse the verified transaction-local append head in bounded groups; 10k-action FULL/DELETE comparison reduced fused head queries 98.8%, improved median write throughput 4.2%, and retained the final SQLite head/tail commit fence.
 - [x] Stage ordered timeline evidence and batch group persistence (64-row timeline INSERT, 512-fill executemany); initial same-source 10k-action FULL/DELETE comparison improved median local GroupWriter throughput 11.0%, with exact independent recovery and 98.4% fewer unique timeline INSERT shapes.
 - [x] Certify matched and mixed group bulk persistence plus 256-action acknowledgment latency on Windows/Linux CI; latest repeat showed +4.6%/+6.2% Linux and +16.9%/+18.4% Windows throughput with exact independent recovery.

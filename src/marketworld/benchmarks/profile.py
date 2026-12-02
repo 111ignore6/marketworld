@@ -69,9 +69,46 @@ def _latency_summary(samples: Sequence[int]) -> dict[str, int]:
 
 
 def _rss_peak_bytes() -> int | None:
-    """Return process peak RSS where the stdlib exposes it."""
+    """Return process peak resident memory where the platform exposes it."""
     if sys.platform == "win32":
-        return None
+        # The resource module is absent on Windows. The process working set
+        # peak is the closest native equivalent to ru_maxrss and uses only the
+        # standard library, so hosted Windows profiles report real RSS too.
+        import ctypes
+        from ctypes import wintypes
+
+        class _ProcessMemoryCountersEx(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+                ("PrivateUsage", ctypes.c_size_t),
+            ]
+
+        counters = _ProcessMemoryCountersEx()
+        counters.cb = ctypes.sizeof(counters)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        get_process_memory_info = psapi.GetProcessMemoryInfo
+        get_process_memory_info.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(_ProcessMemoryCountersEx),
+            wintypes.DWORD,
+        ]
+        get_process_memory_info.restype = wintypes.BOOL
+        if not get_process_memory_info(
+            kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb,
+        ):
+            return None
+        return int(counters.PeakWorkingSetSize)
     try:
         import resource
     except ImportError:
