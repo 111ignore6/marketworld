@@ -1,0 +1,41 @@
+name: engine-gate
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths: [".github/benchmark-requests/engine-gate.txt"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: python -m pytest -q tests/test_engine_gate.py
+      - run: >-
+          python -m marketworld.benchmarks.engine_gate
+          --workdir runtime/engine-gate --pairs 2000 --cycles 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-gate-${{ matrix.os }}
+          path: runtime/engine-gate/engine-gate.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Publish diagnostic run pointer
+        if: always() && github.event_name == 'push'
+        env:
+          MW_CI_STATUS: ${{ job.status }}
+          MW_CI_CONTEXT: engine-gate/${{ matrix.os }}
+          MW_CI_TOKEN: ${{ github.token }}
+        run: python .github/scripts/publish_ci_status.py
