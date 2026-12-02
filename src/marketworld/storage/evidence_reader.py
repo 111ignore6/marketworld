@@ -565,6 +565,30 @@ class EvidenceReader:
             if len(seen) != count:
                 raise SealError("collision bucket cardinality mismatch")
 
+    def absent_action_keys(
+        self, keys: Sequence[tuple[str, str]],
+    ) -> set[tuple[str, str]]:
+        """Prove negative keys in the current transaction; positives use exact lookup."""
+        if not self.db.in_transaction or len(keys) > LOCATOR_BATCH_ROWS:
+            raise SealError("invalid absence probe batch")
+        if self.version == VERSION or not keys:
+            return set()
+        slots = ",".join("(?,?,?)" for _ in keys)
+        params: list[str | bytes] = []
+        for pid, aid in keys:
+            params.extend((pid, aid, action_locator.action_fingerprint(pid, aid)))
+        params.extend((self.run_id, self.run_id))
+        rows = self.db.execute(
+            f"WITH wanted(pid,aid,fp) AS (VALUES {slots}) "
+            "SELECT w.pid,w.aid FROM wanted w "
+            "WHERE NOT EXISTS (SELECT 1 FROM sealed_action_fingerprints a "
+            "WHERE a.run_id=? AND a.fingerprint=w.fp) "
+            "AND NOT EXISTS (SELECT 1 FROM timeline t "
+            "WHERE t.run_id=? AND t.participant_id=w.pid AND t.action_id=w.aid)",
+            params,
+        )
+        return {(str(row[0]), str(row[1])) for row in rows}
+
     def action(self, participant_id: str, action_id: str) -> Row | None:
         """Find exact raw receipt evidence, including rejected requests."""
         if self.version == VERSION:
