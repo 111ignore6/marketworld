@@ -742,3 +742,35 @@ pending at the time of this entry. No new storage format, V11 branch,
 compatibility layer, or Rust dependency. After certification, prioritize
 experiment catalog and deterministic action-window scheduling rather than
 unbounded feature work.
+
+
+### Transaction-local HTTP action authentication and admission policy comparison
+
+Previous quality run [46915077424](https://github.com/111ignore6/marketworld/actions/runs/46915077424) is now confirmed green on both Linux and Windows: 500 passed, 26 skipped, one warning per platform; strict Mypy checked 117 files.
+
+The participant mutation routes now defer bearer credential resolution to
+the existing V10 action group. The prior per-action read snapshot, head
+check and lock acquisition are redundant when the action is immediately
+authenticated and applied within the fenced writer transaction. Read-only
+endpoints retain their existing authentication and snapshot semantics.
+Each queued credential envelope has a redacted repr; raw credentials are
+held only in process for the pending request. Existing RunManager scope
+checks, request fingerprint, evidence lookup, head and data_version fences
+are preserved. Invalid tokens yield independent 401 outcomes, missing scopes
+403, conflicting retries 409; none poisons otherwise valid grouped actions.
+Unexpected errors still invalidate the gateway and roll back the group.
+An invalid syntactically valid token can consume a queue slot, so the
+bounded loopback service is not a public unauthenticated rate-limited
+service. No credential is persisted by the queue.
+
+The same-source concurrent benchmark now compares single transactions
+(group 1, no wait), greedy coalescing (group 32, no wait), and timed
+coalescing (group 32, 1 ms). Rotate the order over three repetitions;
+run both 8-client 500-pair and 1-client 150-pair workloads. All arms use
+transaction-local authentication and the same V10 code, full durability and
+recovery; this isolates admission policy, not the effect of authentication
+alone. Serial reference V8/V10 comparison remains a separate measurement.
+The default remains timed coalescing until results establish an appropriate
+replacement. No new persistent format or second live engine. Changes
+4915344 and ef900b1 are submitted; new specialty and full quality runs
+must be verified before claiming performance gains.
