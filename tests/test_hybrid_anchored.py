@@ -307,6 +307,13 @@ def test_anchor_syncs_new_authoritative_suffix_then_seals(
         )
         final_anchor = extended["anchor_token"]
         assert isinstance(final_anchor, bytes)
+        # The caller can still have the pre-sync token after both DB commits.
+        retry = sync_hybrid_suffix_anchored(
+            source, candidate, RUN_ID, anchor_token=anchor, key=KEY,
+        )
+        assert retry["appended_timeline_rows"] == 0
+        assert retry["anchor_token"] == final_anchor
+
         build_hybrid_direct(
             source, rebuilt, RUN_ID, through_sequence=head,
             compact=compact, block_rows=4,

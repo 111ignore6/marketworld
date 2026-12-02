@@ -68,3 +68,11 @@ read_authenticated_block(path, sequence, token, key=...) 在单个只读 SQLite
     python -m marketworld.benchmarks.authenticated_block_read --workdir runtime
 
 [Windows 逐点结果](authenticated-block-read-windows.json)
+
+## 跨同步与封存提交的旧令牌恢复
+
+若同步、封存均已提交，而外部存储仍保留同步前令牌，重试同步会先核对
+已封存块及 locator，再将热表比较下界设为 max(封存前缀, 已认证源 head)+1。
+之前对热表重复执行整段比较会误拒已经迁入块的证据。V9 和 V10 回归均用
+同步前令牌重试，验证未追加重复事件且签发同一个最终令牌。固定增量
+profiler 也开始逐轮记录新块数、库文件长度和可复用空闲页字节。

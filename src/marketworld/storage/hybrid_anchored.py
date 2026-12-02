@@ -518,24 +518,6 @@ def sync_hybrid_suffix_anchored(
                     reader.version,
                 )
             candidate_head = int(old[5])
-            if candidate_head > anchor.source_head_sequence:
-                hot_first = max(reader.prefix + 1, anchor.source_head_sequence + 1)
-                if hot_first <= candidate_head:
-                    for table_spec in TABLES:
-                        left = _select_range(
-                            source, table_spec, run_id, hot_first, candidate_head,
-                        )
-                        right = _select_range(
-                            target, table_spec, run_id, hot_first, candidate_head,
-                        )
-                        for source_row, candidate_row in zip_longest(left, right):
-                            if (
-                                source_row is None or candidate_row is None
-                                or tuple(source_row) != tuple(candidate_row)
-                                or tuple(map(type, source_row)) != tuple(map(type, candidate_row))
-                            ):
-                                raise SealError("unacknowledged hot suffix differs from source")
-
             new_head = int(new[5])
             verified_hash = _verify_source_hash_suffix(
                 source, run_id, anchor.source_head_sequence + 1, new_head,
@@ -564,15 +546,18 @@ def sync_hybrid_suffix_anchored(
                     appended_fills = count
             if appended_rows != new_head - candidate_head:
                 raise SealError("new authoritative source suffix is incomplete")
-            if new_head > anchor.source_head_sequence:
+            # Sealed rows were already compared by _read_unanchored_blocks.
+            # Compare only the outstanding hot interval, including newly inserted rows.
+            hot_first = max(reader.prefix + 1, anchor.source_head_sequence + 1)
+            if hot_first <= new_head:
                 for table_spec in TABLES:
                     left = _select_range(
                         source, table_spec, run_id,
-                        anchor.source_head_sequence + 1, new_head,
+                        hot_first, new_head,
                     )
                     right = _select_range(
                         target, table_spec, run_id,
-                        anchor.source_head_sequence + 1, new_head,
+                        hot_first, new_head,
                     )
                     for source_row, candidate_row in zip_longest(left, right):
                         if (

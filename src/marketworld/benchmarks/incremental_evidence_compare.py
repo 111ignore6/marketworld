@@ -221,8 +221,9 @@ def compare_growing_source(
     the existing full verifier; the candidate arm uses the external anchor.
     Fixed-delta mode begins fully sealed and adds a third, indexed anchor arm.
     """
-    if not 2 <= pairs <= 50000 or not 2 <= rounds <= 16 or pairs < rounds:
-        raise ValueError("pairs must be 2..50000, rounds 2..16, and pairs >= rounds")
+    max_pairs = 125000 if fixed_delta_pairs is not None else 50000
+    if not 2 <= pairs <= max_pairs or not 2 <= rounds <= 16 or pairs < rounds:
+        raise ValueError(f"pairs must be 2..{max_pairs}, rounds 2..16, and pairs >= rounds")
     if fixed_delta_pairs is not None and (
         type(fixed_delta_pairs) is not int or not 1 <= fixed_delta_pairs <= 2500
     ):
@@ -417,6 +418,11 @@ def compare_growing_source(
                         else:
                             anchor_token = token
                             anchored_samples.append(sample)
+                    sample.update({
+                        "new_blocks": seal_report["new_blocks"],
+                        "database_bytes": seal_report["candidate_bytes_after"],
+                        "free_page_bytes": seal_report["reusable_free_page_bytes"],
+                    })
                     detail[arm] = sample
                 round_details.append(detail)
 
