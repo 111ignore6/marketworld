@@ -300,6 +300,26 @@ def _advance_seal_anchor(db: sqlite3.Connection, reader: EvidenceReader,
     ), key)
 
 
+def _recover_seal_start(store: _HybridWriteStore, db: sqlite3.Connection, run_id: str) -> None:
+    """Recover and verify the original evidence inside the mutation transaction.
+
+    RunManager recovery verifies the full chain/locators before semantic replay.
+    Keep the same BEGIN IMMEDIATE transaction until sealing commits, so that
+    no second pre-mutation chain scan is necessary. Preserve the query-only
+    reader's indexed admission during recovery; discard its caches before writes.
+    """
+    if not db.in_transaction or db.execute("PRAGMA query_only").fetchone()[0] != 0:
+        raise StorageError("seal recovery requires an active writable transaction")
+    if [tuple(row) for row in db.execute("SELECT run_id FROM runs LIMIT 2")] != [(run_id,)]:
+        raise SealError("standalone seal requires exactly one matching run")
+    db.execute("PRAGMA query_only=ON")
+    try:
+        RunManager(store)
+    finally:
+        store._clear_read_caches()
+        db.execute("PRAGMA query_only=OFF")
+
+
 def seal_hybrid_hot(
     path: Path, run_id: str, *, through_sequence: int,
     block_rows: int = 1024, codec: str = "deflate",
@@ -307,9 +327,9 @@ def seal_hybrid_hot(
 ) -> dict[str, int | bool | bytes]:
     """Seal a standalone candidate's hot suffix, without a V8 source.
 
-    Separate offline operator session, full semantic recovery before mutation
-    and full chain/locator verification inside one transaction before/after
-    sealing. All compressed blocks are byte-exact; no VACUUM or full clone.
+    Separate offline operator session, full semantic recovery (including chain
+    and locator verification) and post-seal full verification in the same
+    transaction. All compressed blocks are byte-exact; no VACUUM or full clone.
     """
     if (
         type(through_sequence) is not int or through_sequence < 1
@@ -320,11 +340,8 @@ def seal_hybrid_hot(
         raise ValueError("anchor token and key must be supplied together")
     old = decode_anchor(anchor_token, key) if anchor_token is not None and key is not None else None
     with _operator_store(path) as store:
-        with store.snapshot():
-            RunManager(store)
         with store.transaction() as db:
-            if not store.verify_hash_chain(run_id):
-                raise SealError("invalid original hybrid evidence")
+            _recover_seal_start(store, db, run_id)
             reader = EvidenceReader(db, run_id)
             prefix, head = reader.prefix, reader.head
             retry = old is not None and old.through_sequence < prefix == through_sequence
