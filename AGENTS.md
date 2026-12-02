@@ -327,7 +327,7 @@ See [Storage Next locator range and historical authentication results](docs/iter
 
 Keep ordinary code pushes to one quality workflow (standard Ubuntu/Windows runners,
 lint, typing and tests; stale runs on the same ref are cancelled). Documentation-only
-pushes do not run quality. All 26 specialized workflows now require explicit
+pushes do not run quality. All specialized workflows now require explicit
 operator selection; they no longer start merely because storage code changes.
 Use `workflow_dispatch` when registered on the default branch. Until main is
 integrated, edit only the corresponding

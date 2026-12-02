@@ -271,3 +271,27 @@ python -m marketworld.benchmarks.persistent_writer_compare --workdir runtime/hot
 ```
 
 Next: confirm both persistent-writer rounds' CI, capture exact end-to-end timings and resources, extend failure injection and then study authenticated bounded post-rewrite verification with periodic independent audits as a separate trust contract. Do not weaken the current default or label the hot preflight as a full audit.
+
+
+### Packed immutable fingerprint locator candidate (2026-12-02)
+
+A separate research format in `storage/packed_locator.py` targets historical V10 locator space. It does not replace the authoritative SQLite index or change V8/V9/V10 files. Sorted eight-byte fingerprints are partitioned by zero, one or two high-order bytes. The bucket directory stores uint32 row offsets; records store only the remaining fingerprint bytes and a fixed-width big-endian sequence chosen from the maximum sequence. The writer chooses the smallest representation from these three layouts, streams sorted input with at most 262,148 directory bytes plus the current record, and rejects invalid order, duplicate pairs, counts and bounds. A fixed versioned header identifies the layout. Admission checks length, directory monotonicity, sequence bounds and full record ordering; queries binary-search within a bucket and return all candidate sequences or reject an over-limit collision bucket. The default collision bound is 64; the comparison uses the current V10 bound of 4096. An immutable in-memory bytes buffer is currently required. No claim of mmap, zero-copy or bounded total RSS. The format permits several fingerprints sharing a sequence and cannot establish semantic uniqueness, original-ID matching or completeness by itself.
+
+Isolated Python 3.13.5 / SQLite 3.46.1 measurements, NOT a project checkout: deterministic sorted random 64-bit fingerprints and deliberately collided rows, compared with a compacted SQLite WITHOUT ROWID table keyed by (fingerprint,sequence), excluding even the repeated V10 run_id. 2,000 existing-key and 1,000 random queries, seven alternating warm samples, exact full-row and lookup candidate equality. Bytes are decimal.
+
+| Locator rows | Packed bytes | SQLite file bytes | Packed/SQL warm median ms | Pack seconds | Format admission seconds |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 91,050 | 172,032 | 9.065 / 13.253 | 0.0038 | 0.0045 |
+| 100,000 | 1,001,050 | 1,687,552 | 13.092 / 14.373 | 0.0552 | 0.0435 |
+| 1,000,000 | 9,262,170 | 17,068,032 | 9.505 / 18.665 | 0.7188 | 0.4729 |
+
+Million-row encoded footprint 45.7% smaller than the isolated SQLite file; warm candidate query approximately 1.96x. SQLite table/file overhead and cache behavior differ. Sorting, source generation, reading disk, evidence decoding, cryptographic checks and original-ID confirmation are not included in the reported query timings. Construction used an in-memory sorted list/BytesIO in this probe, not measured streaming file I/O or peak RSS. Seven isolated pytest cases passed for format round-trip, widths, empty input, 300k rows, collisions and malformed input. No engine throughput or whole-database space claim. A sidecar used alongside SQLite actually adds disk bytes.
+
+```powershell
+python -m marketworld.benchmarks.packed_locator_compare --workdir runtime/packed-real --pairs 10000 --repeats 5
+python -m marketworld.benchmarks.packed_locator_compare --workdir runtime/packed-million --synthetic-rows 1000000 --repeats 7
+```
+
+The checked-in benchmark compares the actual V10 index (or a synthetic table with the same key layout), streams sorted rows, verifies every pair and query candidate, measures file build and format admission, reports dbstat table pages when available, and removes its isolated temporary databases. It is not the exact implementation of the earlier isolated timing probe. The opt-in dual-platform workflow tests a bounded 100k synthetic locator and a 20k action market workload. No million-action job requested. Connector still returns no confirmed latest CI runs/status and the container cannot resolve github.com, so integration results are pending.
+
+Before even optional use in lookup routing: bind the index to run, format, verified sealed range and independent authenticated commitment; verify all original identities and completeness, reject omissions/malformed data, design crash-safe publication, and evaluate segment append/merge, actual RSS, page cache, random/negative lookups and write amplification. Keep SQLite authoritative until separate differential and fault certification. Do not use a compact fingerprint lookup as proof that an original action is absent. Independent incremental post-seal verification remains a separate P0 item and must not weaken current complete audit gates while prior CI is unconfirmed.
