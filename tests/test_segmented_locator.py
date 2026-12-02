@@ -30,6 +30,10 @@ def test_segments(rounds: int) -> None:
             sorted(i for f, i in expected if f == fp)
         )
     assert snapshot.candidates(b"\0" * 8) == ()
+    queries = [fp for fp, _ in expected[::113]] + [b"x" * 8, b"\0" * 8, b"x" * 8]
+    assert snapshot.candidates_many(queries, limit=4096) == tuple(
+        snapshot.candidates(fp, limit=4096) for fp in queries
+    )
     if rounds >= 17:
         with pytest.raises(ValueError):
             snapshot.candidates(b"x" * 8)
