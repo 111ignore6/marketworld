@@ -87,6 +87,28 @@ def test_mid_group_exception_rolls_back_and_invalidates(tmp_path: Path) -> None:
             receipts[1]
         )
 
+
+def test_group_coalesces_run_status_update_and_recovers_exactly(tmp_path: Path) -> None:
+    path, buyer, seller = candidate(tmp_path)
+    commands = (
+        Submit(seller, "ask", "ask", "ACME", Side.SELL, 100, 4),
+        *(Submit(buyer, f"bid-{i}", f"bid-{i}", "ACME", Side.BUY, 100, 1) for i in range(4)),
+    )
+    statements: list[str] = []
+    with open_group_writer(path, RUN) as writer:
+        writer._store._connection.set_trace_callback(statements.append)
+        receipts = writer.commit(commands)
+        writer._store._connection.set_trace_callback(None)
+
+    status_updates = [
+        statement for statement in statements
+        if statement.lstrip().upper().startswith("UPDATE RUNS SET STATUS")
+    ]
+    assert len(status_updates) == 1
+    assert all(receipt.accepted for receipt in receipts)
+    assert sum(len(receipt.trades) for receipt in receipts) == 4
+    assert recover_hybrid(path)["verified"] is True
+
 @pytest.mark.parametrize("batch_absence", [False, True])
 def test_group_conflicting_retry_aborts_all(tmp_path: Path, batch_absence: bool) -> None:
     from marketworld.participants.service import IdempotencyConflictError

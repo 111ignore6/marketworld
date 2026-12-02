@@ -48,6 +48,7 @@ class _HybridWriteStore(_HybridReadStore):
         self._group_failed = False
         self._group_absent: set[tuple[str, str, str]] = set()
         self._group_probe_head: int | None = None
+        self._group_run_status: dict[str, tuple[str, int]] = {}
         self._absent_probe: tuple[str, str, str, int] | None = None
         self._group_action_reader: EvidenceReader | None = None
         self._receipt_cache: ReceiptBlockCache | None = ReceiptBlockCache()
@@ -132,6 +133,7 @@ class _HybridWriteStore(_HybridReadStore):
             self._clear_read_caches()
             self._group_absent.clear()
             self._group_probe_head = None
+            self._group_run_status.clear()
             try:
                 with super().transaction():
                     self._group_active = True
@@ -139,12 +141,30 @@ class _HybridWriteStore(_HybridReadStore):
                     yield
                     if self._group_failed or not self._connection.in_transaction:
                         raise StorageError("group transaction failed")
+                    self._flush_group_run_status()
             finally:
                 self._group_active = False
                 self._group_failed = False
                 self._group_absent.clear()
                 self._group_probe_head = None
+                self._group_run_status.clear()
                 self._clear_read_caches()
+
+    def _flush_group_run_status(self) -> None:
+        """Persist final run status once after all timeline actions in the group."""
+        if not self._group_run_status:
+            return
+        now = self._now()
+        for run_id, (status, tick) in self._group_run_status.items():
+            cursor = self._connection.execute(
+                """
+                UPDATE runs SET status = ?, current_tick = ?, updated_at = ?
+                WHERE run_id = ?
+                """,
+                (status, tick, now, run_id),
+            )
+            if cursor.rowcount != 1:
+                raise StorageError(f"run not found: {run_id}")
 
     def prefetch_absent_actions(
         self, run_id: str, keys: Sequence[tuple[str, str]],
@@ -222,11 +242,20 @@ class _HybridWriteStore(_HybridReadStore):
             )
             # The base writer still compares the expected head and actual tail anchor;
             # a changed head cannot consume an old absence proof.
+            defer_run_status = self._group_active and run_status is not None
             sequence = super().record_action(
                 run_id, participant_id, action_id, action_type, tick, request_hash,
-                payload, accepted, response, trades, run_status,
+                payload, accepted, response, trades,
+                None if defer_run_status else run_status,
                 expected_head=expected_head, known_absent=admitted,
             )
+            if (
+                defer_run_status
+                and run_status is not None
+                and expected_head is not None
+                and sequence == expected_head + 1
+            ):
+                self._group_run_status[run_id] = (run_status, tick)
             if self._group_probe_head is not None:
                 if admitted and expected_head == self._group_probe_head:
                     self._group_probe_head = sequence
