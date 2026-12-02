@@ -60,6 +60,7 @@ def compare(root: Path, *, pairs: int = 1000, cycles: int = 6, repeats: int = 3)
                 shutil.copyfile(initial, path)
                 fills = 0
                 seal_seconds = 0.0
+                cycle_metrics: list[dict[str, int | float]] = []
                 cache = SealAuditCache() if arm == "summary" else None
                 start = time.perf_counter()
                 with lab_writer(path, RUN, 256) as writer:
@@ -76,7 +77,15 @@ def compare(root: Path, *, pairs: int = 1000, cycles: int = 6, repeats: int = 3)
                         before = time.perf_counter()
                         writer.seal(through_sequence=head, codec="zstd",
                                     block_rows=256, hot_preflight=True)
-                        seal_seconds += time.perf_counter() - before
+                        elapsed = time.perf_counter() - before
+                        seal_seconds += elapsed
+                        cycle_metrics.append({
+                            "cycle": cycle + 1,
+                            "seal_seconds": elapsed,
+                            "cache_rows": cache.rows if cache else 0,
+                            "digest_bytes": cache.digest_bytes if cache else 0,
+                            "budget_rejections": cache.budget_rejections if cache else 0,
+                        })
                 lifecycle = time.perf_counter() - start
                 start = time.perf_counter()
                 recovered = recover_hybrid(path)
@@ -100,11 +109,14 @@ def compare(root: Path, *, pairs: int = 1000, cycles: int = 6, repeats: int = 3)
                     "cache_hits": cache.hits if cache else 0,
                     "cache_misses": cache.misses if cache else 0,
                     "cache_logical_bytes": cache.bytes if cache else 0,
+                    "digest_bytes": cache.digest_bytes if cache else 0,
+                    "budget_rejections": cache.budget_rejections if cache else 0,
+                    "cycle_metrics": cycle_metrics,
                     "recovery_seconds": recovery_seconds, "bytes": path.stat().st_size,
                 })
                 path.unlink()
     medians = {
-        arm: {key: statistics.median(row[key] for row in rows) for key in rows[0]}
+        arm: {key: statistics.median(row[key] for row in rows) for key in rows[0] if key != "cycle_metrics"}
         for arm, rows in samples.items()
     }
     result = {
