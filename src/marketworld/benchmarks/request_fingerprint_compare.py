@@ -1,4 +1,4 @@
-"""Paired end-to-end comparison for canonical action fingerprint encoding."""
+"""Paired end-to-end comparison for common action encoding fast paths."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.storage.group_commit import Cancel, Submit
 from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.sqlite import SQLiteStore
 from marketworld.storage.v10_init import InitManifest, initialize_v10
 
 
@@ -28,6 +29,17 @@ def _reference_fingerprint(payload: dict[str, object]) -> str:
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+
+
+def _reference_uvarint(value: int) -> bytes:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**63:
+        raise ValueError("compact action integer is outside the supported range")
+    encoded = bytearray()
+    while value >= 0x80:
+        encoded.append((value & 0x7F) | 0x80)
+        value >>= 7
+    encoded.append(value)
+    return bytes(encoded)
 
 
 def _percentile(values: Sequence[float], quantile: float) -> float:
@@ -66,13 +78,21 @@ def _commands(tokens: dict[str, str], pairs: int, scenario: str) -> tuple[Submit
 
 def _sample(
     source: Path, root: Path, run_id: str, commands: tuple[Submit | Cancel, ...],
-    *, fast: bool,
+    *, fast: bool, target: str,
 ) -> tuple[dict[str, float | int], dict[str, Any]]:
     path = root / ("fast.sqlite3" if fast else "reference.sqlite3")
     shutil.copyfile(source, path)
-    patcher = patch.object(
-        RunManager, "_request_fingerprint", staticmethod(_reference_fingerprint)
-    ) if not fast else nullcontext()
+    patcher: Any
+    if fast:
+        patcher = nullcontext()
+    elif target == "request-fingerprint":
+        patcher = patch.object(
+            RunManager, "_request_fingerprint", staticmethod(_reference_fingerprint),
+        )
+    else:
+        patcher = patch.object(
+            SQLiteStore, "_encode_uvarint", staticmethod(_reference_uvarint),
+        )
     commit_latencies: list[float] = []
     accepted = rejected = trades = 0
     with patcher:
@@ -118,6 +138,7 @@ def _sample(
 
 def compare(
     root: Path, *, pairs: int = 1000, repeats: int = 3, scenario: str = "mixed",
+    target: str = "request-fingerprint",
 ) -> dict[str, Any]:
     if type(pairs) is not int or not 16 <= pairs <= 5000:
         raise ValueError("pairs must be between 16 and 5000")
@@ -125,8 +146,10 @@ def compare(
         raise ValueError("repeats must be between 1 and 5")
     if scenario not in {"matched", "mixed"}:
         raise ValueError("scenario must be matched or mixed")
+    if target not in {"request-fingerprint", "uvarint"}:
+        raise ValueError("target must be request-fingerprint or uvarint")
     root.mkdir(parents=True, exist_ok=False)
-    run_id = "request-fingerprint"
+    run_id = f"action-encoding-{target}"
     source = root / "initial.sqlite3"
     initial = initialize_v10(source, InitManifest.model_validate({
         "run_id": run_id,
@@ -152,7 +175,9 @@ def compare(
             arms = (False, True) if repeat % 2 == 0 else (True, False)
             for fast in arms:
                 (work / ("fast.sqlite3" if fast else "reference.sqlite3")).unlink(missing_ok=True)
-                row, recovered = _sample(source, work, run_id, commands, fast=fast)
+                row, recovered = _sample(
+                    source, work, run_id, commands, fast=fast, target=target,
+                )
                 samples["fast" if fast else "reference"].append(row)
                 if expected is None:
                     expected = recovered
@@ -179,21 +204,30 @@ def compare(
     }
     result = {
         "actions": len(commands), "pairs": pairs, "repeats": repeats,
-        "scenario": scenario, "group_limit": 256,
+        "scenario": scenario, "target": target, "group_limit": 256,
         "journal_mode": "DELETE", "synchronous": "FULL",
         "medians": medians, "paired_median_delta_percent": paired_deltas,
         "samples": samples,
         "exact_independent_recovery_match": True,
         "notes": [
-            "Fast arm uses field-specialized canonical JSON only for exact submit/cancel shapes.",
-            "Reference arm uses json.dumps(sort_keys=True,separators=(',',':')) for every action.",
+            (
+                "Fast arm uses field-specialized canonical JSON for exact submit/cancel shapes."
+                if target == "request-fingerprint" else
+                "Fast arm directly returns the one-byte uvarint representation."
+            ),
+            (
+                "Reference arm uses json.dumps(sort_keys=True,separators=(',',':')) "
+                "for every action."
+                if target == "request-fingerprint" else
+                "Reference arm uses the original bytearray uvarint loop for every value."
+            ),
             "Both arms use the same FULL/DELETE GroupWriter, market rules, and recovery.",
             "Latency percentiles describe 256-action group acknowledgements, not each action/API.",
             f"Each sample has {math.ceil(len(commands) / 256)} group acknowledgements; "
             "nearest-rank tail estimates are coarse.",
         ],
     }
-    (root / "request-fingerprint-compare.json").write_text(
+    (root / f"{target}-compare.json").write_text(
         json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8",
     )
     return result
@@ -205,9 +239,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--pairs", type=int, default=1000)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--scenario", choices=("matched", "mixed"), default="mixed")
+    parser.add_argument(
+        "--target", choices=("request-fingerprint", "uvarint"),
+        default="request-fingerprint",
+    )
     args = parser.parse_args(argv)
     print(json.dumps(compare(
         args.workdir, pairs=args.pairs, repeats=args.repeats, scenario=args.scenario,
+        target=args.target,
     ), indent=2))
 
 

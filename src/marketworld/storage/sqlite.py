@@ -1470,6 +1470,8 @@ class SQLiteStore:
     def _encode_uvarint(value: int) -> bytes:
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**63:
             raise ValueError("compact action integer is outside the supported range")
+        if value < 0x80:
+            return bytes((value,))
         encoded = bytearray()
         while value >= 0x80:
             encoded.append((value & 0x7F) | 0x80)
