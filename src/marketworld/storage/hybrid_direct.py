@@ -12,7 +12,15 @@ from tempfile import TemporaryDirectory
 from marketworld.storage import action_locator
 from marketworld.storage.archive import _destination, _publish
 from marketworld.storage.archive_next import _check_schema
-from marketworld.storage.compact_locator import DDL as FINGERPRINT_DDL
+from marketworld.storage.compact_locator import (
+    DDL as FINGERPRINT_DDL,
+)
+from marketworld.storage.compact_locator import (
+    SINGLE_RUN_DDL as SINGLE_RUN_FINGERPRINT_DDL,
+)
+from marketworld.storage.compact_locator import (
+    SINGLE_RUN_VIEW_DDL,
+)
 from marketworld.storage.event_blocks import table_rows
 from marketworld.storage.hybrid_candidate import DDL, _insert_sql, _verify
 from marketworld.storage.sealed_catalog import FIELDS
@@ -24,7 +32,7 @@ from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
 def build_hybrid_direct(
     source_path: Path, output: Path, run_id: str, *, through_sequence: int,
     block_rows: int = 1024, codec: str = "deflate", compact: bool = False,
-    omit_chain_hashes: bool = False,
+    omit_chain_hashes: bool = False, omit_locator_run_id: bool = False,
 ) -> dict[str, int | str | bool]:
     """Write a fresh V9 or V10 candidate from a consistent single-run V8 snapshot.
 
@@ -36,6 +44,8 @@ def build_hybrid_direct(
         or type(block_rows) is not int or not 1 <= block_rows <= 16384
     ):
         raise ValueError("invalid hybrid range")
+    if omit_locator_run_id and not compact:
+        raise ValueError("run-id-free locator requires compact fingerprints")
     source_path = source_path.resolve(strict=True)
     output = _destination(output)
     suffixes = ("-wal", "-shm", "-journal")
@@ -81,7 +91,11 @@ def build_hybrid_direct(
                         target.executemany(_insert_sql(spec), table_rows(source, spec))
                 for statement in DDL[:2]:
                     target.execute(statement)
-                target.execute(FINGERPRINT_DDL if compact else DDL[2])
+                if omit_locator_run_id:
+                    target.execute(SINGLE_RUN_FINGERPRINT_DDL)
+                    target.execute(SINGLE_RUN_VIEW_DDL)
+                else:
+                    target.execute(FINGERPRINT_DDL if compact else DDL[2])
                 target.execute(
                     "INSERT INTO sealed_prefix VALUES (?,?,?)",
                     (run_id, through_sequence, anchor[0]),
@@ -103,7 +117,13 @@ def build_hybrid_direct(
                     "AND action_id IS NOT NULL ORDER BY participant_id,action_id",
                     (run_id, through_sequence),
                 )
-                if compact:
+                if omit_locator_run_id:
+                    target.executemany(
+                        "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?)",
+                        ((action_locator.action_fingerprint(pid, aid), seq)
+                         for _, pid, aid, seq in keys),
+                    )
+                elif compact:
                     target.executemany(
                         "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
                         ((rid, action_locator.action_fingerprint(pid, aid), seq)
@@ -126,7 +146,10 @@ def build_hybrid_direct(
                 ).fetchone()
                 if actual != head:
                     raise SealError("direct build changed committed head")
-                version = action_locator.FINGERPRINT_VERSION if compact else 9
+                version = (
+                    action_locator.SINGLE_RUN_FINGERPRINT_VERSION if omit_locator_run_id
+                    else action_locator.FINGERPRINT_VERSION if compact else 9
+                )
                 target.execute(f"PRAGMA user_version={version}")
                 target.commit()
             except BaseException:
@@ -162,4 +185,5 @@ def build_hybrid_direct(
         "construction": "direct-single-run", "version": version,
         "range_block_version": 2 if omit_chain_hashes else 1,
         "omitted_chain_hashes": omit_chain_hashes,
+        "omitted_locator_run_id": omit_locator_run_id,
     }

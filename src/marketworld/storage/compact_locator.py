@@ -21,6 +21,16 @@ DDL = """CREATE TABLE sealed_action_fingerprints (
     PRIMARY KEY(run_id,fingerprint,sequence)
 ) WITHOUT ROWID"""
 
+SINGLE_RUN_DDL = """CREATE TABLE sealed_action_fingerprint_rows (
+    fingerprint BLOB NOT NULL CHECK(length(fingerprint)=8),
+    sequence INTEGER NOT NULL CHECK(sequence>0),
+    PRIMARY KEY(fingerprint,sequence)
+) WITHOUT ROWID"""
+SINGLE_RUN_VIEW_DDL = """CREATE VIEW sealed_action_fingerprints AS
+    SELECT p.run_id,f.fingerprint,f.sequence
+    FROM sealed_action_fingerprint_rows AS f
+    CROSS JOIN sealed_prefix AS p"""
+
 
 RANGE_INDEX_DDL = (
     "CREATE INDEX IF NOT EXISTS sealed_fingerprints_by_sequence "

@@ -7,6 +7,7 @@ are always verified in the authoritative decoded evidence before returning a hit
 from hashlib import blake2b
 
 FINGERPRINT_VERSION = 10
+SINGLE_RUN_FINGERPRINT_VERSION = 11
 
 
 def action_fingerprint(participant_id: str, action_id: str) -> bytes:

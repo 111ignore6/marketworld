@@ -22,6 +22,7 @@ from marketworld.storage.sealed_range import (
 
 VERSION = 9
 SUPPORTED_VERSIONS = (VERSION, action_locator.FINGERPRINT_VERSION)
+READABLE_VERSIONS = (*SUPPORTED_VERSIONS, action_locator.SINGLE_RUN_FINGERPRINT_VERSION)
 # Bound retained decoded input; this is not a process RSS limit.
 CACHE_RAW_BYTES = 2 * 1024 * 1024
 CACHE_ROWS = 4096
@@ -97,9 +98,11 @@ class EvidenceReader:
         head = db.execute(
             "SELECT r.head_sequence,r.head_hash,p.last_sequence,p.head_hash,"
             "(SELECT user_version FROM pragma_user_version),"
-            "(SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
+            "(SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table','view') "
             "AND name IN ('sealed_actions','sealed_action_fingerprints')),"
-            "(SELECT name FROM sqlite_master WHERE type='table' "
+            "(SELECT name FROM sqlite_master WHERE type IN ('table','view') "
+            "AND name IN ('sealed_actions','sealed_action_fingerprints') LIMIT 1),"
+            "(SELECT type FROM sqlite_master WHERE type IN ('table','view') "
             "AND name IN ('sealed_actions','sealed_action_fingerprints') LIMIT 1) "
             "FROM runs r LEFT JOIN sealed_prefix p ON p.run_id=r.run_id WHERE r.run_id=?",
             (run_id,),
@@ -107,12 +110,15 @@ class EvidenceReader:
         if head is None:
             raise SealError("unknown run")
         self.version: int = head[4]
-        if self.version not in SUPPORTED_VERSIONS:
-            raise SealError("evidence reader requires isolated hybrid schema v9 or v10")
+        if self.version not in READABLE_VERSIONS:
+            raise SealError("evidence reader requires isolated hybrid schema v9, v10 or v11")
         expected_locator = (
             "sealed_actions" if self.version == VERSION else "sealed_action_fingerprints"
         )
-        if head[5] != 1 or head[6] != expected_locator:
+        expected_object_type = (
+            "view" if self.version == action_locator.SINGLE_RUN_FINGERPRINT_VERSION else "table"
+        )
+        if head[5] != 1 or head[6] != expected_locator or head[7] != expected_object_type:
             raise SealError("hybrid action locator layout mismatch")
         self._locator_table = expected_locator
         self.db = db

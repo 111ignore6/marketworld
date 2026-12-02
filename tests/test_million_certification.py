@@ -8,19 +8,26 @@ from marketworld.benchmarks.million_certification import STAGES, run_certificati
 
 
 @pytest.mark.parametrize(
-    ("construction", "omit_chain_hashes", "seal_percent"),
-    [("clone", False, 90), ("direct", False, 90), ("direct", True, 100)],
+    ("construction", "omit_chain_hashes", "seal_percent", "omit_locator_run_id"),
+    [
+        ("clone", False, 90, False),
+        ("direct", False, 90, False),
+        ("direct", True, 100, True),
+    ],
 )
 def test_single_source_certification(
     tmp_path: Path, construction: str, omit_chain_hashes: bool, seal_percent: int,
+    omit_locator_run_id: bool,
 ) -> None:
     result = run_certification(
         tmp_path / "certify", pairs=8, codec="deflate", construction=construction,
         omit_chain_hashes=omit_chain_hashes, seal_percent=seal_percent,
+        omit_locator_run_id=omit_locator_run_id,
     )
     assert result["construction"] == construction
     assert result["omitted_chain_hashes"] is omit_chain_hashes
     assert result["sealed_prefix_percent"] == seal_percent
+    assert result["omitted_locator_run_id"] is omit_locator_run_id
     assert result["durable_actions"] == 16
     assert result["fills"] == 8
     assert result["exact_state_match"] is True

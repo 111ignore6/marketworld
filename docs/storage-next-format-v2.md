@@ -16,8 +16,14 @@ Range block version 2 keeps the existing SQLite `sealed_blocks` schema and metad
 
 The APIs expose this layout only through explicit `omit_chain_hashes=True` options. The compact identity locator, SQLite page size, WAL/DELETE durability, transaction boundary, checkpoint data, source V8 file, row ordering, action receipts, and economic state are unchanged. No hash-chain rows are removed from a source database; this is a bounded encoded representation of a separately verifiable candidate.
 
+## Single-run fingerprint locator schema v11
+
+The direct builder accepts one active source run, so v11 stores each eight-byte fingerprint and sequence once in `sealed_action_fingerprint_rows(fingerprint,sequence)`, keyed by both values. It stores the run ID once in `sealed_prefix` and exposes the existing logical `sealed_action_fingerprints(run_id,fingerprint,sequence)` shape through a view. `EvidenceReader` and independent recovery use the view; exact participant/action IDs are still loaded from the original event and compared, including under forced fingerprint collisions. The view's lookup plans retain primary-key seeks.
+
+V11 is an explicitly versioned, read-only offline candidate layout. Its construction requires the single-run direct builder, while the ordinary V9/V10 writer path remains unchanged. It can be independently recovered and rehydrated to V8; it is not currently an online append/seal format.
+
 ## Evidence and limits
 
 The v2 stream binds compressed frames and the complete stream digest, then recomputes the exact logical chain and checks the original table digests and run head. The run head remains an in-file anchor just as in v1; v2 does not add protection against coordinated rewriting by an attacker who can also rewrite the manifest and run head. External authenticity still requires the separately managed trusted anchor protocol.
 
-The small 10,000-action V10 result is in `performance-baseline.md`. It is not a million-action storage certification. Higher reconstruction CPU, restore latency, memory, staging disk, mixed historical hash versions, and the total 80% storage target remain open. V1 stays the default until the one-million and cross-platform comparisons show a favorable complete-storage and lifecycle result.
+The 10,000-action hashless v2 and run-ID-free v11 results are in `performance-baseline.md`. They are feasibility evidence, not a million-action storage certification. Higher reconstruction CPU, restore latency, memory, staging disk, mixed historical hash versions, and the total 80% storage target remain open. V1 and the existing V10 locator remain the defaults until the million-scale and cross-platform comparisons show a favorable complete-storage and lifecycle result.

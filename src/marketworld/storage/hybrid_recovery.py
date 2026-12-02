@@ -1,4 +1,4 @@
-"""Direct, read-only semantic recovery of isolated V9 candidates.
+"""Direct, read-only semantic recovery of isolated V9/V10/V11 candidates.
 
 The normal RunManager replay and checkpoint validation are reused unchanged.
 No rehydrated database, temporary row table or writable V9 service is created.
@@ -17,7 +17,7 @@ from marketworld.participants.service import RunManager
 from marketworld.storage.event_blocks import Row
 from marketworld.storage.evidence_reader import (
     LOCATOR_BATCH_ROWS,
-    SUPPORTED_VERSIONS,
+    READABLE_VERSIONS,
     EvidenceReader,
 )
 from marketworld.storage.seal_audit_cache import SealAuditCache
@@ -76,9 +76,9 @@ class _HybridReadStore(SQLiteStore):
             elif not self._connection.in_transaction:
                 raise StorageError("hybrid recovery requires an active snapshot")
             if self._connection.execute("PRAGMA user_version").fetchone()[0] not in (
-                SUPPORTED_VERSIONS
+                READABLE_VERSIONS
             ):
-                raise StorageError("direct recovery requires isolated schema v9 or v10")
+                raise StorageError("direct recovery requires isolated schema v9, v10 or v11")
             if self._connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise StorageError("hybrid foreign key violation")
             if [tuple(row) for row in self._connection.execute("PRAGMA integrity_check")] != [

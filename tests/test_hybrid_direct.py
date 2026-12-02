@@ -86,3 +86,33 @@ def test_direct_compact_build_without_intermediate_v9(
     assert recover_hybrid(compact) == recover_hybrid(text)
     assert rehydrate_hybrid(compact, tmp_path / "restored.sqlite3")["verified"] is True
     assert source.read_bytes() == before
+
+
+@pytest.mark.parametrize("forced_collision", [False, True])
+def test_direct_single_run_locator_elides_repeated_run_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forced_collision: bool,
+) -> None:
+    from marketworld.storage import action_locator
+
+    source = tmp_path / "source.sqlite3"
+    baseline = tmp_path / "baseline.sqlite3"
+    compact = tmp_path / "single-run.sqlite3"
+    run_profile(source, pairs=16, workload="multi")
+    store = SQLiteStore(source)
+    try:
+        head = store.timeline_head_sequence(RUN_ID)
+    finally:
+        store.close()
+    if forced_collision:
+        monkeypatch.setattr(action_locator, "action_fingerprint", lambda *_: b"\0" * 8)
+    build_hybrid_direct(source, baseline, RUN_ID, through_sequence=head, block_rows=4)
+    result = build_hybrid_direct(
+        source, compact, RUN_ID, through_sequence=head, block_rows=4,
+        compact=True, omit_chain_hashes=True, omit_locator_run_id=True,
+    )
+    assert result["version"] == action_locator.SINGLE_RUN_FINGERPRINT_VERSION
+    assert result["omitted_locator_run_id"] is True
+    assert result["exact_raw_evidence_match"] is True
+    assert result["exact_metadata_match"] is True
+    assert recover_hybrid(compact) == recover_hybrid(baseline)
+    assert rehydrate_hybrid(compact, tmp_path / "restored.sqlite3")["verified"] is True

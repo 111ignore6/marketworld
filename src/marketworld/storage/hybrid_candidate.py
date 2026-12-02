@@ -24,7 +24,7 @@ from marketworld.storage.archive_next import (
 from marketworld.storage.event_blocks import Row, row_input_bytes
 from marketworld.storage.evidence_reader import (
     LOCATOR_BATCH_ROWS,
-    SUPPORTED_VERSIONS,
+    READABLE_VERSIONS,
     VERSION,
     EvidenceReader,
 )
@@ -344,8 +344,8 @@ def rehydrate_hybrid(source_path: Path, output: Path) -> dict[str, object]:
         ):
             source.execute("BEGIN")
             version = int(source.execute("PRAGMA user_version").fetchone()[0])
-            if version not in SUPPORTED_VERSIONS:
-                raise SealError("rehydration requires isolated schema v9 or v10")
+            if version not in READABLE_VERSIONS:
+                raise SealError("rehydration requires isolated schema v9, v10 or v11")
             if source.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise SealError("hybrid source foreign key violation")
             if source.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
@@ -378,8 +378,15 @@ def rehydrate_hybrid(source_path: Path, output: Path) -> dict[str, object]:
                     ).fetchone()
                     if actual != (reader.head, reader.head_hash):
                         raise SealError("rehydration changed original timeline head")
-                locator = "sealed_actions" if version == VERSION else "sealed_action_fingerprints"
-                for table in (locator, "sealed_blocks", "sealed_prefix"):
+                if version == action_locator.SINGLE_RUN_FINGERPRINT_VERSION:
+                    target.execute("DROP VIEW sealed_action_fingerprints")
+                    target.execute("DROP TABLE sealed_action_fingerprint_rows")
+                else:
+                    locator = "sealed_actions" if version == VERSION else (
+                        "sealed_action_fingerprints"
+                    )
+                    target.execute(f"DROP TABLE {locator}")
+                for table in ("sealed_blocks", "sealed_prefix"):
                     target.execute(f"DROP TABLE {table}")
                 target.execute("PRAGMA user_version=8")
                 _check_schema(target)
