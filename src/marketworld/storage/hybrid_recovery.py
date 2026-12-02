@@ -22,11 +22,29 @@ from marketworld.storage.evidence_reader import (
 )
 from marketworld.storage.sealed_range import SealError
 from marketworld.storage.sqlite import SQLiteStore, StorageError
-from marketworld.storage.wire_schema import TIMELINE, TRADES
+from marketworld.storage.wire_schema import TIMELINE
 
 _TIMELINE_NAMES = tuple(name for name, _ in TIMELINE)
-_TRADE_NAMES = tuple(name for name, _ in TRADES)
 MAX_CACHED_REGISTRATIONS = 4096
+
+
+def _project_trade(row: Row) -> dict[str, object]:
+    """Project the frozen TRADES wire layout without an intermediate mapping."""
+    (
+        _, _, _, trade_id, instrument_id, buyer_id, seller_id, price_ticks,
+        quantity, buy_order_id, sell_order_id, executed_at,
+    ) = row
+    return {
+        "trade_id": trade_id,
+        "instrument_id": instrument_id,
+        "buyer_id": buyer_id,
+        "seller_id": seller_id,
+        "price_ticks": price_ticks,
+        "quantity": quantity,
+        "buy_order_id": buy_order_id,
+        "sell_order_id": sell_order_id,
+        "executed_at": executed_at,
+    }
 
 
 class _HybridReadStore(SQLiteStore):
@@ -90,9 +108,7 @@ class _HybridReadStore(SQLiteStore):
         return dict(zip(_TIMELINE_NAMES, raw, strict=True))
 
     def _fill_fields(self, fills: tuple[Row, ...]) -> list[dict[str, object]]:
-        return [
-            self._trade_record(dict(zip(_TRADE_NAMES, row, strict=True))) for row in fills
-        ]
+        return [_project_trade(row) for row in fills]
 
     def _record(
         self, raw: Row, fills: tuple[Row, ...], previous: bytes | None, include_trades: bool,
@@ -269,8 +285,7 @@ class _HybridReadStore(SQLiteStore):
     ) -> Iterator[dict[str, object]]:
         with self._lock:
             for row in self._reader(run_id).trades(1, through_sequence):
-                fields = dict(zip(_TRADE_NAMES, row, strict=True))
-                yield self._trade_record(fields)
+                yield _project_trade(row)
 
     def latest_checkpoint_marker_sequence(self, run_id: str) -> int | None:
         with self._lock:
