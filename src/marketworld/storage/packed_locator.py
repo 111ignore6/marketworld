@@ -101,17 +101,31 @@ class _PackedView(Generic[_Buffer]):  # noqa: UP046
         reader = cls(data, prefix, width, count, maximum, start)
         if reader._offset(0) != 0 or reader._offset(buckets) != count:
             raise ValueError("invalid locator directory endpoints")
-        # Format validation, NOT authentication or completeness against market evidence.
-        seen = 0
-        previous: tuple[bytes, int] | None = None
-        for fp, seq in reader.rows():
-            if not 1 <= seq <= maximum or (previous is not None and (fp, seq) <= previous):
-                raise ValueError("invalid locator order or sequence")
-            previous = (fp, seq)
-            seen += 1
-        if seen != count:
-            raise ValueError("invalid locator directory coverage")
+        reader._validate_records(buckets)
         return reader
+
+    def _validate_records(self, buckets: int) -> None:
+        # Fixed-width unsigned big-endian sequence bytes preserve numeric order.
+        # Bucket prefixes are ordered by construction; compare suffix+sequence
+        # directly within each bucket, without reconstructing Python tuples.
+        stride = 8 - self.prefix + self.width
+        zero = bytes(self.width)
+        maximum = self.maximum.to_bytes(self.width, "big")
+        low = 0
+        for bucket in range(buckets):
+            high = self._offset(bucket + 1)
+            if not low <= high <= self.count:
+                raise ValueError("invalid locator bucket range")
+            previous: bytes | None = None
+            for position in range(self.start + low * stride, self.start + high * stride, stride):
+                record = self.data[position:position + stride]
+                sequence = record[-self.width:]
+                if not zero < sequence <= maximum or (previous is not None and record <= previous):
+                    raise ValueError("invalid locator order or sequence")
+                previous = record
+            low = high
+        if low != self.count:
+            raise ValueError("invalid locator directory coverage")
 
     def _offset(self, bucket: int) -> int:
         return _U32.unpack_from(self.data, _HEADER.size + 4 * bucket)[0]
