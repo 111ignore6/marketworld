@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  statuses: write
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -37,3 +38,10 @@ jobs:
           path: runtime/v10-http/v10-http.json
           retention-days: 7
           if-no-files-found: warn
+      - name: Publish diagnostic run pointer
+        if: always() && github.event_name == 'push'
+        env:
+          MW_CI_STATUS: ${{ job.status }}
+          MW_CI_CONTEXT: v10-http/${{ matrix.os }}
+          MW_CI_TOKEN: ${{ github.token }}
+        run: python .github/scripts/publish_ci_status.py
