@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from marketworld.api.app import create_app
 from marketworld.storage.group_commit import open_group_writer
 from marketworld.storage.hybrid_recovery import recover_hybrid
-from marketworld.storage.hybrid_writer import seal_hybrid_hot
+from marketworld.storage.hybrid_writer import _HybridWriteStore, seal_hybrid_hot
 from marketworld.storage.sqlite import StorageError
 
 from test_group_commit import RUN, candidate
@@ -126,3 +126,47 @@ def test_v10_http_refuses_other_versions(tmp_path: Path, version: int) -> None:
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == version
     assert not path.with_name(path.name + ".writer-lock").exists()
+
+
+def test_v10_evaluation_after_completion(tmp_path: Path) -> None:
+    path, buyer, seller = candidate(tmp_path, sampling_interval=2)
+    url = CONTROL + "/evaluation/buyer"
+    with TestClient(create_app(v10_path=path, operator_token=OPERATOR)) as client:
+        assert client.get(url, headers=auth(buyer)).status_code == 401
+        assert client.get(url, headers=auth(OPERATOR)).status_code == 409
+        assert order(client, seller, "ask", "sell").status_code == 200
+        assert order(client, buyer, "bid", "buy").status_code == 200
+        assert client.post(
+            CONTROL + "/advance", headers=auth(OPERATOR), json={"until_tick": 10},
+        ).status_code == 200
+        response = client.get(url, headers=auth(OPERATOR))
+        assert response.status_code == 200
+        metrics = response.json()["metrics"]
+        assert metrics["total_return"] == 0
+        assert metrics["maximum_drawdown"] == 0
+        assert metrics["end_tick"] == 10
+        assert client.get(CONTROL + "/evaluation/missing", headers=auth(OPERATOR)).status_code == 422
+        assert client.get("/health").status_code == 200
+
+
+def test_v10_failed_write_never_exposes_speculative_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path, buyer, _ = candidate(tmp_path)
+    before = recover_hybrid(path)
+
+    def fail(*args, **kwargs):
+        raise StorageError("injected durable write failure")
+
+    with TestClient(create_app(v10_path=path)) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(_HybridWriteStore, "record_action", fail)
+            response = order(client, buyer, "failed", "buy")
+            assert response.status_code == 503
+            assert "injected" not in response.text
+            assert "accepted" not in response.json()
+            assert client.get("/health").status_code == 503
+    assert recover_hybrid(path) == before
+    with TestClient(create_app(v10_path=path)) as client:
+        assert client.get(BASE + "/receipts/failed", headers=auth(buyer)).status_code == 404
+        assert order(client, buyer, "failed", "buy").json()["accepted"]
