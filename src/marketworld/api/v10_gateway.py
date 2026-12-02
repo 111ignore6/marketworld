@@ -124,7 +124,9 @@ class V10Gateway:
                     for operation in operations:
                         try:
                             outcomes.append(operation())
-                        except (AuthenticationError, AuthorizationError, IdempotencyConflictError) as exc:
+                        except (
+                            AuthenticationError, AuthorizationError, IdempotencyConflictError,
+                        ) as exc:
                             # RunManager raises these before market mutation.
                             outcomes.append(exc)
                 return outcomes
