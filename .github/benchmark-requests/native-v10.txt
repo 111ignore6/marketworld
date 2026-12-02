@@ -8,3 +8,4 @@
 2026-12-03: one-byte compact uvarint fast path versus original loop, mixed 10000 actions, five alternating FULL/DELETE samples on Windows and Ubuntu.
 2026-12-03: compact UTC timeline timestamp field formatter versus strftime, mixed 10000 actions, five alternating FULL/DELETE samples on Windows and Ubuntu.
 2026-12-03: online V10 hashless seal versus stored-chain seal, same 10000-action matched source, exact independent recovery, three alternating repeats on Windows and Ubuntu.
+2026-12-03: online V10/V11 run-id versus runless locator seal, same 10000-action matched source, exact typed evidence and independent recovery, three alternating repeats on Windows and Ubuntu.

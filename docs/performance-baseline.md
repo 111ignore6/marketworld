@@ -1557,9 +1557,32 @@ runtime/hashless-online --pairs 5000 --workload matched --repeats 3`.
 
 The 80% requirement remains: complete independently recoverable V10 persistent
 file family at or below 20% of matched V8 after equivalent checkpoint/close.
-The 80.4% result above remains an offline V11 research candidate. The next
-structural study is the single-run locator layout and its versioned online
-writer/recovery integration cost, including recovery time and peak resources.
+The 80.4% result above remains an offline V11 research candidate. The initial
+10k online V11 writer smoke result follows; million-scale integration and
+versioned migration are still unmeasured.
+
+### Online V11 single-run locator smoke certification (Windows, 2026-12-03)
+
+`online_locator_compare.py --workload matched --pairs 5000 --repeats 3`
+compared V10 and V11 candidates built from the same 10,000-action V8 source,
+then sealed through the V10 group writer with identical Zstd/hashless v2 blocks,
+FULL/DELETE durability and independent recovery. The V11 runless locator now
+works with the same V10 service, group append, idempotency, prepared/direct
+seal and full recovery code paths. No V10 data is migrated or changed.
+
+| Measure | V10 run-id locator | V11 runless locator | Change |
+|---|---:|---:|---:|
+| Retained file family | 3,444,736 B | 3,428,352 B | -0.48% |
+| Online seal, median | 0.635 s | 0.647 s | +1.9% |
+| Independent recovery, median | 0.786 s | 0.785 s | -0.2% |
+
+All three alternating samples recovered identical states. Both files exceed
+the 10k V8 source (3,387,392 B), so this small scale does not meet the storage
+target. The locator saving is expected to scale with action count, but the
+million-action online result is unmeasured. V11 remains opt-in and isolated;
+there is no in-place V10 migration or default-format change. Reproduction uses
+`python -m marketworld.benchmarks.online_locator_compare --workdir
+runtime/online-locator --pairs 5000 --workload matched --repeats 3`.
 
 | Representation | File bytes | Change from V8 |
 |---|---:|---:|

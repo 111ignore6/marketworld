@@ -9,7 +9,10 @@ from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
 
-from marketworld.storage.action_locator import FINGERPRINT_VERSION
+from marketworld.storage.action_locator import (
+    FINGERPRINT_VERSION,
+    SINGLE_RUN_FINGERPRINT_VERSION,
+)
 from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.group_commit import open_group_writer
 from marketworld.storage.hybrid_candidate import rehydrate_hybrid
@@ -35,6 +38,10 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     build.add_argument("--through-sequence", type=int, required=True)
     build.add_argument("--block-rows", type=int, default=1024)
     build.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="deflate")
+    build.add_argument(
+        "--omit-locator-run-id", action="store_true",
+        help="build schema 11's single-run locator layout",
+    )
     for command in ("inspect", "verify", "checkpoint", "seal", "export-v8"):
         sub = commands.add_parser(command)
         sub.add_argument("--database", type=Path, required=True)
@@ -56,8 +63,9 @@ def inspect_v10(path: Path) -> dict[str, object]:
     path = path.resolve(strict=True)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
-        if db.execute("PRAGMA user_version").fetchone()[0] != FINGERPRINT_VERSION:
-            raise StorageError("operator command requires V10")
+        version = int(db.execute("PRAGMA user_version").fetchone()[0])
+        if version not in (FINGERPRINT_VERSION, SINGLE_RUN_FINGERPRINT_VERSION):
+            raise StorageError("operator command requires V10 (schema 10 or 11)")
         runs = db.execute("SELECT run_id,status,current_tick FROM runs LIMIT 2").fetchall()
         if len(runs) != 1:
             raise StorageError("operator command requires exactly one run")
@@ -70,7 +78,7 @@ def inspect_v10(path: Path) -> dict[str, object]:
             "SELECT COUNT(*) FROM sealed_blocks WHERE run_id=?", (run_id,),
         ).fetchone()[0]
         return {
-            "version": FINGERPRINT_VERSION, "run_id": run_id, "status": status,
+            "version": version, "run_id": run_id, "status": status,
             "current_tick": tick, "head_sequence": reader.head,
             "sealed_through": reader.prefix, "hot_events": reader.head - reader.prefix,
             "sealed_blocks": blocks, "database_page_bytes": page_count * page_size,
@@ -87,16 +95,20 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
         built = build_hybrid_direct(
             args.source, args.output, args.run_id, through_sequence=args.through_sequence,
             block_rows=args.block_rows, codec=args.codec, compact=True,
+            omit_locator_run_id=args.omit_locator_run_id,
         )
         # Raw equivalence precedes publication; semantic recovery is separate.
         # Retain a failed candidate for diagnosis; never silently delete it.
         return {"construction": built, "recovery": recover_hybrid(args.output)}
     info = inspect_v10(args.database)
     run_id = str(info["run_id"])
+    version = info["version"]
+    if not isinstance(version, int):
+        raise StorageError("operator schema version is invalid")
     if command == "inspect":
         return info
     if command == "verify":
-        return {"version": FINGERPRINT_VERSION, "recovery": recover_hybrid(args.database)}
+        return {"version": info["version"], "recovery": recover_hybrid(args.database)}
     if command == "export-v8":
         # Caller excludes writers throughout both operations.
         recover_hybrid(args.database)
@@ -104,7 +116,7 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
     if command not in {"checkpoint", "seal"}:
         raise ValueError("unsupported V10 command")
     with open_group_writer(
-        args.database, run_id, required_version=FINGERPRINT_VERSION,
+        args.database, run_id, required_version=version,
     ) as writer:
         if command == "checkpoint":
             return {"run_id": run_id, "checkpoint_sequence": writer.checkpoint()}

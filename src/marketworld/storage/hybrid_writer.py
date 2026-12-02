@@ -14,8 +14,8 @@ from marketworld.participants.service import RunManager
 from marketworld.storage import action_locator
 from marketworld.storage.evidence_reader import (
     LOCATOR_BATCH_ROWS,
-    SUPPORTED_VERSIONS,
     VERSION,
+    WRITABLE_VERSIONS,
     EvidenceReader,
     ReceiptBlockCache,
 )
@@ -68,8 +68,8 @@ class _HybridWriteStore(_HybridReadStore):
         self._connection.row_factory = sqlite3.Row
         try:
             db = self._connection
-            if db.execute("PRAGMA user_version").fetchone()[0] not in SUPPORTED_VERSIONS:
-                raise StorageError("experimental writer requires V9/V10 candidate")
+            if db.execute("PRAGMA user_version").fetchone()[0] not in WRITABLE_VERSIONS:
+                raise StorageError("group writer requires V9/V10/V11 candidate")
             if db.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
                 raise StorageError("experimental writer requires DELETE journal")
             db.execute("PRAGMA foreign_keys=ON")
@@ -640,6 +640,12 @@ def _seal_in_transaction(
         )
         if reader.version == VERSION:
             db.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
+        elif reader.version == action_locator.SINGLE_RUN_FINGERPRINT_VERSION:
+            db.executemany(
+                "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?)",
+                ((action_locator.action_fingerprint(pid, aid), seq)
+                 for _, pid, aid, seq in keys),
+            )
         else:
             db.executemany(
                 "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",

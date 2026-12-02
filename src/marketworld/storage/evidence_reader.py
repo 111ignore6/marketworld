@@ -23,6 +23,7 @@ from marketworld.storage.sealed_range import (
 VERSION = 9
 SUPPORTED_VERSIONS = (VERSION, action_locator.FINGERPRINT_VERSION)
 READABLE_VERSIONS = (*SUPPORTED_VERSIONS, action_locator.SINGLE_RUN_FINGERPRINT_VERSION)
+WRITABLE_VERSIONS = READABLE_VERSIONS
 # Bound retained decoded input; this is not a process RSS limit.
 CACHE_RAW_BYTES = 2 * 1024 * 1024
 CACHE_ROWS = 4096

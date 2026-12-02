@@ -261,7 +261,7 @@ def build_hot_range(
         not run_id or type(first) is not int or type(last) is not int
         or not 1 <= first <= last or last - first + 1 > MAX_ROWS
         or codec not in (*CODECS, "auto") or not 1 <= byte_budget <= MAX_RAW
-        or connection.execute("PRAGMA user_version").fetchone()[0] not in (9, 10)
+        or connection.execute("PRAGMA user_version").fetchone()[0] not in (9, 10, 11)
     ):
         raise SealError("invalid hybrid range settings")
     row = connection.execute(
