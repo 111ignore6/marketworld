@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import heapq
 import io
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 
@@ -127,3 +127,38 @@ class SegmentedLocator:
             if len(result) > limit:
                 raise ValueError("segmented locator collision budget exceeded")
         return tuple(result)
+
+
+    def candidates_many(
+        self, fingerprints: Sequence[bytes], *, limit: int = 64,
+    ) -> tuple[tuple[int, ...], ...]:
+        return _candidate_batch(self.segments, fingerprints, limit)
+
+
+def _candidate_batch(
+    segments: tuple[LocatorSegment, ...], fingerprints: Sequence[bytes], limit: int,
+    include: Callable[[int, bytes], bool] | None = None,
+) -> tuple[tuple[int, ...], ...]:
+    """Preserve order, collision limits and the aggregate bound across all segments."""
+    if len(fingerprints) > 4096 or type(limit) is not int or not 1 <= limit <= 4096:
+        raise ValueError("invalid segmented locator batch")
+    probes = tuple(fingerprints)
+    if len(probes) > 4096 or any(type(fp) is not bytes or len(fp) != 8 for fp in probes):
+        raise ValueError("invalid segmented batch fingerprint")
+    results: list[list[int]] = [[] for _ in probes]
+    total = 0
+    for index, segment in enumerate(segments):
+        selected = [
+            i for i, fp in enumerate(probes) if include is None or include(index, fp)
+        ]
+        if not selected:
+            continue
+        matches = segment.packed.candidates_many([probes[i] for i in selected], limit=limit)
+        for i, relative in zip(selected, matches, strict=True):
+            if len(results[i]) + len(relative) > limit:
+                raise ValueError("segmented locator collision budget exceeded")
+            total += len(relative)
+            if total > 65536:
+                raise ValueError("segmented locator batch result budget exceeded")
+            results[i].extend(segment.first + seq - 1 for seq in relative)
+    return tuple(tuple(row) for row in results)
