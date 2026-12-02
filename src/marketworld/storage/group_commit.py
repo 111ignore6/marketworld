@@ -118,6 +118,7 @@ class GroupWriter:
             try:
                 with self._store.action_group():
                     self._require_owned_snapshot()
+                    principals = None
                     if self._batch_absence and len(batch) > 1:
                         principals = tuple(
                             self._manager.authenticate(self._run_id, command.token)
@@ -127,8 +128,11 @@ class GroupWriter:
                             (principal.participant_id, command.action_id)
                             for command, principal in zip(batch, principals, strict=True)
                         )))
-                    for command in batch:
-                        principal = self._manager.authenticate(self._run_id, command.token)
+                    for index, command in enumerate(batch):
+                        principal = (
+                            principals[index] if principals is not None else
+                            self._manager.authenticate(self._run_id, command.token)
+                        )
                         if isinstance(command, Submit):
                             receipt = self._manager.submit_order(
                                 principal, command.action_id, command.order_id,
