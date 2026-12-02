@@ -31,7 +31,12 @@ jobs:
       - run: python -m marketworld.benchmarks.group_commit_compare --workdir runtime/group-commit --pairs 2000 --repeats 3
       - run: >-
           python -m marketworld.benchmarks.persistent_writer_compare
-          --workdir runtime/persistent-writer --pairs 1000 --cycles 8 --repeats 2
+          --workdir runtime/persistent-writer --pairs 500 --cycles 8 --repeats 2
+          --include-hot
+      - run: >-
+          python -m marketworld.benchmarks.persistent_writer_compare
+          --workdir runtime/persistent-fixed --initial-pairs 8000 --pairs 500
+          --cycles 2 --repeats 2 --include-hot
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -40,4 +45,5 @@ jobs:
           path: |
             runtime/group-commit/group-report.json
             runtime/persistent-writer/persistent-writer.json
+            runtime/persistent-fixed/persistent-writer.json
           if-no-files-found: warn

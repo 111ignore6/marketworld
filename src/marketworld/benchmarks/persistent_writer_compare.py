@@ -45,20 +45,22 @@ def _append(writer: GroupWriter, buyer: str, seller: str, start: int, pairs: int
 
 
 def compare(root: Path, pairs: int = 1000, cycles: int = 8,
-            repeats: int = 2) -> dict[str, Any]:
+            repeats: int = 2, *, initial_pairs: int = 64,
+            include_hot: bool = False) -> dict[str, Any]:
     if not 1 <= cycles <= 64 or not 1 <= repeats <= 5 or not 1 <= pairs:
         raise ValueError("invalid cycle comparison size")
-    if pairs * cycles > 500_000:
-        raise ValueError("action budget exceeds one million")
+    if not 1 <= initial_pairs or initial_pairs + pairs * cycles > 500_000:
+        raise ValueError("total action budget exceeds one million")
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=False)
     key = secrets.token_bytes(32)
-    samples: dict[str, list[dict[str, Any]]] = {"offline": [], "persistent": []}
+    arms = ("offline", "persistent", "hot") if include_hot else ("offline", "persistent")
+    samples: dict[str, list[dict[str, Any]]] = {arm: [] for arm in arms}
     expected: dict[str, Any] | None = None
     with TemporaryDirectory(dir=root) as scratch:
         directory = Path(scratch)
         source, initial = directory / "initial.db", directory / "sealed.db"
-        total_pairs = pairs * cycles + 64
+        total_pairs = pairs * cycles + initial_pairs
         with v8_session(source) as (manager, store):
             manager.create_run(ExperimentConfig(
                 RUN, 42, (InstrumentSpec("ACME", "Acme", initial_price_ticks=100),), 100,
@@ -66,14 +68,14 @@ def compare(root: Path, pairs: int = 1000, cycles: int = 8,
             buyer = manager.register_participant(RUN, "buyer", cash_minor=total_pairs * 100)
             seller = manager.register_participant(RUN, "seller", positions={"ACME": total_pairs})
             manager.start_run(RUN)
-            trade_pairs(manager, buyer, seller, 0, 64)
+            trade_pairs(manager, buyer, seller, 0, initial_pairs)
             head = manager.checkpoint_run(RUN)
         build_hybrid_direct(source, initial, RUN, through_sequence=head,
                             codec="zstd", compact=True)
         initial_token = create_incremental_anchor(source, initial, RUN, key=key)
         source.unlink()
         for repeat in range(repeats):
-            order = ("offline", "persistent") if repeat % 2 == 0 else ("persistent", "offline")
+            order = arms if repeat % 2 == 0 else tuple(reversed(arms))
             for arm in order:
                 path, state_path = directory / "sample.db", directory / "anchor.db"
                 shutil.copyfile(initial, path)
@@ -84,8 +86,11 @@ def compare(root: Path, pairs: int = 1000, cycles: int = 8,
                 with ExitStack() as session:
                     persistent = None
                     open_count = 0
-                    if arm == "persistent":
+                    initial_open_seconds = 0.0
+                    if arm != "offline":
+                        open_started = time.perf_counter()
                         persistent = session.enter_context(open_group_writer(path, RUN))
+                        initial_open_seconds = time.perf_counter() - open_started
                         open_count += 1
                     for cycle in range(cycles):
                         start = time.perf_counter()
@@ -95,14 +100,14 @@ def compare(root: Path, pairs: int = 1000, cycles: int = 8,
                                 writer = scope.enter_context(open_group_writer(path, RUN))
                                 open_count += 1
                             opened = time.perf_counter()
-                            _append(writer, buyer, seller, 64 + cycle * pairs, pairs)
+                            _append(writer, buyer, seller, initial_pairs + cycle * pairs, pairs)
                             written = time.perf_counter()
                             head = writer.checkpoint()
                             checkpointed = time.perf_counter()
                             if persistent is not None:
                                 report = writer.seal(
                                     through_sequence=head, codec="zstd",
-                                    anchor_token=token, key=key,
+                                    anchor_token=token, key=key, hot_preflight=arm == "hot",
                                 )
                         if persistent is None:
                             report = seal_hybrid_hot(
@@ -125,6 +130,7 @@ def compare(root: Path, pairs: int = 1000, cycles: int = 8,
                             "publication_seconds": time.perf_counter() - sealed,
                             "database_bytes": path.stat().st_size,
                             "free_page_bytes": report["reusable_free_page_bytes"],
+                            "hot_preflight_rows": report.get("hot_preflight_rows"),
                         })
                 wall = time.perf_counter() - started
                 cpu_seconds = time.process_time() - cpu
@@ -142,6 +148,7 @@ def compare(root: Path, pairs: int = 1000, cycles: int = 8,
                 samples[arm].append({
                     "wall_seconds": wall, "cpu_seconds": cpu_seconds,
                     "writer_open_count": open_count, "cycles": phases,
+                    "initial_open_seconds": initial_open_seconds,
                     "retained_database_bytes": path.stat().st_size,
                 })
                 path.unlink()
@@ -152,15 +159,20 @@ def compare(root: Path, pairs: int = 1000, cycles: int = 8,
     }
     result = {
         "actions_per_sample": pairs * cycles * 2, "cycles": cycles,
-        "pairs_per_cycle": pairs, "repeats": repeats,
+        "pairs_per_cycle": pairs, "initial_actions": initial_pairs * 2, "repeats": repeats,
         "exact_recovered_state_match": True, "median_wall_seconds": medians,
         "speedup": medians["offline"] / medians["persistent"], "samples": samples,
+        "hot_preflight_speedup_vs_persistent": (
+            medians["persistent"] / medians["hot"] if include_hot else None
+        ),
         "system": platform.system(), "python": platform.python_version(),
         "sqlite": sqlite3.sqlite_version,
         "notes": [
             "Identical initial candidate; group size 128, FULL/DELETE on both paths.",
             "Persistent path avoids repeated startup/replay; "
-            "both seal paths fully verify evidence.",
+            "all seal paths fully verify evidence before committing.",
+            "Optional hot arm uses a bounded mutable-suffix preflight and the identical "
+            "complete post-seal verification; old history is not exempt from validation.",
             "Independent actions have independent storage timestamps; compare semantic state, "
             "not physical bytes or MMR token equality between arms.",
             "Final full recovery outside measured interval; temporary databases removed.",
@@ -178,8 +190,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--pairs", type=int, default=1000)
     parser.add_argument("--cycles", type=int, default=8)
     parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--initial-pairs", type=int, default=64)
+    parser.add_argument("--include-hot", action="store_true")
     args = parser.parse_args(argv)
-    print(json.dumps(compare(args.workdir, args.pairs, args.cycles, args.repeats), indent=2))
+    print(json.dumps(compare(
+        args.workdir, args.pairs, args.cycles, args.repeats,
+        initial_pairs=args.initial_pairs, include_hot=args.include_hot,
+    ), indent=2))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """Group commit atomicity, cross-tier retries, invalidated state and restart."""
 
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -256,3 +257,113 @@ def test_persistent_writer_comparison_smoke(tmp_path: Path) -> None:
     assert result["exact_recovered_state_match"] is True
     assert result["samples"]["offline"][0]["writer_open_count"] == 2
     assert result["samples"]["persistent"][0]["writer_open_count"] == 1
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_hot_preflight_exact_seal_and_anchor(tmp_path: Path, compact: bool) -> None:
+    path, buyer, seller = candidate(tmp_path, compact)
+    key = b"p" * 32
+    token = create_incremental_anchor(tmp_path / "initial.sqlite3", path, RUN, key=key)
+    with open_group_writer(path, RUN) as writer:
+        writer.commit((
+            Submit(seller, "ask", "ask", "ACME", Side.SELL, 100, 1),
+            Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1),
+        ))
+        head = writer.checkpoint()
+    other = tmp_path / "hot.db"
+    shutil.copyfile(path, other)
+    with open_group_writer(path, RUN) as writer:
+        reference = writer.seal(through_sequence=head, block_rows=2,
+                                anchor_token=token, key=key)
+    with open_group_writer(other, RUN) as writer:
+        actual = writer.seal(through_sequence=head, block_rows=2,
+                             anchor_token=token, key=key, hot_preflight=True)
+        assert actual.pop("hot_preflight_rows") == head - decode_anchor(token, key).through_sequence
+        assert actual == reference
+        retry = writer.seal(through_sequence=head, block_rows=2,
+                            anchor_token=token, key=key, hot_preflight=True)
+        assert retry["hot_preflight_rows"] == 0
+        assert retry["anchor_token"] == reference["anchor_token"]
+    assert recover_hybrid(path) == recover_hybrid(other)
+    with closing(sqlite3.connect(path)) as a, closing(sqlite3.connect(other)) as b:
+        for table, order in (
+            ("sealed_blocks", "run_id,first_sequence"),
+            ("timeline", "run_id,sequence"),
+            ("action_trades", "run_id,sequence,trade_index"),
+            ("sealed_prefix", "run_id"),
+            ("sealed_action_fingerprints" if compact else "sealed_actions", "1,2,3"),
+        ):
+            sql = f"SELECT * FROM {table} ORDER BY {order}"
+            assert a.execute(sql).fetchall() == b.execute(sql).fetchall()
+
+
+@pytest.mark.parametrize("corrupt", ["hot", "old"])
+def test_hot_preflight_corruption_fails_before_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, corrupt: str,
+) -> None:
+    from marketworld.storage import hybrid_writer
+
+    path, buyer, seller = candidate(tmp_path)
+    with open_group_writer(path, RUN) as writer:
+        writer.commit((
+            Submit(seller, "ask", "ask", "ACME", Side.SELL, 100, 1),
+            Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1),
+        ))
+        head = writer.checkpoint()
+        before = recover_hybrid(path)
+        verify = hybrid_writer._HybridWriteStore.verify_hash_chain
+        original = hybrid_writer._verify_hot_preflight
+        calls = 0
+
+        def counted(self, run_id):
+            nonlocal calls
+            calls += 1
+            return verify(self, run_id)
+
+        def inject(store, db, run_id):
+            # Same-connection injection in the mutation transaction, so the
+            # session's external-commit guard cannot mask the verification test.
+            if corrupt == "hot":
+                db.execute("UPDATE timeline SET event_hash=? WHERE sequence=?",
+                           (b"x" * 32, head - 1))
+            else:
+                db.execute("UPDATE sealed_blocks SET digest=? WHERE first_sequence=1",
+                           (b"x" * 32,))
+            return original(store, db, run_id)
+
+        monkeypatch.setattr(hybrid_writer._HybridWriteStore, "verify_hash_chain", counted)
+        # GroupWriter imports the helper directly.
+        from marketworld.storage import group_commit
+        monkeypatch.setattr(group_commit, "_verify_hot_preflight", inject)
+        with pytest.raises(SealError):
+            writer.seal(through_sequence=head, block_rows=1, hot_preflight=True)
+        assert calls == (0 if corrupt == "hot" else 1)
+        with pytest.raises(StorageError, match="invalidated"):
+            writer.checkpoint()
+    assert recover_hybrid(path) == before
+
+
+def test_hot_preflight_uses_one_complete_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.storage import hybrid_writer
+
+    path, buyer, seller = candidate(tmp_path)
+    with open_group_writer(path, RUN) as writer:
+        writer.commit((
+            Submit(seller, "ask", "ask", "ACME", Side.SELL, 100, 1),
+            Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1),
+        ))
+        head = writer.checkpoint()
+        verify = hybrid_writer._HybridWriteStore.verify_hash_chain
+        calls = []
+
+        def counted(self, run_id):
+            calls.append(run_id)
+            return verify(self, run_id)
+
+        monkeypatch.setattr(hybrid_writer._HybridWriteStore, "verify_hash_chain", counted)
+        report = writer.seal(through_sequence=head, hot_preflight=True)
+        assert report["hot_preflight_rows"] == 3
+        assert calls == [RUN]
+    assert recover_hybrid(path)["verified"] is True

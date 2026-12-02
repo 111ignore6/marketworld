@@ -20,6 +20,7 @@ from marketworld.storage.hybrid_writer import (
     _operator_store,
     _seal_in_transaction,
     _validate_seal_request,
+    _verify_hot_preflight,
 )
 from marketworld.storage.sqlite import StorageError
 
@@ -149,26 +150,36 @@ class GroupWriter:
     def seal(
         self, *, through_sequence: int, block_rows: int = 1024, codec: str = "deflate",
         anchor_token: bytes | None = None, key: bytes | None = None,
+        hot_preflight: bool = False,
     ) -> dict[str, int | bool | bytes]:
         """Seal while retaining the already recovered private manager.
 
-        Full pre/post chain and locator verification still runs. The caller
+        Default: full pre/post verification. Optional hot preflight checks
+        only original mutable rows before the same complete post-seal audit.
+        The caller
         must exclude all other writers and file replacement for the session.
         Returned anchor is committed but not yet published externally.
         """
+        if type(hot_preflight) is not bool:
+            raise ValueError("hot_preflight must be boolean")
         old = _validate_seal_request(through_sequence, block_rows, anchor_token, key)
         with self._lock:
             self._require_usable()
             try:
                 with self._store.transaction() as db:
                     self._require_owned_snapshot()
-                    if not self._store.verify_hash_chain(self._run_id):
+                    checked = None
+                    if hot_preflight:
+                        checked = _verify_hot_preflight(self._store, db, self._run_id)
+                    elif not self._store.verify_hash_chain(self._run_id):
                         raise StorageError("invalid original hybrid evidence")
                     report = _seal_in_transaction(
                         self._store, db, self._run_id, through_sequence=through_sequence,
                         block_rows=block_rows, codec=codec, old=old, key=key,
                     )
                     self._manager.get_run(self._run_id)
+                    if checked is not None:
+                        report["hot_preflight_rows"] = checked
                 return report
             except BaseException:
                 self._usable = False

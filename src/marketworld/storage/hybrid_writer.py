@@ -12,7 +12,12 @@ from typing import cast
 
 from marketworld.participants.service import RunManager
 from marketworld.storage import action_locator
-from marketworld.storage.evidence_reader import SUPPORTED_VERSIONS, VERSION, EvidenceReader
+from marketworld.storage.evidence_reader import (
+    LOCATOR_BATCH_ROWS,
+    SUPPORTED_VERSIONS,
+    VERSION,
+    EvidenceReader,
+)
 from marketworld.storage.hybrid_recovery import _HybridReadStore
 from marketworld.storage.incremental_anchor import (
     PrefixAnchor,
@@ -318,6 +323,48 @@ def _recover_seal_start(store: _HybridWriteStore, db: sqlite3.Connection, run_id
     finally:
         store._clear_read_caches()
         db.execute("PRAGMA query_only=OFF")
+
+
+def _verify_hot_preflight(
+    store: _HybridWriteStore, db: sqlite3.Connection, run_id: str,
+) -> int:
+    """Check original mutable evidence before rewriting it.
+
+    This is not a full-chain certificate. The caller MUST retain the complete
+    post-rewrite verification, including old blocks, locators and collisions,
+    within this same transaction before any commit. No historical cache trust.
+    """
+    if not db.in_transaction:
+        raise StorageError("hot preflight requires an active transaction")
+    reader = EvidenceReader(db, run_id)
+    for table in ("timeline", "action_trades"):
+        for operator, bound in (("<=", reader.prefix), (">", reader.head)):
+            if db.execute(
+                f"SELECT 1 FROM {table} WHERE run_id=? AND sequence{operator}? LIMIT 1",
+                (run_id, bound),
+            ).fetchone() is not None:
+                raise SealError("mutable evidence outside committed hot range")
+    previous = reader.prefix_hash
+    expected = reader.prefix + 1
+    keys: list[tuple[str, str, int]] = []
+    for raw, fills in reader.events(expected):
+        row = store._event_fields(raw)
+        if row["sequence"] != expected or not store._matches_event_hash(
+            row, run_id, previous, store._fill_fields(fills),
+        ):
+            raise SealError("invalid hot evidence chain")
+        if row["participant_id"] is not None and row["action_id"] is not None:
+            keys.append((row["participant_id"], row["action_id"], expected))
+            if len(keys) == LOCATOR_BATCH_ROWS:
+                if not reader.verify_locator_batch(keys, sealed=False):
+                    raise SealError("hot identity overlaps sealed history")
+                keys.clear()
+        previous = bytes(row["event_hash"])
+        expected += 1
+    if (expected != reader.head + 1 or previous != reader.head_hash
+            or not reader.verify_locator_batch(keys, sealed=False)):
+        raise SealError("invalid hot head or identity")
+    return reader.head - reader.prefix
 
 
 def _seal_in_transaction(
