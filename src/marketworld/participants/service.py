@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+from json.encoder import encode_basestring_ascii
 from secrets import token_urlsafe
 from threading import RLock
 from typing import Any, cast
@@ -721,6 +722,64 @@ class RunManager:
 
     @staticmethod
     def _request_fingerprint(payload: Mapping[str, object]) -> str:
+        action_type = payload.get("action_type")
+        if action_type == "submit_order" and len(payload) == 7 and all(
+            key in payload for key in (
+                "order_id", "instrument_id", "side", "price_ticks", "quantity",
+                "expected_revision",
+            )
+        ):
+            order_id = payload["order_id"]
+            instrument_id = payload["instrument_id"]
+            side = payload["side"]
+            price = payload["price_ticks"]
+            quantity = payload["quantity"]
+            revision = payload["expected_revision"]
+            if (
+                isinstance(order_id, str) and isinstance(instrument_id, str)
+                and isinstance(side, str)
+                and type(price) in (int, bool) and type(quantity) in (int, bool)
+                and (revision is None or type(revision) in (int, bool))
+            ):
+                encoded_revision = (
+                    "null" if revision is None else
+                    "true" if revision is True else
+                    "false" if revision is False else str(revision)
+                )
+                encoded_price = (
+                    "true" if price is True else "false" if price is False else str(price)
+                )
+                encoded_quantity = (
+                    "true" if quantity is True else
+                    "false" if quantity is False else str(quantity)
+                )
+                canonical = (
+                    '{"action_type":"submit_order","expected_revision":'
+                    f"{encoded_revision},\"instrument_id\":{encode_basestring_ascii(instrument_id)},"
+                    f"\"order_id\":{encode_basestring_ascii(order_id)},"
+                    f'"price_ticks":{encoded_price},"quantity":{encoded_quantity},'
+                    f'"side":{encode_basestring_ascii(side)}' + "}"
+                )
+                return sha256(canonical.encode("utf-8")).hexdigest()
+        elif action_type == "cancel_order" and len(payload) == 3 and all(
+            key in payload for key in ("order_id", "expected_revision")
+        ):
+            order_id = payload["order_id"]
+            revision = payload["expected_revision"]
+            if isinstance(order_id, str) and (
+                revision is None or type(revision) in (int, bool)
+            ):
+                encoded_revision = (
+                    "null" if revision is None else
+                    "true" if revision is True else
+                    "false" if revision is False else str(revision)
+                )
+                canonical = (
+                    '{"action_type":"cancel_order","expected_revision":'
+                    f"{encoded_revision},\"order_id\":{encode_basestring_ascii(order_id)}"
+                    "}"
+                )
+                return sha256(canonical.encode("utf-8")).hexdigest()
         return sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
