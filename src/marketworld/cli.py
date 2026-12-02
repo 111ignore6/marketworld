@@ -20,6 +20,7 @@ from marketworld.storage.archive import (
 from marketworld.storage.archive_next import archive_next, restore_next
 from marketworld.storage.event_blocks import CODECS, DEFAULT_BLOCK_BYTES
 from marketworld.storage.sqlite import SQLiteStore
+from marketworld.storage.v10_operator import add_v10_commands, execute_v10
 
 
 def _instrument(value: str) -> InstrumentSpec:
@@ -133,6 +134,7 @@ def _parser() -> argparse.ArgumentParser:
     next_restore.add_argument("--output", type=Path, required=True)
     next_restore.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_RESTORE_BYTES)
     commands.add_parser("list-archived", help="list reclaimed run archive references")
+    add_v10_commands(commands.add_parser("v10", help="explicit V10 operator commands"))
     return parser
 
 
@@ -142,6 +144,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     database_path = os.environ.get(
         "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
     )
+    if args.command == "v10":
+        try:
+            print(json.dumps(execute_v10(args), indent=2, ensure_ascii=False))
+        except Exception as exc:
+            parser.exit(2, f"marketworld v10: {type(exc).__name__}: {exc}\n")
+        return
     if args.command in {"archive-next", "restore-next"}:
         try:
             next_result = (
