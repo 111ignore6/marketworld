@@ -121,7 +121,9 @@ def _cycle(
             written = time.perf_counter()
             head = writer.checkpoint()
             checkpointed = time.perf_counter()
-            writer.seal(through_sequence=head, codec=codec, block_rows=block_rows, hot_preflight=True)
+            writer.seal(
+                through_sequence=head, codec=codec, block_rows=block_rows, hot_preflight=True,
+            )
             sealed = time.perf_counter()
             peak = max(peak, family_bytes(path))
     else:

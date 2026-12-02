@@ -1035,3 +1035,59 @@ comparison for these timed read/recovery samples and no full production
 promotion yet. Windows native build and latest full quality remain
 unconfirmed at this entry. The Linux result justifies native-wheel
 packaging and a native-configured matched engine gate next.
+
+
+## Wide-word native integer unpack screening (2026-12-03)
+
+Previous native-v10 [46930564195](https://github.com/111ignore6/marketworld/actions/runs/46930564195)
+is confirmed successful on Windows as well as Linux, 30+24 native tests
+each. Windows 128-row Python/Rust recovery 1.183217/0.755511 s, 128 random
+points 0.246685/0.048878 s; 256-row 1.166599/0.952436 s recovery,
+0.450983/0.104428 s points; 1024-row 1.063464/0.685447 s recovery,
+1.457187/0.213417 s points. Exact original rows, types and recovered state.
+Windows favors 1024 for full recovery in this run, 128 for random access;
+256 remains a candidate, not a universal optimum. Both full quality jobs
+[46930564157](https://github.com/111ignore6/marketworld/actions/runs/46930564157)
+green: 513 passed, 27 skipped, one warning, 123 checked source files.
+
+C++17 local GCC 14.2.0 -O3 screening: native scalar byte accumulator
+(two 64-bit limbs for up to 65-bit values) vs bounded machine-word
+windows using memcpy and explicit little-endian tails. Same independent
+LSB-first bit oracle, 66 widths (0..65) x eight counts
+(0,1,2,7,31,32,257,16384), exact values and malformed padding checks.
+Seven alternating samples, 128 repetitions of 16,384 values per sample,
+preallocated output, no Python or storage. Median ns/value:
+
+| Width | Scalar | Word window | Scalar/window |
+|---:|---:|---:|---:|
+| 1 | 1.378 | 1.934 | 0.71 |
+| 4 | 1.828 | 2.008 | 0.91 |
+| 8 | 2.318 | 2.006 | 1.16 |
+| 12 | 2.608 | 1.921 | 1.36 |
+| 16 | 3.086 | 1.885 | 1.64 |
+| 24 | 3.889 | 1.950 | 1.99 |
+| 32 | 4.880 | 1.937 | 2.52 |
+| 48 | 6.088 | 1.926 | 3.16 |
+| 64 | 7.560 | 1.987 | 3.80 |
+| 65 | 7.721 | 2.207 | 3.50 |
+
+Reproducible C++ algorithm lab in native/experiments/word_window.cpp.
+These are two C++ algorithms, not a C++ versus Rust language benchmark,
+not a SIMD claim, and not end-to-end V10 throughput.
+
+Commit `98ae16e` transfers the wide-word approach into the existing
+safe Rust decoder: width 0 direct zeros, narrow scalar path, aligned
+16/32/64 fixed-stride loads, other >=16 widths bounded word window with
+at most one extra byte (width + bit shift <=72). Exact-length and
+padding rejection preserved, no unsafe, no ABI or wire-format change.
+New independent chunk integer oracle tests all 66 widths and eight
+counts, including tails and extra-length rejection. C++ lab is not
+a runtime dependency. Rust build/differential certification pending.
+
+`c245e35` adds explicit block-row policy to the existing matched V8/V10
+engine gate (same genesis, 12k actions, FULL, 32-action groups, DELETE
+and WAL). Native-v10 workflow now also executes Rust V10 at 256 rows
+against V8, including sealing, restart, exact receipts, and retained
+storage. No production default changed. Quality line-length correction
+included in next commit. Native jobs are marker-triggered; actual
+results must be checked before claiming an engine speedup.
