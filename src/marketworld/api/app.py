@@ -3,6 +3,8 @@
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from hashlib import sha256
+from hmac import compare_digest
 from pathlib import Path
 from typing import Annotated, cast
 
@@ -12,7 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from marketworld import __version__
-from marketworld.api.v10_gateway import V10Gateway, open_v10_gateway
+from marketworld.api.v10_gateway import ControlConflict, V10Gateway, open_v10_gateway
 from marketworld.market.models import Side
 from marketworld.participants.service import (
     ActionReceipt,
@@ -29,6 +31,7 @@ from marketworld.participants.service import (
     RunManager,
     RunNotFoundError,
 )
+from marketworld.runs.experiment import AdvanceResult
 from marketworld.settings import checkpoint_interval_events_from_environment
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 
@@ -50,8 +53,16 @@ class CancelOrderBody(BaseModel):
     expected_revision: int | None = Field(default=None, ge=0)
 
 
+class AdvanceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    until_tick: int = Field(ge=0, le=2**63 - 1)
+    max_events: int = Field(default=1000, ge=1, le=10000)
+
+
 def create_app(
     manager: RunManager | None = None, *, v10_path: Path | None = None,
+    operator_token: str | None = None,
 ) -> FastAPI:
     """Keep the participant protocol identical; V10 is explicitly opted in."""
     if manager is not None and v10_path is not None:
@@ -65,6 +76,14 @@ def create_app(
             v10_path = Path(configured)
         elif backend != "v8":
             raise ValueError("MARKETWORLD_BACKEND must be v8 or v10")
+
+    if v10_path is not None and operator_token is None:
+        operator_token = os.getenv("MARKETWORLD_OPERATOR_TOKEN")
+    if operator_token is not None and (
+        v10_path is None or not 32 <= len(operator_token) <= 512
+    ):
+        raise ValueError("operator token requires V10 and 32 to 512 characters")
+    operator_digest = sha256(operator_token.encode("utf-8")).digest() if operator_token else None
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -269,6 +288,57 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except RunNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+    if operator_digest is not None:
+        def operator_gateway(
+            credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+        ) -> V10Gateway:
+            if credentials is None or not compare_digest(
+                sha256(credentials.credentials.encode("utf-8")).digest(), operator_digest,
+            ):
+                raise HTTPException(status_code=401, detail="Operator authentication required")
+            selected = gateway()
+            if not isinstance(selected, V10Gateway):
+                raise StorageError("operator backend unavailable")
+            return selected
+
+        @app.exception_handler(ControlConflict)
+        async def control_conflict(request: Request, exc: ControlConflict) -> JSONResponse:
+            return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+        @app.get("/api/v1/operator/run", tags=["operator"])
+        def operator_status(
+            selected: Annotated[V10Gateway, Depends(operator_gateway)],
+        ) -> dict[str, object]:
+            return selected.status()
+
+        @app.post("/api/v1/operator/advance", tags=["operator"])
+        def operator_advance(
+            body: AdvanceBody,
+            selected: Annotated[V10Gateway, Depends(operator_gateway)],
+        ) -> AdvanceResult:
+            return selected.advance(body.until_tick, body.max_events)
+
+        @app.post("/api/v1/operator/pause", tags=["operator"])
+        def operator_pause(
+            selected: Annotated[V10Gateway, Depends(operator_gateway)],
+        ) -> dict[str, str]:
+            selected.pause()
+            return {"status": "paused"}
+
+        @app.post("/api/v1/operator/resume", tags=["operator"])
+        def operator_resume(
+            selected: Annotated[V10Gateway, Depends(operator_gateway)],
+        ) -> dict[str, str]:
+            selected.resume()
+            return {"status": "running"}
+
+        @app.post("/api/v1/operator/checkpoint", tags=["operator"])
+        def operator_checkpoint(
+            selected: Annotated[V10Gateway, Depends(operator_gateway)],
+        ) -> dict[str, int]:
+            return {"checkpoint_sequence": selected.checkpoint()}
 
     return app
 
