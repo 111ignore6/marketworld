@@ -636,3 +636,18 @@ The local 100k command sampled 90,525,696 B process working set and 88,403,968 B
 Both candidates recovered the same exact state; the final anchored full audit accepted its evidence against the V8 source. The full-path DB was 12,562,432 B and anchored DB 12,660,736 B, a 98,304 B (0.78%) difference caused by different SQLite page-reuse histories; equal DB lengths were not observed. Source generation was shared and took 20.962 s, excluded from both arm totals. A 200 ms process-tree/resource sample recorded peak working set 121,819,136 B, cumulative CPU 95.438 s and peak workspace file length 63,582,400 B. Sampled peaks are lower bounds, not allocated disk or isolated-stage RSS. Machine-readable results are in `runtime/anchored-growth-100k/`; full protocol, limits and verification are in [the iteration report](iteration-incremental-evidence-2026-12-02.md).
 
 See [Storage Next locator range and historical authentication results](iteration-storage-depth-2026-12-02.md) for the opt-in index, block proofs and external anchor publication.
+
+
+## Verified-header MMR projection (2026-12-02)
+
+Follow-up to the local agent's a25a256 storage-depth checkpoint. Complete audit previously decoded every sealed payload again when constructing the MMR, after exact source comparison and semantic recovery in the pinned candidate transaction. Standalone seal similarly projected full historical BLOBs after full chain verification. 9cf2129 / 33422fc share a private header-only frontier scan in that same verified transaction. All directory coverage, predecessor/head checks, old sealed-prefix commitment, HMAC, exact evidence checks and existing recovery remain. No wire-format, authority, index or durability change; the helper itself is **not** a payload verifier and cannot be used instead of the complete audit. Still O(number of blocks), not an incremental independent-writer certificate.
+
+An isolated SQLite 3.46.1 probe in this execution environment (not a project checkout) used 1000 synthetic blocks, 65,536,000 bytes of artificial BLOB payloads, 66,129,920-byte database, one read transaction, nine alternating warm-up-following samples. Reconstructed identical MMR frontier with the existing leaf/node domains. Full-row projection median 17.138 ms; header projection 9.900 ms (1.73x scan-only). Not real event data, physical disk I/O, RSS or whole audit throughput.
+
+b60fbeb adds real paired V8/V10 benchmark (scan-only old full-row vs header; full audit old repeated payload decode vs projected header, byte-identical tokens); 222121e adds V9/V10 exact frontier, old commitment rejection, active transaction and payload corruption tests; afe3210 includes them in dual-platform anchored-evidence CI, retaining JSON artifact. Full latest CI and real 16k action audit measurements not yet verified. Local checkout blocked by GitHub DNS. Reproduce on a new directory:
+
+```powershell
+python -m marketworld.benchmarks.anchor_frontier_compare --workdir runtime/frontier-local --pairs 8000 --repeats 3
+```
+
+Next: inspect real audit profile and independent-writer multi-cycle/million results. Do not enable optional locator covering index by default (235k history fixed-delta test showed only ~1.9% round-time improvement for ~28% larger candidate file). Continue compact locator and independent seal verification research with explicit trust/space/correctness gates.
