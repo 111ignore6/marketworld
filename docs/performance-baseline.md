@@ -1573,22 +1573,31 @@ Reproduce the 10,000-action paired comparison with:
 python -m marketworld.benchmarks.group_persistence_compare --workdir runtime/group-persistence --pairs 5000 --repeats 5
 ```
 
-Five alternating samples on the same Windows/Python 3.12 host used the same V10 source copy, 256-action groups, identity absence batching, and FULL/DELETE durability. Timing excluded SQL tracing; both arms reused the already-certified transaction-local head. Every arm passed independent recovery and returned exactly equal recovered state.
+The initial five-repeat implementation pass on the Windows/Python 3.12 host used the same V10 source copy, 256-action groups, identity absence batching, and FULL/DELETE durability. Timing excluded SQL tracing; both arms reused the already-certified transaction-local head. Every arm passed independent recovery and returned exactly equal recovered state.
 
 | Persistence path | Median write time | Median throughput | Unique traced timeline INSERT shapes | Maximum actions per INSERT |
 |---|---:|---:|---:|---:|
 | Per-action INSERT | 0.926 s | 10,799 actions/s | 10,000 | 1 |
 | Group-staged multi-row INSERT | 0.834 s | 11,987 actions/s | 157 | 64 |
 
-On the Windows/Python 3.12 development host, this measured workload improved median write throughput by 11.0%. A dedicated paired workflow [46973333099](https://github.com/111ignore6/marketworld/actions/runs/46973333099) repeated the same five-run, 10,000-action comparison on hosted Linux and Windows runners:
+On the current Windows/Python 3.12 development host, the matched workload measured 11,444 actions/s with bulk persistence versus 11,152 with per-action INSERT (+2.6%). A second local mixed run (resting orders/cancels, stale-revision rejects and two fill sizes) measured 13,216 vs 11,430 (+15.6%).
 
-| Platform | Per-action path | Group-bulk path | Median throughput gain | Unique timeline INSERT shapes |
-|---|---:|---:|---:|---:|
-| Local Windows host | 10,799 actions/s | 11,987 actions/s | +11.0% | 10,000 -> 157 |
-| GitHub Ubuntu runner | 13,606 actions/s | 14,026 actions/s | +3.1% | 10,000 -> 157 |
-| GitHub Windows runner | 5,940 actions/s | 6,832 actions/s | +15.0% | 10,000 -> 157 |
+The current code was measured twice on fresh hosted Linux and Windows runners, each with five alternating 10,000-action samples per arm and exact independent state recovery:
 
-Every sample on all three hosts independently recovered to the same exact state. The workflows used synthetic, fully matched pairs (5,000 fills) and FULL/DELETE; they do not cover cancellation/rejection mixes, API throughput, p95/p99 latency or million-action online writing. The raw SQLite trace repeats parent statements for trigger execution, so the SQL diagnostic deduplicates exact expanded statement shapes; the reported count is not a trigger invocation count. Trace timing is discarded because tracing materially slows bulk SQL. The local result artifact is `runtime/group-persistence-2x2-final/group-persistence-2x2.json` (ignored runtime output); cross-platform JSONs are attached to the workflow run.
+| Hosted run | Platform | Scenario | Per-action | Group-bulk | Throughput delta |
+|---|---|---|---:|---:|---:|
+| [46975113008](https://github.com/111ignore6/marketworld/actions/runs/46975113008) | Ubuntu | Matched | 7,823 | 5,046 | -35.5% |
+|  | Ubuntu | Mixed | 8,568 | 12,740 | +48.7% |
+|  | Windows | Matched | 5,895 | 6,843 | +16.1% |
+|  | Windows | Mixed | 6,399 | 7,269 | +13.6% |
+| [46976255627](https://github.com/111ignore6/marketworld/actions/runs/46976255627) | Ubuntu | Matched | 10,819 | 11,808 | +9.1% |
+|  | Ubuntu | Mixed | 13,187 | 13,690 | +3.8% |
+|  | Windows | Matched | 14,265 | 15,013 | +5.2% |
+|  | Windows | Mixed | 15,981 | 16,578 | +3.7% |
+
+Rates are actions/s. All arms in both runs independently recovered exact equal state and reduced distinct timeline INSERT shapes from 10,000 to 157 (maximum 64 rows per statement). The first hosted run had large cross-scenario variance, especially on Ubuntu; the second run repeated the comparison with modest positive deltas on all four platform/scenario combinations. Treat the second run as the current estimate and regard the spread as evidence of shared-runner timing noise. Keep this path experimental until more controlled cycles, latency/RSS and larger workloads confirm its effect.
+
+The mixed workload has 7,500 accepted actions, 2,500 stale-revision rejected actions, and 2,500 trade records per 10,000-action sample. Trace timing is discarded because SQLite repeats parent statements for trigger execution; SQL shape counts are deduplicated. Reproduce either scenario with `--scenario matched` (default) or `--scenario mixed`. Artifacts remain ignored under `runtime/` locally and attached to the workflow runs. These runs do not measure API throughput, p95/p99 latency or million-action online writing.
 
 ### Storage target follow-up: block policy and compression-level probes
 
