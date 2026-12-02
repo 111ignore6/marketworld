@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from itertools import zip_longest
@@ -53,6 +53,49 @@ class VerifiedLocator:
                     raise SealError("duplicate exact packed locator identity")
                 match = sequence
         return match
+
+
+    def sealed_action_sequences(
+        self, keys: Sequence[tuple[str, str]],
+    ) -> tuple[int | None, ...]:
+        """Exact sealed-only identity batch; decode candidate blocks in sequence order."""
+        if not self._reader.db.in_transaction:
+            raise SealError("verified locator requires its original snapshot")
+        if len(keys) > 512:
+            raise SealError("verified lookup batch exceeds key budget")
+        ordered = tuple(keys)
+        if len(ordered) > 512 or any(
+            type(key) is not tuple or len(key) != 2 or any(
+                type(value) is not str or len(value.encode("utf-8")) > 4096 for value in key
+            ) for key in ordered
+        ):
+            raise SealError("invalid verified lookup batch key")
+        # Deduplicate fingerprints, but retain all original IDs for exact checks.
+        wanted: dict[bytes, set[tuple[str, str]]] = {}
+        for key in ordered:
+            wanted.setdefault(action_fingerprint(*key), set()).add(key)
+        fingerprints = tuple(wanted)
+        locator = self._filtered if self._filtered is not None else self.snapshot
+        candidates = locator.candidates_many(fingerprints, limit=MAX_COLLISION_BUCKET)
+        positions = sorted(
+            (sequence, fp)
+            for fp, sequences in zip(fingerprints, candidates, strict=True)
+            for sequence in sequences
+        )
+        found: dict[tuple[str, str], int] = {}
+        for sequence, fp in positions:
+            row = self._reader.timeline_at(sequence)
+            if (
+                row is None or not isinstance(row[4], str) or not isinstance(row[5], str)
+                or action_fingerprint(row[4], row[5]) != fp
+            ):
+                raise SealError("packed locator candidate differs from original evidence")
+            identity = (row[4], row[5])
+            if identity in wanted[fp]:
+                if identity in found:
+                    raise SealError("duplicate exact packed locator identity")
+                found[identity] = sequence
+        return tuple(found.get(key) for key in ordered)
 
 
 @contextmanager
