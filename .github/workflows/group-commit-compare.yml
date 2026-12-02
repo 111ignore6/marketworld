@@ -29,10 +29,15 @@ jobs:
       - run: mypy
       - run: pytest -q
       - run: python -m marketworld.benchmarks.group_commit_compare --workdir runtime/group-commit --pairs 2000 --repeats 3
+      - run: >-
+          python -m marketworld.benchmarks.persistent_writer_compare
+          --workdir runtime/persistent-writer --pairs 1000 --cycles 8 --repeats 2
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           retention-days: 7
           name: group-commit-${{ matrix.os }}
-          path: runtime/group-commit/group-report.json
+          path: |
+            runtime/group-commit/group-report.json
+            runtime/persistent-writer/persistent-writer.json
           if-no-files-found: warn

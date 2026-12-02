@@ -242,3 +242,16 @@ python -m marketworld.benchmarks.seal_admission_compare --workdir runtime/seal-a
 ```
 
 Next: measure full independent writer cycles, recovery and seal phases; investigate checkpoint/journal restoration and bounded incremental authentication without weakening historical corruption detection. Explicitly account for the full audit cost and lock hold time.
+
+
+### Persistent independent group-writer sealing (2026-12-02)
+
+The experimental GroupWriter can now perform repeated commit/checkpoint/seal cycles without closing its private recovered manager. The offline and persistent routes share the same transactional sealed-range rewrite. A session starts with full recovery; every write group, checkpoint and seal checks the connection's initial data_version under BEGIN IMMEDIATE and checks the manager's durable head. Unexpected commits through other SQLite connections invalidate the handle even when the head is unchanged. This is a cooperative single-writer contract, not a defense against file replacement, raw file modification or a malicious owner. Do not expose the private manager or modify the candidate outside the session.
+
+Seal runs complete pre/post chain and locator checks, FK/integrity checks and anchored frontier validation; the persistent route avoids reconstructing the already-live market and reopening the operator store, not full history verification. Checkpoints and sealing remain separately committed. A failed/uncertain operation invalidates the handle; close/recover before retrying. Returned anchor tokens are published separately with the existing compare-and-replace state store; database commit and token publication are NOT cross-file atomic. Retry with the prior token after unacknowledged publication remains supported. V8 authority, wire formats and FULL/DELETE durability unchanged.
+
+```powershell
+python -m marketworld.benchmarks.persistent_writer_compare --workdir runtime/persistent-local --pairs 1000 --cycles 8 --repeats 2
+```
+
+Paired same-initial-source V10 paths use group size 128, alternate arm order, record per-cycle open/write/checkpoint/seal/publication timings, database and free page bytes, verify final full recovery and append consistency, and remove only their isolated synthetic temporary copies. No physical byte/token equality is expected across independently timestamped runs. Explicit group-commit workflow includes this experiment. Regressions cover V9/V10 multi-cycle, retry before external publication, external commits without head change, late verification failure rollback/invalidation and restart. Existing group and offline seal subprocess exit tests remain; persistent-specific process exit and full CI not yet certified. The development container confirmed SQLite 3.46.1 data_version unchanged on own commits and changed on another connection's commit; GitHub DNS still prevented full checkout. No measured engine speedup is claimed. Next gate: cross-platform test/benchmark evidence, then fixed-delta independent verification and resource-bounded checkpoint recovery.

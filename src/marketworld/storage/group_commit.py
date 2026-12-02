@@ -15,7 +15,12 @@ from threading import RLock
 
 from marketworld.market.models import Side
 from marketworld.participants.service import ActionReceipt, RunManager
-from marketworld.storage.hybrid_writer import _HybridWriteStore, _operator_store
+from marketworld.storage.hybrid_writer import (
+    _HybridWriteStore,
+    _operator_store,
+    _seal_in_transaction,
+    _validate_seal_request,
+)
 from marketworld.storage.sqlite import StorageError
 
 MAX_GROUP_ACTIONS = 256
@@ -53,11 +58,22 @@ class GroupWriter:
         self._manager = manager
         self._run_id = run_id
         self._usable = True
+        self._data_version = self._store._connection.execute(
+            "PRAGMA data_version"
+        ).fetchone()[0]
         self._lock = RLock()
 
     def _require_usable(self) -> None:
         if not self._usable:
             raise StorageError("group writer invalidated; close and recover before continuing")
+
+    def _require_owned_snapshot(self) -> None:
+        db = self._store._connection
+        if not db.in_transaction:
+            raise StorageError("writer ownership check requires a transaction")
+        if db.execute("PRAGMA data_version").fetchone()[0] != self._data_version:
+            raise StorageError("external database commit detected; close and recover")
+        self._manager.get_run(self._run_id)
 
     def commit(self, commands: Sequence[Command]) -> tuple[ActionReceipt, ...]:
         """Accept at most 256 commands; rejected orders are ordinary durable receipts.
@@ -98,6 +114,7 @@ class GroupWriter:
             receipts: list[ActionReceipt] = []
             try:
                 with self._store.action_group():
+                    self._require_owned_snapshot()
                     for command in batch:
                         principal = self._manager.authenticate(self._run_id, command.token)
                         if isinstance(command, Submit):
@@ -121,7 +138,38 @@ class GroupWriter:
         with self._lock:
             self._require_usable()
             try:
-                return self._manager.checkpoint_run(self._run_id)
+                with self._store.action_group():
+                    self._require_owned_snapshot()
+                    sequence = self._manager.checkpoint_run(self._run_id)
+                return sequence
+            except BaseException:
+                self._usable = False
+                raise
+
+    def seal(
+        self, *, through_sequence: int, block_rows: int = 1024, codec: str = "deflate",
+        anchor_token: bytes | None = None, key: bytes | None = None,
+    ) -> dict[str, int | bool | bytes]:
+        """Seal while retaining the already recovered private manager.
+
+        Full pre/post chain and locator verification still runs. The caller
+        must exclude all other writers and file replacement for the session.
+        Returned anchor is committed but not yet published externally.
+        """
+        old = _validate_seal_request(through_sequence, block_rows, anchor_token, key)
+        with self._lock:
+            self._require_usable()
+            try:
+                with self._store.transaction() as db:
+                    self._require_owned_snapshot()
+                    if not self._store.verify_hash_chain(self._run_id):
+                        raise StorageError("invalid original hybrid evidence")
+                    report = _seal_in_transaction(
+                        self._store, db, self._run_id, through_sequence=through_sequence,
+                        block_rows=block_rows, codec=codec, old=old, key=key,
+                    )
+                    self._manager.get_run(self._run_id)
+                return report
             except BaseException:
                 self._usable = False
                 raise
@@ -138,7 +186,7 @@ def open_group_writer(path: Path, run_id: str) -> Iterator[GroupWriter]:
         with store.snapshot():
             manager = RunManager(store)
             manager.get_run(run_id)
-        writer = GroupWriter(store, manager, run_id)
+            writer = GroupWriter(store, manager, run_id)
         try:
             yield writer
         finally:

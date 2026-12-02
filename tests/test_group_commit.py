@@ -1,7 +1,9 @@
 """Group commit atomicity, cross-tier retries, invalidated state and restart."""
 
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -10,10 +12,13 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import AuthenticationError, RunManager
 from marketworld.runs.experiment import ExperimentConfig
+from marketworld.storage.anchor_state import load_anchor, publish_anchor
 from marketworld.storage.group_commit import Cancel, Submit, open_group_writer
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+from marketworld.storage.incremental_anchor import create_incremental_anchor, decode_anchor
+from marketworld.storage.sealed_range import SealError
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 
 RUN = "group"
@@ -151,3 +156,103 @@ with open_group_writer(Path(path), "group") as writer:
         assert all(r.accepted for r in receipts)
     if after_commit:
         assert recover_hybrid(path) == state
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_persistent_writer_seals_and_retries_across_tiers(tmp_path: Path, compact: bool) -> None:
+    path, buyer, seller = candidate(tmp_path, compact)
+    source = tmp_path / "initial.sqlite3"
+    key = b"s" * 32
+    token = create_incremental_anchor(source, path, RUN, key=key)
+    anchor_path = tmp_path / "anchor.db"
+    publish_anchor(anchor_path, token, expected=None, key=key)
+    source.unlink()
+    ask = Submit(seller, "ask", "ask", "ACME", Side.SELL, 100, 1)
+    bid = Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1)
+    with open_group_writer(path, RUN) as writer:
+        receipts = writer.commit((ask, bid))
+        head = writer.checkpoint()
+        report = writer.seal(through_sequence=head, block_rows=2, anchor_token=token, key=key)
+        next_token = report["anchor_token"]
+        assert isinstance(next_token, bytes)
+        assert decode_anchor(next_token, key).through_sequence == head
+        # Lost external publication: retry within the live session.
+        assert writer.seal(through_sequence=head, block_rows=2,
+                           anchor_token=token, key=key)["anchor_token"] == next_token
+        publish_anchor(anchor_path, next_token, expected=token, key=key)
+        assert writer.commit((ask, bid)) == receipts
+        second = writer.commit((
+            Submit(seller, "ask2", "ask2", "ACME", Side.SELL, 100, 1),
+            Submit(buyer, "bid2", "bid2", "ACME", Side.BUY, 100, 1),
+        ))
+        assert all(receipt.accepted for receipt in second)
+        head = writer.checkpoint()
+        report = writer.seal(through_sequence=head, anchor_token=next_token, key=key)
+        final_token = report["anchor_token"]
+        assert isinstance(final_token, bytes)
+        publish_anchor(anchor_path, final_token, expected=next_token, key=key)
+    assert load_anchor(anchor_path, key=key) == final_token
+    before = recover_hybrid(path)
+    assert before["runs"][RUN]["head_sequence"] == head
+    with open_group_writer(path, RUN) as writer:
+        assert writer.commit((ask, bid)) == receipts
+    assert recover_hybrid(path) == before
+
+
+@pytest.mark.parametrize("operation", ["commit", "checkpoint", "seal"])
+def test_live_writer_rejects_external_commit(tmp_path: Path, operation: str) -> None:
+    path, buyer, seller = candidate(tmp_path)
+    ask = Submit(seller, "ask", "ask", "ACME", Side.SELL, 100, 1)
+    with open_group_writer(path, RUN) as writer:
+        writer.commit((ask,))
+        # Commit from a second connection without changing the event head.
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("UPDATE runs SET updated_at='external' WHERE run_id=?", (RUN,))
+        with pytest.raises(StorageError, match="external database commit"):
+            if operation == "commit":
+                writer.commit((Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1),))
+            elif operation == "checkpoint":
+                writer.checkpoint()
+            else:
+                writer.seal(through_sequence=writer._manager._heads[RUN])
+        with pytest.raises(StorageError, match="invalidated"):
+            writer.checkpoint()
+
+
+def test_live_seal_rolls_back_and_invalidates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.storage import hybrid_writer
+
+    path, buyer, seller = candidate(tmp_path)
+    with open_group_writer(path, RUN) as writer:
+        writer.commit((
+            Submit(seller, "ask", "ask", "ACME", Side.SELL, 100, 1),
+            Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1),
+        ))
+        head = writer.checkpoint()
+        before = recover_hybrid(path)
+        verify = hybrid_writer._HybridWriteStore.verify_hash_chain
+        calls = 0
+
+        def reject_second(self, run_id):
+            nonlocal calls
+            calls += 1
+            return verify(self, run_id) and calls == 1
+
+        monkeypatch.setattr(hybrid_writer._HybridWriteStore, "verify_hash_chain", reject_second)
+        with pytest.raises(SealError, match="sealed hybrid evidence"):
+            writer.seal(through_sequence=head, block_rows=1)
+        assert calls == 2
+        with pytest.raises(StorageError, match="invalidated"):
+            writer.checkpoint()
+    assert recover_hybrid(path) == before
+
+
+def test_persistent_writer_comparison_smoke(tmp_path: Path) -> None:
+    from marketworld.benchmarks.persistent_writer_compare import compare
+
+    result = compare(tmp_path / "persistent-lab", pairs=4, cycles=2, repeats=1)
+    assert result["exact_recovered_state_match"] is True
+    assert result["samples"]["offline"][0]["writer_open_count"] == 2
+    assert result["samples"]["persistent"][0]["writer_open_count"] == 1

@@ -1,0 +1,1 @@
+2026-12-02: deliberate persistent writer cycle acceptance; standard runners and bounded synthetic workloads.

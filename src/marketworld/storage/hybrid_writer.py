@@ -320,6 +320,97 @@ def _recover_seal_start(store: _HybridWriteStore, db: sqlite3.Connection, run_id
         db.execute("PRAGMA query_only=OFF")
 
 
+def _seal_in_transaction(
+    store: _HybridWriteStore, db: sqlite3.Connection, run_id: str, *,
+    through_sequence: int, block_rows: int, codec: str,
+    old: PrefixAnchor | None, key: bytes | None,
+) -> dict[str, int | bool | bytes]:
+    """Rewrite verified evidence inside the caller's fenced write transaction."""
+    if not db.in_transaction or db.execute("PRAGMA query_only").fetchone()[0] != 0:
+        raise StorageError("seal requires an active writable transaction")
+    reader = EvidenceReader(db, run_id)
+    prefix, head = reader.prefix, reader.head
+    retry = old is not None and old.through_sequence < prefix == through_sequence
+    if not retry and not prefix < through_sequence <= head:
+        raise SealError("seal must advance the prefix within the committed head")
+    blocks = 0
+    for first in range(prefix + 1, through_sequence + 1, block_rows):
+        last = min(first + block_rows - 1, through_sequence)
+        block = build_hot_range(db, run_id, first, last, codec=codec)
+        db.execute(
+            f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
+            astuple(block),
+        )
+        keys = db.execute(
+            "SELECT run_id,participant_id,action_id,sequence FROM timeline "
+            "WHERE run_id=? AND sequence BETWEEN ? AND ? "
+            "AND participant_id IS NOT NULL AND action_id IS NOT NULL "
+            "ORDER BY sequence", (run_id, first, last),
+        )
+        if reader.version == VERSION:
+            db.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
+        else:
+            db.executemany(
+                "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
+                ((rid, action_locator.action_fingerprint(pid, aid), seq)
+                 for rid, pid, aid, seq in keys),
+            )
+        removed = db.execute(
+            "DELETE FROM timeline WHERE run_id=? AND sequence BETWEEN ? AND ?",
+            (run_id, first, last),
+        ).rowcount
+        if removed != last - first + 1:
+            raise SealError("unexpected hot row removal count")
+        db.execute(
+            "UPDATE sealed_prefix SET last_sequence=?,head_hash=? WHERE run_id=?",
+            (last, block.head_hash, run_id),
+        )
+        blocks += 1
+    if db.execute(
+        "SELECT 1 FROM action_trades WHERE run_id=? AND sequence<=?",
+        (run_id, through_sequence),
+    ).fetchone() is not None:
+        raise SealError("sealed trade rows were not removed")
+    if not store.verify_hash_chain(run_id):
+        raise SealError("sealed hybrid evidence did not verify")
+    if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise SealError("hybrid foreign key violation")
+    if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
+        raise SealError("hybrid integrity violation")
+    after = EvidenceReader(db, run_id)
+    if after.head != head or after.head_hash != reader.head_hash:
+        raise SealError("sealing changed committed head")
+    next_token = (
+        _advance_seal_anchor(db, after, old, key)
+        if old is not None and key is not None else None
+    )
+    free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
+    size = int(db.execute("PRAGMA page_size").fetchone()[0])
+    report: dict[str, int | bool | bytes] = {
+        "previous_prefix": prefix, "sealed_through": through_sequence,
+        "head_sequence": head, "new_blocks": blocks,
+        "reusable_free_page_bytes": free * size, "verified": True,
+    }
+    if next_token is not None:
+        report["anchor_token"] = next_token
+    return report
+
+
+def _validate_seal_request(
+    through_sequence: int, block_rows: int, anchor_token: bytes | None, key: bytes | None,
+) -> PrefixAnchor | None:
+    if (
+        type(through_sequence) is not int or through_sequence < 1
+        or type(block_rows) is not int or not 1 <= block_rows <= 16384
+    ):
+        raise ValueError("invalid seal range")
+    if (anchor_token is None) != (key is None):
+        raise ValueError("anchor token and key must be supplied together")
+    if anchor_token is not None and key is not None:
+        return decode_anchor(anchor_token, key)
+    return None
+
+
 def seal_hybrid_hot(
     path: Path, run_id: str, *, through_sequence: int,
     block_rows: int = 1024, codec: str = "deflate",
@@ -331,80 +422,12 @@ def seal_hybrid_hot(
     and locator verification) and post-seal full verification in the same
     transaction. All compressed blocks are byte-exact; no VACUUM or full clone.
     """
-    if (
-        type(through_sequence) is not int or through_sequence < 1
-        or type(block_rows) is not int or not 1 <= block_rows <= 16384
-    ):
-        raise ValueError("invalid seal range")
-    if (anchor_token is None) != (key is None):
-        raise ValueError("anchor token and key must be supplied together")
-    old = decode_anchor(anchor_token, key) if anchor_token is not None and key is not None else None
+    old = _validate_seal_request(through_sequence, block_rows, anchor_token, key)
     with _operator_store(path) as store:
         with store.transaction() as db:
             _recover_seal_start(store, db, run_id)
-            reader = EvidenceReader(db, run_id)
-            prefix, head = reader.prefix, reader.head
-            retry = old is not None and old.through_sequence < prefix == through_sequence
-            if not retry and not prefix < through_sequence <= head:
-                raise SealError("seal must advance the prefix within the committed head")
-            blocks = 0
-            for first in range(prefix + 1, through_sequence + 1, block_rows):
-                last = min(first + block_rows - 1, through_sequence)
-                block = build_hot_range(db, run_id, first, last, codec=codec)
-                db.execute(
-                    f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
-                    astuple(block),
-                )
-                keys = db.execute(
-                    "SELECT run_id,participant_id,action_id,sequence FROM timeline "
-                    "WHERE run_id=? AND sequence BETWEEN ? AND ? "
-                    "AND participant_id IS NOT NULL AND action_id IS NOT NULL "
-                    "ORDER BY sequence", (run_id, first, last),
-                )
-                if reader.version == VERSION:
-                    db.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
-                else:
-                    db.executemany(
-                        "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
-                        ((rid, action_locator.action_fingerprint(pid, aid), seq)
-                         for rid, pid, aid, seq in keys),
-                    )
-                removed = db.execute(
-                    "DELETE FROM timeline WHERE run_id=? AND sequence BETWEEN ? AND ?",
-                    (run_id, first, last),
-                ).rowcount
-                if removed != last - first + 1:
-                    raise SealError("unexpected hot row removal count")
-                db.execute(
-                    "UPDATE sealed_prefix SET last_sequence=?,head_hash=? WHERE run_id=?",
-                    (last, block.head_hash, run_id),
-                )
-                blocks += 1
-            if db.execute(
-                "SELECT 1 FROM action_trades WHERE run_id=? AND sequence<=?",
-                (run_id, through_sequence),
-            ).fetchone() is not None:
-                raise SealError("sealed trade rows were not removed")
-            if not store.verify_hash_chain(run_id):
-                raise SealError("sealed hybrid evidence did not verify")
-            if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
-                raise SealError("hybrid foreign key violation")
-            if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
-                raise SealError("hybrid integrity violation")
-            after = EvidenceReader(db, run_id)
-            if after.head != head or after.head_hash != reader.head_hash:
-                raise SealError("sealing changed committed head")
-            next_token = (
-                _advance_seal_anchor(db, after, old, key)
-                if old is not None and key is not None else None
+            report = _seal_in_transaction(
+                store, db, run_id, through_sequence=through_sequence,
+                block_rows=block_rows, codec=codec, old=old, key=key,
             )
-            free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
-            size = int(db.execute("PRAGMA page_size").fetchone()[0])
-        report: dict[str, int | bool | bytes] = {
-            "previous_prefix": prefix, "sealed_through": through_sequence,
-            "head_sequence": head, "new_blocks": blocks,
-            "reusable_free_page_bytes": free * size, "verified": True,
-        }
-        if next_token is not None:
-            report["anchor_token"] = next_token
         return report
