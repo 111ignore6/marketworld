@@ -1,1 +1,1 @@
-2026-12-02: V10 single-authority bootstrap plus dual-platform HTTP participant/operator lifecycle and same-durability comparison.
+2026-12-02: single normal V10 backend, one-file genesis, canonical CLI and live seal acceptance (bounded Linux/Windows HTTP comparison).

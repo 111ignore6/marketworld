@@ -2,26 +2,27 @@
 
 **Current primary development line: Storage Next (`work/storage-next`).** Adopted 2026-12-01. The milestones below remain valid domain and correctness obligations; Storage Next delivery gates at the top of this roadmap take precedence for storage implementation. V8 remains the migration and regression baseline.
 
-## Backend convergence (2026-12-02)
+## Backend convergence (2026-12-02; current decision)
 
-V10 is the primary storage engineering line; V8 remains the default and
-regression baseline. No V11 split. The explicit V10 HTTP adapter now shares
-the existing participant v1 protocol and opens a fully recovered single-run
-candidate under a cooperative exclusive writer lock for its service lifetime.
-Optional separately authenticated operator control covers status, advance,
-pause/resume, checkpoint and completed-run independent metrics. Implementation
-and regression definitions are committed; current cross-platform acceptance
-and HTTP throughput comparison are pending. No default migration or multi-worker
-support is implied.
+V10 is the sole normal CLI/HTTP backend in the active development branch.
+No V11 split; no second live storage selector; V8/V9 are isolated offline
+migration and regression tools only. Initialization stages one file, seals
+genesis in place, verifies, then publishes one V10 database. Service-owned
+seal reuses the existing transaction and retains full evidence checks.
+No user data migration or deletion occurs implicitly. Promotion does not
+claim release certification; current Linux/Windows acceptance is pending.
 
-Next delivery gates:
-- [ ] Certify the explicit V10 HTTP lifecycle, failure/rollback and restart on Linux/Windows.
-- [ ] Measure same-durability HTTP latency/throughput, then concurrent requests and group admission.
-- [ ] Integrate new experiment initialization, service-owned sealing, bounded automatic checkpoints,
-  run catalog, resource budgets and safe worker ownership.
-- [ ] Complete declarative scenario packs, participant SDK, action arbitration and reference agents.
-- [ ] Certify independent metrics, information reliability, reproducibility and leaderboard contracts.
-- [ ] Package a download-and-run local backend with V8 export/recovery and documented upgrade policy.
+Priority order:
+- [ ] Fix any V10 integration/CI regressions; certify single-authority init,
+  live seal, fault/rollback, restart and independent sustained scale.
+- [ ] Measure request throughput and implement bounded scheduling/group
+  admission and automatic maintenance based on actual workload cost.
+- [ ] Deliver experiment catalog, declarative scenario packs, information
+  reliability and deterministic multi-participant action arbitration.
+- [ ] Complete SDK, reference agents, independent metric/scoring contracts,
+  leaderboard and reproducible experiment reporting.
+- [ ] Package the local download-and-run service; simplify implementation
+  and remove redundant experimental paths after evidence-based selection.
 
 ## Current delivery sequence
 - [x] SN0: same-evidence row/column and codec comparison; 204 tests with optional codecs; 10k/20k action projections verified.

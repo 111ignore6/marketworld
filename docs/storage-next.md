@@ -1,3 +1,9 @@
+> **Current operating policy (2026-12-02):** V10 is the only normal CLI and
+> HTTP backend on the active development branch. Older default-V8 statements,
+> nested `marketworld v10` commands and two-file bootstrap instructions below
+> are historical; use the latest section at the end of this document and the
+> README quick start. Release acceptance is still pending.
+
 # Storage Next — 正式架构决策与交付契约
 
 状态：**主开发路线，尚未生产切换**。决策日期 2026-12-01；用户明确批准。主开发分支 `work/storage-next`，PR #6 保持 Draft；不自动合并 main。V8 是现行事务存储及兼容、回归基线。本文是当前规范；迭代报告保留历史测量，不能将候选目标写成已实现。
@@ -644,3 +650,43 @@ that only the V10 database and input manifest remain and a restarted service
 retries actions without adding history. Full checkout still fails DNS and the
 CI connector did not return confirmed push runs; no new certification or
 default switch claimed.
+
+
+### V10 single-engine promotion in the development branch (2026-12-02)
+
+3e86549 replaces the public CLI with the V10 command group itself, removing
+the extra `v10` prefix and relocating old V8 commands to the explicit
+`python -m marketworld.legacy_cli` tool. The normal service has no V8
+selector and does not open/create a database at import time. Injected
+RunManager is retained for reference/differential tests only. Use
+`marketworld init --manifest run.json --output runtime/run.db` and
+`marketworld serve --database runtime/run.db`. Explicit V8 import/export
+remain available; do not silently convert legacy files. Old commands are
+intentionally not aliased. The optional operator credential is unchanged.
+
+65c9f81 adds service-owned `POST /api/v1/operator/seal`, a synchronous
+operator-only operation sealing the committed head in the same FULL/DELETE
+transaction with pre/post full-chain checks. An already sealed head is
+verified and returns zero new blocks. No restart, second database or external
+anchor publication. No guarantee of immediate file shrinkage; free pages can
+be reused. The regression exercises auth, seal retry, receipt retry after
+seal and restart. e15d8a9 initializes only one staged SQLite file using the
+shared hot schema, verifies genesis, writes exact compressed blocks and V10
+fingerprint locators in place, removes sealed hot rows in the transaction,
+recovers the resulting V10 and compares its head/state before publication.
+No second V8 source file even during normal initialization. Staging uses the
+existing non-overwrite hard-link publication; crash leftovers and filesystem
+support limits remain. Temporary rollback journals are normal transactional
+overhead, not a second live engine.
+
+The default is changed in work/storage-next, not merged into main. This is
+an intentional breaking operator CLI cleanup, not a certified release.
+Latest CI has not been confirmed; direct GitHub clone still fails DNS in
+the development container. The bounded V10 HTTP workflow is explicitly
+requested with single-file initialization, default startup, live seal and
+restart regression; no million-action workflow is requested by this change.
+Next prioritize fixing observed integration failures and complete the
+single-engine experiment catalog/scenario/action scheduling lifecycle, while
+continuing measured V10 performance optimization. Avoid new parallel
+candidate product paths; keep optional kernels and experimental algorithms
+only when their benefits justify the maintenance cost.

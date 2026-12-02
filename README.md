@@ -6,11 +6,9 @@ Participants may use any internal architecture, tools, Harnesses, or sub-agents.
 
 ## Current engineering status (2026-12-02)
 
-Read the [consolidated engineering review and public-release gates](docs/engineering-review-2026-12-02.md) first. The active branch is `work/storage-next`; the default production-compatible path is still V8 SQLite. V9/V10 independent write/seal and bounded group commit are explicit experimental candidates. The third million-action synthetic certification completed with exact evidence/state equality: V10 retained 139.293 MB, recovered in 47.10 s, and the V8 durable gateway measured 4290 actions/s. See [measured conditions and unmet targets](docs/performance-baseline.md). HTTP/JSONL v1/v2, information windows and batch trial-boundary resume are implemented; official scenario/scoring certification, authenticated operator lifecycle, Windows million scale and live hybrid promotion remain open. No automatic migration or main merge. The repository is public; the earlier security audit is historical and was not a complete security certification.
+**V10 is now the sole normal operating backend on `work/storage-next`.** This is a development-branch promotion, not a certified release or main merge. Create, serve, verify, checkpoint and seal a single experiment without a retained V8 source. Legacy V8 tools and V9 comparison code are isolated for migration/export and reproducible regression work; they are not alternative live backends. There is no automatic conversion, deletion, dual write or implicit V8 fallback.
 
-The latest Windows/Python 3.12 handoff verification and 100k V10 allocation profile are recorded in the [local storage validation report](docs/iteration-local-storage-validation-2026-12-02.md).
-
-An isolated V9/V10 candidate now supports caller-authenticated incremental sync from a growing V8 source and incremental sealing. On a local 100k-action, 16-round comparison, the path including an initial anchor and final full audit took 17.91 s vs 45.14 s for full verification rounds; exact recovered states matched. This is an offline research candidate: V8 remains authoritative, and key lifecycle, arbitrary historical inclusion proofs, hard-interruption tests and larger-scale gates remain open. Details and sampled resources are in the [incremental evidence report](docs/iteration-incremental-evidence-2026-12-02.md).
+The historical million-action comparison measured V10 at 139.293 MB and 47.10 s full recovery. See [performance baseline](docs/performance-baseline.md) for exact conditions. Latest V10 startup, live seal, HTTP recovery and cross-platform acceptance still require confirmed CI; do not interpret promotion as certification. Read the [current roadmap](docs/roadmap.md) and [developer rules](AGENTS.md) before development.
 
 ## Current implementation
 
@@ -45,42 +43,46 @@ Requires Python 3.12.
 python -m pip install -e ".[dev]"
 ```
 
-Create an experiment:
+Save this experiment manifest as `run.json`:
 
-```bash
-marketworld create-run --run-id demo --seed 42 --duration-ticks 100000 --instrument "ACME|Acme Corporation|100"
+```json
+{
+  "run_id": "demo",
+  "seed": 42,
+  "duration_ticks": 30,
+  "equity_sample_interval_ticks": 1,
+  "instruments": [
+    {"instrument_id": "ACME", "name": "Acme", "initial_price_ticks": 100}
+  ],
+  "participants": [
+    {"participant_id": "buyer", "cash_minor": 10000},
+    {"participant_id": "seller", "positions": {"ACME": 10}}
+  ]
+}
 ```
 
-Register two participants. Save each returned token; only its hash is stored:
-
-```bash
-marketworld register-participant --run-id demo --participant-id buyer --cash-minor 100000
-marketworld register-participant --run-id demo --participant-id seller --position ACME=100
-marketworld start-run --run-id demo
+```powershell
+marketworld init --manifest run.json --output runtime/run.db
+$env:MARKETWORLD_OPERATOR_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(32))"
+marketworld serve --database runtime/run.db
 ```
 
-Start the API:
+Save the participant tokens returned at initialization; only their hashes are
+stored in the database. Keep the independent operator token secure. The
+server listens on loopback, one process and one worker. Ordinary participant
+requests use the existing v1 HTTP protocol; operator requests use the separate
+token for status, advance, pause/resume, checkpoint, seal and evaluation.
+Operator routes are disabled without an operator token.
 
-```bash
-uvicorn marketworld.api.app:app --host 127.0.0.1 --port 8000
-```
-
-The API uses the same SQLite database as the CLI. Set `MARKETWORLD_DATABASE_PATH` to change its location; the default is `runtime/marketworld.sqlite3`. Set `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS` to configure automatic checkpoint cadence; the default is `1000`, and `0` disables it.
-
-**Single-writer operation:** stop the API before running an offline CLI command that modifies the database. Do not start multiple Uvicorn workers against one database. Restart the API afterwards so its in-memory state is restored. A stale writer is fenced, not automatically synchronized. HTTP 503 indicates unavailable run storage; retain the original idempotency key until the operator resolves the outcome.
-
-Checkpoints preserve open orders, account reservations, the journal digest, scenario queue, random streams and equity samples. Durable checkpoints reconstruct historical accounting postings from registration and trade evidence on restore. Recovery verifies the full timeline hash chain, tries the two newest retained snapshots and replays the suffix; if both are unusable, it falls back to full replay. Runs with pending opaque in-process callbacks cannot be checkpointed.
-
-Automatic checkpointing defaults to every 1,000 durable timeline records, measured from the latest checkpoint marker. It runs only after an operator clock-advance command has committed; participant order and cancellation requests never wait for snapshot serialization. Configure it with `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS`; set the value to `0` to disable. The CLI `status` command reports checkpoint progress.
-
-A manual checkpoint remains available at a stable run boundary:
-
-```bash
-marketworld checkpoint-run --run-id demo
-```
-
-The branch includes a `long-cycle-stress` workflow for the 100,000-action recovery profile. It runs automatically for relevant storage/checkpoint changes and can also be started manually. Its workload compares checkpoint recovery with full replay on identical evidence.
-
+Normal CLI commands: `init`, `serve`, `inspect`, `verify`, `checkpoint`,
+`seal`, `build` (explicit V8 import) and `export-v8`. Offline modifying
+commands require the server to be stopped. Online `POST /api/v1/operator/seal`
+seals the committed head in the live session without copying the database.
+SQLite free pages are reusable; sealing is not a guarantee of immediate
+physical file shrinkage. See [V10 usage and boundaries](docs/storage-next.md).
+No parallel V8 service, automatic migration, multi-worker or automatic
+maintenance scheduler. Legacy V8 commands, when explicitly needed, are
+available through `python -m marketworld.legacy_cli`.
 
 The general performance profiler supports four deterministic market shapes:
 

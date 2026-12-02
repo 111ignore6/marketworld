@@ -1,3 +1,21 @@
+# Current controlling development decision — 2026-12-02
+
+V10 is the sole normal operating backend in `work/storage-next`.
+The user explicitly prioritizes a lean, usable product over preserving legacy
+entry points. Do not wait for the user to repeat this direction: proactively
+finish the highest-value incomplete milestones in docs/roadmap.md, batch
+coherent changes, test and document them. New experiments use `marketworld
+init`, services use `marketworld serve`; no dual-write, no runtime V8
+selector, no V11 branch merely for optimization. Legacy V8 CLI is isolated in
+`marketworld.legacy_cli` for migration/export and historical reference tests.
+Prefer one shared implementation, delete redundant code when its replacement
+is verified; no compatibility aliases simply to keep old commands working.
+Do not delete user data, relax evidence correctness or claim unobserved CI.
+This decision supersedes earlier default-V8 statements and historical
+compatibility gates below. Development-branch promotion is not release
+certification. Preserve public interfaces required by entrants, not internal
+experimental implementation APIs.
+
 # MarketWorld — 开发交接与 AI 工程规范
 
 本文件是人类维护者和本地 AI/Harness 的统一入口。先阅读本文件，再根据任务读取对应的源码、测试和设计文档。不要把本文件当作已经通过验收的证明；以当前分支代码、实际测试结果和提交记录为准。
