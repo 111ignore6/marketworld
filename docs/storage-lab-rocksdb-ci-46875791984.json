@@ -1,0 +1,466 @@
+{
+  "github_run": 46875791984,
+  "commit": "bf9ba83c0955a70d541024cbff6131cf3e8e35d9",
+  "runs": {
+    "ubuntu-latest": {
+      "kv-100k": {
+        "actions": 100000,
+        "fills": 50000,
+        "timeline_events": 100007,
+        "results": [
+          {
+            "engine": "sqlite",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 250015,
+            "group_size": 128,
+            "event_import_seconds": 4.331824846999979,
+            "events_per_second": 23086.57518072556,
+            "p50_group_seconds": 0.004781571500004134,
+            "p95_group_seconds": 0.006986294000000726,
+            "full_verify_seconds": 4.878939171999974,
+            "point_query_seconds": 0.016823995999970975,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 52981760,
+              "allocated_bytes": 52981760,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.002746064000007209
+          },
+          {
+            "engine": "lmdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 250015,
+            "group_size": 128,
+            "event_import_seconds": 2.7330500130000246,
+            "events_per_second": 36591.71969934935,
+            "p50_group_seconds": 0.003032840999992459,
+            "p95_group_seconds": 0.00332976800001461,
+            "full_verify_seconds": 3.2248175100000083,
+            "point_query_seconds": 0.008866559000210827,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 87576576,
+              "allocated_bytes": 87572480,
+              "map_limit_bytes": 134217728
+            },
+            "size_finalize_seconds": 9.295199998859971e-05
+          },
+          {
+            "engine": "rocksdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 250015,
+            "group_size": 128,
+            "event_import_seconds": 3.0061201549999907,
+            "events_per_second": 33267.79863860775,
+            "p50_group_seconds": 0.0033057075000044733,
+            "p95_group_seconds": 0.0037139449999870067,
+            "full_verify_seconds": 3.6809720299999924,
+            "point_query_seconds": 0.01067113900012373,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 15573649,
+              "allocated_bytes": 15597568,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.11719378200001529
+          }
+        ],
+        "source_state_fingerprint": "f7c7c5973c60a53bdb1e1c2e8d5196020f0b9a4ffd3173f6024ecf6fc83ef9d9",
+        "notes": [
+          "Same bytes, primary keys, action/token indexes and atomic head update.",
+          "SQLite WAL/FULL; LMDB sync/metasync; RocksDB raw WriteBatch with WAL and sync.",
+          "Static six-table import; no live writer or semantic recovery adapter.",
+          "Point lookup includes row decode. No independent crash or power-loss certificate.",
+          "File length and allocated bytes reported separately; LMDB map limit is not RAM.",
+          "One fixed-order sample; no final ranking or comparison to normalized SQL throughput."
+        ]
+      },
+      "kv-10k": {
+        "actions": 10000,
+        "fills": 5000,
+        "timeline_events": 10007,
+        "results": [
+          {
+            "engine": "sqlite",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.3675068699999997,
+            "events_per_second": 27229.42294929074,
+            "p50_group_seconds": 0.003928642999994736,
+            "p95_group_seconds": 0.007389305999993212,
+            "full_verify_seconds": 0.48942921500000125,
+            "point_query_seconds": 0.015561474999998381,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 5292032,
+              "allocated_bytes": 5292032,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.004842691999996873
+          },
+          {
+            "engine": "lmdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.2797017330000102,
+            "events_per_second": 35777.39720332599,
+            "p50_group_seconds": 0.0031261409999956413,
+            "p95_group_seconds": 0.003542784999993387,
+            "full_verify_seconds": 0.3195710549999973,
+            "point_query_seconds": 0.008817004000064799,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 8724480,
+              "allocated_bytes": 8720384,
+              "map_limit_bytes": 134217728
+            },
+            "size_finalize_seconds": 9.34740000104739e-05
+          },
+          {
+            "engine": "rocksdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.2889177350000125,
+            "events_per_second": 34636.15689773965,
+            "p50_group_seconds": 0.003255572000000484,
+            "p95_group_seconds": 0.0035134410000097205,
+            "full_verify_seconds": 0.35660157899999945,
+            "point_query_seconds": 0.009947439000171698,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 1596700,
+              "allocated_bytes": 1617920,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.013968575999996347
+          }
+        ],
+        "source_state_fingerprint": "b0d53c796717d472025da9ba4e9c48127796379b80801c2f3e363ee0e1029589",
+        "notes": [
+          "Same bytes, primary keys, action/token indexes and atomic head update.",
+          "SQLite WAL/FULL; LMDB sync/metasync; RocksDB raw WriteBatch with WAL and sync.",
+          "Static six-table import; no live writer or semantic recovery adapter.",
+          "Point lookup includes row decode. No independent crash or power-loss certificate.",
+          "File length and allocated bytes reported separately; LMDB map limit is not RAM.",
+          "One fixed-order sample; no final ranking or comparison to normalized SQL throughput."
+        ]
+      },
+      "kv-10k-reverse": {
+        "actions": 10000,
+        "fills": 5000,
+        "timeline_events": 10007,
+        "results": [
+          {
+            "engine": "rocksdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.279954704000005,
+            "events_per_second": 35745.06824503946,
+            "p50_group_seconds": 0.003138303999989489,
+            "p95_group_seconds": 0.0033971440000044595,
+            "full_verify_seconds": 0.35768733700000155,
+            "point_query_seconds": 0.009776030999887553,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 1596957,
+              "allocated_bytes": 1617920,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.013995065000003137
+          },
+          {
+            "engine": "lmdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.27450337100000866,
+            "events_per_second": 36454.925721111395,
+            "p50_group_seconds": 0.003031555000006847,
+            "p95_group_seconds": 0.003303310999996256,
+            "full_verify_seconds": 0.3244332539999988,
+            "point_query_seconds": 0.008768154999899025,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 8724480,
+              "allocated_bytes": 8720384,
+              "map_limit_bytes": 134217728
+            },
+            "size_finalize_seconds": 0.00010723900000186859
+          },
+          {
+            "engine": "sqlite",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.3478760389999991,
+            "events_per_second": 28765.993854494896,
+            "p50_group_seconds": 0.0038987270000063745,
+            "p95_group_seconds": 0.004444080000013173,
+            "full_verify_seconds": 0.4875309589999972,
+            "point_query_seconds": 0.015600122000080319,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 5292032,
+              "allocated_bytes": 5292032,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.004927448999993089
+          }
+        ],
+        "source_state_fingerprint": "b0d53c796717d472025da9ba4e9c48127796379b80801c2f3e363ee0e1029589",
+        "notes": [
+          "Same bytes, primary keys, action/token indexes and atomic head update.",
+          "SQLite WAL/FULL; LMDB sync/metasync; RocksDB raw WriteBatch with WAL and sync.",
+          "Static six-table import; no live writer or semantic recovery adapter.",
+          "Point lookup includes row decode. No independent crash or power-loss certificate.",
+          "File length and allocated bytes reported separately; LMDB map limit is not RAM.",
+          "One fixed-order sample; no final ranking or comparison to normalized SQL throughput."
+        ]
+      }
+    },
+    "windows-latest": {
+      "kv-100k": {
+        "actions": 100000,
+        "fills": 50000,
+        "timeline_events": 100007,
+        "results": [
+          {
+            "engine": "sqlite",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 250015,
+            "group_size": 128,
+            "event_import_seconds": 4.842578000000003,
+            "events_per_second": 20651.603340204314,
+            "p50_group_seconds": 0.005285950000001094,
+            "p95_group_seconds": 0.007943300000022191,
+            "full_verify_seconds": 5.404021499999999,
+            "point_query_seconds": 0.019409399999744892,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 52981760,
+              "allocated_bytes": null,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.004858599999977287
+          },
+          {
+            "engine": "lmdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 250015,
+            "group_size": 128,
+            "event_import_seconds": 4.0112611999999785,
+            "events_per_second": 24931.56017862924,
+            "p50_group_seconds": 0.004557949999991706,
+            "p95_group_seconds": 0.005298300000049494,
+            "full_verify_seconds": 4.621510400000034,
+            "point_query_seconds": 0.011889400000256956,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 134225920,
+              "allocated_bytes": null,
+              "map_limit_bytes": 134217728
+            },
+            "size_finalize_seconds": 0.0002446999999961008
+          },
+          {
+            "engine": "rocksdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 250015,
+            "group_size": 128,
+            "event_import_seconds": 3.2730741999999964,
+            "events_per_second": 30554.455502414246,
+            "p50_group_seconds": 0.003632050000021536,
+            "p95_group_seconds": 0.004048900000043432,
+            "full_verify_seconds": 4.344663200000014,
+            "point_query_seconds": 0.012700700000038978,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 15571003,
+              "allocated_bytes": null,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.12712940000000117
+          }
+        ],
+        "source_state_fingerprint": "f7c7c5973c60a53bdb1e1c2e8d5196020f0b9a4ffd3173f6024ecf6fc83ef9d9",
+        "notes": [
+          "Same bytes, primary keys, action/token indexes and atomic head update.",
+          "SQLite WAL/FULL; LMDB sync/metasync; RocksDB raw WriteBatch with WAL and sync.",
+          "Static six-table import; no live writer or semantic recovery adapter.",
+          "Point lookup includes row decode. No independent crash or power-loss certificate.",
+          "File length and allocated bytes reported separately; LMDB map limit is not RAM.",
+          "One fixed-order sample; no final ranking or comparison to normalized SQL throughput."
+        ]
+      },
+      "kv-10k": {
+        "actions": 10000,
+        "fills": 5000,
+        "timeline_events": 10007,
+        "results": [
+          {
+            "engine": "sqlite",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.40045779999996967,
+            "events_per_second": 24988.90020371874,
+            "p50_group_seconds": 0.004423999999971784,
+            "p95_group_seconds": 0.0054324000000178785,
+            "full_verify_seconds": 0.5356160000000045,
+            "point_query_seconds": 0.01669510000090213,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 5292032,
+              "allocated_bytes": null,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.0069057000000043445
+          },
+          {
+            "engine": "lmdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.3929978999999548,
+            "events_per_second": 25463.240388819253,
+            "p50_group_seconds": 0.004329499999983,
+            "p95_group_seconds": 0.00533980000000156,
+            "full_verify_seconds": 0.4588339000000019,
+            "point_query_seconds": 0.011036100000808347,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 134225920,
+              "allocated_bytes": null,
+              "map_limit_bytes": 134217728
+            },
+            "size_finalize_seconds": 0.00022309999997105479
+          },
+          {
+            "engine": "rocksdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.31616660000003094,
+            "events_per_second": 31651.034612761185,
+            "p50_group_seconds": 0.0035460999999941123,
+            "p95_group_seconds": 0.0038787000000297667,
+            "full_verify_seconds": 0.43610219999999345,
+            "point_query_seconds": 0.011589999999841893,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 1594626,
+              "allocated_bytes": null,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.016686600000014096
+          }
+        ],
+        "source_state_fingerprint": "b0d53c796717d472025da9ba4e9c48127796379b80801c2f3e363ee0e1029589",
+        "notes": [
+          "Same bytes, primary keys, action/token indexes and atomic head update.",
+          "SQLite WAL/FULL; LMDB sync/metasync; RocksDB raw WriteBatch with WAL and sync.",
+          "Static six-table import; no live writer or semantic recovery adapter.",
+          "Point lookup includes row decode. No independent crash or power-loss certificate.",
+          "File length and allocated bytes reported separately; LMDB map limit is not RAM.",
+          "One fixed-order sample; no final ranking or comparison to normalized SQL throughput."
+        ]
+      },
+      "kv-10k-reverse": {
+        "actions": 10000,
+        "fills": 5000,
+        "timeline_events": 10007,
+        "results": [
+          {
+            "engine": "rocksdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.32241300000004003,
+            "events_per_second": 31037.830360434466,
+            "p50_group_seconds": 0.003615200000012919,
+            "p95_group_seconds": 0.003958899999986443,
+            "full_verify_seconds": 0.43279180000001816,
+            "point_query_seconds": 0.011307199999293971,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 1595096,
+              "allocated_bytes": null,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.01690390000004527
+          },
+          {
+            "engine": "lmdb",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.38543189999995775,
+            "events_per_second": 25963.081934840102,
+            "p50_group_seconds": 0.004252000000008138,
+            "p95_group_seconds": 0.005423000000007505,
+            "full_verify_seconds": 0.4587618999999563,
+            "point_query_seconds": 0.011085999999465912,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 134225920,
+              "allocated_bytes": null,
+              "map_limit_bytes": 134217728
+            },
+            "size_finalize_seconds": 0.00022859999995716862
+          },
+          {
+            "engine": "sqlite",
+            "typed_evidence_match": true,
+            "rollback_verified": true,
+            "keys": 25015,
+            "group_size": 128,
+            "event_import_seconds": 0.41337310000000116,
+            "events_per_second": 24208.154812202276,
+            "p50_group_seconds": 0.004430700000000343,
+            "p95_group_seconds": 0.005144799999982297,
+            "full_verify_seconds": 0.5379982999999697,
+            "point_query_seconds": 0.016817499999319807,
+            "point_query_count": 544,
+            "size": {
+              "file_bytes": 5292032,
+              "allocated_bytes": null,
+              "map_limit_bytes": null
+            },
+            "size_finalize_seconds": 0.0048764999999661995
+          }
+        ],
+        "source_state_fingerprint": "b0d53c796717d472025da9ba4e9c48127796379b80801c2f3e363ee0e1029589",
+        "notes": [
+          "Same bytes, primary keys, action/token indexes and atomic head update.",
+          "SQLite WAL/FULL; LMDB sync/metasync; RocksDB raw WriteBatch with WAL and sync.",
+          "Static six-table import; no live writer or semantic recovery adapter.",
+          "Point lookup includes row decode. No independent crash or power-loss certificate.",
+          "File length and allocated bytes reported separately; LMDB map limit is not RAM.",
+          "One fixed-order sample; no final ranking or comparison to normalized SQL throughput."
+        ]
+      }
+    }
+  }
+}

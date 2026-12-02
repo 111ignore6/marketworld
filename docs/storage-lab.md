@@ -134,3 +134,20 @@ SST/WAL/other file lengths before and after, and maximum directory length observ
 by a 10 ms sampler. A zero interior sample count means only the endpoints were
 observed. These samples do not establish an allocation or peak bound. Exact reopen
 verification runs after compaction. The three-engine local regression passed.
+
+### Verified dual-platform RocksDB screening
+
+GitHub run [46875791984](https://github.com/111ignore6/marketworld/actions/runs/46875791984)
+passed on Ubuntu and Windows at bf9ba83. All six samples passed typed evidence,
+reopen, point checks and rollback. At 100k actions the SQLite / LMDB / RocksDB
+rates were 23,087 / 36,592 / 33,268 events/s on Ubuntu and
+20,652 / 24,932 / 30,554 on Windows. At 10k the relative ordering within each
+OS remained the same after reversing all engine positions.
+
+The 100k logical sizes in SQLite / LMDB / RocksDB order were
+52.98 / 87.58 / 15.57 MB on Ubuntu and 52.98 / 134.23 / 15.57 MB on Windows.
+RocksDB sizes include its post-flush files with engine compression, and Windows
+LMDB includes mapped file length. These numbers compare the tested engine
+configurations and do not support a byte-for-byte allocation or live-writer ranking.
+This run precedes the explicit compaction profiler and later process-exit regression.
+[Archived reports](storage-lab-rocksdb-ci-46875791984.json).
