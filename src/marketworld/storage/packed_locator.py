@@ -5,13 +5,15 @@ from __future__ import annotations
 import struct
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from typing import BinaryIO
+from mmap import mmap
+from typing import BinaryIO, Generic, Self, TypeVar
 
 _MAGIC = b"MWPLI1\x00\x00"
 _HEADER = struct.Struct(">8sBBIQ")
 _U32 = struct.Struct(">I")
 _MAX_ROWS = 10_000_000
 _MAX_SEQUENCE = (1 << 63) - 1
+_Buffer = TypeVar("_Buffer", bytes, mmap)
 
 
 def _layout(count: int, maximum: int) -> tuple[int, int]:
@@ -74,10 +76,8 @@ def write_locator(
 
 
 @dataclass(frozen=True, slots=True)
-class PackedLocator:
-    """Read-only bytes view. Validate complete contents at admission, not per lookup."""
-
-    data: bytes
+class _PackedView(Generic[_Buffer]):  # noqa: UP046
+    data: _Buffer
     prefix: int
     width: int
     count: int
@@ -85,8 +85,8 @@ class PackedLocator:
     start: int
 
     @classmethod
-    def open(cls, data: bytes) -> PackedLocator:
-        if type(data) is not bytes or len(data) < _HEADER.size:
+    def _admit(cls, data: _Buffer) -> Self:
+        if len(data) < _HEADER.size:
             raise ValueError("invalid locator buffer")
         magic, prefix, width, count, maximum = _HEADER.unpack_from(data)
         if (
@@ -160,3 +160,15 @@ class PackedLocator:
             result.append(sequence)
             lo += 1
         return tuple(result)
+
+
+class PackedLocator(_PackedView[bytes]):
+    """Immutable bytes view, with complete format validation at admission."""
+
+    __slots__ = ()
+
+    @classmethod
+    def open(cls, data: bytes) -> PackedLocator:
+        if type(data) is not bytes:
+            raise ValueError("invalid locator buffer")
+        return cls._admit(data)
