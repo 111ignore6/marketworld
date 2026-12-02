@@ -1235,3 +1235,61 @@ transaction command preparation/SQL, typed native hash verification
 and incremental authenticated segment publication. Do not add a new
 engine or weaken validation. Full Windows quality result separately
 tracked.
+
+
+## Canonical hash preparation and verified source-row fusion (2026-12-03)
+
+Previous infrastructure-profile quality [46933776822](https://github.com/111ignore6/marketworld/actions/runs/46933776822)
+confirmed successful on both OSes. Native infrastructure profiling
+[46933776923](https://github.com/111ignore6/marketworld/actions/runs/46933776923)
+identified Python JSON generation and repeated identity computation as
+significant costs in seal/recovery; SQLite calls dominate write.
+
+Local CPython isolated canonical encoding screen (seven alternating
+samples; 30,002 identity arrays including Chinese, non-BMP Unicode,
+quotes, controls, line separators and lone surrogate; compared exact
+strings with original json.dumps configuration, including identical
+UTF-8 errors for surrogate at the hash boundary):
+ 
+| Identity encoder | Median s |
+|---|---:|
+| Original json.dumps | 0.107516 |
+| Reusable JSONEncoder | 0.075704 |
+| C encode_basestring plus fixed array assembly | 0.024702 |
+
+The 30,000-list mixed empty/single-fill trade encoding workload
+original/reusable medians 0.158397/0.087215 s. Identity-array string
+encoding 4.35x, mixed-fill JSON 1.82x in isolation, excluding hash,
+SQL, and market execution. CPython already provides the C escaper;
+no extra library or compiler required.
+
+Commit `773a431` reuses a fixed canonical JSONEncoder configuration,
+specializes the three exact-string identity array in the v4 hash with
+the standard C string escaper, and uses literal [] for absent fills
+during audit. Fallback for other identity types, previous hash versions,
+legacy compact matching and stored bytes remain. Tests cover Unicode
+and malformed surrogate parity, canonical nested JSON, NaN rejection,
+and concurrent use. Both V8 and V10 inherit the common hash optimization;
+do not credit shared improvements as a relative V10-only advantage.
+
+V10 online sealing now derives locator keys from the already bounded
+source timeline rows after the exact typed decode roundtrip, rather
+than selecting those rows again. Still uses the existing transaction,
+hot preflight, deletion count, full post-chain/locator/foreign-key/
+integrity audit and committed-head fence. No cache trust, no skipped
+hash validation or change to persistent format. The source key list
+is bounded by a block. Tests cover V9 and V10 with exact reopen
+receipts and no extra source identity SELECT.
+
+Commit `299b42f` adds a same-code paired benchmark: 8000 matched
+actions/4000 fills, same copied genesis, 32-action WAL/FULL groups,
+native codec, 256-row Zstd seal and full recovery, three alternating
+repetitions. Reference reinstates prior general JSON construction,
+identity array encoding, and redundant source-row selection. Both arms
+retain the empty-fill fast path, so it is not included in this isolated
+comparison. Reports write/seal/recovery/file bytes and exact recovered
+state. Follow-up corrects a line length and precise tuple construction
+for static checks. Native and full quality results pending at entry.
+The next architectural milestone remains bounded two-stage seal
+preparation/publication and externally anchored incremental audit,
+not removal of complete audits by assumption.

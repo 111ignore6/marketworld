@@ -47,7 +47,7 @@ def _reference_range(
     identity_sink: list[tuple[str, str, str, int]], **kwargs: Any,
 ) -> RangeBlock:
     block = build_hot_range(db, run_id, first, last, **kwargs)
-    identity_sink.extend(tuple(row) for row in db.execute(
+    identity_sink.extend((rid, pid, aid, seq) for rid, pid, aid, seq in db.execute(
         "SELECT run_id,participant_id,action_id,sequence FROM timeline "
         "WHERE run_id=? AND sequence BETWEEN ? AND ? "
         "AND participant_id IS NOT NULL AND action_id IS NOT NULL ORDER BY sequence",
@@ -131,7 +131,7 @@ def compare(root: Path, *, pairs: int = 4000, repeats: int = 3) -> dict[str, Any
         "actions": pairs * 2, "repeats": repeats, "samples": samples, "medians": medians,
         "exact_recovered_state": True,
         "notes": [
-            "Same current code, reference restores original encoder construction and identity JSON.",
+            "Same code: reference restores original encoder construction and identity JSON.",
             "Reference also repeats SQL identity scan after verified range construction.",
             "Both arms retain empty-trades fast path; both run full post-seal and hot preflight.",
             "WAL/FULL, 32-action groups, 256-row zstd blocks, same native kernel.",
