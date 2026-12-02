@@ -651,3 +651,20 @@ python -m marketworld.benchmarks.anchor_frontier_compare --workdir runtime/front
 ```
 
 Next: inspect real audit profile and independent-writer multi-cycle/million results. Do not enable optional locator covering index by default (235k history fixed-delta test showed only ~1.9% round-time improvement for ~28% larger candidate file). Continue compact locator and independent seal verification research with explicit trust/space/correctness gates.
+
+
+## Recovery projection and validated complete-block join (2026-12-02)
+
+b0b2a27 eliminates the intermediate 12-field dict for every hybrid trade projected during hash-chain verification, semantic replay and checkpoint journal reconstruction. The new helper unpacks the frozen TRADES wire layout and emits the same ordered 9-field mapping, with no casts or normalization changes; malformed row lengths still fail. V8 remains unchanged. 300396e passes already-decoded whole blocks directly into the event/fill join when their range is fully covered. decode_range still validates digest, bounded payload, exact timeline coverage and trade range/index; partial boundary blocks still use filters and the join/chain checks remain unchanged. No new format, index, persistence or trust assumptions.
+
+Isolated Python 3.13.5 experiments in the development container, not a checkout or whole-engine benchmark: 100k synthetic 12-field trade tuples, nine alternating samples, exact reference mapping for every input, median 80.814 -> 21.605 ms (3.74x). Separately, 100k synthetic event rows/50k fills in 100 already-decoded blocks, nine alternating scans, exact result on full and partial ranges, median 21.667 -> 15.264 ms (1.42x). Neither experiment includes real decoding, SQL, hash serialization or journal reconstruction. No claim of overall throughput improvement, memory peak reduction or changed asymptotic complexity.
+
+e9004f1 adds exact typed field/order/arity and real V9/V10 range comparisons with V8 source; 4f94acc adds paired full checkpoint recovery using the same V10 file with a checkpoint and identical projection counts/state; only the trade projection differs between arms, both retain complete verification and the new range path. d6445f8 adds Windows/Linux specialty tests and JSON report artifact. Latest CI, including the prior transaction-fusion candidate, is not confirmed. Fresh GitHub git ls-remote failed DNS in this container, so full project tests could not be executed locally.
+
+Reproduce in a fresh directory:
+
+```powershell
+python -m marketworld.benchmarks.recovery_projection_compare --workdir runtime/recovery-projection-local --pairs 8000 --repeats 3
+```
+
+Next: confirm all pending CI, profile prefix lifecycle validation and journal restoration at increasing history lengths; study authenticated checkpoint commitments and session-bounded reuse only with explicit trust and fallback. Do not omit complete historical verification or economic checks merely to reduce scan count.
