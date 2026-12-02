@@ -1,7 +1,10 @@
 """Versioned participant HTTP API."""
 
 import os
-from typing import Annotated
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, cast
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -9,6 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from marketworld import __version__
+from marketworld.api.v10_gateway import V10Gateway, open_v10_gateway
 from marketworld.market.models import Side
 from marketworld.participants.service import (
     ActionReceipt,
@@ -46,24 +50,59 @@ class CancelOrderBody(BaseModel):
     expected_revision: int | None = Field(default=None, ge=0)
 
 
-def create_app(manager: RunManager | None = None) -> FastAPI:
-    if manager is None:
-        database_path = os.environ.get(
-            "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
-        )
-        run_manager = RunManager(
-            SQLiteStore(database_path),
-            checkpoint_interval_events=checkpoint_interval_events_from_environment(),
-        )
-    else:
-        run_manager = manager
+def create_app(
+    manager: RunManager | None = None, *, v10_path: Path | None = None,
+) -> FastAPI:
+    """Keep the participant protocol identical; V10 is explicitly opted in."""
+    if manager is not None and v10_path is not None:
+        raise ValueError("manager injection and V10 path are mutually exclusive")
+    if manager is None and v10_path is None:
+        backend = os.getenv("MARKETWORLD_BACKEND", "v8")
+        if backend == "v10":
+            configured = os.getenv("MARKETWORLD_DATABASE_PATH")
+            if not configured or configured == ":memory:":
+                raise ValueError("V10 requires an explicit existing database path")
+            v10_path = Path(configured)
+        elif backend != "v8":
+            raise ValueError("MARKETWORLD_BACKEND must be v8 or v10")
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        if v10_path is not None:
+            with open_v10_gateway(v10_path) as gateway:
+                application.state.run_manager = gateway
+                try:
+                    yield
+                finally:
+                    application.state.run_manager = None
+        else:
+            yield
+
     bearer = HTTPBearer(auto_error=False)
     app = FastAPI(
         title="MarketWorld",
         version=__version__,
         description="A deterministic market simulation benchmark for AI systems.",
+        lifespan=lifespan,
     )
-    app.state.run_manager = run_manager
+    if v10_path is not None:
+        app.state.run_manager = None
+    elif manager is not None:
+        app.state.run_manager = manager
+    else:
+        database_path = os.environ.get(
+            "MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"
+        )
+        app.state.run_manager = RunManager(
+            SQLiteStore(database_path),
+            checkpoint_interval_events=checkpoint_interval_events_from_environment(),
+        )
+
+    def gateway() -> RunManager | V10Gateway:
+        selected = app.state.run_manager
+        if selected is None:
+            raise StorageError("service is not ready")
+        return cast(RunManager | V10Gateway, selected)
 
     @app.exception_handler(StorageError)
     async def storage_unavailable(request: Request, exc: StorageError) -> JSONResponse:
@@ -85,12 +124,15 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         if credentials is None or credentials.scheme.lower() != "bearer":
             raise HTTPException(status_code=401, detail="Bearer authentication required")
         try:
-            return run_manager.authenticate(run_id, credentials.credentials)
+            return gateway().authenticate(run_id, credentials.credentials)
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
+        selected = gateway()
+        if isinstance(selected, V10Gateway):
+            selected.ready()
         return {"status": "ok", "version": __version__}
 
     @app.get("/api/v1/protocol", tags=["participant"])
@@ -115,7 +157,7 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
     ) -> ParticipantObservation:
         try:
-            return run_manager.observation(principal)
+            return gateway().observation(principal)
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except RunNotFoundError as exc:
@@ -130,7 +172,7 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         limit: Annotated[int, Query(ge=1, le=256)] = 128,
     ) -> FillPage:
         try:
-            return run_manager.fills(principal, sequence, trade_index, limit)
+            return gateway().fills(principal, sequence, trade_index, limit)
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except RunNotFoundError as exc:
@@ -150,7 +192,7 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
     ) -> ActionReceipt:
         try:
-            return run_manager.submit_order(
+            return gateway().submit_order(
                 principal,
                 idempotency_key,
                 body.order_id,
@@ -178,7 +220,7 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
     ) -> OwnOrderObservation:
         try:
-            return run_manager.own_order(principal, order_id)
+            return gateway().own_order(principal, order_id)
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except (OpenOrderNotFoundError, RunNotFoundError) as exc:
@@ -199,7 +241,7 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
     ) -> ActionReceipt:
         try:
-            return run_manager.cancel_order(
+            return gateway().cancel_order(
                 principal, idempotency_key, order_id, body.expected_revision
             )
         except AuthorizationError as exc:
@@ -220,7 +262,7 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
         principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
     ) -> ActionReceipt:
         try:
-            return run_manager.receipt(principal, action_id)
+            return gateway().receipt(principal, action_id)
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ReceiptNotFoundError as exc:
