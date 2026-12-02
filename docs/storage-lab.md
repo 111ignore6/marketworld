@@ -151,3 +151,15 @@ LMDB includes mapped file length. These numbers compare the tested engine
 configurations and do not support a byte-for-byte allocation or live-writer ranking.
 This run precedes the explicit compaction profiler and later process-exit regression.
 [Archived reports](storage-lab-rocksdb-ci-46875791984.json).
+
+The default-flush compaction measurements from dual-platform
+[run 46876214423](https://github.com/111ignore6/marketworld/actions/runs/46876214423)
+completed all exact-reopen checks. Manual compaction returned in 0.4–0.5 ms across
+all six samples with zero interior samples, so these results do not measure a
+multi-file rewrite peak. Use the new RocksDB-only forced-flush experiment to produce
+multiple SSTs before compaction. It disables automatic compaction during import,
+forces a flush after the selected group interval, includes flush time in import
+wall time, and reports it separately. The lab reports pre/post SST counts.
+A local Windows smoke with 512 actions reduced nine SSTs to one, with 18.2 ms
+elapsed and exact reopen verification. This stress configuration is separate
+from the cross-engine throughput screening.

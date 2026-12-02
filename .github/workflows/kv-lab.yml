@@ -30,6 +30,9 @@ jobs:
       - run: python -m marketworld.benchmarks.kv_lab --workdir runtime/kv-10k --pairs 5000
       - run: python -m marketworld.benchmarks.kv_lab --workdir runtime/kv-10k-reverse --pairs 5000 --engines rocksdb lmdb sqlite
       - run: python -m marketworld.benchmarks.kv_lab --workdir runtime/kv-100k --pairs 50000
+      - run: >-
+          python -m marketworld.benchmarks.kv_lab --workdir runtime/kv-10k-rocks-compaction
+          --pairs 5000 --engines rocksdb --rocks-flush-every 8
       - uses: actions/upload-artifact@v4
         if: always()
         with:

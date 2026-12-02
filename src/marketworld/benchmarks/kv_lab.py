@@ -62,7 +62,9 @@ def indexes(spec: TableSpec, row: Row) -> Iterator[bytes]:
 
 
 class KV:
-    def __init__(self, root: Path, engine: str, *, fresh: bool) -> None:
+    def __init__(
+        self, root: Path, engine: str, *, fresh: bool, disable_auto_compaction: bool = False,
+    ) -> None:
         self.engine = engine
         self.path = root / (engine + ".db")
         if self.path.exists() == fresh:
@@ -87,6 +89,7 @@ class KV:
             self.rocks = importlib.import_module("rocksdict")
             options = self.rocks.Options(raw_mode=True)
             options.create_if_missing(fresh)
+            options.set_disable_auto_compactions(disable_auto_compaction)
             self.db = self.rocks.Rdict(str(self.path), options)
             self.write_options = self.rocks.WriteOptions()
             self.write_options.sync = True
@@ -199,6 +202,7 @@ def _rocks_file_bytes(path: Path) -> dict[str, int]:
 
 def _measure_rocks_compaction(target: KV) -> dict[str, Any]:
     before = _rocks_file_bytes(target.path)
+    before_sst_files = len(list(target.path.glob("*.sst")))
     stop = Event()
     peak = sum(before.values())
     samples = 0
@@ -221,6 +225,8 @@ def _measure_rocks_compaction(target: KV) -> dict[str, Any]:
     after = _rocks_file_bytes(target.path)
     return {
         "before_bytes": before, "after_bytes": after,
+        "before_sst_files": before_sst_files,
+        "after_sst_files": len(list(target.path.glob("*.sst"))),
         "sampled_peak_bytes": max(peak, sum(after.values())),
         "interval_samples": samples, "sample_interval_ms": 10,
         "wall_seconds": wall_seconds, "process_cpu_seconds": cpu_seconds,
@@ -265,8 +271,11 @@ def verify(source: sqlite3.Connection, target: KV, head: int) -> int:
 
 def compare_engine(
     source: sqlite3.Connection, root: Path, engine: str, head: int, group: int,
+    *, rocks_flush_every: int = 0,
 ) -> dict[str, Any]:
-    target = KV(root, engine, fresh=True)
+    force_flush = rocks_flush_every if engine == "rocksdb" else 0
+    target = KV(root, engine, fresh=True, disable_auto_compaction=bool(force_flush))
+    forced_flush_seconds = 0.0
     times = []
     try:
         with target.write():
@@ -293,6 +302,10 @@ def compare_engine(
                 target.put(HEAD, struct.pack(">Q", last) + events[-1][12], replace=True)
             previous = events[-1][12]
             times.append(time.perf_counter() - then)
+            if force_flush and len(times) % force_flush == 0:
+                then = time.perf_counter()
+                target.db.flush(True)
+                forced_flush_seconds += time.perf_counter() - then
         elapsed = time.perf_counter() - started
         then = time.perf_counter()
         size = target.size()
@@ -345,10 +358,15 @@ def compare_engine(
         "full_verify_seconds": verified - opened, "point_query_seconds": point_seconds,
         "point_query_count": len(keys), "size": size,
         "size_finalize_seconds": size_finalize_seconds, "manual_compaction": compaction,
+        "forced_flush_seconds": forced_flush_seconds, "forced_flush_every_groups": force_flush,
     }
 
 
-def run_lab(root: Path, pairs: int, group: int, engines: Sequence[str]) -> dict[str, Any]:
+def run_lab(
+    root: Path, pairs: int, group: int, engines: Sequence[str], *, rocks_flush_every: int = 0,
+) -> dict[str, Any]:
+    if rocks_flush_every < 0 or (rocks_flush_every and list(engines) != ["rocksdb"]):
+        raise ValueError("forced flush requires a RocksDB-only experiment")
     if not 1 <= pairs <= 50000 or not 1 <= group <= 256:
         raise ValueError("invalid KV lab scale")
     if not engines or len(set(engines)) != len(engines) or any(e not in ENGINES for e in engines):
@@ -360,7 +378,10 @@ def run_lab(root: Path, pairs: int, group: int, engines: Sequence[str]) -> dict[
     state = _recover_v8(path)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as source:
         source.execute("BEGIN")
-        reports = [compare_engine(source, root, e, head, group) for e in engines]
+        reports = [
+            compare_engine(source, root, e, head, group, rocks_flush_every=rocks_flush_every)
+            for e in engines
+        ]
     result = {
         "actions": pairs * 2, "fills": pairs, "timeline_events": head, "results": reports,
         "source_state_fingerprint": state[RUN_ID]["state_fingerprint"],
@@ -386,8 +407,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--pairs", type=int, default=5000)
     parser.add_argument("--group", type=int, default=128)
     parser.add_argument("--engines", nargs="+", choices=ENGINES, default=list(ENGINES))
+    parser.add_argument('--rocks-flush-every', type=int, default=0)
     args = parser.parse_args(argv)
-    print(json.dumps(run_lab(args.workdir, args.pairs, args.group, args.engines),
+    print(json.dumps(run_lab(
+        args.workdir, args.pairs, args.group, args.engines,
+        rocks_flush_every=args.rocks_flush_every,
+    ),
                      indent=2, allow_nan=False))
 
 
