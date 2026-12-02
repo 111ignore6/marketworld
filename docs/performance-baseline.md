@@ -961,3 +961,50 @@ decoder import from a non-exporting module); `1ed026f` fixes both without
 changing runtime behavior or weakening checks. Latest quality/specialty
 rerun pending at entry time. WAL remains experimental. No format change,
 V11, dependency change or main merge.
+
+
+## Native V10 range certification and block-granularity screening (2026-12-03)
+
+Previous cache fix quality [46928920733](https://github.com/111ignore6/marketworld/actions/runs/46928920733)
+and specialty [46928920706](https://github.com/111ignore6/marketworld/actions/runs/46928920706)
+are confirmed green on both platforms: 513 passed, 26 skipped, one warning
+and 122 checked source files on both quality runners.
+
+The existing Rust/PyO3 0.3.0 kernel already provides complete v1 column
+encode/decode (BLOCK_API=2) and packed locator support (LOCATOR_API=1).
+Its column decoder spends the same expanded scalar budget as the Python
+post-decode check: null 1, integer 9, text 5+4*Unicode scalar count,
+blob 5+byte length, and 5 bytes per column. Budget enforcement precedes
+row materialization. Commit `3f5bda5` removes only the redundant Python
+expanded-budget scan when the exact whole-column ABI is active. Python
+and bit-only paths retain the check; range digest, frame validation,
+row ordering, predecessor/head, trade index and semantic recovery
+checks are unchanged. Native regression compares decoded rows and
+recovered state, verifies no duplicate Python budget scan, rejects
+altered digest; existing native malformed-column and expanded-budget
+tests remain required.
+
+The marker-only native-v10 workflow builds release abi3 wheels on
+Linux and Windows with maturin, checks exported APIs and runs native
+codec, locator, range, recovery, HTTP and engine-gate tests. New
+native_v10_compare compares Python and Rust on precisely the same
+sealed V10 files (128/256/1024-row blocks, Zstd, 12,000 matched actions,
+6,000 fills, 128 uniformly sampled original action identities,
+3 alternating repetitions). It checks exact raw rows and Python
+types plus independent recovered state. Reports file length, build
+time, full recovery and point evidence time, not HTTP receipts or
+cold OS disk access. Production defaults remain unchanged pending
+actual results. No new persistent format or runtime dependency.
+The local container does not have a working native build/repository
+checkout; remote native certification is required.
+
+Technology screening: borrow fine-grained page-index ideas from
+Apache Parquet (https://parquet.apache.org/docs/file-format/pageindex/);
+evaluate SIMD-BP128/Stream VByte (https://arxiv.org/abs/1709.08990)
+against current integer coding only on representative data distributions.
+Potential future SHA-256 hardware acceleration and bounded parallel
+block verification must preserve canonical digest and ordered reduction,
+including exact cross-block identity checks. Maturin abi3 wheel packaging
+(https://pyo3.rs/main/building-and-distribution) can avoid a user-side
+Rust toolchain if native certification supports promotion. No claim
+of SIMD, SHA-NI, parallel verification or new native speedup yet.
