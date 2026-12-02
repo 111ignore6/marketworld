@@ -512,24 +512,29 @@ class SQLiteStore:
                 ),
                 run_id, participant_id, action_id, request_hash_blob,
             )
-            connection.execute(
-                """
-                INSERT INTO timeline(
-                    run_id, sequence, tick, event_type, participant_id, action_id,
-                    request_hash, payload_json, payload_blob, accepted, response_json,
-                    event_hash, hash_version, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    run_id, sequence, tick, action_type, participant_id, action_id,
-                    request_hash_blob, "", payload_blob,
-                    int(accepted), stored_response,
-                    event_hash, 4, self._timeline_now()
-                ),
+            timeline_values = (
+                run_id, sequence, tick, action_type, participant_id, action_id,
+                request_hash_blob, "", payload_blob,
+                int(accepted), stored_response, event_hash, 4, self._timeline_now(),
             )
+            staged = bool(
+                getattr(self, "_group_active", False)
+                and self._stage_group_action(timeline_values, trades)
+            )
+            if not staged:
+                connection.execute(
+                    """
+                    INSERT INTO timeline(
+                        run_id, sequence, tick, event_type, participant_id, action_id,
+                        request_hash, payload_json, payload_blob, accepted, response_json,
+                        event_hash, hash_version, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    timeline_values,
+                )
             if getattr(self, "_group_active", False):
                 self._timeline_event_inserted(run_id, sequence, event_hash)
-            if trades:
+            if trades and not staged:
                 connection.executemany(
                     """
                     INSERT INTO action_trades(
@@ -1649,6 +1654,13 @@ class SQLiteStore:
     ) -> None:
         """Hook for transaction-scoped writers that track their own appends."""
         del run_id, sequence, event_hash
+
+    def _stage_group_action(
+        self, timeline_values: tuple[object, ...], trades: Sequence[Mapping[str, object]],
+    ) -> bool:
+        """Optional hook for a transaction-scoped action buffer."""
+        del timeline_values, trades
+        return False
 
     def _next_timeline_position(
         self, connection: sqlite3.Connection, run_id: str, expected_head: int | None = None

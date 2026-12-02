@@ -1540,7 +1540,9 @@ GitHub Actions run [46961481934](https://github.com/111ignore6/marketworld/actio
 
 The V11 database has 977 sealed blocks and 1,000,000 action locators. `sealed_blocks` occupies 41,107,456 B, the run-id-free fingerprint rows 18,706,432 B, and checkpoints 5,083,136 B; remaining objects are each 4,096 B. The V11 file is below the 80% target ceiling of 66,375,680 B by 1,351,680 B. VACUUM is not needed to cross the target; a separately requested post-build VACUUM comparison is pending. V8 durable write throughput was 5,160 actions/s, and sampled workspace peak was 956,476,431 B. The 1 GB workspace gate passed, with limited headroom.
 
-The pre-optimization V11 direct recovery took 90.03 s and 252,485,632 B peak RSS; exact recovery passed, but this misses the 30 s stretch target. A local 10k-action cProfile on the same full-prefix hashless V11 shape found 2.149 s end-to-end recovery and 0.496 s in `verify_hash_chain`. Range decoding already reconstructed and checked every v2 event hash, so recovery redundantly recomputed each sealed hash. A verified-catalog fast path now skips only that duplicate per-event SHA work when every sealed block is v2 and the full prefix is decoded; hot events and v1 blocks retain per-event checks. Regression instrumentation confirms zero redundant hash checks over a fully sealed prefix and exactly one check per hot event on a partial prefix. Focused tests, Ruff and mypy pass; a million-action run with the optimization is still required before claiming a scale recovery improvement.
+The pre-optimization V11 direct recovery took 90.03 s and 252,485,632 B peak RSS; exact recovery passed, but this misses the 30 s stretch target. A local 10k-action cProfile on the same full-prefix hashless V11 shape found 2.149 s end-to-end recovery and 0.496 s in `verify_hash_chain`. Range decoding already reconstructed and checked every v2 event hash, so recovery redundantly recomputed each sealed hash. A verified-catalog fast path now skips only that duplicate per-event SHA work when every sealed block is v2 and the full prefix is decoded; hot events and v1 blocks retain per-event checks. Regression instrumentation confirms zero redundant hash checks over a fully sealed prefix and exactly one check per hot event on a partial prefix.
+
+The million-action run [46965034460](https://github.com/111ignore6/marketworld/actions/runs/46965034460) completed with exact archive tables and recovered state. Direct V11 recovery fell from 90.03 s to 79.24 s (-12.0%) with 262,553,600 B recovery-process peak RSS. It remains about 2.0x the matched V8 full recovery (39.67 s) and misses the 30 s target. V8 durable write throughput was 5,560 actions/s; sampled P50/P95/P99 action latency was 0.139/0.186/0.285 ms. The 65,024,000 B V11 file remains 80.4% smaller than V8. The sampled workspace peak was 956,456,915 B. This certifies the duplicate-hash optimization at this workload; it does not meet the recovery performance goal or promote V11 to production.
 
 The follow-up post-build VACUUM run [46962547370](https://github.com/111ignore6/marketworld/actions/runs/46962547370) reduced V11 from 65,024,000 B to 63,381,504 B (-2.53%); both candidates independently recovered exactly. The vacuumed file is 80.9% smaller than V8, but the sampled workspace peak rose to 1,019,958,007 B and crossed the 1 GB gate. Keep VACUUM optional and out of the default scale path; the no-VACUUM candidate already meets the 80% size goal and stays within the disk budget.
 
@@ -1560,6 +1562,25 @@ On the same Windows host, five alternating copies used 256-action groups, batch 
 | Reuse transaction-local head; verify SQLite at group commit | 0.906 s | 11,044 actions/s | 120 |
 
 The measured write phase improved 4.2%; fused head queries fell 98.8%. The separate traced run covers eight groups: batch-reader admission and begin/end head checks remain, while per-action fused reads disappear. The result applies to this local `GroupWriter` workload and is not an HTTP-throughput claim. A test injects a same-transaction out-of-band head change; the final SQLite fence rejects it and rolls the group back. The benchmark writes `group-head-reuse.json` beneath its requested work directory.
+
+## Group-level bulk persistence (2026-12-03)
+
+`_HybridWriteStore.action_group` now stages ordered timeline rows and fills inside the existing FULL/DELETE transaction, emits timeline rows in bounded multi-row INSERTs of at most 64 actions, and flushes normalized trade rows in batches of at most 512. Same-group idempotency and receipt reads use a transaction-local action overlay. Before commit, SQLite's actual head/tail check still runs; failure rolls the entire group back. The single-row fallback remains available to non-group callers.
+
+Reproduce the 10,000-action paired comparison with:
+
+```powershell
+python -m marketworld.benchmarks.group_persistence_compare --workdir runtime/group-persistence --pairs 5000 --repeats 5
+```
+
+Five alternating samples on the same Windows/Python 3.12 host used the same V10 source copy, 256-action groups, identity absence batching, and FULL/DELETE durability. Timing excluded SQL tracing; both arms reused the already-certified transaction-local head. Every arm passed independent recovery and returned exactly equal recovered state.
+
+| Persistence path | Median write time | Median throughput | Unique traced timeline INSERT shapes | Maximum actions per INSERT |
+|---|---:|---:|---:|---:|
+| Per-action INSERT | 0.926 s | 10,799 actions/s | 10,000 | 1 |
+| Group-staged multi-row INSERT | 0.834 s | 11,987 actions/s | 157 | 64 |
+
+This measured workload improved median write throughput by 11.0% and reduced the number of distinct timeline INSERT statements by 98.4%. The raw SQLite trace repeats parent statements for trigger execution, so the SQL diagnostic deduplicates exact expanded statement shapes; the reported count is not a trigger invocation count. Trace timing is discarded because tracing materially slows bulk SQL. This evidence covers the bounded local GroupWriter workload, not API throughput, p95/p99 latency, high-fill worst cases, or million-action online writing. The result artifact is `runtime/group-persistence-2x2-final/group-persistence-2x2.json` (ignored runtime output).
 
 ### Storage target follow-up: block policy and compression-level probes
 

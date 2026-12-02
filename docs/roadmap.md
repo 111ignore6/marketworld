@@ -288,5 +288,8 @@ See [Storage Next locator range and historical authentication results](iteration
 ### Storage size target update (2026-12-03)
 - [x] Certify a million-action offline V11 candidate at or below 20% of matched V8 bytes: 65,024,000 B / 331,878,400 B = 19.6%, with exact state and archive-table recovery.
 - [x] Compare optional post-build VACUUM: it saves 1,642,496 B but exceeds the sampled 1 GB workspace gate, so keep it out of the default scale path.
-- [ ] Certify the verified-catalog duplicate-hash optimization at million scale and continue lowering direct recovery time without weakening evidence checks. V11 stays offline until online append, crash/restart and production lifecycle gates pass.
+- [x] Certify the verified-catalog duplicate-hash optimization at million scale: exact state/evidence passed and direct recovery improved 90.03s -> 79.24s (-12.0%) without weaker checks.
+- [ ] Continue lowering direct recovery (still 2.0x V8 at 39.67s); V11 stays offline until online append, crash/restart and production lifecycle gates pass.
 - [x] Reuse the verified transaction-local append head in bounded groups; 10k-action FULL/DELETE comparison reduced fused head queries 98.8%, improved median write throughput 4.2%, and retained the final SQLite head/tail commit fence.
+- [x] Stage ordered timeline evidence and batch group persistence (64-row timeline INSERT, 512-fill executemany); same-source 10k-action FULL/DELETE comparison improved median local GroupWriter throughput 11.0%, with exact independent recovery and 98.4% fewer unique timeline INSERT shapes.
+- [ ] Extend writer comparison to high-fill, rejection-heavy, and heterogeneous workloads; profile memory and p95/p99, then certify cross-platform CI before any production promotion.

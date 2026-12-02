@@ -34,7 +34,7 @@ def test_group_reuses_one_exact_probe_per_new_action(
         assert receipts[1] == receipts[3]
         assert len(receipts[1].trades) == 1
         assert calls == [
-            ("seller", "ask"), ("buyer", "bid"), ("seller", "cancel"), ("buyer", "bid"),
+            ("seller", "ask"), ("buyer", "bid"), ("seller", "cancel"),
         ]
         assert writer._store._absent_probe is None
         head = writer.checkpoint()

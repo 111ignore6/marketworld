@@ -1,5 +1,6 @@
 """Fused head and anchor reads preserve original append fences."""
 
+import sqlite3
 from collections import Counter
 from pathlib import Path
 
@@ -69,6 +70,10 @@ def test_group_reuses_transaction_head_and_rechecks_sqlite_before_commit(
             normalized = " ".join(sql.split())
             if normalized.startswith("SELECT r.head_sequence,r.head_hash"):
                 statement_counts["fused_head"] += 1
+            if normalized.startswith("INSERT INTO timeline (run_id, sequence"):
+                statement_counts["timeline_rows"] = max(
+                    statement_counts["timeline_rows"], normalized.count("),(") + 1,
+                )
 
         db.set_trace_callback(trace)
         receipts = writer.commit(commands)
@@ -77,6 +82,7 @@ def test_group_reuses_transaction_head_and_rechecks_sqlite_before_commit(
     # One reader admission and one true head read at both the group boundary
     # and its final commit fence; no per-action head query is needed.
     assert statement_counts["fused_head"] == 3
+    assert statement_counts["timeline_rows"] == len(commands)
     assert recover_hybrid(path)["verified"] is True
 
 
@@ -85,18 +91,18 @@ def test_group_rejects_out_of_band_same_transaction_head_change(
 ) -> None:
     path, buyer, _ = candidate(tmp_path)
     before = recover_hybrid(path)
-    original = _HybridWriteStore._timeline_event_inserted
+    original = _HybridWriteStore._flush_group_actions
 
-    def corrupt_after_append(self, run_id: str, sequence: int, event_hash: bytes) -> None:
-        original(self, run_id, sequence, event_hash)
+    def corrupt_after_flush(self) -> None:
+        original(self)
         self._connection.execute(
-            "UPDATE runs SET head_sequence=head_sequence+1 WHERE run_id=?", (run_id,),
+            "UPDATE runs SET head_sequence=head_sequence+1 WHERE run_id=?", (RUN,),
         )
 
-    monkeypatch.setattr(_HybridWriteStore, "_timeline_event_inserted", corrupt_after_append)
+    monkeypatch.setattr(_HybridWriteStore, "_flush_group_actions", corrupt_after_flush)
     command = Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1)
     with open_group_writer(path, RUN) as writer:
-        with pytest.raises((StaleRunError, StorageError)):
+        with pytest.raises((StaleRunError, StorageError, sqlite3.Error)):
             writer.commit((command,))
         with pytest.raises(StorageError, match="invalidated"):
             writer.commit((command,))

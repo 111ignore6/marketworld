@@ -50,6 +50,14 @@ class _HybridWriteStore(_HybridReadStore):
         self._group_probe_head: int | None = None
         self._group_run_status: dict[str, tuple[str, int]] = {}
         self._group_heads: dict[str, tuple[int, bytes | None]] = {}
+        self._group_timeline_rows: list[tuple[object, ...]] = []
+        self._group_trade_actions: list[
+            tuple[str, int, Sequence[Mapping[str, object]]]
+        ] = []
+        self._group_action_records: dict[
+            tuple[str, str, str],
+            tuple[tuple[object, ...], Sequence[Mapping[str, object]]],
+        ] = {}
         self._absent_probe: tuple[str, str, str, int] | None = None
         self._group_action_reader: EvidenceReader | None = None
         self._receipt_cache: ReceiptBlockCache | None = ReceiptBlockCache()
@@ -136,6 +144,9 @@ class _HybridWriteStore(_HybridReadStore):
             self._group_probe_head = None
             self._group_run_status.clear()
             self._group_heads.clear()
+            self._group_timeline_rows.clear()
+            self._group_trade_actions.clear()
+            self._group_action_records.clear()
             try:
                 with super().transaction():
                     self._group_active = True
@@ -143,6 +154,7 @@ class _HybridWriteStore(_HybridReadStore):
                     yield
                     if self._group_failed or not self._connection.in_transaction:
                         raise StorageError("group transaction failed")
+                    self._flush_group_actions()
                     self._verify_group_heads()
                     self._flush_group_run_status()
             finally:
@@ -152,7 +164,86 @@ class _HybridWriteStore(_HybridReadStore):
                 self._group_probe_head = None
                 self._group_run_status.clear()
                 self._group_heads.clear()
+                self._group_timeline_rows.clear()
+                self._group_trade_actions.clear()
+                self._group_action_records.clear()
                 self._clear_read_caches()
+
+    def _stage_group_action(
+        self, timeline_values: tuple[object, ...], trades: Sequence[Mapping[str, object]],
+    ) -> bool:
+        if not self._group_active or not self._connection.in_transaction:
+            return False
+        run_id = cast(str, timeline_values[0])
+        sequence = cast(int, timeline_values[1])
+        participant_id = cast(str, timeline_values[4])
+        action_id = cast(str, timeline_values[5])
+        self._group_timeline_rows.append(timeline_values)
+        if trades:
+            self._group_trade_actions.append((run_id, sequence, trades))
+        self._group_action_records[(run_id, participant_id, action_id)] = (
+            timeline_values, trades,
+        )
+        return True
+
+    def _flush_group_actions(self) -> None:
+        """Insert ordered timeline rows in bounded multi-row statements and batch fills."""
+        db = self._connection
+        columns = (
+            "run_id, sequence, tick, event_type, participant_id, action_id, "
+            "request_hash, payload_json, payload_blob, accepted, response_json, "
+            "event_hash, hash_version, created_at"
+        )
+        for offset in range(0, len(self._group_timeline_rows), 64):
+            rows = self._group_timeline_rows[offset:offset + 64]
+            row_slots = "(" + ",".join("?" for _ in range(14)) + ")"
+            values_sql = ",".join(row_slots for _ in rows)
+            params = tuple(value for row in rows for value in row)
+            db.execute(f"INSERT INTO timeline ({columns}) VALUES {values_sql}", params)
+
+        insert_trade = (
+            "INSERT INTO action_trades("
+            "run_id, sequence, trade_index, trade_id, instrument_id, buyer_id, seller_id, "
+            "price_ticks, quantity, buy_order_id, sell_order_id, executed_at"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
+        )
+        trade_batch: list[tuple[object, ...]] = []
+        for run_id, sequence, trades in self._group_trade_actions:
+            for index, trade in enumerate(trades):
+                trade_batch.append((
+                    run_id, sequence, index, trade["trade_id"], trade["instrument_id"],
+                    trade["buyer_id"], trade["seller_id"], trade["price_ticks"],
+                    trade["quantity"], trade["buy_order_id"], trade["sell_order_id"],
+                    trade["executed_at"],
+                ))
+                if len(trade_batch) == 512:
+                    db.executemany(insert_trade, trade_batch)
+                    trade_batch.clear()
+        if trade_batch:
+            db.executemany(insert_trade, trade_batch)
+
+    def _group_action_record(
+        self, key: tuple[str, str, str],
+    ) -> dict[str, object] | None:
+        staged = self._group_action_records.get(key)
+        if staged is None:
+            return None
+        row, trades = staged
+        return {
+            "run_id": key[0],
+            "sequence": row[1],
+            "tick": row[2],
+            "event_type": row[3],
+            "participant_id": row[4],
+            "action_id": row[5],
+            "request_hash": self._decode_request_hash(row[6]),
+            "payload": self._decode_stored_payload(
+                str(row[3]), str(row[7]), row[8], cast(int, row[12]),
+            ),
+            "accepted": bool(row[9]),
+            "response": cast(dict[str, object], self._decode_response_value(row[10])),
+            "trades": [dict(trade) for trade in trades],
+        }
 
     def _verify_group_heads(self) -> None:
         """Recheck each cached append tail against SQLite before commit."""
@@ -250,6 +341,9 @@ class _HybridWriteStore(_HybridReadStore):
     def _existing_action(
         self, connection: sqlite3.Connection, run_id: str, participant_id: str, action_id: str,
     ) -> tuple[int, object] | None:
+        staged = self._group_action_records.get((run_id, participant_id, action_id))
+        if staged is not None:
+            return cast(int, staged[0][1]), staged[0][6]
         reader = EvidenceReader(connection, run_id)
         raw = reader.action(participant_id, action_id)
         return (cast(int, raw[1]), raw[6]) if raw is not None else None
@@ -321,6 +415,9 @@ class _HybridWriteStore(_HybridReadStore):
         with self.snapshot():
             self._absent_probe = None
             key = (run_id, participant_id, action_id)
+            staged = self._group_action_record(key)
+            if staged is not None:
+                return staged
             if (
                 self._group_active and not self._group_failed
                 and self._group_probe_head is not None and key in self._group_absent
@@ -339,7 +436,8 @@ class _HybridWriteStore(_HybridReadStore):
                     self._group_action_reader = reader
             record = self._action_record_from_reader(reader, participant_id, action_id)
             if record is None and self._group_active and not self._group_failed:
-                self._absent_probe = (run_id, participant_id, action_id, reader.head)
+                current_head = self._group_heads.get(run_id, (reader.head, None))[0]
+                self._absent_probe = (run_id, participant_id, action_id, current_head)
             return record
 
     def iter_participant_registration_ids(
