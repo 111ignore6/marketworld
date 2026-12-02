@@ -47,6 +47,7 @@ class _HybridWriteStore(_HybridReadStore):
         self._group_active = False
         self._group_failed = False
         self._group_absent: set[tuple[str, str, str]] = set()
+        self._group_probe_head: int | None = None
         self._absent_probe: tuple[str, str, str, int] | None = None
         self._group_action_reader: EvidenceReader | None = None
         self._receipt_cache: ReceiptBlockCache | None = ReceiptBlockCache()
@@ -130,6 +131,7 @@ class _HybridWriteStore(_HybridReadStore):
                 raise StorageError("nested action groups are forbidden")
             self._clear_read_caches()
             self._group_absent.clear()
+            self._group_probe_head = None
             try:
                 with super().transaction():
                     self._group_active = True
@@ -141,6 +143,7 @@ class _HybridWriteStore(_HybridReadStore):
                 self._group_active = False
                 self._group_failed = False
                 self._group_absent.clear()
+                self._group_probe_head = None
                 self._clear_read_caches()
 
     def prefetch_absent_actions(
@@ -150,6 +153,7 @@ class _HybridWriteStore(_HybridReadStore):
         if not self._group_active or self._group_failed or self._group_absent:
             raise StorageError("invalid action group prefetch")
         reader = EvidenceReader(self._connection, run_id)
+        self._group_probe_head = reader.head
         for offset in range(0, len(keys), LOCATOR_BATCH_ROWS):
             self._group_absent.update(
                 (run_id, pid, aid)
@@ -218,11 +222,18 @@ class _HybridWriteStore(_HybridReadStore):
             )
             # The base writer still compares the expected head and actual tail anchor;
             # a changed head cannot consume an old absence proof.
-            return super().record_action(
+            sequence = super().record_action(
                 run_id, participant_id, action_id, action_type, tick, request_hash,
                 payload, accepted, response, trades, run_status,
                 expected_head=expected_head, known_absent=admitted,
             )
+            if self._group_probe_head is not None:
+                if admitted and expected_head == self._group_probe_head:
+                    self._group_probe_head = sequence
+                else:
+                    self._group_absent.clear()
+                    self._group_probe_head = None
+            return sequence
 
     def verify_hash_chain(self, run_id: str) -> bool:
         with self.snapshot():
@@ -246,6 +257,14 @@ class _HybridWriteStore(_HybridReadStore):
     ) -> dict[str, object] | None:
         with self.snapshot():
             self._absent_probe = None
+            key = (run_id, participant_id, action_id)
+            if (
+                self._group_active and not self._group_failed
+                and self._group_probe_head is not None and key in self._group_absent
+            ):
+                self._group_absent.remove(key)
+                self._absent_probe = (*key, self._group_probe_head)
+                return None
             reader = self._group_action_reader
             if reader is None or reader.run_id != run_id:
                 reader = EvidenceReader(
@@ -255,12 +274,7 @@ class _HybridWriteStore(_HybridReadStore):
                     # Reuse only in the pinned transaction until the next mutation.
                     # Every nested transaction clears the reader before and after writes.
                     self._group_action_reader = reader
-            key = (run_id, participant_id, action_id)
-            if self._group_active and not self._group_failed and key in self._group_absent:
-                self._group_absent.remove(key)
-                record = None
-            else:
-                record = self._action_record_from_reader(reader, participant_id, action_id)
+            record = self._action_record_from_reader(reader, participant_id, action_id)
             if record is None and self._group_active and not self._group_failed:
                 self._absent_probe = (run_id, participant_id, action_id, reader.head)
             return record
