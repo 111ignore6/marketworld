@@ -116,7 +116,11 @@ def compare(root: Path, *, pairs: int = 1000, cycles: int = 6, repeats: int = 3)
                 })
                 path.unlink()
     medians = {
-        arm: {key: statistics.median(row[key] for row in rows) for key in rows[0] if key != "cycle_metrics"}
+        arm: {
+            key: statistics.median(row[key] for row in rows)
+            for key in rows[0]
+            if key != "cycle_metrics"
+        }
         for arm, rows in samples.items()
     }
     result = {

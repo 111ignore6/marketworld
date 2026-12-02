@@ -6,9 +6,9 @@ import pytest
 from test_group_commit import RUN, candidate
 
 from marketworld.market.models import Side
+from marketworld.storage import seal_audit_cache
 from marketworld.storage.group_commit import Submit, open_group_writer
 from marketworld.storage.hybrid_recovery import recover_hybrid
-from marketworld.storage import seal_audit_cache
 from marketworld.storage.seal_audit_cache import SealAuditCache
 
 

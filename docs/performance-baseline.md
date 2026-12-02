@@ -1420,3 +1420,52 @@ The 12k specialty run 46935206794 is confirmed successful on Linux and Windows; 
 ## Seal growth instrumentation (2026-12-03)
 
 Commits 53f3fdd and 0b2505e measure cumulative compressed payload bytes rehashed on candidate cache hits, admission rejection attempts, and per-cycle seal timings. Digest bytes exclude metadata, cache misses, locator scans and SQLite integrity checks; they are not total disk I/O. Admission rejections count attempts, not distinct blocks. Per-cycle samples remain separate from scalar medians. Commit e0dc057 requests the 80k-action cross-budget comparison again with these metrics. No production policy, format or cryptographic verification changes; no new measured speedup. The previous 80k request returned no push workflow runs through the available API. Next use the growth profile to separate semantic work from byte hashing and locator validation before considering an authenticated incremental publication design.
+
+## 本机 Windows 基线与组执行验证（2026-12-03）
+
+起始代码为 `bd58f0d`（`work/storage-next`）。测试环境为 Windows 10、Core i5-13500H（12 核/16 线程）、Python 3.12.0、SQLite 3.42.0。本机数据用于同机配对和热点定位，不与 GitHub 托管 Linux/Windows runner 的绝对数值直接比较。
+
+常规网关样本可用以下命令复现：
+
+```powershell
+python -m marketworld.benchmarks.profile --pairs 1000
+```
+
+该匹配工作负载完成 2,000 个持久化动作和 1,000 笔成交，吞吐为 2,581 actions/s；动作 P50/P95/P99 为 0.388/0.502/0.895 ms。独立重启重放耗时 0.532 s（3,759 actions/s），哈希链验证 0.103 s；Python 跟踪峰值分配在动作阶段为 0.559 MB、重放阶段为 1.027 MB。主数据库增量为 651,264 B（325.6 B/action），关闭后数据库为 700,416 B。动作完成、检查点和关闭前数据库/WAL/SHM 总计 4,832,904 B。纯内存市场路径为 52,592 actions/s，该值不包含持久化，也不代表 API 或持久化网关吞吐。
+
+批量身份探测实验命令：
+
+```powershell
+python -m marketworld.benchmarks.action_probe_compare --workdir runtime/v10-baseline/action-probe --pairs 2000 --repeats 3
+```
+
+相同代码、32 动作/组、FULL/DELETE 持久性、三轮交替样本和独立恢复末态比较：
+
+| 路径 | 中位吞吐 | 持久化阶段身份查询 | 保留数据库 |
+|---|---:|---:|---:|
+| 不消费事务内缺失证明 | 4,756 actions/s | 4,000 | 1,183,744 B |
+| 消费证明并保留追加头栅栏 | 5,199 actions/s | 0 | 1,183,744 B |
+
+本机样本中位吞吐提升 9.3%，恢复末态和文件大小完全一致。该实验只衡量省去第二次身份查询的效果，不构成 HTTP 或全引擎提速结论。
+
+组大小实验命令：
+
+```powershell
+python -m marketworld.benchmarks.group_commit_compare --workdir runtime/v10-baseline/group-commit --pairs 2000 --repeats 3
+```
+
+4,000 动作、三轮轮换、保持 FULL/DELETE 的结果：
+
+| 每组动作上限 | 中位吞吐 | 组确认 P95 | 保留数据库 |
+|---:|---:|---:|---:|
+| 1 | 370 actions/s | 3.09 ms | 1,183,744 B |
+| 8 | 2,454 actions/s | 4.09 ms | 1,183,744 B |
+| 32 | 5,221 actions/s | 6.93 ms | 1,183,744 B |
+| 128 | 7,300 actions/s | 19.20 ms | 1,183,744 B |
+| 256 | 7,835 actions/s | 37.58 ms | 1,183,744 B |
+
+每轮独立恢复状态均一致。该本机组提交实验中，256 笔组比单笔组快 21.2 倍，组确认 P95 也高 12.2 倍。它测量显式操作者组，不测独立 HTTP 到达延迟或自动调度；组大小需要按确认延迟目标选择。
+
+对 1,000 对常规性能样本运行 `cProfile` 后，排除导入/启动的业务热点主要位于参与者动作执行与持久化。持久化子步骤累计：`record_action` 0.805 s、payload 编码 0.233 s、回执解码 0.182 s、请求指纹 0.169 s、紧凑事件哈希 0.139 s；两次 RunManager 恢复共 1.539 s，市场订单执行共 1.197 s。剖析器显著增加总耗时，这些累计时间用于排序热点，不用于推算请求延迟。数据支持继续测量粗粒度批量编码和市场执行边界，再决定是否增加压缩或索引层。
+
+起始代码全量本机质量结果为 533 passed、28 skipped、1 条依赖弃用警告；Ruff 与 mypy 通过。原生 block kernel 和 storage-lab 适配器未安装，因此对应测试被跳过；本机没有 Rust 工具链，暂无原生内核性能数据。起始 revision 的 GitHub 双平台质量任务只因 1 处超长行和 1 处导入顺序失败；两处格式问题已在后续提交修复，须以新 CI 结果确认。
