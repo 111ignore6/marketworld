@@ -4,3 +4,4 @@
 2026-12-03: single-statement reader admission, phased infrastructure profile and bounded seal cadence.
 2026-12-03: bind diagnostic trace phase to sample lifetime.
 2026-12-03: canonical encoder C-string path and source identity reuse, matched compound experiment.
+2026-12-03: fixed-shape canonical request fingerprint versus reference JSON, mixed 10000 actions, five alternating FULL/DELETE samples on Windows and Ubuntu.

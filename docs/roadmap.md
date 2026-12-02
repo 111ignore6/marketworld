@@ -294,5 +294,5 @@ See [Storage Next locator range and historical authentication results](iteration
 - [x] Stage ordered timeline evidence and batch group persistence (64-row timeline INSERT, 512-fill executemany); initial same-source 10k-action FULL/DELETE comparison improved median local GroupWriter throughput 11.0%, with exact independent recovery and 98.4% fewer unique timeline INSERT shapes.
 - [x] Certify matched and mixed group bulk persistence plus 256-action acknowledgment latency on Windows/Linux CI; latest repeat showed +4.6%/+6.2% Linux and +16.9%/+18.4% Windows throughput with exact independent recovery.
 - [ ] Stabilize platform-specific write results, extend heterogeneous identifiers and larger/fill-heavy workloads, and measure memory plus API/request P95/P99 before any production promotion.
-- [x] Specialize canonical request-fingerprint encoding for exact submit/cancel payload shapes; local 10k mixed FULL/DELETE median throughput +4.5%, byte-identical fingerprints, equal retained size and exact independent recovery.
-- [ ] Replicate request-fingerprint result on Windows/Linux CI; profile broader batches and API latency before treating the local gain as stable.
+- [x] Implement a canonical request-fingerprint fast path for exact submit/cancel payloads, with byte-identical fingerprints and exact independent recovery.
+- [ ] Replicate the local five-run 10k mixed FULL/DELETE result (+1.4% median throughput, same retained bytes) on Windows/Linux CI; reject or retain based on repeatability, then profile broader batches and API latency.
