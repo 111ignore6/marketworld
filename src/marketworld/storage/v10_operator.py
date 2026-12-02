@@ -23,7 +23,7 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     commands = parser.add_subparsers(dest="v10_command", required=True)
     serve = commands.add_parser("serve", help="serve a verified V10 experiment on loopback")
     serve.add_argument("--database", type=Path, required=True)
-    serve.add_argument("--port", type=int, default=8000, choices=range(1, 65536), metavar="PORT")
+    serve.add_argument("--port", type=int, default=8000, metavar="PORT")
     init = commands.add_parser("init", help="initialize one V10 experiment without retaining V8")
     init.add_argument("--manifest", type=Path, required=True)
     init.add_argument("--output", type=Path, required=True)
@@ -117,6 +117,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     try:
         args = parser.parse_args(argv)
         if args.v10_command == "serve":
+            if not 1 <= args.port <= 65535:
+                parser.error("port must be between 1 and 65535")
             import uvicorn
 
             from marketworld.api.app import create_app

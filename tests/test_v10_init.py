@@ -28,7 +28,9 @@ def manifest() -> dict:
     }
 
 
-def test_init_only_retains_v10_and_serves(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+def test_init_only_retains_v10_and_serves(
+    tmp_path: Path, capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     config = tmp_path / "run.json"
     config.write_text(json.dumps(manifest()), encoding="utf-8")
     output = tmp_path / "run.db"
@@ -37,8 +39,9 @@ def test_init_only_retains_v10_and_serves(tmp_path: Path, capsys: pytest.Capture
     assert report["verified"] and report["retained_v8_source"] is False
     assert set(tmp_path.iterdir()) == {config, output}
     tokens = report["participant_tokens"]
+    monkeypatch.setenv("MARKETWORLD_DATABASE_PATH", str(output))
     for _ in range(2):
-        with TestClient(create_app(v10_path=output)) as client:
+        with TestClient(create_app()) as client:
             for participant, side in (("seller", "sell"), ("buyer", "buy")):
                 response = client.post(
                     "/api/v1/runs/single/orders",

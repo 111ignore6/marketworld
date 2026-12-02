@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from marketworld.api.app import create_app
 from marketworld.storage.group_commit import open_group_writer
 from marketworld.storage.hybrid_recovery import recover_hybrid
-from marketworld.storage.hybrid_writer import _HybridWriteStore, seal_hybrid_hot
+from marketworld.storage.hybrid_writer import _HybridWriteStore
 from marketworld.storage.sqlite import StorageError
 
 from test_group_commit import RUN, candidate
@@ -77,10 +77,17 @@ def test_v10_http_round_trip(tmp_path: Path) -> None:
         checkpoint = client.post(CONTROL + "/checkpoint", headers=auth(OPERATOR))
         assert checkpoint.status_code == 200
         head = checkpoint.json()["checkpoint_sequence"]
+        assert client.post(CONTROL + "/seal", headers=auth(buyer)).status_code == 401
+        sealed = client.post(CONTROL + "/seal", headers=auth(OPERATOR))
+        assert sealed.status_code == 200 and sealed.json()["verified"]
+        assert sealed.json()["sealed_through"] == head
+        assert sealed.json()["new_blocks"] > 0
+        assert client.post(CONTROL + "/seal", headers=auth(OPERATOR)).json()["new_blocks"] == 0
+        assert order(client, buyer, "bid", "buy").json() == bid.json()
+        assert client.get("/health").status_code == 200
     assert not path.with_name(path.name + ".writer-lock").exists()
     before = recover_hybrid(path)
-    seal_hybrid_hot(path, RUN, through_sequence=head)
-    assert recover_hybrid(path) == before
+    assert before["runs"][RUN]["head_sequence"] == head
     with TestClient(create_app(v10_path=path, operator_token=OPERATOR)) as client:
         assert order(client, buyer, "bid", "buy").json() == bid.json()
         assert client.get(BASE + "/receipts/bid", headers=auth(buyer)).json() == bid.json()

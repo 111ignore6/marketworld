@@ -27,7 +27,12 @@ from marketworld.participants.service import (
 )
 from marketworld.runs.experiment import AdvanceResult, RunStatus
 from marketworld.storage.action_locator import FINGERPRINT_VERSION
-from marketworld.storage.hybrid_writer import _HybridWriteStore, _operator_store
+from marketworld.storage.evidence_reader import EvidenceReader
+from marketworld.storage.hybrid_writer import (
+    _HybridWriteStore,
+    _operator_store,
+    _seal_in_transaction,
+)
 from marketworld.storage.sealed_range import SealError
 from marketworld.storage.sqlite import StorageError
 
@@ -201,6 +206,28 @@ class V10Gateway:
 
     def checkpoint(self) -> int:
         return self._write(lambda: self._manager.checkpoint_run(self._run_id))
+
+
+    def seal(self) -> dict[str, object]:
+        """Seal the committed head without restarting the service or copying a database."""
+        def write() -> dict[str, object]:
+            db = self._store._connection
+            reader = EvidenceReader(db, self._run_id)
+            if not self._store.verify_hash_chain(self._run_id):
+                raise StorageError("invalid original V10 evidence")
+            if reader.head == reader.prefix:
+                return {
+                    "sealed_through": reader.prefix, "head_sequence": reader.head,
+                    "new_blocks": 0, "verified": True,
+                }
+            report = _seal_in_transaction(
+                self._store, db, self._run_id, through_sequence=reader.head,
+                block_rows=1024, codec="deflate", old=None, key=None,
+            )
+            self._manager.get_run(self._run_id)
+            return dict(report)
+
+        return self._write(write)
 
 
 @contextmanager

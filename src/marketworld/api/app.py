@@ -330,6 +330,12 @@ def create_app(
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+        @app.post("/api/v1/operator/seal", tags=["operator"])
+        def operator_seal(
+            selected: Annotated[V10Gateway, Depends(operator_gateway)],
+        ) -> dict[str, object]:
+            return selected.seal()
+
         @app.post("/api/v1/operator/checkpoint", tags=["operator"])
         def operator_checkpoint(
             selected: Annotated[V10Gateway, Depends(operator_gateway)],
