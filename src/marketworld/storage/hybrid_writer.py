@@ -46,6 +46,7 @@ class _HybridWriteStore(_HybridReadStore):
         self._verified_registrations = None
         self._group_active = False
         self._group_failed = False
+        self._group_absent: set[tuple[str, str, str]] = set()
         self._absent_probe: tuple[str, str, str, int] | None = None
         self._group_action_reader: EvidenceReader | None = None
         self._receipt_cache: ReceiptBlockCache | None = ReceiptBlockCache()
@@ -128,6 +129,7 @@ class _HybridWriteStore(_HybridReadStore):
             if self._group_active or self._connection.in_transaction:
                 raise StorageError("nested action groups are forbidden")
             self._clear_read_caches()
+            self._group_absent.clear()
             try:
                 with super().transaction():
                     self._group_active = True
@@ -138,7 +140,21 @@ class _HybridWriteStore(_HybridReadStore):
             finally:
                 self._group_active = False
                 self._group_failed = False
+                self._group_absent.clear()
                 self._clear_read_caches()
+
+    def prefetch_absent_actions(
+        self, run_id: str, keys: Sequence[tuple[str, str]],
+    ) -> None:
+        """One-shot negative probes, confined to an owned append-only action group."""
+        if not self._group_active or self._group_failed or self._group_absent:
+            raise StorageError("invalid action group prefetch")
+        reader = EvidenceReader(self._connection, run_id)
+        for offset in range(0, len(keys), LOCATOR_BATCH_ROWS):
+            self._group_absent.update(
+                (run_id, pid, aid)
+                for pid, aid in reader.absent_action_keys(keys[offset:offset + LOCATOR_BATCH_ROWS])
+            )
 
     def create_run(self, run_id: str, config: Mapping[str, object]) -> None:
         raise StorageError("create runs in V8 before building an experimental candidate")
@@ -194,6 +210,7 @@ class _HybridWriteStore(_HybridReadStore):
         with self._lock:
             proof = self._absent_probe
             self._absent_probe = None
+            self._group_absent.discard((run_id, participant_id, action_id))
             admitted = (
                 known_absent and self._group_active and not self._group_failed
                 and self._connection.in_transaction
@@ -238,7 +255,12 @@ class _HybridWriteStore(_HybridReadStore):
                     # Reuse only in the pinned transaction until the next mutation.
                     # Every nested transaction clears the reader before and after writes.
                     self._group_action_reader = reader
-            record = self._action_record_from_reader(reader, participant_id, action_id)
+            key = (run_id, participant_id, action_id)
+            if self._group_active and not self._group_failed and key in self._group_absent:
+                self._group_absent.remove(key)
+                record = None
+            else:
+                record = self._action_record_from_reader(reader, participant_id, action_id)
             if record is None and self._group_active and not self._group_failed:
                 self._absent_probe = (run_id, participant_id, action_id, reader.head)
             return record
