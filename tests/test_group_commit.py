@@ -46,12 +46,16 @@ def candidate(tmp_path: Path, compact: bool = True, *, sampling_interval: int | 
 
 
 @pytest.mark.parametrize("compact", [False, True])
-def test_group_retry_and_sealed_recovery(tmp_path: Path, compact: bool) -> None:
+@pytest.mark.parametrize("batch_absence", [False, True])
+def test_group_retry_and_sealed_recovery(
+    tmp_path: Path, compact: bool, batch_absence: bool,
+) -> None:
     path, buyer, seller = candidate(tmp_path, compact)
     ask = Submit(seller, "ask", "ask", "ACME", Side.SELL, 100, 2)
     bid = Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1)
     cancel = Cancel(seller, "cancel", "ask")
     with open_group_writer(path, RUN) as writer:
+        writer._batch_absence = batch_absence
         first = writer.commit((ask, bid, cancel, bid))
         assert all(r.accepted for r in first)
         assert first[1] == first[3] and len(first[1].trades) == 1
@@ -83,7 +87,8 @@ def test_mid_group_exception_rolls_back_and_invalidates(tmp_path: Path) -> None:
             receipts[1]
         )
 
-def test_group_conflicting_retry_aborts_all(tmp_path: Path) -> None:
+@pytest.mark.parametrize("batch_absence", [False, True])
+def test_group_conflicting_retry_aborts_all(tmp_path: Path, batch_absence: bool) -> None:
     from marketworld.participants.service import IdempotencyConflictError
 
     path, buyer, seller = candidate(tmp_path)
@@ -92,6 +97,7 @@ def test_group_conflicting_retry_aborts_all(tmp_path: Path) -> None:
     bid = Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 1)
     changed = Submit(buyer, "bid", "bid", "ACME", Side.BUY, 100, 2)
     with open_group_writer(path, RUN) as writer:
+        writer._batch_absence = batch_absence
         with pytest.raises(IdempotencyConflictError):
             writer.commit((ask, bid, changed))
         with pytest.raises(StorageError, match="invalidated"):
