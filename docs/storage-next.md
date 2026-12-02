@@ -690,3 +690,55 @@ single-engine experiment catalog/scenario/action scheduling lifecycle, while
 continuing measured V10 performance optimization. Avoid new parallel
 candidate product paths; keep optional kernels and experimental algorithms
 only when their benefits justify the maintenance cost.
+
+
+### V10 bounded HTTP action admission (2026-12-02)
+
+The previous full quality run [46913372115](https://github.com/111ignore6/marketworld/actions/runs/46913372115) at 4e70cd8 succeeded on both Linux and Windows: Ruff, strict Mypy (115 source files), 497 passed, 26 skipped, one warning on each runner. The previously certified HTTP baseline is recorded in performance-baseline.md.
+
+The normal V10 participant submit/cancel routes now share one bounded FIFO
+admission queue and one writer worker. Default maximum 32 actions per
+transaction, 1 ms collection window, 256 waiting slots (in addition to
+the in-flight group). No participant protocol change or second database.
+Each request first passes the existing authentication and input validation;
+the queue receives an operation with its own principal. The worker uses the
+existing gateway lock, one FULL/DELETE action_group transaction, the ownership
+and head fence, and sequential RunManager action semantics. Ordinary
+authorization and idempotency conflicts are per-request outcomes; durable
+rejected orders remain receipts. Unexpected mutation/commit failure fences
+the gateway, rolls back when possible, and returns generic storage errors
+to all requests in the affected group. No receipt escapes before commit.
+An uncertain commit is resolved by recovery and idempotent retry, not
+automatic resubmission. Queue overflow returns HTTP 429 before execution;
+an admitted request may execute even if its client disconnects. Graceful
+shutdown stops admission and drains accepted work before releasing the store.
+
+Operator status includes process-local admission counters: groups, actions
+(processed requests including conflicts/retries), largest_group, queue_depth,
+queue_rejections. Reads and operator controls use the same writer lock; they
+may execute between groups, not mid-transaction. Arrival order is FIFO at
+admission, not a deterministic cross-agent scheduling policy. Operator clock
+advance does not wait for all pending future actions; expected_revision still
+applies at execution. There is no new global rate limiter or transport-level
+connection cap. A single-threaded caller can incur up to the collection
+window in additional waiting; actual throughput and latency must be measured.
+
+`create_app(action_group_size=1, action_wait_seconds=0)` disables
+coalescing for measurement while retaining the same queue and worker.
+The bounded concurrent benchmark runs 8 clients, 500 noncrossing submit/cancel
+pairs, 3 alternating repeats on copies of the same V10 genesis. It checks
+full recovery, expected action count and equal final semantic state, not
+equality of arrival-order timeline hashes. It reports actual group sizes,
+number of transactions, throughput and request p50/p95. The previous
+serial V8/V10 comparison explicitly disables the collection wait to keep
+the original workload comparable. In-process TestClient excludes transport.
+No claims yet about multi-agent fairness or million-action HTTP throughput.
+
+Regression tests cover queue capacity/drain, concurrent idempotency conflicts,
+private receipts, recovery and injected failure before transaction commit.
+The new code has been pushed, and the existing dual-platform v10-http
+workflow explicitly requested. Latest full and specialty results remain
+pending at the time of this entry. No new storage format, V11 branch,
+compatibility layer, or Rust dependency. After certification, prioritize
+experiment catalog and deterministic action-window scheduling rather than
+unbounded feature work.
