@@ -130,7 +130,7 @@ class _PackedView(Generic[_Buffer]):  # noqa: UP046
             raise ValueError("invalid locator directory coverage")
 
     def _offset(self, bucket: int) -> int:
-        return _U32.unpack_from(self.data, _HEADER.size + 4 * bucket)[0]
+        return int(_U32.unpack_from(self.data, _HEADER.size + 4 * bucket)[0])
 
     def _record(self, index: int) -> tuple[bytes, int]:
         suffix = 8 - self.prefix
@@ -166,7 +166,7 @@ class _PackedView(Generic[_Buffer]):  # noqa: UP046
                 lo = mid + 1
             else:
                 hi = mid
-        result = []
+        result: list[int] = []
         while lo < stop:
             value, sequence = self._record(lo)
             if value != suffix:

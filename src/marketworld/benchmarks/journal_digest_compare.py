@@ -11,7 +11,8 @@ from hashlib import sha256
 from typing import Any
 
 from marketworld.market.accounting import JournalEntry, JournalPosting
-from marketworld.runs.checkpoint import _journal_entry_record, _journal_fingerprint
+from marketworld.market.journal_digest import journal_entry_record
+from marketworld.runs.checkpoint import _journal_fingerprint
 
 
 def entries(count: int) -> Iterator[JournalEntry]:
@@ -37,7 +38,7 @@ def legacy(journal: Iterable[JournalEntry]) -> str:
     for index, entry in enumerate(journal):
         if index:
             digest.update(b",")
-        for chunk in encoder.iterencode(_journal_entry_record(entry)):
+        for chunk in encoder.iterencode(journal_entry_record(entry)):
             digest.update(chunk.encode("utf-8"))
     digest.update(b"]")
     return digest.hexdigest()

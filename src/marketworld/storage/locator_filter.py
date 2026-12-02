@@ -46,4 +46,4 @@ class BlockedBloom:
         if type(fp) is not bytes or len(fp) != 8:
             raise ValueError("invalid fingerprint query")
         offset, mask = _slot(fp, len(self.bits) // 8)
-        return _U64.unpack_from(self.bits, offset)[0] & mask == mask
+        return int(_U64.unpack_from(self.bits, offset)[0]) & mask == mask

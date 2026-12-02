@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import heapq
 import io
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -87,7 +88,7 @@ class SegmentedLocator:
         return sum(len(s.packed.data) for s in self.segments)
 
     def append(
-        self, last: int, rows: Iterable[tuple[bytes, int]], *, count: int,
+        self, last: int, rows: Iterable[tuple[builtins.bytes, int]], *, count: int,
     ) -> tuple[SegmentedLocator, int]:
         """Return a new immutable snapshot and total encoded bytes written.
 
@@ -112,12 +113,12 @@ class SegmentedLocator:
             written += len(current.packed.data)
         return SegmentedLocator((*remaining, current)), written
 
-    def rows(self) -> Iterator[tuple[bytes, int]]:
+    def rows(self) -> Iterator[tuple[builtins.bytes, int]]:
         yield from heapq.merge(*(segment.rows() for segment in self.segments))
 
-    def candidates(self, fp: bytes, *, limit: int = 64) -> tuple[int, ...]:
+    def candidates(self, fp: builtins.bytes, *, limit: int = 64) -> tuple[int, ...]:
         if (
-            type(fp) is not bytes or len(fp) != 8
+            type(fp) is not builtins.bytes or len(fp) != 8
             or type(limit) is not int or not 1 <= limit <= 4096
         ):
             raise ValueError("invalid segmented locator query")
@@ -130,20 +131,20 @@ class SegmentedLocator:
 
 
     def candidates_many(
-        self, fingerprints: Sequence[bytes], *, limit: int = 64,
+        self, fingerprints: Sequence[builtins.bytes], *, limit: int = 64,
     ) -> tuple[tuple[int, ...], ...]:
         return _candidate_batch(self.segments, fingerprints, limit)
 
 
 def _candidate_batch(
-    segments: tuple[LocatorSegment, ...], fingerprints: Sequence[bytes], limit: int,
-    include: Callable[[int, bytes], bool] | None = None,
+    segments: tuple[LocatorSegment, ...], fingerprints: Sequence[builtins.bytes], limit: int,
+    include: Callable[[int, builtins.bytes], bool] | None = None,
 ) -> tuple[tuple[int, ...], ...]:
     """Preserve order, collision limits and the aggregate bound across all segments."""
     if len(fingerprints) > 4096 or type(limit) is not int or not 1 <= limit <= 4096:
         raise ValueError("invalid segmented locator batch")
     probes = tuple(fingerprints)
-    if len(probes) > 4096 or any(type(fp) is not bytes or len(fp) != 8 for fp in probes):
+    if len(probes) > 4096 or any(type(fp) is not builtins.bytes or len(fp) != 8 for fp in probes):
         raise ValueError("invalid segmented batch fingerprint")
     results: list[list[int]] = [[] for _ in probes]
     total = 0
