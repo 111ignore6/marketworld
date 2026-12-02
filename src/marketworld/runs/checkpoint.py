@@ -27,7 +27,8 @@ from marketworld.market.accounting import (
     _CompactJournal,
 )
 from marketworld.market.exchange import Exchange
-from marketworld.market.journal_digest import JournalDigest, journal_entry_record
+from marketworld.market.journal_digest import JournalDigest as _JournalDigest
+from marketworld.market.journal_digest import journal_entry_record as _journal_entry_record
 from marketworld.market.market import Market, _InstrumentState
 from marketworld.market.models import Order, Side
 from marketworld.market.order_book import OrderBook, _RestingOrder
@@ -157,7 +158,7 @@ def _journal_fingerprint(journal: Iterable[JournalEntry]) -> str:
     """Hash canonical journal JSON without retaining a second journal."""
     if isinstance(journal, _CompactJournal):
         return journal.fingerprint()
-    digest = JournalDigest()
+    digest = _JournalDigest()
     for entry in journal:
         digest.append(entry)
     return digest.hexdigest()
@@ -187,7 +188,7 @@ def _ledger_record(
     }
     if include_journal:
         record["journal"] = [
-            journal_entry_record(entry) for entry in ledger._journal
+            _journal_entry_record(entry) for entry in ledger._journal
         ]
     else:
         record["journal_externalized"] = True
@@ -351,7 +352,7 @@ def _restore_ledger(
         expected_journal_digest = _text(
             data.get("journal_digest"), "ledger.journal_digest"
         )
-        journal_digest = JournalDigest()
+        journal_digest = _JournalDigest()
         for offset, entry in enumerate(journal_source):
             entry_index = offset + 1
             if not isinstance(entry, JournalEntry):
