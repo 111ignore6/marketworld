@@ -1190,3 +1190,48 @@ uniqueness and independent full audit. Existing optional incremental
 anchor proof code should be reused rather than add a second format.
 Avoid replacing full audit by a cached success flag. Normal service
 still DELETE/FULL; WAL/alternative cadence remain experimental.
+
+
+### Certified infrastructure profile results
+
+Both native profile jobs [46933776923](https://github.com/111ignore6/marketworld/actions/runs/46933776923)
+at `92e3c8c` succeeded, including prior native differential and matched engine
+gate tests. Separate phased workload: 12000 actions, 6000 fills, six cycles,
+three rotated samples per policy, exact recovered state on both OSes.
+
+| Platform/policy | Total seal s | Lifecycle s | actions/s | Max seal s | Sampled peak bytes | Retained bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Linux eager | 1.403573 | 3.823294 | 3138.655 | 0.333411 | 3926728 | 2019328 |
+| Linux bounded | 0.913388 | 3.355575 | 3576.138 | 0.518456 | 5426304 | 2740224 |
+| Windows eager | 1.671678 | 5.304883 | 2262.067 | 0.410553 | 3893768 | 2019328 |
+| Windows bounded | 1.111841 | 4.825860 | 2486.603 | 0.636217 | 5310944 | 2740224 |
+
+Six seals -> two; lifecycle throughput +13.94%/+9.93%; seal time
+-34.93%/-33.49%. Maximum seal pause and retained/peak space worsen,
+so no default promotion. Sampled peak is not hard quota. Exact final
+economic state holds; physical block boundaries differ.
+
+Separate instrumented samples (not timings above): both OSes eager
+and bounded write paths perform 61134 Python sqlite3.Connection.execute
+calls and 378 commit calls for 12000 actions; trace records 36378
+SELECT, 54000 INSERT, 12000 UPDATE, plus transaction/pragma records.
+SQLite trace repeats trigger executions, so do not equate trace counts
+with independent Python or storage operations. Eager Linux write self
+time execute 0.890 s, commit 0.227 s; Windows 1.546 s/0.412 s. Trace
+callback has measurable overhead; use ranks and counts, not instrumented
+wall time as uninstrumented throughput.
+
+Eager -> bounded seal verification _matches_event_hash calls 54057 ->
+30025, JSONEncoder.iterencode 108000 -> 60000, action_fingerprint
+66000 -> 42000 (Linux). Eager Linux hash matching cumulative 1.423 s
+(instrumented); Windows 1.730 s. Recovery prominent self-time hotspots
+on both: JSONEncoder.iterencode, compact payload decode, varint decode,
+checkpoint restore. Python JSON encoding and hash assembly are strong
+native optimization candidates; byte-identical canonical hashing,
+legacy hash versions and malformed inputs are mandatory differential
+gates. Writing remains dominated by sqlite3 calls; prioritize fewer
+cross-boundary operations, not just a new language. Compare fused
+transaction command preparation/SQL, typed native hash verification
+and incremental authenticated segment publication. Do not add a new
+engine or weaken validation. Full Windows quality result separately
+tracked.
