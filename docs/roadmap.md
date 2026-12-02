@@ -2,6 +2,27 @@
 
 **Current primary development line: Storage Next (`work/storage-next`).** Adopted 2026-12-01. The milestones below remain valid domain and correctness obligations; Storage Next delivery gates at the top of this roadmap take precedence for storage implementation. V8 remains the migration and regression baseline.
 
+## Backend convergence (2026-12-02)
+
+V10 is the primary storage engineering line; V8 remains the default and
+regression baseline. No V11 split. The explicit V10 HTTP adapter now shares
+the existing participant v1 protocol and opens a fully recovered single-run
+candidate under a cooperative exclusive writer lock for its service lifetime.
+Optional separately authenticated operator control covers status, advance,
+pause/resume, checkpoint and completed-run independent metrics. Implementation
+and regression definitions are committed; current cross-platform acceptance
+and HTTP throughput comparison are pending. No default migration or multi-worker
+support is implied.
+
+Next delivery gates:
+- [ ] Certify the explicit V10 HTTP lifecycle, failure/rollback and restart on Linux/Windows.
+- [ ] Measure same-durability HTTP latency/throughput, then concurrent requests and group admission.
+- [ ] Integrate new experiment initialization, service-owned sealing, bounded automatic checkpoints,
+  run catalog, resource budgets and safe worker ownership.
+- [ ] Complete declarative scenario packs, participant SDK, action arbitration and reference agents.
+- [ ] Certify independent metrics, information reliability, reproducibility and leaderboard contracts.
+- [ ] Package a download-and-run local backend with V8 export/recovery and documented upgrade policy.
+
 ## Current delivery sequence
 - [x] SN0: same-evidence row/column and codec comparison; 204 tests with optional codecs; 10k/20k action projections verified.
 - [ ] SN1: complete production acceptance of the logical archive. Initial implementation delivered: frozen field schema, row/byte-bounded builder, full six-table archive, exact standalone restore, corruption and no-overwrite tests. Remaining: historical-format fixtures, full state fingerprint and fault-injection certification, large-scale and Windows validation, then explicitly integrate with reclamation.
