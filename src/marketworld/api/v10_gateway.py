@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from pathlib import Path
 from threading import RLock
 from typing import TypeVar
@@ -69,7 +70,8 @@ class V10Gateway:
                 raise StorageError("V10 evidence unavailable") from exc
             except (
                 AuthenticationError, AuthorizationError, ReceiptNotFoundError,
-                OpenOrderNotFoundError, RunNotFoundError, FillFeedUnavailableError, ValueError,
+                OpenOrderNotFoundError, RunNotFoundError, FillFeedUnavailableError, ControlConflict,
+                ValueError,
             ):
                 raise
             except Exception as exc:
@@ -184,6 +186,18 @@ class V10Gateway:
                 raise ControlConflict("experiment is not paused")
             self._manager.resume_run(self._run_id)
         self._write(write)
+
+    def evaluate(self, participant_id: str) -> dict[str, object]:
+        def read() -> dict[str, object]:
+            run = self._manager.get_run(self._run_id)
+            if run.status is not RunStatus.COMPLETED:
+                raise ControlConflict("experiment must be completed before evaluation")
+            return {
+                "run_id": self._run_id,
+                "participant_id": participant_id,
+                "metrics": asdict(run.evaluate_participant(participant_id)),
+            }
+        return self._read(read)
 
     def checkpoint(self) -> int:
         return self._write(lambda: self._manager.checkpoint_run(self._run_id))
