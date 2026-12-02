@@ -1,5 +1,7 @@
 """Direct construction retains all raw evidence and metadata, without cloning."""
 
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -16,11 +18,21 @@ RUN_ID = "profile-persisted"
 
 @pytest.mark.parametrize("workload", ["matched", "resting", "cancel", "multi"])
 @pytest.mark.parametrize("full", [False, True])
-def test_direct_build_exact_roundtrip(tmp_path: Path, workload: str, full: bool) -> None:
+@pytest.mark.parametrize("omit_chain_hashes", [False, True])
+def test_direct_build_exact_roundtrip(
+    tmp_path: Path, workload: str, full: bool, omit_chain_hashes: bool,
+) -> None:
     source = tmp_path / "source.sqlite3"
     old = tmp_path / "old.sqlite3"
     direct = tmp_path / "direct.sqlite3"
     run_profile(source, pairs=16, workload=workload)
+    with closing(sqlite3.connect(source)) as db:
+        db.execute(
+            "UPDATE timeline SET previous_hash=(SELECT prior.event_hash FROM timeline AS prior "
+            "WHERE prior.run_id=timeline.run_id AND prior.sequence=timeline.sequence-1) "
+            "WHERE sequence>1"
+        )
+        db.commit()
     store = SQLiteStore(source)
     try:
         head = store.timeline_head_sequence(RUN_ID)
@@ -29,7 +41,10 @@ def test_direct_build_exact_roundtrip(tmp_path: Path, workload: str, full: bool)
     before = source.read_bytes()
     through = head if full else head // 2
     build_hybrid(source, old, RUN_ID, through_sequence=through, block_rows=4)
-    result = build_hybrid_direct(source, direct, RUN_ID, through_sequence=through, block_rows=4)
+    result = build_hybrid_direct(
+        source, direct, RUN_ID, through_sequence=through, block_rows=4,
+        compact=True, omit_chain_hashes=omit_chain_hashes,
+    )
     assert result["exact_raw_evidence_match"] is True
     assert result["exact_metadata_match"] is True
     assert recover_hybrid(direct) == recover_hybrid(old)

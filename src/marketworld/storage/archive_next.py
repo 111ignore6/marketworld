@@ -33,6 +33,7 @@ from marketworld.storage.event_blocks import (
     table_rows,
     write_archive_rows,
 )
+from marketworld.storage.hashless_archive import rebuild_hashless_timeline
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 from marketworld.storage.wire_schema import ARCHIVE_TABLES
 
@@ -40,13 +41,14 @@ INSERT_BATCH_ROWS = 1024
 INSERT_BATCH_BYTES = 8 * 1024 * 1024
 
 FORMAT = "marketworld-storage-next-archive-v1"
+HASHLESS_FORMAT = "marketworld-storage-next-archive-v2"
 MEMBER = "evidence.mwa"
 MANIFEST = "manifest.json"
 
 
 def _check_schema(connection: sqlite3.Connection) -> None:
     if connection.execute("PRAGMA user_version").fetchone()[0] != 8:
-        raise StorageError("Storage Next v1 requires SQLite schema v8")
+        raise StorageError("Storage Next requires SQLite schema v8")
     tables = {row[0] for row in connection.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
     )}
@@ -96,7 +98,8 @@ def _manifest(package: ZipFile, max_bytes: int) -> dict[str, Any]:
     if package.getinfo(MANIFEST).file_size > CHUNK_SIZE:
         raise StorageError("manifest exceeds size limit")
     manifest = json.loads(package.read(MANIFEST))
-    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+    format_name = manifest.get("format") if isinstance(manifest, dict) else None
+    if not isinstance(format_name, str) or format_name not in (FORMAT, HASHLESS_FORMAT):
         raise StorageError("unsupported Storage Next archive format")
     size = manifest.get("stream_bytes")
     if (
@@ -118,7 +121,7 @@ def _manifest(package: ZipFile, max_bytes: int) -> dict[str, Any]:
             raise StorageError("invalid Storage Next table manifest")
     if not _is_sha256(manifest["stream_sha256"]):
         raise StorageError("invalid Storage Next stream digest")
-    return manifest
+    return cast(dict[str, Any], manifest)
 
 
 def _is_sha256(value: object) -> bool:
@@ -159,6 +162,7 @@ def _insert_sql(table: str, columns: tuple[tuple[str, str], ...]) -> str:
 def _insert_batches(
     rows: Iterator[Row], db: sqlite3.Connection, table: str,
     columns: tuple[tuple[str, str], ...], remaining: int,
+    *, hashless_chain: bool = False,
 ) -> tuple[int, int]:
     """Bound Python-side batching by rows and scalar bytes, preserving trigger order."""
     sql = _insert_sql(table, columns)
@@ -175,7 +179,15 @@ def _insert_batches(
         batch.clear()
 
     for row in rows:
+        stored_previous_marker = None
+        if table == "timeline" and hashless_chain:
+            if row[11] not in (None, b"") or row[12] is not None:
+                raise StorageError("invalid hashless timeline markers")
+            stored_previous_marker = row[11]
+            row = (*row[:12], bytes(32), *row[13:])
         cost = row_input_bytes(row)
+        if stored_previous_marker == b"":
+            cost += 32
         total += cost
         if total > remaining:
             raise StorageError("decoded evidence exceeds restore byte limit")
@@ -199,6 +211,7 @@ def _restore_to(source: Path, staged: Path, max_bytes: int) -> dict[str, Any]:
     started = time.perf_counter()
     with ZipFile(source) as package:
         manifest = _manifest(package, max_bytes)
+        hashless_chain = manifest["format"] == HASHLESS_FORMAT
         stages["manifest"] = time.perf_counter() - started
         started = time.perf_counter()
         store = SQLiteStore(staged)
@@ -218,19 +231,29 @@ def _restore_to(source: Path, staged: Path, max_bytes: int) -> dict[str, Any]:
                 with package.open(MEMBER) as stream:
                     checked = _StreamVerifier(stream, manifest["stream_bytes"])
                     # Decoder reads only through read(); complete exhaustion checks the footer.
-                    decoded = read_archive_rows(cast(IO[bytes], checked))
+                    decoded = read_archive_rows(
+                        cast(IO[bytes], checked), omit_chain_hashes=hashless_chain,
+                    )
                     try:
                         for tag, group in groupby(decoded, key=lambda pair: pair[0]):
                             table, columns, _ = ARCHIVE_TABLES[tag - 1]
-                            count, used = _insert_batches(
+                            insert_args = (
                                 (row for _, row in group), db, table, columns, max_bytes - total,
                             )
+                            if hashless_chain:
+                                count, used = _insert_batches(
+                                    *insert_args, hashless_chain=True,
+                                )
+                            else:
+                                count, used = _insert_batches(*insert_args)
                             counts[table] += count
                             total += used
                     except BlockError as exc:
                         # Preserve the archive-facing integrity error contract.
                         raise StorageError("Storage Next stream checksum or block invalid") from exc
                     checked.verify(manifest["stream_bytes"], manifest["stream_sha256"])
+                if hashless_chain:
+                    rebuild_hashless_timeline(db)
                 if db.execute(
                     "SELECT 1 FROM runs AS r JOIN expected_heads AS e USING(run_id) "
                     "WHERE r.head_sequence != e.sequence OR r.head_hash IS NOT e.hash"
@@ -269,6 +292,7 @@ def archive_next(
     block_rows: int = 4096, block_bytes: int = DEFAULT_BLOCK_BYTES,
     max_bytes: int = DEFAULT_MAX_RESTORE_BYTES,
     run_id: str | None = None,
+    omit_chain_hashes: bool = False,
 ) -> dict[str, Any]:
     """Archive an offline V8 database or one terminal run, with verified restore."""
     if type(max_bytes) is not int or max_bytes <= 0:
@@ -287,6 +311,7 @@ def archive_next(
             result = archive_next(
                 snapshot, output, codec=codec, block_rows=block_rows,
                 block_bytes=block_bytes, max_bytes=max_bytes,
+                omit_chain_hashes=omit_chain_hashes,
             )
         return {
             **result, "selected_run_id": run_id,
@@ -302,7 +327,10 @@ def archive_next(
         staged = staging / "archive.mwn"
         with ZipFile(staged, "w", compression=ZIP_STORED) as package:
             with package.open(MEMBER, "w", force_zip64=True) as stream:
-                counts = write_archive_rows(db, stream, codec, block_rows, block_bytes)
+                counts = write_archive_rows(
+                    db, stream, codec, block_rows, block_bytes,
+                    omit_chain_hashes=omit_chain_hashes,
+                )
         # Input budget already checked by the block writer. Hold the same snapshot.
         tables = _logical_summary(db)
         if counts != {table: entry["rows"] for table, entry in tables.items()}:
@@ -311,7 +339,8 @@ def archive_next(
             with package.open(MEMBER) as stream:
                 size, fingerprint = _digest(stream, max_bytes)
         manifest = {
-            "format": FORMAT, "sqlite_schema": 8, "stream_bytes": size,
+            "format": HASHLESS_FORMAT if omit_chain_hashes else FORMAT,
+            "sqlite_schema": 8, "stream_bytes": size,
             "stream_sha256": fingerprint, "tables": tables,
         }
         with ZipFile(staged, "a", compression=ZIP_STORED) as package:

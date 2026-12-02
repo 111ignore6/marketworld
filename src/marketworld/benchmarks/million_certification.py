@@ -34,7 +34,7 @@ EXTRA_STAGES = ("v9-direct", "recover-v9-direct")
 
 def _worker(
     stage: str, root: Path, pairs: int, codec: str, identifiers: str,
-    construction: str = "clone",
+    construction: str = "clone", omit_chain_hashes: bool = False,
 ) -> None:
     source = root / "v8.sqlite3"
     cold = root / "full.mwn"
@@ -74,7 +74,7 @@ def _worker(
             result = build_hybrid_direct(
                 source, v10, RUN_ID,
                 through_sequence=max(1, generated["result"]["head_sequence"] * 9 // 10),
-                codec=codec, compact=True,
+                codec=codec, compact=True, omit_chain_hashes=omit_chain_hashes,
             )
         else:
             result = build_compact_locator(v9, v10)
@@ -92,7 +92,7 @@ def _worker(
 
 def _stage(
     stage: str, root: Path, pairs: int, codec: str, identifiers: str,
-    construction: str = "clone",
+    construction: str = "clone", omit_chain_hashes: bool = False,
 ) -> dict[str, Any]:
     report = root / f"{stage}.json"
     initial = workspace_bytes(root)
@@ -103,13 +103,16 @@ def _stage(
     # measured workspace where supported; sampling still cannot see every peak.
     env = {**os.environ, "SQLITE_TMPDIR": str(root), "TMPDIR": str(root)}
     print(f"starting {stage}", flush=True)
+    command = [
+        sys.executable, "-m", "marketworld.benchmarks.million_certification",
+        "--workdir", str(root), "--pairs", str(pairs), "--codec", codec,
+        "--identifiers", identifiers, "--worker", stage,
+        "--construction", construction,
+    ]
+    if omit_chain_hashes:
+        command.append("--omit-chain-hashes")
     with report.open("x", encoding="utf-8") as output:
-        child = subprocess.Popen([
-            sys.executable, "-m", "marketworld.benchmarks.million_certification",
-            "--workdir", str(root), "--pairs", str(pairs), "--codec", codec,
-            "--identifiers", identifiers, "--worker", stage,
-            "--construction", construction,
-        ], stdout=output, env=env)
+        child = subprocess.Popen(command, stdout=output, env=env)
         try:
             while child.poll() is None:
                 peak = max(peak, workspace_bytes(root))
@@ -138,7 +141,7 @@ def _stage(
 
 def run_certification(
     root: Path, pairs: int = 500_000, codec: str = "zstd", identifiers: str = "short",
-    construction: str = "clone",
+    construction: str = "clone", omit_chain_hashes: bool = False,
 ) -> dict[str, Any]:
     if type(pairs) is not int or not 1 <= pairs <= 500_000:
         raise ValueError("pairs must be 1..500000")
@@ -146,10 +149,14 @@ def run_certification(
         raise ValueError("invalid codec or identifier mode")
     if construction not in ("clone", "direct"):
         raise ValueError("invalid construction mode")
+    if omit_chain_hashes and construction != "direct":
+        raise ValueError("hashless range blocks require direct construction")
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
     stages = {
-        stage: _stage(stage, root, pairs, codec, identifiers, construction) for stage in STAGES
+        stage: _stage(
+            stage, root, pairs, codec, identifiers, construction, omit_chain_hashes,
+        ) for stage in STAGES
     }
     generated = stages["generate"]["result"]
     archived = stages["archive"]["result"]
@@ -181,6 +188,7 @@ def run_certification(
                   if stage["peak_rss_bytes"] is not None]
     is_million = pairs == 500_000
     gates = {
+        "v10_complete_file_family_le_20pct_of_v8": sizes["v10"] <= sizes["v8"] * 0.2,
         "cold_archive_le_100mb": sizes["archive"] <= 100_000_000,
         "cold_archive_stretch_le_70mb": sizes["archive"] <= 70_000_000,
         "v9_candidate_le_200mb": sizes["v9"] <= 200_000_000,
@@ -199,6 +207,7 @@ def run_certification(
         "block_kernel": os.environ.get("MARKETWORLD_BLOCK_KERNEL", "python"),
         "identifiers": identifiers, "codec": codec, "durable_actions": 2 * pairs,
         "construction": construction,
+        "omitted_chain_hashes": omit_chain_hashes,
         "fills": pairs, "million_action_scale": is_million,
         "exact_state_match": True, "exact_archive_tables_match": True,
         "database_bytes": sizes, "storage_diagnostics": storage,
@@ -233,14 +242,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--codec", choices=("zstd", "deflate", "lz4"), default="zstd")
     parser.add_argument("--identifiers", choices=("short", "long"), default="short")
     parser.add_argument("--construction", choices=("clone", "direct"), default="clone")
+    parser.add_argument("--omit-chain-hashes", action="store_true")
     parser.add_argument("--worker", choices=STAGES + EXTRA_STAGES, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
         _worker(args.worker, args.workdir, args.pairs, args.codec, args.identifiers,
-                args.construction)
+                args.construction, args.omit_chain_hashes)
     else:
         print(json.dumps(run_certification(
             args.workdir, args.pairs, args.codec, args.identifiers, args.construction,
+            args.omit_chain_hashes,
         ), indent=2, sort_keys=True, allow_nan=False), flush=True)
 
 

@@ -24,6 +24,7 @@ from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
 def build_hybrid_direct(
     source_path: Path, output: Path, run_id: str, *, through_sequence: int,
     block_rows: int = 1024, codec: str = "deflate", compact: bool = False,
+    omit_chain_hashes: bool = False,
 ) -> dict[str, int | str | bool]:
     """Write a fresh V9 or V10 candidate from a consistent single-run V8 snapshot.
 
@@ -89,7 +90,7 @@ def build_hybrid_direct(
                 for first in range(1, through_sequence + 1, block_rows):
                     block = build_range(
                         source, run_id, first, min(first + block_rows - 1, through_sequence),
-                        codec=codec,
+                        codec=codec, omit_chain_hashes=omit_chain_hashes,
                     )
                     target.execute(
                         f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
@@ -159,4 +160,6 @@ def build_hybrid_direct(
         "exact_raw_evidence_match": True, "exact_metadata_match": True,
         "source_retained": True, "production_compatible": False,
         "construction": "direct-single-run", "version": version,
+        "range_block_version": 2 if omit_chain_hashes else 1,
+        "omitted_chain_hashes": omit_chain_hashes,
     }

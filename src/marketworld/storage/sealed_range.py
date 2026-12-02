@@ -26,10 +26,14 @@ from marketworld.storage.event_blocks import (
     encode_rows,
     row_input_bytes,
 )
+from marketworld.storage.hashless_archive import rebuild_hashless_range
+from marketworld.storage.sqlite import StorageError
 from marketworld.storage.wire_schema import TIMELINE, TRADES, TableSpec
 
 VERSION = 1
+HASHLESS_VERSION = 2
 DOMAIN = b"marketworld-sealed-range-v1\x00"
+HASHLESS_DOMAIN = b"marketworld-sealed-range-v2\x00"
 
 
 class SealError(ValueError):
@@ -55,7 +59,9 @@ class RangeBlock:
 
 
 def _digest(block: RangeBlock) -> bytes:
-    digest = sha256(DOMAIN)
+    if block.version not in (VERSION, HASHLESS_VERSION):
+        raise SealError("unsupported range version")
+    digest = sha256(DOMAIN if block.version == VERSION else HASHLESS_DOMAIN)
     # Unambiguous fixed-order length-prefixed fields. None has its own tag.
     for value in (
         block.version, block.run_id, block.first_sequence, block.last_sequence,
@@ -153,7 +159,7 @@ def _validate_rows(
 def decode_range(block: RangeBlock) -> tuple[list[Row], list[Row]]:
     """Validate framing and decode bounded blocks; not a full run hash-chain check."""
     if (
-        block.version != VERSION
+        block.version not in (VERSION, HASHLESS_VERSION)
         or not block.run_id
         or block.codec not in CODECS
         or not 1 <= block.first_sequence <= block.last_sequence
@@ -181,6 +187,15 @@ def decode_range(block: RangeBlock) -> tuple[list[Row], list[Row]]:
         decompress(block.trades, block.codec, block.trades_raw_bytes),
         block.trade_count, len(TRADES), "column",
     ) if block.trade_count else []
+    if block.version == HASHLESS_VERSION:
+        try:
+            timeline, rebuilt_head = rebuild_hashless_range(
+                block.run_id, block.first_sequence, block.previous_hash, timeline, trades,
+            )
+        except StorageError as exc:
+            raise SealError("could not rebuild hashless event chain") from exc
+        if rebuilt_head != block.head_hash:
+            raise SealError("rebuilt hashless range head differs")
     # Whole-column ABI 2 enforces the same expanded scalar budget during
     # decoding, before constructing Python rows. Do not repeat that scan.
     # The Python and bit-only paths still require the full budget check.
@@ -200,6 +215,7 @@ def build_range(
     *,
     codec: str = "deflate",
     byte_budget: int = DEFAULT_BLOCK_BYTES,
+    omit_chain_hashes: bool = False,
 ) -> RangeBlock:
     """Encode one bounded range inside the caller's consistent V8 transaction."""
     if not connection.in_transaction:
@@ -226,13 +242,17 @@ def build_range(
         if anchor is None or not isinstance(anchor[0], bytes):
             raise SealError("range predecessor missing")
         previous = anchor[0]
-    return _encode_range(connection, run_id, first, last, previous, codec, byte_budget)
+    return _encode_range(
+        connection, run_id, first, last, previous, codec, byte_budget,
+        omit_chain_hashes=omit_chain_hashes,
+    )
 
 
 def build_hot_range(
     connection: sqlite3.Connection, run_id: str, first: int, last: int,
     *, codec: str = "deflate", byte_budget: int = DEFAULT_BLOCK_BYTES,
     identity_sink: list[tuple[str, str, str, int]] | None = None,
+    omit_chain_hashes: bool = False,
 ) -> RangeBlock:
     """Encode the next contiguous hybrid hot range in the caller's transaction."""
     if not connection.in_transaction:
@@ -256,7 +276,7 @@ def build_hot_range(
         raise SealError("hybrid range does not extend the sealed anchor")
     return _encode_range(
         connection, run_id, first, last, row[1], codec, byte_budget,
-        identity_sink=identity_sink,
+        identity_sink=identity_sink, omit_chain_hashes=omit_chain_hashes,
     )
 
 
@@ -264,6 +284,7 @@ def _encode_range(
     connection: sqlite3.Connection, run_id: str, first: int, last: int,
     previous: bytes | None, codec: str, byte_budget: int,
     *, identity_sink: list[tuple[str, str, str, int]] | None = None,
+    omit_chain_hashes: bool = False,
 ) -> RangeBlock:
     old_limit = connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, byte_budget)
     try:
@@ -276,7 +297,23 @@ def _encode_range(
     head_hash = timeline[-1][12]
     if not isinstance(head_hash, bytes):
         raise SealError("invalid source head hash")
-    raw_timeline = encode_rows(timeline, "column", len(TIMELINE))
+    if omit_chain_hashes:
+        compact_timeline: list[Row] = []
+        for row in timeline:
+            stored_previous, event_hash = row[11], row[12]
+            if stored_previous is not None and (
+                not isinstance(stored_previous, bytes) or len(stored_previous) != 32
+            ):
+                raise SealError("invalid redundant previous hash")
+            if not isinstance(event_hash, bytes) or len(event_hash) != 32:
+                raise SealError("invalid event hash")
+            compact_timeline.append((
+                *row[:11], b"" if stored_previous is not None else None,
+                None, *row[13:],
+            ))
+    else:
+        compact_timeline = timeline
+    raw_timeline = encode_rows(compact_timeline, "column", len(TIMELINE))
     raw_trades = encode_rows(trades, "column", len(TRADES)) if trades else b""
     # Adaptive compression is an opt-in construction policy, not a new
     # persisted codec. Evaluate the actual payload bytes, including framing.
@@ -294,7 +331,8 @@ def _encode_range(
         raise SealError("no compression candidate")
     _, selected, encoded_timeline, encoded_trades = best
     block = RangeBlock(
-        VERSION, run_id, first, last, previous, head_hash, selected,
+        HASHLESS_VERSION if omit_chain_hashes else VERSION,
+        run_id, first, last, previous, head_hash, selected,
         len(timeline), len(trades), len(raw_timeline), len(raw_trades),
         encoded_timeline, encoded_trades, b"",
     )

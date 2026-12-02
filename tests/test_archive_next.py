@@ -17,7 +17,10 @@ from marketworld.storage.wire_schema import ARCHIVE_TABLES
 
 
 @pytest.mark.parametrize("codec", ["deflate", "zstd", "lz4"])
-def test_full_archive_exact_roundtrip(tmp_path: Path, codec: str) -> None:
+@pytest.mark.parametrize("omit_chain_hashes", [False, True])
+def test_full_archive_exact_roundtrip(
+    tmp_path: Path, codec: str, omit_chain_hashes: bool,
+) -> None:
     if codec == "zstd":
         pytest.importorskip("zstandard")
     elif codec == "lz4":
@@ -36,9 +39,25 @@ def test_full_archive_exact_roundtrip(tmp_path: Path, codec: str) -> None:
                        ("old", 1, b"x"*32, "a"*64, "a.zip", "b.zip", "today"))
     finally:
         store.close()
+    if omit_chain_hashes:
+        # Older valid rows may persist the redundant predecessor value. V2 must
+        # distinguish that from NULL and restore every original SQLite value.
+        with closing(sqlite3.connect(source)) as db:
+            db.execute(
+                "UPDATE timeline SET previous_hash=(SELECT prior.event_hash FROM timeline AS prior "
+                "WHERE prior.run_id=timeline.run_id AND prior.sequence=timeline.sequence-1) "
+                "WHERE sequence>1"
+            )
+            db.commit()
     original = source.read_bytes()
-    result = archive_next(source, archive, codec=codec, block_rows=3, block_bytes=65536)
+    result = archive_next(
+        source, archive, codec=codec, block_rows=3, block_bytes=65536,
+        omit_chain_hashes=omit_chain_hashes,
+    )
     assert result["verified"]
+    with ZipFile(archive) as package:
+        manifest = json.loads(package.read("manifest.json"))
+        assert manifest["format"].endswith("v2" if omit_chain_hashes else "v1")
     assert result["tables"]["checkpoints"]["rows"] >= 1
     assert result["tables"]["archived_runs"]["rows"] == 1
     assert source.read_bytes() == original
@@ -130,6 +149,14 @@ def test_invalid_table_manifest_and_outer_codec_refused(tmp_path: Path) -> None:
         modified.writestr("manifest.json", json.dumps(manifest))
         modified.writestr("evidence.mwa", original.read("evidence.mwa"))
     with pytest.raises(StorageError, match="table manifest"):
+        restore_next(bad, output)
+    assert not output.exists()
+    with ZipFile(archive) as original, ZipFile(bad, "w") as modified:
+        manifest = json.loads(original.read("manifest.json"))
+        manifest["format"] = []
+        modified.writestr("manifest.json", json.dumps(manifest))
+        modified.writestr("evidence.mwa", original.read("evidence.mwa"))
+    with pytest.raises(StorageError, match="format"):
         restore_next(bad, output)
     assert not output.exists()
     with ZipFile(archive) as original, ZipFile(bad, "w", compression=ZIP_DEFLATED) as modified:

@@ -19,6 +19,7 @@ type Row = tuple[Value, ...]
 
 MAGIC = b"MWNEXT\x01"
 ARCHIVE_MAGIC = b"MWARCH\x01"
+ARCHIVE_HASHLESS_MAGIC = b"MWARCH\x02"
 DEFAULT_BLOCK_BYTES = 8 * 1024 * 1024
 FRAME = struct.Struct(">BIII32s")
 U32 = struct.Struct(">I")
@@ -404,6 +405,7 @@ def _write_stream(
     block_bytes: int,
     tables: Sequence[TableSpec],
     magic: bytes,
+    omit_chain_hashes: bool = False,
 ) -> dict[str, int]:
     if (
         layout not in LAYOUTS or codec not in CODECS
@@ -414,6 +416,8 @@ def _write_stream(
         raise BlockError("exporter requires schema v8")
     if not connection.in_transaction:
         raise BlockError("source read transaction required")
+    if omit_chain_hashes and magic != ARCHIVE_HASHLESS_MAGIC:
+        raise BlockError("hashless timeline encoding requires archive v2")
     header = magic + bytes([LAYOUTS.index(layout), CODECS.index(codec)])
     output.write(header)
     digest = sha256(header)
@@ -425,6 +429,23 @@ def _write_stream(
             counts[table] = 0
             for rows in _batches(table_rows(connection, spec), block_rows, block_bytes,
                                  len(columns)):
+                if omit_chain_hashes and table == "timeline":
+                    compact: list[Row] = []
+                    for row in rows:
+                        previous, event_hash = row[11], row[12]
+                        if previous is not None and (
+                            not isinstance(previous, bytes) or len(previous) != 32
+                        ):
+                            raise BlockError("invalid redundant previous hash")
+                        if not isinstance(event_hash, bytes) or len(event_hash) != 32:
+                            raise BlockError("invalid event hash")
+                        # Empty BLOB marks a source row that stored its previous hash;
+                        # valid 32-byte chain hashes cannot collide with this marker.
+                        compact.append((
+                            *row[:11], b"" if previous is not None else None,
+                            None, *row[13:],
+                        ))
+                    rows = compact
                 raw = _encode_budgeted_rows(rows, layout, len(columns))
                 stored = compress(raw, codec)
                 if len(stored) > MAX_STORED:
@@ -458,10 +479,13 @@ def write_archive_rows(
     codec: str,
     block_rows: int = 4096,
     block_bytes: int = DEFAULT_BLOCK_BYTES,
+    omit_chain_hashes: bool = False,
 ) -> dict[str, int]:
     return _write_stream(
         connection, output, "column", codec, block_rows, block_bytes,
-        ARCHIVE_TABLES, ARCHIVE_MAGIC,
+        ARCHIVE_TABLES,
+        ARCHIVE_HASHLESS_MAGIC if omit_chain_hashes else ARCHIVE_MAGIC,
+        omit_chain_hashes,
     )
 
 
@@ -530,5 +554,8 @@ def read_events(stream: IO[bytes]) -> Iterator[tuple[int, Row]]:
     yield from _read_stream(stream, TABLES, MAGIC, False)
 
 
-def read_archive_rows(stream: IO[bytes]) -> Iterator[tuple[int, Row]]:
-    yield from _read_stream(stream, ARCHIVE_TABLES, ARCHIVE_MAGIC, True)
+def read_archive_rows(
+    stream: IO[bytes], *, omit_chain_hashes: bool = False,
+) -> Iterator[tuple[int, Row]]:
+    magic = ARCHIVE_HASHLESS_MAGIC if omit_chain_hashes else ARCHIVE_MAGIC
+    yield from _read_stream(stream, ARCHIVE_TABLES, magic, True)
