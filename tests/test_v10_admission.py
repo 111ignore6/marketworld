@@ -22,16 +22,19 @@ def test_concurrent_retries_conflicts_and_isolation(tmp_path: Path) -> None:
         v10_path=path, operator_token=OPERATOR, action_group_size=4, action_wait_seconds=0.05,
     )) as client:
         assert order(client, seller, "ask", "sell").json()["accepted"]
-        barrier = Barrier(4)
+        barrier = Barrier(5)
 
         def request(i):
             barrier.wait(timeout=10)
+            if i == 4:
+                return order(client, "invalid-token", "unauthorized", "buy")
             return order(client, buyer, "bid" if i < 3 else "other", "buy",
                          qty=2 if i == 2 else 1)
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            replies = list(pool.map(request, range(4)))
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            replies = list(pool.map(request, range(5)))
         assert replies[3].status_code == 200
+        assert replies[4].status_code == 401
         assert {reply.status_code for reply in replies[:3]} == {200, 409}
         # Either payload may win; all successful duplicates must be identical.
         accepted = [reply.json() for reply in replies[:3] if reply.status_code == 200]
@@ -39,7 +42,7 @@ def test_concurrent_retries_conflicts_and_isolation(tmp_path: Path) -> None:
         assert client.get(BASE + "/receipts/bid", headers=auth(seller)).status_code == 404
         stats = client.get(CONTROL + "/run", headers=auth(OPERATOR)).json()["admission"]
         assert stats["largest_group"] >= 2
-        assert stats["actions"] == 5
+        assert stats["actions"] == 6
         assert stats["groups"] < stats["actions"]
         assert client.get("/health").status_code == 200
     before = recover_hybrid(path)

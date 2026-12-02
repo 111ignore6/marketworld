@@ -15,7 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from marketworld import __version__
 from marketworld.api.admission import AdmissionFull
-from marketworld.api.v10_gateway import ControlConflict, V10Gateway, open_v10_gateway
+from marketworld.api.v10_gateway import (
+    ActionIdentity,
+    ControlConflict,
+    V10Gateway,
+    open_v10_gateway,
+)
 from marketworld.market.models import Side
 from marketworld.participants.service import (
     ActionReceipt,
@@ -138,6 +143,26 @@ def create_app(
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
+    def identity_for_action(
+        run_id: str,
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Depends(bearer)
+        ],
+    ) -> ParticipantPrincipal | ActionIdentity:
+        if credentials is None or credentials.scheme.lower() != "bearer":
+            raise HTTPException(status_code=401, detail="Bearer authentication required")
+        token = credentials.credentials
+        if not 1 <= len(token) <= 4096:
+            raise HTTPException(status_code=401, detail="invalid bearer token")
+        selected = gateway()
+        if isinstance(selected, V10Gateway):
+            return ActionIdentity(run_id, token)
+        # Reference-engine test seam; production V10 authenticates in the group.
+        try:
+            return selected.authenticate(run_id, token)
+        except AuthenticationError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
         selected = gateway()
@@ -199,10 +224,25 @@ def create_app(
         idempotency_key: Annotated[
             str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")
         ],
-        principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
+        principal: Annotated[ParticipantPrincipal | ActionIdentity, Depends(identity_for_action)],
     ) -> ActionReceipt:
         try:
-            return gateway().submit_order(
+            selected = gateway()
+            if isinstance(selected, RunManager) and isinstance(principal, ActionIdentity):
+                raise StorageError("action backend changed during request")
+            if isinstance(selected, V10Gateway):
+                return selected.submit_order(
+                    principal,
+                    idempotency_key,
+                    body.order_id,
+                    body.instrument_id,
+                    body.side,
+                    body.price_ticks,
+                    body.quantity,
+                    body.expected_revision,
+                )
+            assert isinstance(principal, ParticipantPrincipal)
+            return selected.submit_order(
                 principal,
                 idempotency_key,
                 body.order_id,
@@ -212,6 +252,8 @@ def create_app(
                 body.quantity,
                 body.expected_revision,
             )
+        except AuthenticationError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except IdempotencyConflictError as exc:
@@ -250,12 +292,22 @@ def create_app(
         idempotency_key: Annotated[
             str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")
         ],
-        principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
+        principal: Annotated[ParticipantPrincipal | ActionIdentity, Depends(identity_for_action)],
     ) -> ActionReceipt:
         try:
-            return gateway().cancel_order(
+            selected = gateway()
+            if isinstance(selected, RunManager) and isinstance(principal, ActionIdentity):
+                raise StorageError("action backend changed during request")
+            if isinstance(selected, V10Gateway):
+                return selected.cancel_order(
+                    principal, idempotency_key, order_id, body.expected_revision
+                )
+            assert isinstance(principal, ParticipantPrincipal)
+            return selected.cancel_order(
                 principal, idempotency_key, order_id, body.expected_revision
             )
+        except AuthenticationError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except IdempotencyConflictError as exc:

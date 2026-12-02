@@ -1,3 +1,4 @@
 2026-12-02: single normal V10 backend, one-file genesis, canonical CLI and live seal acceptance (bounded Linux/Windows HTTP comparison).
 2026-12-02: repeat bounded acceptance with diagnostic commit status run pointers.
 2026-12-02: bounded concurrent V10 action admission certification and same-source single/group comparison.
+2026-12-02: transaction-local action authentication, greedy/timed/single comparison at 1 and 8 clients.

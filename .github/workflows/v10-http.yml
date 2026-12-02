@@ -34,6 +34,9 @@ jobs:
       - run: >-
           python -m marketworld.benchmarks.http_admission_compare
           --workdir runtime/http-admission --pairs 500 --workers 8 --repeats 3
+      - run: >-
+          python -m marketworld.benchmarks.http_admission_compare
+          --workdir runtime/http-admission-serial --pairs 150 --workers 1 --repeats 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -41,6 +44,7 @@ jobs:
           path: |
             runtime/v10-http/v10-http.json
             runtime/http-admission/http-admission.json
+            runtime/http-admission-serial/http-admission.json
           retention-days: 7
           if-no-files-found: warn
       - name: Publish diagnostic run pointer

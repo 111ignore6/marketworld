@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from threading import RLock
 from typing import TypeVar
@@ -42,6 +42,14 @@ _T = TypeVar("_T")
 
 class ControlConflict(RuntimeError):
     """Operator request conflicts with the committed run status or clock."""
+
+
+@dataclass(frozen=True, slots=True)
+class ActionIdentity:
+    """Untrusted credential envelope, resolved inside the action transaction."""
+
+    run_id: str
+    token: str = field(repr=False)
 
 
 class V10Gateway:
@@ -116,7 +124,7 @@ class V10Gateway:
                     for operation in operations:
                         try:
                             outcomes.append(operation())
-                        except (AuthorizationError, IdempotencyConflictError) as exc:
+                        except (AuthenticationError, AuthorizationError, IdempotencyConflictError) as exc:
                             # RunManager raises these before market mutation.
                             outcomes.append(exc)
                 return outcomes
@@ -136,6 +144,15 @@ class V10Gateway:
         if not 1 <= len(token) <= 4096:
             raise AuthenticationError("invalid bearer token")
         return self._read(lambda: self._manager.authenticate(run_id, token))
+
+    def _action_principal(
+        self, identity: ParticipantPrincipal | ActionIdentity,
+    ) -> ParticipantPrincipal:
+        if isinstance(identity, ActionIdentity):
+            if not 1 <= len(identity.token) <= 4096:
+                raise AuthenticationError("invalid bearer token")
+            return self._manager.authenticate(identity.run_id, identity.token)
+        return identity
 
     def observation(self, principal: ParticipantPrincipal) -> ParticipantObservation:
         return self._read(lambda: self._manager.observation(principal))
@@ -161,7 +178,7 @@ class V10Gateway:
             raise ValueError("expected revision exceeds bounds")
 
     def submit_order(
-        self, principal: ParticipantPrincipal, action_id: str, order_id: str,
+        self, principal: ParticipantPrincipal | ActionIdentity, action_id: str, order_id: str,
         instrument_id: str, side: Side, price_ticks: int, quantity: int,
         expected_revision: int | None = None,
     ) -> ActionReceipt:
@@ -169,7 +186,8 @@ class V10Gateway:
         if not 1 <= price_ticks < 2**63 or not 1 <= quantity < 2**63:
             raise ValueError("order integer exceeds bounds")
         return self._admission.submit(lambda: self._manager.submit_order(
-            principal, action_id, order_id, instrument_id, side, price_ticks, quantity,
+            self._action_principal(principal), action_id, order_id, instrument_id,
+            side, price_ticks, quantity,
             expected_revision,
         ))
 
@@ -179,7 +197,7 @@ class V10Gateway:
     ) -> ActionReceipt:
         self._validate_action((action_id, order_id), expected_revision)
         return self._admission.submit(lambda: self._manager.cancel_order(
-            principal, action_id, order_id, expected_revision,
+            self._action_principal(principal), action_id, order_id, expected_revision,
         ))
 
     def status(self) -> dict[str, object]:

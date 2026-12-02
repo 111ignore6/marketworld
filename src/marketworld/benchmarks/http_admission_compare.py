@@ -75,10 +75,10 @@ def _sample(client: TestClient, token: str, pairs: int, workers: int) -> dict[st
 
 
 def compare(root: Path, *, pairs: int = 500, workers: int = 8, repeats: int = 3) -> dict[str, Any]:
-    if not 1 <= pairs <= 10000 or not 2 <= workers <= 32 or not 1 <= repeats <= 5:
+    if not 1 <= pairs <= 10000 or not 1 <= workers <= 32 or not 1 <= repeats <= 5:
         raise ValueError("invalid admission workload")
     root.mkdir(parents=True, exist_ok=False)
-    samples: dict[str, list[dict[str, Any]]] = {"single": [], "grouped": []}
+    samples: dict[str, list[dict[str, Any]]] = {"single": [], "greedy": [], "grouped": []}
     expected: dict[str, Any] | None = None
     with TemporaryDirectory(dir=root) as directory:
         source = Path(directory) / "initial.db"
@@ -94,14 +94,15 @@ def compare(root: Path, *, pairs: int = 500, workers: int = 8, repeats: int = 3)
         token = str(tokens["buyer"])
         head = int(str(report["head_sequence"]))
         for repeat in range(repeats):
-            order = ("single", "grouped") if repeat % 2 == 0 else ("grouped", "single")
+            arms = ("single", "greedy", "grouped")
+            order = arms[repeat % 3:] + arms[:repeat % 3]
             for arm in order:
                 path = Path(directory) / "sample.db"
                 shutil.copyfile(source, path)
                 with TestClient(create_app(
                     v10_path=path, operator_token=OPERATOR,
                     action_group_size=1 if arm == "single" else 32,
-                    action_wait_seconds=0 if arm == "single" else 0.001,
+                    action_wait_seconds=0.001 if arm == "grouped" else 0,
                 )) as client:
                     sample = _sample(client, token, pairs, workers)
                 recovered = recover_hybrid(path)
@@ -126,13 +127,13 @@ def compare(root: Path, *, pairs: int = 500, workers: int = 8, repeats: int = 3)
     result = {
         "pairs": pairs, "workers": workers, "repeats": repeats, "samples": samples,
         "median_actions_per_second": medians,
-        "speedup": medians["grouped"] / medians["single"],
+        "speedup": {arm: medians[arm] / medians["single"] for arm in ("greedy", "grouped")},
         "exact_final_semantic_state": True,
         "notes": [
             "Same initial V10 file, FULL/DELETE, concurrent in-process HTTP clients.",
             "Noncrossing buy/cancel pairs; no fills and no inter-client dependencies.",
             "Arrival order may differ; final state is identical, not timeline hashes.",
-            "Single and grouped arms share queue/worker/auth implementation.",
+            "All arms share queue/worker/auth; greedy groups only already queued actions.",
             "Final recovery is excluded from throughput; no network transport.",
         ],
     }
