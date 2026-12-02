@@ -49,6 +49,7 @@ class _HybridWriteStore(_HybridReadStore):
         self._group_absent: set[tuple[str, str, str]] = set()
         self._group_probe_head: int | None = None
         self._group_run_status: dict[str, tuple[str, int]] = {}
+        self._group_heads: dict[str, tuple[int, bytes | None]] = {}
         self._absent_probe: tuple[str, str, str, int] | None = None
         self._group_action_reader: EvidenceReader | None = None
         self._receipt_cache: ReceiptBlockCache | None = ReceiptBlockCache()
@@ -134,6 +135,7 @@ class _HybridWriteStore(_HybridReadStore):
             self._group_absent.clear()
             self._group_probe_head = None
             self._group_run_status.clear()
+            self._group_heads.clear()
             try:
                 with super().transaction():
                     self._group_active = True
@@ -141,6 +143,7 @@ class _HybridWriteStore(_HybridReadStore):
                     yield
                     if self._group_failed or not self._connection.in_transaction:
                         raise StorageError("group transaction failed")
+                    self._verify_group_heads()
                     self._flush_group_run_status()
             finally:
                 self._group_active = False
@@ -148,7 +151,23 @@ class _HybridWriteStore(_HybridReadStore):
                 self._group_absent.clear()
                 self._group_probe_head = None
                 self._group_run_status.clear()
+                self._group_heads.clear()
                 self._clear_read_caches()
+
+    def _verify_group_heads(self) -> None:
+        """Recheck each cached append tail against SQLite before commit."""
+        for run_id, (head, digest) in self._group_heads.items():
+            actual = self._read_next_timeline_position(
+                self._connection, run_id, expected_head=head,
+            )
+            if actual != (head + 1, digest):
+                raise StorageError("transaction-local append head differs from SQLite")
+
+    def _timeline_event_inserted(
+        self, run_id: str, sequence: int, event_hash: bytes,
+    ) -> None:
+        if self._group_active and self._connection.in_transaction:
+            self._group_heads[run_id] = (sequence, event_hash)
 
     def _flush_group_run_status(self) -> None:
         """Persist final run status once after all timeline actions in the group."""
@@ -183,8 +202,23 @@ class _HybridWriteStore(_HybridReadStore):
     def create_run(self, run_id: str, config: Mapping[str, object]) -> None:
         raise StorageError("create runs in V8 before building an experimental candidate")
 
-    @staticmethod
     def _next_timeline_position(
+        self, connection: sqlite3.Connection, run_id: str, expected_head: int | None = None,
+    ) -> tuple[int, bytes | None]:
+        if self._group_active and connection is self._connection and connection.in_transaction:
+            cached = self._group_heads.get(run_id)
+            if cached is not None:
+                head, digest = cached
+                if expected_head is not None and head != expected_head:
+                    raise StaleRunError("stale transaction-local hybrid head")
+                return head + 1, digest
+            position = self._read_next_timeline_position(connection, run_id, expected_head)
+            self._group_heads[run_id] = (position[0] - 1, position[1])
+            return position
+        return self._read_next_timeline_position(connection, run_id, expected_head)
+
+    @staticmethod
+    def _read_next_timeline_position(
         connection: sqlite3.Connection, run_id: str, expected_head: int | None = None,
     ) -> tuple[int, bytes | None]:
         # Fetch the declared head and actual tail anchor in one indexed statement.

@@ -248,6 +248,10 @@ The 1,000,000-action direct V11 candidate now meets the requested 80% file-size 
 
 The same certification exposed 90.03 s direct recovery before the latest code change. A safe fast path removes duplicate per-event hash recomputation only after catalog verification and only for a fully decoded all-v2 sealed prefix; it continues validating block digests and reconstructed chains, all locators, and every hot event. Local 10k-action profiling and focused regressions pass. The required next gate is an identical million-action certification with this optimization, followed by the pending VACUUM comparison and a decision on the remaining recovery/throughput targets.
 
+The VACUUM comparison completed: it saved another 1,642,496 B but pushed sampled workspace usage to 1,019,958,007 B, above the 1 GB gate. No-VACUUM V11 already meets the size goal and stays under the resource ceiling, so VACUUM remains an optional offline operation.
+
+The transaction group writer now reads the committed append head once, advances a transaction-local `(sequence, hash)` after each inserted event, and checks the authoritative SQLite head/tail again before commit. A five-repeat 10k-action FULL/DELETE comparison measured 11,044 vs 10,602 actions/s median (+4.2%); one separate diagnostic run reduced fused head reads from 10,080 to 120. All independently recovered states matched. Same-transaction out-of-band head tampering fails the commit fence and rolls back. Reproduce with `python -m marketworld.benchmarks.group_head_reuse_compare --workdir runtime/group-head-reuse --pairs 5000 --repeats 5`. This improves the bounded `GroupWriter` path; broader HTTP and engine throughput remain to be certified.
+
 
 ### Fenced recovery and standalone sealing (2026-12-02)
 

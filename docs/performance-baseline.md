@@ -1542,6 +1542,25 @@ The V11 database has 977 sealed blocks and 1,000,000 action locators. `sealed_bl
 
 The pre-optimization V11 direct recovery took 90.03 s and 252,485,632 B peak RSS; exact recovery passed, but this misses the 30 s stretch target. A local 10k-action cProfile on the same full-prefix hashless V11 shape found 2.149 s end-to-end recovery and 0.496 s in `verify_hash_chain`. Range decoding already reconstructed and checked every v2 event hash, so recovery redundantly recomputed each sealed hash. A verified-catalog fast path now skips only that duplicate per-event SHA work when every sealed block is v2 and the full prefix is decoded; hot events and v1 blocks retain per-event checks. Regression instrumentation confirms zero redundant hash checks over a fully sealed prefix and exactly one check per hot event on a partial prefix. Focused tests, Ruff and mypy pass; a million-action run with the optimization is still required before claiming a scale recovery improvement.
 
+The follow-up post-build VACUUM run [46962547370](https://github.com/111ignore6/marketworld/actions/runs/46962547370) reduced V11 from 65,024,000 B to 63,381,504 B (-2.53%); both candidates independently recovered exactly. The vacuumed file is 80.9% smaller than V8, but the sampled workspace peak rose to 1,019,958,007 B and crossed the 1 GB gate. Keep VACUUM optional and out of the default scale path; the no-VACUUM candidate already meets the 80% size goal and stays within the disk budget.
+
+## Transaction-local group append-head reuse (2026-12-03)
+
+The 10,000-action paired lab command is:
+
+```powershell
+python -m marketworld.benchmarks.group_head_reuse_compare --workdir runtime/group-head-reuse --pairs 5000 --repeats 5
+```
+
+On the same Windows host, five alternating copies used 256-action groups, batch identity-absence proofs and identical FULL/DELETE durability. The timing samples excluded SQL tracing; separate diagnostic copies counted fused head/anchor reads. Exact independent recovery matched in every arm.
+
+| Path | Median group-write time | Median write throughput | Fused head reads (separate trace run) |
+|---|---:|---:|---:|
+| Read the actual append head for every action | 0.943 s | 10,602 actions/s | 10,080 |
+| Reuse transaction-local head; verify SQLite at group commit | 0.906 s | 11,044 actions/s | 120 |
+
+The measured write phase improved 4.2%; fused head queries fell 98.8%. The separate traced run covers eight groups: batch-reader admission and begin/end head checks remain, while per-action fused reads disappear. The result applies to this local `GroupWriter` workload and is not an HTTP-throughput claim. A test injects a same-transaction out-of-band head change; the final SQLite fence rejects it and rolls the group back. The benchmark writes `group-head-reuse.json` beneath its requested work directory.
+
 ### Storage target follow-up: block policy and compression-level probes
 
 On this Windows/Python 3.12 host, a same-source 10,000-action block-policy screen compared five V10 candidates (5,000 fills, 90% sealed, exact rows, recovered state and 544 identity probes). The 4,096-row Zstd candidate was the smallest at 1,388,544 B versus 1,433,600 B at 1,024 rows (-3.1%), but random probe median regressed from 2.78 s to 12.44 s; the 256-row candidate used 1,482,752 B and probed in 0.81 s. Recovery medians stayed near 0.462 s. This small result rejects raising the default block size as a storage-only change: it saves too little and materially worsens sampled lookup latency. The run was 10k actions and is not a scale claim.

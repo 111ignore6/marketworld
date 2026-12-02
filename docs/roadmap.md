@@ -287,4 +287,6 @@ See [Storage Next locator range and historical authentication results](iteration
 
 ### Storage size target update (2026-12-03)
 - [x] Certify a million-action offline V11 candidate at or below 20% of matched V8 bytes: 65,024,000 B / 331,878,400 B = 19.6%, with exact state and archive-table recovery.
-- [ ] Certify the verified-catalog duplicate-hash optimization at million scale; compare optional VACUUM and continue lowering direct recovery time without weakening evidence checks. V11 stays offline until online append, crash/restart and production lifecycle gates pass.
+- [x] Compare optional post-build VACUUM: it saves 1,642,496 B but exceeds the sampled 1 GB workspace gate, so keep it out of the default scale path.
+- [ ] Certify the verified-catalog duplicate-hash optimization at million scale and continue lowering direct recovery time without weakening evidence checks. V11 stays offline until online append, crash/restart and production lifecycle gates pass.
+- [x] Reuse the verified transaction-local append head in bounded groups; 10k-action FULL/DELETE comparison reduced fused head queries 98.8%, improved median write throughput 4.2%, and retained the final SQLite head/tail commit fence.

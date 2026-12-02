@@ -527,6 +527,8 @@ class SQLiteStore:
                     event_hash, 4, self._timeline_now()
                 ),
             )
+            if getattr(self, "_group_active", False):
+                self._timeline_event_inserted(run_id, sequence, event_hash)
             if trades:
                 connection.executemany(
                     """
@@ -591,6 +593,8 @@ class SQLiteStore:
                     event_hash, 2, self._timeline_now()
                 ),
             )
+            if getattr(self, "_group_active", False):
+                self._timeline_event_inserted(run_id, sequence, event_hash)
             if run_status is not None:
                 cursor = connection.execute(
                     """
@@ -1002,6 +1006,8 @@ class SQLiteStore:
                     event_hash, self._timeline_now()
                 ),
             )
+            if getattr(self, "_group_active", False):
+                self._timeline_event_inserted(run_id, sequence, event_hash)
             connection.execute(
                 """
                 INSERT INTO checkpoints(
@@ -1638,9 +1644,14 @@ class SQLiteStore:
             return stored
         return f'{{"market_revision":{cls._decode_compact_revision(stored)}}}'
 
-    @staticmethod
+    def _timeline_event_inserted(
+        self, run_id: str, sequence: int, event_hash: bytes,
+    ) -> None:
+        """Hook for transaction-scoped writers that track their own appends."""
+        del run_id, sequence, event_hash
+
     def _next_timeline_position(
-        connection: sqlite3.Connection, run_id: str, expected_head: int | None = None
+        self, connection: sqlite3.Connection, run_id: str, expected_head: int | None = None
     ) -> tuple[int, bytes | None]:
         """Read the next sequence and previous hash with one primary-key lookup."""
         row = connection.execute(
