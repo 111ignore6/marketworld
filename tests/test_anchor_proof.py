@@ -290,6 +290,14 @@ def test_anchor_publication_recovers_from_sqlite_full(
     old = token_for(1)
     replacement = token_for((1 << 20) - 1)
     publish_anchor(state, old, expected=None, key=KEY)
+    from marketworld.storage.incremental_anchor import decode_anchor
+
+    inconsistent = encode_anchor(
+        replace(decode_anchor(old, KEY), through_sequence=2, source_head_sequence=2), KEY,
+    )
+    with pytest.raises(SealError):
+        publish_anchor(state, inconsistent, expected=old, key=KEY)
+    assert load_anchor(state, key=KEY) == old
     connect = sqlite3.connect
 
     def bounded_connect(path: Path) -> sqlite3.Connection:

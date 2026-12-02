@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from marketworld.storage.anchor_proof import verify_append_consistency
+from marketworld.storage.anchor_proof import _check_append_pair, verify_append_consistency
 from marketworld.storage.incremental_anchor import decode_anchor
 from marketworld.storage.sealed_range import SealError
 
@@ -26,17 +26,12 @@ def publish_anchor(
     updated = decode_anchor(token, key)
     if expected is not None:
         old = decode_anchor(expected, key)
-        if (
-            (old.run_id, old.version) != (updated.run_id, updated.version)
-            or old.source_head_sequence > updated.source_head_sequence
-            or old.through_sequence > updated.through_sequence
-            or old.block_count > updated.block_count
-            or (old.through_sequence == updated.through_sequence
-                and (old.root, old.head_hash) != (updated.root, updated.head_hash))
-            or (old.source_head_sequence == updated.source_head_sequence
-                and old.source_head_hash != updated.source_head_hash)
-        ):
-            raise SealError("anchor publication would roll back or change identity")
+        try:
+            _check_append_pair(old, updated)
+        except SealError as exc:
+            raise SealError("anchor publication would roll back or change identity") from exc
+        if old.block_count == updated.block_count and old.frontier != updated.frontier:
+            raise SealError("anchor publication would replace the sealed commitment")
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA synchronous=FULL")
         db.execute("BEGIN IMMEDIATE")
