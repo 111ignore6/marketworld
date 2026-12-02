@@ -225,3 +225,20 @@ Commit `4544de7` adds a separate tracemalloc measurement to the paired integer-c
 This is not a production trust upgrade. The MMR has no historical membership-proof API, key custody is not integrated, and routine incremental operations trust previously anchored block bytes; only `audit_incremental_anchor` detects later modification of that older prefix through a new complete comparison and recovery. The API reports `production_compatible=False`; retain V8 authority. On the local 100k/16-round growing source, incremental sync/seal took 6.782s vs 45.135s full verification; including initial anchor and final full audit took 17.908s (2.52x lower than the full-path rounds). Recovered states matched; final V10 files differed by 0.78% in length due to page reuse history. See [the anchored evidence report](iteration-incremental-evidence-2026-12-02.md) for exact timings, sampled resources, and test boundaries.
 
 See [Storage Next locator range and historical authentication results](iteration-storage-depth-2026-12-02.md) for the opt-in index, block proofs and external anchor publication.
+
+
+### Fenced recovery and standalone sealing (2026-12-02)
+
+d06778b coalesces pre-seal semantic recovery and the original chain/locator check into a single BEGIN IMMEDIATE transaction. RunManager._restore_from_store already verifies the complete original chain; the recovery phase sets query_only=ON inside the write-reserved transaction, preserving indexed reader admission and preventing accidental mutation. After recovery, the store clears its admitted reader, marker and registration caches and switches query_only off. The transaction then performs the existing block construction, locator insertion, hot-row reclamation and full post-seal chain, locator, FK, integrity, head and optional anchor checks before commit. This supersedes the earlier separate recovery snapshot followed by another original-chain check. Full semantic recovery and both pre/post full chain checks remain; the intended count is two rather than three. No delta-only independent verification, wire change, durability change, default V8 switch, or online multi-writer capability is claimed. Recovery holds the SQLite writer reservation for longer; competing raw SQLite writers cannot enter during the admission phase, but operational contention still needs measurement.
+
+78538f7 adds V9/V10 regression for exactly two chain passes, transaction/read-only guards, competing SQLite writer rejection, unchanged state, exact external audit, and rejection rollback with lock cleanup. 67e7c48 adds same-source paired complete-seal comparison against a deliberately repeated chain check within the new transaction (not an exact reproduction of old two-snapshot locking). Each sample checks identical token and restored state, then performs full source audit outside timing. 9610388 wires Windows/Linux CI and JSON artifacts.
+
+An isolated local SQLite 3.46.1 experiment confirmed that BEGIN IMMEDIATE followed by query_only=ON blocks mutation and a second writer; switching query_only=OFF retains the transaction, with both rollback and commit verified. This is a transaction primitive check, not a full repository test. GitHub DNS resolution in the development container failed; latest full project and performance CI results are not yet verified.
+
+Reproduce in a new directory:
+
+```powershell
+python -m marketworld.benchmarks.seal_admission_compare --workdir runtime/seal-admission-local --pairs 8000 --repeats 3
+```
+
+Next: measure full independent writer cycles, recovery and seal phases; investigate checkpoint/journal restoration and bounded incremental authentication without weakening historical corruption detection. Explicitly account for the full audit cost and lock hold time.
