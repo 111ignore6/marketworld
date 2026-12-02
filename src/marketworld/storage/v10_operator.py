@@ -1,0 +1,114 @@
+"""Explicit V10 lifecycle CLI; never implicitly select or migrate a store."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+from collections.abc import Sequence
+from contextlib import closing
+from pathlib import Path
+
+from marketworld.storage.action_locator import FINGERPRINT_VERSION
+from marketworld.storage.evidence_reader import EvidenceReader
+from marketworld.storage.group_commit import open_group_writer
+from marketworld.storage.hybrid_candidate import rehydrate_hybrid
+from marketworld.storage.hybrid_direct import build_hybrid_direct
+from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.sqlite import StorageError
+
+
+def add_v10_commands(parser: argparse.ArgumentParser) -> None:
+    commands = parser.add_subparsers(dest="v10_command", required=True)
+    build = commands.add_parser("build", help="construct a new V10 from a single-run V8")
+    build.add_argument("--source", type=Path, required=True)
+    build.add_argument("--output", type=Path, required=True)
+    build.add_argument("--run-id", required=True)
+    build.add_argument("--through-sequence", type=int, required=True)
+    build.add_argument("--block-rows", type=int, default=1024)
+    build.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="deflate")
+    for command in ("inspect", "verify", "checkpoint", "seal", "export-v8"):
+        sub = commands.add_parser(command)
+        sub.add_argument("--database", type=Path, required=True)
+        if command == "export-v8":
+            sub.add_argument("--output", type=Path, required=True)
+        if command == "seal":
+            sub.add_argument("--through-sequence", type=int, required=True)
+            sub.add_argument("--block-rows", type=int, default=1024)
+            sub.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="deflate")
+            sub.add_argument("--hot-preflight", action="store_true")
+
+
+def inspect_v10(path: Path) -> dict[str, object]:
+    """Read metadata in a pinned snapshot; this is NOT evidence verification."""
+    path = path.resolve(strict=True)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("BEGIN")
+        if db.execute("PRAGMA user_version").fetchone()[0] != FINGERPRINT_VERSION:
+            raise StorageError("operator command requires V10")
+        runs = db.execute("SELECT run_id,status,current_tick FROM runs LIMIT 2").fetchall()
+        if len(runs) != 1:
+            raise StorageError("operator command requires exactly one run")
+        run_id, status, tick = runs[0]
+        reader = EvidenceReader(db, run_id)
+        page_count = int(db.execute("PRAGMA page_count").fetchone()[0])
+        page_size = int(db.execute("PRAGMA page_size").fetchone()[0])
+        free_pages = int(db.execute("PRAGMA freelist_count").fetchone()[0])
+        blocks = db.execute(
+            "SELECT COUNT(*) FROM sealed_blocks WHERE run_id=?", (run_id,),
+        ).fetchone()[0]
+        return {
+            "version": FINGERPRINT_VERSION, "run_id": run_id, "status": status,
+            "current_tick": tick, "head_sequence": reader.head,
+            "sealed_through": reader.prefix, "hot_events": reader.head - reader.prefix,
+            "sealed_blocks": blocks, "database_page_bytes": page_count * page_size,
+            "reusable_free_page_bytes": free_pages * page_size,
+            "evidence_verified": False,
+        }
+
+
+def execute_v10(args: argparse.Namespace) -> dict[str, object]:
+    command = args.v10_command
+    if command == "build":
+        built = build_hybrid_direct(
+            args.source, args.output, args.run_id, through_sequence=args.through_sequence,
+            block_rows=args.block_rows, codec=args.codec, compact=True,
+        )
+        # Raw equivalence precedes publication; semantic recovery is separate.
+        # Retain a failed candidate for diagnosis; never silently delete it.
+        return {"construction": built, "recovery": recover_hybrid(args.output)}
+    info = inspect_v10(args.database)
+    run_id = str(info["run_id"])
+    if command == "inspect":
+        return info
+    if command == "verify":
+        return {"version": FINGERPRINT_VERSION, "recovery": recover_hybrid(args.database)}
+    if command == "export-v8":
+        # Caller excludes writers throughout both operations.
+        recover_hybrid(args.database)
+        return rehydrate_hybrid(args.database, args.output)
+    if command not in {"checkpoint", "seal"}:
+        raise ValueError("unsupported V10 command")
+    with open_group_writer(
+        args.database, run_id, required_version=FINGERPRINT_VERSION,
+    ) as writer:
+        if command == "checkpoint":
+            return {"run_id": run_id, "checkpoint_sequence": writer.checkpoint()}
+        # No external anchor is created or published implicitly.
+        return dict(writer.seal(
+            through_sequence=args.through_sequence, block_rows=args.block_rows,
+            codec=args.codec, hot_preflight=args.hot_preflight,
+        ))
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="marketworld v10")
+    add_v10_commands(parser)
+    try:
+        print(json.dumps(execute_v10(parser.parse_args(argv)), indent=2, ensure_ascii=False))
+    except Exception as exc:
+        parser.exit(2, f"marketworld v10: {type(exc).__name__}: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
