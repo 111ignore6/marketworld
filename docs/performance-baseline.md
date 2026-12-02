@@ -1412,3 +1412,7 @@ WAL/FULL experiment, not V8/V10 parity or native throughput.
 The preceding core cache quality [46935158103](https://github.com/111ignore6/marketworld/actions/runs/46935158103)
 Linux passed; benchmark line length failure at `cf9a858` fixed in
 `e8a0abd`. Windows specialty and latest full quality pending at entry.
+
+## Cache saturation certification (2026-12-03)
+
+The 12k specialty run 46935206794 is confirmed successful on Linux and Windows; Windows timing not retrieved. Commits 035092b and 40821fa add independent block/row/byte budget saturation regression tests and enforce/report admission budgets and hit/miss counts in the paired benchmark. The 80k-action, ten-seal comparison crosses the 65536-row budget, subject also to the block and logical byte limits. No production policy or storage format change. New results pending; no million-action performance claim.
