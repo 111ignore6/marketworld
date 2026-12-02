@@ -1396,3 +1396,19 @@ all historical compressed bytes and rechecks all locators, so it is
 not asymptotically O(delta) I/O or a substitute for external rollback
 protection. The next goal is measured benefit on larger histories
 and native kernel, with bounded memory, before any runtime decision.
+
+
+Linux seal-audit-cache [46935206794](https://github.com/111ignore6/marketworld/actions/runs/46935206794)
+at `cf9a858` passed 28 specialty tests and all exact recovery comparisons.
+Six-seal median full/summary: seal 1.309952/0.821125 s (-37.32%);
+lifecycle 3.390720/2.844474 s (-16.11%, throughput +19.20%);
+independent recovery 0.672500/0.669717 s; retained bytes 1904640 both.
+Summary counters: 30040 reused rows, 12011 fully checked sealed rows
+(total 42051 sealed-row semantic checks without reuse, -71.44% for
+the memoized portion); excludes independent hot preflight and final
+recovery. Retains 12011 rows of summaries, logical 484095 bytes
+(not process RSS). No reduction in seal count. This is Python-kernel
+WAL/FULL experiment, not V8/V10 parity or native throughput.
+The preceding core cache quality [46935158103](https://github.com/111ignore6/marketworld/actions/runs/46935158103)
+Linux passed; benchmark line length failure at `cf9a858` fixed in
+`e8a0abd`. Windows specialty and latest full quality pending at entry.
