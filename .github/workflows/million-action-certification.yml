@@ -16,6 +16,11 @@ on:
         type: boolean
         default: false
         required: true
+      seal-percent:
+        description: "Historical prefix percent encoded into bounded range blocks"
+        type: number
+        default: 90
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -41,13 +46,14 @@ jobs:
         env:
           PAIRS: ${{ inputs.pairs || 500000 }}
           OMIT_CHAIN_HASHES: ${{ inputs.omit-chain-hashes || false }}
+          SEAL_PERCENT: ${{ inputs.seal-percent || 90 }}
         run: |
           EXTRA_ARGS=()
           if [[ "$OMIT_CHAIN_HASHES" == "true" ]]; then
             EXTRA_ARGS+=(--omit-chain-hashes)
           fi
           python -u -m marketworld.benchmarks.million_certification \
-            --workdir "$RUNNER_TEMP/million-certification" --pairs "$PAIRS" --codec zstd --construction direct "${EXTRA_ARGS[@]}"
+            --workdir "$RUNNER_TEMP/million-certification" --pairs "$PAIRS" --codec zstd --construction direct --seal-percent "$SEAL_PERCENT" "${EXTRA_ARGS[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

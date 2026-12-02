@@ -35,6 +35,7 @@ EXTRA_STAGES = ("v9-direct", "recover-v9-direct")
 def _worker(
     stage: str, root: Path, pairs: int, codec: str, identifiers: str,
     construction: str = "clone", omit_chain_hashes: bool = False,
+    seal_percent: int = 90,
 ) -> None:
     source = root / "v8.sqlite3"
     cold = root / "full.mwn"
@@ -73,7 +74,9 @@ def _worker(
             generated = json.loads((root / "generate.json").read_text(encoding="utf-8"))
             result = build_hybrid_direct(
                 source, v10, RUN_ID,
-                through_sequence=max(1, generated["result"]["head_sequence"] * 9 // 10),
+                through_sequence=max(
+                    1, generated["result"]["head_sequence"] * seal_percent // 100,
+                ),
                 codec=codec, compact=True, omit_chain_hashes=omit_chain_hashes,
             )
         else:
@@ -93,6 +96,7 @@ def _worker(
 def _stage(
     stage: str, root: Path, pairs: int, codec: str, identifiers: str,
     construction: str = "clone", omit_chain_hashes: bool = False,
+    seal_percent: int = 90,
 ) -> dict[str, Any]:
     report = root / f"{stage}.json"
     initial = workspace_bytes(root)
@@ -107,7 +111,7 @@ def _stage(
         sys.executable, "-m", "marketworld.benchmarks.million_certification",
         "--workdir", str(root), "--pairs", str(pairs), "--codec", codec,
         "--identifiers", identifiers, "--worker", stage,
-        "--construction", construction,
+        "--construction", construction, "--seal-percent", str(seal_percent),
     ]
     if omit_chain_hashes:
         command.append("--omit-chain-hashes")
@@ -142,6 +146,7 @@ def _stage(
 def run_certification(
     root: Path, pairs: int = 500_000, codec: str = "zstd", identifiers: str = "short",
     construction: str = "clone", omit_chain_hashes: bool = False,
+    seal_percent: int = 90,
 ) -> dict[str, Any]:
     if type(pairs) is not int or not 1 <= pairs <= 500_000:
         raise ValueError("pairs must be 1..500000")
@@ -151,11 +156,14 @@ def run_certification(
         raise ValueError("invalid construction mode")
     if omit_chain_hashes and construction != "direct":
         raise ValueError("hashless range blocks require direct construction")
+    if type(seal_percent) is not int or not 1 <= seal_percent <= 100:
+        raise ValueError("seal_percent must be 1..100")
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
     stages = {
         stage: _stage(
             stage, root, pairs, codec, identifiers, construction, omit_chain_hashes,
+            seal_percent,
         ) for stage in STAGES
     }
     generated = stages["generate"]["result"]
@@ -208,6 +216,7 @@ def run_certification(
         "identifiers": identifiers, "codec": codec, "durable_actions": 2 * pairs,
         "construction": construction,
         "omitted_chain_hashes": omit_chain_hashes,
+        "sealed_prefix_percent": seal_percent,
         "fills": pairs, "million_action_scale": is_million,
         "exact_state_match": True, "exact_archive_tables_match": True,
         "database_bytes": sizes, "storage_diagnostics": storage,
@@ -243,15 +252,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--identifiers", choices=("short", "long"), default="short")
     parser.add_argument("--construction", choices=("clone", "direct"), default="clone")
     parser.add_argument("--omit-chain-hashes", action="store_true")
+    parser.add_argument("--seal-percent", type=int, choices=range(1, 101), default=90)
     parser.add_argument("--worker", choices=STAGES + EXTRA_STAGES, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
         _worker(args.worker, args.workdir, args.pairs, args.codec, args.identifiers,
-                args.construction, args.omit_chain_hashes)
+                args.construction, args.omit_chain_hashes, args.seal_percent)
     else:
         print(json.dumps(run_certification(
             args.workdir, args.pairs, args.codec, args.identifiers, args.construction,
-            args.omit_chain_hashes,
+            args.omit_chain_hashes, args.seal_percent,
         ), indent=2, sort_keys=True, allow_nan=False), flush=True)
 
 
