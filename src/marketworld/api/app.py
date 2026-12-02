@@ -227,6 +227,8 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except RunNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get(
         "/api/v1/runs/{run_id}/orders/{order_id}",
@@ -269,6 +271,8 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except RunNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get(
         "/api/v1/runs/{run_id}/receipts/{action_id}",
@@ -294,6 +298,7 @@ def create_app(
         def operator_gateway(
             credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
         ) -> V10Gateway:
+            assert operator_digest is not None
             if credentials is None or not compare_digest(
                 sha256(credentials.credentials.encode("utf-8")).digest(), operator_digest,
             ):
