@@ -686,3 +686,21 @@ Each arm processes 500 matched pairs (1,000 sequential actions) per sample, thre
 V10 throughput is 8.40% lower on Linux and 9.71% lower on Windows. For this intentionally small workload (only genesis sealed, trading tail hot), the hybrid metadata overhead is 12,288 bytes; do not extrapolate these file sizes to the million-action sealed-history test. Next profile request admission, auth and transaction boundaries; consider bounded group commit only after preserving participant isolation and deterministic execution.
 
 CI access recovery: commit `e5d4083` publishes trusted push run pointers as commit statuses; the mechanism was confirmed by reading both current workflow results and full failed-job logs. Quality run [46912203567](https://github.com/111ignore6/marketworld/actions/runs/46912203567) stopped on six Ruff diagnostics; `8618861` fixed them. Both runners in [46913112522](https://github.com/111ignore6/marketworld/actions/runs/46913112522) passed Ruff and exposed eight Mypy diagnostics; `4e70cd8` addresses those diagnostics. Full suite on that fix still pending at documentation time. No checks disabled or failure ignored.
+
+
+## V10 concurrent HTTP admission (2026-12-02)
+
+Confirmed dual-platform workflow [46914970454](https://github.com/111ignore6/marketworld/actions/runs/46914970454), commit `95be7f0`. Ubuntu job 143580330464 and Windows job 143580330020 both succeeded; 28 tests passed on each (one warning), including concurrent retries/conflicts, queue capacity/drain and injected precommit rollback. Both same-source admission reports have exact_final_semantic_state=true.
+
+Each sample uses 8 concurrent TestClient threads, 500 noncrossing buy/cancel pairs (1,000 actions), same V10 genesis, FULL/DELETE, three alternating repeats. Single arm uses maximum group 1 and zero collection wait; grouped arm maximum 32 and 1 ms wait. Both share queue, authentication and worker. Median of three per-sample metrics:
+
+| Runner | Arm | actions/s | p50 ms | p95 ms | transactions per 1000 requests | mean group |
+|---|---|---:|---:|---:|---:|---:|
+| Linux | single | 246.963 | 31.939 | 33.507 | 1000 | 1.000 |
+| Linux | grouped | 317.163 | 25.121 | 27.601 | 368 | 2.717 |
+| Windows | single | 267.500 | 29.384 | 33.637 | 1000 | 1.000 |
+| Windows | grouped | 269.195 | 31.292 | 35.685 | 129 | 7.752 |
+
+Linux throughput +28.43%, P95 -17.63%, transactions -63.2%. Windows throughput +0.63%, P95 +6.09%, transactions -87.1%; no material throughput improvement established. Maximum observed group 7 (Linux) and 8 (Windows). The timing difference may involve collection wait, platform scheduling or HTTP overhead; not profiled yet. Do not extrapolate to matching-heavy, long-history, actual network or deterministic multi-agent fairness. Concurrent arrival order differs, but exact final semantic state and independent replay match. Next compare zero-wait greedy grouping versus timed collection, measure low-load delay and authentication/transaction costs, then choose one sensible default rather than add user-facing mode proliferation.
+
+Quality at `4e70cd8` [46913372115](https://github.com/111ignore6/marketworld/actions/runs/46913372115) confirmed dual-platform 497 passed, 26 skipped, one warning. The concurrent admission change had one Ruff unused import; `c2fe2ae` fixed it. Its [quality run 46915077424](https://github.com/111ignore6/marketworld/actions/runs/46915077424) confirms Linux Ruff, Mypy (117 source files) and 500 passed, 26 skipped, one warning in 29.06 s. Windows Ruff and Mypy passed, full Pytest pending at the time of this entry. No checks disabled.
