@@ -1,1 +1,1 @@
-2026-12-02: request bounded dual-platform V10 HTTP participant/operator acceptance and 1000-action equal-durability comparison.
+2026-12-02: V10 single-authority bootstrap plus dual-platform HTTP participant/operator lifecycle and same-durability comparison.
