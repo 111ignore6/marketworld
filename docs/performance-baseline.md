@@ -1525,7 +1525,22 @@ Local 4,000-action screens on the same Windows host, with two growing cycles, sh
 | Mixed | 858,112 | 759,808 | 11.5% | 80% |
 | Multi-participant / multi-instrument | 872,448 | 763,904 | 12.4% | 80% |
 
-These are 4k-action feasibility screens, not million-scale storage certifications. The 1m matched baseline remains 331,878,400 B for V8 and 139,292,672 B for V10 (58.0% lower). The separately verified 71,283,415 B full archive is 78.5% below V8 but is not yet the V10 live-store representation. The new 80% requirement therefore needs an actual live-store storage redesign, while retaining independent restart and complete evidence verification.
+These are 4k-action feasibility screens, not million-scale storage certifications. At this checkpoint, the 1m matched baseline remained 331,878,400 B for V8 and 139,292,672 B for V10 (58.0% lower). The separately verified 71,283,415 B full archive was 78.5% below V8 but was not the V10 live-store representation. The subsequent V11 offline candidate result is recorded below.
+
+## V11 million-action storage target achieved (2026-12-03)
+
+GitHub Actions run [46961481934](https://github.com/111ignore6/marketworld/actions/runs/46961481934) certified one million durable actions (500,000 matched pairs) on one deterministic source using direct V11 construction, Zstd, a 100% sealed prefix, hashless range blocks and a single-run fingerprint locator. Independent recovery and complete archive table digests matched exactly. The candidate is still an offline research format, not the online V10 writer.
+
+| Representation | File bytes | Change from V8 |
+|---|---:|---:|
+| V8 source | 331,878,400 | — |
+| V9 (90% prefix) | 156,348,416 | -52.9% |
+| V11 (100% prefix, no post-build VACUUM) | 65,024,000 | -80.4% |
+| Full cold archive | 71,276,117 | -78.5% |
+
+The V11 database has 977 sealed blocks and 1,000,000 action locators. `sealed_blocks` occupies 41,107,456 B, the run-id-free fingerprint rows 18,706,432 B, and checkpoints 5,083,136 B; remaining objects are each 4,096 B. The V11 file is below the 80% target ceiling of 66,375,680 B by 1,351,680 B. VACUUM is not needed to cross the target; a separately requested post-build VACUUM comparison is pending. V8 durable write throughput was 5,160 actions/s, and sampled workspace peak was 956,476,431 B. The 1 GB workspace gate passed, with limited headroom.
+
+The pre-optimization V11 direct recovery took 90.03 s and 252,485,632 B peak RSS; exact recovery passed, but this misses the 30 s stretch target. A local 10k-action cProfile on the same full-prefix hashless V11 shape found 2.149 s end-to-end recovery and 0.496 s in `verify_hash_chain`. Range decoding already reconstructed and checked every v2 event hash, so recovery redundantly recomputed each sealed hash. A verified-catalog fast path now skips only that duplicate per-event SHA work when every sealed block is v2 and the full prefix is decoded; hot events and v1 blocks retain per-event checks. Regression instrumentation confirms zero redundant hash checks over a fully sealed prefix and exactly one check per hot event on a partial prefix. Focused tests, Ruff and mypy pass; a million-action run with the optimization is still required before claiming a scale recovery improvement.
 
 ### Storage target follow-up: block policy and compression-level probes
 

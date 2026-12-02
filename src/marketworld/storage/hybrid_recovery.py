@@ -21,7 +21,7 @@ from marketworld.storage.evidence_reader import (
     EvidenceReader,
 )
 from marketworld.storage.seal_audit_cache import SealAuditCache
-from marketworld.storage.sealed_range import SealError
+from marketworld.storage.sealed_range import HASHLESS_VERSION, SealError
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 from marketworld.storage.wire_schema import TIMELINE
 
@@ -145,6 +145,21 @@ class _HybridReadStore(SQLiteStore):
             self._verified_registrations = None
             try:
                 reader = self._reader(run_id)
+                # A hashless v2 block is decoded into reconstructed event hashes,
+                # and decode_range verifies every event plus the block head. The
+                # catalog then authenticates the complete sequence of block
+                # anchors. Verify that catalog before allowing the scan to rely
+                # on those checks.
+                reader.verify_range_catalog()
+                cache = self._seal_audit_cache
+                hashless_prefix_verified = (
+                    cache is None
+                    and reader.prefix > 0
+                    and self._connection.execute(
+                        "SELECT 1 FROM sealed_blocks WHERE run_id=? AND version<>? LIMIT 1",
+                        (run_id, HASHLESS_VERSION),
+                    ).fetchone() is None
+                )
                 if self._connection.execute(
                     "SELECT 1 FROM timeline WHERE run_id=? AND sequence<=?",
                     (run_id, reader.prefix),
@@ -157,7 +172,6 @@ class _HybridReadStore(SQLiteStore):
                 registrations: list[tuple[int, str]] | None = []
                 sealed_keys: list[tuple[str, str, int]] = []
                 hot_keys: list[tuple[str, str, int]] = []
-                cache = self._seal_audit_cache
                 if cache is not None:
                     def check(raw: Row, fills: tuple[Row, ...], anchor: bytes | None) -> bool:
                         return self._matches_event_hash(
@@ -187,8 +201,11 @@ class _HybridReadStore(SQLiteStore):
                                 sealed_keys.clear()
                 for raw, fills in reader.events(expected):
                     row = self._event_fields(raw)
-                    if row["sequence"] != expected or not self._matches_event_hash(
-                        row, run_id, previous, self._fill_fields(fills),
+                    if row["sequence"] != expected or (
+                        not (hashless_prefix_verified and expected <= reader.prefix)
+                        and not self._matches_event_hash(
+                            row, run_id, previous, self._fill_fields(fills),
+                        )
                     ):
                         return False
                     if row["event_type"] == "checkpoint_created":
@@ -227,8 +244,6 @@ class _HybridReadStore(SQLiteStore):
                 if self._connection.execute("PRAGMA query_only").fetchone()[0] == 1:
                     reader.admit_indexed_ranges()
                     self._admitted_reader = reader
-                else:
-                    reader.verify_range_catalog()
                 self._markers[run_id] = marker
                 if registrations is not None:
                     self._verified_registrations = (run_id, tuple(registrations))

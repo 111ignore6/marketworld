@@ -120,3 +120,40 @@ def test_direct_single_run_locator_elides_repeated_run_id(
     assert result["exact_metadata_match"] is True
     assert recover_hybrid(compact) == recover_hybrid(baseline)
     assert rehydrate_hybrid(compact, tmp_path / "restored.sqlite3")["verified"] is True
+
+
+@pytest.mark.parametrize("full_prefix", [False, True])
+def test_hashless_recovery_reuses_verified_sealed_chain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, full_prefix: bool,
+) -> None:
+    source = tmp_path / "source.sqlite3"
+    candidate = tmp_path / "hashless.sqlite3"
+    run_profile(source, pairs=12, workload="multi")
+    store = SQLiteStore(source)
+    try:
+        head = store.timeline_head_sequence(RUN_ID)
+    finally:
+        store.close()
+    through = head if full_prefix else head // 2
+    build_hybrid_direct(
+        source, candidate, RUN_ID, through_sequence=through, block_rows=5,
+        compact=True, omit_chain_hashes=True,
+    )
+
+    calls = 0
+    original = SQLiteStore._matches_event_hash
+
+    def count_hash_checks(self, *args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(SQLiteStore, "_matches_event_hash", count_hash_checks)
+    from marketworld.storage.hybrid_recovery import _HybridReadStore
+
+    reader = _HybridReadStore(candidate)
+    try:
+        assert reader.verify_hash_chain(RUN_ID)
+    finally:
+        reader.close()
+    assert calls == head - through

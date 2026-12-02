@@ -242,6 +242,12 @@ This is not a production trust upgrade. The MMR has no historical membership-pro
 
 See [Storage Next locator range and historical authentication results](iteration-storage-depth-2026-12-02.md) for the opt-in index, block proofs and external anchor publication.
 
+### V11 million-action storage reduction and recovery follow-up (2026-12-03)
+
+The 1,000,000-action direct V11 candidate now meets the requested 80% file-size reduction: 65,024,000 B versus the matched V8 source at 331,878,400 B (-80.4%). This run used a full sealed prefix, hashless v2 blocks and one-run fingerprint rows without post-build VACUUM. Independent state recovery, archive table digests and exact source evidence passed; V11 remains an offline candidate. Full metrics and CI evidence are in [performance-baseline.md](performance-baseline.md).
+
+The same certification exposed 90.03 s direct recovery before the latest code change. A safe fast path removes duplicate per-event hash recomputation only after catalog verification and only for a fully decoded all-v2 sealed prefix; it continues validating block digests and reconstructed chains, all locators, and every hot event. Local 10k-action profiling and focused regressions pass. The required next gate is an identical million-action certification with this optimization, followed by the pending VACUUM comparison and a decision on the remaining recovery/throughput targets.
+
 
 ### Fenced recovery and standalone sealing (2026-12-02)
 
