@@ -212,3 +212,74 @@ anchor_state.publish_anchor(state, report["anchor_token"], expected=old, key=key
             assert build_append_consistency(
                 build_proof_nodes(candidate, token, key=key), initial, token, key=key,
             )
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_seal_recovers_and_verifies_in_same_write_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, compact: bool,
+) -> None:
+    from marketworld.benchmarks.profile import run_profile
+    from marketworld.storage import hybrid_writer
+    from marketworld.storage.incremental_anchor import audit_incremental_anchor
+
+    run_id = "profile-persisted"
+    source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
+    run_profile(source, pairs=20)
+    build_hybrid_direct(source, candidate, run_id, through_sequence=8, compact=compact)
+    key = b"t" * 32
+    old = create_incremental_anchor(source, candidate, run_id, key=key)
+    before = recover_hybrid(candidate)
+    checked = []
+    store_type = hybrid_writer._HybridWriteStore
+    original = store_type.verify_hash_chain
+
+    def observe(self, checked_run):
+        db = self._connection
+        assert db.in_transaction
+        checked.append((db.execute("PRAGMA query_only").fetchone()[0],
+                        db.execute("SELECT last_sequence FROM sealed_prefix").fetchone()[0]))
+        # The recovery phase is already inside BEGIN IMMEDIATE; even an
+        # uncooperative raw SQLite writer cannot change the verified snapshot.
+        with closing(sqlite3.connect(candidate, timeout=0)) as other:
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                other.execute("BEGIN IMMEDIATE")
+        return original(self, checked_run)
+
+    monkeypatch.setattr(store_type, "verify_hash_chain", observe)
+    report = seal_hybrid_hot(candidate, run_id, through_sequence=20, block_rows=4,
+                             anchor_token=old, key=key)
+    assert checked == [(1, 8), (0, 20)]
+    monkeypatch.setattr(store_type, "verify_hash_chain", original)
+    assert recover_hybrid(candidate) == before
+    token = report["anchor_token"]
+    assert isinstance(token, bytes)
+    assert audit_incremental_anchor(source, candidate, run_id, token, key=key)["verified"]
+
+
+def test_seal_recovery_failure_leaves_prefix_and_evidence_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.benchmarks.profile import run_profile
+    from marketworld.storage import hybrid_writer
+
+    run_id = "profile-persisted"
+    source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
+    run_profile(source, pairs=20)
+    build_hybrid_direct(source, candidate, run_id, through_sequence=8, compact=True)
+    before = recover_hybrid(candidate)
+    original = hybrid_writer._HybridWriteStore.verify_hash_chain
+
+    def reject(self, checked_run):
+        assert self._connection.in_transaction
+        assert self._connection.execute("PRAGMA query_only").fetchone()[0] == 1
+        assert original(self, checked_run)
+        return False
+
+    monkeypatch.setattr(hybrid_writer._HybridWriteStore, "verify_hash_chain", reject)
+    with pytest.raises(StorageError, match="hash chain"):
+        seal_hybrid_hot(candidate, run_id, through_sequence=20)
+    monkeypatch.setattr(hybrid_writer._HybridWriteStore, "verify_hash_chain", original)
+    with closing(sqlite3.connect(candidate)) as db:
+        assert db.execute("SELECT last_sequence FROM sealed_prefix").fetchone() == (8,)
+    assert recover_hybrid(candidate) == before
+    assert not candidate.with_name(candidate.name + ".writer-lock").exists()
