@@ -49,6 +49,10 @@ jobs:
           --target timeline-timestamp --workdir runtime/timeline-timestamp
           --pairs 5000 --repeats 5 --scenario mixed
       - run: python -m pytest -q tests/test_canonical_hash_fastpath.py tests/test_seal_source_reuse.py
+      - run: python -m pytest -q tests/test_prepared_seal.py
+      - run: >-
+          python -m marketworld.benchmarks.hashless_online_seal_compare
+          --workdir runtime/hashless-online --pairs 5000 --workload matched --repeats 3
       - run: >-
           MARKETWORLD_BLOCK_KERNEL=rust python -m marketworld.benchmarks.canonical_seal_compare
           --workdir runtime/canonical-seal --pairs 4000 --repeats 3
@@ -63,6 +67,7 @@ jobs:
             runtime/request-fingerprint/request-fingerprint-compare.json
             runtime/timeline-timestamp/timeline-timestamp-compare.json
             runtime/canonical-seal/canonical-seal.json
+            runtime/hashless-online/hashless-online-seal.json
           retention-days: 7
           if-no-files-found: warn
       - name: Publish diagnostic run pointer

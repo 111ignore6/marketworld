@@ -165,7 +165,7 @@ class GroupWriter:
     def seal(
         self, *, through_sequence: int, block_rows: int = 1024, codec: str = "deflate",
         anchor_token: bytes | None = None, key: bytes | None = None,
-        hot_preflight: bool = False,
+        hot_preflight: bool = False, omit_chain_hashes: bool = False,
     ) -> dict[str, int | bool | bytes]:
         """Seal while retaining the already recovered private manager.
 
@@ -175,8 +175,8 @@ class GroupWriter:
         must exclude all other writers and file replacement for the session.
         Returned anchor is committed but not yet published externally.
         """
-        if type(hot_preflight) is not bool:
-            raise ValueError("hot_preflight must be boolean")
+        if type(hot_preflight) is not bool or type(omit_chain_hashes) is not bool:
+            raise ValueError("seal options must be boolean")
         old = _validate_seal_request(through_sequence, block_rows, anchor_token, key)
         with self._lock:
             self._require_usable()
@@ -191,6 +191,7 @@ class GroupWriter:
                     report = _seal_in_transaction(
                         self._store, db, self._run_id, through_sequence=through_sequence,
                         block_rows=block_rows, codec=codec, old=old, key=key,
+                        omit_chain_hashes=omit_chain_hashes,
                     )
                     self._manager.get_run(self._run_id)
                     if checked is not None:
@@ -202,6 +203,7 @@ class GroupWriter:
 
     def prepare_seal(
         self, *, through_sequence: int, block_rows: int = 256, codec: str = "deflate",
+        omit_chain_hashes: bool = False,
     ) -> PreparedSeal:
         """Read-only candidate preparation without holding the writer lock."""
         with self._lock:
@@ -209,7 +211,7 @@ class GroupWriter:
             path = Path(self._store.path)
         return prepare_seal(
             path, self._run_id, through_sequence=through_sequence,
-            block_rows=block_rows, codec=codec,
+            block_rows=block_rows, codec=codec, omit_chain_hashes=omit_chain_hashes,
         )
 
     def publish_prepared(self, plan: PreparedSeal) -> dict[str, int | bool | bytes]:
@@ -223,6 +225,7 @@ class GroupWriter:
                     report = _seal_in_transaction(
                         self._store, db, self._run_id, through_sequence=plan.through,
                         block_rows=plan.block_rows, codec=plan.codec, old=None, key=None,
+                        omit_chain_hashes=plan.omit_chain_hashes,
                         prepared=plan,
                     )
                     self._manager.get_run(self._run_id)

@@ -1531,6 +1531,36 @@ These are 4k-action feasibility screens, not million-scale storage certification
 
 GitHub Actions run [46961481934](https://github.com/111ignore6/marketworld/actions/runs/46961481934) certified one million durable actions (500,000 matched pairs) on one deterministic source using direct V11 construction, Zstd, a 100% sealed prefix, hashless range blocks and a single-run fingerprint locator. Independent recovery and complete archive table digests matched exactly. The candidate is still an offline research format, not the online V10 writer.
 
+### Online V10 hashless-seal opt-in (Windows, 2026-12-03)
+
+`hashless_online_seal_compare.py --workload matched --pairs 5000 --repeats 3`
+compared three alternating runs from the same synthetic V10 source (10,000
+durable actions, 5,000 fills). Both arms used the same FULL/DELETE writer
+durability, Zstd, complete pre/post seal verification and independent recovery.
+The new opt-in writes hashless v2 ranges; recovery reconstructs every event
+hash from the full typed evidence and verifies each range digest and anchor.
+
+| Measure | Stored hashes | Reconstructed hashes | Change |
+|---|---:|---:|---:|
+| Retained database file family | 3,481,600 B | 3,444,736 B | -1.06% |
+| Seal wall time, median | 1.191 s | 1.328 s | +11.5% |
+| Seal CPU time, median | 1.172 s | 1.328 s | +13.3% |
+| Independent recovery, median | 0.715 s | 0.847 s | +18.4% |
+
+All six runs independently recovered the exact same state. This is a small
+storage trade-off, not progress that can be extrapolated to the 80% target.
+Keep the option explicit and disabled by default; measure it on larger and
+heterogeneous workloads before considering normal use. It does not change the
+schema version, locator layout or market evidence contract. Reproduction uses
+`python -m marketworld.benchmarks.hashless_online_seal_compare --workdir
+runtime/hashless-online --pairs 5000 --workload matched --repeats 3`.
+
+The 80% requirement remains: complete independently recoverable V10 persistent
+file family at or below 20% of matched V8 after equivalent checkpoint/close.
+The 80.4% result above remains an offline V11 research candidate. The next
+structural study is the single-run locator layout and its versioned online
+writer/recovery integration cost, including recovery time and peak resources.
+
 | Representation | File bytes | Change from V8 |
 |---|---:|---:|
 | V8 source | 331,878,400 | — |

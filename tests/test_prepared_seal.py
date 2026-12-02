@@ -37,6 +37,42 @@ def test_prepared_seal_allows_later_append(tmp_path: Path) -> None:
     assert recover_hybrid(path) == before
 
 
+@pytest.mark.parametrize("prepared", [False, True])
+def test_v10_hashless_online_seal_recovers_exactly(
+    tmp_path: Path, prepared: bool,
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    path, buyer, _ = candidate(tmp_path)
+    with closing(sqlite3.connect(path)) as db:
+        old_prefix = db.execute("SELECT last_sequence FROM sealed_prefix").fetchone()[0]
+    with open_group_writer(path, RUN) as writer:
+        writer.commit(tuple(
+            Submit(buyer, f"bid-{i}", f"bid-{i}", "ACME", Side.BUY, 100, 1)
+            for i in range(4)
+        ))
+        head = writer.checkpoint()
+        before = recover_hybrid(path)
+        if prepared:
+            plan = writer.prepare_seal(
+                through_sequence=head, block_rows=2, omit_chain_hashes=True,
+            )
+            assert plan.omit_chain_hashes is True
+            report = writer.publish_prepared(plan)
+        else:
+            report = writer.seal(
+                through_sequence=head, block_rows=2, omit_chain_hashes=True,
+            )
+        assert report["omitted_chain_hashes"] is True
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute(
+            "SELECT DISTINCT version FROM sealed_blocks WHERE first_sequence>?",
+            (old_prefix,),
+        ).fetchall() == [(2,)]
+    assert recover_hybrid(path) == before
+
+
 @pytest.mark.parametrize("kind", ["digest", "prefix", "source"])
 def test_prepared_publish_rejects_stale_or_tampered(
     tmp_path: Path, kind: str,

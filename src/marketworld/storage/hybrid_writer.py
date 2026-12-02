@@ -605,6 +605,7 @@ def _seal_in_transaction(
     store: _HybridWriteStore, db: sqlite3.Connection, run_id: str, *,
     through_sequence: int, block_rows: int, codec: str,
     old: PrefixAnchor | None, key: bytes | None,
+    omit_chain_hashes: bool = False,
     prepared: PreparedSeal | None = None,
 ) -> dict[str, int | bool | bytes]:
     """Rewrite verified evidence inside the caller's fenced write transaction."""
@@ -618,7 +619,7 @@ def _seal_in_transaction(
     if prepared is not None:
         if (prepared.through, prepared.block_rows, prepared.codec) != (
             through_sequence, block_rows, codec,
-        ):
+        ) or prepared.omit_chain_hashes != omit_chain_hashes:
             raise SealError("prepared seal settings differ")
         admit_prepared(prepared, reader)
     blocks = 0
@@ -626,7 +627,10 @@ def _seal_in_transaction(
         last = min(first + block_rows - 1, through_sequence)
         if prepared is None:
             keys: list[tuple[str, str, str, int]] = []
-            block = build_hot_range(db, run_id, first, last, codec=codec, identity_sink=keys)
+            block = build_hot_range(
+                db, run_id, first, last, codec=codec, identity_sink=keys,
+                omit_chain_hashes=omit_chain_hashes,
+            )
         else:
             block = prepared.blocks[blocks]
             keys = verify_prepared_block(db, block)
@@ -677,6 +681,7 @@ def _seal_in_transaction(
         "previous_prefix": prefix, "sealed_through": through_sequence,
         "head_sequence": head, "new_blocks": blocks,
         "reusable_free_page_bytes": free * size, "verified": True,
+        "omitted_chain_hashes": omit_chain_hashes,
     }
     if next_token is not None:
         report["anchor_token"] = next_token
@@ -702,6 +707,7 @@ def seal_hybrid_hot(
     path: Path, run_id: str, *, through_sequence: int,
     block_rows: int = 1024, codec: str = "deflate",
     anchor_token: bytes | None = None, key: bytes | None = None,
+    omit_chain_hashes: bool = False,
 ) -> dict[str, int | bool | bytes]:
     """Seal a standalone candidate's hot suffix, without a V8 source.
 
@@ -715,6 +721,7 @@ def seal_hybrid_hot(
             _recover_seal_start(store, db, run_id)
             report = _seal_in_transaction(
                 store, db, run_id, through_sequence=through_sequence,
-                block_rows=block_rows, codec=codec, old=old, key=key,
+                block_rows=block_rows, codec=codec,
+                omit_chain_hashes=omit_chain_hashes, old=old, key=key,
             )
         return report

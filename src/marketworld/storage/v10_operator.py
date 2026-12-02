@@ -45,6 +45,10 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
             sub.add_argument("--block-rows", type=int, default=1024)
             sub.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="deflate")
             sub.add_argument("--hot-preflight", action="store_true")
+            sub.add_argument(
+                "--omit-chain-hashes", action="store_true",
+                help="store compact ranges and reconstruct event hashes during verification",
+            )
 
 
 def inspect_v10(path: Path) -> dict[str, object]:
@@ -108,6 +112,7 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
         return dict(writer.seal(
             through_sequence=args.through_sequence, block_rows=args.block_rows,
             codec=args.codec, hot_preflight=args.hot_preflight,
+            omit_chain_hashes=args.omit_chain_hashes,
         ))
 
 

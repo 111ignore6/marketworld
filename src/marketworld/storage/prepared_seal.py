@@ -36,12 +36,14 @@ class PreparedSeal:
     through: int
     block_rows: int
     codec: str
+    omit_chain_hashes: bool
     blocks: tuple[RangeBlock, ...]
 
 
 def prepare_seal(
     path: Path, run_id: str, *, through_sequence: int,
     block_rows: int = 256, codec: str = "deflate",
+    omit_chain_hashes: bool = False,
 ) -> PreparedSeal:
     """Prepare compressed candidates in a separate read-only snapshot.
 
@@ -50,7 +52,8 @@ def prepare_seal(
     The caller must still own the cooperating writer when publishing.
     """
     if (type(block_rows) is not int or not 1 <= block_rows <= MAX_PREPARED_ROWS
-            or type(through_sequence) is not int or codec not in CODECS):
+            or type(through_sequence) is not int or codec not in CODECS
+            or type(omit_chain_hashes) is not bool):
         raise ValueError("invalid prepared seal settings")
     with closing(sqlite3.connect(
         path.resolve(strict=True).as_uri() + "?mode=ro", uri=True, isolation_level=None,
@@ -67,7 +70,10 @@ def prepare_seal(
         weight = 0
         for first in range(reader.prefix + 1, through_sequence + 1, block_rows):
             last = min(first + block_rows - 1, through_sequence)
-            block = _encode_range(db, run_id, first, last, previous, codec, DEFAULT_BLOCK_BYTES)
+            block = _encode_range(
+                db, run_id, first, last, previous, codec, DEFAULT_BLOCK_BYTES,
+                omit_chain_hashes=omit_chain_hashes,
+            )
             weight += block_weight(block)
             if weight > MAX_PREPARED_BYTES:
                 raise SealError("prepared seal byte budget exceeded")
@@ -75,7 +81,8 @@ def prepare_seal(
             previous = block.head_hash
         return PreparedSeal(
             run_id, reader.version, reader.prefix, reader.prefix_hash,
-            reader.head, reader.head_hash, through_sequence, block_rows, codec, tuple(blocks),
+            reader.head, reader.head_hash, through_sequence, block_rows, codec,
+            omit_chain_hashes, tuple(blocks),
         )
 
 
@@ -92,6 +99,7 @@ def admit_prepared(plan: PreparedSeal, reader: EvidenceReader) -> None:
         or not reader.prefix < plan.through <= plan.source_head <= reader.head
         or plan.through - reader.prefix > MAX_PREPARED_ROWS
         or not 1 <= plan.block_rows <= MAX_PREPARED_ROWS or plan.codec not in CODECS
+        or type(plan.omit_chain_hashes) is not bool
     ):
         raise SealError("stale or invalid prepared seal boundary")
     anchor = reader.timeline_at(plan.source_head)
@@ -109,6 +117,7 @@ def admit_prepared(plan: PreparedSeal, reader: EvidenceReader) -> None:
             or block.last_sequence < expected or block.previous_hash != previous
             or block.codec != plan.codec or block.timeline_raw_bytes < 0
             or block.trades_raw_bytes < 0
+            or (block.version == 2) != plan.omit_chain_hashes
         ):
             raise SealError("invalid prepared seal coverage")
         weight += block_weight(block)
