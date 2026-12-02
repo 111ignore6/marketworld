@@ -419,16 +419,11 @@ def _seal_in_transaction(
     blocks = 0
     for first in range(prefix + 1, through_sequence + 1, block_rows):
         last = min(first + block_rows - 1, through_sequence)
-        block = build_hot_range(db, run_id, first, last, codec=codec)
+        keys: list[tuple[str, str, str, int]] = []
+        block = build_hot_range(db, run_id, first, last, codec=codec, identity_sink=keys)
         db.execute(
             f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
             astuple(block),
-        )
-        keys = db.execute(
-            "SELECT run_id,participant_id,action_id,sequence FROM timeline "
-            "WHERE run_id=? AND sequence BETWEEN ? AND ? "
-            "AND participant_id IS NOT NULL AND action_id IS NOT NULL "
-            "ORDER BY sequence", (run_id, first, last),
         )
         if reader.version == VERSION:
             db.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)

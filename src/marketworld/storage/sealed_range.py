@@ -232,6 +232,7 @@ def build_range(
 def build_hot_range(
     connection: sqlite3.Connection, run_id: str, first: int, last: int,
     *, codec: str = "deflate", byte_budget: int = DEFAULT_BLOCK_BYTES,
+    identity_sink: list[tuple[str, str, str, int]] | None = None,
 ) -> RangeBlock:
     """Encode the next contiguous hybrid hot range in the caller's transaction."""
     if not connection.in_transaction:
@@ -253,12 +254,16 @@ def build_hot_range(
         or not isinstance(row[1], bytes) or len(row[1]) != 32
     ):
         raise SealError("hybrid range does not extend the sealed anchor")
-    return _encode_range(connection, run_id, first, last, row[1], codec, byte_budget)
+    return _encode_range(
+        connection, run_id, first, last, row[1], codec, byte_budget,
+        identity_sink=identity_sink,
+    )
 
 
 def _encode_range(
     connection: sqlite3.Connection, run_id: str, first: int, last: int,
     previous: bytes | None, codec: str, byte_budget: int,
+    *, identity_sink: list[tuple[str, str, str, int]] | None = None,
 ) -> RangeBlock:
     old_limit = connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, byte_budget)
     try:
@@ -303,6 +308,14 @@ def _encode_range(
                 or tuple(map(type, source)) != tuple(map(type, restored))
             ):
                 raise SealError("range encoding changed source evidence")
+    if identity_sink is not None:
+        # The block has now passed the exact typed source roundtrip.
+        # Reuse these same bounded source rows for the locator insertion.
+        for source in timeline:
+            if source[4] is not None and source[5] is not None:
+                if not isinstance(source[4], str) or not isinstance(source[5], str):
+                    raise SealError("invalid source action identity")
+                identity_sink.append((run_id, source[4], source[5], cast(int, source[1])))
     return block
 
 

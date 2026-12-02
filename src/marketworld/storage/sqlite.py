@@ -6,11 +6,18 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from hashlib import sha256
+from json.encoder import encode_basestring
 from pathlib import Path
 from threading import RLock
 from typing import Any
 
 DEFAULT_CHECKPOINT_RETENTION = 2
+
+# JSONEncoder.encode creates its traversal state per call. Keep configuration
+# fixed and share the encoder instead of allocating a new one for every event.
+_CANONICAL_ENCODER = json.JSONEncoder(
+    sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+)
 
 
 class StorageError(RuntimeError):
@@ -1170,7 +1177,7 @@ class SQLiteStore:
                 row["response_json"],
             )
         elif int(row["hash_version"]) in (2, 3, 4):
-            trades_json = self._canonical_json(trades) if is_action else None
+            trades_json = (self._canonical_json(trades) if trades else "[]") if is_action else None
             hash_version = int(row["hash_version"])
             if hash_version == 4:
                 payload_blob = row["payload_blob"]
@@ -1409,9 +1416,7 @@ class SQLiteStore:
 
     @staticmethod
     def _canonical_json(value: Mapping[str, object] | Sequence[object]) -> str:
-        return json.dumps(
-            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
-        )
+        return _CANONICAL_ENCODER.encode(value)
 
     @staticmethod
     def _now() -> str:
@@ -1735,9 +1740,19 @@ class SQLiteStore:
         request_hash_blob: bytes,
     ) -> bytes:
         """Bind action identity and the compact request fingerprint bytes."""
-        identity = SQLiteStore._canonical_json(
-            [run_id, participant_id, action_id]
-        ).encode("utf-8")
+        # The hot path is a fixed JSON array of three strings. Reuse the
+        # standard C string escaper (same Unicode/control escaping) rather
+        # than instantiate a general JSON traversal. Retain the old path for
+        # non-string legacy values and malformed evidence.
+        if type(run_id) is str and type(participant_id) is str and type(action_id) is str:
+            identity = (
+                "[" + encode_basestring(run_id) + "," + encode_basestring(participant_id)
+                + "," + encode_basestring(action_id) + "]"
+            ).encode("utf-8")
+        else:
+            identity = SQLiteStore._canonical_json(
+                [run_id, participant_id, action_id]
+            ).encode("utf-8")
         return sha256(
             b"marketworld-action-v4\x00" + event_digest + identity
             + b"\x00" + request_hash_blob
