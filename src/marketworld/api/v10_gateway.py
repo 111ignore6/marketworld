@@ -24,11 +24,17 @@ from marketworld.participants.service import (
     RunManager,
     RunNotFoundError,
 )
+from marketworld.runs.experiment import AdvanceResult, RunStatus
 from marketworld.storage.action_locator import FINGERPRINT_VERSION
 from marketworld.storage.hybrid_writer import _HybridWriteStore, _operator_store
+from marketworld.storage.sealed_range import SealError
 from marketworld.storage.sqlite import StorageError
 
 _T = TypeVar("_T")
+
+
+class ControlConflict(RuntimeError):
+    """Operator request conflicts with the committed run status or clock."""
 
 
 class V10Gateway:
@@ -48,9 +54,9 @@ class V10Gateway:
             raise StorageError("V10 gateway requires restart")
         if not db.in_transaction:
             raise StorageError("V10 gateway requires a pinned transaction")
+        self._manager.get_run(self._run_id)
         if db.execute("PRAGMA data_version").fetchone()[0] != self._data_version:
             raise StorageError("external database commit detected")
-        self._manager.get_run(self._run_id)
 
     def _read(self, operation: Callable[[], _T]) -> _T:
         with self._lock:
@@ -58,6 +64,9 @@ class V10Gateway:
                 with self._store.snapshot():
                     self._check()
                     return operation()
+            except SealError as exc:
+                self._usable = False
+                raise StorageError("V10 evidence unavailable") from exc
             except (
                 AuthenticationError, AuthorizationError, ReceiptNotFoundError,
                 OpenOrderNotFoundError, RunNotFoundError, FillFeedUnavailableError, ValueError,
@@ -73,7 +82,7 @@ class V10Gateway:
                 with self._store.action_group():
                     self._check()
                     return operation()
-            except (AuthorizationError, IdempotencyConflictError, RunNotFoundError):
+            except (AuthorizationError, IdempotencyConflictError, RunNotFoundError, ControlConflict):
                 # These are checked before command execution by RunManager.
                 raise
             except Exception as exc:
@@ -121,6 +130,47 @@ class V10Gateway:
         return self._write(lambda: self._manager.cancel_order(
             principal, action_id, order_id, expected_revision,
         ))
+
+
+    def status(self) -> dict[str, object]:
+        def read() -> dict[str, object]:
+            run = self._manager.get_run(self._run_id)
+            return {
+                "run_id": self._run_id,
+                "status": run.status.value,
+                "current_tick": run.current_tick,
+                "duration_ticks": run.config.duration_ticks,
+                "market_revision": run.market_revision,
+                "checkpoint": self._manager.checkpoint_status(self._run_id),
+            }
+        return self._read(read)
+
+    def advance(self, until_tick: int, max_events: int) -> AdvanceResult:
+        def write() -> AdvanceResult:
+            run = self._manager.get_run(self._run_id)
+            if run.status is not RunStatus.RUNNING:
+                raise ControlConflict("experiment is not running")
+            if not run.current_tick <= until_tick <= run.config.duration_ticks:
+                raise ControlConflict("target tick outside the committed run range")
+            return self._manager.advance_run(self._run_id, until_tick, max_events)
+        return self._write(write)
+
+    def pause(self) -> None:
+        def write() -> None:
+            if self._manager.get_run(self._run_id).status is not RunStatus.RUNNING:
+                raise ControlConflict("experiment is not running")
+            self._manager.pause_run(self._run_id)
+        self._write(write)
+
+    def resume(self) -> None:
+        def write() -> None:
+            if self._manager.get_run(self._run_id).status is not RunStatus.PAUSED:
+                raise ControlConflict("experiment is not paused")
+            self._manager.resume_run(self._run_id)
+        self._write(write)
+
+    def checkpoint(self) -> int:
+        return self._write(lambda: self._manager.checkpoint_run(self._run_id))
 
 
 @contextmanager
