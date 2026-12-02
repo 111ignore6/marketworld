@@ -1,0 +1,161 @@
+"""Initialize a single authoritative V10 run without a retained V8 database."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.participants.service import RunManager
+from marketworld.runs.experiment import ExperimentConfig
+from marketworld.scenarios.events import ScenarioEvent
+from marketworld.storage.archive import _destination, _publish
+from marketworld.storage.hybrid_direct import build_hybrid_direct
+from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.sqlite import SQLiteStore, StorageError
+
+Identifier = Annotated[str, Field(min_length=1, max_length=128)]
+Amount = Annotated[int, Field(ge=0, le=2**63 - 1)]
+Positive = Annotated[int, Field(ge=1, le=2**63 - 1)]
+MAX_MANIFEST_BYTES = 4 * 1024 * 1024
+
+
+class InstrumentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    instrument_id: Identifier
+    name: Annotated[str, Field(min_length=1, max_length=256)]
+    lot_size: Positive = 1
+    min_price_ticks: Positive = 1
+    max_price_ticks: Positive = 2_147_483_647
+    initial_price_ticks: Positive | None = None
+
+
+class ParticipantInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    participant_id: Identifier
+    cash_minor: Amount = 0
+    positions: dict[Identifier, Amount] = Field(default_factory=dict, max_length=512)
+    scopes: list[str] = Field(
+        default_factory=lambda: [RunManager.OBSERVATION_SCOPE, RunManager.TRADING_SCOPE],
+        min_length=1, max_length=2,
+    )
+
+
+class EventInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    event_id: Identifier
+    event_type: Identifier
+    schema_version: Positive = 1
+    tick: Amount
+    payload: dict[str, object]
+
+
+class InitManifest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    run_id: Identifier
+    seed: int = Field(ge=0, lt=2**256)
+    duration_ticks: Positive
+    fee_bps: int = Field(default=0, ge=0, le=10000)
+    equity_sample_interval_ticks: Positive | None = None
+    instruments: list[InstrumentInput] = Field(min_length=1, max_length=512)
+    participants: list[ParticipantInput] = Field(min_length=1, max_length=1024)
+    events: list[EventInput] = Field(default_factory=list, max_length=10000)
+
+
+def read_manifest(path: Path) -> InitManifest:
+    with path.open("rb") as stream:
+        data = stream.read(MAX_MANIFEST_BYTES + 1)
+    if len(data) > MAX_MANIFEST_BYTES:
+        raise ValueError("V10 initialization manifest exceeds byte limit")
+    return InitManifest.model_validate_json(data)
+
+
+def initialize_v10(
+    output: Path, manifest: InitManifest, *, codec: str = "deflate",
+) -> dict[str, object]:
+    """Create, start and verify one run, then publish only its V10 file.
+
+    Reuse the existing genesis writer in a private disposable workspace.
+    No historical trading workload is copied and no V8 source is retained.
+    A process crash may leave the private workspace for operator cleanup.
+    """
+    instruments = tuple(
+        InstrumentSpec(**item.model_dump()) for item in manifest.instruments
+    )
+    config = ExperimentConfig(
+        manifest.run_id, manifest.seed, instruments, manifest.duration_ticks,
+        manifest.fee_bps, manifest.equity_sample_interval_ticks,
+    )
+    instrument_ids = {item.instrument_id for item in manifest.instruments}
+    participant_ids = {item.participant_id for item in manifest.participants}
+    if len(instrument_ids) != len(instruments):
+        raise ValueError("duplicate instrument identity")
+    if len(participant_ids) != len(manifest.participants):
+        raise ValueError("duplicate participant identity")
+    for item in manifest.participants:
+        if not item.positions.keys() <= instrument_ids:
+            raise ValueError("unknown initial position instrument")
+        if len(set(item.scopes)) != len(item.scopes):
+            raise ValueError("duplicate participant scope")
+    output = _destination(output)
+
+    def check_sidecars() -> None:
+        for suffix in ("-wal", "-shm", "-journal", ".writer-lock"):
+            path = output.with_name(output.name + suffix)
+            if path.exists() or path.is_symlink():
+                raise FileExistsError("existing V10 output sidecar or writer lock")
+
+    check_sidecars()
+    tokens: dict[str, str] = {}
+    with TemporaryDirectory(prefix=".mw-init-", dir=output.parent) as directory:
+        source = Path(directory) / "genesis.db"
+        staged = Path(directory) / "v10.db"
+        store = SQLiteStore(source)
+        try:
+            manager = RunManager(store, checkpoint_interval_events=None)
+            manager.create_run(config)
+            for item in manifest.participants:
+                tokens[item.participant_id] = manager.register_participant(
+                    config.run_id, item.participant_id, item.cash_minor,
+                    item.positions, tuple(item.scopes),
+                )
+            for event in manifest.events:
+                manager.schedule_scenario_event(config.run_id, ScenarioEvent(
+                    event.event_id, event.event_type, event.schema_version,
+                    event.tick, event.payload,
+                ))
+            manager.start_run(config.run_id)
+            head = manager.checkpoint_run(config.run_id)
+            expected = _state_fingerprint(
+                manager.get_run(config.run_id).export_state(include_journal=False),
+            )
+        finally:
+            store.close()
+        build_hybrid_direct(
+            source, staged, config.run_id, through_sequence=head, codec=codec, compact=True,
+        )
+        report = recover_hybrid(staged)
+        recovered = report["runs"][config.run_id]
+        if (
+            not report["verified"] or recovered["head_sequence"] != head
+            or recovered["state_fingerprint"] != expected or recovered["status"] != "running"
+        ):
+            raise StorageError("V10 genesis recovery differs from initialized state")
+        check_sidecars()
+        _publish(staged, output)
+    return {
+        "version": 10, "run_id": config.run_id, "database": str(output),
+        "head_sequence": head, "verified": True,
+        "database_bytes": output.stat().st_size,
+        "retained_v8_source": False,
+        "participant_tokens": tokens,
+        "warning": "Save these tokens securely now; only their hashes are stored.",
+    }
