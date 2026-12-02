@@ -173,3 +173,9 @@ sizes miss at least 1,049,226 B of observed transient workspace for that run.
 Eight groups per forced flush was the configured interval; forced flushes took
 28.4 ms in total. The single interior sample does not bound the maximum.
 [Ubuntu report](storage-lab-rocks-compaction-ubuntu-46877101888.json).
+
+The Windows forced-flush arm of run 46877101888 also passed. It merged 10 SSTs
+into one in 24.5 ms, with 1,647,790 B before, 1,648,672 B at the interior sample,
+and 1,607,894 B after. Its single 10 ms sample captured less transient space than
+Ubuntu's, so the difference does not establish a platform peak ratio.
+[Windows report](storage-lab-rocks-compaction-windows-46877101888.json).

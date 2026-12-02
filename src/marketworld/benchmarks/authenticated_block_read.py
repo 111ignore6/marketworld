@@ -5,10 +5,12 @@ import json
 import platform
 import sqlite3
 import statistics
+import sys
 import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
+from random import Random
 
 from marketworld.benchmarks.profile import run_profile
 from marketworld.storage.anchor_proof import _peak, build_proof_nodes, read_authenticated_block
@@ -62,10 +64,41 @@ def main() -> None:
                     "full_peak_payload_bytes": full_payload,
                     "wall_seconds_median": {k: statistics.median(v) for k, v in timings.items()},
                 })
+        sample_order = list(nodes.starts)
+        shuffled = sample_order.copy()
+        Random(42).shuffle(shuffled)
+        sweeps = {}
+        for label, sequence_order in (("sequential", sample_order), ("random", shuffled)):
+            sweep_times: dict[str, list[float]] = {"scan": [], "nodes": []}
+            for index, sequence in enumerate(sequence_order):
+                results = {}
+                for arm in list(sweep_times)[::1 if index % 2 == 0 else -1]:
+                    start = time.perf_counter()
+                    results[arm] = read_authenticated_block(
+                        candidate, sequence, token, key=key,
+                        nodes=nodes if arm == "nodes" else None,
+                    )
+                    sweep_times[arm].append(time.perf_counter() - start)
+                if results["scan"] != results["nodes"]:
+                    raise RuntimeError("indexed proof differs from scan in directory sweep")
+            sweeps[label] = {
+                arm: {
+                    "requests": len(values),
+                    "median_seconds": statistics.median(values),
+                    "p95_seconds": sorted(values)[(95 * len(values) + 99) // 100 - 1],
+                    "total_seconds": sum(values),
+                }
+                for arm, values in sweep_times.items()
+            }
+        node_object_bytes = (
+            sys.getsizeof(nodes) + sys.getsizeof(nodes.starts) + sys.getsizeof(nodes.levels)
+            + sum(map(sys.getsizeof, nodes.starts)) + sum(map(sys.getsizeof, nodes.levels))
+        )
         result = {"system": platform.system(), "sqlite": sqlite3.sqlite_version,
                   "python": platform.python_version(), "blocks": anchor.block_count,
                   "database_bytes": candidate.stat().st_size, "samples": samples,
-                  "node_digest_bytes": nodes.digest_bytes, "node_build_seconds": build_seconds}
+                  "node_digest_bytes": nodes.digest_bytes, "node_build_seconds": build_seconds,
+                  "node_object_bytes": node_object_bytes, "directory_sweeps": sweeps}
     print(json.dumps(result, indent=2))
 
 

@@ -1,0 +1,94 @@
+{
+  "system": "Windows",
+  "sqlite": "3.42.0",
+  "python": "3.12.0",
+  "blocks": 250,
+  "database_bytes": 2854912,
+  "samples": [
+    {
+      "sequence": 1,
+      "ordinal": 0,
+      "peak_headers": 128,
+      "peak_offset": 0,
+      "sibling_bytes": 224,
+      "target_payload_bytes": 5604,
+      "full_peak_payload_bytes": 661907,
+      "wall_seconds_median": {
+        "scan": 0.0028292000060901046,
+        "nodes": 0.0014262499753385782
+      }
+    },
+    {
+      "sequence": 8000,
+      "ordinal": 124,
+      "peak_headers": 128,
+      "peak_offset": 0,
+      "sibling_bytes": 224,
+      "target_payload_bytes": 5163,
+      "full_peak_payload_bytes": 661907,
+      "wall_seconds_median": {
+        "scan": 0.0028955000161658973,
+        "nodes": 0.0012968999799340963
+      }
+    },
+    {
+      "sequence": 8193,
+      "ordinal": 128,
+      "peak_headers": 64,
+      "peak_offset": 128,
+      "sibling_bytes": 192,
+      "target_payload_bytes": 5169,
+      "full_peak_payload_bytes": 330916,
+      "wall_seconds_median": {
+        "scan": 0.0030498499982059,
+        "nodes": 0.0014639000000897795
+      }
+    },
+    {
+      "sequence": 16000,
+      "ordinal": 249,
+      "peak_headers": 2,
+      "peak_offset": 248,
+      "sibling_bytes": 32,
+      "target_payload_bytes": 5164,
+      "full_peak_payload_bytes": 10332,
+      "wall_seconds_median": {
+        "scan": 0.005283750011585653,
+        "nodes": 0.0014951999764889479
+      }
+    }
+  ],
+  "node_digest_bytes": 15808,
+  "node_build_seconds": 0.0036970999790355563,
+  "node_object_bytes": 25272,
+  "directory_sweeps": {
+    "sequential": {
+      "scan": {
+        "requests": 250,
+        "median_seconds": 0.0032040500082075596,
+        "p95_seconds": 0.0049174000159837306,
+        "total_seconds": 0.8481787997297943
+      },
+      "nodes": {
+        "requests": 250,
+        "median_seconds": 0.0015608499816153198,
+        "p95_seconds": 0.0020170999923720956,
+        "total_seconds": 0.39817690034396946
+      }
+    },
+    "random": {
+      "scan": {
+        "requests": 250,
+        "median_seconds": 0.004717499978141859,
+        "p95_seconds": 0.0077056000009179115,
+        "total_seconds": 1.1786107997759245
+      },
+      "nodes": {
+        "requests": 250,
+        "median_seconds": 0.0021875000093132257,
+        "p95_seconds": 0.002838200016412884,
+        "total_seconds": 0.5304558994830586
+      }
+    }
+  }
+}
