@@ -748,3 +748,28 @@ Async versus thread wait +0.70%; WAL versus async DELETE +16.44% with about 14.6
 Writer phase median aggregate wall time for async DELETE: lock 0.054 ms, begin/fence 170.625 ms, action execution (including storage queries and inserts) 547.986 ms, commit/cleanup 263.015 ms, auth 1.779 ms (subset of action execution). Median writer execution 1.0101 s vs median whole workload 1.0665 s (~94.7% ratio of medians, not a causal decomposition). WAL commit/cleanup median 125.899 ms. Phase medians need not sum exactly; queue wait sums overlap across requests. Results do not isolate Python CPU from SQL inside actions, or represent production transport latency. The main opportunity in this workload is writer-side action/transaction costs, not simply changing wire protocols. Windows pipeline results pending at entry time.
 
 A separate typed-codec lab added in `edfc330` compares JSON+Pydantic, Pydantic direct JSON, msgspec JSON and msgspec MessagePack on 30k valid order records with exact normalized field equality. msgspec installed only in the specialty job; no production dependency. Coercion/error semantics and real HTTP overhead are explicitly excluded. The six B023 loop-closure Ruff diagnostics in the benchmark monitor were fixed by binding the monitor inputs in the same commit. New Linux quality success observed on `edfc330`; final Windows quality and codec results still pending. Do not add transport stacks based on isolated decode speed alone.
+
+
+## Exact identity probe reuse and new technology screening (2026-12-02)
+
+Baseline quality [46919749162](https://github.com/111ignore6/marketworld/actions/runs/46919749162) at `8b738c7` is fully green: 502 passed, 26 skipped, one warning, 118 checked source files on both platforms. HTTP/codec specialty [46919749240](https://github.com/111ignore6/marketworld/actions/runs/46919749240) succeeded on both, 30 tests per platform. Typed decoding 30k valid orders, median decodes/s:
+
+| Platform | JSON + Pydantic | Pydantic JSON | msgspec JSON | msgspec MessagePack |
+|---|---:|---:|---:|---:|
+| Linux | 238588 | 668913 | 4140715 | 5028813 |
+| Windows | 189843 | 538261 | 2810239 | 3278975 |
+
+JSON bytes 3547780, MessagePack 2821706 (-20.46%), exact normalized fields. Valid input microbenchmark only, no equivalent malformed input/coercion semantics, no production msgspec dependency. Pipeline repeat medians thread/async DELETE/async WAL actions/s Linux 214.421/183.360/261.714, Windows 288.137/298.468/333.500. WAL versus async DELETE +42.73%/+11.74%; sampled peak bytes 270928 -> 3991760 / 258624 -> 4004120. Hosted runner variability is substantial; async waiting is not a proven consistent throughput gain. Keep production DELETE/FULL, not an automatic WAL switch.
+
+`1903b55` reuses the exact absence lookup only inside the current active healthy write group, bound to run, participant, action and expected head. Consumed once; invalidated at cache/transaction boundaries. Without proof, the writer still checks both sealed and hot identity, and the base head/anchor check and UNIQUE constraint remain. Positive receipt lookup reuses the original row and reader, checks predecessor and reads original fills; no altered receipt fields. Multi-fill insertion uses executemany. `b145cf8` adds boundary, cross-tier retry and wrong-key regressions, plus controlled same-code probe comparison. [46921888512](https://github.com/111ignore6/marketworld/actions/runs/46921888512) Linux passed 31 tests and all paired samples: 2,000 matched pairs, 32-action FULL/DELETE groups, 3 alternating repeats. Control discards proof; both arms share other optimizations. Lookup 4000 + persistence probe 4000 -> lookup 4000 + persistence probe 0; median actions/s 3535.221 -> 3886.653 (+9.94%), final database 1183744 bytes in both, exact semantic recovery equality. No HTTP or million-action claim. [46921888460](https://github.com/111ignore6/marketworld/actions/runs/46921888460) Linux quality green: 505 passed, 26 skipped, 1 warning; 119 source files strict Mypy. Latest Windows results pending at entry time.
+
+Isolated development-container SQLite 3.46.1 WAL budget screening (not MarketWorld, filesystem-dependent): 4096 synthetic unique events, 32 per FULL transaction; identity SELECT, event insert, rolling SHA256 head UPDATE, two indexes. Three rotated runs per arm; identical row count and digest, integrity_check, checkpoint on close. WAL variants use journal_size_limit=0 and autocheckpoint 64/256/1000 pages. Median actions/s and sampled database-family peak after commit (not transient peak):
+
+| Mode | actions/s | peak bytes | final bytes |
+|---|---:|---:|---:|
+| DELETE | 16567.41 | 921600 | 921600 |
+| WAL 64 pages | 28522.54 | 1296432 | 921600 |
+| WAL 256 pages | 36850.20 | 1996904 | 921600 |
+| WAL 1000 pages | 38572.26 | 4951568 | 921600 |
+
+256 pages retained 95.5% of 1000-page throughput and lowered sampled peak by 59.7% in the synthetic lab. This is a screening result only. Next validate bounded WAL with real V10, long readers, abrupt exit and reopening before any production decision. SQLite journal_size_limit controls retained file size on reset, not a hard bound on active WAL. Official references https://sqlite.org/wal.html and https://sqlite.org/pragma.html. Consider SQLite statement counters/scanstatus (https://www.sqlite.org/c3ref/stmt_status.html) and APSW only as profiling lab alternatives; adopt native Rust/C++ batch execution only on measured bottlenecks with exact differential checks. No new engine or format.
