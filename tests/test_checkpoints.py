@@ -1,11 +1,15 @@
+import json
 from copy import deepcopy
+from io import BytesIO
 
 import pytest
 
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Order, Side
 from marketworld.runs.checkpoint import (
+    ZSTD_CHECKPOINT_COMPRESSION,
     CheckpointError,
+    checkpoint_uncompressed_size,
     decode_checkpoint,
     encode_checkpoint,
     restore_run_state,
@@ -110,6 +114,54 @@ def test_checkpoint_is_deterministic_and_rejects_opaque_pending_callbacks() -> N
     run.schedule_event(12, "non-durable-test-callback", lambda _: None)
     with pytest.raises(CheckpointError, match="opaque callback"):
         run.export_state()
+
+
+def test_zstandard_checkpoint_round_trip_is_deterministic_and_bounded() -> None:
+    pytest.importorskip("zstandard")
+    state: dict[str, object] = {
+        "large_integer": 2**100,
+        "unicode": "MarketWorld 市场状态",
+        "nested": {"sequence": 7, "values": [None, True, "value"]},
+    }
+
+    first = encode_checkpoint(state, ZSTD_CHECKPOINT_COMPRESSION)
+    second = encode_checkpoint(state, ZSTD_CHECKPOINT_COMPRESSION)
+
+    assert first == second
+    assert decode_checkpoint(first) == state
+    assert decode_checkpoint(first, ZSTD_CHECKPOINT_COMPRESSION) == state
+    canonical = json.dumps(
+        state, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")
+    assert checkpoint_uncompressed_size(first, ZSTD_CHECKPOINT_COMPRESSION) == len(
+        canonical
+    )
+    with pytest.raises(CheckpointError, match="not finite JSON"):
+        encode_checkpoint({"not_finite": float("nan")}, ZSTD_CHECKPOINT_COMPRESSION)
+    with pytest.raises(CheckpointError):
+        decode_checkpoint(first[:-1], ZSTD_CHECKPOINT_COMPRESSION)
+    with pytest.raises(CheckpointError):
+        decode_checkpoint(first + b"trailing", ZSTD_CHECKPOINT_COMPRESSION)
+    corrupted = bytearray(first)
+    corrupted[-1] ^= 1
+    with pytest.raises(CheckpointError):
+        decode_checkpoint(bytes(corrupted), ZSTD_CHECKPOINT_COMPRESSION)
+    undersized = first[:8] + (1).to_bytes(4, "big") + first[12:]
+    with pytest.raises(CheckpointError):
+        decode_checkpoint(undersized, ZSTD_CHECKPOINT_COMPRESSION)
+
+    zstandard = pytest.importorskip("zstandard")
+    parameters = zstandard.ZstdCompressionParameters.from_level(
+        3, window_log=27, write_checksum=1,
+    )
+    output = BytesIO()
+    with zstandard.ZstdCompressor(
+        compression_params=parameters,
+    ).stream_writer(output, closefd=False) as writer:
+        writer.write(b"{}")
+    oversized_window = first[:8] + (2).to_bytes(4, "big") + output.getvalue()
+    with pytest.raises(CheckpointError, match="window budget"):
+        decode_checkpoint(oversized_window, ZSTD_CHECKPOINT_COMPRESSION)
 
 
 def test_checkpoint_rejects_configuration_and_state_tampering() -> None:

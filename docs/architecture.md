@@ -58,9 +58,18 @@ inconsistent receipts or transition results.
 ## Versioned state checkpoints
 
 `ExperimentRun.export_state()` and `ExperimentRun.from_state()` implement
-checkpoint schema v1 using canonical JSON and zlib (`zlib-json-v1`); pickle is
-not used. The in-memory public export remains self-contained and includes the
-balanced accounting journal. Durable SQLite checkpoints use a compact variant:
+checkpoint schema v1 using canonical JSON; pickle is not used. Historical
+SQLite checkpoints retain the zlib codec (`zlib-json-v1`). When the optional
+Storage Next Zstandard package is available, new durable checkpoints use
+`zstd-json-v1` at level 3. The Zstandard frame has a checksum and a bounded
+versioned header; the writer declares the exact JSON input size so Zstandard
+can select a matching frame window, and readers enforce the 64 MiB
+expansion/window limit and reject trailing data.
+Both codecs remain readable. If Zstandard is absent, new
+checkpoints use zlib and older Zstandard snapshots can be skipped in favor of
+an earlier usable snapshot or verified full replay. The in-memory public
+export remains self-contained and includes the balanced accounting journal.
+Durable SQLite checkpoints use a compact variant:
 they persist instrument marks and halts, order-book state, historical order-ID
 deduplication, current ledger accounts and reservations, market revision,
 logical clock and pending typed scenario events, Python RNG stream states,

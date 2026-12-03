@@ -16,9 +16,10 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
 from marketworld.runs.checkpoint import (
-    CHECKPOINT_COMPRESSION,
     DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
+    SUPPORTED_CHECKPOINT_COMPRESSIONS,
     CheckpointError,
+    checkpoint_compression,
     decode_checkpoint,
     encode_checkpoint,
     restore_run_state,
@@ -403,13 +404,14 @@ class RunManager:
                 "base_hash": base_hash,
                 "run_state": run.export_state(include_journal=False),
             }
-            state_blob = encode_checkpoint(envelope)
+            compression = checkpoint_compression()
+            state_blob = encode_checkpoint(envelope, compression)
             try:
                 sequence = self._store.record_checkpoint(
                     run_id,
                     run.current_tick,
                     run.status.value,
-                    CHECKPOINT_COMPRESSION,
+                    compression,
                     state_blob,
                     expected_head=base_sequence,
                 )
@@ -1033,7 +1035,7 @@ class RunManager:
             blob = cast(bytes, checkpoint["state_blob"])
             state_hash = cast(bytes, checkpoint["state_hash"])
             compression = str(checkpoint["compression"])
-            if sequence <= 1 or compression != CHECKPOINT_COMPRESSION:
+            if sequence <= 1 or compression not in SUPPORTED_CHECKPOINT_COMPRESSIONS:
                 return None
             marker = self._store.timeline_record(run_id, sequence, include_trades=False)
             base_record = self._store.timeline_record(
@@ -1065,7 +1067,7 @@ class RunManager:
             ):
                 return None
 
-            envelope = decode_checkpoint(blob)
+            envelope = decode_checkpoint(blob, compression)
             if (
                 envelope.get("format") != "marketworld-run-checkpoint-v1"
                 or envelope.get("base_sequence") != base_sequence

@@ -1,0 +1,110 @@
+{
+  "schema": "marketworld-checkpoint-codec-screen-v1",
+  "source_sha256": "7681580c61adcdee7aae464269d1abbf0df95a2ac3d6b1ad217453a6f349b493",
+  "source_database_bytes": 1351680,
+  "software": {
+    "python": "3.13.0",
+    "zstandard": "0.25.0"
+  },
+  "checkpoint_count": 2,
+  "canonical_json_bytes": 706814,
+  "repeats": 5,
+  "methods": {
+    "zlib-json-v1": {
+      "checkpoint_blob_bytes": 384787,
+      "saving_vs_legacy_fraction": 0.0,
+      "median_encode_seconds_per_checkpoint": 0.02245205,
+      "median_decode_seconds_per_checkpoint": 0.0021686,
+      "exact_state_round_trip": true
+    },
+    "zstd-json-v1-level3": {
+      "checkpoint_blob_bytes": 360308,
+      "saving_vs_legacy_fraction": 0.06361701408831377,
+      "median_encode_seconds_per_checkpoint": 0.0087618,
+      "median_decode_seconds_per_checkpoint": 0.00125075,
+      "exact_state_round_trip": true
+    },
+    "zstd-json-v1-level9": {
+      "checkpoint_blob_bytes": 355889,
+      "saving_vs_legacy_fraction": 0.07510128980448927,
+      "median_encode_seconds_per_checkpoint": 0.01468415,
+      "median_decode_seconds_per_checkpoint": 0.00127205,
+      "exact_state_round_trip": true
+    },
+    "zstd-json-v1-level19": {
+      "checkpoint_blob_bytes": 306441,
+      "saving_vs_legacy_fraction": 0.20360874977584997,
+      "median_encode_seconds_per_checkpoint": 0.07661135,
+      "median_decode_seconds_per_checkpoint": 0.00117295,
+      "exact_state_round_trip": true
+    }
+  },
+  "per_checkpoint": [
+    {
+      "sequence": 10006,
+      "codec": "zlib-json-v1",
+      "encoded_bytes": 192393,
+      "median_encode_seconds": 0.0224924,
+      "median_decode_seconds": 0.0021504,
+      "exact_state_round_trip": true
+    },
+    {
+      "sequence": 10006,
+      "codec": "zstd-json-v1-level3",
+      "encoded_bytes": 180156,
+      "median_encode_seconds": 0.0088573,
+      "median_decode_seconds": 0.0012495,
+      "exact_state_round_trip": true
+    },
+    {
+      "sequence": 10006,
+      "codec": "zstd-json-v1-level9",
+      "encoded_bytes": 177944,
+      "median_encode_seconds": 0.0145707,
+      "median_decode_seconds": 0.0013083,
+      "exact_state_round_trip": true
+    },
+    {
+      "sequence": 10006,
+      "codec": "zstd-json-v1-level19",
+      "encoded_bytes": 153221,
+      "median_encode_seconds": 0.0753826,
+      "median_decode_seconds": 0.0011582,
+      "exact_state_round_trip": true
+    },
+    {
+      "sequence": 10007,
+      "codec": "zlib-json-v1",
+      "encoded_bytes": 192394,
+      "median_encode_seconds": 0.0224117,
+      "median_decode_seconds": 0.0021868,
+      "exact_state_round_trip": true
+    },
+    {
+      "sequence": 10007,
+      "codec": "zstd-json-v1-level3",
+      "encoded_bytes": 180152,
+      "median_encode_seconds": 0.0086663,
+      "median_decode_seconds": 0.001252,
+      "exact_state_round_trip": true
+    },
+    {
+      "sequence": 10007,
+      "codec": "zstd-json-v1-level9",
+      "encoded_bytes": 177945,
+      "median_encode_seconds": 0.0147976,
+      "median_decode_seconds": 0.0012358,
+      "exact_state_round_trip": true
+    },
+    {
+      "sequence": 10007,
+      "codec": "zstd-json-v1-level19",
+      "encoded_bytes": 153220,
+      "median_encode_seconds": 0.0778401,
+      "median_decode_seconds": 0.0011877,
+      "exact_state_round_trip": true
+    }
+  ],
+  "source_unchanged": true,
+  "scope": "Read-only bounded checkpoint codec screen with exact decoded state; not a persisted SQLite rebuild or end-to-end recovery measurement."
+}

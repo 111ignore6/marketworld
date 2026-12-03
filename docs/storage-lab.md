@@ -339,3 +339,35 @@ This excludes SQLite I/O, block decoding, and full sealing, so it is a locator
 substep result only. The report is
 [machine-readable](storage-lab-segmented-locator-20261203.json); the existing
 command reproduces it with `--rounds 64 --batch 2000`.
+
+### Versioned checkpoint compression candidate (2026-12-03)
+
+A read-only screen used both durable checkpoints from the synthetic 10,000-action
+V13 long-ID sample. The canonical JSON totaled 706,814 B; the two existing
+`zlib-json-v1` blobs totaled 384,787 B. Every candidate decoded to the exact
+same checkpoint state, and the source database hash did not change.
+
+| Codec | Two blobs | Change vs zlib | Median encode/checkpoint | Median decode/checkpoint |
+|---|---:|---:|---:|---:|
+| zlib JSON level 6 | 384,787 B | baseline | 22.38 ms | 2.11 ms |
+| Zstandard JSON level 3 | 360,308 B | -6.36% | 8.78 ms | 1.22 ms |
+| Zstandard JSON level 9 | 355,889 B | -7.51% | 14.32 ms | 1.22 ms |
+| Zstandard JSON level 19 | 306,441 B | -20.36% | 75.14 ms | 1.28 ms |
+
+The writer now selects level 3 when the optional Storage Next Zstandard package
+is installed: this sample made it 2.55x faster than zlib while also shrinking
+the retained blobs. Older zlib checkpoints remain readable. The new
+`zstd-json-v1` blob carries a versioned raw-size header and a checksummed
+Zstandard frame; decoding enforces the 64 MiB output/window bound and rejects
+trailing data. Stream encoding declares the exact JSON input size, allowing
+Zstandard to choose a matching frame window within the reader's 64 MiB bound.
+Without the optional package, new checkpoints continue using zlib. Level 19
+saves more retained space but costs 3.36x the level-6 zlib encode time, so it
+is not the default.
+
+This is a checkpoint-blob result, not a rebuilt SQLite file or full recovery
+comparison. It does not establish the 80% file-family gate. The reproducible
+screen is `python -m marketworld.benchmarks.checkpoint_codec_screen --database
+runtime/online-v13.sqlite3 --json-output runtime/checkpoint-codec.json
+--repeats 5`; machine data is in
+[`storage-lab-checkpoint-codec-20261203.json`](storage-lab-checkpoint-codec-20261203.json).

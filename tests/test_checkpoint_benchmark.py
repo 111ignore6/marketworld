@@ -19,12 +19,13 @@ def test_checkpoint_profile_compares_identical_recovery_states(tmp_path: Path) -
     assert isinstance(recovery, dict)
     assert isinstance(equivalence, dict)
 
-    assert report["profile_version"] == 9
+    assert report["profile_version"] == 10
     assert workload["actions"] == 12
     assert checkpoint["prefix_actions"] == 6
     assert checkpoint["suffix_actions"] == 6
     assert checkpoint["compressed_bytes"] > 0
     assert checkpoint["uncompressed_bytes"] >= checkpoint["compressed_bytes"]
+    assert checkpoint["compression"] in {"zlib-json-v1", "zstd-json-v1"}
     assert isinstance(checkpoint["database_file_bytes_added"], int)
     assert isinstance(checkpoint["allocated_page_bytes_added"], int)
     storage_object_bytes = checkpoint["storage_object_bytes"]
