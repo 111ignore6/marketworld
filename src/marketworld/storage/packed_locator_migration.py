@@ -166,6 +166,7 @@ def migrate_v11_to_v12(source_path: Path, output_path: Path) -> dict[str, Any]:
         "pre_vacuum_staged_database_bytes": before_vacuum,
         "exact_independent_recovery_match": True,
         "external_v11_anchor_reissue_required": True,
+        "external_anchor_supported_for_output_version": False,
         "read_only_candidate": True,
         "database": output_path.name,
     }

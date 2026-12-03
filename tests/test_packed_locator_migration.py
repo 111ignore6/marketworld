@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from test_group_commit import RUN, candidate
 
+from marketworld.benchmarks.v11_migration_certification import _require_scale_gates
 from marketworld.market.models import Side
 from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.group_commit import Cancel, Submit, open_group_writer
@@ -60,6 +61,7 @@ def test_v11_to_v12_migration_preserves_evidence_and_exact_lookup(
     assert report["source_bytes_identical"] is True
     assert report["read_only_candidate"] is True
     assert report["exact_independent_recovery_match"] is True
+    assert report["external_anchor_supported_for_output_version"] is False
     assert report["packed_locator_bytes"] > 0
     assert v11.read_bytes() == original
     assert recover_hybrid(v12) == expected
@@ -170,3 +172,15 @@ def test_v12_operator_exposes_migration_and_read_only_inspection(tmp_path: Path)
     checkpoint = parser.parse_args(["checkpoint", "--database", str(v12)])
     with pytest.raises(StorageError, match="read-only migration candidate"):
         execute_v10(checkpoint)
+
+
+def test_million_certification_enforces_workspace_limit() -> None:
+    with pytest.raises(RuntimeError, match="workspace exceeded 1 GB"):
+        _require_scale_gates(
+            500_000, v8_size=1000, v11_size=150, v12_size=120,
+            peak_workspace=1_000_000_001,
+        )
+    _require_scale_gates(
+        500_000, v8_size=1000, v11_size=150, v12_size=120,
+        peak_workspace=1_000_000_000,
+    )

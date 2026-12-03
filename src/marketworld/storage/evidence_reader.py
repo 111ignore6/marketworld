@@ -622,22 +622,7 @@ class EvidenceReader:
                     raise SealError("fingerprint collision bucket exceeds safety budget")
                 if len(sequences) < 2:
                     continue
-                packed_seen: set[tuple[str, str]] = set()
-                for sequence in sequences:
-                    if not 1 <= sequence <= self.prefix:
-                        raise SealError("collision locator outside sealed prefix")
-                    row = self.timeline_at(sequence)
-                    if (
-                        row is None or not isinstance(row[4], str)
-                        or not isinstance(row[5], str)
-                    ):
-                        raise SealError("collision locator lacks original identity")
-                    key = (row[4], row[5])
-                    if key in packed_seen or action_locator.action_fingerprint(*key) != fingerprint:
-                        raise SealError("invalid or duplicate exact collision identity")
-                    packed_seen.add(key)
-                if len(packed_seen) != len(sequences):
-                    raise SealError("collision bucket cardinality mismatch")
+                self._verify_collision_bucket(fingerprint, sequences, len(sequences))
             return
         for bucket in self.db.execute(
             "SELECT fingerprint,COUNT(*) FROM sealed_action_fingerprints "
@@ -647,24 +632,32 @@ class EvidenceReader:
             fingerprint, count = bucket
             if count > MAX_COLLISION_BUCKET:
                 raise SealError("fingerprint collision bucket exceeds safety budget")
-            seen: set[tuple[str, str]] = set()
-            for locator in self.db.execute(
-                "SELECT sequence FROM sealed_action_fingerprints "
-                "WHERE run_id=? AND fingerprint=? ORDER BY sequence",
-                (self.run_id, fingerprint),
-            ):
-                sequence = int(locator[0])
-                if not 1 <= sequence <= self.prefix:
-                    raise SealError("collision locator outside sealed prefix")
-                row = self.timeline_at(sequence)
-                if row is None or not isinstance(row[4], str) or not isinstance(row[5], str):
-                    raise SealError("collision locator lacks original identity")
-                key = (row[4], row[5])
-                if key in seen or action_locator.action_fingerprint(*key) != fingerprint:
-                    raise SealError("invalid or duplicate exact collision identity")
-                seen.add(key)
-            if len(seen) != count:
-                raise SealError("collision bucket cardinality mismatch")
+            sql_sequences = (
+                int(locator[0])
+                for locator in self.db.execute(
+                    "SELECT sequence FROM sealed_action_fingerprints "
+                    "WHERE run_id=? AND fingerprint=? ORDER BY sequence",
+                    (self.run_id, fingerprint),
+                )
+            )
+            self._verify_collision_bucket(fingerprint, sql_sequences, int(count))
+
+    def _verify_collision_bucket(
+        self, fingerprint: bytes, sequences: Iterable[int], expected_count: int,
+    ) -> None:
+        seen: set[tuple[str, str]] = set()
+        for sequence in sequences:
+            if not 1 <= sequence <= self.prefix:
+                raise SealError("collision locator outside sealed prefix")
+            row = self.timeline_at(sequence)
+            if row is None or not isinstance(row[4], str) or not isinstance(row[5], str):
+                raise SealError("collision locator lacks original identity")
+            key = (row[4], row[5])
+            if key in seen or action_locator.action_fingerprint(*key) != fingerprint:
+                raise SealError("invalid or duplicate exact collision identity")
+            seen.add(key)
+        if len(seen) != expected_count:
+            raise SealError("collision bucket cardinality mismatch")
 
     def absent_action_keys(
         self, keys: Sequence[tuple[str, str]],

@@ -1745,4 +1745,4 @@ Warm 3,000-probe medians were 11.605 ms packed vs 11.783 ms SQLite on Ubuntu and
 
 The same run's 128,000-row segmented encoder reduced cumulative logical encoder output by 79.5% and ran 3.15x faster on Linux and 3.90x faster on Windows. These measurements exclude physical rewrite and journal I/O; they do not claim equivalent disk-write savings.
 
-The integrated V12 migration/recovery and total file-family comparison is being certified separately on the pinned million-action source. V12 remains read-only and no integrated 80% result is claimed until that workflow completes.
+The integrated V12 migration/recovery and total file-family comparison is queued in the dedicated Windows/Linux workflow and will run after the certification commit is pushed. Its million-action job fails if the sampled workspace exceeds 1,000,000,000 B or if V11/V12 miss the 80% file-family reduction, or V12 is not smaller than V11. V12 remains read-only; no integrated 80% result is claimed until the workflow completes. The current HMAC/MMR external-anchor API accepts schema 9/10 only, so V11/V12 have no supported external anchoring path and remain unauthenticated candidates.

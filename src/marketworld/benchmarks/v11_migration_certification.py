@@ -58,6 +58,18 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _require_scale_gates(
+    pairs: int, *, v8_size: int, v11_size: int, v12_size: int,
+    peak_workspace: int,
+) -> None:
+    if pairs != 500_000:
+        return
+    if not (v11_size <= v8_size * 0.2 and v12_size <= v8_size * 0.2 and v12_size < v11_size):
+        raise RuntimeError("million-scale 80% storage reduction gate failed")
+    if peak_workspace > 1_000_000_000:
+        raise RuntimeError("million-scale sampled workspace exceeded 1 GB")
+
+
 def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
     source = root / "v8.sqlite3"
     v10 = root / "v10.sqlite3"
@@ -208,7 +220,7 @@ def certify(
         or packed_recovered["verified"] is not True
         or packed_recovered["exact_independent_state_match"] is not True
     ):
-        raise RuntimeError("V10-to-V11 migration correctness gate failed")
+        raise RuntimeError("V10/V11/V12 migration correctness gate failed")
 
     paths = {
         "v8": root / "v8.sqlite3",
@@ -230,14 +242,12 @@ def certify(
     v11_size = sizes["v11_migrated"]
     v12_size = sizes["v12_packed"]
     million_scale = pairs == 500_000
-    if million_scale and not (
-        v11_size <= v8_size * 0.2
-        and v12_size <= v8_size * 0.2
-        and v12_size < v11_size
-    ):
-        raise RuntimeError("million-scale 80% storage reduction gate failed")
     peak_workspace = max(
         int(stage["sampled_workspace_peak_bytes"]) for stage in stages.values()
+    )
+    _require_scale_gates(
+        pairs, v8_size=v8_size, v11_size=v11_size, v12_size=v12_size,
+        peak_workspace=peak_workspace,
     )
     rss = [
         int(stage["peak_rss_bytes"])
@@ -287,7 +297,8 @@ def certify(
             "and verifies exact independent recovery before publication.",
             "V11-to-V12 migration writes a new packed-locator copy, retains byte-identical "
             "V11 source, and remains read-only pending append and crash certification.",
-            "The external schema-10 anchor must be reissued; this lab does not publish anchors.",
+            "The existing HMAC/MMR API supports schemas 9 and 10 only; V11/V12 external "
+            "anchors are not supported or published by this lab.",
             "File-family bytes include the SQLite main, WAL, SHM and rollback journal files.",
             "Each stage is a fresh process. Disk sampling is a 100 ms lower bound over visible "
             "workspace files; process RSS is stage-local.",
