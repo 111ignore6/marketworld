@@ -44,3 +44,12 @@
 1. 推送后读取四个 Windows/Linux × short/long 百万动作结果。V10、V11、V13 均要独立通过完整证据、状态恢复、源文件不变、FULL/DELETE、80% 文件族和 1 GB 工作区门槛；未通过时继续优化，不能用 V13 结果代替 V10/V11。
 2. 扩大 Vortex/Parquet 冷归档筛选至混合 workload 与规模数据，补充投影/范围查询并执行哈希链及语义恢复；按统一 durability、Windows 支持、资源与维护成本筛 redb/MDBX/RocksDB 活跃存储候选。
 3. 继续主任务中的 MMR 包含/范围证明、令牌持久化与真实进程中断、并发快照 fencing、增长型长期运行、混合负载 P95/P99、峰值内存和完整生命周期 profiling。当前提交不代表这些阶段完成。
+
+## 持续验证补充（2026-12-03）
+
+- 继续筛选结果见 [`storage-lab.md`](storage-lab.md)、[`storage-lab-codec-screen-20261203.json`](storage-lab-codec-screen-20261203.json) 与 [`storage-lab-range-layout-20261203.json`](storage-lab-range-layout-20261203.json)。Zstd 22、Brotli 11、XZ 9 extreme 均未显示足以承担新格式依赖的收益；2,048 行范围块在 10k 样本中比 1,024 行少 0.61% 压缩负载，但尚未推广到正式默认值。紧凑十六进制列改用通用字典也没有收益。
+- 质量 CI [47058550946](https://github.com/111ignore6/marketworld/actions/runs/47058550946) 在 `576c7b0` 上 Linux 与 Windows 均成功，包含 Ruff、Mypy 和完整 pytest。该结果不等于线上存储规模认证通过。
+- 旧认证 [47038581171](https://github.com/111ignore6/marketworld/actions/runs/47038581171) 的提交 `248b3cb` 使用范围块 V3，不能代表当前 V5 候选。其短 ID 1m 结果 V10/V11/V13 分别减少 75.64%/81.04%/83.76%；长 ID 结果分别减少 75.84%/78.88%/80.40%。四个平台/ID 组合的候选均通过独立恢复、原始证据与状态比较，V8 源字节保持不变。失败门槛为 V10 的 80% 门槛、V11 长 ID 的 80% 门槛，以及两个长 ID 工作区峰值（Ubuntu 1,245,794,990 B、Windows 1,232,094,737 B）。
+- 包含 V5 范围编码和当前 locator 的认证 [47056502676](https://github.com/111ignore6/marketworld/actions/runs/47056502676) 已启动。Ubuntu 两个作业在 Ruff/Mypy 步骤失败，因为此矩阵位于修复 Linux `ctypes` 类型存根错误之前的 `778a498`；Windows short/long 仍在封存认证中。此次 Linux 失败不能视为 V5 存储结果，也没有把旧 V3 数字移作 V5 认证结论。
+- 本机最新资源复核为可用内存约 2.76 GiB、D: 剩余约 93.5 GiB；仅运行了 10k 级只读存储筛选，没有在本机启动百万级数据库复制。
+- 新技术候选新增 MPHF/PtrHash 研究方向；当前 Windows 会话缺少 Rust 工具链，因此未编译或引入依赖。仍需先在 CI 比较空间、构建与合并写放大、精确缺失键验证及 P95/P99，再决定是否采用。

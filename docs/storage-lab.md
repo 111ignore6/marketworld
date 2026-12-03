@@ -250,3 +250,66 @@ research candidates, not live transactional stores. See
 [machine-readable results](storage-lab-columnar-20261203.json), the [Vortex
 Python API](https://docs.vortex.dev/api/python/), and [Apache Parquet
 documentation](https://parquet.apache.org/docs/overview/).
+
+### High-compression codec screen (2026-12-03)
+
+The offline `storage_codec_screen` validates and reads each V13 sealed range,
+then compares exact lossless round-trips for Zstandard 19/22, Brotli 11 and XZ
+9 extreme on the same 21 payloads. The source database is hashed before and
+after and remains unchanged. Zstandard 22 reduced compressed payload bytes by
+0.52%; at fixed SQLite overhead this projects to only 4,254 B (0.31%) off the
+1,351,680 B file, while encode time rose from 0.137 s to 0.158 s. Brotli 11
+saved 0.28% of payload bytes and projected 0.17% off the file, with 2.58 s
+encode time. XZ 9 extreme was 1.03% larger than Zstandard 19 and decoded much
+more slowly. These results do not justify a new persisted codec or dependency.
+The full SQLite rebuild, page reflow and end-to-end recovery were not measured.
+
+Reproduce against an existing synthetic V13 lab file with:
+
+```powershell
+python -m marketworld.benchmarks.storage_codec_screen `
+  --database runtime\online-v13.sqlite3 `
+  --json-output runtime\codec-screen.json `
+  --repeats 3
+```
+
+See [the machine-readable screen](storage-lab-codec-screen-20261203.json).
+The script is an offline research tool; it changes no production format and
+adds no mandatory dependency.
+
+### Range layout and repeated-identity screen (2026-12-03)
+
+An additional three-repeat, rotated screen used the same read-only 10,000-action
+V8 source and `build_range`'s exact typed source comparison. Increasing range
+blocks from 1,024 to 2,048 rows reduced compressed payload bytes by 0.61% and
+reduced median build plus exact verification from 1.296 s to 1.173 s. The
+projected whole-file saving is only about 0.37% if all other SQLite pages stay
+the same. Blocks of 4,096 rows produced nearly the same size; 8,192 and 16,384
+did not improve it. The result makes 2,048 rows a worthwhile million-action
+CI candidate, but it is too small to change the current default on its own.
+
+The V5 compact-hex columns were also compared with the existing generic
+dictionary tag. Dictionary-only encoding increased compressed payload size by
+2.75%. Choosing the smaller raw column encoding tied the current form within
+two bytes, and compressed to two bytes larger. Zstandard already captures the
+repeated participant and instrument values, so this change is not adopted.
+The full screen and exact source hashes are in
+[`storage-lab-range-layout-20261203.json`](storage-lab-range-layout-20261203.json).
+
+### Minimal perfect hash locator candidate
+
+The next high-upside index candidate is a minimal perfect hash function
+(MPHF), especially the Rust [PtrHash implementation](https://github.com/RagnarGrootKoerkamp/PTRHash).
+Its repository reports 2.15–3.00 bits per key for selected query/build
+variants; these are upstream measurements, not MarketWorld results. An MPHF
+can map an immutable key set to dense slots, but an absent key can still map to
+a valid slot. MarketWorld must retain exact identity comparison against the
+event evidence after every possible lookup. The existing range/segment
+compaction also means merge rebuild time and cumulative write amplification
+must be measured alongside bytes, collision behavior and P95/P99 lookup cost.
+
+This is a research candidate only: the current Windows host has no `rustc` or
+`cargo`, so no local prototype or production dependency was added. The project
+will first test a bounded per-segment prototype in hosted CI and compare its
+full lifecycle with the existing exact 32-bit fingerprint locator. MPHF
+behavior for absent keys is documented by the [BBHash project](https://github.com/rizkg/BBHash#querying-keys-that-are-not-in-the-input-set); original-key verification remains mandatory.
