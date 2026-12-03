@@ -101,6 +101,27 @@ c83c7b2a [46734703105](https://github.com/111ignore6/marketworld/actions/runs/46
 
 The official [redb repository](https://github.com/cberner/redb) describes a pure-Rust embedded KV engine under MIT or Apache-2.0. The [RocksDB overview](https://github.com/meta/rocksdb/wiki/RocksDB-Overview) documents an embedded C++ engine with point/range reads and multiple durability options. A bounded StorageLab comparison should feed both engines the existing normalized event/locator/head groups and validate atomic publication and exact recovery before timing. For RocksDB, include flushed WAL, compaction output, peak space, and tail pauses in the reported cost. For redb, record page growth and sustained read-transaction effects. Neither adapter was measured in this iteration, and the selected Windows shell did not expose a native build toolchain.
 
+#### Fjall 3.x candidate (added 2026-12-03)
+
+Add Fjall to the embedded-engine screen. Its current upstream documentation
+describes a Rust LSM key-value engine with cross-keyspace atomic semantics,
+optional serializable transactions, built-in LZ4, and optional key-value
+separation. Cross-keyspace atomic writes make it a relevant candidate for a
+single evidence/locator/head publication group; the design also gives a direct
+comparison with the existing RocksDB and LMDB arms. These upstream properties
+are candidate-selection evidence only, not MarketWorld durability or speed
+results. See the [Fjall API documentation](https://docs.rs/fjall/latest/fjall/)
+and [upstream repository](https://github.com/fjall-rs/fjall).
+
+The next screen should use the same typed keys and values as the existing KV
+lab, sync the complete group before returning success, and verify reopen,
+duplicate-key rollback, process-exit recovery, exact evidence, and all index
+mappings. Measure steady-state bytes, journal and compaction workspace,
+tail latency, memory, build time, binary or wheel size, and Windows/Linux
+behavior. Fjall remains an isolated candidate: no product dependency or
+backend change until it passes that contract and beats SQLite on a workload
+that reflects MarketWorld's actual mixed writes and lookups.
+
 ### RocksDB raw-key adapter
 
 The optional StorageLab RocksDB arm uses [RocksDict](https://github.com/rocksdict/RocksDict)

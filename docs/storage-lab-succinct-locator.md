@@ -77,3 +77,36 @@ deletes the candidate; it emits no run IDs, evidence rows, or database files.
 The normalized layout remains a research screen until its full online write,
 seal, independent recovery, mixed-run behavior, million-action storage, and
 cross-platform costs pass.
+
+## V10 run-slot normalization screen at 100,000 actions (2026-12-03)
+
+A Windows long-ID run with 100,000 durable actions and 50,000 fills completed
+the V8/V10 online build and independent V10 recovery. The run-slot candidate
+was then built from a temporary copy of the sealed V10 database; exact locator
+rows, insert/update/delete probes, `integrity_check`, and
+`foreign_key_check` passed, and the source bytes remained unchanged.
+
+| Matched file | Bytes | Reduction vs V8 |
+|---|---:|---:|
+| V8 | 66,940,928 | — |
+| V10 | 15,740,928 | 76.49% |
+| V10 run-slot screen | 13,873,152 | 79.28% |
+
+The normalized copy saved 1,867,776 B (11.87%) from V10. It is still
+484,967 B above the 80% reduction gate for this V8 baseline. The 11.87% figure
+is the candidate's saving from V10; the complete candidate is 79.28% smaller
+than V8. One sample does not establish a scaling trend, and this structural
+copy did not run the complete write/seal/recovery lifecycle. Do not count it
+as an 80% pass.
+
+The V10 online writer measured 4,651.7 actions/s and the independent V10
+recovery measured 13.98 s on this run. The V8 writer measured 288.8 actions/s,
+but those throughput figures are single-run observations. A previous V8
+read-only recovery measurement used a shallower validation path; compare
+recovery speeds only after matching validation depth.
+
+Next, combine the layout result with the isolated MPHF/filter locator screen
+and measure the complete online workload. Keep original-ID comparison,
+collision bounds, evidence verification, source immutability, and crash-safe
+publication mandatory. A locator-only reduction is not a whole-database
+acceptance result.

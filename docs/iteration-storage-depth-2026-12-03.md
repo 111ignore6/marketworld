@@ -76,3 +76,9 @@
 此前 locator 校验提交：`cf752b5484e21fe0c255472b070d073fda2f7861`（`perf(storage): route locator checks by sequence`）。它只修复并加速 V13 anchored locator 校验，不改变持久化格式、SQLite durability 或 V8 权威状态。
 
 本轮检查点 codec 提交：`b02e9d9507598fee65af372a73e5266a7fee006b`（`feat(checkpoints): add bounded zstandard snapshots`），已推送到 `work/storage-next`；Linux/Windows 质量 CI 均通过。V10/V11/V13 的百万级 80% 文件族减量与 1 GB 工作区认证仍未完成。
+
+## 100k 存储减量与新技术候选（2026-12-03）
+
+- Windows 长 ID 合成负载 100,000 durable actions / 50,000 fills：V8 66,940,928 B，完整在线 V10 15,740,928 B（76.49% 减少）。独立恢复验证了状态、原始证据和源文件字节；V10 writer 单轮 4,651.7 actions/s，seal 68.26 s，独立恢复 13.98 s。吞吐和周期耗时均是单次观测，不作稳定速度差异结论。
+- 将标准化 `run_slot` 布局应用于隔离 V10 副本，文件 13,873,152 B；相对 V10 再减少 11.87%，相对 V8 总减量 79.28%，比 80% 门槛多 484,967 B。精确 locator rows、增删改探针、SQLite 完整性和外键检查通过，源库未修改；候选尚未经过在线全生命周期认证。结果和复现工具见 [`storage-lab-succinct-locator.md`](storage-lab-succinct-locator.md)。
+- 新技术扩展加入 Fjall 3.x 嵌入式 LSM 到待筛选名单。其上游文档说明支持跨 keyspace 原子语义、可选事务和 LZ4；MarketWorld 尚无运行结果。后续只有在相同 typed rows、同步持久化、重启/崩溃一致性、压缩/合并峰值空间及 Windows/Linux 构建均通过后，才考虑其定位。候选依据与验收标准见 [`storage-lab.md`](storage-lab.md)。
