@@ -11,6 +11,7 @@ from pathlib import Path
 
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
+    PACKED_SINGLE_RUN_FINGERPRINT_VERSION,
     SINGLE_RUN_FINGERPRINT_VERSION,
 )
 from marketworld.storage.evidence_reader import EvidenceReader
@@ -19,6 +20,7 @@ from marketworld.storage.hybrid_candidate import rehydrate_hybrid
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.locator_migration import migrate_v10_to_v11
+from marketworld.storage.packed_locator_migration import migrate_v11_to_v12
 from marketworld.storage.sqlite import StorageError
 from marketworld.storage.v10_init import initialize_v10, read_manifest
 
@@ -48,6 +50,14 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     )
     migrate.add_argument("--database", type=Path, required=True, help="V10 source to retain")
     migrate.add_argument("--output", type=Path, required=True, help="new V11 output path")
+    migrate_packed = commands.add_parser(
+        "migrate-v12",
+        help="create a verified, read-only V12 packed-locator copy of a V11 database",
+    )
+    migrate_packed.add_argument("--database", type=Path, required=True, help="V11 source to retain")
+    migrate_packed.add_argument(
+        "--output", type=Path, required=True, help="new read-only V12 candidate path",
+    )
     for command in ("inspect", "verify", "checkpoint", "seal", "export-v8"):
         sub = commands.add_parser(command)
         sub.add_argument("--database", type=Path, required=True)
@@ -70,8 +80,11 @@ def inspect_v10(path: Path) -> dict[str, object]:
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
         version = int(db.execute("PRAGMA user_version").fetchone()[0])
-        if version not in (FINGERPRINT_VERSION, SINGLE_RUN_FINGERPRINT_VERSION):
-            raise StorageError("operator command requires V10 (schema 10 or 11)")
+        if version not in (
+            FINGERPRINT_VERSION, SINGLE_RUN_FINGERPRINT_VERSION,
+            PACKED_SINGLE_RUN_FINGERPRINT_VERSION,
+        ):
+            raise StorageError("operator command requires V10 schema 10/11 or read-only schema 12")
         runs = db.execute("SELECT run_id,status,current_tick FROM runs LIMIT 2").fetchall()
         if len(runs) != 1:
             raise StorageError("operator command requires exactly one run")
@@ -99,6 +112,8 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
         return initialize_v10(args.output, read_manifest(args.manifest), codec=args.codec)
     if command == "migrate-v11":
         return migrate_v10_to_v11(args.database, args.output)
+    if command == "migrate-v12":
+        return migrate_v11_to_v12(args.database, args.output)
     if command == "build":
         built = build_hybrid_direct(
             args.source, args.output, args.run_id, through_sequence=args.through_sequence,
@@ -123,6 +138,8 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
         return rehydrate_hybrid(args.database, args.output)
     if command not in {"checkpoint", "seal"}:
         raise ValueError("unsupported V10 command")
+    if version == PACKED_SINGLE_RUN_FINGERPRINT_VERSION:
+        raise StorageError("schema 12 is a read-only migration candidate")
     with open_group_writer(
         args.database, run_id, required_version=version,
     ) as writer:

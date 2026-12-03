@@ -1,4 +1,4 @@
-"""Million-action V10-to-V11 migration and 80% storage certification.
+"""Million-action V10-to-V12 migration and 80% storage certification.
 
 Uses one deterministic synthetic V8 source, builds a fully sealed hashless V10,
 migrates it to a new V11 file, and independently compares recovered state.
@@ -27,8 +27,11 @@ from marketworld.benchmarks.storage_metrics import storage_diagnostics
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.locator_migration import migrate_v10_to_v11
+from marketworld.storage.packed_locator_migration import migrate_v11_to_v12
 
-STAGES = ("generate", "build-v10", "migrate-v11", "recover-v11")
+STAGES = (
+    "generate", "build-v10", "migrate-v11", "recover-v11", "migrate-v12", "recover-v12",
+)
 SAMPLE_INTERVAL = 0.1
 
 
@@ -59,6 +62,7 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
     source = root / "v8.sqlite3"
     v10 = root / "v10.sqlite3"
     v11 = root / "v11-migrated.sqlite3"
+    v12 = root / "v12-packed.sqlite3"
     started = time.perf_counter()
     result: dict[str, Any]
     if stage == "generate":
@@ -93,6 +97,30 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
             != generated["result"]["live_state_fingerprint"]
         ):
             raise RuntimeError("migrated V11 recovery differs from source V8 state")
+        result = {
+            "verified": True,
+            "exact_independent_state_match": True,
+            "runs": recovered["runs"],
+        }
+    elif stage == "migrate-v12":
+        before = _sha256(v11)
+        result = migrate_v11_to_v12(v11, v12)
+        after = _sha256(v11)
+        result["source_bytes_identical"] = before == after
+        result["database"] = v12.name
+        if before != after:
+            raise RuntimeError("packed-locator migration changed V11 source database bytes")
+    elif stage == "recover-v12":
+        recovered = recover_hybrid(v12)
+        expected = _recover_v8(source)
+        generated = json.loads((root / "generate.json").read_text(encoding="utf-8"))
+        if (
+            recovered["verified"] is not True
+            or recovered["runs"] != expected
+            or recovered["runs"][RUN_ID]["state_fingerprint"]
+            != generated["result"]["live_state_fingerprint"]
+        ):
+            raise RuntimeError("migrated V12 recovery differs from source V8 state")
         result = {
             "verified": True,
             "exact_independent_state_match": True,
@@ -162,6 +190,8 @@ def certify(
     generated = stages["generate"]["result"]
     migration = stages["migrate-v11"]["result"]
     recovered = stages["recover-v11"]["result"]
+    packed_migration = stages["migrate-v12"]["result"]
+    packed_recovered = stages["recover-v12"]["result"]
     if (
         generated["durable_actions"] != 2 * pairs
         or generated["fills"] != pairs
@@ -171,6 +201,12 @@ def certify(
         or migration["external_v10_anchor_reissue_required"] is not True
         or recovered["verified"] is not True
         or recovered["exact_independent_state_match"] is not True
+        or packed_migration["source_retained"] is not True
+        or packed_migration["source_bytes_identical"] is not True
+        or packed_migration["exact_independent_recovery_match"] is not True
+        or packed_migration["read_only_candidate"] is not True
+        or packed_recovered["verified"] is not True
+        or packed_recovered["exact_independent_state_match"] is not True
     ):
         raise RuntimeError("V10-to-V11 migration correctness gate failed")
 
@@ -178,6 +214,7 @@ def certify(
         "v8": root / "v8.sqlite3",
         "v10": root / "v10.sqlite3",
         "v11_migrated": root / "v11-migrated.sqlite3",
+        "v12_packed": root / "v12-packed.sqlite3",
     }
     diagnostics = {name: storage_diagnostics(path) for name, path in paths.items()}
     # Read-only SQLite diagnostics may create zero-length WAL/SHM coordination
@@ -191,7 +228,14 @@ def certify(
             raise RuntimeError(f"{name} file-family measurement changed")
     v8_size = sizes["v8"]
     v11_size = sizes["v11_migrated"]
+    v12_size = sizes["v12_packed"]
     million_scale = pairs == 500_000
+    if million_scale and not (
+        v11_size <= v8_size * 0.2
+        and v12_size <= v8_size * 0.2
+        and v12_size < v11_size
+    ):
+        raise RuntimeError("million-scale 80% storage reduction gate failed")
     peak_workspace = max(
         int(stage["sampled_workspace_peak_bytes"]) for stage in stages.values()
     )
@@ -201,7 +245,7 @@ def certify(
         if stage["peak_rss_bytes"] is not None
     ]
     result = {
-        "report_version": 1,
+        "report_version": 2,
         "environment": {
             "platform": platform.platform(),
             "python": sys.version.split()[0],
@@ -219,13 +263,18 @@ def certify(
             "file_family_bytes": sizes,
             "diagnostics": diagnostics,
             "v11_reduction_percent_vs_v8": 100.0 * (v8_size - v11_size) / v8_size,
+            "v12_reduction_percent_vs_v8": 100.0 * (v8_size - v12_size) / v8_size,
+            "v12_bytes_saved_vs_v11": v11_size - v12_size,
             "v11_80_percent_ceiling_bytes": int(v8_size * 0.2),
+            "v12_80_percent_ceiling_bytes": int(v8_size * 0.2),
         },
         "exact_state_match": True,
         "source_bytes_unchanged": True,
         "million_action_scale": million_scale,
         "gates": {
             "migrated_v11_file_family_le_20pct_of_v8": v11_size <= v8_size * 0.2,
+            "packed_v12_file_family_le_20pct_of_v8": v12_size <= v8_size * 0.2,
+            "packed_v12_smaller_than_v11": v12_size < v11_size,
             "sampled_workspace_peak_le_1gb": peak_workspace <= 1_000_000_000,
         } if million_scale else {},
         "sampled_workspace_peak_bytes": peak_workspace,
@@ -236,11 +285,13 @@ def certify(
             "and hashless v2 blocks.",
             "V10-to-V11 migration writes a new file, retains byte-identical V10 source, "
             "and verifies exact independent recovery before publication.",
+            "V11-to-V12 migration writes a new packed-locator copy, retains byte-identical "
+            "V11 source, and remains read-only pending append and crash certification.",
             "The external schema-10 anchor must be reissued; this lab does not publish anchors.",
             "File-family bytes include the SQLite main, WAL, SHM and rollback journal files.",
             "Each stage is a fresh process. Disk sampling is a 100 ms lower bound over visible "
             "workspace files; process RSS is stage-local.",
-            "The 80% storage gate applies only to the pinned million-action workload; "
+            "The 80% storage gates apply only to the pinned million-action workload; "
             "smaller runs report feasibility data.",
         ],
     }

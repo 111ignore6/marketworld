@@ -6,10 +6,13 @@ import sqlite3
 from bisect import bisect_left, bisect_right
 from collections import OrderedDict
 from collections.abc import Iterable, Iterator, Sequence
+from hashlib import sha256
+from itertools import groupby
 from typing import cast
 
 from marketworld.storage import action_locator
 from marketworld.storage.event_blocks import Row, row_input_bytes
+from marketworld.storage.packed_locator import PackedLocator
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
     TIMELINE_SPEC,
@@ -22,8 +25,9 @@ from marketworld.storage.sealed_range import (
 
 VERSION = 9
 SUPPORTED_VERSIONS = (VERSION, action_locator.FINGERPRINT_VERSION)
-READABLE_VERSIONS = (*SUPPORTED_VERSIONS, action_locator.SINGLE_RUN_FINGERPRINT_VERSION)
-WRITABLE_VERSIONS = READABLE_VERSIONS
+MIGRATABLE_VERSIONS = (*SUPPORTED_VERSIONS, action_locator.SINGLE_RUN_FINGERPRINT_VERSION)
+READABLE_VERSIONS = (*MIGRATABLE_VERSIONS, action_locator.PACKED_SINGLE_RUN_FINGERPRINT_VERSION)
+WRITABLE_VERSIONS = MIGRATABLE_VERSIONS
 # Bound retained decoded input; this is not a process RSS limit.
 CACHE_RAW_BYTES = 2 * 1024 * 1024
 CACHE_ROWS = 4096
@@ -32,6 +36,7 @@ LOCATOR_BATCH_ROWS = 128
 MAX_LOOKUP_BATCH = 512
 MAX_LOOKUP_RESULT_BYTES = 16 * 1024 * 1024
 MAX_LOOKUP_KEY_BYTES = 4096
+MAX_PACKED_LOCATOR_BYTES = 160_262_170
 
 
 class ReceiptBlockCache:
@@ -100,11 +105,13 @@ class EvidenceReader:
             "SELECT r.head_sequence,r.head_hash,p.last_sequence,p.head_hash,"
             "(SELECT user_version FROM pragma_user_version),"
             "(SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table','view') "
-            "AND name IN ('sealed_actions','sealed_action_fingerprints')),"
+            "AND name IN ('sealed_actions','sealed_action_fingerprints','sealed_locator_pack')),"
             "(SELECT name FROM sqlite_master WHERE type IN ('table','view') "
-            "AND name IN ('sealed_actions','sealed_action_fingerprints') LIMIT 1),"
+            "AND name IN ('sealed_actions','sealed_action_fingerprints','sealed_locator_pack') "
+            "LIMIT 1),"
             "(SELECT type FROM sqlite_master WHERE type IN ('table','view') "
-            "AND name IN ('sealed_actions','sealed_action_fingerprints') LIMIT 1) "
+            "AND name IN ('sealed_actions','sealed_action_fingerprints','sealed_locator_pack') "
+            "LIMIT 1) "
             "FROM runs r LEFT JOIN sealed_prefix p ON p.run_id=r.run_id WHERE r.run_id=?",
             (run_id,),
         ).fetchone()
@@ -112,10 +119,13 @@ class EvidenceReader:
             raise SealError("unknown run")
         self.version: int = head[4]
         if self.version not in READABLE_VERSIONS:
-            raise SealError("evidence reader requires isolated hybrid schema v9, v10 or v11")
-        expected_locator = (
-            "sealed_actions" if self.version == VERSION else "sealed_action_fingerprints"
-        )
+            raise SealError("evidence reader requires isolated hybrid schema v9, v10, v11 or v12")
+        expected_locator = {
+            VERSION: "sealed_actions",
+            action_locator.FINGERPRINT_VERSION: "sealed_action_fingerprints",
+            action_locator.SINGLE_RUN_FINGERPRINT_VERSION: "sealed_action_fingerprints",
+            action_locator.PACKED_SINGLE_RUN_FINGERPRINT_VERSION: "sealed_locator_pack",
+        }[self.version]
         expected_object_type = (
             "view" if self.version == action_locator.SINGLE_RUN_FINGERPRINT_VERSION else "table"
         )
@@ -128,15 +138,47 @@ class EvidenceReader:
         self._receipt_cache = receipt_cache
         self._cached_block: RangeBlock | None = None
         self._cached_rows: tuple[list[Row], list[Row]] | None = None
+        self._packed_locator: PackedLocator | None = None
         self.head: int = head[0]
         self.head_hash: bytes = head[1]
         self.prefix: int = head[2] if head[2] is not None else 0
         self.prefix_hash: bytes | None = head[3]
+        if self.version == action_locator.PACKED_SINGLE_RUN_FINGERPRINT_VERSION:
+            self._packed_locator = self._load_packed_locator()
         if (
             not 0 <= self.prefix <= self.head
             or (self.prefix == 0) != (self.prefix_hash is None)
         ):
             raise SealError("invalid sealed prefix boundary")
+
+    def _load_packed_locator(self) -> PackedLocator:
+        metadata = self.db.execute(
+            "SELECT row_count,maximum_sequence,length(payload),payload_sha256 "
+            "FROM sealed_locator_pack WHERE slot=0",
+        ).fetchone()
+        if (
+            metadata is None or type(metadata[0]) is not int or not 0 <= metadata[0] <= 10_000_000
+            or type(metadata[1]) is not int or not 0 <= metadata[1] <= (1 << 63) - 1
+            or type(metadata[2]) is not int or not 0 <= metadata[2] <= MAX_PACKED_LOCATOR_BYTES
+            or not isinstance(metadata[3], bytes) or len(metadata[3]) != 32
+            or self.db.execute("SELECT COUNT(*) FROM sealed_locator_pack").fetchone()[0] != 1
+        ):
+            raise SealError("invalid packed locator metadata")
+        payload = self.db.execute(
+            "SELECT payload FROM sealed_locator_pack WHERE slot=0",
+        ).fetchone()[0]
+        if (
+            not isinstance(payload, bytes) or len(payload) != metadata[2]
+            or sha256(payload).digest() != metadata[3]
+        ):
+            raise SealError("packed locator digest or length mismatch")
+        try:
+            locator = PackedLocator.open(payload)
+        except ValueError as exc:
+            raise SealError("invalid packed locator format") from exc
+        if locator.count != metadata[0] or locator.maximum != metadata[1]:
+            raise SealError("packed locator dimensions differ from metadata")
+        return locator
 
     def admit_indexed_ranges(self) -> None:
         """Validate every range boundary before enabling a primary-key seek.
@@ -394,6 +436,8 @@ class EvidenceReader:
         return row
 
     def locator_count(self) -> int:
+        if self._packed_locator is not None:
+            return self._packed_locator.count
         row = self.db.execute(
             f"SELECT COUNT(*) FROM {self._locator_table} WHERE run_id=?", (self.run_id,),
         ).fetchone()
@@ -409,6 +453,10 @@ class EvidenceReader:
             ).fetchone()
             return row is not None and row[0] == sequence
         fingerprint = action_locator.action_fingerprint(participant_id, action_id)
+        if self._packed_locator is not None:
+            return sequence in self._packed_locator.candidates(
+                fingerprint, limit=MAX_COLLISION_BUCKET,
+            )
         return self.db.execute(
             "SELECT 1 FROM sealed_action_fingerprints WHERE run_id=? "
             "AND fingerprint=? AND sequence=?",
@@ -433,6 +481,19 @@ class EvidenceReader:
             for _, _, sequence in keys
         ):
             raise SealError("locator verification batch crosses storage boundary")
+        if self._packed_locator is not None:
+            if sealed:
+                return all(
+                    sequence in self._packed_locator.candidates(
+                        action_locator.action_fingerprint(pid, aid),
+                        limit=MAX_COLLISION_BUCKET,
+                    )
+                    for pid, aid, sequence in keys
+                )
+            return all(
+                self.sealed_action_sequence(pid, aid) is None
+                for pid, aid, _ in keys
+            )
         # CROSS JOIN fixes wanted as the outer loop. Without this, SQLite
         # can scan the entire run index for EACH 128-key batch on fresh DBs
         # without ANALYZE statistics (observed at 900k fingerprint rows).
@@ -498,6 +559,13 @@ class EvidenceReader:
                 raise SealError("action locator differs from original evidence")
             return row
         fingerprint = action_locator.action_fingerprint(participant_id, action_id)
+        if self._packed_locator is not None:
+            return self._resolve_fingerprint(
+                participant_id, action_id, fingerprint,
+                self._packed_locator.candidates(
+                    fingerprint, limit=MAX_COLLISION_BUCKET,
+                ),
+            )
         candidates = self.db.execute(
             "SELECT sequence FROM sealed_action_fingerprints WHERE run_id=? "
             "AND fingerprint=? ORDER BY sequence",
@@ -545,6 +613,32 @@ class EvidenceReader:
         """Certify uniqueness of original IDs even inside collided buckets."""
         if self.version == VERSION:
             return
+        if self._packed_locator is not None:
+            for fingerprint, group in groupby(
+                self._packed_locator.rows(), key=lambda row: row[0],
+            ):
+                sequences = [sequence for _, sequence in group]
+                if len(sequences) > MAX_COLLISION_BUCKET:
+                    raise SealError("fingerprint collision bucket exceeds safety budget")
+                if len(sequences) < 2:
+                    continue
+                packed_seen: set[tuple[str, str]] = set()
+                for sequence in sequences:
+                    if not 1 <= sequence <= self.prefix:
+                        raise SealError("collision locator outside sealed prefix")
+                    row = self.timeline_at(sequence)
+                    if (
+                        row is None or not isinstance(row[4], str)
+                        or not isinstance(row[5], str)
+                    ):
+                        raise SealError("collision locator lacks original identity")
+                    key = (row[4], row[5])
+                    if key in packed_seen or action_locator.action_fingerprint(*key) != fingerprint:
+                        raise SealError("invalid or duplicate exact collision identity")
+                    packed_seen.add(key)
+                if len(packed_seen) != len(sequences):
+                    raise SealError("collision bucket cardinality mismatch")
+            return
         for bucket in self.db.execute(
             "SELECT fingerprint,COUNT(*) FROM sealed_action_fingerprints "
             "WHERE run_id=? GROUP BY fingerprint HAVING COUNT(*)>1",
@@ -580,6 +674,18 @@ class EvidenceReader:
             raise SealError("invalid absence probe batch")
         if self.version == VERSION or not keys:
             return set()
+        if self._packed_locator is not None:
+            absent: set[tuple[str, str]] = set()
+            for pid, aid in keys:
+                if self.sealed_action_sequence(pid, aid) is not None:
+                    continue
+                hot = self.db.execute(
+                    "SELECT 1 FROM timeline WHERE run_id=? AND participant_id=? AND action_id=?",
+                    (self.run_id, pid, aid),
+                ).fetchone()
+                if hot is None:
+                    absent.add((pid, aid))
+            return absent
         slots = ",".join("(?,?,?)" for _ in keys)
         params: list[str | bytes] = []
         for pid, aid in keys:
@@ -599,6 +705,14 @@ class EvidenceReader:
     def action(self, participant_id: str, action_id: str) -> Row | None:
         """Find exact raw receipt evidence, including rejected requests."""
         if self.version == VERSION:
+            sealed = self._sealed_action(participant_id, action_id)
+            hot = self.db.execute(
+                "SELECT sequence FROM timeline WHERE run_id=? "
+                "AND participant_id=? AND action_id=?",
+                (self.run_id, participant_id, action_id),
+            ).fetchone()
+            hot_sequence = int(hot[0]) if hot is not None else None
+        elif self._packed_locator is not None:
             sealed = self._sealed_action(participant_id, action_id)
             hot = self.db.execute(
                 "SELECT sequence FROM timeline WHERE run_id=? "
@@ -684,6 +798,14 @@ class EvidenceReader:
                     "AND participant_id=? AND action_id=?",
                     (self.run_id, pid, aid),
                 ).fetchone()
+            elif self._packed_locator is not None:
+                candidates = self._packed_locator.candidates(
+                    action_locator.action_fingerprint(pid, aid),
+                    limit=MAX_COLLISION_BUCKET,
+                )
+                hint_sequence = min(candidates, default=self.head + 1)
+                positions[(pid, aid)] = hint_sequence
+                continue
             else:
                 hint = self.db.execute(
                     "SELECT sequence FROM sealed_action_fingerprints WHERE run_id=? "

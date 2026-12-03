@@ -1,2 +1,3 @@
 2026-12-03: Certify a non-destructive million-action V10-to-V11 migration; synthetic data only, verify byte-identical V10 source, independent V11 recovery, 80% file-family target, and 1 GB sampled workspace budget.
 2026-12-03: Repeat million-action V10-to-V11 migration certification on Windows and Linux with process peak RSS reporting; verify the same synthetic source, exact recovery and 80% file-family reduction.
+2026-12-03: Extend the synthetic million-action certification through read-only V12 packed-locator migration on Windows and Linux; retain byte-identical sources, verify exact independent recovery, compare V11/V12 file families, enforce the 80% reduction and 1 GB sampled-workspace gates.

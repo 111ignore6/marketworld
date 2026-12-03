@@ -78,7 +78,7 @@ class _HybridReadStore(SQLiteStore):
             if self._connection.execute("PRAGMA user_version").fetchone()[0] not in (
                 READABLE_VERSIONS
             ):
-                raise StorageError("direct recovery requires isolated schema v9, v10 or v11")
+                raise StorageError("direct recovery requires isolated schema v9, v10, v11 or v12")
             if self._connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise StorageError("hybrid foreign key violation")
             if [tuple(row) for row in self._connection.execute("PRAGMA integrity_check")] != [
