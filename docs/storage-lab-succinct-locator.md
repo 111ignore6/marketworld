@@ -102,8 +102,11 @@ as an 80% pass.
 The V10 online writer measured 4,651.7 actions/s and the independent V10
 recovery measured 13.98 s on this run. The V8 writer measured 288.8 actions/s,
 but those throughput figures are single-run observations. A previous V8
-read-only recovery measurement used a shallower validation path; compare
-recovery speeds only after matching validation depth.
+read-only recovery measurement took 3.16 s and used `RunManager` state
+restoration plus full timeline/fill/head hash-chain verification. It did not
+run SQLite `integrity_check` or `foreign_key_check`, which the 13.98 s V10
+path does before replay. These values do not support a recovery-speed ranking;
+compare speeds only after matching validation depth.
 
 Next, combine the layout result with the isolated MPHF/filter locator screen
 and measure the complete online workload. Keep original-ID comparison,
