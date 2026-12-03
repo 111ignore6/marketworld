@@ -60,6 +60,14 @@ def _values_row_count(statement: str) -> int:
     return rows
 
 
+def _remember_timeline_shape(shapes: dict[str, int], statement: str) -> bool:
+    """Parse an expanded INSERT once even if SQLite traces its trigger repeatedly."""
+    if statement in shapes:
+        return False
+    shapes[statement] = _values_row_count(statement)
+    return True
+
+
 def _sample(
     source: Path, root: Path, run_id: str,
     commands: tuple[Submit | Cancel, ...], *,
@@ -69,7 +77,7 @@ def _sample(
     path = root / f"{arm}.sqlite3"
     shutil.copyfile(source, path)
     counts: Counter[str] = Counter()
-    timeline_shapes: set[tuple[str, int]] = set()
+    timeline_shapes: dict[str, int] = {}
     with lab_writer(path, run_id, None) as writer:
         writer._batch_absence = True
         store = writer._store
@@ -90,7 +98,8 @@ def _sample(
                 if normalized.upper().startswith((
                     "INSERT INTO TIMELINE ", "INSERT INTO TIMELINE("
                 )):
-                    timeline_shapes.add((normalized, _values_row_count(normalized)))
+                    if _remember_timeline_shape(timeline_shapes, normalized):
+                        counts["timeline_shape_parse_count"] += 1
 
             db.set_trace_callback(trace)
         started = time.perf_counter()
@@ -110,7 +119,7 @@ def _sample(
             db.set_trace_callback(None)
             counts["unique_timeline_insert_sql_shapes"] = len(timeline_shapes)
             counts["max_timeline_rows_per_statement"] = max(
-                (rows for _, rows in timeline_shapes), default=0,
+                timeline_shapes.values(), default=0,
             )
     expected_rejections = (
         0 if scenario == "matched"
