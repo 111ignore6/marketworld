@@ -15,7 +15,7 @@ MarketWorld-shaped benchmark proves a material end-to-end gain.
   MIT licensed. Its default feature set enables Rayon, Elias-Fano and
   Cacheline-EF; several hashers and `epserde` are optional. See the
   [published crate metadata](https://docs.rs/crate/ptr_hash/latest) and the
-  [upstream Cargo manifest](https://github.com/RagnarGrootKoerkamp/PtrHash/blob/master/Cargo.toml).
+  [PtrHash 2.1.5 Cargo manifest](https://github.com/RagnarGrootKoerkamp/PtrHash/blob/v2.1.5/Cargo.toml).
 - Upstream defines an MPHF as a mapping from a fixed set of distinct keys to
   dense slots `[0, n)`. Its published small-input table reports 2.15 bits/key
   for `CompactPtrHash`, 3.00 for `DefaultPtrHash`, and 2.67 for non-minimal
@@ -23,7 +23,7 @@ MarketWorld-shaped benchmark proves a material end-to-end gain.
   measurements. `CompactPtrHash` trades slower queries for a compact,
   multi-part structure; `FastPtrHash` can return slots above `n`.
   See [PtrHash API and measurements](https://docs.rs/ptr_hash/latest/ptr_hash/)
-  and the [upstream README](https://github.com/RagnarGrootKoerkamp/PtrHash/blob/master/readme.md).
+  and the [PtrHash 2.1.5 README](https://github.com/RagnarGrootKoerkamp/PtrHash/blob/v2.1.5/readme.md).
 - The API exposes `new`/`try_new`, `index`, `index_batch` and
   `index_stream`. `try_new` is preferable in an ingestion path because the
   documented constructor can fail after retries for some parameter/key
@@ -33,8 +33,8 @@ MarketWorld-shaped benchmark proves a material end-to-end gain.
   memory-mapped deserialization. That is a useful prototype route, but the
   sources reviewed do not establish cross-version or cross-architecture
   persistence guarantees for MarketWorld's database contract. The upstream
-  [README's epserde section](https://github.com/RagnarGrootKoerkamp/PtrHash/blob/master/readme.md#epserde)
-  and [manifest feature declarations](https://github.com/RagnarGrootKoerkamp/PtrHash/blob/master/Cargo.toml)
+  [README's epserde section](https://github.com/RagnarGrootKoerkamp/PtrHash/blob/v2.1.5/readme.md#epserde)
+  and [manifest feature declarations](https://github.com/RagnarGrootKoerkamp/PtrHash/blob/v2.1.5/Cargo.toml)
   are the applicable source.
 - The crate's MPHF contract is defined only for the build-time key set. Do not
   use a returned slot as proof that a queried identifier exists. Exact
@@ -67,20 +67,32 @@ the current exact evidence check and full independent audit.
 
 ## Recommended bounded experiment
 
-The first bounded prototype is now in `native/succinct-locator-lab`. It pins
-`ptr_hash = 2.1.5` outside the runtime dependency set and compares
-`DefaultPtrHash<Xxh3Int, u64>` plus BinaryFuse8 against the existing candidates.
+The bounded prototype is in `native/succinct-locator-lab`. It pins
+`ptr_hash = 2.1.5` outside the runtime dependency set and compares both
+`DefaultPtrHash<Xxh3Int, u64>` and
+`CompactPtrHash<Xxh3Int, u64>` with BinaryFuse8 against the existing
+candidates. CompactPtrHash uses `PtrHashParams::default_compact()`. The
+lab disables PtrHash default features to keep the candidate's in-process
+`epserde` round trip available. Consequently PtrHash 2.1.5 selects its
+`CompactPtrHash` `Vec<u32>` remap implementation (2.35 bits/key upstream), not
+the optional Elias–Fano remap variant (2.15 bits/key upstream). The feature
+gate and aliases are visible in the [2.1.5 source](https://github.com/RagnarGrootKoerkamp/PtrHash/blob/v2.1.5/src/lib.rs).
+Treat the upstream figures as design context only; neither predicts the lab or
+whole-file result. Enabling Elias–Fano changes the serialized field type, so a
+feature-specific save/reload check must pass before comparing it as a stored
+locator or considering it for a durable format.
+
 The benchmark hashes synthetic 128-bit keys to 64-bit inputs and rejects any
 duplicate digest in the source set. It checks the original full key after each
 filter-positive lookup. The CI matrix remains 10,000/1,000,000 rows on Linux
 and Windows, with JSON-only artifacts.
 
-The first prototype does not yet sweep `CompactPtrHash` or tag widths, and it
-does not include SQLite evidence reads, append/merge amplification, or complete
-file-family size. Those are follow-up gates only if the first result justifies
-the extra implementation. The queried workload reports positive/negative
-median locator time and exact candidate counts; it does not claim request-level
-P95/P99 latency.
+The current screen still does not vary locator tag widths and does not include
+SQLite evidence reads, append/merge amplification, or complete file-family
+size. Those are follow-up gates only if these candidates justify the extra
+implementation. The queried workload reports positive/negative median locator
+time and exact candidate counts; it does not claim request-level P95/P99
+latency.
 
 The epserde loader is unsafe and its format is platform-representation
 dependent. For that reason the lab only loads bytes just serialized by the same
@@ -90,8 +102,10 @@ turning a research serializer into a trust boundary.
 
 ## Decision
 
-The first prototype is ready for hosted CI once the million-action online
-storage certification releases the shared benchmark window. Do not integrate
+The expanded DefaultPtrHash/CompactPtrHash prototype is ready for hosted CI
+once the million-action online storage certification releases the shared
+benchmark window. The local Windows host has no Rust toolchain, so compilation,
+formatting and the candidate matrix remain unverified until CI runs. Do not integrate
 PtrHash into V10 or its public storage format based on upstream bits/key
 figures. For the user's 80% goal, use the results to decide whether index
 storage deserves a second iteration, while continuing to target the much larger

@@ -3,7 +3,7 @@ use ph::fmph::GOFunction;
 use ph::phast::Function as PhastFunction;
 use pleat::filter::StdRibbon;
 use ptr_hash::hash::Xxh3Int;
-use ptr_hash::{DefaultPtrHash, PtrHashParams};
+use ptr_hash::{CompactPtrHash, DefaultPtrHash, PtrHashParams};
 use serde::Serialize as SerdeSerialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -17,6 +17,7 @@ use xorf::{BinaryFuse8, BinaryFuse8Ref, DmaSerializable, Filter, FilterRef, Xor8
 type Key = [u64; 2];
 type Phast = PhastFunction<ph::fmph::Bits8>;
 type PtrHashCandidate = DefaultPtrHash<Xxh3Int, u64>;
+type CompactPtrHashCandidate = CompactPtrHash<Xxh3Int, u64>;
 
 const MAGIC: &[u8; 8] = b"MWPHLAB1";
 const FORMAT_VERSION: u8 = 1;
@@ -26,6 +27,11 @@ const MAX_ROWS: usize = 10_000_000;
 const MAX_U24: u32 = (1 << 24) - 1;
 const DEFAULT_REPEATS: usize = 5;
 const ALGORITHM_PTR_HASH: u8 = 5;
+const ALGORITHM_COMPACT_PTR_HASH: u8 = 6;
+
+fn is_ptr_hash_algorithm(algorithm: u8) -> bool {
+    matches!(algorithm, ALGORITHM_PTR_HASH | ALGORITHM_COMPACT_PTR_HASH)
+}
 
 #[derive(SerdeSerialize)]
 struct Report {
@@ -321,7 +327,10 @@ fn parse_candidate(bytes: &[u8]) -> Result<CandidateParts<'_>, String> {
         return Err("candidate header is absent or truncated".to_owned());
     }
     if bytes[8] != FORMAT_VERSION
-        || !matches!(bytes[9], 1 | 2 | 3 | 4 | ALGORITHM_PTR_HASH)
+        || !matches!(
+            bytes[9],
+            1 | 2 | 3 | 4 | ALGORITHM_PTR_HASH | ALGORITHM_COMPACT_PTR_HASH
+        )
     {
         return Err("unsupported candidate format or algorithm".to_owned());
     }
@@ -350,7 +359,7 @@ fn parse_candidate(bytes: &[u8]) -> Result<CandidateParts<'_>, String> {
         || (bytes[9] == 2 && filter_len < 19)
         || (bytes[9] == 3 && filter_len < BinaryFuse8::DESCRIPTOR_LEN)
         || (bytes[9] == 4 && filter_len == 0)
-        || (bytes[9] == ALGORITHM_PTR_HASH && filter_len < BinaryFuse8::DESCRIPTOR_LEN)
+        || (is_ptr_hash_algorithm(bytes[9]) && filter_len < BinaryFuse8::DESCRIPTOR_LEN)
     {
         return Err("filter payload does not match the candidate algorithm".to_owned());
     }
@@ -411,7 +420,7 @@ fn binary_fuse8_payload(filter: &BinaryFuse8) -> Vec<u8> {
     bytes
 }
 
-fn ptr_hash_payload(function: &PtrHashCandidate) -> Result<Vec<u8>, String> {
+fn ptr_hash_payload<T: Serialize>(function: &T) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     // epserde uses trusted-input, platform-dependent bytes. Only data serialized
     // by this process is passed to its unsafe loader below.
@@ -420,11 +429,11 @@ fn ptr_hash_payload(function: &PtrHashCandidate) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn ptr_hash_from_trusted_payload(bytes: &[u8]) -> Result<PtrHashCandidate, String> {
+fn ptr_hash_from_trusted_payload<T: Deserialize>(bytes: &[u8]) -> Result<T, String> {
     let mut cursor = Cursor::new(bytes);
     // This loader receives only the in-memory output of ptr_hash_payload;
     // external PtrHash artifacts are never deserialized.
-    let function = unsafe { PtrHashCandidate::deserialize_full(&mut cursor) }
+    let function = unsafe { T::deserialize_full(&mut cursor) }
         .map_err(|error| format!("PtrHash trusted round-trip failed: {error}"))?;
     if cursor.position() as usize != bytes.len() {
         return Err("PtrHash payload has trailing or missing bytes".to_owned());
@@ -435,7 +444,7 @@ fn ptr_hash_from_trusted_payload(bytes: &[u8]) -> Result<PtrHashCandidate, Strin
 fn validate_candidate_file(path: &Path) -> Result<(), String> {
     let bytes = fs::read(path).map_err(|error| format!("could not read candidate: {error}"))?;
     let parts = parse_candidate(&bytes)?;
-    if parts.algorithm == ALGORITHM_PTR_HASH {
+    if is_ptr_hash_algorithm(parts.algorithm) {
         return Err(
             "PtrHash epserde files are trusted-input, platform-dependent artifacts; external loading is disabled"
                 .to_owned(),
@@ -575,7 +584,7 @@ fn report_candidate(
         slot_map_seconds,
         library_serialize_roundtrip_seconds,
         artifact_write_validate_seconds,
-        artifact_validation_scope: if algorithm == ALGORITHM_PTR_HASH {
+        artifact_validation_scope: if is_ptr_hash_algorithm(algorithm) {
             "outer frame verified; exact key replay used same-process trusted epserde round-trip"
         } else {
             "saved artifact reopened, checksum-checked, and replayed against present and absent keys"
@@ -833,6 +842,77 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
         ALGORITHM_PTR_HASH,
     )?;
 
+    drop(ptr_map);
+    drop(reopened_ptr_filter);
+    drop(ptr_filter_bytes);
+    drop(ptr_filter);
+    drop(ptr_hash_bytes);
+    drop(reopened_ptr_hash);
+    drop(ptr_hash);
+
+    let compact_ptr_build_started = Instant::now();
+    let compact_ptr_hash =
+        CompactPtrHashCandidate::try_new(&ptr_keys, PtrHashParams::default_compact())
+            .ok_or("CompactPtrHash construction failed after its bounded retries")?;
+    let compact_ptr_hash_build_seconds = compact_ptr_build_started.elapsed().as_secs_f64();
+    let compact_ptr_map_started = Instant::now();
+    let compact_ptr_map =
+        build_slot_map(&keys, |key| Some(compact_ptr_hash.index(&ptr_hash_key(key))))?;
+    let compact_ptr_slot_map_seconds = compact_ptr_map_started.elapsed().as_secs_f64();
+    let compact_ptr_filter_started = Instant::now();
+    let compact_ptr_filter = BinaryFuse8::try_from(ptr_keys.as_slice())
+        .map_err(|error| format!("CompactPtrHash BinaryFuse8 build failed: {error}"))?;
+    let compact_ptr_filter_build_seconds =
+        compact_ptr_filter_started.elapsed().as_secs_f64();
+    for key in &ptr_keys {
+        if !compact_ptr_filter.contains(key) {
+            return Err("CompactPtrHash BinaryFuse8 filter returned a false negative".to_owned());
+        }
+    }
+    let compact_ptr_serialize_started = Instant::now();
+    let compact_ptr_hash_bytes = ptr_hash_payload(&compact_ptr_hash)?;
+    let reopened_compact_ptr_hash = ptr_hash_from_trusted_payload(&compact_ptr_hash_bytes)?;
+    let compact_ptr_hash_serialize_seconds =
+        compact_ptr_serialize_started.elapsed().as_secs_f64();
+    let compact_ptr_filter_serialize_started = Instant::now();
+    let compact_ptr_filter_bytes = binary_fuse8_payload(&compact_ptr_filter);
+    let compact_ptr_descriptor_end = BinaryFuse8::DESCRIPTOR_LEN;
+    let reopened_compact_ptr_filter = BinaryFuse8Ref::from_dma(
+        &compact_ptr_filter_bytes[..compact_ptr_descriptor_end],
+        &compact_ptr_filter_bytes[compact_ptr_descriptor_end..],
+    );
+    let compact_ptr_filter_serialize_seconds =
+        compact_ptr_filter_serialize_started.elapsed().as_secs_f64();
+    let compact_ptr_query = query_stats(
+        &keys,
+        &misses,
+        &order,
+        &compact_ptr_map,
+        repeats,
+        |key| {
+            let hashed_key = ptr_hash_key(key);
+            reopened_compact_ptr_filter
+                .contains(&hashed_key)
+                .then(|| reopened_compact_ptr_hash.index(&hashed_key))
+        },
+    )?;
+    let compact_ptr_report = report_candidate(
+        "ptr-hash-compact-binaryfuse8",
+        rows,
+        packed_bytes,
+        &compact_ptr_hash_bytes,
+        &compact_ptr_filter_bytes,
+        &compact_ptr_map,
+        ptr_key_build_seconds
+            + compact_ptr_hash_build_seconds
+            + compact_ptr_filter_build_seconds,
+        compact_ptr_slot_map_seconds,
+        compact_ptr_hash_serialize_seconds + compact_ptr_filter_serialize_seconds,
+        compact_ptr_query,
+        &output.join("ptr-hash-compact-binaryfuse8.bin"),
+        ALGORITHM_COMPACT_PTR_HASH,
+    )?;
+
     Ok(Report {
         schema: "marketworld-succinct-locator-screen-v2",
         rows,
@@ -849,6 +929,7 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
             binary_fuse_report,
             ribbon_report,
             ptr_report,
+            compact_ptr_report,
         ],
     })
 }
@@ -927,18 +1008,20 @@ mod tests {
     fn external_ptr_hash_artifact_is_refused_before_deserialization() {
         let output = tempfile::tempdir().unwrap();
         let filter = vec![0; BinaryFuse8::DESCRIPTOR_LEN];
-        let framed = serialize_candidate(
-            ALGORITHM_PTR_HASH,
-            1,
-            b"untrusted",
-            &filter,
-            &[0, 0, 1],
-        )
-        .unwrap();
-        let path = output.path().join("untrusted.bin");
-        fs::write(&path, framed).unwrap();
-        let error = validate_candidate_file(&path).unwrap_err();
-        assert!(error.contains("external loading is disabled"));
+        for algorithm in [ALGORITHM_PTR_HASH, ALGORITHM_COMPACT_PTR_HASH] {
+            let framed = serialize_candidate(
+                algorithm,
+                1,
+                b"untrusted",
+                &filter,
+                &[0, 0, 1],
+            )
+            .unwrap();
+            let path = output.path().join(format!("untrusted-{algorithm}.bin"));
+            fs::write(&path, framed).unwrap();
+            let error = validate_candidate_file(&path).unwrap_err();
+            assert!(error.contains("external loading is disabled"));
+        }
     }
 
     #[test]
@@ -962,7 +1045,7 @@ mod tests {
     fn small_cross_algorithm_screen_round_trips_exactly() {
         let output = tempfile::tempdir().unwrap();
         let report = run(1_024, 2, output.path()).unwrap();
-        assert_eq!(report.candidates.len(), 5);
+        assert_eq!(report.candidates.len(), 6);
         assert!(report.candidates.iter().all(|candidate| {
             candidate.false_negative_count == 0
                 && candidate.exact_false_accept_count == 0
