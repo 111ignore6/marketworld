@@ -1,5 +1,6 @@
 use ph::fmph::GOFunction;
 use ph::phast::Function as PhastFunction;
+use pleat::filter::StdRibbon;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -295,7 +296,7 @@ fn parse_candidate(bytes: &[u8]) -> Result<CandidateParts<'_>, String> {
     if bytes.len() < HEADER_BYTES || bytes.get(..8) != Some(MAGIC.as_slice()) {
         return Err("candidate header is absent or truncated".to_owned());
     }
-    if bytes[8] != FORMAT_VERSION || !matches!(bytes[9], 1 | 2 | 3) {
+    if bytes[8] != FORMAT_VERSION || !matches!(bytes[9], 1 | 2 | 3 | 4) {
         return Err("unsupported candidate format or algorithm".to_owned());
     }
     let mut lengths = [0_u64; 4];
@@ -322,6 +323,7 @@ fn parse_candidate(bytes: &[u8]) -> Result<CandidateParts<'_>, String> {
     if (bytes[9] == 1 && filter_len != 0)
         || (bytes[9] == 2 && filter_len < 19)
         || (bytes[9] == 3 && filter_len < BinaryFuse8::DESCRIPTOR_LEN)
+        || (bytes[9] == 4 && filter_len == 0)
     {
         return Err("filter payload does not match the candidate algorithm".to_owned());
     }
@@ -429,7 +431,7 @@ fn validate_decoded_candidate(
         if false_negatives != 0 || false_accepts != 0 {
             return Err("PHast/Xor8 exact guard rejected a key".to_owned());
         }
-    } else {
+    } else if parts.algorithm == 3 {
         let function = Phast::read(&mut cursor)
             .map_err(|error| format!("PHast read failed: {error}"))?;
         if cursor.position() as usize != parts.function.len() {
@@ -447,6 +449,25 @@ fn validate_decoded_candidate(
         )?;
         if false_negatives != 0 || false_accepts != 0 {
             return Err("PHast/BinaryFuse8 exact guard rejected a key".to_owned());
+        }
+    } else {
+        let function = Phast::read(&mut cursor)
+            .map_err(|error| format!("PHast read failed: {error}"))?;
+        if cursor.position() as usize != parts.function.len() {
+            return Err("PHast payload has trailing or missing bytes".to_owned());
+        }
+        let filter = StdRibbon::<8>::from_bytes(parts.filter)
+            .map_err(|error| format!("Ribbon decode failed: {error}"))?;
+        let (_, _, false_negatives, false_accepts, _) = query_stats(
+            keys,
+            misses,
+            order,
+            parts.sequence_map,
+            1,
+            |key| filter.contains(key[0]).then(|| function.get(key)),
+        )?;
+        if false_negatives != 0 || false_accepts != 0 {
+            return Err("PHast/Ribbon exact guard rejected a key".to_owned());
         }
     }
     Ok(())
@@ -650,6 +671,41 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
         3,
     )?;
 
+    drop(reopened_binary_fuse);
+    drop(binary_fuse_filter_bytes);
+    drop(binary_fuse);
+    let ribbon_build_started = Instant::now();
+    let ribbon = StdRibbon::<8>::from_keys_pleated(&filter_keys)
+        .map_err(|error| format!("Ribbon build failed: {error}"))?;
+    let ribbon_build_seconds = ribbon_build_started.elapsed().as_secs_f64();
+    let ribbon_serialization_started = Instant::now();
+    let ribbon_bytes = ribbon.to_bytes();
+    let reopened_ribbon = StdRibbon::<8>::from_bytes(&ribbon_bytes)
+        .map_err(|error| format!("Ribbon reload failed: {error}"))?;
+    let ribbon_serialization_seconds = ribbon_serialization_started.elapsed().as_secs_f64();
+    let ribbon_query = query_stats(
+        &keys,
+        &misses,
+        &order,
+        &phast_map,
+        repeats,
+        |key| reopened_ribbon.contains(key[0]).then(|| phast_reopened.get(key)),
+    )?;
+    let ribbon_report = report_candidate(
+        "ph-phast-pleated-ribbon8",
+        rows,
+        packed_bytes,
+        &phast_bytes,
+        &ribbon_bytes,
+        &phast_map,
+        mph_build_seconds + filter_keys_seconds + ribbon_build_seconds,
+        slot_map_seconds,
+        mph_serialization_seconds + ribbon_serialization_seconds,
+        ribbon_query,
+        &output.join("ph-phast-pleated-ribbon8.bin"),
+        4,
+    )?;
+
     Ok(Report {
         schema: "marketworld-succinct-locator-screen-v1",
         rows,
@@ -658,7 +714,7 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
         packed_v13_reference_bytes: packed_bytes,
         packed_v13_fingerprint_bits: 32,
         exact_check_model: "slot-to-sequence followed by full 128-bit source-key comparison; no SQLite evidence decode",
-        candidates: vec![fmphgo_report, phast_report, binary_fuse_report],
+        candidates: vec![fmphgo_report, phast_report, binary_fuse_report, ribbon_report],
     })
 }
 
@@ -746,8 +802,8 @@ mod tests {
     #[test]
     fn small_cross_algorithm_screen_round_trips_exactly() {
         let output = tempfile::tempdir().unwrap();
-        let report = run(128, 2, output.path()).unwrap();
-        assert_eq!(report.candidates.len(), 2);
+        let report = run(1_024, 2, output.path()).unwrap();
+        assert_eq!(report.candidates.len(), 4);
         assert!(report.candidates.iter().all(|candidate| {
             candidate.false_negative_count == 0
                 && candidate.exact_false_accept_count == 0

@@ -12,17 +12,18 @@ The current local 10,000-action long-ID result is V10 1,613,824 B versus V8 6,75
 
 ## Candidate technologies
 
-The lab screens three on-disk locator compositions against the V13 packed locator byte formula:
+The lab screens four on-disk locator compositions against the V13 packed locator byte formula:
 
 1. `ph` FMPHGO plus a 24-bit slot-to-sequence map.
 2. `ph` PHast plus an Xor8 negative prefilter plus the same map.
 3. `ph` PHast plus a BinaryFuse8 negative prefilter plus the same map.
+4. `ph` PHast plus a pleated standard Ribbon filter (8 result bits) plus the same map.
 
 `ph` documents PHast below 2 bits/key and FMPHGO around 2.1 bits/key, with constant-time expected lookup. PHast/FMPHGO membership alone is not an existence proof for absent keys: each candidate therefore validates the full 128-bit source key after resolving its sequence. The filter can only skip definite misses; false positives still go through exact evidence comparison. [ph crate documentation](https://docs.rs/ph/latest/ph/).
 
 Binary Fuse is the newer filter variant screened alongside Xor8. Its immutable layout exposes a compact descriptor and fingerprint buffer, which makes a borrowed or memory-mapped reader possible without deserializing a heap-owned filter. Both filter variants are only accelerators; neither is allowed to replace the exact identity check. [xorf BinaryFuse8 documentation](https://docs.rs/xorf/latest/xorf/struct.BinaryFuse8.html), [xorf filter reference API](https://docs.rs/xorf/latest/xorf/trait.FilterRef.html).
 
-Ribbon filters are the next candidate after this compile-and-correctness pass. The `pleat` crate advertises a cache-window construction path and roughly 7.6 bits/key at roughly 0.8% false positives; those are upstream numbers, not MarketWorld results. Screen its build memory, serialized bytes, and exact-check query latency before considering integration. [pleat documentation](https://docs.rs/pleat/latest/pleat/).
+The lab also screens `pleat::StdRibbon<8>`. Its serialized filter includes a versioned header and checksum, supports checked reload, and estimates a false-positive rate near 2^-8; its pleated builder targets better construction locality. These are upstream properties, not MarketWorld results. Keep this pre-1.0 candidate isolated until CI confirms its build, correctness, memory use, serialized bytes, and exact-check query latency. [StdRibbon API](https://docs.rs/pleat/latest/pleat/filter/struct.StdRibbon.html), [format and validation](https://docs.rs/pleat/latest/pleat/format/).
 
 ## Screen contract
 
