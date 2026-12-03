@@ -64,4 +64,4 @@
 - GitHub 认证方面，V5 旧提交 `778a498` 的两个 Windows 百万级封存作业仍在执行；Linux 作业在旧 `ctypes` 类型问题处停止。修复提交 `07a16e0` 的新四平台/ID 矩阵已排队等待旧矩阵结束；该新矩阵才覆盖类型修复后的 V5 Linux 数据。新增 anchored 专项 Windows/Linux 验证也已登记，当前尚无 CI 通过结论。
 - 对 PtrHash 的初步技术考察依据其当前 Rust 文档与仓库：上游列出 CompactPtrHash 约 2.15 bits/key，并采用 MIT 许可；这不是 MarketWorld 的实测。关键限制是 MPHF 对未收录键也可能返回合法槽，必须继续做证据精确检查。[PtrHash 文档](https://docs.rs/ptr_hash/latest/ptr_hash/)；[PtrHash 许可与仓库说明](https://github.com/RagnarGrootKoerkamp/PTRHash)。
 
-代码提交：`2568124faf8f4a98f443e56c10749c06a570e4a8`（`perf(storage): route locator checks by sequence`）。该提交只修复并加速 V13 anchored locator 校验，不改变持久化格式，不改变 SQLite durability，也不把 V13 提升为权威存储。V10/V11/V13 的百万级 80% 文件族减量与 1 GB 工作区认证仍未完成。
+代码提交：`cf752b5484e21fe0c255472b070d073fda2f7861`（`perf(storage): route locator checks by sequence`）。该提交只修复并加速 V13 anchored locator 校验，不改变持久化格式，不改变 SQLite durability，也不把 V13 提升为权威存储。V10/V11/V13 的百万级 80% 文件族减量与 1 GB 工作区认证仍未完成。
