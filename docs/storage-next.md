@@ -1049,9 +1049,17 @@ retained 13,500,416 B (79.83% reduction), 544,768 B below V15, and both rounds
 passed exact independent recovery and source-immutability checks. It remains
 112,231 B above the 80% file-family gate. Median online write/seal/recovery
 times were 7,445 actions/s, 26.290 s, and 10.162 s; these two rounds show no
-stable write or recovery speedup. Candidate online-stage RSS was about 269 MB,
-restore RSS about 71 MB, and sampled workspace peaked at 119 MB. See the
+stable write or recovery speedup. Median trade throughput was 3,723 trades/s;
+per-round group-commit P50/P95/P99 medians were 31.80/43.03/104.27 ms.
+Candidate online-stage RSS was about 269 MB, restore RSS about 71 MB, and
+sampled workspace peaked at 119 MB. See the
 [alternating measurement report](storage-lab-v15-v16-100k-windows-2026-12-04.json).
+
+In a second same-source, two-round V14 8-way/V16 comparison, V14 retained
+12,644,352 B (81.11% reduction) and V16 retained 13,500,416 B (79.83%). V14
+was 856,064 B smaller; V16 averaged about 18% more actions/s and sealed about
+13.5% faster. The full stage profile, trades/s, and group-commit P50/P95/P99
+are in the [V14/V16 comparison report](storage-lab-v14-v16-100k-windows-2026-12-04.json).
 
 The online certification now passes its selected codec into the final hot-tail
 seal as well as intermediate seals. A regression checks that every retained

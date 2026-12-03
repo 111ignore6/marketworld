@@ -5,15 +5,35 @@
       "exact_recovery_all_rounds": true,
       "median": {
         "file_family_bytes": 14045184.0,
+        "group_commit_latency_ms": {
+          "p50": 32.11339999688789,
+          "p95": 42.344149987911806,
+          "p99": 98.23919998598285
+        },
         "independent_recovery_seconds": 10.213623000017833,
         "reduction_percent_vs_v8": 79.01854004772686,
         "seal_seconds": 26.49795190000441,
-        "write_actions_per_second": 7490.918483475298
+        "write_actions_per_second": 7490.918483475298,
+        "write_trades_per_second": 3745.459241737649
       },
       "samples": {
         "file_family_bytes": [
           14045184,
           14045184
+        ],
+        "group_commit_latency_ms": [
+          {
+            "p50": 32.289399998262525,
+            "p95": 41.33059998275712,
+            "p99": 105.41229997761548,
+            "samples": 395
+          },
+          {
+            "p50": 31.93739999551326,
+            "p95": 43.35769999306649,
+            "p99": 91.06609999435022,
+            "samples": 395
+          }
         ],
         "independent_recovery_seconds": [
           10.312049400003161,
@@ -46,6 +66,10 @@
         "write_actions_per_second": [
           7434.879894344236,
           7546.95707260636
+        ],
+        "write_trades_per_second": [
+          3717.439947172118,
+          3773.47853630318
         ]
       }
     },
@@ -53,15 +77,35 @@
       "exact_recovery_all_rounds": true,
       "median": {
         "file_family_bytes": 13500416.0,
+        "group_commit_latency_ms": {
+          "p50": 31.79649999947287,
+          "p95": 43.03490000893362,
+          "p99": 104.26839999854565
+        },
         "independent_recovery_seconds": 10.162144750007428,
         "reduction_percent_vs_v8": 79.83234412286606,
         "seal_seconds": 26.289745399990352,
-        "write_actions_per_second": 7445.315789984454
+        "write_actions_per_second": 7445.315789984454,
+        "write_trades_per_second": 3722.657894992227
       },
       "samples": {
         "file_family_bytes": [
           13500416,
           13500416
+        ],
+        "group_commit_latency_ms": [
+          {
+            "p50": 32.23389998311177,
+            "p95": 40.38850002689287,
+            "p99": 81.33680000901222,
+            "samples": 395
+          },
+          {
+            "p50": 31.359100015833974,
+            "p95": 45.68129999097437,
+            "p99": 127.19999998807907,
+            "samples": 395
+          }
         ],
         "independent_recovery_seconds": [
           10.182106100022793,
@@ -94,11 +138,16 @@
         "write_actions_per_second": [
           7520.806404964041,
           7369.825175004867
+        ],
+        "write_trades_per_second": [
+          3760.4032024820203,
+          3684.9125875024333
         ]
       }
     }
   },
   "captured_at_utc": "2026-12-03T23:36:25.365519+00:00",
+  "code_commit": "7658980b013f65e6405ea4238262126a17beaab3",
   "environment": {
     "cpu": "13th Gen Intel Core i5-13500H",
     "logical_cpu_count": 16,
@@ -109,13 +158,23 @@
   },
   "experiment": "corrected-online-v15-v16-alternating-zstd5-100k-long-id",
   "measured_code_sha256": "7bc717c9a33f925ea6b0a8bb1f7d7fd14b56be86fbc0c4044b7f88484e20bebe",
+  "million_action_cross_platform_ci": {
+    "full_matrix_required": true,
+    "platforms": [
+      "Windows",
+      "Linux"
+    ],
+    "status": "pending for this measured code commit"
+  },
   "notes": [
     "Each round seals V15 and V16 in alternating order while reusing a byte-identical deterministic V8 source.",
     "All retained sealed blocks were checked from SQLite and used the requested zstd-5 codec; both candidates used DELETE/FULL durability.",
     "Both rounds passed exact independent state recovery, raw-evidence comparison, and source-byte immutability checks.",
     "Stage wall/CPU and bytes are software-boundary profiles; RSS and workspace are 100 ms sampled lower bounds and may miss brief peaks.",
     "The first round includes V8 source generation; its 336.5-second generation time and roughly 1.94-GB peak RSS are reported separately from candidate online write/seal and recovery stages.",
-    "V15 and V16 remain experimental. V16 misses the 80 percent file-family gate at 100k and must not be promoted from these results."
+    "V15 and V16 remain experimental. V16 misses the 80 percent file-family gate at 100k and must not be promoted from these results.",
+    "Trade throughput and per-round group-commit P50/P95/P99 (395 samples per round) are taken from the online-stage report; summary percentiles are medians of the two per-round percentiles, not pooled latency samples.",
+    "Measurement code is pinned to the exact repository commit recorded in code_commit; full million-action Windows/Linux CI for that commit remains pending."
   ],
   "report_version": 1,
   "rounds": [
@@ -128,6 +187,12 @@
           },
           "exact_raw_evidence_match": true,
           "exact_state_match": true,
+          "group_commit_latency_ms": {
+            "p50": 32.289399998262525,
+            "p95": 41.33059998275712,
+            "p99": 105.41229997761548,
+            "samples": 395
+          },
           "independent_recovery_seconds": 10.312049400003161,
           "online_stage": {
             "peak_rss_bytes": 268324864,
@@ -359,7 +424,8 @@
           "seal_seconds": 26.761247399961576,
           "source_bytes_unchanged": true,
           "write_actions_per_second": 7434.879894344236,
-          "write_seconds": 13.450116400141269
+          "write_seconds": 13.450116400141269,
+          "write_trades_per_second": 3717.439947172118
         },
         "v16": {
           "durability": {
@@ -368,6 +434,12 @@
           },
           "exact_raw_evidence_match": true,
           "exact_state_match": true,
+          "group_commit_latency_ms": {
+            "p50": 32.23389998311177,
+            "p95": 40.38850002689287,
+            "p99": 81.33680000901222,
+            "samples": 395
+          },
           "independent_recovery_seconds": 10.182106100022793,
           "online_stage": {
             "peak_rss_bytes": 268656640,
@@ -599,7 +671,8 @@
           "seal_seconds": 26.576288799988106,
           "source_bytes_unchanged": true,
           "write_actions_per_second": 7520.806404964041,
-          "write_seconds": 13.296446499938611
+          "write_seconds": 13.296446499938611,
+          "write_trades_per_second": 3760.4032024820203
         }
       },
       "live_state_fingerprint": "22b38ff6f7617e8d1b8678f01e840504236425f7756adbe9d0a61ec71e32f3fc",
@@ -627,6 +700,12 @@
           },
           "exact_raw_evidence_match": true,
           "exact_state_match": true,
+          "group_commit_latency_ms": {
+            "p50": 31.93739999551326,
+            "p95": 43.35769999306649,
+            "p99": 91.06609999435022,
+            "samples": 395
+          },
           "independent_recovery_seconds": 10.115196600032505,
           "online_stage": {
             "peak_rss_bytes": 268959744,
@@ -858,7 +937,8 @@
           "seal_seconds": 26.234656400047243,
           "source_bytes_unchanged": true,
           "write_actions_per_second": 7546.95707260636,
-          "write_seconds": 13.25037349993363
+          "write_seconds": 13.25037349993363,
+          "write_trades_per_second": 3773.47853630318
         },
         "v16": {
           "durability": {
@@ -867,6 +947,12 @@
           },
           "exact_raw_evidence_match": true,
           "exact_state_match": true,
+          "group_commit_latency_ms": {
+            "p50": 31.359100015833974,
+            "p95": 45.68129999097437,
+            "p99": 127.19999998807907,
+            "samples": 395
+          },
           "independent_recovery_seconds": 10.142183399992064,
           "online_stage": {
             "peak_rss_bytes": 268570624,
@@ -1098,7 +1184,8 @@
           "seal_seconds": 26.003201999992598,
           "source_bytes_unchanged": true,
           "write_actions_per_second": 7369.825175004867,
-          "write_seconds": 13.568842899985611
+          "write_seconds": 13.568842899985611,
+          "write_trades_per_second": 3684.9125875024333
         }
       },
       "live_state_fingerprint": "22b38ff6f7617e8d1b8678f01e840504236425f7756adbe9d0a61ec71e32f3fc",
@@ -1118,6 +1205,20 @@
     "live_state_fingerprint": "22b38ff6f7617e8d1b8678f01e840504236425f7756adbe9d0a61ec71e32f3fc",
     "sha256": "ec29993a8354d49f830b8500853d53d5688a7916d1c5f5319f3915034128b664",
     "source_head_hash": "08f4168e798e44a36810953b7c9bd0ef8f0ffaf4fdcdb17527319ef2fc21210e"
+  },
+  "storage_gates": {
+    "v15": {
+      "bytes_under_limit": -656999,
+      "file_family_bytes": 14045184,
+      "maximum_at_80_percent_reduction": 13388185,
+      "passed_80_percent_reduction": false
+    },
+    "v16": {
+      "bytes_under_limit": -112231,
+      "file_family_bytes": 13500416,
+      "maximum_at_80_percent_reduction": 13388185,
+      "passed_80_percent_reduction": false
+    }
   },
   "v16_gate": {
     "bytes_over_target": 112231.0,
