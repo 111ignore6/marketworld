@@ -264,24 +264,34 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
-def test_online_storage_accepts_selected_zstandard_five_level(tmp_path: Path) -> None:
+@pytest.mark.parametrize("range_codec", ("zstd-5", "zstd-9"))
+def test_online_storage_uses_selected_codec_for_every_seal(
+    tmp_path: Path, range_codec: str,
+) -> None:
     report = certify(
-        tmp_path / "online-storage-zstd5",
+        tmp_path / f"online-storage-{range_codec}",
         pairs=20,
         identifiers="short",
-        range_codec="zstd-5",
+        range_codec=range_codec,
     )
 
-    assert report["range_codec"] == "zstd-5"
-    assert report["arms"]["v10"]["range_codec"] == "zstd-5"
+    assert report["range_codec"] == range_codec
+    assert report["arms"]["v10"]["range_codec"] == range_codec
     assert report["range_block_version"] == 6
     profile_names = {
         name
         for stage in report["stages"].values()
         for name in stage["profile_stages"]
     }
-    assert "compression.zstd-5" in profile_names
-    assert "decompression.zstd-5" in profile_names
+    assert f"compression.{range_codec}" in profile_names
+    assert f"decompression.{range_codec}" in profile_names
+    for arm in ("v15", "v16"):
+        with sqlite3.connect(
+            tmp_path / f"online-storage-{range_codec}" / f"online-{arm}.sqlite3",
+        ) as db:
+            assert db.execute(
+                "SELECT DISTINCT codec FROM sealed_blocks ORDER BY codec",
+            ).fetchall() == [(range_codec,)]
 
 
 @pytest.mark.parametrize(

@@ -563,7 +563,9 @@ def _run_online_arm(
             raise RuntimeError("online V10 first seal did not run")
 
         with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
-            final_phase = _seal_and_reclaim(writer, candidate, head)
+            final_phase = _seal_and_reclaim(
+                writer, candidate, head, range_codec=range_codec,
+            )
 
     first_phase = seal_phases[0]
     first_seal = first_phase["seal"]

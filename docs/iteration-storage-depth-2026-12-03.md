@@ -270,14 +270,29 @@ Windows/i5-13500H 本机 Release 版 100k 合成键、5 轮结果如下，压缩
 
 外部锚定增量 seal 已有可复用实现和 100k 增长实测，详见[增量证据报告](iteration-incremental-evidence-2026-12-02.md)：Windows 上 16 轮完整路径 45.135 s；锚定路径含初始全审计及最终完整审计共 17.908 s，最终独立状态和原始证据一致。短历史三轮时建锚与最终审计成本会高于节省的增量时间。周期性审计调度、强制终止恢复和跨文件令牌发布仍未认证，外部锚定候选不替代完整审计或独立恢复。
 
-## 本地最终验证（2026-12-04，提交前工作树）
+## 本轮修复后的验证（2026-12-04，提交前工作树）
 
-- Windows / Python 3.12.0，全量 `pytest -q`：718 passed、0 skipped、1 Starlette/HTTPX 弃用提示；通过临时目录中的 Windows Rust 扩展启用原生路径，扩展未加入仓库。
-- Ruff 全仓通过；Mypy 148 个源文件通过。
-- Rust：succinct-locator 9 项单测通过，两个 Rust crate 的 release 检查通过，两个 crate 的 `cargo fmt --check` 通过。
-- YAML/嵌入 Python/JSON 结构校验、`git diff --check` 和凭证/本机路径扫描通过。新 benchmark 输入仅为确定性合成数据；工作流只上传 JSON。
-- Windows/Linux 100k 五场景 screen、Zstd lifecycle screen、Rust 10k/100k/1m screen、百万级 V10–V15 短/长 ID × Zstd 5/19 认证已配置，推送后等待 GitHub Actions。它们尚未通过 CI，不能算跨平台或百万级验收。
+- 在线认证定向测试 14 passed；全量 `pytest -q`：686 passed、40 skipped、1 Starlette/HTTPX 弃用提示。跳过项都因当前 `.venv` 未安装可导入的 `marketworld_block_kernel` Python 扩展；本轮未改 Rust 源码。
+- Ruff 全仓与 Mypy 148 个源文件通过；`git diff --check` 通过。
+- Windows Rust 验证：`block-kernel` release 构建通过（该 crate 0 个 Rust 单元测试），`succinct-locator-lab` release 测试 9 passed；两个 crate 的 `cargo fmt --check` 通过。
+- 本轮仅加入确定性合成负载的汇总 JSON；不提交数据库、token、密钥或候选 Locator 数据。阶段 RSS/工作区为 100 ms 采样下界。
+- Windows/Linux 100k 五场景 screen、Zstd lifecycle screen、Rust 10k/100k/1m screen、百万级 V10–V16 短/长 ID × Zstd 5/19 认证均已配置。当前 GitHub 在线认证队列仍在旧 SHA `cabf729`；该版本不包含 V16 32-bit 布局和最终热尾部 codec 修复，不能作为纯 Zstd 5/9 对照或 V16 最终验收。推送修正后需重跑 Windows/Linux 百万级矩阵；新作业完成前不宣称跨平台或百万级验收。
 
 ## P5：代码固定版本的索引对抗筛选（2026-12-04）
 
 Rust 100k 索引筛选已在代码提交 `cabf72962418ea6781607a5b221a98fd11db763d` 上重跑五轮；本地 Windows / Intel i5-13500H / rustc 1.100.1，精确源码 tree SHA 与测量范围写入[机器报告](storage-lab-succinct-adversarial-100k-windows-20261204-cabf729.json)。PH FMPHGO 327,052 B 仍是最小 Locator；其正键 P50/P99 56.9/91.0 ns，构造碰撞负键 P50/P99 74.6/148.6 ns。所有候选无精确误接收；PtrHash 构造碰撞负载触发每键一次精确比较。它不读取 SQLite 原始证据；Windows/Linux CI 仍待验证。
+
+## V16：修正压缩级别后的 100k 交替在线对照（2026-12-04）
+
+核对在线认证数据库后发现：`_run_online_arm` 的中间封存将指定的 `range_codec` 传给 `_seal_and_reclaim`，最后热尾部却使用默认 Zstd 19。因此此前标记 Zstd 5/9 的部分在线 V15/V16 样本，尾部约 20% 实际为 Zstd 19，不能作为单级压缩对照或 80% 认证证据。修复后，Zstd 5/9 回归分别检查 V15 与 V16 保留库中每个 sealed block 的 codec。
+
+修正代码下在 Windows / Intel Core i5-13500H / 16 logical CPU 上做两轮 100,000 durable actions / 50,000 fills 长 ID 在线对照，顺序为 V15→V16、V16→V15。两轮复用同一个 V8 数据库，SHA-256 为 `ec29993a8354d49f830b8500853d53d5688a7916d1c5f5319f3915034128b664`；源 head、状态指纹、Zstd 5、SQLite DELETE/FULL durability 均一致。每个候选的 101 个已封存 RangeBlock 均为 Zstd 5。全部四次候选均通过原始证据比对、源字节不变与独立状态恢复。机器明细和阶段 profile 见[JSON 报告](storage-lab-v15-v16-100k-windows-2026-12-04.json)。
+
+| 候选 | 完整文件族 | 相对 V8 减量 | 写入中位数 | Seal 中位数 | 独立恢复中位数 | 在线峰值 RSS | 恢复峰值 RSS | 最大采样工作区 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| V15 run_slot | 14,045,184 B | 79.02% | 7,491 actions/s | 26.498 s | 10.214 s | 268,959,744 B | 72,286,208 B | 119,443,297 B |
+| V16 单 Run 行 | 13,500,416 B | 79.83% | 7,445 actions/s | 26.290 s | 10.162 s | 268,656,640 B | 71,884,800 B | 119,052,337 B |
+
+V16 比 V15 少 544,768 B，但仍超过 80% 减量的最大文件族 13,388,185 B 共 112,231 B。它没有通过 80% 门槛。写入、Seal 和恢复差异都小于约 1%，两轮样本不足以证明性能改善；独立恢复中位数只快 0.052 s。候选写入 RSS 约 269 MB，恢复 RSS 约 71 MB；工作区按 100 ms 采样，是峰值下界。第一轮 V8 基线构建耗时 336.505 s、峰值 RSS 1,936,842,752 B，已从在线候选和独立恢复阶段中分开统计。
+
+V16 仍为实验候选，不能晋升为正式格式。其 100k 文件族尚未达标；应继续缩减单 Run Locator 的页/主键开销，并结合 V13 的 8-way packed Locator 基线检查是否值得继续。仍需完成百万级 Windows/Linux 与故障注入矩阵，确认规模变化能否改变文件族结果；不应把该两轮样本解释为已达标。

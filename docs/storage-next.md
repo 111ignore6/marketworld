@@ -1043,7 +1043,21 @@ fingerprint hit; collisions do not establish identity.
 The locator is a derived, append-only index. Actions such as cancel remain
 timeline evidence and do not mutate or erase locator rows. Independent V8
 rehydration builds a separate target and drops the V16 locator there. The
-candidate has passed local direct/prepared seal and recovery tests; its 100k
-comparison, million-action size gate, Windows/Linux certification, and any
-migration protocol remain pending. Do not select it as the active format until
-those gates and the full recovery checks pass.
+candidate passed two alternating 100k long-ID online rounds against V15 on
+the same byte-identical V8 source with Zstd 5 and DELETE/FULL durability. V16
+retained 13,500,416 B (79.83% reduction), 544,768 B below V15, and both rounds
+passed exact independent recovery and source-immutability checks. It remains
+112,231 B above the 80% file-family gate. Median online write/seal/recovery
+times were 7,445 actions/s, 26.290 s, and 10.162 s; these two rounds show no
+stable write or recovery speedup. Candidate online-stage RSS was about 269 MB,
+restore RSS about 71 MB, and sampled workspace peaked at 119 MB. See the
+[alternating measurement report](storage-lab-v15-v16-100k-windows-2026-12-04.json).
+
+The online certification now passes its selected codec into the final hot-tail
+seal as well as intermediate seals. A regression checks that every retained
+V15/V16 sealed block uses the requested Zstd 5 or Zstd 9 level. Earlier small
+online samples whose final tail used the default Zstd 19 are mixed-codec data;
+do not use them as pure-level comparisons. V16 remains experimental: its
+Windows/Linux million-action file-family gate, failure certification at scale,
+and migration contract are still pending. Do not select it as the active
+format until those gates pass.
