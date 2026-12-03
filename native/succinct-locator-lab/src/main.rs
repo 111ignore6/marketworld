@@ -597,17 +597,21 @@ fn report_candidate(
     })
 }
 
-fn report_ptr_hash_candidate<T, Build, Index>(
-    name: &'static str,
-    algorithm: u8,
-    keys: &[Key],
-    misses: &[Key],
-    order: &[usize],
-    ptr_keys: &[u64],
+struct PtrHashScreenContext<'a> {
+    keys: &'a [Key],
+    misses: &'a [Key],
+    order: &'a [usize],
+    ptr_keys: &'a [u64],
     ptr_key_build_seconds: f64,
     repeats: usize,
-    packed_bytes: usize,
-    output: &Path,
+    packed_reference_bytes: usize,
+    output: &'a Path,
+}
+
+fn report_ptr_hash_candidate<T, Build, Index>(
+    screen: &PtrHashScreenContext<'_>,
+    name: &'static str,
+    algorithm: u8,
     build: Build,
     index: Index,
 ) -> Result<CandidateReport, String>
@@ -616,21 +620,21 @@ where
     Build: FnOnce(&[u64]) -> Option<T>,
     Index: Fn(&T, &u64) -> usize,
 {
-    let rows = keys.len();
+    let rows = screen.keys.len();
     let build_started = Instant::now();
-    let function = build(ptr_keys)
+    let function = build(screen.ptr_keys)
         .ok_or_else(|| format!("{name} construction failed after its bounded retries"))?;
     let function_build_seconds = build_started.elapsed().as_secs_f64();
 
     let map_started = Instant::now();
-    let slot_map = build_slot_map(keys, |key| Some(index(&function, &ptr_hash_key(key))))?;
+    let slot_map = build_slot_map(screen.keys, |key| Some(index(&function, &ptr_hash_key(key))))?;
     let slot_map_seconds = map_started.elapsed().as_secs_f64();
 
     let filter_started = Instant::now();
-    let filter = BinaryFuse8::try_from(ptr_keys)
+    let filter = BinaryFuse8::try_from(screen.ptr_keys)
         .map_err(|error| format!("{name} BinaryFuse8 build failed: {error}"))?;
     let filter_build_seconds = filter_started.elapsed().as_secs_f64();
-    for key in ptr_keys {
+    for key in screen.ptr_keys {
         if !filter.contains(key) {
             return Err(format!("{name} BinaryFuse8 filter returned a false negative"));
         }
@@ -652,25 +656,32 @@ where
     );
     let filter_serialize_seconds = filter_serialize_started.elapsed().as_secs_f64();
 
-    let query = query_stats(keys, misses, order, &slot_map, repeats, |key| {
-        let hashed_key = ptr_hash_key(key);
-        reopened_filter
-            .contains(&hashed_key)
-            .then(|| index(&reopened_function, &hashed_key))
-    })?;
+    let query = query_stats(
+        screen.keys,
+        screen.misses,
+        screen.order,
+        &slot_map,
+        screen.repeats,
+        |key| {
+            let hashed_key = ptr_hash_key(key);
+            reopened_filter
+                .contains(&hashed_key)
+                .then(|| index(&reopened_function, &hashed_key))
+        },
+    )?;
 
     report_candidate(
         name,
         rows,
-        packed_bytes,
+        screen.packed_reference_bytes,
         &function_bytes,
         &filter_bytes,
         &slot_map,
-        ptr_key_build_seconds + function_build_seconds + filter_build_seconds,
+        screen.ptr_key_build_seconds + function_build_seconds + filter_build_seconds,
         slot_map_seconds,
         function_serialize_seconds + filter_serialize_seconds,
         query,
-        &output.join(format!("{name}.bin")),
+        &screen.output.join(format!("{name}.bin")),
         algorithm,
     )
 }
@@ -864,31 +875,27 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
     let ptr_key_started = Instant::now();
     let ptr_keys = ptr_hash_keys(&keys)?;
     let ptr_key_build_seconds = ptr_key_started.elapsed().as_secs_f64();
-    let ptr_report = report_ptr_hash_candidate(
-        "ptr-hash-default-binaryfuse8",
-        ALGORITHM_PTR_HASH,
-        &keys,
-        &misses,
-        &order,
-        &ptr_keys,
+    let ptr_screen = PtrHashScreenContext {
+        keys: &keys,
+        misses: &misses,
+        order: &order,
+        ptr_keys: &ptr_keys,
         ptr_key_build_seconds,
         repeats,
-        packed_bytes,
+        packed_reference_bytes: packed_bytes,
         output,
+    };
+    let ptr_report = report_ptr_hash_candidate(
+        &ptr_screen,
+        "ptr-hash-default-binaryfuse8",
+        ALGORITHM_PTR_HASH,
         |hashes| PtrHashCandidate::try_new(hashes, PtrHashParams::default()),
         |function, key| function.index(key),
     )?;
     let compact_ptr_report = report_ptr_hash_candidate(
+        &ptr_screen,
         "ptr-hash-compact-binaryfuse8",
         ALGORITHM_COMPACT_PTR_HASH,
-        &keys,
-        &misses,
-        &order,
-        &ptr_keys,
-        ptr_key_build_seconds,
-        repeats,
-        packed_bytes,
-        output,
         |hashes| CompactPtrHashCandidate::try_new(hashes, PtrHashParams::default_compact()),
         |function, key| function.index(key),
     )?;
