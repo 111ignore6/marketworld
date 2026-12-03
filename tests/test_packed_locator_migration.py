@@ -15,6 +15,11 @@ from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.group_commit import Cancel, Submit, open_group_writer
 from marketworld.storage.hybrid_candidate import rehydrate_hybrid
 from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.incremental_anchor import (
+    audit_incremental_anchor,
+    create_incremental_anchor,
+    decode_anchor,
+)
 from marketworld.storage.locator_migration import migrate_v10_to_v11
 from marketworld.storage.packed_locator_migration import migrate_v11_to_v12
 from marketworld.storage.sealed_range import SealError
@@ -61,7 +66,7 @@ def test_v11_to_v12_migration_preserves_evidence_and_exact_lookup(
     assert report["source_bytes_identical"] is True
     assert report["read_only_candidate"] is True
     assert report["exact_independent_recovery_match"] is True
-    assert report["external_anchor_supported_for_output_version"] is False
+    assert report["external_anchor_supported_for_output_version"] is True
     assert report["packed_locator_bytes"] > 0
     assert v11.read_bytes() == original
     assert recover_hybrid(v12) == expected
@@ -80,6 +85,53 @@ def test_v11_to_v12_migration_preserves_evidence_and_exact_lookup(
     with pytest.raises(StorageError):
         with open_group_writer(v12, RUN, required_version=12):
             pytest.fail("V12 must stay read-only")
+
+
+def test_v12_external_anchor_authenticates_exact_migrated_snapshot(
+    tmp_path: Path,
+) -> None:
+    from marketworld.storage.hybrid_anchored import (
+        extend_sealed_prefix_anchored,
+        sync_hybrid_suffix_anchored,
+    )
+
+    v11 = _v11_with_actions(tmp_path)
+    v12 = tmp_path / "candidate-v12.sqlite3"
+    source_v8 = tmp_path / "anchoring-source-v8.sqlite3"
+    key = b"v12-external-anchor-test-key-32bytes"
+    migrate_v11_to_v12(v11, v12)
+    rehydrate_hybrid(v11, source_v8)
+
+    v11_token = create_incremental_anchor(source_v8, v11, RUN, key=key)
+    assert decode_anchor(v11_token, key).version == 11
+    assert audit_incremental_anchor(source_v8, v11, RUN, v11_token, key=key)["verified"] is True
+
+    token = create_incremental_anchor(source_v8, v12, RUN, key=key)
+    anchor = decode_anchor(token, key)
+    assert anchor.version == 12
+    assert audit_incremental_anchor(source_v8, v12, RUN, token, key=key)["verified"] is True
+
+    with pytest.raises(SealError, match="incremental sealing currently"):
+        extend_sealed_prefix_anchored(
+            source_v8, v12, RUN, through_sequence=anchor.through_sequence,
+            anchor_token=token, key=key,
+        )
+    with pytest.raises(SealError, match="incremental suffix sync currently"):
+        sync_hybrid_suffix_anchored(
+            source_v8, v12, RUN, anchor_token=token, key=key,
+        )
+
+    with closing(sqlite3.connect(v12)) as db:
+        payload = db.execute(
+            "SELECT timeline FROM sealed_blocks WHERE first_sequence=1",
+        ).fetchone()[0]
+        db.execute(
+            "UPDATE sealed_blocks SET timeline=? WHERE first_sequence=1",
+            (bytes([payload[0] ^ 1]) + payload[1:],),
+        )
+        db.commit()
+    with pytest.raises((SealError, ValueError)):
+        audit_incremental_anchor(source_v8, v12, RUN, token, key=key)
 
 
 def test_v12_rehydrates_to_exact_v8_evidence(tmp_path: Path) -> None:

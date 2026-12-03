@@ -1745,4 +1745,17 @@ Warm 3,000-probe medians were 11.605 ms packed vs 11.783 ms SQLite on Ubuntu and
 
 The same run's 128,000-row segmented encoder reduced cumulative logical encoder output by 79.5% and ran 3.15x faster on Linux and 3.90x faster on Windows. These measurements exclude physical rewrite and journal I/O; they do not claim equivalent disk-write savings.
 
-The integrated V12 migration/recovery and total file-family comparison is queued in the dedicated Windows/Linux workflow and will run after the certification commit is pushed. Its million-action job fails if the sampled workspace exceeds 1,000,000,000 B or if V11/V12 miss the 80% file-family reduction, or V12 is not smaller than V11. V12 remains read-only; no integrated 80% result is claimed until the workflow completes. The current HMAC/MMR external-anchor API accepts schema 9/10 only, so V11/V12 have no supported external anchoring path and remain unauthenticated candidates.
+The end-to-end V10-to-V12 certification [47003641250](https://github.com/111ignore6/marketworld/actions/runs/47003641250) passed on Ubuntu and Windows with one deterministic source containing 1,000,000 actions and 500,000 fills. The complete SQLite file-family measurements were:
+
+| Representation | Ubuntu bytes | Windows bytes | Reduction vs V8 |
+|---|---:|---:|---:|
+| V8 source | 331,911,168 | 331,911,168 | — |
+| Fully sealed V10 | 83,148,800 | 83,152,896 | 74.95% |
+| Migrated V11 | 63,373,312 | 63,373,312 | 80.91% |
+| Packed V12 | 55,578,624 | 55,578,624 | 83.25% |
+
+V12 saved 7,794,688 B (12.30%) relative to V11 and 27,570,176 B relative to fully sealed V10. Its packed locator payload is 9,262,170 B. Both platforms passed exact evidence, independent recovered-state, unchanged-source, V11/V12 80% size and <1 GB sampled workspace gates. Sampled workspace peaks were 606,772,834 B on Ubuntu and 606,776,931 B on Windows; maximum stage RSS was 458,522,624 B and 417,742,848 B. V11 recovery took 104.37/109.57 s and V12 took 106.45/109.10 s (Ubuntu/Windows), showing no consistent recovery speedup. This certifies an offline full-prefix migration candidate; it does not certify million-action online writing, append, or crash recovery. V12 remains read-only.
+
+The million-action artifacts were produced at commit `6af87a1` and record external-anchor support as false. After that certification, the HMAC/MMR API was extended to create and fully audit V11/V12 snapshots against matching V8 evidence. The local regression test creates both anchors, rejects incremental writer operations on V12, and confirms a corrupted sealed payload fails full audit. The caller keeps the token and key outside the candidate; this anchors one verified snapshot and does not prove later byte immutability. Incremental extension/suffix sync remains limited to schemas 9/10. The updated targeted anchor/migration set passes 29 tests; full local quality passes 591 tests with 28 dependency skips, Ruff, and Mypy. Hosted validation of these post-certification anchor changes remains pending.
+
+A standalone exact-shape encoder prototype attempted to remove dynamic allowed-field set construction for common submit/cancel payloads. Seven alternating rounds of 30,000 prebuilt payloads measured 0.078360 s for the existing encoder and 0.085006 s for the candidate median (+8.5% time); representative encoded bytes matched. This microbenchmark did not include the engine path, the candidate was rejected, and no production code changed.

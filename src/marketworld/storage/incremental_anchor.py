@@ -1,10 +1,12 @@
-"""Externally authenticated anchors for isolated incremental-seal candidates.
+"""Externally authenticated anchors for isolated hybrid storage candidates.
 
 An anchor is a caller-owned HMAC-authenticated token. The key and token must be
 kept outside the candidate database. Creating or auditing an anchor performs a
 complete evidence comparison and semantic recovery; extending one verifies
 only the newly admitted prefix. It does not certify that already anchored bytes
-have remained unchanged since the last full audit.
+have remained unchanged since the last full audit. Full anchor creation and
+audit support schemas V9 through V12; incremental write operations currently
+support only V9 and V10.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ _NODE_DOMAIN = b"marketworld-evidence-mmr-node-v1\x00"
 _ROOT_DOMAIN = b"marketworld-evidence-mmr-root-v1\x00"
 _KEY_BYTES = 32
 _MAX_TOKEN_BYTES = 16 * 1024
+_ANCHORABLE_VERSIONS = (9, 10, 11, 12)
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,7 +198,7 @@ def _payload(anchor: PrefixAnchor) -> dict[str, object]:
 def encode_anchor(anchor: PrefixAnchor, key: bytes) -> bytes:
     _require_key(key)
     if (
-        not anchor.run_id or anchor.version not in (9, 10)
+        not anchor.run_id or anchor.version not in _ANCHORABLE_VERSIONS
         or anchor.through_sequence < 1 or len(anchor.head_hash) != 32
         or anchor.block_count < 1 or len(anchor.root) != 32
         or anchor.source_head_sequence < anchor.through_sequence
@@ -245,7 +248,7 @@ def decode_anchor(token: bytes, key: bytes) -> PrefixAnchor:
     raw_frontier = document["frontier"]
     if (
         not isinstance(run_id, str) or not run_id
-        or type(version) is not int or version not in (9, 10)
+        or type(version) is not int or version not in _ANCHORABLE_VERSIONS
         or type(through) is not int or through < 1
         or type(block_count) is not int or block_count < 1
         or type(source_head_sequence) is not int or source_head_sequence < through
@@ -297,8 +300,8 @@ def _full_audited_anchor(
         ):
             raise SealError("anchor audit requires exactly one matching run")
         version = int(candidate.execute("PRAGMA user_version").fetchone()[0])
-        if version not in (9, 10):
-            raise SealError("anchor audit requires an isolated V9/V10 candidate")
+        if version not in _ANCHORABLE_VERSIONS:
+            raise SealError("anchor audit requires an isolated V9/V10/V11/V12 candidate")
         for spec in ARCHIVE_TABLES:
             if spec in TABLES:
                 continue

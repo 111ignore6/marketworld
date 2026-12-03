@@ -265,6 +265,8 @@ def extend_sealed_prefix_anchored(
     anchor = decode_anchor(anchor_token, key)
     if anchor.run_id != run_id:
         raise SealError("evidence anchor run identity differs")
+    if anchor.version not in (9, 10):
+        raise SealError("incremental sealing currently supports schema V9/V10 only")
     source_path = source_path.resolve(strict=True)
     candidate_path = candidate_path.resolve(strict=True)
     if source_path.samefile(candidate_path):
@@ -459,6 +461,8 @@ def sync_hybrid_suffix_anchored(
     anchor = decode_anchor(anchor_token, key)
     if anchor.run_id != run_id:
         raise SealError("evidence anchor run identity differs")
+    if anchor.version not in (9, 10):
+        raise SealError("incremental suffix sync currently supports schema V9/V10 only")
     source_path = source_path.resolve(strict=True)
     candidate_path = candidate_path.resolve(strict=True)
     if source_path.samefile(candidate_path):
