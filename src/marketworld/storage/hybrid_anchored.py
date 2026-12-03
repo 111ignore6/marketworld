@@ -1,4 +1,4 @@
-"""Explicit, externally anchored incremental sealing for isolated V9/V10/V11 files.
+"""Explicit, externally anchored incremental sealing for isolated V9/V10/V11/V13 files.
 
 The normal seal path still performs a full historical verification. This path
 requires a separately retained, HMAC-authenticated anchor and checks every row
@@ -16,7 +16,10 @@ from pathlib import Path
 from typing import cast
 
 from marketworld.storage import action_locator
-from marketworld.storage.action_locator import SINGLE_RUN_FINGERPRINT_VERSION
+from marketworld.storage.action_locator import (
+    SEGMENTED_SINGLE_RUN_VERSION,
+    SINGLE_RUN_FINGERPRINT_VERSION,
+)
 from marketworld.storage.archive_next import _check_schema
 from marketworld.storage.compact_locator import RANGE_LOCATOR_SQL
 from marketworld.storage.event_blocks import Row, table_rows
@@ -39,6 +42,8 @@ from marketworld.storage.sealed_range import (
     build_range,
     decode_range,
 )
+from marketworld.storage.segmented_locator import SegmentedLocator
+from marketworld.storage.segmented_locator_store import persist_segments
 from marketworld.storage.sqlite import SQLiteStore
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES, TIMELINE, TableSpec
 
@@ -192,6 +197,18 @@ def _verify_new_locators(
                 raise SealError("new sealed action locator differs from source")
             count += 1
         return count
+    if version == SEGMENTED_SINGLE_RUN_VERSION:
+        reader = EvidenceReader(candidate, run_id)
+        locator = reader._segmented_locator
+        if locator is None:
+            raise SealError("segmented action locator is missing")
+        count = 0
+        for participant_id, action_id, sequence in expected:
+            fingerprint = action_locator.action_fingerprint(participant_id, action_id)
+            if sequence not in locator.candidates(fingerprint, limit=4096):
+                raise SealError("new segmented action locator differs from source")
+            count += 1
+        return count
     actual = candidate.execute(
         RANGE_LOCATOR_SQL,
         (run_id, first, last),
@@ -247,7 +264,7 @@ def extend_sealed_prefix_anchored(
 ) -> dict[str, int | str | bool | bytes]:
     """Seal new ranges using a separately retained authenticated prefix anchor.
 
-    The V8 source and isolated V9/V10/V11 candidate must describe the same committed
+    The V8 source and isolated V9/V10/V11/V13 candidate must describe the same committed
     run head. Rows after the external anchor are hash-checked and compared exactly
     with the source. Old anchored payloads are trusted based on the caller's token;
     use :func:`audit_incremental_anchor` to detect later changes to that prefix.
@@ -266,8 +283,9 @@ def extend_sealed_prefix_anchored(
     anchor = decode_anchor(anchor_token, key)
     if anchor.run_id != run_id:
         raise SealError("evidence anchor run identity differs")
-    if anchor.version not in (9, 10, SINGLE_RUN_FINGERPRINT_VERSION):
-        raise SealError("incremental sealing currently supports schema V9/V10/V11 only")
+    if anchor.version not in (9, 10, SINGLE_RUN_FINGERPRINT_VERSION,
+                              SEGMENTED_SINGLE_RUN_VERSION):
+        raise SealError("incremental sealing currently does not support this schema version")
     source_path = source_path.resolve(strict=True)
     candidate_path = candidate_path.resolve(strict=True)
     if source_path.samefile(candidate_path):
@@ -337,8 +355,11 @@ def extend_sealed_prefix_anchored(
             new_blocks = 0
             last_hash = cast(bytes, reader.prefix_hash)
             locator_count = 0
+            previous_locator = reader._segmented_locator
+            locator_snapshot: SegmentedLocator | None = previous_locator
 
             def reclaim(first: int, last: int) -> int:
+                nonlocal locator_snapshot
                 keys = target.execute(
                     "SELECT run_id,participant_id,action_id,sequence FROM timeline "
                     "WHERE run_id=? AND sequence>=? AND sequence<=? "
@@ -352,6 +373,16 @@ def extend_sealed_prefix_anchored(
                         "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?)",
                         ((action_locator.action_fingerprint(pid, aid), seq)
                          for _, pid, aid, seq in keys),
+                    )
+                elif reader.version == SEGMENTED_SINGLE_RUN_VERSION:
+                    if locator_snapshot is None:
+                        raise SealError("segmented action locator is missing")
+                    rows = sorted(
+                        (action_locator.action_fingerprint(pid, aid), seq)
+                        for _, pid, aid, seq in keys
+                    )
+                    locator_snapshot, _ = locator_snapshot.append(
+                        last, rows, count=len(rows),
                     )
                 else:
                     target.executemany(
@@ -390,6 +421,13 @@ def extend_sealed_prefix_anchored(
                     removed += reclaim(first, last)
             if not reuse_pages and through_sequence > reader.prefix:
                 removed = reclaim(reader.prefix + 1, through_sequence)
+            if reader.version == SEGMENTED_SINGLE_RUN_VERSION:
+                if previous_locator is None or locator_snapshot is None:
+                    raise SealError("segmented action locator is missing")
+                try:
+                    persist_segments(target, previous_locator, locator_snapshot)
+                except ValueError as exc:
+                    raise SealError("could not publish segmented action locator") from exc
             expected_removed = through_sequence - reader.prefix
             if removed != expected_removed:
                 raise SealError("unexpected candidate rows removed by anchored seal")
@@ -468,8 +506,9 @@ def sync_hybrid_suffix_anchored(
     anchor = decode_anchor(anchor_token, key)
     if anchor.run_id != run_id:
         raise SealError("evidence anchor run identity differs")
-    if anchor.version not in (9, 10, SINGLE_RUN_FINGERPRINT_VERSION):
-        raise SealError("incremental suffix sync currently supports schema V9/V10/V11 only")
+    if anchor.version not in (9, 10, SINGLE_RUN_FINGERPRINT_VERSION,
+                              SEGMENTED_SINGLE_RUN_VERSION):
+        raise SealError("incremental suffix sync currently does not support this schema version")
     source_path = source_path.resolve(strict=True)
     candidate_path = candidate_path.resolve(strict=True)
     if source_path.samefile(candidate_path):

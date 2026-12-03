@@ -365,6 +365,12 @@ python -m marketworld.benchmarks.segmented_locator_compare --workdir runtime/seg
 
 Next: validate full integration and persistent crash boundaries, measure read amplification at non-power-of-two levels, memory/file-backed mapping, segment filters, and actual physical rewrite/journal costs. Then consider a standalone format with compact immutable segments as authority only after verified completeness, rollback/recovery and hot uniqueness tests. Do not delete existing V10 locators or promote V8 replacement yet.
 
+### Writable in-database packed locator v13 (2026-12-03)
+
+The read-only V12 packed locator showed enough component-level space savings to merit a writable path. V13 reuses the existing packed segment and binary-carry implementation inside the same SQLite database. The new `sealed_locator_segments` table stores contiguous sequence ranges, packed `(fingerprint,sequence)` data, and per-segment digests. During a seal, the writer appends the newly admitted range, replaces only segments consumed by equal-level binary-carry merges, and commits segment changes atomically with sealed event blocks, hot-row deletion, and prefix advancement. Recovery admits the complete bounded directory, verifies segment digests and coverage, checks each locator against original IDs, and retains the full event-chain audit. V12 remains read-only and previous V10/V11 layouts remain readable.
+
+V13 is an opt-in research candidate, not a service default. The operator can build, inspect, verify, checkpoint, seal, and export it; the normal HTTP gateway still accepts only V10/V11. Small-scale direct-build, collision, online append/seal, anchored audit, and recovery tests pass. The online million-action matrix now compares V10, V11, and V13 for short and high-entropy IDs on Windows/Linux, requiring each file family to retain at most 20% of its matched V8 source. Reports include retained segment bytes, cumulative packed bytes encoded during sealing, peak RSS, workspace, and independent recovery. No million-scale V13 reduction or write-amplification claim is made until those hosted reports complete. See [storage-next-format-v13.md](storage-next-format-v13.md).
+
 
 ### File-backed packed lookup and blocked Bloom segment probes (2026-12-02)
 

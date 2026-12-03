@@ -19,6 +19,11 @@ def test_online_million_gates_enforce_workspace_limit() -> None:
             "exact_independent_v8_state_match": True,
             "source_bytes_unchanged": True,
         },
+        "v13": {
+            "retained_file_family_bytes": 200,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
     }
 
     assert _certification_gates(
@@ -46,6 +51,11 @@ def test_online_million_gates_require_eighty_percent_reduction() -> None:
             "exact_independent_v8_state_match": True,
             "source_bytes_unchanged": True,
         },
+        "v13": {
+            "retained_file_family_bytes": 200,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
     }
 
     gates = _certification_gates(
@@ -58,7 +68,7 @@ def test_online_million_gates_require_eighty_percent_reduction() -> None:
 
 
 @pytest.mark.parametrize("identifiers", ["short", "long"])
-def test_v11_online_full_prefix_seal_matches_v8(
+def test_v10_v11_v13_online_full_prefix_seal_matches_v8(
     tmp_path: Path, identifiers: str,
 ) -> None:
     report = certify(
@@ -87,3 +97,15 @@ def test_v11_online_full_prefix_seal_matches_v8(
     assert vacuum["bytes_reclaimed"] >= 0
     assert (tmp_path / "online-storage" / "online-v11.sqlite3").is_file()
     assert not (tmp_path / "online-storage" / "online-v10.sqlite3").exists()
+    assert report["arms"]["v13"]["online_seal_verified"] is True
+    assert report["arms"]["v13"]["exact_independent_v8_state_match"] is True
+    assert report["arms"]["v13"]["exact_raw_evidence_match"] is True
+    assert report["arms"]["v13"]["source_bytes_unchanged"] is True
+    assert report["arms"]["v13"]["schema_version"] == 13
+    assert report["arms"]["v13"]["group_max_actions"] == 256
+    assert report["arms"]["v13"]["locator_segment_count"] > 0
+    assert report["arms"]["v13"]["locator_payload_bytes"] > 0
+    assert report["arms"]["v13"]["locator_segment_bytes_written"] >= (
+        report["arms"]["v13"]["locator_payload_bytes"]
+    )
+    assert (tmp_path / "online-storage" / "online-v13.sqlite3").is_file()

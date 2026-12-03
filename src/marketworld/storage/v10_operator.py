@@ -12,6 +12,7 @@ from pathlib import Path
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
     PACKED_SINGLE_RUN_FINGERPRINT_VERSION,
+    SEGMENTED_SINGLE_RUN_VERSION,
     SINGLE_RUN_FINGERPRINT_VERSION,
 )
 from marketworld.storage.evidence_reader import EvidenceReader
@@ -46,6 +47,10 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     build.add_argument(
         "--omit-locator-run-id", action="store_true",
         help="build schema 11's single-run locator layout",
+    )
+    build.add_argument(
+        "--segmented-locator", action="store_true",
+        help="build schema 13's appendable binary-carry locator",
     )
     build.add_argument("--omit-chain-hashes", action="store_true")
     build.add_argument("--compact-hex-identifiers", action="store_true")
@@ -93,9 +98,9 @@ def inspect_v10(path: Path) -> dict[str, object]:
         version = int(db.execute("PRAGMA user_version").fetchone()[0])
         if version not in (
             FINGERPRINT_VERSION, SINGLE_RUN_FINGERPRINT_VERSION,
-            PACKED_SINGLE_RUN_FINGERPRINT_VERSION,
+            PACKED_SINGLE_RUN_FINGERPRINT_VERSION, SEGMENTED_SINGLE_RUN_VERSION,
         ):
-            raise StorageError("operator command requires V10 schema 10/11 or read-only schema 12")
+            raise StorageError("operator command requires V10 isolation (schema 10/11/12/13)")
         runs = db.execute("SELECT run_id,status,current_tick FROM runs LIMIT 2").fetchall()
         if len(runs) != 1:
             raise StorageError("operator command requires exactly one run")
@@ -132,6 +137,7 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
             omit_locator_run_id=args.omit_locator_run_id,
             omit_chain_hashes=args.omit_chain_hashes,
             compact_hex_identifiers=args.compact_hex_identifiers,
+            segmented_locator=args.segmented_locator,
         )
         # Raw equivalence precedes publication; semantic recovery is separate.
         # Retain a failed candidate for diagnosis; never silently delete it.

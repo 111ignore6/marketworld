@@ -39,7 +39,7 @@ jobs:
           python -m pytest -q tests/test_event_blocks.py tests/test_hybrid_direct.py
           tests/test_prepared_seal.py tests/test_online_storage_certification.py
           tests/test_v11_online.py tests/test_hybrid_recovery.py
-      - name: Certify full-prefix V11 online sealing
+      - name: Certify online V10/V11/V13 writing and sealing
         env:
           PAIRS: ${{ github.event_name == 'push' && '500000' || format('{0}', inputs.pairs) }}
           IDENTIFIERS: ${{ matrix.identifiers }}

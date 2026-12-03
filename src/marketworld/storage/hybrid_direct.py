@@ -34,6 +34,9 @@ from marketworld.storage.sealed_range import (
 from marketworld.storage.sealed_range import (
     VERSION as RANGE_VERSION,
 )
+from marketworld.storage.segmented_locator import SegmentedLocator
+from marketworld.storage.segmented_locator_store import DDL as SEGMENTED_LOCATOR_DDL
+from marketworld.storage.segmented_locator_store import persist_segments
 from marketworld.storage.sqlite import SQLiteStore
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
 
@@ -43,6 +46,7 @@ def build_hybrid_direct(
     block_rows: int = 1024, codec: str = "deflate", compact: bool = False,
     omit_chain_hashes: bool = False, omit_locator_run_id: bool = False,
     compact_hex_identifiers: bool = False,
+    segmented_locator: bool = False,
     vacuum_candidate: bool = False,
 ) -> dict[str, int | str | bool]:
     """Write a fresh V9 or V10 candidate from a consistent single-run V8 snapshot.
@@ -55,7 +59,9 @@ def build_hybrid_direct(
         or type(block_rows) is not int or not 1 <= block_rows <= 16384
         or type(omit_chain_hashes) is not bool
         or type(compact_hex_identifiers) is not bool
+        or type(segmented_locator) is not bool
         or (compact_hex_identifiers and not omit_chain_hashes)
+        or (segmented_locator and (not compact or omit_locator_run_id))
     ):
         raise ValueError("invalid hybrid range")
     if omit_locator_run_id and not compact:
@@ -108,6 +114,8 @@ def build_hybrid_direct(
                 if omit_locator_run_id:
                     target.execute(SINGLE_RUN_FINGERPRINT_DDL)
                     target.execute(SINGLE_RUN_VIEW_DDL)
+                elif segmented_locator:
+                    target.execute(SEGMENTED_LOCATOR_DDL)
                 else:
                     target.execute(FINGERPRINT_DDL if compact else DDL[2])
                 target.execute(
@@ -115,37 +123,52 @@ def build_hybrid_direct(
                     (run_id, through_sequence, anchor[0]),
                 )
                 blocks = 0
+                locator_snapshot = SegmentedLocator()
                 for first in range(1, through_sequence + 1, block_rows):
+                    locator_keys: list[tuple[str, str, str, int]] = []
                     block = build_range(
                         source, run_id, first, min(first + block_rows - 1, through_sequence),
                         codec=codec, omit_chain_hashes=omit_chain_hashes,
                         compact_hex_identifiers=compact_hex_identifiers,
+                        identity_sink=locator_keys if segmented_locator else None,
                     )
                     target.execute(
                         f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
                         astuple(block),
                     )
                     blocks += 1
-                keys = source.execute(
-                    "SELECT run_id,participant_id,action_id,sequence FROM timeline "
-                    "WHERE run_id=? AND sequence<=? AND participant_id IS NOT NULL "
-                    "AND action_id IS NOT NULL ORDER BY participant_id,action_id",
-                    (run_id, through_sequence),
-                )
-                if omit_locator_run_id:
-                    target.executemany(
-                        "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?)",
-                        ((action_locator.action_fingerprint(pid, aid), seq)
-                         for _, pid, aid, seq in keys),
+                    if segmented_locator:
+                        last = min(first + block_rows - 1, through_sequence)
+                        locator_rows = sorted(
+                            (action_locator.action_fingerprint(pid, aid), sequence)
+                            for _, pid, aid, sequence in locator_keys
+                        )
+                        locator_snapshot, _ = locator_snapshot.append(
+                            last, locator_rows, count=len(locator_rows),
+                        )
+                if segmented_locator:
+                    persist_segments(target, SegmentedLocator(), locator_snapshot)
+                if not segmented_locator:
+                    keys = source.execute(
+                        "SELECT run_id,participant_id,action_id,sequence FROM timeline "
+                        "WHERE run_id=? AND sequence<=? AND participant_id IS NOT NULL "
+                        "AND action_id IS NOT NULL ORDER BY participant_id,action_id",
+                        (run_id, through_sequence),
                     )
-                elif compact:
-                    target.executemany(
-                        "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
-                        ((rid, action_locator.action_fingerprint(pid, aid), seq)
-                         for rid, pid, aid, seq in keys),
-                    )
-                else:
-                    target.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
+                    if omit_locator_run_id:
+                        target.executemany(
+                            "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?)",
+                            ((action_locator.action_fingerprint(pid, aid), seq)
+                             for _, pid, aid, seq in keys),
+                        )
+                    elif compact:
+                        target.executemany(
+                            "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
+                            ((rid, action_locator.action_fingerprint(pid, aid), seq)
+                             for rid, pid, aid, seq in keys),
+                        )
+                    else:
+                        target.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
                 # Preserve the original anchor trigger for all hot inserts.
                 target.execute(
                     "UPDATE runs SET head_sequence=?,head_hash=? WHERE run_id=?",
@@ -162,6 +185,7 @@ def build_hybrid_direct(
                 if actual != head:
                     raise SealError("direct build changed committed head")
                 version = (
+                    action_locator.SEGMENTED_SINGLE_RUN_VERSION if segmented_locator else
                     action_locator.SINGLE_RUN_FINGERPRINT_VERSION if omit_locator_run_id
                     else action_locator.FINGERPRINT_VERSION if compact else 9
                 )
@@ -207,5 +231,6 @@ def build_hybrid_direct(
         "omitted_chain_hashes": omit_chain_hashes,
         "compact_hex_identifiers": compact_hex_identifiers,
         "omitted_locator_run_id": omit_locator_run_id,
+        "segmented_locator": segmented_locator,
         "vacuum_candidate": vacuum_candidate,
     }

@@ -29,8 +29,8 @@ from marketworld.storage.sqlite import SQLiteStore, StorageError
 RUN = "writer-test"
 
 
-@pytest.mark.parametrize("compact", [False, True])
-def test_independent_append_and_restart(tmp_path: Path, compact: bool) -> None:
+@pytest.mark.parametrize("locator_layout", ["text", "fingerprint", "segmented"])
+def test_independent_append_and_restart(tmp_path: Path, locator_layout: str) -> None:
     source = tmp_path / "source.sqlite3"
     candidate = tmp_path / "candidate.sqlite3"
     store = SQLiteStore(source)
@@ -51,7 +51,12 @@ def test_independent_append_and_restart(tmp_path: Path, compact: bool) -> None:
         head = store.timeline_head_sequence(RUN)
     finally:
         store.close()
-    build_hybrid_direct(source, candidate, RUN, through_sequence=head, compact=compact)
+    segmented = locator_layout == "segmented"
+    build_hybrid_direct(
+        source, candidate, RUN, through_sequence=head,
+        compact=locator_layout != "text", omit_chain_hashes=segmented,
+        compact_hex_identifiers=segmented, segmented_locator=segmented,
+    )
     key = b"v" * 32
     original_token = create_incremental_anchor(source, candidate, RUN, key=key)
     source.rename(tmp_path / "retained-source.sqlite3")
@@ -105,6 +110,53 @@ def test_independent_append_and_restart(tmp_path: Path, compact: bool) -> None:
     assert rehydrate_hybrid(candidate, tmp_path / "restored.sqlite3")["verified"] is True
 
 
+def test_segmented_locator_cache_reuses_snapshot_and_detects_external_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.storage import evidence_reader, hybrid_writer
+
+    source, candidate = tmp_path / "source.sqlite3", tmp_path / "candidate.sqlite3"
+    from marketworld.benchmarks.profile import run_profile
+
+    run_id = "profile-persisted"
+    run_profile(source, pairs=8, workload="multi")
+    source_store = SQLiteStore(source)
+    try:
+        head = source_store.timeline_head_sequence(run_id)
+    finally:
+        source_store.close()
+    build_hybrid_direct(
+        source, candidate, run_id, through_sequence=head, block_rows=4,
+        compact=True, omit_chain_hashes=True, compact_hex_identifiers=True,
+        segmented_locator=True,
+    )
+
+    loads = 0
+    original = evidence_reader.load_segments
+
+    def count_loads(*args, **kwargs):
+        nonlocal loads
+        loads += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(evidence_reader, "load_segments", count_loads)
+    with hybrid_writer._operator_store(candidate) as store:
+        assert loads == 1
+        with store.snapshot():
+            first = store._reader(run_id)
+            second = store._reader(run_id)
+            assert first._segmented_locator is second._segmented_locator
+            assert loads == 1
+
+        with closing(sqlite3.connect(candidate)) as db:
+            db.execute("UPDATE sealed_locator_segments SET digest=zeroblob(32)")
+            db.commit()
+
+        with store.snapshot(), pytest.raises(SealError, match="invalid segmented locator"):
+            store._reader(run_id)
+        assert loads == 2
+
+
 def test_standalone_seal_rolls_back_after_deleting_first_range(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -132,6 +184,47 @@ def test_standalone_seal_rolls_back_after_deleting_first_range(
         assert db.execute("SELECT last_sequence FROM sealed_prefix").fetchone()[0] == 8
     # SQLite may change header bookkeeping, so compare logical state as above.
     assert len(candidate.read_bytes()) == len(before)
+
+
+def test_segmented_locator_publication_rolls_back_with_sealed_ranges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.benchmarks.profile import run_profile
+    from marketworld.storage import hybrid_writer
+
+    source = tmp_path / "source.sqlite3"
+    candidate = tmp_path / "candidate.sqlite3"
+    run_profile(source, pairs=16)
+    build_hybrid_direct(
+        source, candidate, "profile-persisted", through_sequence=8, block_rows=4,
+        compact=True, omit_chain_hashes=True, compact_hex_identifiers=True,
+        segmented_locator=True,
+    )
+    state = recover_hybrid(candidate)
+    with closing(sqlite3.connect(candidate)) as db:
+        before_segments = db.execute(
+            "SELECT first_sequence,last_sequence,level,digest,payload "
+            "FROM sealed_locator_segments ORDER BY first_sequence",
+        ).fetchall()
+    original = hybrid_writer.build_hot_range
+
+    def fail_second(db, run_id, first, last, **kwargs):
+        if first > 9:
+            raise SealError("injected after the first locator segment was prepared")
+        return original(db, run_id, first, last, **kwargs)
+
+    monkeypatch.setattr(hybrid_writer, "build_hot_range", fail_second)
+    with pytest.raises(SealError, match="first locator segment"):
+        hybrid_writer.seal_hybrid_hot(
+            candidate, "profile-persisted", through_sequence=20, block_rows=4,
+        )
+    assert recover_hybrid(candidate) == state
+    with closing(sqlite3.connect(candidate)) as db:
+        after_segments = db.execute(
+            "SELECT first_sequence,last_sequence,level,digest,payload "
+            "FROM sealed_locator_segments ORDER BY first_sequence",
+        ).fetchall()
+    assert after_segments == before_segments
 
 def test_standalone_seal_and_token_publication_survive_process_exit(tmp_path: Path) -> None:
     from marketworld.benchmarks.profile import run_profile

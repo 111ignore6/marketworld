@@ -122,6 +122,76 @@ def test_direct_single_run_locator_elides_repeated_run_id(
     assert rehydrate_hybrid(compact, tmp_path / "restored.sqlite3")["verified"] is True
 
 
+@pytest.mark.parametrize("forced_collision", [False, True])
+def test_direct_segmented_locator_exact_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forced_collision: bool,
+) -> None:
+    from marketworld.storage import action_locator
+
+    source = tmp_path / "source.sqlite3"
+    candidate = tmp_path / "segmented.sqlite3"
+    baseline = tmp_path / "single-run.sqlite3"
+    run_profile(source, pairs=16, workload="multi")
+    store = SQLiteStore(source)
+    try:
+        head = store.timeline_head_sequence(RUN_ID)
+    finally:
+        store.close()
+    if forced_collision:
+        monkeypatch.setattr(action_locator, "action_fingerprint", lambda *_: b"\0" * 8)
+    result = build_hybrid_direct(
+        source, candidate, RUN_ID, through_sequence=head, block_rows=4,
+        compact=True, omit_chain_hashes=True, compact_hex_identifiers=True,
+        segmented_locator=True, vacuum_candidate=True,
+    )
+    build_hybrid_direct(
+        source, baseline, RUN_ID, through_sequence=head, block_rows=4,
+        compact=True, omit_chain_hashes=True, compact_hex_identifiers=True,
+        omit_locator_run_id=True, vacuum_candidate=True,
+    )
+
+    assert result["version"] == action_locator.SEGMENTED_SINGLE_RUN_VERSION
+    assert result["segmented_locator"] is True
+    assert result["exact_raw_evidence_match"] is True
+    assert result["exact_metadata_match"] is True
+    assert recover_hybrid(candidate) == recover_hybrid(baseline)
+    assert rehydrate_hybrid(candidate, tmp_path / "restored.sqlite3")["verified"] is True
+
+
+@pytest.mark.parametrize("damage", ["digest", "missing"])
+def test_segmented_locator_reader_rejects_incomplete_or_changed_segment(
+    tmp_path: Path, damage: str,
+) -> None:
+    source = tmp_path / "source.sqlite3"
+    candidate = tmp_path / "segmented.sqlite3"
+    run_profile(source, pairs=8, workload="multi")
+    store = SQLiteStore(source)
+    try:
+        head = store.timeline_head_sequence(RUN_ID)
+    finally:
+        store.close()
+    build_hybrid_direct(
+        source, candidate, RUN_ID, through_sequence=head, block_rows=4,
+        compact=True, omit_chain_hashes=True, compact_hex_identifiers=True,
+        segmented_locator=True,
+    )
+    with closing(sqlite3.connect(candidate)) as db:
+        if damage == "digest":
+            db.execute("UPDATE sealed_locator_segments SET digest=zeroblob(32)")
+        else:
+            db.execute(
+                "DELETE FROM sealed_locator_segments WHERE first_sequence="
+                "(SELECT MAX(first_sequence) FROM sealed_locator_segments)"
+            )
+        db.commit()
+    with closing(sqlite3.connect(candidate)) as db:
+        db.execute("BEGIN")
+        from marketworld.storage.evidence_reader import EvidenceReader
+
+        with pytest.raises(SealError, match="invalid segmented locator"):
+            EvidenceReader(db, RUN_ID)
+
+
 @pytest.mark.parametrize("full_prefix", [False, True])
 def test_hashless_recovery_reuses_verified_sealed_chain(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, full_prefix: bool,

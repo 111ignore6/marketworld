@@ -1,4 +1,4 @@
-"""Million-action online V10/V11 writes, bounded sealing and storage certification."""
+"""Million-action online V10/V11/V13 writes, sealing and storage certification."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
+    SEGMENTED_SINGLE_RUN_VERSION,
     SINGLE_RUN_FINGERPRINT_VERSION,
 )
 from marketworld.storage.group_commit import (
@@ -42,7 +43,7 @@ from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.hybrid_writer import open_hybrid_manager
 from marketworld.storage.sqlite import SQLiteStore
 
-STAGES = ("online-v10", "online-v11", "generate-v8", "verify")
+STAGES = ("online-v10", "online-v11", "online-v13", "generate-v8", "verify")
 SAMPLE_INTERVAL = 0.1
 FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
 MAX_SAMPLED_WORKSPACE_BYTES = 1_000_000_000
@@ -115,14 +116,20 @@ def _certification_gates(
         "v11_online_file_family_le_20pct_of_v8": (
             int(arms["v11"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
         ),
+        "v13_online_file_family_le_20pct_of_v8": (
+            int(arms["v13"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
+        ),
         "v10_exact_independent_v8_state_match": (
             arms["v10"]["exact_independent_v8_state_match"] is True
         ),
         "v11_exact_independent_v8_state_match": (
             arms["v11"]["exact_independent_v8_state_match"] is True
         ),
+        "v13_exact_independent_v8_state_match": (
+            arms["v13"]["exact_independent_v8_state_match"] is True
+        ),
         "v8_source_unchanged_during_audit": (
-            arms["v11"]["source_bytes_unchanged"] is True
+            arms["v13"]["source_bytes_unchanged"] is True
         ),
         "sampled_workspace_peak_le_1gb": (
             peak_workspace <= MAX_SAMPLED_WORKSPACE_BYTES
@@ -284,7 +291,7 @@ def _incremental_vacuum(path: Path) -> dict[str, int | float]:
 
 def _run_online_arm(
     root: Path, pairs: int, identifiers: str, *, version: int,
-    omit_locator_run_id: bool,
+    omit_locator_run_id: bool, segmented_locator: bool = False,
 ) -> dict[str, Any]:
     bootstrap = root / f"bootstrap-v{version}.sqlite3"
     candidate = root / f"online-v{version}.sqlite3"
@@ -299,6 +306,7 @@ def _run_online_arm(
             codec="zstd-19", block_rows=1024, compact=True,
             omit_chain_hashes=True, compact_hex_identifiers=True,
             omit_locator_run_id=omit_locator_run_id,
+            segmented_locator=segmented_locator,
         )
         if (
             build.get("version") != version
@@ -307,7 +315,7 @@ def _run_online_arm(
             or build.get("exact_metadata_match") is not True
             or _sha256(bootstrap) != bootstrap_hash
         ):
-            raise RuntimeError("V10 bootstrap did not retain exact source evidence")
+            raise RuntimeError("online bootstrap did not retain exact source evidence")
         for suffix in FILE_FAMILY_SUFFIXES:
             bootstrap.with_name(bootstrap.name + suffix).unlink(missing_ok=True)
 
@@ -377,10 +385,12 @@ def _run_online_arm(
         "online_seal_verified": (
             first_seal.get("verified") is True and final_seal.get("verified") is True
         ),
-        "exact_independent_v8_state_match": False,
-        "exact_raw_evidence_match": False,
+        # The separate V8 audit stage fills these fields in the top-level
+        # certification report; do not encode "not checked yet" as failure.
+        "exact_independent_v8_state_match": None,
+        "exact_raw_evidence_match": None,
         "exact_metadata_match": build.get("exact_metadata_match") is True,
-        "source_bytes_unchanged": False,
+        "source_bytes_unchanged": None,
         "head_sequence": head,
         "source_head_hash": head_hash.hex(),
         "pre_seal_live_state_fingerprint": expected_state_fingerprint,
@@ -400,6 +410,12 @@ def _run_online_arm(
         "retained_file_family_bytes": _family_bytes(candidate),
         "sealed_blocks": int(first_seal.get("new_blocks", 0))
         + int(final_seal.get("new_blocks", 0)),
+        "locator_segment_count": int(final_seal.get("locator_segment_count", 0)),
+        "locator_payload_bytes": int(final_seal.get("locator_payload_bytes", 0)),
+        "locator_segment_bytes_written": (
+            int(first_seal.get("locator_segment_bytes_written", 0))
+            + int(final_seal.get("locator_segment_bytes_written", 0))
+        ),
         "candidate_database": candidate.name,
     }
     if result["online_seal_verified"] is not True:
@@ -476,7 +492,7 @@ def _verify_reference(root: Path, pairs: int, identifiers: str) -> dict[str, Any
     ):
         raise RuntimeError("independent V8 reference differs from its live state")
     results: dict[str, dict[str, Any]] = {}
-    for arm in ("v10", "v11"):
+    for arm in ("v10", "v11", "v13"):
         candidate = root / f"online-{arm}.sqlite3"
         before = _sha256(candidate)
         recovery_started = time.perf_counter()
@@ -528,14 +544,16 @@ def _verify_reference(root: Path, pairs: int, identifiers: str) -> dict[str, Any
 
 def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
     started = time.perf_counter()
-    if stage in ("online-v10", "online-v11"):
+    if stage in ("online-v10", "online-v11", "online-v13"):
         version, omit_locator_run_id = (
-            (FINGERPRINT_VERSION, False) if stage == "online-v10"
-            else (SINGLE_RUN_FINGERPRINT_VERSION, True)
+            (FINGERPRINT_VERSION, False) if stage == "online-v10" else
+            (SINGLE_RUN_FINGERPRINT_VERSION, True) if stage == "online-v11" else
+            (SEGMENTED_SINGLE_RUN_VERSION, False)
         )
         result = _run_online_arm(
             root, pairs, identifiers, version=version,
             omit_locator_run_id=omit_locator_run_id,
+            segmented_locator=stage == "online-v13",
         )
     elif stage == "generate-v8":
         result = _generate_reference(root / "v8.sqlite3", pairs, identifiers)
@@ -597,9 +615,9 @@ def certify(
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
     arm_order = (
-        ("online-v10", "online-v11")
+        ("online-v10", "online-v11", "online-v13")
         if platform.system() == "Linux"
-        else ("online-v11", "online-v10")
+        else ("online-v13", "online-v10", "online-v11")
     )
     stages: dict[str, dict[str, Any]] = {}
     for stage in (*arm_order, "generate-v8", "verify"):
@@ -610,6 +628,7 @@ def certify(
     arms = {
         "v10": stages["online-v10"]["result"],
         "v11": stages["online-v11"]["result"],
+        "v13": stages["online-v13"]["result"],
     }
     for name, arm in arms.items():
         checked = verification["arms"][name]
@@ -622,8 +641,7 @@ def certify(
         arm["independent_recovery_seconds"] = checked["independent_recovery_seconds"]
         arm["source_bytes_unchanged"] = verification["source_bytes_unchanged"]
 
-    # The V10 arm is retained through independent V8 comparison, then removed;
-    # the V11 candidate remains available in the isolated workspace for review.
+    # Retain the newest writable format for review after independent recovery.
     for suffix in FILE_FAMILY_SUFFIXES:
         (root / f"online-v{FINGERPRINT_VERSION}.sqlite3{suffix}").unlink(missing_ok=True)
 
@@ -646,7 +664,7 @@ def certify(
         if stage["peak_rss_bytes"] is not None
     ]
     result = {
-        "report_version": 2,
+        "report_version": 3,
         "range_block_version": 3,
         "range_codec": "zstd-19",
         "github_sha": os.environ.get("GITHUB_SHA"),
@@ -672,21 +690,23 @@ def certify(
         "max_stage_peak_rss_bytes": max(rss) if rss else None,
         "stages": stages,
         "notes": [
-            "Both candidates are independently initialized from the same deterministic "
+            "All candidates are independently initialized from the same deterministic "
             "synthetic market state and write the complete workload through GroupWriter.",
-            "Both candidates use identical ordered actions, fixed synthetic timestamps, "
+            "All candidates use identical ordered actions, fixed synthetic timestamps, "
             "Zstandard level 19, range block v3 and FULL/DELETE durability.",
             "Each full prefix is sealed in two audited transactions with incremental "
             "vacuum between them to bound rollback-journal and retained-space peaks.",
-            "The independent V8 source is generated after both compact candidates, then "
+            "The independent V8 source is generated after all compact candidates, then "
             "full state and source-head hashes are compared in a separate process.",
             "This fixed matched-pair workload certifies online writing/sealing and storage; "
             "the complete mixed workload matrix remains a separate acceptance task.",
             "Workspace bytes are sampled every 100 ms and are a lower bound. Reports and "
             "uploaded artifacts contain JSON only; auth tokens are synthetic and omitted.",
-            "Million-action gates require both online candidates <=20% of V8 (at least "
-            "80% storage reduction), the V10 control <=50%, and sampled workspace "
+            "Million-action gates require online V10, V11 and V13 candidates <=20% of V8 "
+            "(at least 80% storage reduction), plus a V10 control <=50% and workspace "
             "<=1,000,000,000 bytes, with exact recovery and source retention.",
+            "V13 stores appendable binary-carry locator segments in the same SQLite "
+            "transaction as each newly sealed event range.",
         ],
     }
     report_path = root / "online-storage-certification.json"

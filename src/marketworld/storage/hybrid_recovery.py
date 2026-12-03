@@ -1,4 +1,4 @@
-"""Direct, read-only semantic recovery of isolated V9/V10/V11 candidates.
+"""Direct, read-only semantic recovery of isolated V9/V10/V11/V12/V13 candidates.
 
 The normal RunManager replay and checkpoint validation are reused unchanged.
 No rehydrated database, temporary row table or writable V9 service is created.
@@ -78,7 +78,9 @@ class _HybridReadStore(SQLiteStore):
             if self._connection.execute("PRAGMA user_version").fetchone()[0] not in (
                 READABLE_VERSIONS
             ):
-                raise StorageError("direct recovery requires isolated schema v9, v10, v11 or v12")
+                raise StorageError(
+                    "direct recovery requires isolated schema v9, v10, v11, v12 or v13"
+                )
             if self._connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise StorageError("hybrid foreign key violation")
             if [tuple(row) for row in self._connection.execute("PRAGMA integrity_check")] != [

@@ -9,6 +9,7 @@ from hashlib import blake2b
 FINGERPRINT_VERSION = 10
 SINGLE_RUN_FINGERPRINT_VERSION = 11
 PACKED_SINGLE_RUN_FINGERPRINT_VERSION = 12
+SEGMENTED_SINGLE_RUN_VERSION = 13
 
 
 def action_fingerprint(participant_id: str, action_id: str) -> bytes:

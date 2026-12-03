@@ -225,6 +225,7 @@ def build_range(
     *,
     codec: str = "deflate",
     byte_budget: int = DEFAULT_BLOCK_BYTES,
+    identity_sink: list[tuple[str, str, str, int]] | None = None,
     omit_chain_hashes: bool = False,
     compact_hex_identifiers: bool = False,
 ) -> RangeBlock:
@@ -258,7 +259,7 @@ def build_range(
         previous = anchor[0]
     return _encode_range(
         connection, run_id, first, last, previous, codec, byte_budget,
-        omit_chain_hashes=omit_chain_hashes,
+        identity_sink=identity_sink, omit_chain_hashes=omit_chain_hashes,
         compact_hex_identifiers=compact_hex_identifiers,
     )
 
@@ -280,7 +281,7 @@ def build_hot_range(
         or type(omit_chain_hashes) is not bool
         or type(compact_hex_identifiers) is not bool
         or (compact_hex_identifiers and not omit_chain_hashes)
-        or connection.execute("PRAGMA user_version").fetchone()[0] not in (9, 10, 11)
+        or connection.execute("PRAGMA user_version").fetchone()[0] not in (9, 10, 11, 13)
     ):
         raise SealError("invalid hybrid range settings")
     row = connection.execute(

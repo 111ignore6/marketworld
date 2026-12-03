@@ -1770,6 +1770,38 @@ The million-action artifacts were produced at commit `6af87a1` and record extern
 
 The one-million-action long-ID migration matrix [47009950515](https://github.com/111ignore6/marketworld/actions/runs/47009950515) completed on Windows and Ubuntu with exact V11/V12 independent recovery and external-anchor audits, but failed both 80% storage gates. The complete file-family sizes matched across platforms: V8 590,925,824 B, fully sealed V10 158,588,928 B (73.16% reduction), migrated V11 138,878,976 B (76.50%), and packed V12 131,084,288 B (77.82%). V12 exceeded the 20%-of-V8 ceiling by about 12.9 MB. This confirms that the short-ID 80.90%/83.25% offline results did not cover the high-entropy ID workload.
 
-The follow-up adds opt-in sealed-range version 3. It encodes strict 128-character lowercase/uppercase hex strings as the exact 64 decoded bytes, preserves original case, and leaves other strings in the existing UTF-8 representation. Column encoding also replaces per-ID tags with a compact presence/case map. V1/v2 payloads remain unchanged; v3 uses a distinct digest domain and requires the existing hashless chain reconstruction. Local long-ID builder, prepared seal, online seal, and independent recovery checks pass, including a 500-pair Windows end-to-end V10→V12 migration smoke using Zstandard level 19; all source and anchor audits passed. This small run is correctness evidence only. The v3 million-action Windows/Linux storage, peak resource, append, and online sealing results are pending. Level 19 has a substantial encoding CPU cost and remains scoped to the explicit storage probe. See `storage-next-format-v3.md`; do not treat the 80% goal as met until the hosted long-ID gates pass.
+The follow-up adds opt-in sealed-range version 3. It encodes strict 128-character lowercase/uppercase hex strings as the exact 64 decoded bytes, preserves original case, and leaves other strings in the existing UTF-8 representation. Column encoding also replaces per-ID tags with a compact presence/case map. V1/v2 payloads remain unchanged; v3 uses a distinct digest domain and requires the existing hashless chain reconstruction. Local long-ID builder, prepared seal, online seal, and independent recovery checks pass, including a 500-pair Windows end-to-end V10→V12 migration smoke using Zstandard level 19; all source and anchor audits passed. This small run is correctness evidence only.
+
+The subsequent long-ID million-action v3 offline matrix [47023297536](https://github.com/111ignore6/marketworld/actions/runs/47023297536) measured the complete retained file family as V8 590,958,592 B, V10 142,790,656 B (75.84% reduction), V11 123,142,144 B (79.16%), and V12 115,347,456 B (80.48%) on Ubuntu; Windows sizes differed by only 8,192 B. Exact independent recovery and unchanged-source checks passed. V12 cleared the 80% limit by about 2.84 MB; V11 missed by about 4.95 MB, so the workflow correctly failed its V11 storage gate. V12 is still read-only and the test built/migrated offline; this does not certify online writes, append, crash recovery, or V10's 80% target. Level 19 has a substantial encoding CPU cost and remains scoped to the explicit storage probe. See `storage-next-format-v3.md`.
+
+To address the remaining online storage gap, the branch adds experimental schema 13 with an appendable binary-carry packed locator in the same SQLite transaction as range sealing. Small-scale direct construction, collision, append, seal, anchor, and recovery tests pass; no million-scale V13 size, write-amplification, or latency result is available yet. The hosted V10/V11/V13 matrix is the acceptance evidence. The local 11.9% smaller result used only 4,000 durable actions and is a small engine screen; it does not measure or satisfy the million-action storage-reduction target.
 
 A standalone exact-shape encoder prototype attempted to remove dynamic allowed-field set construction for common submit/cancel payloads. Seven alternating rounds of 30,000 prebuilt payloads measured 0.078360 s for the existing encoder and 0.085006 s for the candidate median (+8.5% time); representative encoded bytes matched. This microbenchmark did not include the engine path, the candidate was rejected, and no production code changed.
+
+### Online full-prefix storage screen (2026-12-03)
+
+The Linux long-ID leg of the online V10/V11 certification run
+[47030747902](https://github.com/111ignore6/marketworld/actions/runs/47030747902)
+used 500,000 matched pairs (1,000,000 durable actions, 500,000 fills), four
+instruments, range block v3, Zstandard level 19, FULL/DELETE durability, and
+256-action GroupWriter batches. The independently generated V8 source was
+590,925,824 B. The final online file families were V10 142,786,560 B
+(75.84% smaller) and V11 124,801,024 B (78.88% smaller); the 80% ceiling was
+118,185,164 B, so both storage gates failed. Full V8 state recovery, exact
+evidence/head comparison, and source-byte retention passed for both arms.
+
+Online writes completed at 7,559.8 actions/s for V10 and 7,704.1 actions/s for
+V11, versus 1,118.5 actions/s for the serial V8 writer on this hosted runner.
+The storage candidates used batch commits while V8 used per-action commits, so
+this is evidence for the full batching path at equal FULL/DELETE durability,
+not an isolated locator or engine-kernel speedup. Online sealing took 179.5 s
+and 176.6 s across two audited phases; independent recovery took 50.6 s and
+51.6 s. Peak stage RSS was 2,139,529,216 B for V8 generation, 1,558,388,736 B
+for V10, and 1,568,034,816 B for V11, corresponding to about 27.2% and 26.7%
+lower candidate-stage peaks. This does not meet the 30% memory target. The
+sampled logical workspace peak was 1,121,012,943 B, above the 1,000,000,000 B
+gate; it is a file-length sample and should not be read as RSS or allocated
+disk. The job passed lint and 80 focused tests, then failed only the V10/V11
+80% size gates and workspace gate. V13 was not in this commit's run. This is a
+matched-pair storage screen; mixed workloads, request-tail latency, and an
+equivalent V8 recovery measurement remain open.

@@ -30,6 +30,8 @@ from marketworld.storage.incremental_anchor import (
 from marketworld.storage.prepared_seal import PreparedSeal, admit_prepared, verify_prepared_block
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import SealError, build_hot_range
+from marketworld.storage.segmented_locator import SegmentedLocator
+from marketworld.storage.segmented_locator_store import persist_segments
 from marketworld.storage.sqlite import StaleRunError, StorageError
 from marketworld.storage.wire_schema import TRADES
 
@@ -61,6 +63,9 @@ class _HybridWriteStore(_HybridReadStore):
         self._absent_probe: tuple[str, str, str, int] | None = None
         self._group_action_reader: EvidenceReader | None = None
         self._receipt_cache: ReceiptBlockCache | None = ReceiptBlockCache()
+        self._segment_locator_cache: SegmentedLocator | None = None
+        self._segment_locator_data_version: int | None = None
+        self._segment_locator_invalidated = False
         self._connection = sqlite3.connect(
             path.as_uri() + "?mode=rw", uri=True, timeout=5.0,
             isolation_level=None, check_same_thread=False,
@@ -69,7 +74,7 @@ class _HybridWriteStore(_HybridReadStore):
         try:
             db = self._connection
             if db.execute("PRAGMA user_version").fetchone()[0] not in WRITABLE_VERSIONS:
-                raise StorageError("group writer requires V9/V10/V11 candidate")
+                raise StorageError("group writer requires V9/V10/V11/V13 candidate")
             if db.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
                 raise StorageError("experimental writer requires DELETE journal")
             db.execute("PRAGMA foreign_keys=ON")
@@ -79,7 +84,7 @@ class _HybridWriteStore(_HybridReadStore):
                 rows = db.execute("SELECT run_id FROM runs LIMIT 2").fetchall()
                 if len(rows) != 1:
                     raise StorageError("experimental writer requires exactly one run")
-                reader = EvidenceReader(db, str(rows[0][0]))
+                reader = self._reader(str(rows[0][0]))
                 if not reader.prefix:
                     raise StorageError("experimental writer requires a sealed prefix")
                 if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
@@ -96,6 +101,35 @@ class _HybridWriteStore(_HybridReadStore):
         self._admitted_reader = None
         self._markers.clear()
         self._verified_registrations = None
+
+    def _invalidate_segment_locator_cache(self) -> None:
+        self._segment_locator_cache = None
+        self._segment_locator_data_version = None
+        self._segment_locator_invalidated = True
+
+    def _reader(self, run_id: str) -> EvidenceReader:
+        """Reuse a fully admitted immutable locator until a commit can change it."""
+        self._ensure_open()
+        reader = self._admitted_reader
+        if reader is not None and reader.run_id == run_id:
+            return reader
+        db = self._connection
+        data_version = int(db.execute("PRAGMA data_version").fetchone()[0])
+        if self._segment_locator_data_version != data_version:
+            self._segment_locator_cache = None
+            self._segment_locator_data_version = None
+        cached = (
+            self._segment_locator_cache
+            if self._segment_locator_data_version == data_version else None
+        )
+        reader = EvidenceReader(
+            db, run_id, receipt_cache=self._receipt_cache,
+            _segmented_locator_cache=cached,
+        )
+        if reader.version == action_locator.SEGMENTED_SINGLE_RUN_VERSION and cached is None:
+            self._segment_locator_cache = reader._segmented_locator
+            self._segment_locator_data_version = data_version
+        return reader
 
     @contextmanager
     def snapshot(self) -> Iterator[None]:
@@ -131,6 +165,13 @@ class _HybridWriteStore(_HybridReadStore):
                     with super().transaction() as db:
                         yield db
             finally:
+                if self._segment_locator_invalidated:
+                    # data_version deliberately ignores this connection's own
+                    # commits. Discard even on rollback so uncommitted segments
+                    # can never survive into the next independent snapshot.
+                    self._segment_locator_cache = None
+                    self._segment_locator_data_version = None
+                    self._segment_locator_invalidated = False
                 self._clear_read_caches()
 
     @contextmanager
@@ -282,7 +323,7 @@ class _HybridWriteStore(_HybridReadStore):
         """One-shot negative probes, confined to an owned append-only action group."""
         if not self._group_active or self._group_failed or self._group_absent:
             raise StorageError("invalid action group prefetch")
-        reader = EvidenceReader(self._connection, run_id)
+        reader = self._reader(run_id)
         self._group_probe_head = reader.head
         for offset in range(0, len(keys), LOCATOR_BATCH_ROWS):
             self._group_absent.update(
@@ -344,7 +385,7 @@ class _HybridWriteStore(_HybridReadStore):
         staged = self._group_action_records.get((run_id, participant_id, action_id))
         if staged is not None:
             return cast(int, staged[0][1]), staged[0][6]
-        reader = EvidenceReader(connection, run_id)
+        reader = self._reader(run_id)
         raw = reader.action(participant_id, action_id)
         return (cast(int, raw[1]), raw[6]) if raw is not None else None
 
@@ -427,9 +468,7 @@ class _HybridWriteStore(_HybridReadStore):
                 return None
             reader = self._group_action_reader
             if reader is None or reader.run_id != run_id:
-                reader = EvidenceReader(
-                    self._connection, run_id, receipt_cache=self._receipt_cache,
-                )
+                reader = self._reader(run_id)
                 if self._group_active and not self._group_failed:
                     # Reuse only in the pinned transaction until the next mutation.
                     # Every nested transaction clears the reader before and after writes.
@@ -570,7 +609,7 @@ def _verify_hot_preflight(
     """
     if not db.in_transaction:
         raise StorageError("hot preflight requires an active transaction")
-    reader = EvidenceReader(db, run_id)
+    reader = store._reader(run_id)
     for table in ("timeline", "action_trades"):
         for operator, bound in (("<=", reader.prefix), (">", reader.head)):
             if db.execute(
@@ -616,7 +655,7 @@ def _seal_in_transaction(
             or type(compact_hex_identifiers) is not bool
             or (compact_hex_identifiers and not omit_chain_hashes)):
         raise SealError("invalid seal encoding settings")
-    reader = EvidenceReader(db, run_id)
+    reader = store._reader(run_id)
     prefix, head = reader.prefix, reader.head
     retry = old is not None and old.through_sequence < prefix == through_sequence
     if not retry and not prefix < through_sequence <= head:
@@ -630,6 +669,9 @@ def _seal_in_transaction(
             raise SealError("prepared seal settings differ")
         admit_prepared(prepared, reader)
     blocks = 0
+    locator_bytes_written = 0
+    previous_locator = reader._segmented_locator
+    locator_snapshot: SegmentedLocator | None = previous_locator
     for first in range(prefix + 1, through_sequence + 1, block_rows):
         last = min(first + block_rows - 1, through_sequence)
         if prepared is None:
@@ -654,6 +696,17 @@ def _seal_in_transaction(
                 ((action_locator.action_fingerprint(pid, aid), seq)
                  for _, pid, aid, seq in keys),
             )
+        elif reader.version == action_locator.SEGMENTED_SINGLE_RUN_VERSION:
+            if locator_snapshot is None:
+                raise SealError("segmented locator snapshot is missing")
+            locator_rows = sorted(
+                (action_locator.action_fingerprint(pid, aid), sequence)
+                for _, pid, aid, sequence in keys
+            )
+            locator_snapshot, written = locator_snapshot.append(
+                last, locator_rows, count=len(locator_rows),
+            )
+            locator_bytes_written += written
         else:
             db.executemany(
                 "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
@@ -671,6 +724,14 @@ def _seal_in_transaction(
             (last, block.head_hash, run_id),
         )
         blocks += 1
+    if reader.version == action_locator.SEGMENTED_SINGLE_RUN_VERSION:
+        if previous_locator is None or locator_snapshot is None:
+            raise SealError("segmented locator snapshot is missing")
+        try:
+            persist_segments(db, previous_locator, locator_snapshot)
+        except ValueError as exc:
+            raise SealError("could not publish segmented locator") from exc
+        store._invalidate_segment_locator_cache()
     if db.execute(
         "SELECT 1 FROM action_trades WHERE run_id=? AND sequence<=?",
         (run_id, through_sequence),
@@ -682,7 +743,7 @@ def _seal_in_transaction(
         raise SealError("hybrid foreign key violation")
     if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
         raise SealError("hybrid integrity violation")
-    after = EvidenceReader(db, run_id)
+    after = store._reader(run_id)
     if after.head != head or after.head_hash != reader.head_hash:
         raise SealError("sealing changed committed head")
     next_token = (
@@ -696,6 +757,13 @@ def _seal_in_transaction(
         "head_sequence": head, "new_blocks": blocks,
         "reusable_free_page_bytes": free * size, "verified": True,
         "omitted_chain_hashes": omit_chain_hashes,
+        "locator_segment_count": (
+            len(locator_snapshot.segments) if locator_snapshot is not None else 0
+        ),
+        "locator_payload_bytes": (
+            locator_snapshot.bytes if locator_snapshot is not None else 0
+        ),
+        "locator_segment_bytes_written": locator_bytes_written,
     }
     if next_token is not None:
         report["anchor_token"] = next_token
