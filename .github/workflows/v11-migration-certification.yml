@@ -10,6 +10,12 @@ on:
         type: number
         default: 500000
         required: true
+      identifiers:
+        description: "Action identity entropy profile"
+        type: choice
+        options: [short, long]
+        default: short
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -44,9 +50,11 @@ jobs:
       - name: Certify million-action V10-to-V12 migration
         env:
           PAIRS: ${{ inputs.pairs || 500000 }}
+          IDENTIFIERS: ${{ inputs.identifiers || 'short' }}
         run: >-
           python -u -m marketworld.benchmarks.v11_migration_certification
           --workdir "$RUNNER_TEMP/v12-migration-certification" --pairs "$PAIRS"
+          --identifiers "$IDENTIFIERS"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
