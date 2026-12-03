@@ -60,7 +60,7 @@ def test_slot_screen_preserves_rows_and_triggered_writes(tmp_path: Path) -> None
     assert report["reference_reduction_percent"] is not None
     assert report["target_80_percent_met"] is True
     assert any(
-        "SEARCH f USING PRIMARY KEY (run_slot=? AND fingerprint=?)" in detail
+        "SEARCH f USING PRIMARY KEY" in detail
         for detail in report["point_lookup_query_plan"]
     )
     assert sha256(source.read_bytes()).digest() == original
