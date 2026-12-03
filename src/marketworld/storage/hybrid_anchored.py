@@ -1,4 +1,4 @@
-"""Explicit, externally anchored incremental sealing for isolated V9/V10 files.
+"""Explicit, externally anchored incremental sealing for isolated V9/V10/V11 files.
 
 The normal seal path still performs a full historical verification. This path
 requires a separately retained, HMAC-authenticated anchor and checks every row
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from marketworld.storage import action_locator
+from marketworld.storage.action_locator import SINGLE_RUN_FINGERPRINT_VERSION
 from marketworld.storage.archive_next import _check_schema
 from marketworld.storage.compact_locator import RANGE_LOCATOR_SQL
 from marketworld.storage.event_blocks import Row, table_rows
@@ -246,7 +247,7 @@ def extend_sealed_prefix_anchored(
 ) -> dict[str, int | str | bool | bytes]:
     """Seal new ranges using a separately retained authenticated prefix anchor.
 
-    The V8 source and isolated V9/V10 candidate must describe the same committed
+    The V8 source and isolated V9/V10/V11 candidate must describe the same committed
     run head. Rows after the external anchor are hash-checked and compared exactly
     with the source. Old anchored payloads are trusted based on the caller's token;
     use :func:`audit_incremental_anchor` to detect later changes to that prefix.
@@ -265,8 +266,8 @@ def extend_sealed_prefix_anchored(
     anchor = decode_anchor(anchor_token, key)
     if anchor.run_id != run_id:
         raise SealError("evidence anchor run identity differs")
-    if anchor.version not in (9, 10):
-        raise SealError("incremental sealing currently supports schema V9/V10 only")
+    if anchor.version not in (9, 10, SINGLE_RUN_FINGERPRINT_VERSION):
+        raise SealError("incremental sealing currently supports schema V9/V10/V11 only")
     source_path = source_path.resolve(strict=True)
     candidate_path = candidate_path.resolve(strict=True)
     if source_path.samefile(candidate_path):
@@ -346,6 +347,12 @@ def extend_sealed_prefix_anchored(
                 )
                 if reader.version == VERSION:
                     target.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
+                elif reader.version == SINGLE_RUN_FINGERPRINT_VERSION:
+                    target.executemany(
+                        "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?)",
+                        ((action_locator.action_fingerprint(pid, aid), seq)
+                         for _, pid, aid, seq in keys),
+                    )
                 else:
                     target.executemany(
                         "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
@@ -461,8 +468,8 @@ def sync_hybrid_suffix_anchored(
     anchor = decode_anchor(anchor_token, key)
     if anchor.run_id != run_id:
         raise SealError("evidence anchor run identity differs")
-    if anchor.version not in (9, 10):
-        raise SealError("incremental suffix sync currently supports schema V9/V10 only")
+    if anchor.version not in (9, 10, SINGLE_RUN_FINGERPRINT_VERSION):
+        raise SealError("incremental suffix sync currently supports schema V9/V10/V11 only")
     source_path = source_path.resolve(strict=True)
     candidate_path = candidate_path.resolve(strict=True)
     if source_path.samefile(candidate_path):

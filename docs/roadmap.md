@@ -292,7 +292,7 @@ The current development phase is backend-only. No frontend or operator UI work i
 - [x] Python fallback exact bit chunk kernel, all widths and padding tests; initial dual-OS microbenchmarks and width-adaptive dispatch.
 - [x] Verify paired full 100k codec build/recovery across Linux/Windows; exact state and file length preserved, with no material end-to-end speed change.
 - [x] Add independent peak traced Python allocation measurement for lazy integer-column selection; document the gap between microbenchmark and full V10 results.
-- [x] Implement an isolated externally HMAC-anchored V9/V10 candidate for V8 suffix sync and incremental seal, with complete audit fallback, corruption/token-loss/rollback regressions, and a 100k-action 16-round growth comparison.
+- [x] Implement an isolated externally HMAC-anchored V9/V10/V11 candidate for V8 suffix sync and incremental seal, with complete audit fallback, corruption/token-loss/rollback regressions, and a 100k-action 16-round V9/V10 growth comparison. V11 runless-locator suffix/seal regression now passes locally; cross-platform and million-history growth certification remain pending.
 - [ ] Add historical MMR inclusion proofs and explicit key/token persistence lifecycle; exercise hard process termination and larger history/round scales, then re-evaluate the candidate before any production change. V8 remains authoritative.
 
 See [Storage Next locator range and historical authentication results](iteration-storage-depth-2026-12-02.md) for the opt-in index, block proofs and external anchor publication.

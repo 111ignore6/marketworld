@@ -25,6 +25,7 @@ from marketworld.storage.incremental_anchor import (
     create_incremental_anchor,
     decode_anchor,
 )
+from marketworld.storage.locator_migration import migrate_v10_to_v11
 from marketworld.storage.sealed_range import SealError
 from marketworld.storage.sqlite import SQLiteStore
 
@@ -319,6 +320,67 @@ def test_anchor_syncs_new_authoritative_suffix_then_seals(
             compact=compact, block_rows=4,
         )
         assert recover_hybrid(candidate) == recover_hybrid(rebuilt)
+        assert audit_incremental_anchor(
+            source, candidate, RUN_ID, final_anchor, key=KEY,
+        )["verified"] is True
+    finally:
+        store.close()
+
+
+def test_v11_anchor_syncs_and_seals_runless_locator_rows(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    initial_v10 = tmp_path / "initial-v10.sqlite3"
+    candidate = tmp_path / "candidate-v11.sqlite3"
+    baseline_v10 = tmp_path / "baseline-v10.sqlite3"
+    baseline_v11 = tmp_path / "baseline-v11.sqlite3"
+    store, manager, buyer = _start_sync_run(source)
+    try:
+        initial_head = store.timeline_head_sequence(RUN_ID)
+        build_hybrid_direct(
+            source, initial_v10, RUN_ID, through_sequence=initial_head,
+            compact=True, block_rows=4,
+        )
+        migrate_v10_to_v11(initial_v10, candidate)
+        anchor = create_incremental_anchor(source, candidate, RUN_ID, key=KEY)
+        assert decode_anchor(anchor, KEY).version == 11
+
+        assert manager.submit_order(
+            buyer, "bid-v11-1", "bid-v11-1", "ACME", Side.BUY, 100, 1,
+        ).accepted
+        assert manager.submit_order(
+            buyer, "bid-v11-2", "bid-v11-2", "ACME", Side.BUY, 100, 1,
+        ).accepted
+        head = store.timeline_head_sequence(RUN_ID)
+
+        synced = sync_hybrid_suffix_anchored(
+            source, candidate, RUN_ID, anchor_token=anchor, key=KEY,
+        )
+        synced_anchor = synced["anchor_token"]
+        assert isinstance(synced_anchor, bytes)
+        assert synced["appended_fills"] == 2
+        assert synced["incremental_suffix_exact_match"] is True
+
+        sealed = extend_sealed_prefix_anchored(
+            source, candidate, RUN_ID, through_sequence=head,
+            anchor_token=synced_anchor, key=KEY, block_rows=4,
+        )
+        final_anchor = sealed["anchor_token"]
+        assert isinstance(final_anchor, bytes)
+        assert decode_anchor(final_anchor, KEY).version == 11
+        assert sealed["action_locators"] == 2
+
+        retry = sync_hybrid_suffix_anchored(
+            source, candidate, RUN_ID, anchor_token=anchor, key=KEY,
+        )
+        assert retry["appended_timeline_rows"] == 0
+        assert retry["anchor_token"] == final_anchor
+
+        build_hybrid_direct(
+            source, baseline_v10, RUN_ID, through_sequence=head,
+            compact=True, block_rows=4,
+        )
+        migrate_v10_to_v11(baseline_v10, baseline_v11)
+        assert recover_hybrid(candidate) == recover_hybrid(baseline_v11)
         assert audit_incremental_anchor(
             source, candidate, RUN_ID, final_anchor, key=KEY,
         )["verified"] is True
