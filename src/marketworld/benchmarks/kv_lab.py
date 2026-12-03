@@ -16,7 +16,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from random import Random
 from threading import Event, Thread
-from typing import Any
+from typing import Any, cast
 
 from marketworld.benchmarks.hybrid_advanced import RUN_ID, _generate, _recover_v8
 from marketworld.benchmarks.storage_lab import rows_at
@@ -34,7 +34,8 @@ def _lmdb_path(path: Path) -> str:
         return str(resolved)
     # python-lmdb's Windows binding passes a narrow path to LMDB. Use an NTFS
     # short path for Unicode parents so local Windows usernames remain usable.
-    kernel32 = ctypes.windll.kernel32
+    win_ctypes = cast(Any, ctypes)
+    kernel32 = win_ctypes.windll.kernel32
     get_short_path = kernel32.GetShortPathNameW
     get_short_path.argtypes = (
         ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint,
@@ -43,12 +44,12 @@ def _lmdb_path(path: Path) -> str:
     parent = str(resolved.parent)
     required = get_short_path(parent, None, 0)
     if not required:
-        raise OSError(ctypes.get_last_error(), "could not resolve LMDB path alias", parent)
+        raise OSError(win_ctypes.get_last_error(), "could not resolve LMDB path alias", parent)
     buffer = ctypes.create_unicode_buffer(required + 1)
     written = get_short_path(parent, buffer, len(buffer))
     if not written or not buffer.value.isascii():
         raise OSError(
-            ctypes.get_last_error(),
+            win_ctypes.get_last_error(),
             "LMDB needs an ASCII path; this volume has no usable 8.3 alias", parent,
         )
     return str(Path(buffer.value) / resolved.name)
