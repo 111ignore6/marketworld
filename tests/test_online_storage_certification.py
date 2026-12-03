@@ -2,7 +2,30 @@ from pathlib import Path
 
 import pytest
 
-from marketworld.benchmarks.online_storage_certification import certify
+from marketworld.benchmarks.online_storage_certification import (
+    _certification_gates,
+    certify,
+)
+
+
+def test_online_million_gates_enforce_workspace_limit() -> None:
+    arms = {
+        "v10": {"retained_file_family_bytes": 500},
+        "v11": {
+            "retained_file_family_bytes": 200,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
+    }
+
+    assert _certification_gates(
+        v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        million_scale=True,
+    )["sampled_workspace_peak_le_1gb"] is True
+    assert _certification_gates(
+        v8_bytes=1000, arms=arms, peak_workspace=1_000_000_001,
+        million_scale=True,
+    )["sampled_workspace_peak_le_1gb"] is False
 
 
 @pytest.mark.parametrize("identifiers", ["short", "long"])

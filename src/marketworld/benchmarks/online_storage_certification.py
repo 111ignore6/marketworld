@@ -34,6 +34,30 @@ from marketworld.storage.hybrid_recovery import recover_hybrid
 STAGES = ("generate", "seal-v10", "seal-v11")
 SAMPLE_INTERVAL = 0.1
 FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
+MAX_SAMPLED_WORKSPACE_BYTES = 1_000_000_000
+
+
+def _certification_gates(
+    *, v8_bytes: int, arms: dict[str, dict[str, Any]], peak_workspace: int,
+    million_scale: bool,
+) -> dict[str, bool]:
+    if not million_scale:
+        return {}
+    return {
+        "v10_online_full_prefix_le_50pct_of_v8": (
+            int(arms["v10"]["retained_file_family_bytes"]) <= v8_bytes * 0.5
+        ),
+        "v11_online_file_family_le_20pct_of_v8": (
+            int(arms["v11"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
+        ),
+        "v11_exact_independent_v8_state_match": (
+            arms["v11"]["exact_independent_v8_state_match"] is True
+        ),
+        "v11_source_unchanged": arms["v11"]["source_bytes_unchanged"] is True,
+        "sampled_workspace_peak_le_1gb": (
+            peak_workspace <= MAX_SAMPLED_WORKSPACE_BYTES
+        ),
+    }
 
 
 def _file_family(path: Path) -> dict[str, int]:
@@ -220,20 +244,12 @@ def certify(
         for name, result in arms.items()
     }
     million_scale = pairs == 500_000
-    gates = {
-        "v10_online_full_prefix_le_50pct_of_v8": (
-            int(arms["v10"]["retained_file_family_bytes"]) <= v8_bytes * 0.5
-        ),
-        "v11_online_file_family_le_20pct_of_v8": (
-            int(arms["v11"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
-        ),
-        "v11_exact_independent_v8_state_match": (
-            arms["v11"]["exact_independent_v8_state_match"] is True
-        ),
-        "v11_source_unchanged": arms["v11"]["source_bytes_unchanged"] is True,
-    } if million_scale else {}
     peak_workspace = max(
         int(stage["sampled_workspace_peak_bytes"]) for stage in stages.values()
+    )
+    gates = _certification_gates(
+        v8_bytes=v8_bytes, arms=arms, peak_workspace=peak_workspace,
+        million_scale=million_scale,
     )
     rss = [
         int(stage["peak_rss_bytes"])
@@ -279,6 +295,7 @@ def certify(
             "in the private workspace. Artifacts contain JSON reports only.",
             "Workspace bytes are sampled every 100 ms and are a lower bound; they include "
             "the V8 source and V11 candidate. File-family bytes include main/WAL/SHM/journal.",
+            "Million-action acceptance fails if sampled workspace exceeds 1,000,000,000 bytes.",
             "There is one storage sample per arm. Arm order is reversed on Windows; "
             "seal-time differences are exploratory and are not a throughput conclusion.",
             "This certifies full-prefix online sealing, not million-action V11 ingestion "

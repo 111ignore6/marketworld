@@ -58,6 +58,10 @@ default: small payload probes show substantially higher encode CPU for a modest
 size gain. The million-action certification compares storage and elapsed time
 before this policy is considered for any broader use.
 
+Online million-action acceptance also requires exact independent recovery,
+unchanged source bytes, a V10 control below half the V8 file family, an 80%
+V11 reduction, and a sampled workspace no larger than 1,000,000,000 bytes.
+
 ## Integrity limits
 
 Each block digest authenticates the exact v3 payload bytes under the new
