@@ -1,0 +1,113 @@
+{
+  "workflow": "anchored-evidence",
+  "run_id": 47066395546,
+  "run_url": "https://github.com/111ignore6/marketworld/actions/runs/47066395546",
+  "workflow_commit": "7d1cb97e8d92b647a5ce81d0120882262edde093",
+  "code_commit": "cf752b5484e21fe0c255472b070d073fda2f7861",
+  "result": "success",
+  "platforms": {
+    "ubuntu-latest": {
+      "tests": "passed",
+      "growth": {
+        "actions": 1000,
+        "initial_history_actions": 700,
+        "fixed_delta_actions_per_round": 100,
+        "rounds": 3,
+        "full_path_rounds_seconds": 0.09500986,
+        "anchored_rounds_seconds": 0.034181494,
+        "anchor_bootstrap_seconds": 0.047358433,
+        "final_full_audit_seconds": 0.056193833,
+        "anchored_total_including_bootstrap_and_audit_seconds": 0.13773376,
+        "round_only_speedup": 2.779570138,
+        "total_speedup_including_bootstrap_and_audit": 0.689808077,
+        "full_and_anchored_final_database_bytes": 217088,
+        "source_and_recovered_state_match": true,
+        "locator_probe_vm_steps_for_100_rows": {
+          "full_segment_scan": 5016,
+          "sequence_indexed": 521
+        }
+      },
+      "frontier": {
+        "actions": 16000,
+        "blocks": 63,
+        "source_database_bytes": 1978368,
+        "projected_payload_bytes": 1193187,
+        "exact_token_match": true,
+        "frontier_scan_median_seconds": {
+          "legacy_payload_projection": 0.00063566,
+          "projected_headers": 0.000328966
+        },
+        "full_audit_median_seconds": {
+          "legacy_payload_projection": 1.26901191,
+          "projected_headers": 1.169023634
+        }
+      },
+      "recovery_projection": {
+        "actions": 16000,
+        "head_sequence": 16005,
+        "database_bytes": 1912832,
+        "median_seconds": {
+          "legacy": 0.631035901,
+          "direct": 0.637300787
+        },
+        "speedup": 0.990169656,
+        "exact_state_match": true
+      }
+    },
+    "windows-latest": {
+      "tests": "passed",
+      "growth": {
+        "actions": 1000,
+        "initial_history_actions": 700,
+        "fixed_delta_actions_per_round": 100,
+        "rounds": 3,
+        "full_path_rounds_seconds": 0.1808548,
+        "anchored_rounds_seconds": 0.0695621,
+        "anchor_bootstrap_seconds": 0.1060121,
+        "final_full_audit_seconds": 0.1186225,
+        "anchored_total_including_bootstrap_and_audit_seconds": 0.2941967,
+        "round_only_speedup": 2.599904258,
+        "total_speedup_including_bootstrap_and_audit": 0.61474109,
+        "full_and_anchored_final_database_bytes": 217088,
+        "source_and_recovered_state_match": true,
+        "locator_probe_vm_steps_for_100_rows": {
+          "full_segment_scan": 5016,
+          "sequence_indexed": 521
+        }
+      },
+      "frontier": {
+        "actions": 16000,
+        "blocks": 63,
+        "source_database_bytes": 1978368,
+        "projected_payload_bytes": 1193195,
+        "exact_token_match": true,
+        "frontier_scan_median_seconds": {
+          "legacy_payload_projection": 0.0015066,
+          "projected_headers": 0.0007529
+        },
+        "full_audit_median_seconds": {
+          "legacy_payload_projection": 2.5799329,
+          "projected_headers": 2.3959293
+        }
+      },
+      "recovery_projection": {
+        "actions": 16000,
+        "head_sequence": 16005,
+        "database_bytes": 1912832,
+        "median_seconds": {
+          "legacy": 1.372326,
+          "direct": 1.3404274
+        },
+        "speedup": 1.023797335,
+        "exact_state_match": true
+      }
+    }
+  },
+  "interpretation": [
+    "Both platforms passed the anchored evidence tests and comparisons, with matching state and anchor results.",
+    "Sequence-indexed locator probes used 521 SQLite VM steps versus 5,016 for a full segment scan over 100 new rows.",
+    "Anchored rounds were 2.60-2.78x faster, but three-round total cost including initial anchor and final full audit was slower than full-path rounds; this small run does not establish amortized benefit.",
+    "The frontier projection scan was about 2x faster, while complete audit improved only modestly; recovery projection was within about 2.4% of the legacy path.",
+    "This is a 1,000-action growth test and 16,000-action recovery/frontier screen, not million-action certification or power-loss validation."
+  ]
+}
