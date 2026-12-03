@@ -22,7 +22,9 @@ fn shape(rows: usize, columns: usize) -> PyResult<()> {
 }
 
 fn spend(total: &mut usize, amount: usize) -> PyResult<()> {
-    *total = total.checked_add(amount).ok_or_else(|| invalid("block size overflow"))?;
+    *total = total
+        .checked_add(amount)
+        .ok_or_else(|| invalid("block size overflow"))?;
     if *total > MAX_RAW {
         return Err(invalid("expanded block exceeds input budget"));
     }
@@ -117,11 +119,18 @@ impl Value {
 }
 
 fn bits(values: &[u128]) -> usize {
-    values.iter().max().map_or(0, |n| (128 - n.leading_zeros()) as usize)
+    values
+        .iter()
+        .max()
+        .map_or(0, |n| (128 - n.leading_zeros()) as usize)
 }
 
 fn zigzag(n: i128) -> u128 {
-    if n >= 0 { (n * 2) as u128 } else { (-n * 2 - 1) as u128 }
+    if n >= 0 {
+        (n * 2) as u128
+    } else {
+        (-n * 2 - 1) as u128
+    }
 }
 
 fn encode_column(values: &[Value]) -> PyResult<Vec<u8>> {
@@ -143,12 +152,17 @@ fn encode_column(values: &[Value]) -> PyResult<Vec<u8>> {
     let width = bits(&ids);
     let mut best = (plain, 0u8);
     let dict_size = 6 + dictionary_bytes + size(ids.len(), width)?;
-    if dict_size < best.0 { best = (dict_size, 1); }
+    if dict_size < best.0 {
+        best = (dict_size, 1);
+    }
 
-    let integers: Option<Vec<i64>> = values.iter().map(|v| match v {
-        Value::Int(n) => Some(*n),
-        _ => None,
-    }).collect();
+    let integers: Option<Vec<i64>> = values
+        .iter()
+        .map(|v| match v {
+            Value::Int(n) => Some(*n),
+            _ => None,
+        })
+        .collect();
     let mut offsets = Vec::new();
     let mut deltas = Vec::new();
     let mut base = 0i64;
@@ -157,23 +171,39 @@ fn encode_column(values: &[Value]) -> PyResult<Vec<u8>> {
     if let Some(ints) = integers {
         base = *ints.iter().min().ok_or_else(|| invalid("empty column"))?;
         first = ints[0];
-        offsets = ints.iter().map(|n| (i128::from(*n) - i128::from(base)) as u128).collect();
-        deltas = ints.windows(2).map(|w| zigzag(i128::from(w[1]) - i128::from(w[0]))).collect();
+        offsets = ints
+            .iter()
+            .map(|n| (i128::from(*n) - i128::from(base)) as u128)
+            .collect();
+        deltas = ints
+            .windows(2)
+            .map(|w| zigzag(i128::from(w[1]) - i128::from(w[0])))
+            .collect();
         ow = bits(&offsets);
         dw = bits(&deltas);
         let frame = 10 + size(offsets.len(), ow)?;
         let delta = 10 + size(deltas.len(), dw)?;
-        if frame < best.0 { best = (frame, 2); }
-        if delta < best.0 { best = (delta, 3); }
+        if frame < best.0 {
+            best = (frame, 2);
+        }
+        if delta < best.0 {
+            best = (delta, 3);
+        }
     }
     let mut out = Vec::with_capacity(best.0);
     out.push(best.1);
     match best.1 {
-        0 => for value in values { value.append(&mut out); },
+        0 => {
+            for value in values {
+                value.append(&mut out);
+            }
+        }
         1 => {
             out.extend_from_slice(&(symbols.len() as u32).to_be_bytes());
             out.push(width as u8);
-            for value in symbols { value.append(&mut out); }
+            for value in symbols {
+                value.append(&mut out);
+            }
             out.extend(pack(ids, width)?);
         }
         2 => {
@@ -188,7 +218,9 @@ fn encode_column(values: &[Value]) -> PyResult<Vec<u8>> {
         }
         _ => return Err(invalid("invalid encoder tag")),
     }
-    if out.len() != best.0 { return Err(invalid("column size mismatch")); }
+    if out.len() != best.0 {
+        return Err(invalid("column size mismatch"));
+    }
     Ok(out)
 }
 
@@ -198,18 +230,28 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> PyResult<&'a [u8]> {
-        if n > self.remaining.len() { return Err(invalid("truncated field")); }
+        if n > self.remaining.len() {
+            return Err(invalid("truncated field"));
+        }
         let (head, tail) = self.remaining.split_at(n);
         self.remaining = tail;
         Ok(head)
     }
-    fn byte(&mut self) -> PyResult<u8> { Ok(self.take(1)?[0]) }
+    fn byte(&mut self) -> PyResult<u8> {
+        Ok(self.take(1)?[0])
+    }
     fn u32(&mut self) -> PyResult<usize> {
-        let b: [u8; 4] = self.take(4)?.try_into().map_err(|_| invalid("truncated u32"))?;
+        let b: [u8; 4] = self
+            .take(4)?
+            .try_into()
+            .map_err(|_| invalid("truncated u32"))?;
         Ok(u32::from_be_bytes(b) as usize)
     }
     fn i64(&mut self) -> PyResult<i64> {
-        let b: [u8; 8] = self.take(8)?.try_into().map_err(|_| invalid("truncated i64"))?;
+        let b: [u8; 8] = self
+            .take(8)?
+            .try_into()
+            .map_err(|_| invalid("truncated i64"))?;
         Ok(i64::from_be_bytes(b))
     }
     fn scalar(&mut self, compact_hex_identifiers: bool) -> PyResult<Value> {
@@ -225,12 +267,8 @@ impl<'a> Reader<'a> {
                 let n = self.u32()?;
                 Ok(Value::Blob(self.take(n)?.to_vec()))
             }
-            4 if compact_hex_identifiers => {
-                Ok(Value::Text(compact_hex(self.take(64)?, false)))
-            }
-            5 if compact_hex_identifiers => {
-                Ok(Value::Text(compact_hex(self.take(64)?, true)))
-            }
+            4 if compact_hex_identifiers => Ok(Value::Text(compact_hex(self.take(64)?, false))),
+            5 if compact_hex_identifiers => Ok(Value::Text(compact_hex(self.take(64)?, true))),
             _ => Err(invalid("unknown scalar tag")),
         }
     }
@@ -238,17 +276,20 @@ impl<'a> Reader<'a> {
         unpack(self.take(size(count, width)?)?, count, width)
     }
     fn finish(&self) -> PyResult<()> {
-        if !self.remaining.is_empty() { return Err(invalid("trailing field bytes")); }
+        if !self.remaining.is_empty() {
+            return Err(invalid("trailing field bytes"));
+        }
         Ok(())
     }
 }
 
 fn decode_column(
-    py: Python<'_>, data: &[u8], count: usize, budget: &mut usize,
+    py: Python<'_>,
+    data: &[u8],
+    count: usize,
+    budget: &mut usize,
     compact_hex_identifiers: bool,
-)
-    -> PyResult<Vec<Py<PyAny>>>
-{
+) -> PyResult<Vec<Py<PyAny>>> {
     let mut r = Reader { remaining: data };
     let tag = r.byte()?;
     let mut output = Vec::with_capacity(count);
@@ -272,11 +313,14 @@ fn decode_column(
                 let value = r.scalar(compact_hex_identifiers)?;
                 let cost = value.input_size();
                 let obj = value.python(py)?;
-                if !seen.insert(value) { return Err(invalid("duplicate dictionary symbol")); }
+                if !seen.insert(value) {
+                    return Err(invalid("duplicate dictionary symbol"));
+                }
                 symbols.push((obj, cost));
             }
             for id in r.packed(count, width)? {
-                let (obj, cost) = symbols.get(id as usize)
+                let (obj, cost) = symbols
+                    .get(id as usize)
                     .ok_or_else(|| invalid("invalid dictionary reference"))?;
                 spend(budget, *cost)?;
                 output.push(obj.clone_ref(py));
@@ -286,7 +330,9 @@ fn decode_column(
             let width = usize::from(r.byte()?);
             let mut base = i128::from(r.i64()?);
             spend(budget, 9 * count)?;
-            if tag == 3 { output.push(Value::Int(base as i64).python(py)?); }
+            if tag == 3 {
+                output.push(Value::Int(base as i64).python(py)?);
+            }
             for offset in r.packed(if tag == 2 { count } else { count - 1 }, width)? {
                 let value = if tag == 2 {
                     base + offset as i128
@@ -316,10 +362,7 @@ fn decode_column(
         }
         6 if compact_hex_identifiers => {
             let cases = r.packed(count, 2)?;
-            if cases.iter().any(|case| *case > 2)
-                || !cases.contains(&1)
-                || !cases.contains(&2)
-            {
+            if cases.iter().any(|case| *case > 2) || !cases.contains(&1) || !cases.contains(&2) {
                 return Err(invalid("invalid mixed-case hex column codes"));
             }
             for case in cases {
@@ -330,9 +373,7 @@ fn decode_column(
                     }
                     1 | 2 => {
                         spend(budget, 5 + 4 * 128)?;
-                        output.push(
-                            Value::Text(compact_hex(r.take(64)?, case == 2)).python(py)?,
-                        );
+                        output.push(Value::Text(compact_hex(r.take(64)?, case == 2)).python(py)?);
                     }
                     _ => return Err(invalid("invalid mixed-case hex column codes")),
                 }
@@ -345,9 +386,11 @@ fn decode_column(
 }
 
 #[pyfunction]
-pub fn encode_columns<'py>(py: Python<'py>, rows: &Bound<'py, PyAny>, columns: usize)
-    -> PyResult<Bound<'py, PyBytes>>
-{
+pub fn encode_columns<'py>(
+    py: Python<'py>,
+    rows: &Bound<'py, PyAny>,
+    columns: usize,
+) -> PyResult<Bound<'py, PyBytes>> {
     let n = rows.len()?;
     shape(n, columns)?;
     let mut budget = 5 * columns;
@@ -364,7 +407,9 @@ pub fn encode_columns<'py>(py: Python<'py>, rows: &Bound<'py, PyAny>, columns: u
         }
         actual += 1;
     }
-    if actual != n { return Err(invalid("invalid block row count")); }
+    if actual != n {
+        return Err(invalid("invalid block row count"));
+    }
     // All owned data has now crossed the boundary. Release the GIL during encoding.
     let out = py.allow_threads(move || -> PyResult<Vec<u8>> {
         let mut out = Vec::new();
@@ -373,7 +418,9 @@ pub fn encode_columns<'py>(py: Python<'py>, rows: &Bound<'py, PyAny>, columns: u
             out.extend_from_slice(&(encoded.len() as u32).to_be_bytes());
             out.extend(encoded);
         }
-        if out.len() > MAX_RAW { return Err(invalid("block exceeds raw size limit")); }
+        if out.len() > MAX_RAW {
+            return Err(invalid("block exceeds raw size limit"));
+        }
         Ok(out)
     })?;
     Ok(PyBytes::new(py, &out))
@@ -381,22 +428,31 @@ pub fn encode_columns<'py>(py: Python<'py>, rows: &Bound<'py, PyAny>, columns: u
 
 #[pyfunction(signature = (data, count, columns, compact_hex_identifiers=false))]
 pub fn decode_columns<'py>(
-    py: Python<'py>, data: &[u8], count: usize, columns: usize,
+    py: Python<'py>,
+    data: &[u8],
+    count: usize,
+    columns: usize,
     compact_hex_identifiers: bool,
-)
-    -> PyResult<Vec<Bound<'py, PyTuple>>>
-{
+) -> PyResult<Vec<Bound<'py, PyTuple>>> {
     shape(count, columns)?;
-    if data.len() > MAX_RAW { return Err(invalid("invalid block size")); }
+    if data.len() > MAX_RAW {
+        return Err(invalid("invalid block size"));
+    }
     let mut r = Reader { remaining: data };
     let mut budget = 5 * columns;
     let mut values = Vec::with_capacity(columns);
     for _ in 0..columns {
         let n = r.u32()?;
         values.push(decode_column(
-            py, r.take(n)?, count, &mut budget, compact_hex_identifiers,
+            py,
+            r.take(n)?,
+            count,
+            &mut budget,
+            compact_hex_identifiers,
         )?);
     }
     r.finish()?;
-    (0..count).map(|i| PyTuple::new(py, values.iter().map(|c| c[i].bind(py)))).collect()
+    (0..count)
+        .map(|i| PyTuple::new(py, values.iter().map(|c| c[i].bind(py))))
+        .collect()
 }

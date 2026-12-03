@@ -1,0 +1,94 @@
+{
+  "measurement_provenance": {
+    "base_commit": "262c160f01b01dce30d6637cf9f92968fd49323c",
+    "source_tree_sha": "6f5f37a421094a5dc2333b69d37cb45b14fef2cb",
+    "execution": "local Windows synthetic collision probes on Intel i5-13500H",
+    "ci_status": "local sample; no cross-platform benchmark run"
+  },
+  "actual_blake2b_32bit_collision": {
+    "action_ids": [
+      "memory-ask-55086",
+      "memory-ask-91342"
+    ],
+    "exact_identity_reader_checks": [
+      "sequence 1",
+      "sequence 2",
+      "absent colliding probe returned None"
+    ],
+    "fingerprint_hex": "60243ee0",
+    "note": "Synthetic deterministic identifiers; verified with action_fingerprint(digest_size=4).",
+    "participant_id": "seller"
+  },
+  "current_policy_sqlite_stress": {
+    "arms": {
+      "4096": {
+        "evidence_reads_per_call": 0,
+        "evidence_reads_total": 0,
+        "locator_action_count": 4096,
+        "miss_or_reject_max_ms": 0.0452,
+        "miss_or_reject_median_ms": 0.028,
+        "miss_or_reject_p95_ms": 0.0305,
+        "miss_or_reject_p99_ms": 0.0343,
+        "outcome_counts": {
+          "rejected": 25
+        },
+        "requested_actions": 4096
+      },
+      "64": {
+        "evidence_reads_per_call": 64,
+        "evidence_reads_total": 1600,
+        "locator_action_count": 64,
+        "miss_or_reject_max_ms": 1.6475,
+        "miss_or_reject_median_ms": 0.4731,
+        "miss_or_reject_p95_ms": 0.5448,
+        "miss_or_reject_p99_ms": 0.5718,
+        "outcome_counts": {
+          "miss": 25
+        },
+        "requested_actions": 64
+      }
+    },
+    "configured_limit": 64,
+    "repeats": 25
+  },
+  "experiment": "synthetic-v13-32bit-locator-collision-budget",
+  "notes": [
+    "All source data, run IDs and participant/action IDs are synthetic; no source database is included.",
+    "The stress case overrides the fingerprint function to force one 32-bit bucket. SQLite candidate and EvidenceReader point-read paths are real.",
+    "The pre-change 4096-candidate miss checked every matching action and measured 124.6246 ms median. The current 64-candidate policy checks 64 actions in 0.4731 ms; a 4096-row bucket is rejected before any original-evidence reads in 0.0280 ms median.",
+    "The real BLAKE2b collision pair validates exact identity handling; the all-colliding stress is a separate forced-hash scenario."
+  ],
+  "platform": "Windows-10-10.0.19045-SP0",
+  "pre_change_sqlite_stress": {
+    "arms": {
+      "4096": {
+        "action_rows": 4096,
+        "exact_identity_checks_per_query": 4096,
+        "locator_payload_bytes": 21560,
+        "miss_max_ms": 160.8976,
+        "miss_median_ms": 124.6246,
+        "miss_p95_ms": 128.9057,
+        "miss_p99_ms": 129.4811,
+        "repeats": 25,
+        "timeline_rows": 4100
+      },
+      "64": {
+        "action_rows": 64,
+        "exact_identity_checks_per_query": 64,
+        "locator_payload_bytes": 350,
+        "miss_max_ms": 2.1886,
+        "miss_median_ms": 0.4591,
+        "miss_p95_ms": 0.5356,
+        "miss_p99_ms": 0.5584,
+        "repeats": 25,
+        "timeline_rows": 68
+      }
+    },
+    "max_collision_bucket": 4096,
+    "model": "synthetic V13 32-bit locator; BLAKE2b function overridden to one fixed fingerprint; SQLite blocks and EvidenceReader point path are real; all IDs synthetic"
+  },
+  "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+  "python_version": "3.12.0",
+  "report_version": 1,
+  "sqlite_version": "3.42.0"
+}

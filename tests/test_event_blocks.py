@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from marketworld.benchmarks.profile import run_profile
+from marketworld.storage.block_kernel import use_kernel
 from marketworld.storage.event_blocks import (
     CODECS,
     LAYOUTS,
@@ -31,20 +32,29 @@ def test_exact_mixed_values(layout: str) -> None:
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)
-def test_compact_hex_identifiers_are_lossless_and_version_gated(layout: str) -> None:
+@pytest.mark.parametrize("backend", ("python", "rust"))
+def test_compact_hex_identifiers_are_lossless_and_version_gated(
+    layout: str, backend: str,
+) -> None:
+    if backend == "rust":
+        pytest.importorskip("marketworld_block_kernel")
     lower = "0123456789abcdef" * 8
     upper = lower.upper()
     mixed = lower[:64] + upper[64:]
     rows = [(lower,), (upper,), (mixed,), ("g" + lower[1:],)]
 
-    original = encode_rows(rows, layout, 1)
-    compact = encode_rows(rows, layout, 1, compact_hex_identifiers=True)
+    with use_kernel(backend):
+        original = encode_rows(rows, layout, 1)
+        compact = encode_rows(rows, layout, 1, compact_hex_identifiers=True)
 
     assert compact != original
     assert len(compact) < len(original)
-    assert decode_rows(compact, len(rows), 1, layout, compact_hex_identifiers=True) == rows
-    with pytest.raises(BlockError, match="unknown (scalar tag|column encoding)"):
-        decode_rows(compact, len(rows), 1, layout)
+    with use_kernel(backend):
+        assert decode_rows(
+            compact, len(rows), 1, layout, compact_hex_identifiers=True,
+        ) == rows
+        with pytest.raises(BlockError, match="unknown (scalar tag|column encoding)"):
+            decode_rows(compact, len(rows), 1, layout)
 
 
 def test_compact_hex_option_requires_a_boolean() -> None:
@@ -111,3 +121,11 @@ def test_zstd_19_range_codec_roundtrip() -> None:
     raw = b"marketworld-range-v3" * 1024
     assert decompress(compress(raw, "zstd-19"), "zstd-19", len(raw)) == raw
     assert CODECS == ("deflate", "zstd", "lz4")
+
+
+@pytest.mark.parametrize("codec", ("zstd-3", "zstd-5", "zstd-9", "zstd-19"))
+def test_range_zstd_levels_roundtrip(codec: str) -> None:
+    pytest.importorskip("zstandard")
+    raw = b"marketworld-lifecycle-codec-screen" * 1024
+
+    assert decompress(compress(raw, codec), codec, len(raw)) == raw

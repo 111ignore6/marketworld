@@ -128,6 +128,7 @@ def build_hybrid_direct(
             if anchor is None:
                 raise SealError("missing seal boundary")
             target.execute("PRAGMA journal_mode=DELETE")
+            target.execute("PRAGMA synchronous=FULL")
             target.execute("PRAGMA foreign_keys=ON")
             target.execute("BEGIN IMMEDIATE")
             try:

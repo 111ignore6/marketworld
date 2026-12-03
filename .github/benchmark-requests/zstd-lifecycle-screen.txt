@@ -1,0 +1,1 @@
+Compare Zstd levels 3/5/9/19 across short and long identifiers on Windows/Linux using identical synthetic source per arm, SQLite DELETE/FULL durability, 100k durable actions, three alternating repeats, complete independent recovery, state/evidence verification, and JSON-only artifacts.

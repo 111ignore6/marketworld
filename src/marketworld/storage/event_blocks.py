@@ -28,9 +28,17 @@ I64 = struct.Struct(">q")
 MAX_RAW = 64 * 1024 * 1024
 MAX_STORED = MAX_RAW + 1024 * 1024
 MAX_ROWS = 16384
+MAX_COLUMNS = 64
 PACK_CHUNK_VALUES = 32
 CODECS = ("deflate", "zstd", "lz4")
-RANGE_CODECS = (*CODECS, "zstd-19")
+_RANGE_ZSTD_LEVELS = {
+    "zstd": 3,
+    "zstd-3": 3,
+    "zstd-5": 5,
+    "zstd-9": 9,
+    "zstd-19": 19,
+}
+RANGE_CODECS = (*CODECS, "zstd-3", "zstd-5", "zstd-9", "zstd-19")
 LAYOUTS = ("row", "column")
 
 
@@ -291,17 +299,46 @@ def _compact_hex_column(values: Sequence[Value]) -> bytes | None:
     return bytes((4 if saw_lower else 5,)) + _pack(present, 1) + payload
 
 
+class _DecodeBudget:
+    __slots__ = ("used",)
+
+    def __init__(self, columns: int) -> None:
+        self.used = 5 * columns
+
+    def spend(self, amount: int) -> None:
+        self.used += amount
+        if self.used > MAX_RAW:
+            raise BlockError("expanded block exceeds input budget")
+
+
+def _scalar_input_bytes(value: Value) -> int:
+    if value is None:
+        return 1
+    if type(value) is int:
+        return 9
+    if isinstance(value, str):
+        return 5 + 4 * len(value)
+    if isinstance(value, bytes):
+        return 5 + len(value)
+    raise BlockError("unsupported SQLite storage class")
+
+
 def _decode_column(
-    data: bytes, count: int, *, compact_hex_identifiers: bool = False,
+    data: bytes, count: int, budget: _DecodeBudget | None = None, *,
+    compact_hex_identifiers: bool = False,
 ) -> list[Value]:
+    if budget is None:
+        # Keep the single-column reference helper bounded for direct callers.
+        budget = _DecodeBudget(1)
     reader = Reader(data)
     tag = reader.byte()
     values: list[Value]
     if tag == 0:
-        values = [
-            _read_scalar(reader, compact_hex_identifiers=compact_hex_identifiers)
-            for _ in range(count)
-        ]
+        values = []
+        for _ in range(count):
+            value = _read_scalar(reader, compact_hex_identifiers=compact_hex_identifiers)
+            budget.spend(_scalar_input_bytes(value))
+            values.append(value)
     elif tag == 1:
         n = reader.length()
         width = reader.byte()
@@ -316,7 +353,11 @@ def _decode_column(
         ids = _unpack(reader, count, width)
         if any(i >= n for i in ids):
             raise BlockError("invalid dictionary reference")
-        values = [symbols[i] for i in ids]
+        values = []
+        for index in ids:
+            value = symbols[index]
+            budget.spend(_scalar_input_bytes(value))
+            values.append(value)
     elif tag in (4, 5):
         present = _unpack(reader, count, 1)
         if not any(present):
@@ -324,9 +365,11 @@ def _decode_column(
         values = []
         for is_present in present:
             if is_present:
+                budget.spend(5 + 4 * 128)
                 value = reader.take(64).hex()
                 values.append(value.upper() if tag == 5 else value)
             else:
+                budget.spend(1)
                 values.append(None)
     elif tag == 6:
         cases = _unpack(reader, count, 2)
@@ -335,11 +378,14 @@ def _decode_column(
         values = []
         for case in cases:
             if case == 0:
+                budget.spend(1)
                 values.append(None)
             else:
+                budget.spend(5 + 4 * 128)
                 value = reader.take(64).hex()
                 values.append(value.upper() if case == 2 else value)
     elif tag in (2, 3):
+        budget.spend(9 * count)
         width = reader.byte()
         base = int(I64.unpack(reader.take(8))[0])
         offsets = _unpack(reader, count if tag == 2 else count - 1, width)
@@ -358,21 +404,25 @@ def _decode_column(
     return values
 
 
+def _decode_columns_reference(
+    data: bytes, count: int, columns: int, *, compact_hex_identifiers: bool,
+) -> list[Row]:
+    reader = Reader(data)
+    budget = _DecodeBudget(columns)
+    values = [
+        _decode_column(
+            reader.take(reader.length()), count, budget,
+            compact_hex_identifiers=compact_hex_identifiers,
+        )
+        for _ in range(columns)
+    ]
+    reader.finish()
+    return list(zip(*values, strict=True))
+
+
 def row_input_bytes(row: Row) -> int:
     """Conservative pre-encoding scalar byte budget, without allocating UTF-8 copies."""
-    total = 0
-    for value in row:
-        if value is None:
-            total += 1
-        elif type(value) is int:
-            total += 9
-        elif isinstance(value, str):
-            total += 5 + 4 * len(value)
-        elif isinstance(value, bytes):
-            total += 5 + len(value)
-        else:
-            raise BlockError("unsupported SQLite storage class")
-    return total
+    return sum(_scalar_input_bytes(value) for value in row)
 
 
 def encode_rows(
@@ -381,7 +431,11 @@ def encode_rows(
 ) -> bytes:
     if type(compact_hex_identifiers) is not bool:
         raise BlockError("invalid identifier encoding option")
-    if not 1 <= len(rows) <= MAX_ROWS or any(len(row) != columns for row in rows):
+    if (
+        type(columns) is not int or not 1 <= len(rows) <= MAX_ROWS
+        or not 1 <= columns <= MAX_COLUMNS
+        or any(len(row) != columns for row in rows)
+    ):
         raise BlockError("invalid block shape")
     input_bytes = sum(map(row_input_bytes, rows))
     if input_bytes + 5 * columns > MAX_RAW:
@@ -415,7 +469,9 @@ def _encode_budgeted_rows(
         if kernel is not None:
             try:
                 data = bytes(kernel.encode_columns(rows, columns))
-            except (ValueError, TypeError, OverflowError) as exc:
+            except ValueError as exc:
+                raise BlockError(str(exc)) from exc
+            except (TypeError, OverflowError) as exc:
                 raise BlockError("invalid native column block") from exc
         else:
             parts = [
@@ -436,10 +492,14 @@ def decode_rows(
 ) -> list[Row]:
     if type(compact_hex_identifiers) is not bool:
         raise BlockError("invalid identifier encoding option")
-    if not 1 <= count <= MAX_ROWS or len(data) > MAX_RAW:
+    if type(columns) is not int or not 1 <= columns <= MAX_COLUMNS:
+        raise BlockError("invalid block shape")
+    if (
+        type(count) is not int or not 1 <= count <= MAX_ROWS or len(data) > MAX_RAW
+    ):
         raise BlockError("invalid block size")
-    reader = Reader(data)
     if layout == "row":
+        reader = Reader(data)
         rows = [tuple(
             _read_scalar(reader, compact_hex_identifiers=compact_hex_identifiers)
             for _ in range(columns)
@@ -455,16 +515,18 @@ def decode_rows(
                 if compact_hex_identifiers:
                     return list(kernel.decode_columns(data, count, columns, True))
                 return list(kernel.decode_columns(data, count, columns))
-            except (ValueError, TypeError, OverflowError) as exc:
-                raise BlockError("invalid native column block") from exc
-        values = [
-            _decode_column(
-                reader.take(reader.length()), count,
-                compact_hex_identifiers=compact_hex_identifiers,
-            )
-            for _ in range(columns)
-        ]
-        rows = list(zip(*values, strict=True))
+            except (ValueError, TypeError, OverflowError):
+                # The reference decoder owns the public error contract. Retry
+                # only rejected native input so malformed blocks keep the
+                # same exception type and message on both backends.
+                return _decode_columns_reference(
+                    data, count, columns,
+                    compact_hex_identifiers=compact_hex_identifiers,
+                )
+        return _decode_columns_reference(
+            data, count, columns,
+            compact_hex_identifiers=compact_hex_identifiers,
+        )
     else:
         raise BlockError("unknown layout")
     reader.finish()
@@ -475,10 +537,11 @@ def compress(data: bytes, codec: str) -> bytes:
     with profile_stage(f"compression.{codec}") as sample:
         if codec == "deflate":
             result = zlib.compress(data, 6)
-        elif codec in ("zstd", "zstd-19"):
+        elif codec in _RANGE_ZSTD_LEVELS:
             module = importlib.import_module("zstandard")
-            level = 19 if codec == "zstd-19" else 3
-            result = bytes(module.ZstdCompressor(level=level).compress(data))
+            result = bytes(module.ZstdCompressor(
+                level=_RANGE_ZSTD_LEVELS[codec],
+            ).compress(data))
         elif codec == "lz4":
             module = importlib.import_module("lz4.block")
             result = bytes(module.compress(data, store_size=False))
@@ -500,7 +563,7 @@ def decompress(data: bytes, codec: str, expected: int) -> bytes:
                 raw = decoder.decompress(data, expected + 1)
                 if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
                     raise BlockError("invalid deflate frame")
-            elif codec in ("zstd", "zstd-19"):
+            elif codec in _RANGE_ZSTD_LEVELS:
                 module = importlib.import_module("zstandard")
                 if module.frame_content_size(data) != expected:
                     raise BlockError("invalid Zstandard content size")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import sqlite3
@@ -36,6 +37,8 @@ from marketworld.storage.action_locator import (
 )
 from marketworld.storage.group_commit import (
     MAX_GROUP_ACTIONS,
+    Cancel,
+    Command,
     GroupWriter,
     Submit,
     open_group_writer,
@@ -51,10 +54,20 @@ STAGES = (
     "generate-v8", "verify", "verify-v10", "verify-v11", "verify-v13",
     "verify-v14", "verify-v15",
 )
+WORKLOADS = ("matched", "resting", "cancel", "multi", "mixed")
+MIXED_WORKLOAD_CYCLE = ("matched", "resting", "cancel", "multi")
+WORKLOAD_SHAPES = {
+    "matched": (2, 1),
+    "resting": (1, 0),
+    "cancel": (2, 0),
+    "multi": (2, 1),
+}
+ARM_NAMES = ("v10", "v11", "v13", "v14", "v15")
 SAMPLE_INTERVAL = 0.1
 FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
 MAX_SAMPLED_WORKSPACE_BYTES = 1_000_000_000
 SEAL_CHUNK_PERCENT = 20
+ONLINE_RANGE_CODECS = ("zstd-3", "zstd-5", "zstd-9", "zstd-19")
 FIXED_TIMELINE_TIME = "20261203T000000Z"
 FIXED_METADATA_TIME = "2026-12-03T00:00:00+00:00"
 
@@ -204,7 +217,7 @@ def _create_market(
             )
             seller_token = manager.register_participant(
                 RUN_ID, "seller",
-                positions={spec.instrument_id: pairs // 4 + 1 for spec in specs},
+                positions={spec.instrument_id: pairs + 1 for spec in specs},
             )
         manager.start_run(RUN_ID)
         head = store.timeline_head_sequence(RUN_ID)
@@ -219,6 +232,11 @@ def _action_id(side: Side, index: int, identifiers: str) -> str:
     return sha512(label.encode()).hexdigest() if identifiers == "long" else label
 
 
+def _cancel_action_id(index: int, identifiers: str) -> str:
+    label = f"cancel-action-{index}"
+    return sha512(label.encode()).hexdigest() if identifiers == "long" else label
+
+
 def _order_id(side: Side, index: int, identifiers: str) -> str:
     label = f"{side.value}-order-{index}"
     return hashlib.sha256(label.encode()).hexdigest()[:32] if identifiers == "long" else label
@@ -226,18 +244,22 @@ def _order_id(side: Side, index: int, identifiers: str) -> str:
 
 def _submit_pair(
     manager: RunManager, buyer_token: str, seller_token: str,
-    index: int, identifiers: str,
+    index: int, identifiers: str, workload: str,
 ) -> int:
-    receipts = tuple(
-        manager.submit_order(
-            manager.authenticate(RUN_ID, command.token), command.action_id,
-            command.order_id, command.instrument_id, command.side,
-            command.price_ticks, command.quantity,
-        )
-        for command in _commands_for_pair(
-            index, buyer_token, seller_token, identifiers,
-        )
-    )
+    receipts = []
+    for command in _commands_for_pair(index, buyer_token, seller_token, identifiers, workload):
+        principal = manager.authenticate(RUN_ID, command.token)
+        if isinstance(command, Submit):
+            receipt = manager.submit_order(
+                principal, command.action_id, command.order_id,
+                command.instrument_id, command.side, command.price_ticks,
+                command.quantity,
+            )
+        else:
+            receipt = manager.cancel_order(
+                principal, command.action_id, command.order_id,
+            )
+        receipts.append(receipt)
     if any(not receipt.accepted for receipt in receipts):
         raise RuntimeError("synthetic reference action was rejected")
     return sum(len(receipt.trades) for receipt in receipts)
@@ -245,32 +267,83 @@ def _submit_pair(
 
 def _commands_for_pair(
     index: int, buyer_token: str, seller_token: str, identifiers: str,
-) -> tuple[Submit, Submit]:
-    instrument = f"asset-{index % 4}"
-    return (
-        Submit(
-            seller_token, _action_id(Side.SELL, index, identifiers),
-            _order_id(Side.SELL, index, identifiers), instrument, Side.SELL, 100, 1,
-        ),
-        Submit(
-            buyer_token, _action_id(Side.BUY, index, identifiers),
-            _order_id(Side.BUY, index, identifiers), instrument, Side.BUY, 100, 1,
-        ),
+    workload: str,
+) -> tuple[Command, ...]:
+    scenario = _scenario_for_index(index, workload)
+    instrument = (
+        f"asset-{index % 4}"
+        if scenario in {"multi", "resting", "cancel"}
+        else "asset-0"
     )
+    sell_order = _order_id(Side.SELL, index, identifiers)
+    ask = Submit(
+        seller_token, _action_id(Side.SELL, index, identifiers),
+        sell_order, instrument, Side.SELL, 100, 1,
+    )
+    if scenario == "resting":
+        return (ask,)
+    if scenario == "cancel":
+        return (
+            ask,
+            Cancel(seller_token, _cancel_action_id(index, identifiers), sell_order),
+        )
+    bid = Submit(
+        buyer_token, _action_id(Side.BUY, index, identifiers),
+        _order_id(Side.BUY, index, identifiers), instrument, Side.BUY, 100, 1,
+    )
+    return ask, bid
+
+
+def _scenario_for_index(index: int, workload: str) -> str:
+    if workload == "mixed":
+        return MIXED_WORKLOAD_CYCLE[index % len(MIXED_WORKLOAD_CYCLE)]
+    if workload not in WORKLOAD_SHAPES:
+        raise ValueError("unsupported online certification workload")
+    return workload
+
+
+def _workload_totals(pairs: int, workload: str) -> tuple[int, int]:
+    if workload == "mixed":
+        cycles, tail = divmod(pairs, len(MIXED_WORKLOAD_CYCLE))
+        cycle_actions = sum(WORKLOAD_SHAPES[name][0] for name in MIXED_WORKLOAD_CYCLE)
+        cycle_fills = sum(WORKLOAD_SHAPES[name][1] for name in MIXED_WORKLOAD_CYCLE)
+        tail_shapes = [
+            WORKLOAD_SHAPES[name] for name in MIXED_WORKLOAD_CYCLE[:tail]
+        ]
+        return (
+            cycles * cycle_actions + sum(shape[0] for shape in tail_shapes),
+            cycles * cycle_fills + sum(shape[1] for shape in tail_shapes),
+        )
+    try:
+        actions_per_pair, fills_per_pair = WORKLOAD_SHAPES[workload]
+    except KeyError as exc:
+        raise ValueError("unsupported online certification workload") from exc
+    return actions_per_pair * pairs, fills_per_pair * pairs
+
+
+def _nearest_rank(values: Sequence[float], fraction: float) -> float:
+    if not values or not 0 < fraction <= 1:
+        raise ValueError("invalid latency percentile input")
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(len(ordered) * fraction) - 1)]
 
 
 def _commit_online_actions(
     writer: GroupWriter, pairs: int, buyer_token: str, seller_token: str, identifiers: str,
-    *, start_pair: int = 0,
+    workload: str, *, start_pair: int = 0,
+    group_commit_latencies_ms: list[float] | None = None,
 ) -> tuple[int, int]:
     if pairs < 0 or start_pair < 0:
         raise ValueError("online action pair range must be non-negative")
-    commands: list[Submit] = []
+    commands: list[Command] = []
     actions = fills = 0
 
     def commit_pending() -> None:
         nonlocal actions, fills
+        started = time.perf_counter()
         receipts = writer.commit(tuple(commands))
+        if group_commit_latencies_ms is not None:
+            group_commit_latencies_ms.append((time.perf_counter() - started) * 1000)
         if any(not receipt.accepted for receipt in receipts):
             raise RuntimeError("synthetic online action was rejected")
         actions += len(receipts)
@@ -278,9 +351,12 @@ def _commit_online_actions(
         commands.clear()
 
     for index in range(start_pair, start_pair + pairs):
-        commands.extend(_commands_for_pair(index, buyer_token, seller_token, identifiers))
-        if len(commands) == MAX_GROUP_ACTIONS:
+        pair_commands = _commands_for_pair(
+            index, buyer_token, seller_token, identifiers, workload,
+        )
+        if len(commands) + len(pair_commands) > MAX_GROUP_ACTIONS:
             commit_pending()
+        commands.extend(pair_commands)
     if commands:
         commit_pending()
     return actions, fills
@@ -336,20 +412,21 @@ def _incremental_vacuum(
 
 
 def _seal_online_prefix(
-    writer: GroupWriter, through_sequence: int,
+    writer: GroupWriter, through_sequence: int, *, range_codec: str = "zstd-19",
 ) -> dict[str, int | bool | bytes]:
     return writer.seal(
-        through_sequence=through_sequence, block_rows=1024, codec="zstd-19",
+        through_sequence=through_sequence, block_rows=1024, codec=range_codec,
         omit_chain_hashes=True, compact_hex_identifiers=True,
         reference_trade_order_ids=True,
     )
 
 
 def _seal_and_reclaim(
-    writer: GroupWriter, candidate: Path, through_sequence: int,
+    writer: GroupWriter, candidate: Path, through_sequence: int, *,
+    range_codec: str = "zstd-19",
 ) -> dict[str, Any]:
     seal_started = time.perf_counter()
-    seal = _seal_online_prefix(writer, through_sequence)
+    seal = _seal_online_prefix(writer, through_sequence, range_codec=range_codec)
     seal_seconds = time.perf_counter() - seal_started
     vacuum_started = time.perf_counter()
     vacuum = _incremental_vacuum(
@@ -368,6 +445,7 @@ def _run_online_arm(
     root: Path, pairs: int, identifiers: str, *, version: int,
     omit_locator_run_id: bool, segmented_locator: bool = False,
     run_slot_locator: bool = False, kway_locator_fanout: int | None = None,
+    range_codec: str = "zstd-19", workload: str = "matched",
 ) -> dict[str, Any]:
     bootstrap = root / f"bootstrap-v{version}.sqlite3"
     candidate = root / f"online-v{version}.sqlite3"
@@ -379,7 +457,7 @@ def _run_online_arm(
         bootstrap_hash = _sha256(bootstrap)
         build = build_hybrid_direct(
             bootstrap, candidate, RUN_ID, through_sequence=initial_head,
-            codec="zstd-19", block_rows=1024, compact=True,
+            codec=range_codec, block_rows=1024, compact=True,
             omit_chain_hashes=True, compact_hex_identifiers=True,
             reference_trade_order_ids=True,
             omit_locator_run_id=omit_locator_run_id,
@@ -399,6 +477,7 @@ def _run_online_arm(
 
         write_started = time.perf_counter()
         seal_phases: list[dict[str, Any]] = []
+        group_commit_latencies_ms: list[float] = []
         actions = fills = committed_pairs = 0
         seal_chunk_pairs = (
             max(1, min(pairs - 1, pairs * SEAL_CHUNK_PERCENT // 100))
@@ -411,7 +490,9 @@ def _run_online_arm(
                 chunk_pairs = min(seal_chunk_pairs, remaining_pairs - 1)
                 chunk_actions, chunk_fills = _commit_online_actions(
                     writer, chunk_pairs, buyer_token, seller_token, identifiers,
+                    workload,
                     start_pair=committed_pairs,
+                    group_commit_latencies_ms=group_commit_latencies_ms,
                 )
                 actions += chunk_actions
                 fills += chunk_fills
@@ -419,11 +500,14 @@ def _run_online_arm(
                 remaining_pairs -= chunk_pairs
                 seal_phases.append(_seal_and_reclaim(
                     writer, candidate, initial_head + actions,
+                    range_codec=range_codec,
                 ))
             if remaining_pairs:
                 chunk_actions, chunk_fills = _commit_online_actions(
                     writer, remaining_pairs, buyer_token, seller_token, identifiers,
+                    workload,
                     start_pair=committed_pairs,
+                    group_commit_latencies_ms=group_commit_latencies_ms,
                 )
                 actions += chunk_actions
                 fills += chunk_fills
@@ -433,7 +517,8 @@ def _run_online_arm(
             - sum(float(phase["seal_seconds"]) for phase in seal_phases)
             - sum(float(phase["vacuum"]["seconds"]) for phase in seal_phases)
         )
-        if actions != pairs * 2 or fills != pairs:
+        expected_actions, expected_fills = _workload_totals(pairs, workload)
+        if actions != expected_actions or fills != expected_fills:
             raise RuntimeError("online V10 workload shape differs")
 
         advance_started = time.perf_counter()
@@ -461,7 +546,9 @@ def _run_online_arm(
             boundary = initial_head + max(1, hot_rows * SEAL_CHUNK_PERCENT // 100)
             boundary = min(boundary, head - 1)
             with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
-                seal_phases.append(_seal_and_reclaim(writer, candidate, boundary))
+                seal_phases.append(_seal_and_reclaim(
+                    writer, candidate, boundary, range_codec=range_codec,
+                ))
         if not seal_phases:
             raise RuntimeError("online V10 first seal did not run")
 
@@ -495,7 +582,7 @@ def _run_online_arm(
             5 if range_block_version_5_count else
             4 if range_block_version_4_count else 3
         ),
-        "range_codec": "zstd-19",
+        "range_codec": range_codec,
         "online_write_verified": True,
         "group_max_actions": MAX_GROUP_ACTIONS,
         "batch_absence_prefetch": True,
@@ -517,8 +604,16 @@ def _run_online_arm(
         "pre_seal_live_state_fingerprint": expected_state_fingerprint,
         "durable_actions": actions,
         "fills": fills,
+        "workload_scenario": workload,
         "write_seconds": write_seconds,
         "write_actions_per_second": actions / write_seconds,
+        "write_trades_per_second": fills / write_seconds,
+        "group_commit_latency_ms": {
+            "p50": _nearest_rank(group_commit_latencies_ms, 0.50),
+            "p95": _nearest_rank(group_commit_latencies_ms, 0.95),
+            "p99": _nearest_rank(group_commit_latencies_ms, 0.99),
+            "samples": len(group_commit_latencies_ms),
+        },
         "advance_seconds": advance_seconds,
         "checkpoint_seconds": checkpoint_seconds,
         "initial_build_seconds": build.get("build_seconds"),
@@ -561,12 +656,16 @@ def _run_online_arm(
     return result
 
 
-def _generate_reference(path: Path, pairs: int, identifiers: str) -> dict[str, Any]:
+def _generate_reference(
+    path: Path, pairs: int, identifiers: str, workload: str = "matched",
+) -> dict[str, Any]:
     with _deterministic_clock():
         store, manager, buyer_token, seller_token, _ = _create_market(path, pairs)
         write_started = time.perf_counter()
         fills = sum(
-            _submit_pair(manager, buyer_token, seller_token, index, identifiers)
+            _submit_pair(
+                manager, buyer_token, seller_token, index, identifiers, workload,
+            )
             for index in range(pairs)
         )
         write_seconds = time.perf_counter() - write_started
@@ -576,7 +675,9 @@ def _generate_reference(path: Path, pairs: int, identifiers: str) -> dict[str, A
         checkpoint_started = time.perf_counter()
         manager.checkpoint_run(RUN_ID)
         checkpoint_seconds = time.perf_counter() - checkpoint_started
-        if fills != pairs:
+        expected_actions, expected_fills = _workload_totals(pairs, workload)
+        actions = expected_actions
+        if fills != expected_fills:
             raise RuntimeError("V8 reference workload differs")
         run = manager.get_run(RUN_ID)
         state_fingerprint = _state_fingerprint(run.export_state(include_journal=False))
@@ -590,13 +691,14 @@ def _generate_reference(path: Path, pairs: int, identifiers: str) -> dict[str, A
         store.close()
 
     return {
-        "durable_actions": pairs * 2,
+        "durable_actions": actions,
         "fills": fills,
+        "workload_scenario": workload,
         "head_sequence": head,
         "source_head_hash": source_head_hash,
         "live_state_fingerprint": state_fingerprint,
         "write_seconds": write_seconds,
-        "write_actions_per_second": pairs * 2 / write_seconds,
+        "write_actions_per_second": actions / write_seconds,
         "advance_seconds": advance_seconds,
         "checkpoint_seconds": checkpoint_seconds,
         "file_family": _file_family(path),
@@ -690,11 +792,13 @@ def _verify_reference(
 
 def _worker(
     stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
+    range_codec: str = "zstd-19", workload: str = "matched",
 ) -> None:
     started = time.perf_counter()
     with StageProfiler(root) as profiler:
         result = _worker_result(
             stage, root, pairs, identifiers, locator_fanout=locator_fanout,
+            range_codec=range_codec, workload=workload,
         )
     print(json.dumps({
         "stage": stage,
@@ -707,6 +811,7 @@ def _worker(
 
 def _worker_result(
     stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
+    range_codec: str = "zstd-19", workload: str = "matched",
 ) -> dict[str, Any]:
     if stage in (
         "online-v10", "online-v11", "online-v13", "online-v14", "online-v15",
@@ -724,9 +829,12 @@ def _worker_result(
             segmented_locator=stage == "online-v13",
             run_slot_locator=stage == "online-v15",
             kway_locator_fanout=locator_fanout if stage == "online-v14" else None,
+            range_codec=range_codec, workload=workload,
         )
     elif stage == "generate-v8":
-        result = _generate_reference(root / "v8.sqlite3", pairs, identifiers)
+        result = _generate_reference(
+            root / "v8.sqlite3", pairs, identifiers, workload,
+        )
     elif stage == "verify":
         result = _verify_reference(root, pairs, identifiers)
     elif stage.startswith("verify-"):
@@ -740,6 +848,7 @@ def _worker_result(
 
 def _run_stage(
     stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
+    range_codec: str = "zstd-19", workload: str = "matched",
 ) -> dict[str, Any]:
     report_path = root / f"{stage}.json"
     peak = workspace_bytes(root)
@@ -747,7 +856,8 @@ def _run_stage(
     command = [
         sys.executable, "-m", "marketworld.benchmarks.online_storage_certification",
         "--workdir", str(root), "--pairs", str(pairs), "--identifiers", identifiers,
-        "--worker", stage,
+        "--workload", workload, "--worker", stage,
+        "--range-codec", range_codec,
     ]
     if stage == "online-v14":
         command.extend(("--locator-fanout", str(locator_fanout)))
@@ -778,21 +888,34 @@ def _run_stage(
 
 def certify(
     root: Path, *, pairs: int = 500_000, identifiers: str = "short",
-    locator_fanout: int = 8,
+    locator_fanout: int = 8, range_codec: str = "zstd-19",
+    workload: str = "matched", arm_names: Sequence[str] = ARM_NAMES,
 ) -> dict[str, Any]:
-    if type(pairs) is not int or not 1 <= pairs <= 500_000:
-        raise ValueError("pairs must be in 1..500000")
+    if type(pairs) is not int or not 1 <= pairs <= 1_000_000:
+        raise ValueError("pairs must be in 1..1000000")
     if identifiers not in ("short", "long"):
         raise ValueError("identifiers must be short or long")
+    if workload not in WORKLOADS:
+        raise ValueError("workload must be one of the supported scenarios")
     if type(locator_fanout) is not int or locator_fanout not in (4, 8, 16):
         raise ValueError("locator fanout must be 4, 8 or 16")
+    if range_codec not in ONLINE_RANGE_CODECS:
+        raise ValueError("range codec must be a supported explicit Zstandard level")
+    if (
+        not arm_names or len(set(arm_names)) != len(arm_names)
+        or any(name not in ARM_NAMES for name in arm_names)
+    ):
+        raise ValueError("arm names must be a non-empty unique supported subset")
+    expected_actions, _ = _workload_totals(pairs, workload)
+    if expected_actions >= 1_000_000 and set(arm_names) != set(ARM_NAMES):
+        raise ValueError("million-action certification requires every storage arm")
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
-    arm_order = (
-        "online-v10", "online-v11", "online-v13", "online-v14", "online-v15",
-    )
+    arm_order = tuple(f"online-{name}" for name in arm_names)
     stages: dict[str, dict[str, Any]] = {}
-    stages["generate-v8"] = _run_stage("generate-v8", root, pairs, identifiers)
+    stages["generate-v8"] = _run_stage(
+        "generate-v8", root, pairs, identifiers, workload=workload,
+    )
     generated = stages["generate-v8"]["result"]
     arms: dict[str, dict[str, Any]] = {}
     checked_arms: dict[str, dict[str, Any]] = {}
@@ -803,8 +926,11 @@ def certify(
         stages[stage] = _run_stage(
             stage, root, pairs, identifiers,
             locator_fanout=locator_fanout if stage == "online-v14" else 8,
+            range_codec=range_codec, workload=workload,
         )
-        checked_stage = _run_stage(verify_stage, root, pairs, identifiers)
+        checked_stage = _run_stage(
+            verify_stage, root, pairs, identifiers, workload=workload,
+        )
         stages[verify_stage] = checked_stage
         verification_stages.append(checked_stage)
         arms[name] = stages[stage]["result"]
@@ -846,7 +972,7 @@ def certify(
         name: 100.0 * (v8_bytes - int(arm["retained_file_family_bytes"])) / v8_bytes
         for name, arm in arms.items()
     }
-    million_scale = pairs == 500_000
+    million_scale = int(generated["durable_actions"]) >= 1_000_000
     peak_workspace = max(
         int(stage["sampled_workspace_peak_bytes"]) for stage in stages.values()
     )
@@ -860,11 +986,11 @@ def certify(
         if stage["peak_rss_bytes"] is not None
     ]
     result = {
-        "report_version": 7,
+        "report_version": 8,
         "range_block_version": max(
             int(arm["range_block_version"]) for arm in arms.values()
         ),
-        "range_codec": "zstd-19",
+        "range_codec": range_codec,
         "github_sha": os.environ.get("GITHUB_SHA"),
         "platform": platform.platform(),
         "python": sys.version.split()[0],
@@ -886,6 +1012,8 @@ def certify(
         "workload": {
             "durable_actions": int(generated["durable_actions"]),
             "fills": int(generated["fills"]),
+            "pairs": pairs,
+            "scenario": workload,
             "head_sequence": int(generated["head_sequence"]),
             "identifiers": identifiers,
             "order_identifiers": (
@@ -916,7 +1044,7 @@ def certify(
             "The long identifier profile uses SHA-512 action IDs and 128-bit "
             "SHA-256-derived order IDs; the short profile uses readable synthetic IDs. "
             "Candidates use identical "
-            "ordered actions, fixed synthetic timestamps, Zstandard level 19, same-range "
+            f"ordered actions, fixed synthetic timestamps, {range_codec}, same-range "
             "trade references with compact submit-order payloads, and FULL/DELETE durability.",
             "Each prefix is sealed in bounded audited chunks targeted at "
             "20% of the pair workload. "
@@ -925,8 +1053,8 @@ def certify(
             "The independent V8 source is generated first. Each candidate is then built, "
             "independently recovered and cleaned before the next candidate; V13 is retained "
             "as the final review database.",
-            "This fixed matched-pair workload certifies online writing/sealing and storage; "
-            "the complete mixed workload matrix remains a separate acceptance task.",
+            f"The deterministic {workload} scenario certifies online writing/sealing and storage; "
+            "a scenario matrix is required before general performance conclusions.",
             "Workspace bytes are sampled every 100 ms and are a lower bound. Reports and "
             "uploaded artifacts contain JSON only; auth tokens are synthetic and omitted.",
             "Million-action gates require online V10, V11, V13, V14 and V15 candidates <=20% of V8 "
@@ -953,19 +1081,26 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--workdir", type=Path, required=True)
     parser.add_argument("--pairs", type=int, default=500_000)
     parser.add_argument("--identifiers", choices=("short", "long"), default="short")
+    parser.add_argument("--workload", choices=WORKLOADS, default="matched")
+    parser.add_argument("--arms", choices=ARM_NAMES, nargs="+", default=ARM_NAMES)
     parser.add_argument("--locator-fanout", type=int, choices=(4, 8, 16), default=8)
+    parser.add_argument(
+        "--range-codec", choices=ONLINE_RANGE_CODECS, default="zstd-19",
+    )
     parser.add_argument("--worker", choices=STAGES, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
         _worker(
             args.worker, args.workdir, args.pairs, args.identifiers,
-            locator_fanout=args.locator_fanout,
+            locator_fanout=args.locator_fanout, range_codec=args.range_codec,
+            workload=args.workload,
         )
     else:
         print(json.dumps(
             certify(
                 args.workdir, pairs=args.pairs, identifiers=args.identifiers,
-                locator_fanout=args.locator_fanout,
+                locator_fanout=args.locator_fanout, range_codec=args.range_codec,
+                workload=args.workload, arm_names=args.arms,
             ),
             indent=2, sort_keys=True, allow_nan=False,
         ), flush=True)

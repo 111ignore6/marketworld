@@ -23,7 +23,11 @@ from marketworld.storage.action_locator import (
 from marketworld.storage.archive_next import _check_schema
 from marketworld.storage.compact_locator import RANGE_LOCATOR_SQL
 from marketworld.storage.event_blocks import Row, table_rows
-from marketworld.storage.evidence_reader import VERSION, EvidenceReader
+from marketworld.storage.evidence_reader import (
+    MAX_COLLISION_BUCKET,
+    VERSION,
+    EvidenceReader,
+)
 from marketworld.storage.hybrid_candidate import _insert_sql
 from marketworld.storage.incremental_anchor import (
     PrefixAnchor,
@@ -207,7 +211,15 @@ def _verify_new_locators(
             fingerprint = action_locator.action_fingerprint(
                 participant_id, action_id, digest_size=locator.fingerprint_bytes,
             )
-            if not locator.contains(fingerprint, sequence, limit=4096):
+            try:
+                contains = locator.contains(
+                    fingerprint, sequence, limit=MAX_COLLISION_BUCKET,
+                )
+            except ValueError as exc:
+                raise SealError(
+                    "new segmented action locator exceeds collision safety budget",
+                ) from exc
+            if not contains:
                 raise SealError("new segmented action locator differs from source")
             count += 1
         return count

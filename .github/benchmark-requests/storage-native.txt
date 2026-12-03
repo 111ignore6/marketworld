@@ -1,3 +1,5 @@
 2026-12-02: explicit V10 native locator 0.3.0 compilation and paired million synthetic locator records, no million-action market workload.
 2026-12-04: native Locator API 2, 32/64-bit byte-identical encoding, admission, batched candidates and membership, 4/8/16-way native merge differential, and online V14 transaction/recovery tests on Windows and Ubuntu.
 2026-12-04: record three-round million-row variable-batch binary-versus-8-way compaction screens on Windows/Ubuntu with Python and Rust Locator backends; publish summary JSON only.
+2026-12-04: rerun Rust block/locator differential after preserving Python-reference error messages; include four-level isolated Zstandard V14 lifecycle test and codec round-trips.
+2026-12-04: run the 32-bit BLAKE2b exact-collision and locator-budget regressions on Windows/Linux alongside the native 32/64-bit batch conformance suite; confirm over-budget collisions fail closed before evidence reads.

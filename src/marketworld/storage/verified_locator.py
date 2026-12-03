@@ -10,7 +10,11 @@ from itertools import zip_longest
 from pathlib import Path
 
 from marketworld.storage.action_locator import FINGERPRINT_VERSION, action_fingerprint
-from marketworld.storage.evidence_reader import MAX_COLLISION_BUCKET, EvidenceReader
+from marketworld.storage.evidence_reader import (
+    MAX_COLLISION_BUCKET,
+    EvidenceReader,
+    _locator_query_error,
+)
 from marketworld.storage.filtered_locator import FilteredLocator
 from marketworld.storage.hybrid_recovery import _recover_hybrid
 from marketworld.storage.incremental_anchor import _scan_verified_frontier, decode_anchor
@@ -41,7 +45,11 @@ class VerifiedLocator:
         fp = action_fingerprint(participant_id, action_id)
         match = None
         locator = self._filtered if self._filtered is not None else self.snapshot
-        for sequence in locator.candidates(fp, limit=MAX_COLLISION_BUCKET):
+        try:
+            candidates = locator.candidates(fp, limit=MAX_COLLISION_BUCKET)
+        except ValueError as exc:
+            raise _locator_query_error(exc) from exc
+        for sequence in candidates:
             row = self._reader.timeline_at(sequence)
             if (
                 row is None or not isinstance(row[4], str) or not isinstance(row[5], str)
@@ -76,7 +84,10 @@ class VerifiedLocator:
             wanted.setdefault(action_fingerprint(*key), set()).add(key)
         fingerprints = tuple(wanted)
         locator = self._filtered if self._filtered is not None else self.snapshot
-        candidates = locator.candidates_many(fingerprints, limit=MAX_COLLISION_BUCKET)
+        try:
+            candidates = locator.candidates_many(fingerprints, limit=MAX_COLLISION_BUCKET)
+        except ValueError as exc:
+            raise _locator_query_error(exc) from exc
         positions = sorted(
             (sequence, fp)
             for fp, sequences in zip(fingerprints, candidates, strict=True)

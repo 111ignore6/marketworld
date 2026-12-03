@@ -67,7 +67,7 @@ Linux native paired result: byte-identical, only ~1% improvement in projection t
 
 ### Whole-block native candidate (kernel 0.2)
 
-Rust now performs full column block encoding and decoding (plain, dictionary, FOR, zigzag delta, bit packing), preserving v1 selection and bytes. Python default stays unchanged; rust-bit isolates the original narrow kernel, rust selects ABI 2. Source stream batching avoids a duplicate scalar-budget scan; native entry validates independently. The native decoder reuses Python dictionary objects and bounds expanded scalar input before building tuples. Compare all three paths on identical source with repeated projection timing and separate complete archive/restore samples. Certification remains pending until CI artifacts are read; no new online transaction format.
+Rust now performs full column block encoding and decoding (plain, dictionary, FOR, zigzag delta, bit packing), preserving v1 selection and bytes. Python default stays unchanged; rust-bit isolates the original narrow kernel, rust selects ABI 2. Source stream batching avoids a duplicate scalar-budget scan; native entry validates independently. The native decoder reuses Python dictionary objects and bounds expanded scalar input before building tuples. Python and Rust now enforce the same 64 MiB expanded-input budget; when Rust rejects malformed columns, the Python reference parser supplies the public exception type and message. Windows Release extension differential tests pass locally; cross-platform CI remains pending. This does not add a new online transaction format.
 
 Whole-block measured Linux baseline: bfdbd19, 1.67x projection export and 5.68x projection decode throughput; full archive/restore single samples improve much less. Keep Python default pending Windows/size/scale; prioritize complete restore stage profiling and fewer passes. See iteration-storage-next-block-2026-12-01.md.
 
@@ -144,7 +144,7 @@ The isolated EvidenceReader now has a single verified decoded block cache, retai
 
 `storage/hybrid_recovery.py` uses an internal read-only SQLiteStore adapter with a consistent read snapshot, query_only and explicit schema fence. Original hash versions 1–4 and legacy compact-v4 compatibility are shared through SQLiteStore._matches_event_hash; no hash semantics changed. Raw event/fill iteration, point anchors, historical receipts, registration order, normalized journal reconstruction and retained checkpoints feed the original RunManager. Validate exact locator counts/mappings, hot/sealed identity collisions, full chain and original semantic replay; return run state fingerprints without materializing V8. Do not pass this private adapter to a writable API. Normal SQLiteStore remains V8. V8 rehydration remains available for independent restoration. V9 direct recovery differential tests and actual 10k same-source Windows/Linux benchmarks passed; direct V9 is slower than normal V8 recovery in this workload despite removing intermediate DB need.
 
-`storage/compact_locator.py` builds an exclusive copy of V9, verifies direct recovery, atomically replaces text locator with V10 layout `sealed_action_fingerprints(run_id, fingerprint, sequence)`, vacuums, verifies exact direct recovery state again, publishes without overwrite. Eight-byte domain-separated BLAKE2b fingerprint of length-delimited UTF-8 participant/action key is only a search accelerator. All point hits verify full original IDs; collided buckets retain every sequence, check original fingerprint and key uniqueness; full direct verification checks every original mapping/cardinality and hot/sealed duplicates. >4096 candidate collision bucket fails closed. Tests force total collisions to verify exact hits/misses and reconstruct six original V8 tables. Existing V9 schema/layout and v1 event blocks remain unchanged. V10 is explicit incompatible research variant; no default promotion. Fingerprint collisions are not mistaken for identity, but this is not an external authenticity guarantee.
+`storage/compact_locator.py` builds an exclusive copy of V9, verifies direct recovery, atomically replaces text locator with V10 layout `sealed_action_fingerprints(run_id, fingerprint, sequence)`, vacuums, verifies exact direct recovery state again, publishes without overwrite. Eight-byte domain-separated BLAKE2b fingerprint of length-delimited UTF-8 participant/action key is only a search accelerator. All point hits verify full original IDs; collided buckets retain every sequence, check original fingerprint and key uniqueness; full direct verification checks every original mapping/cardinality and hot/sealed duplicates. The original V10 experiment used a 4,096-candidate bound; current V13/V14 online readers enforce a stricter 64-candidate budget. Tests force total collisions to verify exact hits/misses and reconstruct six original V8 tables. Existing V9 schema/layout and v1 event blocks remain unchanged. V10 is explicit incompatible research variant; no default promotion. Fingerprint collisions are not mistaken for identity, but this is not an external authenticity guarantee.
 
 Measured 10k short/long synthetic workloads a586752 CI 46612329120: V10 1,388,544/2,293,760 B vs V9 1,515,520/3,485,696 B. Long locator page cost 1,482,752 -> 294,912 B, but point lookups initially slower; direct V9 recovery also slower than V8. Detailed timings in performance-baseline.md. ff4e14f reuses verified original point row rather than looking up twice; regression and paired rerun required. Keep text mode and Python default; next optimize indexed block range lookup and repeated replay passes, plus independent incremental seal/append transaction protocol. No live V9/V10 writing, real data deletion or automatic version migration.
 
@@ -890,3 +890,120 @@ segments and measured a 2.96x median membership speedup over scanning all
 segments (five alternating repeats). It excludes database I/O and evidence
 decoding. See [the screen report](storage-lab-segmented-locator-20261203.json)
 and [the storage lab decision](storage-lab.md#sequence-directed-segmented-locator-verification-2026-12-03).
+
+### P4: range Zstandard level screen (2026-12-04)
+
+The range codec now accepts explicit Zstandard levels 3, 5, 9 and 19 without
+changing the existing default or the V13/V14 format defaults. The labels select
+the compressor level; decoding continues to validate frame content size,
+bounded window and full raw length. Python remains the correctness reference.
+
+On Windows/i5-13500H, four levels were compared on the same byte-identical V8
+source (SHA-256 recorded in
+[the five-repeat report](zstd-lifecycle-long-100k-2026-12-04.json)): 100,000
+durable actions, 50,000 fills, long IDs, V14 8-way Locator, 1,024-row blocks,
+SQLite DELETE/FULL, exact evidence checks and full independent recovery. All
+five alternating measurements used the same source SHA and state fingerprint;
+the candidate source was unchanged. Every level reduced the complete candidate
+file family by more than 80% against this V8 sample. The repeat report records
+stage-local wall/CPU/byte/RSS/workspace/SQLite-sidecar measurements for both
+seal and independent recovery, including hash verification, state replay,
+integrity checks and decompression.
+
+Zstandard 5 had the lowest median seal-plus-independent-recovery time at
+21.389 s (Zstandard 19: 29.060 s). Its compression stage used a median 0.312 s
+CPU versus 7.781 s at level 19. Independent recovery medians were 10.213 s and
+10.316 s respectively, so this screen does not show a meaningful recovery
+speedup; nearly all lifecycle savings came from sealing. Level 9 matched
+level 19's 12,673,024-byte database file family. Level 5 was 126,976 bytes
+larger than level 9 but completed 0.445 s sooner in the five-run median while
+still reducing the V8 file family by 80.88%.
+
+For the Zstandard 5 restore phase, median `hash_verification` was 4.272 s wall
+/ 4.250 s CPU and `state_replay` was 10.141 s / 10.062 s. Their sampled peak
+RSS was 105,947,136 B and workspace 12,800,000 B; SQLite sidecars were 0 B.
+`integrity_check` sampled 72,581,120 B RSS and the same workspace. The seal
+profile separately records raw-row read (0.494 s), block encoding (1.108 s),
+compression (0.375 s), locator build/merge (0.084/0.245 s), SQLite write
+(0.028 s), commit/sync (0.010 s) and hash verification. These nested stage
+times overlap; consult the JSON for each stage and repeat rather than summing
+them.
+
+Treat Zstandard 5 as the next online candidate, not as a promoted default. The
+million-action online certification now compares Zstandard 5 and 19 across the
+same V10/V11/V13/V14/V15 source workload on Windows/Linux short/long IDs, with
+FULL/DELETE, exact evidence checks and independent recovery. Results are pending
+the pushed CI run. The completed level comparison currently covers one Windows
+long-ID workload at 100k actions. Recovery wall times, file-system cache and
+100 ms resource samples remain machine-specific; per-phase resource profiles
+were captured in all five repeats. V10 itself remains
+below the 80% storage gate in the existing 100k sample. Incremental external
+anchors also remain experimental: the 1k growth comparison was slower overall
+after anchor bootstrap and mandatory final full audit, so full auditing and
+independent restore remain required. No compaction work moves to a background
+worker until the foreground end-to-end candidate passes the larger matrix.
+
+The online certification workload generator now covers `matched`, `resting`,
+`cancel`, `multi`, and deterministic `mixed` sequences. The mixed cycle includes
+one single-instrument match, one resting ask, one submit/cancel pair, and one
+four-instrument match. A new Windows/Linux screen runs at least 100,000 durable
+actions for each scenario with both short and long IDs, V14 fanout 8, and two
+alternating Zstandard 5/19 repetitions. Its JSON summary retains actions/s,
+trades/s, group-commit P50/P95/P99, seal and independent-recovery times, complete
+file-family bytes, cumulative Locator bytes encoded, RSS, and sampled workspace.
+The screen uses only V14 to shortlist scenarios and codecs; its hosted results
+are pending. The full five-format million-action certification remains a
+matched-pair matrix. It does not certify every workload at million scale.
+
+The external-prefix path already reuses the existing HMAC/MMR implementation:
+it begins with a full source/candidate audit, verifies only newly appended
+source and hot-row suffixes on later sync/seal calls, and returns the next
+authenticated token only after the candidate SQLite transaction commits.
+`audit_incremental_anchor` remains the complete periodic/final audit path, and
+independent restore remains mandatory. On Windows, one 100k-action 16-round
+growth run measured 45.135 s for full sync/seal rounds versus 17.908 s for the
+anchored lifecycle including initial anchor creation and final full audit
+(2.52× lower wall time); all final states and source evidence matched. A small
+1k-action three-round cross-platform run lost time overall after the initial
+audit and final audit were counted. Periodic audit cadence, hard process
+termination and cross-file token publication recovery remain open, so this
+candidate does not change the current full-audit default.
+
+### P5: MPHF collision and tail-latency screen (2026-12-04)
+
+The isolated Rust locator lab now compares PH FMPHGO, PHast Xor8/BinaryFuse8/
+Pleated Ribbon8, and PtrHash Default/Compact with BinaryFuse8. It retains the
+complete slot-to-sequence mapping and framing in reported locator bytes, then
+checks the full 128-bit identity after every positive candidate. The query
+screen includes random nonmembers and constructed nonmembers that collide with
+each member's exact 64-bit PtrHash input. Window P95/P99, candidate checks, and
+false accepts are recorded. The experiment is not in the runtime format.
+
+At 100k synthetic keys on Windows, PH FMPHGO produced the smallest locator at
+327,052 B, 45.59% below the 601,050 B packed V13 locator; its positive and
+negative P99 windows were slower than the smaller-fingerprint alternatives.
+All candidates had zero false accepts. Every crafted PtrHash-input collision
+reached the exact-key guard, so this MPHF route adds a potentially expensive
+evidence lookup on adversarial misses. The screen checks identities in memory
+and does not yet measure SQLite evidence-read cost, updates, merges, or complete
+database-family savings. Therefore no MPHF candidate is promoted.
+
+The same P5 pass found a real collision in the current 32-bit BLAKE2b
+fingerprint using deterministic synthetic IDs; the V13 reader correctly
+returned each exact identity and rejected an absent key in that same bucket.
+A separate all-colliding SQLite screen showed the former V13 4,096-candidate limit
+allowed 4,096 exact evidence reads and about 124.6 ms median miss latency; a
+64-candidate bucket took about 0.46 ms. The online query budget is now 64.
+Larger buckets fail closed as a `SealError` before reading source evidence.
+At 100k–1m rows, random 32-bit fingerprints have a tiny expected bucket size;
+the forced collision storm remains an explicit fail-closed test. The experiment
+and boundary tests distinguish true BLAKE2b collision handling from the
+synthetic all-colliding load. Full measurements are in the
+[`collision-budget report`](storage-lab-locator-collision-budget-2026-12-04.json).
+
+The Windows local 10k/100k five-repeat screens, Rust formatting and nine Rust
+tests pass. The Windows/Linux 10k/100k/1m CI matrix is pending after push; the
+million screen is required before drawing a scale conclusion. The measurements
+and full candidate report are in
+[`storage-mphf-research-2026-12-03.md`](storage-mphf-research-2026-12-03.md)
+and [`storage-lab-succinct-adversarial-100k-windows-20261204.json`](storage-lab-succinct-adversarial-100k-windows-20261204.json).

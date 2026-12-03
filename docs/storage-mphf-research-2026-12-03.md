@@ -83,16 +83,19 @@ feature-specific save/reload check must pass before comparing it as a stored
 locator or considering it for a durable format.
 
 The benchmark hashes synthetic 128-bit keys to 64-bit inputs and rejects any
-duplicate digest in the source set. It checks the original full key after each
-filter-positive lookup. The CI matrix remains 10,000/1,000,000 rows on Linux
-and Windows, with JSON-only artifacts.
+duplicate digest in the source set. Alongside ordinary absent keys, it creates
+distinct 128-bit keys that deliberately share the exact 64-bit PtrHash input
+with each member. Every filter-positive lookup checks the original full key.
+The CI matrix now covers 10,000/100,000/1,000,000 rows on Linux and Windows,
+with five repeats and JSON-only artifacts.
 
-The current screen still does not vary locator tag widths and does not include
-SQLite evidence reads, append/merge amplification, or complete file-family
-size. Those are follow-up gates only if these candidates justify the extra
-implementation. The queried workload reports positive/negative median locator
-time and exact candidate counts; it does not claim request-level P95/P99
-latency.
+The screen reports total serialized locator bytes (MPHF, filter, sequence map,
+and framing), candidate build/round-trip time, and positive/ordinary-negative/
+adversarial-negative median query time. P95/P99 are computed over 512-key query
+windows, not individual requests. It still does not vary tag widths and does
+not include SQLite evidence reads, append/merge amplification, or complete
+file-family size. Those remain adoption gates if an index candidate justifies
+the extra implementation.
 
 The epserde loader is unsafe and its format is platform-representation
 dependent. For that reason the lab only loads bytes just serialized by the same
@@ -100,13 +103,35 @@ process. Its external `--validate` path rejects PtrHash artifacts; the
 benchmark binary is not a durable MarketWorld format. This boundary avoids
 turning a research serializer into a trust boundary.
 
-## Decision
+## 100k Windows adversarial screen — 2026-12-04
 
-The expanded DefaultPtrHash/CompactPtrHash prototype is ready for hosted CI
-once the million-action online storage certification releases the shared
-benchmark window. The local Windows host has no Rust toolchain, so compilation,
-formatting and the candidate matrix remain unverified until CI runs. Do not integrate
-PtrHash into V10 or its public storage format based on upstream bits/key
-figures. For the user's 80% goal, use the results to decide whether index
-storage deserves a second iteration, while continuing to target the much larger
-sealed event encoding and block-storage components.
+The Windows/i5-13500H local Release run used 100,000 deterministic synthetic
+keys, five repeats, 512-key query windows, and an in-memory 3-byte sequence map.
+The packed V13 reference was 601,050 B. All candidates reopened their generated
+artifacts, validated checksums, replayed positive and absent queries, and
+reported zero exact false accepts. The machine-readable result is
+[`storage-lab-succinct-adversarial-100k-windows-20261204.json`](storage-lab-succinct-adversarial-100k-windows-20261204.json).
+
+| Candidate | Locator bytes | Reduction vs packed V13 | Build (s) | Positive median / P99 (ns) | Random miss median / P99 (ns) | PtrHash-digest collision miss median / P99 (ns) | Exact checks per adversarial repeat |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| PH FMPHGO | 327,052 | 45.59% | 0.0203 | 78.4 / 155.3 | 103.9 / 165.0 | 106.2 / 190.6 | 99,957 |
+| PHast Xor8 | 448,761 | 25.34% | 0.0295 | 36.1 / 80.3 | 12.2 / 27.0 | 12.3 / 30.5 | 380 |
+| PHast BinaryFuse8 | 444,519 | 26.04% | 0.0261 | 39.5 / 110.5 | 13.2 / 28.3 | 16.4 / 30.5 | 394 |
+| PHast Pleated Ribbon8 | 430,459 | 28.38% | 0.0321 | 91.7 / 223.2 | 64.7 / 109.8 | 59.8 / 129.5 | 366 |
+| PtrHash Default + BinaryFuse8 | 456,646 | 24.03% | 0.0114 | 22.9 / 74.8 | 16.3 / 37.1 | 27.6 / 66.8 | 100,000 |
+| PtrHash Compact + BinaryFuse8 | 448,982 | 25.30% | 0.0193 | 23.5 / 73.8 | 12.2 / 35.5 | 28.2 / 84.8 | 100,000 |
+
+The PH FMPHGO encoding was the smallest locator in this screen, but its
+positive and negative query tails were slower, and 99.96% of constructed
+PtrHash-digest collisions reached the exact identity guard. PtrHash's negative
+queries required an exact check for every constructed digest collision. This
+is the intended worst-case load: the lookup API is not a membership proof, so
+the caller must retain exact identity evidence. The screen performs that
+comparison in memory; it does not yet price the SQLite evidence reads a real
+miss could trigger. No MPHF or filter is promoted to the online format.
+
+Local Windows `cargo fmt --check` and nine Rust tests pass. The 10k and 100k
+screen runs pass locally; Linux/Windows 1m and cross-platform CI remain pending
+after the branch update. Do not treat the synthetic screen as an 80% reduction
+of the complete database family: its 45.59% saving is against the packed
+locator alone.

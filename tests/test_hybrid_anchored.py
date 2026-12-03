@@ -14,7 +14,9 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import ParticipantPrincipal, RunManager
 from marketworld.runs.experiment import ExperimentConfig
+from marketworld.storage import action_locator
 from marketworld.storage.hybrid_anchored import (
+    _verify_new_locators,
     extend_sealed_prefix_anchored,
     sync_hybrid_suffix_anchored,
 )
@@ -27,10 +29,45 @@ from marketworld.storage.incremental_anchor import (
 )
 from marketworld.storage.locator_migration import migrate_v10_to_v11
 from marketworld.storage.sealed_range import SealError
+from marketworld.storage.segmented_locator import SegmentedLocator
 from marketworld.storage.sqlite import SQLiteStore
 
 RUN_ID = "profile-persisted"
 KEY = b"anchored-test-key-32-bytes-or-more!!"
+
+
+def test_incremental_locator_verification_enforces_collision_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fingerprint = b"\x91" * 4
+    locator, _ = SegmentedLocator(fingerprint_bytes=4).append(
+        65,
+        ((fingerprint, sequence) for sequence in range(1, 66)),
+        count=65,
+    )
+
+    class Source:
+        @staticmethod
+        def execute(_sql: str, _params: tuple[str, int, int]) -> list[tuple[str, str, int]]:
+            return [("seller", "action-1", 1)]
+
+    class Reader:
+        _segmented_locator = locator
+
+    monkeypatch.setattr(
+        action_locator,
+        "action_fingerprint",
+        lambda *_args, digest_size=8: fingerprint[:digest_size],
+    )
+    monkeypatch.setattr(
+        "marketworld.storage.hybrid_anchored.EvidenceReader",
+        lambda _candidate, _run_id: Reader(),
+    )
+    with pytest.raises(SealError, match="exceeds collision safety budget"):
+        _verify_new_locators(
+            Source(), object(), "run", 1, 1,
+            action_locator.SEGMENTED_SINGLE_RUN_VERSION,
+        )
 
 
 def _snapshot(path: Path) -> tuple[object, ...]:

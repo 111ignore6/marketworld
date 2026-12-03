@@ -338,15 +338,21 @@ as much as the static size.
 An isolated PtrHash + BinaryFuse8 prototype is now in
 `native/succinct-locator-lab`; it compares DefaultPtrHash and CompactPtrHash,
 uses synthetic keys and a checked 64-bit pre-hash, keeps exact 128-bit identity
-comparison, and never enters the V10 runtime dependency set. Its native CI
-screen is pending because the online million-action matrix is using the shared
-benchmark window and the current Windows host has no `rustc` or `cargo`. The
-screen keeps PtrHash default features disabled for its same-process `epserde`
-round trip, so CompactPtrHash uses the `Vec<u32>` remap variant; the upstream
-Elias–Fano variant changes the serialized field type and needs a feature-specific
-save/reload check before storage comparison. The first pass reports locator
-size, construction, serialization round trip, and
-positive/negative lookup time; it does not yet measure real evidence reads,
+comparison, and never enters the V10 runtime dependency set. The Windows local
+Release screen now covers 100k keys with five repeats and deliberately creates
+distinct IDs that collide on the exact 64-bit PtrHash input. All six candidates
+passed exact identity checks; PtrHash routed every crafted collision to an
+exact check, showing why its MPHF result cannot prove membership. See the
+[adversarial screen](storage-lab-succinct-adversarial-100k-windows-20261204.json)
+and [research conclusion](storage-mphf-research-2026-12-03.md#100k-windows-adversarial-screen--2026-12-04).
+The native CI matrix now covers 10k/100k/1m on Windows/Linux and remains pending
+after the next branch push. The screen keeps PtrHash default features disabled
+for its same-process `epserde` round trip, so CompactPtrHash uses the `Vec<u32>`
+remap variant; the upstream Elias–Fano variant changes the serialized field
+type and needs a feature-specific save/reload check before storage comparison.
+The screen reports whole-locator bytes, construction, serialization round
+trip, and positive/ordinary-negative/adversarial-negative medians plus P95/P99
+over 512-key windows. It does not yet measure real SQLite evidence reads,
 tag-width trade-offs, segment merge cost, or total database bytes. The epserde
 payload is trusted-input and platform-dependent, so only same-process generated
 bytes are loaded, external PtrHash artifacts are rejected, and the workflow
@@ -354,6 +360,26 @@ retains JSON summaries only.
 The general absent-key behavior is documented by the
 [BBHash project](https://github.com/rizkg/BBHash#querying-keys-that-are-not-in-the-input-set);
 exact original-key verification remains mandatory.
+
+### 32-bit collision budget and exact-identity stress (2026-12-04)
+
+`action_fingerprint(..., digest_size=4)` now has a deterministic real
+BLAKE2b collision regression using synthetic IDs. Both action identities are
+returned at their own sequences, and a simulated absent identity in that same
+bucket returns no match. An all-colliding 4,096-action V13 SQLite candidate
+then measured the point-lookup cost of the former 4,096-candidate budget: 25
+misses each performed 4,096 exact evidence reads, with 124.625 ms median
+latency. The accepted 64-candidate bucket measured 0.473 ms median. The query
+budget is now 64; a 4,096-entry bucket fails closed before any event evidence
+read (0.028 ms median on this host). Boundary tests cover both 64 and 65 entries
+and confirm the over-budget failure is a `SealError`. Full results are in the
+[collision-budget report](storage-lab-locator-collision-budget-2026-12-04.json).
+
+The synthetic stress overrides the fingerprint function to create the extreme
+bucket; the real collision pair and forced collision storm are separate
+checks. The candidate and SQLite lookup path are synthetic and do not establish
+an attack rate against BLAKE2b preimages. This change caps query work and keeps
+exact identity checks mandatory.
 
 ### Sequence-directed segmented-locator verification (2026-12-03)
 

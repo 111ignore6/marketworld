@@ -5,6 +5,7 @@ import pytest
 
 from marketworld.benchmarks.online_storage_certification import (
     _certification_gates,
+    _nearest_rank,
     certify,
 )
 
@@ -126,7 +127,7 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
     )
     assert len(report["workload"]["source_head_hash"]) == 64
     assert report["range_block_version"] == 6
-    assert report["report_version"] == 7
+    assert report["report_version"] == 8
     assert report["range_codec"] == "zstd-19"
     assert report["stage_profile"]["schema_version"] == 1
     assert report["stage_profile"]["resource_sample_interval_seconds"] == 0.1
@@ -152,6 +153,8 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
         "locator_build",
         "locator_merge",
     } <= profile_names
+
+
     sample = next(
         iter(report["stages"]["online-v13"]["profile_stages"].values())
     )
@@ -235,3 +238,76 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
             "AND name LIKE '%fingerprint%'",
         ).fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM sealed_action_fingerprint_runs").fetchone()[0] == 1
+
+
+def test_online_storage_accepts_selected_zstandard_five_level(tmp_path: Path) -> None:
+    report = certify(
+        tmp_path / "online-storage-zstd5",
+        pairs=20,
+        identifiers="short",
+        range_codec="zstd-5",
+    )
+
+    assert report["range_codec"] == "zstd-5"
+    assert report["arms"]["v10"]["range_codec"] == "zstd-5"
+    assert report["range_block_version"] == 6
+    profile_names = {
+        name
+        for stage in report["stages"].values()
+        for name in stage["profile_stages"]
+    }
+    assert "compression.zstd-5" in profile_names
+    assert "decompression.zstd-5" in profile_names
+
+
+@pytest.mark.parametrize(
+    ("workload", "actions", "fills"),
+    [
+        ("matched", 16, 8),
+        ("resting", 8, 0),
+        ("cancel", 16, 0),
+        ("multi", 16, 8),
+        ("mixed", 14, 4),
+    ],
+)
+def test_online_workload_shapes_recover_exactly(
+    tmp_path: Path, workload: str, actions: int, fills: int,
+) -> None:
+    report = certify(
+        tmp_path / f"online-{workload}",
+        pairs=8,
+        identifiers="short",
+        range_codec="zstd-5",
+        workload=workload,
+        arm_names=("v14",),
+    )
+
+    assert report["workload"]["scenario"] == workload
+    assert report["workload"]["durable_actions"] == actions
+    assert report["workload"]["fills"] == fills
+    assert report["arms"]["v14"]["workload_scenario"] == workload
+    assert report["arms"]["v14"]["exact_independent_v8_state_match"] is True
+    assert report["arms"]["v14"]["exact_raw_evidence_match"] is True
+    latency = report["arms"]["v14"]["group_commit_latency_ms"]
+    assert latency["samples"] > 0
+    assert latency["p50"] <= latency["p95"] <= latency["p99"]
+
+
+def test_online_latency_percentiles_use_nearest_rank() -> None:
+    assert _nearest_rank([4, 1, 3, 2], 0.50) == 2
+    assert _nearest_rank([4, 1, 3, 2], 0.95) == 4
+
+
+def test_million_actions_require_all_storage_arms_before_workdir_creation(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "cancel-million-subset"
+    with pytest.raises(ValueError, match="requires every storage arm"):
+        certify(
+            root,
+            pairs=500_000,
+            identifiers="short",
+            workload="cancel",
+            arm_names=("v14",),
+        )
+    assert not root.exists()

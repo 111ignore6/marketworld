@@ -26,6 +26,7 @@ const HEADER_BYTES: usize = HEADER_PREFIX_BYTES + 32;
 const MAX_ROWS: usize = 10_000_000;
 const MAX_U24: u32 = (1 << 24) - 1;
 const DEFAULT_REPEATS: usize = 5;
+const QUERY_WINDOW_KEYS: usize = 512;
 const ALGORITHM_PTR_HASH: u8 = 5;
 const ALGORITHM_COMPACT_PTR_HASH: u8 = 6;
 
@@ -38,7 +39,9 @@ struct Report {
     schema: &'static str,
     rows: usize,
     repeats: usize,
+    query_window_keys: usize,
     key_model: &'static str,
+    adversarial_query_model: &'static str,
     packed_v13_reference_bytes: usize,
     packed_v13_fingerprint_bits: u8,
     exact_check_model: &'static str,
@@ -63,10 +66,36 @@ struct CandidateReport {
     artifact_write_validate_seconds: f64,
     artifact_validation_scope: &'static str,
     positive_query_median_ns: f64,
+    positive_query_p95_window_ns: f64,
+    positive_query_p99_window_ns: f64,
     negative_query_median_ns: f64,
+    negative_query_p95_window_ns: f64,
+    negative_query_p99_window_ns: f64,
+    adversarial_negative_query_median_ns: f64,
+    adversarial_negative_query_p95_window_ns: f64,
+    adversarial_negative_query_p99_window_ns: f64,
     false_negative_count: usize,
     exact_false_accept_count: usize,
+    adversarial_exact_false_accept_count: usize,
     negative_candidate_checks_per_repeat: Vec<usize>,
+    adversarial_candidate_checks_per_repeat: Vec<usize>,
+}
+
+struct QueryStats {
+    positive_median_ns: f64,
+    positive_p95_window_ns: f64,
+    positive_p99_window_ns: f64,
+    negative_median_ns: f64,
+    negative_p95_window_ns: f64,
+    negative_p99_window_ns: f64,
+    adversarial_negative_median_ns: f64,
+    adversarial_negative_p95_window_ns: f64,
+    adversarial_negative_p99_window_ns: f64,
+    false_negative_count: usize,
+    exact_false_accept_count: usize,
+    adversarial_exact_false_accept_count: usize,
+    negative_candidate_checks_per_repeat: Vec<usize>,
+    adversarial_candidate_checks_per_repeat: Vec<usize>,
 }
 
 fn splitmix64(mut value: u64) -> u64 {
@@ -109,9 +138,22 @@ fn miss_for(index: usize) -> Key {
     ]
 }
 
-fn keys_for(rows: usize) -> Result<(Vec<Key>, Vec<Key>), String> {
+fn miss_with_same_ptr_digest(key: &Key, index: usize) -> Key {
+    let digest_input = key[0] ^ splitmix64(key[1]);
+    let mut second = key[1].wrapping_add(index as u64).wrapping_add(1);
+    loop {
+        let miss = [digest_input ^ splitmix64(second), second];
+        if miss != *key {
+            return miss;
+        }
+        second = second.wrapping_add(1);
+    }
+}
+
+fn keys_for(rows: usize) -> Result<(Vec<Key>, Vec<Key>, Vec<Key>), String> {
     let mut keys = Vec::with_capacity(rows);
     let mut misses = Vec::with_capacity(rows);
+    let mut adversarial_misses = Vec::with_capacity(rows);
     let mut seen = HashSet::with_capacity(rows);
     for sequence in 1..=rows {
         let key = key_for(sequence);
@@ -125,9 +167,20 @@ fn keys_for(rows: usize) -> Result<(Vec<Key>, Vec<Key>), String> {
         while seen.contains(&key) {
             key[1] = key[1].wrapping_add(1);
         }
+        seen.insert(key);
         misses.push(key);
     }
-    Ok((keys, misses))
+    for (index, key) in keys.iter().enumerate() {
+        let mut miss = miss_with_same_ptr_digest(key, index);
+        while seen.contains(&miss) {
+            let digest_input = key[0] ^ splitmix64(key[1]);
+            miss[1] = miss[1].wrapping_add(1);
+            miss[0] = digest_input ^ splitmix64(miss[1]);
+        }
+        seen.insert(miss);
+        adversarial_misses.push(miss);
+    }
+    Ok((keys, misses, adversarial_misses))
 }
 
 fn write_u24(target: &mut [u8], value: u32) -> Result<(), String> {
@@ -183,7 +236,10 @@ where
 }
 
 fn exact_candidate(
-    slot_map: &[u8], slot: usize, query: &Key, keys_by_sequence: &[Key],
+    slot_map: &[u8],
+    slot: usize,
+    query: &Key,
+    keys_by_sequence: &[Key],
 ) -> Result<bool, String> {
     let sequence = sequence_at(slot_map, slot, keys_by_sequence.len())?;
     Ok(keys_by_sequence[sequence - 1] == *query)
@@ -204,61 +260,154 @@ fn median(mut values: Vec<f64>) -> f64 {
     values[values.len() / 2]
 }
 
+fn percentile(values: &[f64], percentile: f64) -> f64 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let index = ((sorted.len() as f64 * percentile).ceil() as usize)
+        .saturating_sub(1)
+        .min(sorted.len() - 1);
+    sorted[index]
+}
+
+struct QueryPass {
+    median_ns: f64,
+    window_ns_per_key: Vec<f64>,
+    candidate_checks: usize,
+    exact_matches: usize,
+}
+
+fn timed_query_pass<F, G>(
+    input: &[Key],
+    stored_keys: &[Key],
+    order: &[usize],
+    offset: usize,
+    slot_map: &[u8],
+    mut get_slot: F,
+    mut exact: G,
+) -> Result<QueryPass, String>
+where
+    F: FnMut(&Key) -> Option<usize>,
+    G: FnMut(&[u8], usize, &Key, &[Key]) -> Result<bool, String>,
+{
+    let started = Instant::now();
+    let mut window_ns_per_key = Vec::with_capacity(input.len().div_ceil(QUERY_WINDOW_KEYS));
+    let mut candidate_checks = 0;
+    let mut exact_matches = 0;
+    for window_start in (0..input.len()).step_by(QUERY_WINDOW_KEYS) {
+        let window_end = (window_start + QUERY_WINDOW_KEYS).min(input.len());
+        let window_started = Instant::now();
+        for step in window_start..window_end {
+            let key = &input[order[(step + offset) % input.len()]];
+            if let Some(slot) = get_slot(key) {
+                candidate_checks += 1;
+                if exact(slot_map, slot, key, stored_keys)? {
+                    exact_matches += 1;
+                }
+            }
+        }
+        window_ns_per_key.push(
+            window_started.elapsed().as_secs_f64() * 1_000_000_000.0
+                / (window_end - window_start) as f64,
+        );
+    }
+    Ok(QueryPass {
+        median_ns: started.elapsed().as_secs_f64() * 1_000_000_000.0 / input.len() as f64,
+        window_ns_per_key,
+        candidate_checks,
+        exact_matches,
+    })
+}
+
 fn query_stats<F>(
     keys: &[Key],
     misses: &[Key],
+    adversarial_misses: &[Key],
     order: &[usize],
     slot_map: &[u8],
     repeats: usize,
     mut get_slot: F,
-) -> Result<(f64, f64, usize, usize, Vec<usize>), String>
+) -> Result<QueryStats, String>
 where
     F: FnMut(&Key) -> Option<usize>,
 {
     let rows = keys.len();
     let mut positive_times = Vec::with_capacity(repeats);
     let mut negative_times = Vec::with_capacity(repeats);
+    let mut adversarial_negative_times = Vec::with_capacity(repeats);
+    let window_capacity = rows.div_ceil(QUERY_WINDOW_KEYS) * repeats;
+    let mut positive_window_times = Vec::with_capacity(window_capacity);
+    let mut negative_window_times = Vec::with_capacity(window_capacity);
+    let mut adversarial_window_times = Vec::with_capacity(window_capacity);
     let mut false_negatives = 0;
     let mut false_accepts = 0;
+    let mut adversarial_false_accepts = 0;
     let mut negative_checks = Vec::with_capacity(repeats);
+    let mut adversarial_checks = Vec::with_capacity(repeats);
     for repeat in 0..repeats {
         let offset = repeat.wrapping_mul(rows / repeats.max(1));
-        let started = Instant::now();
-        let mut hits = 0;
-        for step in 0..rows {
-            let key = &keys[order[(step + offset) % rows]];
-            match get_slot(key) {
-                Some(slot) if exact_candidate(slot_map, slot, key, keys)? => hits += 1,
-                Some(_) => {}
-                None => false_negatives += 1,
-            }
-        }
-        positive_times.push(started.elapsed().as_secs_f64() * 1_000_000_000.0 / rows as f64);
-        if hits != rows {
+        let positive = timed_query_pass(
+            keys,
+            keys,
+            order,
+            offset,
+            slot_map,
+            &mut get_slot,
+            exact_candidate,
+        )?;
+        false_negatives += rows - positive.exact_matches;
+        positive_times.push(positive.median_ns);
+        positive_window_times.extend(positive.window_ns_per_key);
+        if positive.exact_matches != rows {
             return Err("positive key batch did not recover every exact identity".to_owned());
         }
 
-        let started = Instant::now();
-        let mut checks = 0;
-        for step in 0..rows {
-            let key = &misses[order[(step + offset) % rows]];
-            if let Some(slot) = get_slot(key) {
-                checks += 1;
-                if exact_candidate(slot_map, slot, key, keys)? {
-                    false_accepts += 1;
-                }
-            }
-        }
-        negative_times.push(started.elapsed().as_secs_f64() * 1_000_000_000.0 / rows as f64);
-        negative_checks.push(checks);
+        let negative = timed_query_pass(
+            misses,
+            keys,
+            order,
+            offset,
+            slot_map,
+            &mut get_slot,
+            exact_candidate,
+        )?;
+        false_accepts += negative.exact_matches;
+        negative_times.push(negative.median_ns);
+        negative_window_times.extend(negative.window_ns_per_key);
+        negative_checks.push(negative.candidate_checks);
+
+        let adversarial = timed_query_pass(
+            adversarial_misses,
+            keys,
+            order,
+            offset,
+            slot_map,
+            &mut get_slot,
+            exact_candidate,
+        )?;
+        adversarial_false_accepts += adversarial.exact_matches;
+        adversarial_negative_times.push(adversarial.median_ns);
+        adversarial_window_times.extend(adversarial.window_ns_per_key);
+        adversarial_checks.push(adversarial.candidate_checks);
     }
-    if false_negatives != 0 || false_accepts != 0 {
+    if false_negatives != 0 || false_accepts != 0 || adversarial_false_accepts != 0 {
         return Err("exact locator guard rejected its correctness invariant".to_owned());
     }
-    Ok((
-        median(positive_times), median(negative_times), false_negatives, false_accepts,
-        negative_checks,
-    ))
+    Ok(QueryStats {
+        positive_median_ns: median(positive_times),
+        positive_p95_window_ns: percentile(&positive_window_times, 0.95),
+        positive_p99_window_ns: percentile(&positive_window_times, 0.99),
+        negative_median_ns: median(negative_times),
+        negative_p95_window_ns: percentile(&negative_window_times, 0.95),
+        negative_p99_window_ns: percentile(&negative_window_times, 0.99),
+        adversarial_negative_median_ns: median(adversarial_negative_times),
+        adversarial_negative_p95_window_ns: percentile(&adversarial_window_times, 0.95),
+        adversarial_negative_p99_window_ns: percentile(&adversarial_window_times, 0.99),
+        false_negative_count: false_negatives,
+        exact_false_accept_count: false_accepts,
+        adversarial_exact_false_accept_count: adversarial_false_accepts,
+        negative_candidate_checks_per_repeat: negative_checks,
+        adversarial_candidate_checks_per_repeat: adversarial_checks,
+    })
 }
 
 fn packed_locator_bytes(rows: usize) -> Result<usize, String> {
@@ -266,10 +415,14 @@ fn packed_locator_bytes(rows: usize) -> Result<usize, String> {
         return Err("packed locator row count exceeds its directory width".to_owned());
     }
     let maximum = rows as u64;
-    let width = ((u64::BITS - maximum.leading_zeros()) as usize).div_ceil(8).max(1);
+    let width = ((u64::BITS - maximum.leading_zeros()) as usize)
+        .div_ceil(8)
+        .max(1);
     let mut candidates = Vec::with_capacity(3);
     for prefix in 0..=2 {
-        let buckets = 1_usize.checked_shl((8 * prefix) as u32).ok_or("bucket overflow")?;
+        let buckets = 1_usize
+            .checked_shl((8 * prefix) as u32)
+            .ok_or("bucket overflow")?;
         let records = rows
             .checked_mul(4 - prefix + width)
             .ok_or("packed record size overflow")?;
@@ -280,7 +433,9 @@ fn packed_locator_bytes(rows: usize) -> Result<usize, String> {
     }
     candidates.sort_by_key(|value| value.0);
     let (body, _, _) = candidates[0];
-    22_usize.checked_add(body).ok_or("packed locator size overflow".to_owned())
+    22_usize
+        .checked_add(body)
+        .ok_or("packed locator size overflow".to_owned())
 }
 
 fn serialize_candidate(
@@ -290,6 +445,13 @@ fn serialize_candidate(
     filter: &[u8],
     sequence_map: &[u8],
 ) -> Result<Vec<u8>, String> {
+    if rows == 0
+        || rows > MAX_ROWS
+        || rows > MAX_U24 as usize
+        || sequence_map.len() != rows.checked_mul(3).ok_or("sequence map length overflow")?
+    {
+        return Err("invalid candidate dimensions or sequence map".to_owned());
+    }
     let mut prefix = Vec::with_capacity(HEADER_PREFIX_BYTES);
     prefix.extend_from_slice(MAGIC);
     prefix.push(FORMAT_VERSION);
@@ -384,7 +546,13 @@ fn parse_candidate(bytes: &[u8]) -> Result<CandidateParts<'_>, String> {
     if digest.finalize().as_slice() != &bytes[HEADER_PREFIX_BYTES..HEADER_BYTES] {
         return Err("candidate SHA-256 integrity check failed".to_owned());
     }
-    Ok(CandidateParts { algorithm: bytes[9], rows, function, filter, sequence_map })
+    Ok(CandidateParts {
+        algorithm: bytes[9],
+        rows,
+        function,
+        filter,
+        sequence_map,
+    })
 }
 
 fn xor8_payload(filter: &Xor8) -> Result<Vec<u8>, String> {
@@ -402,7 +570,8 @@ fn xor8_from_payload(bytes: &[u8]) -> Result<Xor8, String> {
         return Err("Xor8 payload is truncated".to_owned());
     }
     let seed = u64::from_le_bytes(bytes[..8].try_into().map_err(|_| "missing Xor8 seed")?);
-    let raw_length = u64::from_le_bytes(bytes[8..16].try_into().map_err(|_| "missing Xor8 length")?);
+    let raw_length =
+        u64::from_le_bytes(bytes[8..16].try_into().map_err(|_| "missing Xor8 length")?);
     let block_length = usize::try_from(raw_length).map_err(|_| "Xor8 block length overflow")?;
     if block_length == 0
         || block_length > MAX_ROWS.saturating_mul(4)
@@ -410,7 +579,11 @@ fn xor8_from_payload(bytes: &[u8]) -> Result<Xor8, String> {
     {
         return Err("Xor8 block length or fingerprint array is invalid".to_owned());
     }
-    Ok(Xor8 { seed, block_length, fingerprints: bytes[16..].to_vec().into_boxed_slice() })
+    Ok(Xor8 {
+        seed,
+        block_length,
+        fingerprints: bytes[16..].to_vec().into_boxed_slice(),
+    })
 }
 
 fn binary_fuse8_payload(filter: &BinaryFuse8) -> Vec<u8> {
@@ -450,88 +623,84 @@ fn validate_candidate_file(path: &Path) -> Result<(), String> {
                 .to_owned(),
         );
     }
-    let (keys, misses) = keys_for(parts.rows)?;
+    let (keys, misses, adversarial_misses) = keys_for(parts.rows)?;
     let order = shuffled_order(parts.rows);
-    validate_decoded_candidate(parts, &keys, &misses, &order)
+    validate_decoded_candidate(parts, &keys, &misses, &adversarial_misses, &order)
 }
 
 fn validate_decoded_candidate(
-    parts: CandidateParts<'_>, keys: &[Key], misses: &[Key], order: &[usize],
+    parts: CandidateParts<'_>,
+    keys: &[Key],
+    misses: &[Key],
+    adversarial_misses: &[Key],
+    order: &[usize],
 ) -> Result<(), String> {
     let mut cursor = Cursor::new(parts.function);
     if parts.algorithm == 1 {
-        let function = GOFunction::read(&mut cursor)
+        let function: GOFunction = GOFunction::read(&mut cursor)
             .map_err(|error| format!("FMPHGO read failed: {error}"))?;
         if cursor.position() as usize != parts.function.len() || function.len() != parts.rows {
             return Err("FMPHGO payload dimensions differ".to_owned());
         }
-        let (_, _, false_negatives, false_accepts, _) = query_stats(
+        let _query = query_stats(
             keys,
             misses,
+            adversarial_misses,
             order,
             parts.sequence_map,
             1,
             |key| function.get(key).map(|slot| slot as usize),
         )?;
-        if false_negatives != 0 || false_accepts != 0 {
-            return Err("FMPHGO exact guard rejected a key".to_owned());
-        }
     } else if parts.algorithm == 2 {
-        let function = Phast::read(&mut cursor)
-            .map_err(|error| format!("PHast read failed: {error}"))?;
+        let function =
+            Phast::read(&mut cursor).map_err(|error| format!("PHast read failed: {error}"))?;
         if cursor.position() as usize != parts.function.len() {
             return Err("PHast payload has trailing or missing bytes".to_owned());
         }
         let filter = xor8_from_payload(parts.filter)?;
-        let (_, _, false_negatives, false_accepts, _) = query_stats(
+        let _query = query_stats(
             keys,
             misses,
+            adversarial_misses,
             order,
             parts.sequence_map,
             1,
             |key| filter.contains(&key[0]).then(|| function.get(key)),
         )?;
-        if false_negatives != 0 || false_accepts != 0 {
-            return Err("PHast/Xor8 exact guard rejected a key".to_owned());
-        }
     } else if parts.algorithm == 3 {
-        let function = Phast::read(&mut cursor)
-            .map_err(|error| format!("PHast read failed: {error}"))?;
+        let function =
+            Phast::read(&mut cursor).map_err(|error| format!("PHast read failed: {error}"))?;
         if cursor.position() as usize != parts.function.len() {
             return Err("PHast payload has trailing or missing bytes".to_owned());
         }
         let (descriptor, fingerprints) = parts.filter.split_at(BinaryFuse8::DESCRIPTOR_LEN);
         let filter = BinaryFuse8Ref::from_dma(descriptor, fingerprints);
-        let (_, _, false_negatives, false_accepts, _) = query_stats(
+        let _query = query_stats(
             keys,
             misses,
+            adversarial_misses,
             order,
             parts.sequence_map,
             1,
             |key| filter.contains(&key[0]).then(|| function.get(key)),
         )?;
-        if false_negatives != 0 || false_accepts != 0 {
-            return Err("PHast/BinaryFuse8 exact guard rejected a key".to_owned());
-        }
     } else {
-        let function = Phast::read(&mut cursor)
-            .map_err(|error| format!("PHast read failed: {error}"))?;
+        let function =
+            Phast::read(&mut cursor).map_err(|error| format!("PHast read failed: {error}"))?;
         if cursor.position() as usize != parts.function.len() {
             return Err("PHast payload has trailing or missing bytes".to_owned());
         }
         let filter = StdRibbon::<8>::from_bytes(parts.filter)
             .map_err(|error| format!("Ribbon decode failed: {error}"))?;
-        let (_, _, false_negatives, false_accepts, _) = query_stats(
+        let _query = query_stats(
             keys,
             misses,
+            adversarial_misses,
             order,
             parts.sequence_map,
             1,
             |key| filter.contains(key[0]).then(|| function.get(key)),
         )?;
-        if false_negatives != 0 || false_accepts != 0 {
-            return Err("PHast/Ribbon exact guard rejected a key".to_owned());
-        }
     }
     Ok(())
 }
@@ -546,16 +715,15 @@ fn report_candidate(
     build_seconds: f64,
     slot_map_seconds: f64,
     library_serialize_roundtrip_seconds: f64,
-    query: (f64, f64, usize, usize, Vec<usize>),
+    query: QueryStats,
     artifact_path: &Path,
     algorithm: u8,
 ) -> Result<CandidateReport, String> {
     let artifact_started = Instant::now();
-    let bytes = serialize_candidate(
-        algorithm, rows, function_bytes, filter_bytes, sequence_map,
-    )?;
+    let bytes = serialize_candidate(algorithm, rows, function_bytes, filter_bytes, sequence_map)?;
     parse_candidate(&bytes)?;
-    fs::write(artifact_path, &bytes).map_err(|error| format!("could not write candidate: {error}"))?;
+    fs::write(artifact_path, &bytes)
+        .map_err(|error| format!("could not write candidate: {error}"))?;
     if is_ptr_hash_algorithm(algorithm) {
         let written = fs::read(artifact_path)
             .map_err(|error| format!("could not reread candidate: {error}"))?;
@@ -589,17 +757,27 @@ fn report_candidate(
         } else {
             "saved artifact reopened, checksum-checked, and replayed against present and absent keys"
         },
-        positive_query_median_ns: query.0,
-        negative_query_median_ns: query.1,
-        false_negative_count: query.2,
-        exact_false_accept_count: query.3,
-        negative_candidate_checks_per_repeat: query.4,
+        positive_query_median_ns: query.positive_median_ns,
+        positive_query_p95_window_ns: query.positive_p95_window_ns,
+        positive_query_p99_window_ns: query.positive_p99_window_ns,
+        negative_query_median_ns: query.negative_median_ns,
+        negative_query_p95_window_ns: query.negative_p95_window_ns,
+        negative_query_p99_window_ns: query.negative_p99_window_ns,
+        adversarial_negative_query_median_ns: query.adversarial_negative_median_ns,
+        adversarial_negative_query_p95_window_ns: query.adversarial_negative_p95_window_ns,
+        adversarial_negative_query_p99_window_ns: query.adversarial_negative_p99_window_ns,
+        false_negative_count: query.false_negative_count,
+        exact_false_accept_count: query.exact_false_accept_count,
+        adversarial_exact_false_accept_count: query.adversarial_exact_false_accept_count,
+        negative_candidate_checks_per_repeat: query.negative_candidate_checks_per_repeat,
+        adversarial_candidate_checks_per_repeat: query.adversarial_candidate_checks_per_repeat,
     })
 }
 
 struct PtrHashScreenContext<'a> {
     keys: &'a [Key],
     misses: &'a [Key],
+    adversarial_misses: &'a [Key],
     order: &'a [usize],
     ptr_keys: &'a [u64],
     ptr_key_build_seconds: f64,
@@ -627,7 +805,9 @@ where
     let function_build_seconds = build_started.elapsed().as_secs_f64();
 
     let map_started = Instant::now();
-    let slot_map = build_slot_map(screen.keys, |key| Some(index(&function, &ptr_hash_key(key))))?;
+    let slot_map = build_slot_map(screen.keys, |key| {
+        Some(index(&function, &ptr_hash_key(key)))
+    })?;
     let slot_map_seconds = map_started.elapsed().as_secs_f64();
 
     let filter_started = Instant::now();
@@ -636,7 +816,9 @@ where
     let filter_build_seconds = filter_started.elapsed().as_secs_f64();
     for key in screen.ptr_keys {
         if !filter.contains(key) {
-            return Err(format!("{name} BinaryFuse8 filter returned a false negative"));
+            return Err(format!(
+                "{name} BinaryFuse8 filter returned a false negative"
+            ));
         }
     }
 
@@ -659,6 +841,7 @@ where
     let query = query_stats(
         screen.keys,
         screen.misses,
+        screen.adversarial_misses,
         screen.order,
         &slot_map,
         screen.repeats,
@@ -690,8 +873,9 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
     if rows == 0 || rows > MAX_ROWS || rows > MAX_U24 as usize || repeats == 0 || repeats > 25 {
         return Err("rows must be 1..10,000,000 and repeats must be 1..25".to_owned());
     }
-    fs::create_dir_all(output).map_err(|error| format!("could not create output folder: {error}"))?;
-    let (keys, misses) = keys_for(rows)?;
+    fs::create_dir_all(output)
+        .map_err(|error| format!("could not create output folder: {error}"))?;
+    let (keys, misses, adversarial_misses) = keys_for(rows)?;
     let order = shuffled_order(rows);
     let packed_bytes = packed_locator_bytes(rows)?;
 
@@ -703,10 +887,12 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
     let slot_map_seconds = map_started.elapsed().as_secs_f64();
     let serialization_started = Instant::now();
     let mut fmphgo_bytes = Vec::with_capacity(fmphgo.write_bytes());
-    fmphgo.write(&mut fmphgo_bytes).map_err(|error| format!("FMPHGO write failed: {error}"))?;
+    fmphgo
+        .write(&mut fmphgo_bytes)
+        .map_err(|error| format!("FMPHGO write failed: {error}"))?;
     let mut cursor = Cursor::new(fmphgo_bytes.as_slice());
-    let fmphgo_reopened = GOFunction::read(&mut cursor)
-        .map_err(|error| format!("FMPHGO read failed: {error}"))?;
+    let fmphgo_reopened: GOFunction =
+        GOFunction::read(&mut cursor).map_err(|error| format!("FMPHGO read failed: {error}"))?;
     if cursor.position() as usize != fmphgo_bytes.len() {
         return Err("FMPHGO serializer length differs".to_owned());
     }
@@ -714,6 +900,7 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
     let fmphgo_query = query_stats(
         &keys,
         &misses,
+        &adversarial_misses,
         &order,
         &fmphgo_map,
         repeats,
@@ -757,10 +944,12 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
     let slot_map_seconds = map_started.elapsed().as_secs_f64();
     let serialization_started = Instant::now();
     let mut phast_bytes = Vec::with_capacity(phast.write_bytes());
-    phast.write(&mut phast_bytes).map_err(|error| format!("PHast write failed: {error}"))?;
+    phast
+        .write(&mut phast_bytes)
+        .map_err(|error| format!("PHast write failed: {error}"))?;
     let mut cursor = Cursor::new(phast_bytes.as_slice());
-    let phast_reopened = Phast::read(&mut cursor)
-        .map_err(|error| format!("PHast read failed: {error}"))?;
+    let phast_reopened =
+        Phast::read(&mut cursor).map_err(|error| format!("PHast read failed: {error}"))?;
     if cursor.position() as usize != phast_bytes.len() {
         return Err("PHast serializer length differs".to_owned());
     }
@@ -774,10 +963,15 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
     let phast_query = query_stats(
         &keys,
         &misses,
+        &adversarial_misses,
         &order,
         &phast_map,
         repeats,
-        |key| reopened_filter.contains(&key[0]).then(|| phast_reopened.get(key)),
+        |key| {
+            reopened_filter
+                .contains(&key[0])
+                .then(|| phast_reopened.get(key))
+        },
     )?;
     let phast_report = report_candidate(
         "ph-phast-xor8",
@@ -813,14 +1007,20 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
         &binary_fuse_filter_bytes[..descriptor_end],
         &binary_fuse_filter_bytes[descriptor_end..],
     );
-    let binary_fuse_serialization_seconds = binary_fuse_serialization_started.elapsed().as_secs_f64();
+    let binary_fuse_serialization_seconds =
+        binary_fuse_serialization_started.elapsed().as_secs_f64();
     let binary_fuse_query = query_stats(
         &keys,
         &misses,
+        &adversarial_misses,
         &order,
         &phast_map,
         repeats,
-        |key| reopened_binary_fuse.contains(&key[0]).then(|| phast_reopened.get(key)),
+        |key| {
+            reopened_binary_fuse
+                .contains(&key[0])
+                .then(|| phast_reopened.get(key))
+        },
     )?;
     let binary_fuse_report = report_candidate(
         "ph-phast-binaryfuse8",
@@ -852,10 +1052,15 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
     let ribbon_query = query_stats(
         &keys,
         &misses,
+        &adversarial_misses,
         &order,
         &phast_map,
         repeats,
-        |key| reopened_ribbon.contains(key[0]).then(|| phast_reopened.get(key)),
+        |key| {
+            reopened_ribbon
+                .contains(key[0])
+                .then(|| phast_reopened.get(key))
+        },
     )?;
     let ribbon_report = report_candidate(
         "ph-phast-pleated-ribbon8",
@@ -878,6 +1083,7 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
     let ptr_screen = PtrHashScreenContext {
         keys: &keys,
         misses: &misses,
+        adversarial_misses: &adversarial_misses,
         order: &order,
         ptr_keys: &ptr_keys,
         ptr_key_build_seconds,
@@ -901,10 +1107,13 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
     )?;
 
     Ok(Report {
-        schema: "marketworld-succinct-locator-screen-v2",
+        schema: "marketworld-succinct-locator-screen-v3",
         rows,
         repeats,
+        query_window_keys: QUERY_WINDOW_KEYS,
         key_model: "uniform deterministic synthetic 128-bit action-key digests; no user data",
+        adversarial_query_model:
+            "distinct 128-bit nonmembers constructed to collide with each member's 64-bit PtrHash digest",
         packed_v13_reference_bytes: packed_bytes,
         packed_v13_fingerprint_bits: 32,
         exact_check_model: "slot-to-sequence followed by full 128-bit source-key comparison; no SQLite evidence decode",
@@ -928,7 +1137,9 @@ fn parse_args() -> Result<(Option<usize>, usize, PathBuf, Option<PathBuf>), Stri
     let mut output = PathBuf::from("runtime/succinct-locator-lab");
     let mut validate = None;
     while let Some(flag) = args.next() {
-        let value = args.next().ok_or_else(|| format!("missing value for {flag}"))?;
+        let value = args
+            .next()
+            .ok_or_else(|| format!("missing value for {flag}"))?;
         match flag.as_str() {
             "--rows" => rows = Some(value.parse().map_err(|_| "invalid --rows")?),
             "--repeats" => repeats = value.parse().map_err(|_| "invalid --repeats")?,
@@ -950,7 +1161,10 @@ fn main() -> Result<(), String> {
     let report_path = output.join("succinct-locator-screen.json");
     let json = serde_json::to_vec_pretty(&report).map_err(|error| error.to_string())?;
     fs::write(&report_path, &json).map_err(|error| format!("could not write report: {error}"))?;
-    println!("{}", String::from_utf8(json).map_err(|error| error.to_string())?);
+    println!(
+        "{}",
+        String::from_utf8(json).map_err(|error| error.to_string())?
+    );
     Ok(())
 }
 
@@ -962,6 +1176,15 @@ mod tests {
     fn ptr_hash_rejects_duplicate_source_digests() {
         let key = [42_u64, 99_u64];
         assert!(ptr_hash_keys(&[key, key]).is_err());
+    }
+
+    #[test]
+    fn ptr_hash_adversarial_nonmember_shares_digest_but_fails_exact_identity() {
+        let key = [42_u64, 99_u64];
+        let miss = miss_with_same_ptr_digest(&key, 0);
+        assert_ne!(miss, key);
+        assert_eq!(ptr_hash_key(&miss), ptr_hash_key(&key));
+        assert!(!exact_candidate(&[0, 0, 1], 0, &miss, &[key]).unwrap());
     }
 
     #[test]
@@ -996,14 +1219,8 @@ mod tests {
         let output = tempfile::tempdir().unwrap();
         let filter = vec![0; BinaryFuse8::DESCRIPTOR_LEN];
         for algorithm in [ALGORITHM_PTR_HASH, ALGORITHM_COMPACT_PTR_HASH] {
-            let framed = serialize_candidate(
-                algorithm,
-                1,
-                b"untrusted",
-                &filter,
-                &[0, 0, 1],
-            )
-            .unwrap();
+            let framed =
+                serialize_candidate(algorithm, 1, b"untrusted", &filter, &[0, 0, 1]).unwrap();
             let path = output.path().join(format!("untrusted-{algorithm}.bin"));
             fs::write(&path, framed).unwrap();
             let error = validate_candidate_file(&path).unwrap_err();
@@ -1036,6 +1253,7 @@ mod tests {
         assert!(report.candidates.iter().all(|candidate| {
             candidate.false_negative_count == 0
                 && candidate.exact_false_accept_count == 0
+                && candidate.adversarial_exact_false_accept_count == 0
                 && candidate.total_locator_bytes > 0
         }));
     }

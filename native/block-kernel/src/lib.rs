@@ -75,7 +75,6 @@ fn unpack(data: &[u8], count: usize, width: usize) -> PyResult<Vec<u128>> {
     Ok(values)
 }
 
-
 // The length is already bounded and exact at the public entry point.
 // No unaligned pointer casts, unsafe loads, or reads past the input slice.
 fn unpack_wide(data: &[u8], count: usize, width: usize) -> PyResult<Vec<u128>> {
@@ -85,17 +84,28 @@ fn unpack_wide(data: &[u8], count: usize, width: usize) -> PyResult<Vec<u128>> {
     }
     // Aligned common widths admit a simple fixed-stride loop.
     match width {
-        16 => return Ok(data.chunks_exact(2).map(|b| {
-            u128::from(u16::from_le_bytes([b[0], b[1]]))
-        }).collect()),
-        32 => return Ok(data.chunks_exact(4).map(|b| {
-            u128::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        }).collect()),
-        64 => return Ok(data.chunks_exact(8).map(|b| {
-            u128::from(u64::from_le_bytes(
-                [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]
-            ))
-        }).collect()),
+        16 => {
+            return Ok(data
+                .chunks_exact(2)
+                .map(|b| u128::from(u16::from_le_bytes([b[0], b[1]])))
+                .collect())
+        }
+        32 => {
+            return Ok(data
+                .chunks_exact(4)
+                .map(|b| u128::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+                .collect())
+        }
+        64 => {
+            return Ok(data
+                .chunks_exact(8)
+                .map(|b| {
+                    u128::from(u64::from_le_bytes([
+                        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                    ]))
+                })
+                .collect())
+        }
         _ => {}
     }
     let mask = (1u128 << width) - 1;
@@ -106,10 +116,16 @@ fn unpack_wide(data: &[u8], count: usize, width: usize) -> PyResult<Vec<u128>> {
         let shift = bit % 8;
         let remaining = &data[pos..];
         let lo = if remaining.len() >= 8 {
-            u64::from_le_bytes(
-                [remaining[0], remaining[1], remaining[2], remaining[3],
-                 remaining[4], remaining[5], remaining[6], remaining[7]]
-            )
+            u64::from_le_bytes([
+                remaining[0],
+                remaining[1],
+                remaining[2],
+                remaining[3],
+                remaining[4],
+                remaining[5],
+                remaining[6],
+                remaining[7],
+            ])
         } else {
             let mut tail_bytes = [0u8; 8];
             tail_bytes[..remaining.len()].copy_from_slice(remaining);
@@ -126,7 +142,6 @@ fn unpack_wide(data: &[u8], count: usize, width: usize) -> PyResult<Vec<u128>> {
     }
     Ok(values)
 }
-
 
 // MWPLI1/2 packed locator; same format as Python, with bounded checked access.
 const LOCATOR_HEADER: usize = 22;
@@ -152,15 +167,17 @@ struct LocatorView<'a> {
 fn locator_layout(count: usize, maximum: u64, fingerprint_bytes: usize) -> (usize, usize) {
     let width = (((64 - maximum.leading_zeros() as usize).div_ceil(8)).max(1)).min(8);
     let prefix = (0usize..=2)
-        .min_by_key(|p| {
-            count * (fingerprint_bytes - *p + width) + 4 * ((1usize << (8 * *p)) + 1)
-        })
+        .min_by_key(|p| count * (fingerprint_bytes - *p + width) + 4 * ((1usize << (8 * *p)) + 1))
         .unwrap_or(0);
     (prefix, width)
 }
 
 fn locator_magic(fingerprint_bytes: usize) -> &'static [u8; 8] {
-    if fingerprint_bytes == 4 { b"MWPLI2\0\0" } else { b"MWPLI1\0\0" }
+    if fingerprint_bytes == 4 {
+        b"MWPLI2\0\0"
+    } else {
+        b"MWPLI1\0\0"
+    }
 }
 
 fn put_u32(output: &mut [u8], position: usize, value: usize) {
@@ -168,8 +185,12 @@ fn put_u32(output: &mut [u8], position: usize, value: usize) {
 }
 
 fn write_locator_header(
-    output: &mut [u8], prefix: usize, width: usize, count: usize,
-    maximum: u64, fingerprint_bytes: usize,
+    output: &mut [u8],
+    prefix: usize,
+    width: usize,
+    count: usize,
+    maximum: u64,
+    fingerprint_bytes: usize,
 ) {
     output[..8].copy_from_slice(locator_magic(fingerprint_bytes));
     output[8] = prefix as u8;
@@ -179,7 +200,8 @@ fn write_locator_header(
 }
 
 fn big_endian(data: &[u8]) -> u64 {
-    data.iter().fold(0u64, |value, byte| (value << 8) | u64::from(*byte))
+    data.iter()
+        .fold(0u64, |value, byte| (value << 8) | u64::from(*byte))
 }
 
 impl<'a> LocatorView<'a> {
@@ -210,7 +232,15 @@ impl<'a> LocatorView<'a> {
             return Err(locator_error("invalid locator length"));
         }
         let view = Self {
-            data, prefix, width, fingerprint_bytes, count, maximum, buckets, start, stride,
+            data,
+            prefix,
+            width,
+            fingerprint_bytes,
+            count,
+            maximum,
+            buckets,
+            start,
+            stride,
         };
         if view.offset(0) != 0 || view.offset(buckets) != count {
             return Err(locator_error("invalid locator directory endpoints"));
@@ -279,10 +309,13 @@ impl<'a> LocatorView<'a> {
                 break;
             }
             if result.len() == limit {
-                return Err(locator_error("locator collision bucket exceeds query bound"));
+                return Err(locator_error(
+                    "locator collision bucket exceeds query bound",
+                ));
             }
             let sequence = big_endian(&row[suffix.len()..]);
-            if sequence == 0 || sequence > self.maximum
+            if sequence == 0
+                || sequence > self.maximum
                 || result.last().is_some_and(|last| sequence <= *last)
             {
                 return Err(locator_error("invalid locator sequence"));
@@ -328,7 +361,9 @@ impl<'a> LocatorView<'a> {
         }
         let end = lo;
         if end - first > limit {
-            return Err(locator_error("locator collision bucket exceeds query bound"));
+            return Err(locator_error(
+                "locator collision bucket exceeds query bound",
+            ));
         }
         let wanted = sequence.to_be_bytes();
         let encoded = &wanted[8 - self.width..];
@@ -353,10 +388,14 @@ fn validate_locator(data: &[u8]) -> PyResult<()> {
 
 #[pyfunction]
 fn encode_locator<'py>(
-    py: Python<'py>, rows: &Bound<'py, PyAny>, count: usize,
-    maximum: u64, fingerprint_bytes: usize,
+    py: Python<'py>,
+    rows: &Bound<'py, PyAny>,
+    count: usize,
+    maximum: u64,
+    fingerprint_bytes: usize,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    if count > LOCATOR_MAX_ROWS || maximum > LOCATOR_MAX_SEQUENCE
+    if count > LOCATOR_MAX_ROWS
+        || maximum > LOCATOR_MAX_SEQUENCE
         || !(fingerprint_bytes == 4 || fingerprint_bytes == 8)
     {
         return Err(locator_error("invalid locator dimensions"));
@@ -365,8 +404,12 @@ fn encode_locator<'py>(
     let buckets = 1usize << (8 * prefix);
     let start = LOCATOR_HEADER + 4 * (buckets + 1);
     let stride = fingerprint_bytes - prefix + width;
-    let total = start.checked_add(count.checked_mul(stride)
-        .ok_or_else(|| locator_error("invalid locator dimensions"))?)
+    let total = start
+        .checked_add(
+            count
+                .checked_mul(stride)
+                .ok_or_else(|| locator_error("invalid locator dimensions"))?,
+        )
         .ok_or_else(|| locator_error("invalid locator dimensions"))?;
 
     PyBytes::new_with(py, total, |output| {
@@ -375,14 +418,20 @@ fn encode_locator<'py>(
         let mut boundary = 0usize;
         let mut previous_fingerprint = [0u8; 8];
         let mut previous_sequence = 0u64;
-        for row in rows.try_iter()
+        for row in rows
+            .try_iter()
             .map_err(|_| PyTypeError::new_err("locator rows must be iterable"))?
         {
             let row = row?;
-            let mut pair = row.try_iter()
+            let mut pair = row
+                .try_iter()
                 .map_err(|_| PyTypeError::new_err("locator row must be iterable"))?;
-            let fingerprint = pair.next().ok_or_else(|| locator_error("invalid locator row"))??;
-            let sequence = pair.next().ok_or_else(|| locator_error("invalid locator row"))??;
+            let fingerprint = pair
+                .next()
+                .ok_or_else(|| locator_error("invalid locator row"))??;
+            let sequence = pair
+                .next()
+                .ok_or_else(|| locator_error("invalid locator row"))??;
             if pair.next().transpose()?.is_some() {
                 return Err(locator_error("invalid locator row"));
             }
@@ -391,12 +440,17 @@ fn encode_locator<'py>(
             {
                 return Err(locator_error("invalid locator row"));
             }
-            let fingerprint = fingerprint.downcast::<PyBytes>()
-                .map_err(|_| locator_error("invalid locator row"))?.as_bytes();
-            let sequence: i64 = sequence.extract()
+            let fingerprint = fingerprint
+                .downcast::<PyBytes>()
+                .map_err(|_| locator_error("invalid locator row"))?
+                .as_bytes();
+            let sequence: i64 = sequence
+                .extract()
                 .map_err(|_| locator_error("invalid locator row"))?;
-            if fingerprint.len() != fingerprint_bytes || sequence <= 0
-                || sequence as u64 > maximum || seen >= count
+            if fingerprint.len() != fingerprint_bytes
+                || sequence <= 0
+                || sequence as u64 > maximum
+                || seen >= count
             {
                 return Err(locator_error("invalid locator row"));
             }
@@ -456,17 +510,20 @@ fn locator_candidates(data: &[u8], queries: Vec<Vec<u8>>, limit: usize) -> PyRes
 
 #[pyfunction]
 fn locator_contains_many(
-    data: &[u8], queries: Vec<Vec<u8>>, sequences: Vec<u64>, limit: usize,
+    data: &[u8],
+    queries: Vec<Vec<u8>>,
+    sequences: Vec<u64>,
+    limit: usize,
 ) -> PyResult<Vec<bool>> {
-    if queries.len() > 4096 || queries.len() != sequences.len()
-        || !(1..=4096).contains(&limit)
-    {
+    if queries.len() > 4096 || queries.len() != sequences.len() || !(1..=4096).contains(&limit) {
         return Err(locator_error("invalid locator membership batch"));
     }
     let view = LocatorView::open(data)?;
-    queries.iter().zip(sequences).map(|(fp, sequence)| {
-        view.contains(fp, sequence, limit)
-    }).collect()
+    queries
+        .iter()
+        .zip(sequences)
+        .map(|(fp, sequence)| view.contains(fp, sequence, limit))
+        .collect()
 }
 
 struct LocatorCursor {
@@ -476,12 +533,12 @@ struct LocatorCursor {
 
 impl LocatorCursor {
     fn next(
-        &mut self, view: &LocatorView<'_>, first_sequence: u64,
+        &mut self,
+        view: &LocatorView<'_>,
+        first_sequence: u64,
         last_sequence: u64,
     ) -> PyResult<Option<([u8; 8], u64)>> {
-        while self.bucket < view.buckets
-            && self.index >= view.offset(self.bucket + 1)
-        {
+        while self.bucket < view.buckets && self.index >= view.offset(self.bucket + 1) {
             self.bucket += 1;
         }
         if self.index >= view.count {
@@ -497,10 +554,8 @@ impl LocatorCursor {
         let suffix_bytes = view.fingerprint_bytes - view.prefix;
         let mut fingerprint = [0u8; 8];
         let bucket_bytes = (self.bucket as u64).to_be_bytes();
-        fingerprint[..view.prefix]
-            .copy_from_slice(&bucket_bytes[8 - view.prefix..]);
-        fingerprint[view.prefix..view.fingerprint_bytes]
-            .copy_from_slice(&row[..suffix_bytes]);
+        fingerprint[..view.prefix].copy_from_slice(&bucket_bytes[8 - view.prefix..]);
+        fingerprint[view.prefix..view.fingerprint_bytes].copy_from_slice(&row[..suffix_bytes]);
         let relative = big_endian(&row[suffix_bytes..]);
         if relative == 0 {
             return Err(locator_error("invalid locator sequence"));
@@ -516,9 +571,12 @@ impl LocatorCursor {
 
 #[pyfunction]
 fn merge_locator_segments<'py>(
-    py: Python<'py>, segments: Vec<(Vec<u8>, u64, u64)>, fingerprint_bytes: usize,
+    py: Python<'py>,
+    segments: Vec<(Vec<u8>, u64, u64)>,
+    fingerprint_bytes: usize,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    if segments.len() < 2 || segments.len() > 16
+    if segments.len() < 2
+        || segments.len() > 16
         || !(fingerprint_bytes == 4 || fingerprint_bytes == 8)
     {
         return Err(locator_error("invalid locator merge dimensions"));
@@ -531,19 +589,16 @@ fn merge_locator_segments<'py>(
     let mut expected_first = first_sequence;
     let mut count = 0usize;
     for (data, first, last) in &segments {
-        if *first != expected_first || *first > *last
-            || *last > LOCATOR_MAX_SEQUENCE
-        {
+        if *first != expected_first || *first > *last || *last > LOCATOR_MAX_SEQUENCE {
             return Err(locator_error("invalid locator segment range"));
         }
         let view = LocatorView::open(data)?;
-        if view.fingerprint_bytes != fingerprint_bytes
-            || view.maximum != last - first + 1
-        {
+        if view.fingerprint_bytes != fingerprint_bytes || view.maximum != last - first + 1 {
             return Err(locator_error("invalid locator segment shape"));
         }
         view.validate()?;
-        count = count.checked_add(view.count)
+        count = count
+            .checked_add(view.count)
             .ok_or_else(|| locator_error("invalid locator merge dimensions"))?;
         if count > LOCATOR_MAX_ROWS {
             return Err(locator_error("invalid locator merge dimensions"));
@@ -557,14 +612,21 @@ fn merge_locator_segments<'py>(
     let buckets = 1usize << (8 * prefix);
     let start = LOCATOR_HEADER + 4 * (buckets + 1);
     let stride = fingerprint_bytes - prefix + width;
-    let total = start.checked_add(count.checked_mul(stride)
-        .ok_or_else(|| locator_error("invalid locator merge dimensions"))?)
+    let total = start
+        .checked_add(
+            count
+                .checked_mul(stride)
+                .ok_or_else(|| locator_error("invalid locator merge dimensions"))?,
+        )
         .ok_or_else(|| locator_error("invalid locator merge dimensions"))?;
 
     PyBytes::new_with(py, total, |output| {
         write_locator_header(output, prefix, width, count, maximum, fingerprint_bytes);
         let mut cursors: Vec<LocatorCursor> = (0..views.len())
-            .map(|_| LocatorCursor { index: 0, bucket: 0 })
+            .map(|_| LocatorCursor {
+                index: 0,
+                bucket: 0,
+            })
             .collect();
         let mut heads = Vec::with_capacity(views.len());
         for (index, view) in views.iter().enumerate() {
@@ -619,9 +681,8 @@ fn merge_locator_segments<'py>(
                 .copy_from_slice(&fingerprint[..fingerprint_bytes]);
             previous_sequence = sequence;
             seen += 1;
-            heads[index] = cursors[index].next(
-                &views[index], segments[index].1, segments[index].2,
-            )?;
+            heads[index] =
+                cursors[index].next(&views[index], segments[index].1, segments[index].2)?;
         }
         if heads.iter().any(Option::is_some) {
             return Err(locator_error("locator row count mismatch"));

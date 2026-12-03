@@ -8,10 +8,13 @@ on:
       - "src/marketworld/storage/packed_locator.py"
       - "src/marketworld/storage/segmented_locator.py"
       - "src/marketworld/storage/locator_kernel.py"
+      - "src/marketworld/storage/evidence_reader.py"
+      - "src/marketworld/storage/verified_locator.py"
       - "src/marketworld/benchmarks/native_locator_compare.py"
       - "src/marketworld/benchmarks/locator_compaction_compare.py"
       - "tests/test_native_locator.py"
       - "tests/test_v14_kway_locator.py"
+      - "tests/test_evidence_locator_collisions.py"
       - "tests/test_locator_compaction_compare.py"
   workflow_dispatch:
 concurrency:
@@ -42,7 +45,9 @@ jobs:
       - run: python -c "import glob,os,subprocess,sys; subprocess.check_call([sys.executable,'-m','pip','install',*glob.glob(os.path.join(os.environ['RUNNER_TEMP'],'mw-wheels','*.whl'))])"
       - run: python -c "import marketworld_block_kernel as k; assert k.LOCATOR_API == 2 and k.BLOCK_API == 2"
       - run: ruff check . && mypy && pytest -q
-      - run: MARKETWORLD_BLOCK_KERNEL=rust pytest -q tests/test_event_blocks.py tests/test_archive_next.py
+      - run: >-
+          MARKETWORLD_BLOCK_KERNEL=rust pytest -q tests/test_event_blocks.py
+          tests/test_archive_next.py tests/test_zstd_lifecycle_compare.py
       - run: MARKETWORLD_LOCATOR_KERNEL=rust pytest -q tests/test_packed_locator.py tests/test_native_locator.py tests/test_segmented_locator.py tests/test_locator_acceleration.py tests/test_verified_locator.py
       - run: MARKETWORLD_LOCATOR_KERNEL=rust pytest -q tests/test_v14_kway_locator.py
       - name: Same-source native kernel comparison

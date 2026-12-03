@@ -128,6 +128,24 @@ def test_whole_native_block_differential() -> None:
             ]
 
 
+@pytest.mark.parametrize("backend", ("python", "rust"))
+def test_column_count_limit_is_backend_independent(backend: str) -> None:
+    if backend == "rust":
+        kernel = pytest.importorskip("marketworld_block_kernel")
+    else:
+        kernel = None
+    row = tuple(range(65))
+    with use_kernel(backend), pytest.raises(BlockError, match="invalid block shape"):
+        encode_rows([row], "column", 65)
+    with use_kernel(backend), pytest.raises(BlockError, match="invalid block shape"):
+        decode_rows(b"", 1, 65, "column")
+    if kernel is not None:
+        with pytest.raises(ValueError, match="invalid column block shape"):
+            kernel.encode_columns([row], 65)
+        with pytest.raises(ValueError, match="invalid column block shape"):
+            kernel.decode_columns(b"", 1, 65)
+
+
 def test_native_compact_hex_column_decode_matches_python() -> None:
     kernel = pytest.importorskip("marketworld_block_kernel")
     assert getattr(kernel, "COMPACT_HEX_API", None) == 1
@@ -200,12 +218,17 @@ def test_whole_block_rejects_malformed_columns(backend: str) -> None:
                 decode_rows(U32.pack(len(column)) + column, 3, 1, "column")
 
 
-def test_native_expanded_budget_rejected_before_row_construction() -> None:
-    pytest.importorskip("marketworld_block_kernel")
+@pytest.mark.parametrize("backend", ("python", "rust"))
+def test_expanded_budget_rejected_before_return(backend: str) -> None:
+    if backend == "rust":
+        pytest.importorskip("marketworld_block_kernel")
     # A tiny dictionary compared with its 128 MiB expanded representation.
     blob = b"x" * (1024 * 1024)
     column = b"\x01" + U32.pack(1) + b"\x00" + _scalar(blob)
-    with use_kernel("rust"), pytest.raises(BlockError):
+    with (
+        use_kernel(backend),
+        pytest.raises(BlockError, match="expanded block exceeds input budget"),
+    ):
         decode_rows(U32.pack(len(column)) + column, 128, 1, "column")
 
 

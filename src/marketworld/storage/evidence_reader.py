@@ -38,12 +38,18 @@ WRITABLE_VERSIONS = MIGRATABLE_VERSIONS
 # Bound retained decoded input; this is not a process RSS limit.
 CACHE_RAW_BYTES = 2 * 1024 * 1024
 CACHE_ROWS = 4096
-MAX_COLLISION_BUCKET = 4096
+MAX_COLLISION_BUCKET = 64
 LOCATOR_BATCH_ROWS = 128
 MAX_LOOKUP_BATCH = 512
 MAX_LOOKUP_RESULT_BYTES = 16 * 1024 * 1024
 MAX_LOOKUP_KEY_BYTES = 4096
 MAX_PACKED_LOCATOR_BYTES = 160_262_170
+
+
+def _locator_query_error(_exc: ValueError) -> SealError:
+    return SealError(
+        "sealed fingerprint locator exceeded its query safety budget or failed validation",
+    )
 
 
 class ReceiptBlockCache:
@@ -551,13 +557,16 @@ class EvidenceReader:
         binary_locator = self._binary_locator()
         fingerprint = self._action_fingerprint(participant_id, action_id)
         if binary_locator is not None:
-            if isinstance(binary_locator, (SegmentedLocator, KWaySegmentedLocator)):
-                return binary_locator.contains(
-                    fingerprint, sequence, limit=MAX_COLLISION_BUCKET,
+            try:
+                if isinstance(binary_locator, (SegmentedLocator, KWaySegmentedLocator)):
+                    return binary_locator.contains(
+                        fingerprint, sequence, limit=MAX_COLLISION_BUCKET,
+                    )
+                return sequence in binary_locator.candidates(
+                    fingerprint, limit=MAX_COLLISION_BUCKET,
                 )
-            return sequence in binary_locator.candidates(
-                fingerprint, limit=MAX_COLLISION_BUCKET,
-            )
+            except ValueError as exc:
+                raise _locator_query_error(exc) from exc
         return self.db.execute(
             f"SELECT 1 FROM {self._locator_table} "
             f"WHERE {self._locator_owner_column}=? AND fingerprint=? AND sequence=?",
@@ -585,21 +594,24 @@ class EvidenceReader:
         binary_locator = self._binary_locator()
         if binary_locator is not None:
             if sealed:
-                if isinstance(binary_locator, (SegmentedLocator, KWaySegmentedLocator)):
-                    return all(binary_locator.contains_many(
-                        [
-                            (self._action_fingerprint(pid, aid), sequence)
-                            for pid, aid, sequence in keys
-                        ],
-                        limit=MAX_COLLISION_BUCKET,
-                    ))
-                return all(
-                    sequence in binary_locator.candidates(
-                        self._action_fingerprint(pid, aid),
-                        limit=MAX_COLLISION_BUCKET,
+                try:
+                    if isinstance(binary_locator, (SegmentedLocator, KWaySegmentedLocator)):
+                        return all(binary_locator.contains_many(
+                            [
+                                (self._action_fingerprint(pid, aid), sequence)
+                                for pid, aid, sequence in keys
+                            ],
+                            limit=MAX_COLLISION_BUCKET,
+                        ))
+                    return all(
+                        sequence in binary_locator.candidates(
+                            self._action_fingerprint(pid, aid),
+                            limit=MAX_COLLISION_BUCKET,
+                        )
+                        for pid, aid, sequence in keys
                     )
-                    for pid, aid, sequence in keys
-                )
+                except ValueError as exc:
+                    raise _locator_query_error(exc) from exc
             return all(
                 self.sealed_action_sequence(pid, aid) is None
                 for pid, aid, _ in keys
@@ -672,19 +684,22 @@ class EvidenceReader:
         binary_locator = self._binary_locator()
         fingerprint = self._action_fingerprint(participant_id, action_id)
         if binary_locator is not None:
-            return self._resolve_fingerprint(
-                participant_id, action_id, fingerprint,
-                binary_locator.candidates(
+            try:
+                locator_candidates = binary_locator.candidates(
                     fingerprint, limit=MAX_COLLISION_BUCKET,
-                ),
+                )
+            except ValueError as exc:
+                raise _locator_query_error(exc) from exc
+            return self._resolve_fingerprint(
+                participant_id, action_id, fingerprint, locator_candidates,
             )
-        candidates = self.db.execute(
+        candidate_rows = self.db.execute(
             f"SELECT sequence FROM {self._locator_table} "
             f"WHERE {self._locator_owner_column}=? AND fingerprint=? ORDER BY sequence",
             (self._locator_owner, fingerprint),
         )
         return self._resolve_fingerprint(
-            participant_id, action_id, fingerprint, (int(row[0]) for row in candidates),
+            participant_id, action_id, fingerprint, (int(row[0]) for row in candidate_rows),
         )
 
     def _resolve_fingerprint(
@@ -920,10 +935,13 @@ class EvidenceReader:
             elif self._binary_locator() is not None:
                 binary_locator = self._binary_locator()
                 assert binary_locator is not None
-                candidates = binary_locator.candidates(
-                    self._action_fingerprint(pid, aid),
-                    limit=MAX_COLLISION_BUCKET,
-                )
+                try:
+                    candidates = binary_locator.candidates(
+                        self._action_fingerprint(pid, aid),
+                        limit=MAX_COLLISION_BUCKET,
+                    )
+                except ValueError as exc:
+                    raise _locator_query_error(exc) from exc
                 hint_sequence = min(candidates, default=self.head + 1)
                 positions[(pid, aid)] = hint_sequence
                 continue
