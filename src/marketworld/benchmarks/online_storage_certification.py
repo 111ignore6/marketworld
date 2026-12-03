@@ -28,11 +28,12 @@ from marketworld.storage.hybrid_recovery import recover_hybrid
 
 STAGES = ("generate", "seal-v10", "seal-v11")
 SAMPLE_INTERVAL = 0.1
+FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
 
 
 def _file_family(path: Path) -> dict[str, int]:
     family: dict[str, int] = {}
-    for suffix in ("", "-wal", "-shm", "-journal"):
+    for suffix in FILE_FAMILY_SUFFIXES:
         member = path.with_name(path.name + suffix)
         try:
             family[member.name] = member.stat().st_size
@@ -82,8 +83,12 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
             omit_locator_run_id=omit_locator_run_id,
         )
         build_seconds = time.perf_counter() - build_started
-        if build.get("version") != version:
-            raise RuntimeError("online candidate was built with the wrong locator schema")
+        if (
+            build.get("version") != version
+            or build.get("exact_raw_evidence_match") is not True
+            or build.get("exact_metadata_match") is not True
+        ):
+            raise RuntimeError("online candidate failed exact source evidence checks")
 
         writer_open_started = time.perf_counter()
         with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
@@ -111,6 +116,8 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
             "schema_version": version,
             "online_seal_verified": True,
             "exact_independent_v8_state_match": True,
+            "exact_raw_evidence_match": True,
+            "exact_metadata_match": True,
             "source_bytes_unchanged": True,
             "head_sequence": head,
             "build_seconds": build_seconds,
@@ -120,12 +127,11 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
             "file_family": _file_family(candidate),
             "retained_file_family_bytes": _family_bytes(candidate),
             "sealed_blocks": seal.get("new_blocks"),
-            "candidate_writable": True,
         }
         # Keep the V11 result for final inspection. The V10 arm is a control;
         # remove its synthetic database after its measured size is recorded.
         if version == FINGERPRINT_VERSION:
-            for suffix in ("", "-wal", "-shm", "-journal"):
+            for suffix in FILE_FAMILY_SUFFIXES:
                 member = candidate.with_name(candidate.name + suffix)
                 if member.exists():
                     member.unlink()
@@ -183,9 +189,14 @@ def certify(
         raise ValueError("identifiers must be short or long")
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
+    stage_order = (
+        ("generate", "seal-v11", "seal-v10")
+        if platform.system() == "Windows"
+        else STAGES
+    )
     stages = {
         stage: _run_stage(stage, root, pairs, identifiers)
-        for stage in STAGES
+        for stage in stage_order
     }
     generated = stages["generate"]["result"]
     v8_bytes = int(generated["file_family_bytes"])
@@ -201,6 +212,9 @@ def certify(
     }
     million_scale = pairs == 500_000
     gates = {
+        "v10_online_full_prefix_le_50pct_of_v8": (
+            int(arms["v10"]["retained_file_family_bytes"]) <= v8_bytes * 0.5
+        ),
         "v11_online_file_family_le_20pct_of_v8": (
             int(arms["v11"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
         ),
@@ -228,6 +242,7 @@ def certify(
             "fills": int(generated["fills"]),
             "head_sequence": int(generated["head_sequence"]),
             "identifiers": identifiers,
+            "live_state_fingerprint": generated["live_state_fingerprint"],
         },
         "v8_source_file_family_bytes": v8_bytes,
         "file_family_reduction_percent_vs_v8": reductions,
@@ -242,6 +257,8 @@ def certify(
             "hashless range blocks and the normal FULL/DELETE writer settings.",
             "Each candidate starts with only the first committed sequence sealed; "
             "the supported GroupWriter seals the complete remaining history online.",
+            "This fixed matched-pair workload is a focused seal/size probe, not the "
+            "complete workload matrix required for overall V10 acceptance.",
             "The V11 writer path is exercised at full history scale; existing small-scale "
             "tests separately cover appending new actions, idempotency and rollback.",
             "The source is independently recovered and byte-checked before and after "
@@ -250,6 +267,8 @@ def certify(
             "in the private workspace. Artifacts contain JSON reports only.",
             "Workspace bytes are sampled every 100 ms and are a lower bound; they include "
             "the V8 source and V11 candidate. File-family bytes include main/WAL/SHM/journal.",
+            "There is one storage sample per arm. Arm order is reversed on Windows; "
+            "seal-time differences are exploratory and are not a throughput conclusion.",
             "This certifies full-prefix online sealing, not million-action V11 ingestion "
             "or crash recovery; those remain separate gates.",
         ],

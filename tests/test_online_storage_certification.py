@@ -20,6 +20,8 @@ def test_v11_online_full_prefix_seal_matches_v8(
     assert report["arms"]["v10"]["exact_independent_v8_state_match"] is True
     assert report["arms"]["v11"]["online_seal_verified"] is True
     assert report["arms"]["v11"]["exact_independent_v8_state_match"] is True
+    assert report["arms"]["v11"]["exact_raw_evidence_match"] is True
+    assert report["arms"]["v11"]["exact_metadata_match"] is True
     assert report["arms"]["v11"]["source_bytes_unchanged"] is True
     assert report["arms"]["v11"]["schema_version"] == 11
     assert (tmp_path / "online-storage" / "online-v11.sqlite3").is_file()

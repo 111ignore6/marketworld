@@ -1,5 +1,8 @@
 name: online-storage-certification
 on:
+  push:
+    branches: ["work/storage-next"]
+    paths: [".github/benchmark-requests/online-storage-certification.txt"]
   workflow_dispatch:
     inputs:
       pairs:
@@ -43,7 +46,7 @@ jobs:
           tests/test_v11_online.py tests/test_hybrid_recovery.py
       - name: Certify full-prefix V11 online sealing
         env:
-          PAIRS: ${{ inputs.pairs || 500000 }}
+          PAIRS: ${{ github.event_name == 'push' && '500000' || format('{0}', inputs.pairs) }}
           IDENTIFIERS: ${{ inputs.identifiers || 'long' }}
         run: >-
           python -u -m marketworld.benchmarks.online_storage_certification
