@@ -24,4 +24,3 @@ def test_v11_online_full_prefix_seal_matches_v8(
     assert report["arms"]["v11"]["schema_version"] == 11
     assert (tmp_path / "online-storage" / "online-v11.sqlite3").is_file()
     assert not (tmp_path / "online-storage" / "online-v10.sqlite3").exists()
-
