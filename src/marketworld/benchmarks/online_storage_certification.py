@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from hashlib import sha512
 from pathlib import Path
 from threading import RLock
@@ -244,7 +244,10 @@ def _commands_for_pair(
 
 def _commit_online_actions(
     writer: GroupWriter, pairs: int, buyer_token: str, seller_token: str, identifiers: str,
+    *, start_pair: int = 0,
 ) -> tuple[int, int]:
+    if pairs < 0 or start_pair < 0:
+        raise ValueError("online action pair range must be non-negative")
     commands: list[Submit] = []
     actions = fills = 0
 
@@ -257,7 +260,7 @@ def _commit_online_actions(
         fills += sum(len(receipt.trades) for receipt in receipts)
         commands.clear()
 
-    for index in range(pairs):
+    for index in range(start_pair, start_pair + pairs):
         commands.extend(_commands_for_pair(index, buyer_token, seller_token, identifiers))
         if len(commands) == MAX_GROUP_ACTIONS:
             commit_pending()
@@ -266,9 +269,17 @@ def _commit_online_actions(
     return actions, fills
 
 
-def _incremental_vacuum(path: Path) -> dict[str, int | float]:
+def _incremental_vacuum(
+    path: Path, *, connection: sqlite3.Connection | None = None,
+) -> dict[str, int | float]:
     before_bytes = path.stat().st_size
-    with closing(sqlite3.connect(path, isolation_level=None)) as db:
+    if connection is not None and connection.in_transaction:
+        raise RuntimeError("incremental vacuum requires an idle SQLite connection")
+    context = (
+        closing(sqlite3.connect(path, isolation_level=None))
+        if connection is None else nullcontext(connection)
+    )
+    with context as db:
         auto_vacuum = int(db.execute("PRAGMA auto_vacuum").fetchone()[0])
         if auto_vacuum != 2:
             raise RuntimeError("online candidate lacks incremental-vacuum support")
@@ -295,6 +306,16 @@ def _incremental_vacuum(path: Path) -> dict[str, int | float]:
         "free_pages_after": remaining_free,
         "passes": passes,
     }
+
+
+def _seal_online_prefix(
+    writer: GroupWriter, through_sequence: int,
+) -> dict[str, int | bool | bytes]:
+    return writer.seal(
+        through_sequence=through_sequence, block_rows=1024, codec="zstd-19",
+        omit_chain_hashes=True, compact_hex_identifiers=True,
+        reference_trade_order_ids=True,
+    )
 
 
 def _run_online_arm(
@@ -328,12 +349,49 @@ def _run_online_arm(
             bootstrap.with_name(bootstrap.name + suffix).unlink(missing_ok=True)
 
         write_started = time.perf_counter()
+        first_seal: dict[str, int | bool | bytes] | None = None
+        first_seal_seconds = 0.0
+        first_vacuum: dict[str, int | float] = {
+            "bytes_before": candidate.stat().st_size,
+            "bytes_after": candidate.stat().st_size,
+            "bytes_reclaimed": 0,
+            "free_pages_before": 0,
+            "free_pages_after": 0,
+            "passes": 0,
+            "seconds": 0.0,
+        }
+        first_pairs = (
+            max(1, min(pairs - 1, pairs * SEAL_FRACTION_PERCENT // 100))
+            if pairs >= 2 else pairs
+        )
         with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
             writer._batch_absence = True
-            actions, fills = _commit_online_actions(
-                writer, pairs, buyer_token, seller_token, identifiers,
-            )
-        write_seconds = time.perf_counter() - write_started
+            if 0 < first_pairs < pairs:
+                first_actions, first_fills = _commit_online_actions(
+                    writer, first_pairs, buyer_token, seller_token, identifiers,
+                )
+                boundary = initial_head + first_actions
+                seal_started = time.perf_counter()
+                first_seal = _seal_online_prefix(writer, boundary)
+                first_seal_seconds = time.perf_counter() - seal_started
+                vacuum_started = time.perf_counter()
+                first_vacuum = _incremental_vacuum(
+                    candidate, connection=writer._store._connection,
+                )
+                first_vacuum["seconds"] = time.perf_counter() - vacuum_started
+                second_actions, second_fills = _commit_online_actions(
+                    writer, pairs - first_pairs, buyer_token, seller_token, identifiers,
+                    start_pair=first_pairs,
+                )
+                actions, fills = first_actions + second_actions, first_fills + second_fills
+            else:
+                actions, fills = _commit_online_actions(
+                    writer, pairs, buyer_token, seller_token, identifiers,
+                )
+        write_seconds = (
+            time.perf_counter() - write_started
+            - first_seal_seconds - float(first_vacuum["seconds"])
+        )
         if actions != pairs * 2 or fills != pairs:
             raise RuntimeError("online V10 workload shape differs")
 
@@ -358,28 +416,22 @@ def _run_online_arm(
         hot_rows = head - initial_head
         if hot_rows < 2:
             raise RuntimeError("online V10 run has no hot suffix")
-        boundary = initial_head + max(1, hot_rows * SEAL_FRACTION_PERCENT // 100)
-        boundary = min(boundary, head - 1)
+        if first_seal is None:
+            boundary = initial_head + max(1, hot_rows * SEAL_FRACTION_PERCENT // 100)
+            boundary = min(boundary, head - 1)
+            seal_started = time.perf_counter()
+            with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
+                first_seal = _seal_online_prefix(writer, boundary)
+            first_seal_seconds = time.perf_counter() - seal_started
+            vacuum_started = time.perf_counter()
+            first_vacuum = _incremental_vacuum(candidate)
+            first_vacuum["seconds"] = time.perf_counter() - vacuum_started
+        if first_seal is None:
+            raise RuntimeError("online V10 first seal did not run")
 
         seal_started = time.perf_counter()
         with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
-            first_seal = writer.seal(
-                through_sequence=boundary, block_rows=1024, codec="zstd-19",
-                omit_chain_hashes=True, compact_hex_identifiers=True,
-                reference_trade_order_ids=True,
-            )
-        first_seal_seconds = time.perf_counter() - seal_started
-        vacuum_started = time.perf_counter()
-        first_vacuum = _incremental_vacuum(candidate)
-        first_vacuum["seconds"] = time.perf_counter() - vacuum_started
-
-        seal_started = time.perf_counter()
-        with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
-            final_seal = writer.seal(
-                through_sequence=head, block_rows=1024, codec="zstd-19",
-                omit_chain_hashes=True, compact_hex_identifiers=True,
-                reference_trade_order_ids=True,
-            )
+            final_seal = _seal_online_prefix(writer, head)
         final_seal_seconds = time.perf_counter() - seal_started
         vacuum_started = time.perf_counter()
         final_vacuum = _incremental_vacuum(candidate)
@@ -403,6 +455,8 @@ def _run_online_arm(
         "online_write_verified": True,
         "group_max_actions": MAX_GROUP_ACTIONS,
         "batch_absence_prefetch": True,
+        "seal_schedule": "write-and-seal-first-half-before-second-half",
+        "first_seal_through_sequence": int(first_seal["sealed_through"]),
         "online_seal_verified": (
             first_seal.get("verified") is True and final_seal.get("verified") is True
         ),

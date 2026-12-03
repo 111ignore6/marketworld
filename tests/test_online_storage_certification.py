@@ -89,6 +89,10 @@ def test_v10_v11_v13_online_full_prefix_seal_matches_v8(
     assert report["range_block_version"] == expected_range_version
     assert report["range_codec"] == "zstd-19"
     assert report["arms"]["v10"]["exact_independent_v8_state_match"] is True
+    for arm in ("v10", "v11", "v13"):
+        online = report["arms"][arm]
+        assert online["seal_schedule"] == "write-and-seal-first-half-before-second-half"
+        assert 0 < online["first_seal_through_sequence"] < report["workload"]["head_sequence"]
     assert report["arms"]["v11"]["online_seal_verified"] is True
     assert report["arms"]["v11"]["exact_independent_v8_state_match"] is True
     assert report["arms"]["v11"]["exact_raw_evidence_match"] is True

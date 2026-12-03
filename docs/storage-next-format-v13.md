@@ -53,8 +53,11 @@ V12 on-disk layouts are unchanged.
 The hosted online certification compares the same deterministic market stream
 through V10, V11, and V13 on Windows and Linux, for short and high-entropy
 identifiers. It requires FULL/DELETE durability, 256-action writer groups,
-balanced audited sealing, exact independent recovery, unchanged V8 source
-bytes, and a sampled workspace no larger than 1 GB. Each retained candidate
+and full audited sealing of the first half before writing the second half,
+followed by a full audited seal through the final head. This schedule bounds
+the live hot suffix without adding more full-history seal passes. It also
+requires exact independent recovery, unchanged V8 source bytes, and a sampled
+workspace no larger than 1 GB. Each retained candidate
 must be no larger than 20% of the matched V8 database file family. The report
 also records segment count, retained packed bytes, cumulative packed bytes
 encoded during sealing, peak RSS, and recovery time so the storage win can be
