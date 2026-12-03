@@ -67,10 +67,12 @@
 ## 检查点存储算法迭代（2026-12-03）
 
 - 增加可选 `zstd-json-v1` 检查点编码；安装 Storage Next 的 Zstandard 依赖时，新检查点使用 Zstd level 3，缺少依赖时仍写旧 `zlib-json-v1`。旧、新两种压缩标签都可恢复。新格式含版本标记、展开长度和 Zstd 校验和；流式编码先计数并声明精确 JSON 输入长度，让 Zstandard 按实际快照选择窗口；读取端独立检查 frame 声明并限制 64 MiB 展开/窗口，拒绝截断和尾随数据。
-- 对一份已有 10,000 动作 V13 长 ID 合成数据库中的两个检查点做只读、五轮交替压缩测试。Zlib 共 384,787 B；Zstd level 3 为 360,308 B（检查点 blob 少 6.36%），编码中位数 8.78 ms 对 22.38 ms，解码 1.22 ms 对 2.11 ms，所有候选精确恢复状态且源数据库 SHA-256 未变。level 19 把两 blob 减少 20.36%，但编码中位数 75.14 ms，故默认选择 level 3。原始数据见 [`storage-lab-checkpoint-codec-20261203.json`](storage-lab-checkpoint-codec-20261203.json)。
+- 对一份 10,000 动作 V13 长 ID 合成数据库中的两个检查点做最终实现的只读、五轮交替压缩测试。Zlib 共 384,789 B；Zstd level 3 为 360,316 B（检查点 blob 少 6.36%），编码中位数 9.89 ms 对 21.56 ms，解码 0.97 ms 对 2.06 ms，所有候选精确恢复状态且源数据库 SHA-256 未变。level 19 把两 blob 减少 20.36%，但编码中位数 50.97 ms，故默认选择 level 3。原始数据见 [`storage-lab-checkpoint-codec-20261203.json`](storage-lab-checkpoint-codec-20261203.json)。
 - 新 codec 已纳入一次 Windows 10,000 动作长 ID V8/V10/V11/V13 本机完整写入、封存和独立恢复筛选。V8 6,758,400 B；V10 1,613,824 B（减少 76.12%）；V11 1,441,792 B（减少 78.67%）；V13 1,327,104 B（减少 80.36%）。原始证据、元数据、恢复状态和 V8 源字节均精确匹配。每臂只测一次，不能作为吞吐因果比较；V10/V11 未达 80%，百万级 Windows/Linux 认证仍是门槛。运行产物只留在 `D:\Temp`，仓库仅收录不含数据库内容的压缩筛选 JSON。
 - 将 Zstandard 写入改为声明精确的 JSON 输入长度、读取端检查 frame 声明后，再次运行同条件 10,000 动作长 ID 认证。四个 arm 的文件大小与前次一致，V8/V10/V11/V13 均通过原始证据、元数据、独立状态及源文件不变检查；状态指纹完全一致。三个候选阶段采样工作区峰值为 17,649,068–17,693,290 B。仍是单次本机筛选，不替代百万级跨平台认证，也不证明稳定吞吐差异。筛选 JSON 与合成数据库留在 `D:\Temp`，未加入版本库。
-- 定向 checkpoint/recovery 测试 17 项通过。接入 Zstandard 后，完整 Windows 测试发现 profiler 仍假设 zlib；现已按存储 codec 统计规范 JSON 展开长度，并在 profile v10 中报告 codec。写入端先计数并声明准确帧长，读取端依据实际 Zstandard frame 元数据强制执行 64 MiB 窗口上限；另加入超限窗口拒绝回归。当前代码全量测试 629 项通过、22 项因未构建 Rust 扩展跳过、1 项 Starlette/HTTPX 弃用警告；Ruff、143 个源文件的 Mypy 检查和 `git diff --check` 均通过。提交后的双平台质量 CI 待运行。
+- 定向 checkpoint/recovery 测试 17 项通过。接入 Zstandard 后，完整 Windows 测试发现 profiler 仍假设 zlib；现已按存储 codec 统计规范 JSON 展开长度，并在 profile v10 中报告 codec。写入端先计数并声明准确帧长，读取端依据实际 Zstandard frame 元数据强制执行 64 MiB 窗口上限；另加入超限窗口与校验和破坏回归。当前代码全量测试 629 项通过、22 项因未构建 Rust 扩展跳过、1 项 Starlette/HTTPX 弃用警告；Ruff、143 个源文件的 Mypy 检查和 `git diff --check` 均通过。双平台质量 CI [47076023950](https://github.com/111ignore6/marketworld/actions/runs/47076023950) 已通过。
 - PtrHash/MPHF 上游研究记录见 [`storage-mphf-research-2026-12-03.md`](storage-mphf-research-2026-12-03.md)。它仍是独立索引原型候选，不能单独满足整库 80% 缩减目标；后续继续围绕较大的封存事件块与检查点实测空间、生命周期耗时和峰值内存。
 
-代码提交：`cf752b5484e21fe0c255472b070d073fda2f7861`（`perf(storage): route locator checks by sequence`）。该提交只修复并加速 V13 anchored locator 校验，不改变持久化格式，不改变 SQLite durability，也不把 V13 提升为权威存储。V10/V11/V13 的百万级 80% 文件族减量与 1 GB 工作区认证仍未完成。
+此前 locator 校验提交：`cf752b5484e21fe0c255472b070d073fda2f7861`（`perf(storage): route locator checks by sequence`）。它只修复并加速 V13 anchored locator 校验，不改变持久化格式、SQLite durability 或 V8 权威状态。
+
+本轮检查点 codec 提交：`b02e9d9507598fee65af372a73e5266a7fee006b`（`feat(checkpoints): add bounded zstandard snapshots`），已推送到 `work/storage-next`；Linux/Windows 质量 CI 均通过。V10/V11/V13 的百万级 80% 文件族减量与 1 GB 工作区认证仍未完成。

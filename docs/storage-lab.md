@@ -349,20 +349,20 @@ same checkpoint state, and the source database hash did not change.
 
 | Codec | Two blobs | Change vs zlib | Median encode/checkpoint | Median decode/checkpoint |
 |---|---:|---:|---:|---:|
-| zlib JSON level 6 | 384,787 B | baseline | 22.38 ms | 2.11 ms |
-| Zstandard JSON level 3 | 360,308 B | -6.36% | 8.78 ms | 1.22 ms |
-| Zstandard JSON level 9 | 355,889 B | -7.51% | 14.32 ms | 1.22 ms |
-| Zstandard JSON level 19 | 306,441 B | -20.36% | 75.14 ms | 1.28 ms |
+| zlib JSON level 6 | 384,789 B | baseline | 21.56 ms | 2.06 ms |
+| Zstandard JSON level 3 | 360,316 B | -6.36% | 9.89 ms | 0.97 ms |
+| Zstandard JSON level 9 | 355,883 B | -7.51% | 13.81 ms | 1.00 ms |
+| Zstandard JSON level 19 | 306,439 B | -20.36% | 50.97 ms | 0.99 ms |
 
 The writer now selects level 3 when the optional Storage Next Zstandard package
-is installed: this sample made it 2.55x faster than zlib while also shrinking
+is installed: this sample made it 2.18x faster than zlib while also shrinking
 the retained blobs. Older zlib checkpoints remain readable. The new
 `zstd-json-v1` blob carries a versioned raw-size header and a checksummed
 Zstandard frame; decoding enforces the 64 MiB output/window bound and rejects
 trailing data. Stream encoding declares the exact JSON input size, allowing
 Zstandard to choose a matching frame window within the reader's 64 MiB bound.
 Without the optional package, new checkpoints continue using zlib. Level 19
-saves more retained space but costs 3.36x the level-6 zlib encode time, so it
+saves more retained space but costs 2.36x the level-6 zlib encode time, so it
 is not the default.
 
 This is a checkpoint-blob result, not a rebuilt SQLite file or full recovery
