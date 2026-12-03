@@ -1,0 +1,45 @@
+name: succinct-locator-screen
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths: [".github/benchmark-requests/succinct-locator-screen.txt"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  screen:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        rows: [10000, 1000000]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path native/succinct-locator-lab/Cargo.toml --all -- --check
+      - name: Run Rust unit and property checks
+        run: cargo test --manifest-path native/succinct-locator-lab/Cargo.toml
+      - name: Build and screen succinct locator candidates
+        run: >-
+          cargo run --release --manifest-path native/succinct-locator-lab/Cargo.toml --
+          --rows ${{ matrix.rows }} --repeats 5
+          --output runtime/succinct-locator-lab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: succinct-locator-${{ matrix.os }}-${{ matrix.rows }}
+          path: |
+            runtime/succinct-locator-lab/*.json
+            runtime/succinct-locator-lab/*.bin
+            native/succinct-locator-lab/Cargo.lock
+          if-no-files-found: warn
+          retention-days: 7

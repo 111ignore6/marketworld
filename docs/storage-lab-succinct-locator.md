@@ -1,0 +1,44 @@
+# Storage lab: succinct locators and membership filters
+
+## Status
+
+This remains an isolated benchmark lab. None of the candidate crates are runtime dependencies of MarketWorld, and no candidate has passed the million-action cross-platform screen yet.
+
+## Acceptance goal
+
+The storage target is at least 80% less persisted storage than a matched V8 run, with identical durable actions, evidence, recovery state, safety guarantees, and workload. A smaller locator by itself does not meet that goal: the acceptance metric is the complete persisted database footprint under the matched online certification workload.
+
+The current local 10,000-action long-ID result is V10 1,613,824 B versus V8 6,758,400 B (76.12% smaller), and V13 1,327,104 B (80.36% smaller). This is one Windows run and is useful for storage screening only; it is not throughput evidence or million-action certification. The older 4,000-action result reporting 11.9% smaller used an earlier code snapshot and workload, so it should not be compared as if it were the same experiment. See [the iteration record](iteration-storage-depth-2026-12-03.md) and [the historical baseline](performance-baseline.md).
+
+## Candidate technologies
+
+The lab screens three on-disk locator compositions against the V13 packed locator byte formula:
+
+1. `ph` FMPHGO plus a 24-bit slot-to-sequence map.
+2. `ph` PHast plus an Xor8 negative prefilter plus the same map.
+3. `ph` PHast plus a BinaryFuse8 negative prefilter plus the same map.
+
+`ph` documents PHast below 2 bits/key and FMPHGO around 2.1 bits/key, with constant-time expected lookup. PHast/FMPHGO membership alone is not an existence proof for absent keys: each candidate therefore validates the full 128-bit source key after resolving its sequence. The filter can only skip definite misses; false positives still go through exact evidence comparison. [ph crate documentation](https://docs.rs/ph/latest/ph/).
+
+Binary Fuse is the newer filter variant screened alongside Xor8. Its immutable layout exposes a compact descriptor and fingerprint buffer, which makes a borrowed or memory-mapped reader possible without deserializing a heap-owned filter. Both filter variants are only accelerators; neither is allowed to replace the exact identity check. [xorf BinaryFuse8 documentation](https://docs.rs/xorf/latest/xorf/struct.BinaryFuse8.html), [xorf filter reference API](https://docs.rs/xorf/latest/xorf/trait.FilterRef.html).
+
+Ribbon filters are the next candidate after this compile-and-correctness pass. The `pleat` crate advertises a cache-window construction path and roughly 7.6 bits/key at roughly 0.8% false positives; those are upstream numbers, not MarketWorld results. Screen its build memory, serialized bytes, and exact-check query latency before considering integration. [pleat documentation](https://docs.rs/pleat/latest/pleat/).
+
+## Screen contract
+
+- Synthetic deterministic 128-bit keys only; no user data, database files, credentials, or secrets are uploaded.
+- Test rows are 10,000 and 1,000,000 on Linux and Windows. A separate 10,000,000-row run remains gated on one-million results and measured runner memory.
+- Report serialized locator bytes including its versioned frame, SHA-256, filter, and sequence map; report MPH, filter, and map sizes separately.
+- Report construction, map construction, library serialize/reload, full artifact write/validation, positive and negative median query latency, candidate checks, and exact false accepts/misses separately.
+- Reopen each artifact, verify its checksum and dimensions, replay all source keys and an equal-sized absent-key set, and require zero false negatives and zero exact false accepts.
+- These figures cover the locator only. Do not present their reduction as total database reduction.
+
+## Rejected compression screen
+
+On the 10,000-action long-ID sample, joining separately compressed timeline and trades into one Zstandard frame increased stored block bytes from 821,507 B to 821,899 B (+392 B, +0.0477%). That small sample does not justify changing the current per-stream framing; the direction is rejected unless a larger realistic workload demonstrates a repeatable benefit.
+
+Training a Zstandard dictionary was also screened read-only against that same V8 synthetic database. On 101 blocks of 100 actions, an 8 KiB dictionary plus its payload reduced total block bytes 2.76% and restored every block exactly. With the production-shaped 11 blocks of about 1,000 actions, training on the first eight blocks gave only 0.26% net reduction with a 1 KiB dictionary; 8 KiB and 16 KiB dictionaries increased total bytes by 0.02% and 0.60%. Dictionary construction took 27–43 ms in this local run. The 1,000-action layout is the relevant result, so dictionary compression is not a current format candidate; retain it for a held-out million-action screen only if that workload supplies a more representative training corpus.
+
+## Integration gate
+
+Do not replace V13 with a candidate based on its locator size alone. Require the full V8/V10/V11/V13 lifecycle certification and exact recovery checks, and measure query latency, construction time, peak memory, append/update cost, cross-platform byte stability, and crash recovery. Static MPHF/filter snapshots may fit sealed ranges; the online append path must keep bounded cost and recover atomically as new actions arrive.
