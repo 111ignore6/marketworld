@@ -18,6 +18,7 @@ from marketworld.storage.compact_locator import (
 from marketworld.storage.compact_locator import (
     RUN_SLOT_DIRECTORY_DDL,
     RUN_SLOT_ROWS_DDL,
+    SINGLE_RUN_ROW_LOCATOR_DDL,
     SINGLE_RUN_VIEW_DDL,
 )
 from marketworld.storage.compact_locator import (
@@ -55,6 +56,7 @@ def build_hybrid_direct(
     reference_trade_order_ids: bool = False,
     segmented_locator: bool = False,
     run_slot_locator: bool = False,
+    single_run_row_locator: bool = False,
     kway_locator_fanout: int | None = None,
     vacuum_candidate: bool = False,
 ) -> dict[str, object]:
@@ -66,6 +68,9 @@ def build_hybrid_direct(
     if type(run_slot_locator) is bool and run_slot_locator:
         omit_chain_hashes = True
         compact_hex_identifiers = True
+    if type(single_run_row_locator) is bool and single_run_row_locator:
+        omit_chain_hashes = True
+        compact_hex_identifiers = True
     if (
         type(through_sequence) is not int or through_sequence < 1
         or type(block_rows) is not int or not 1 <= block_rows <= 16384
@@ -74,6 +79,7 @@ def build_hybrid_direct(
         or type(reference_trade_order_ids) is not bool
         or type(segmented_locator) is not bool
         or type(run_slot_locator) is not bool
+        or type(single_run_row_locator) is not bool
         or (kway_locator_fanout is not None and (
             type(kway_locator_fanout) is not int or kway_locator_fanout not in (4, 8, 16)
         ))
@@ -82,9 +88,14 @@ def build_hybrid_direct(
         or (segmented_locator and (not compact or omit_locator_run_id))
         or (kway_locator_fanout is not None and (
             not compact or omit_locator_run_id or segmented_locator or run_slot_locator
+            or single_run_row_locator
         ))
         or (run_slot_locator and (
-            not compact or omit_locator_run_id or segmented_locator
+            not compact or omit_locator_run_id or segmented_locator or single_run_row_locator
+            or not omit_chain_hashes or not compact_hex_identifiers
+        ))
+        or (single_run_row_locator and (
+            not compact or omit_locator_run_id or segmented_locator or run_slot_locator
             or not omit_chain_hashes or not compact_hex_identifiers
         ))
     ):
@@ -143,6 +154,8 @@ def build_hybrid_direct(
                 elif run_slot_locator:
                     target.execute(RUN_SLOT_DIRECTORY_DDL)
                     target.execute(RUN_SLOT_ROWS_DDL)
+                elif single_run_row_locator:
+                    target.execute(SINGLE_RUN_ROW_LOCATOR_DDL)
                 elif segmented_locator:
                     target.execute(SEGMENTED_LOCATOR_DDL)
                 elif kway_locator_fanout is not None:
@@ -177,7 +190,7 @@ def build_hybrid_direct(
                         reference_trade_order_ids=reference_trade_order_ids,
                         identity_sink=locator_keys
                         if segmented_locator or kway_locator_fanout is not None else None,
-                        omit_run_id=run_slot_locator,
+                        omit_run_id=run_slot_locator or single_run_row_locator,
                     )
                     block_values = astuple(block)
                     with profile_stage("sqlite_write") as sample:
@@ -254,6 +267,12 @@ def build_hybrid_direct(
                             ((action_locator.action_fingerprint(pid, aid), seq)
                              for _, pid, aid, seq in keys),
                         )
+                    elif single_run_row_locator:
+                        target.executemany(
+                            "INSERT INTO sealed_action_fingerprint_single VALUES (?,?)",
+                            ((action_locator.action_fingerprint(pid, aid), seq)
+                             for _, pid, aid, seq in keys),
+                        )
                     elif compact:
                         target.executemany(
                             "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
@@ -282,6 +301,7 @@ def build_hybrid_direct(
                     action_locator.K_WAY_SINGLE_RUN_VERSION
                     if kway_locator_fanout is not None else
                     action_locator.RUN_SLOT_LOCATOR_VERSION if run_slot_locator else
+                    action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION if single_run_row_locator else
                     action_locator.SINGLE_RUN_FINGERPRINT_VERSION if omit_locator_run_id
                     else action_locator.FINGERPRINT_VERSION if compact else 9
                 )
@@ -325,7 +345,8 @@ def build_hybrid_direct(
         "source_retained": True, "production_compatible": False,
         "construction": "direct-single-run", "version": version,
         "range_block_version": (
-            6 if run_slot_locator and range_block_version_counts.get("6", 0) else
+            6 if (run_slot_locator or single_run_row_locator)
+            and range_block_version_counts.get("6", 0) else
             COMPACT_ACTION_HEX_VERSION if reference_trade_order_ids and
             range_block_version_counts.get(str(COMPACT_ACTION_HEX_VERSION), 0) else
             TRADE_REFERENCE_VERSION if reference_trade_order_ids and
@@ -337,8 +358,11 @@ def build_hybrid_direct(
         "omitted_chain_hashes": omit_chain_hashes,
         "compact_hex_identifiers": compact_hex_identifiers,
         "reference_trade_order_ids": reference_trade_order_ids,
-        "omitted_locator_run_id": omit_locator_run_id or run_slot_locator,
+        "omitted_locator_run_id": (
+            omit_locator_run_id or run_slot_locator or single_run_row_locator
+        ),
         "run_slot_locator": run_slot_locator,
+        "single_run_row_locator": single_run_row_locator,
         "segmented_locator": segmented_locator,
         "kway_locator_fanout": kway_locator_fanout,
         "locator_fingerprint_bits": (

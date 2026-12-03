@@ -43,6 +43,14 @@ RUN_SLOT_ROWS_DDL = """CREATE TABLE sealed_action_fingerprint_rows (
     PRIMARY KEY(run_slot,fingerprint,sequence)
 ) WITHOUT ROWID"""
 
+# V16 is the canonical single-run shape: ownership comes from the database's
+# one-run metadata and is not repeated in each locator row or compatibility view.
+SINGLE_RUN_ROW_LOCATOR_DDL = """CREATE TABLE sealed_action_fingerprint_single (
+    fingerprint BLOB NOT NULL CHECK(length(fingerprint)=8),
+    sequence INTEGER NOT NULL CHECK(sequence>0),
+    PRIMARY KEY(fingerprint,sequence)
+) WITHOUT ROWID"""
+
 
 RANGE_INDEX_DDL = (
     "CREATE INDEX IF NOT EXISTS sealed_fingerprints_by_sequence "

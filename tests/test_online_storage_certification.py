@@ -37,6 +37,11 @@ def test_online_million_gates_enforce_workspace_limit() -> None:
             "exact_independent_v8_state_match": True,
             "source_bytes_unchanged": True,
         },
+        "v16": {
+            "retained_file_family_bytes": 200,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
     }
 
     assert _certification_gates(
@@ -80,6 +85,11 @@ def test_online_million_gates_require_eighty_percent_reduction() -> None:
             "exact_independent_v8_state_match": True,
             "source_bytes_unchanged": True,
         },
+        "v16": {
+            "retained_file_family_bytes": 201,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
     }
 
     gates = _certification_gates(
@@ -89,6 +99,7 @@ def test_online_million_gates_require_eighty_percent_reduction() -> None:
 
     assert gates["v10_online_full_prefix_le_50pct_of_v8"] is True
     assert gates["v10_online_file_family_le_20pct_of_v8"] is False
+    assert gates["v16_online_file_family_le_20pct_of_v8"] is False
 
 
 def test_single_pair_online_schedule_keeps_partial_and_final_seals(
@@ -100,7 +111,7 @@ def test_single_pair_online_schedule_keeps_partial_and_final_seals(
         identifiers="short",
     )
 
-    for arm in ("v10", "v11", "v13", "v14", "v15"):
+    for arm in ("v10", "v11", "v13", "v14", "v15", "v16"):
         online = report["arms"][arm]
         assert online["online_seal_verified"] is True
         assert online["seal_phase_count"] == 2
@@ -170,7 +181,7 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
         "resource_samples",
     } <= sample.keys()
     assert report["arms"]["v10"]["exact_independent_v8_state_match"] is True
-    for arm in ("v10", "v11", "v13", "v14", "v15"):
+    for arm in ("v10", "v11", "v13", "v14", "v15", "v16"):
         online = report["arms"][arm]
         assert online["seal_schedule"] == (
             "write-and-seal-bounded-prefixes-with-final-hot-suffix"
@@ -238,6 +249,18 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
             "AND name LIKE '%fingerprint%'",
         ).fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM sealed_action_fingerprint_runs").fetchone()[0] == 1
+
+    assert (tmp_path / "online-storage" / "online-v16.sqlite3").is_file()
+    assert report["arms"]["v16"]["schema_version"] == 16
+    assert report["arms"]["v16"]["single_run_row_locator"] is True
+    assert report["arms"]["v16"]["range_block_version_6_count"] > 0
+    assert report["arms"]["v16"]["exact_independent_v8_state_match"] is True
+    with sqlite3.connect(tmp_path / "online-storage" / "online-v16.sqlite3") as db:
+        assert db.execute(
+            "SELECT type,name FROM sqlite_master WHERE name LIKE '%fingerprint%' "
+            "ORDER BY type,name",
+        ).fetchall() == [("table", "sealed_action_fingerprint_single")]
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
 def test_online_storage_accepts_selected_zstandard_five_level(tmp_path: Path) -> None:

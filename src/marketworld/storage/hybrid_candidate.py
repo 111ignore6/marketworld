@@ -393,6 +393,8 @@ def rehydrate_hybrid(source_path: Path, output: Path) -> dict[str, object]:
                 elif version == action_locator.RUN_SLOT_LOCATOR_VERSION:
                     target.execute("DROP TABLE sealed_action_fingerprint_rows")
                     target.execute("DROP TABLE sealed_action_fingerprint_runs")
+                elif version == action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION:
+                    target.execute("DROP TABLE sealed_action_fingerprint_single")
                 else:
                     locator = "sealed_actions" if version == VERSION else (
                         "sealed_action_fingerprints"

@@ -16,6 +16,7 @@ from marketworld.storage.action_locator import (
     RUN_SLOT_LOCATOR_VERSION,
     SEGMENTED_SINGLE_RUN_VERSION,
     SINGLE_RUN_FINGERPRINT_VERSION,
+    SINGLE_RUN_ROW_LOCATOR_VERSION,
 )
 from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.group_commit import open_group_writer
@@ -61,6 +62,10 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     build.add_argument(
         "--run-slot-locator", action="store_true",
         help="build isolated schema 15 with a direct integer run-slot locator",
+    )
+    build.add_argument(
+        "--single-run-row-locator", action="store_true",
+        help="build isolated schema 16 with no per-row run owner or compatibility view",
     )
     build.add_argument("--omit-chain-hashes", action="store_true")
     build.add_argument("--compact-hex-identifiers", action="store_true")
@@ -119,6 +124,7 @@ def inspect_v10(path: Path) -> dict[str, object]:
             PACKED_SINGLE_RUN_FINGERPRINT_VERSION, SEGMENTED_SINGLE_RUN_VERSION,
             K_WAY_SINGLE_RUN_VERSION,
             RUN_SLOT_LOCATOR_VERSION,
+            SINGLE_RUN_ROW_LOCATOR_VERSION,
         ):
             raise StorageError("operator command requires V10 isolation for a supported candidate")
         runs = db.execute("SELECT run_id,status,current_tick FROM runs LIMIT 2").fetchall()
@@ -160,6 +166,7 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
             reference_trade_order_ids=args.reference_trade_order_ids,
             segmented_locator=args.segmented_locator,
             run_slot_locator=args.run_slot_locator,
+            single_run_row_locator=args.single_run_row_locator,
             kway_locator_fanout=args.kway_locator_fanout,
         )
         # Raw equivalence precedes publication; semantic recovery is separate.

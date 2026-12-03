@@ -957,7 +957,7 @@ def build_hot_range(
         or (reference_trade_order_ids and not compact_hex_identifiers)
         or (omit_run_id and not omit_chain_hashes)
         or connection.execute("PRAGMA user_version").fetchone()[0] not in (
-            9, 10, 11, 13, K_WAY_SINGLE_RUN_VERSION, 15,
+            9, 10, 11, 13, K_WAY_SINGLE_RUN_VERSION, 15, 16,
         )
     ):
         raise SealError("invalid hybrid range settings")

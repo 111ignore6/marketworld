@@ -32,6 +32,7 @@ from marketworld.runs.experiment import AdvanceResult, RunStatus
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
     SINGLE_RUN_FINGERPRINT_VERSION,
+    SINGLE_RUN_ROW_LOCATOR_VERSION,
 )
 from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.hybrid_writer import (
@@ -326,8 +327,11 @@ def open_v10_gateway(
         with store.snapshot():
             db = store._connection
             version = int(db.execute("PRAGMA user_version").fetchone()[0])
-            if version not in (FINGERPRINT_VERSION, SINGLE_RUN_FINGERPRINT_VERSION):
-                raise StorageError("V10 service requires schema 10 or 11")
+            if version not in (
+                FINGERPRINT_VERSION, SINGLE_RUN_FINGERPRINT_VERSION,
+                SINGLE_RUN_ROW_LOCATOR_VERSION,
+            ):
+                raise StorageError("V10 service requires a supported single-run schema")
             rows = db.execute("SELECT run_id FROM runs LIMIT 2").fetchall()
             if len(rows) != 1:
                 raise StorageError("V10 service requires exactly one run")

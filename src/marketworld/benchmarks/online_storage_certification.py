@@ -34,6 +34,7 @@ from marketworld.storage.action_locator import (
     RUN_SLOT_LOCATOR_VERSION,
     SEGMENTED_SINGLE_RUN_VERSION,
     SINGLE_RUN_FINGERPRINT_VERSION,
+    SINGLE_RUN_ROW_LOCATOR_VERSION,
 )
 from marketworld.storage.group_commit import (
     MAX_GROUP_ACTIONS,
@@ -51,8 +52,9 @@ from marketworld.storage.stage_profile import StageProfiler, profile_stage
 
 STAGES = (
     "online-v10", "online-v11", "online-v13", "online-v14", "online-v15",
+    "online-v16",
     "generate-v8", "verify", "verify-v10", "verify-v11", "verify-v13",
-    "verify-v14", "verify-v15",
+    "verify-v14", "verify-v15", "verify-v16",
 )
 WORKLOADS = ("matched", "resting", "cancel", "multi", "mixed")
 MIXED_WORKLOAD_CYCLE = ("matched", "resting", "cancel", "multi")
@@ -62,7 +64,7 @@ WORKLOAD_SHAPES = {
     "cancel": (2, 0),
     "multi": (2, 1),
 }
-ARM_NAMES = ("v10", "v11", "v13", "v14", "v15")
+ARM_NAMES = ("v10", "v11", "v13", "v14", "v15", "v16")
 SAMPLE_INTERVAL = 0.1
 FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
 MAX_SAMPLED_WORKSPACE_BYTES = 1_000_000_000
@@ -145,6 +147,9 @@ def _certification_gates(
         "v15_online_file_family_le_20pct_of_v8": (
             int(arms["v15"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
         ),
+        "v16_online_file_family_le_20pct_of_v8": (
+            int(arms["v16"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
+        ),
         "v10_exact_independent_v8_state_match": (
             arms["v10"]["exact_independent_v8_state_match"] is True
         ),
@@ -160,9 +165,12 @@ def _certification_gates(
         "v15_exact_independent_v8_state_match": (
             arms["v15"]["exact_independent_v8_state_match"] is True
         ),
+        "v16_exact_independent_v8_state_match": (
+            arms["v16"]["exact_independent_v8_state_match"] is True
+        ),
         "v8_source_unchanged_during_audit": (
             all(arms[name]["source_bytes_unchanged"] is True
-            for name in ("v10", "v11", "v13", "v14", "v15"))
+            for name in ("v10", "v11", "v13", "v14", "v15", "v16"))
         ),
         "sampled_workspace_peak_le_1gb": (
             peak_workspace <= MAX_SAMPLED_WORKSPACE_BYTES
@@ -444,7 +452,8 @@ def _seal_and_reclaim(
 def _run_online_arm(
     root: Path, pairs: int, identifiers: str, *, version: int,
     omit_locator_run_id: bool, segmented_locator: bool = False,
-    run_slot_locator: bool = False, kway_locator_fanout: int | None = None,
+    run_slot_locator: bool = False, single_run_row_locator: bool = False,
+    kway_locator_fanout: int | None = None,
     range_codec: str = "zstd-19", workload: str = "matched",
 ) -> dict[str, Any]:
     bootstrap = root / f"bootstrap-v{version}.sqlite3"
@@ -463,6 +472,7 @@ def _run_online_arm(
             omit_locator_run_id=omit_locator_run_id,
             segmented_locator=segmented_locator,
             run_slot_locator=run_slot_locator,
+            single_run_row_locator=single_run_row_locator,
             kway_locator_fanout=kway_locator_fanout,
         )
         if (
@@ -643,6 +653,7 @@ def _run_online_arm(
             final_seal.get("locator_fingerprint_bits", 0),
         ),
         "kway_locator_fanout": kway_locator_fanout,
+        "single_run_row_locator": single_run_row_locator,
         "locator_segment_bytes_written": sum(
             int(seal.get("locator_segment_bytes_written", 0)) for seal in seal_results
         ),
@@ -708,7 +719,7 @@ def _generate_reference(
 
 def _verify_reference(
     root: Path, pairs: int, identifiers: str,
-    arms: Sequence[str] = ("v10", "v11", "v13", "v14"),
+    arms: Sequence[str] = ARM_NAMES,
 ) -> dict[str, Any]:
     source = root / "v8.sqlite3"
     generated = cast(
@@ -736,7 +747,7 @@ def _verify_reference(
         raise RuntimeError("independent V8 reference differs from its live state")
     results: dict[str, dict[str, Any]] = {}
     for arm in arms:
-        if arm not in ("v10", "v11", "v13", "v14", "v15"):
+        if arm not in ARM_NAMES:
             raise RuntimeError("invalid online candidate verification request")
         candidate = root / f"online-{arm}.sqlite3"
         before = _sha256(candidate)
@@ -815,12 +826,14 @@ def _worker_result(
 ) -> dict[str, Any]:
     if stage in (
         "online-v10", "online-v11", "online-v13", "online-v14", "online-v15",
+        "online-v16",
     ):
         version, omit_locator_run_id = (
             (FINGERPRINT_VERSION, False) if stage == "online-v10" else
             (SINGLE_RUN_FINGERPRINT_VERSION, True) if stage == "online-v11" else
             (K_WAY_SINGLE_RUN_VERSION, False) if stage == "online-v14" else
             (RUN_SLOT_LOCATOR_VERSION, False) if stage == "online-v15" else
+            (SINGLE_RUN_ROW_LOCATOR_VERSION, False) if stage == "online-v16" else
             (SEGMENTED_SINGLE_RUN_VERSION, False)
         )
         result = _run_online_arm(
@@ -828,6 +841,7 @@ def _worker_result(
             omit_locator_run_id=omit_locator_run_id,
             segmented_locator=stage == "online-v13",
             run_slot_locator=stage == "online-v15",
+            single_run_row_locator=stage == "online-v16",
             kway_locator_fanout=locator_fanout if stage == "online-v14" else None,
             range_codec=range_codec, workload=workload,
         )
@@ -935,7 +949,7 @@ def certify(
         verification_stages.append(checked_stage)
         arms[name] = stages[stage]["result"]
         checked_arms.update(checked_stage["result"]["arms"])
-        if name != "v15":
+        if name not in ("v15", "v16"):
             candidate = root / f"online-{name}.sqlite3"
             for suffix in FILE_FAMILY_SUFFIXES:
                 candidate.with_name(candidate.name + suffix).unlink(missing_ok=True)
@@ -1051,19 +1065,22 @@ def certify(
             "Incremental vacuum after each intermediate chunk bounds "
             "rollback-journal and retained-space peaks.",
             "The independent V8 source is generated first. Each candidate is then built, "
-            "independently recovered and cleaned before the next candidate; V13 is retained "
-            "as the final review database.",
+            "independently recovered and cleaned before the next candidate; V15 and V16 "
+            "are retained for direct run-slot versus runless-row inspection.",
             f"The deterministic {workload} scenario certifies online writing/sealing and storage; "
             "a scenario matrix is required before general performance conclusions.",
             "Workspace bytes are sampled every 100 ms and are a lower bound. Reports and "
             "uploaded artifacts contain JSON only; auth tokens are synthetic and omitted.",
-            "Million-action gates require online V10, V11, V13, V14 and V15 candidates <=20% of V8 "
+            "Million-action gates require online V10, V11, V13, V14, V15 and V16 "
+            "candidates <=20% of V8 "
             "(at least 80% storage reduction), plus a V10 control <=50% and workspace "
             "<=1,000,000,000 bytes, with exact recovery and source retention.",
             "V13 stores appendable binary-carry locator segments in the same SQLite "
             "transaction as each newly sealed event range.",
             "V14 stores appendable fixed-fanout 4/8/16 k-way locator segments in the same "
             "SQLite transaction as each newly sealed event range.",
+            "V16 stores a single-run locator without per-row owner fields, compatibility "
+            "views, or locator triggers; its owner is the one-run database metadata.",
         ],
     }
     report_path = root / "online-storage-certification.json"

@@ -709,9 +709,12 @@ def _seal_in_transaction(
             or type(reference_trade_order_ids) is not bool):
         raise SealError("invalid seal encoding settings")
     reader = store._reader(run_id)
-    if reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION:
-        # V15 fixes one compact event representation and one slot-directory
-        # mapping so callers cannot accidentally publish mixed row layouts.
+    if reader.version in (
+        action_locator.RUN_SLOT_LOCATOR_VERSION,
+        action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION,
+    ):
+        # V15/V16 fix one compact event representation and one locator layout
+        # so callers cannot accidentally publish mixed row layouts.
         omit_chain_hashes = True
         compact_hex_identifiers = True
     if compact_hex_identifiers and not omit_chain_hashes:
@@ -746,7 +749,10 @@ def _seal_in_transaction(
                 omit_chain_hashes=omit_chain_hashes,
                 compact_hex_identifiers=compact_hex_identifiers,
                 reference_trade_order_ids=reference_trade_order_ids,
-                omit_run_id=(reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION),
+                omit_run_id=reader.version in (
+                    action_locator.RUN_SLOT_LOCATOR_VERSION,
+                    action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION,
+                ),
             )
         else:
             block = prepared.blocks[blocks]
@@ -797,6 +803,12 @@ def _seal_in_transaction(
                 db.executemany(
                     "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?,?)",
                     ((reader._locator_owner, action_locator.action_fingerprint(pid, aid), seq)
+                     for _, pid, aid, seq in keys),
+                )
+            elif reader.version == action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION:
+                db.executemany(
+                    "INSERT INTO sealed_action_fingerprint_single VALUES (?,?)",
+                    ((action_locator.action_fingerprint(pid, aid), seq)
                      for _, pid, aid, seq in keys),
                 )
             else:
