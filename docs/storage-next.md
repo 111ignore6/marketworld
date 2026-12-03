@@ -1007,3 +1007,17 @@ million screen is required before drawing a scale conclusion. The measurements
 and full candidate report are in
 [`storage-mphf-research-2026-12-03.md`](storage-mphf-research-2026-12-03.md)
 and [`storage-lab-succinct-adversarial-100k-windows-20261204.json`](storage-lab-succinct-adversarial-100k-windows-20261204.json).
+
+### Commit-pinned adversarial rerun (2026-12-04)
+
+After the shared query-timing refactor, the Windows Release screen was rerun on
+commit `cabf72962418ea6781607a5b221a98fd11db763d` with five repeats. The new
+report records the exact source tree, compiler, key model, and local/CI status:
+[`commit-pinned 100k screen`](storage-lab-succinct-adversarial-100k-windows-20261204-cabf729.json).
+Locator sizes and collision behavior matched the earlier sample. PH FMPHGO
+remained smallest at 327,052 B; its positive median/P99 was 56.9/91.0 ns and
+crafted-miss median/P99 was 74.6/148.6 ns, with 99,957 exact identity checks per
+repeat. PtrHash Default/Compact triggered 100,000 exact checks on every crafted
+miss repeat. These are local in-memory index timings; SQLite evidence I/O and
+full file-family savings remain unmeasured, and the Windows/Linux CI run is
+pending.

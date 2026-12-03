@@ -277,3 +277,7 @@ Windows/i5-13500H 本机 Release 版 100k 合成键、5 轮结果如下，压缩
 - Rust：succinct-locator 9 项单测通过，两个 Rust crate 的 release 检查通过，两个 crate 的 `cargo fmt --check` 通过。
 - YAML/嵌入 Python/JSON 结构校验、`git diff --check` 和凭证/本机路径扫描通过。新 benchmark 输入仅为确定性合成数据；工作流只上传 JSON。
 - Windows/Linux 100k 五场景 screen、Zstd lifecycle screen、Rust 10k/100k/1m screen、百万级 V10–V15 短/长 ID × Zstd 5/19 认证已配置，推送后等待 GitHub Actions。它们尚未通过 CI，不能算跨平台或百万级验收。
+
+## P5：代码固定版本的索引对抗筛选（2026-12-04）
+
+Rust 100k 索引筛选已在代码提交 `cabf72962418ea6781607a5b221a98fd11db763d` 上重跑五轮；本地 Windows / Intel i5-13500H / rustc 1.100.1，精确源码 tree SHA 与测量范围写入[机器报告](storage-lab-succinct-adversarial-100k-windows-20261204-cabf729.json)。PH FMPHGO 327,052 B 仍是最小 Locator；其正键 P50/P99 56.9/91.0 ns，构造碰撞负键 P50/P99 74.6/148.6 ns。所有候选无精确误接收；PtrHash 构造碰撞负载触发每键一次精确比较。它不读取 SQLite 原始证据；Windows/Linux CI 仍待验证。

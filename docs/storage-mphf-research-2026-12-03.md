@@ -135,3 +135,7 @@ screen runs pass locally; Linux/Windows 1m and cross-platform CI remain pending
 after the branch update. Do not treat the synthetic screen as an 80% reduction
 of the complete database family: its 45.59% saving is against the packed
 locator alone.
+
+## Commit-pinned adversarial rerun (2026-12-04)
+
+The 100k Windows Release screen was rerun after extracting shared query timing, pinned to code commit `cabf72962418ea6781607a5b221a98fd11db763d`; report provenance also records the source tree SHA, Rust compiler, five-repeat protocol and the local-only/CI-pending status. Locator byte counts are unchanged from the earlier local sample. PH FMPHGO remains the smallest at 327,052 B, with 56.9 ns positive median / 91.0 ns window P99 and 74.6 ns crafted-miss median / 148.6 ns window P99. PtrHash Default/Compact still requires 100,000 exact identity checks for each crafted absent query. The new report is [storage-lab-succinct-adversarial-100k-windows-20261204-cabf729.json](storage-lab-succinct-adversarial-100k-windows-20261204-cabf729.json). It does not include SQLite evidence reads or a full database-file comparison. Windows/Linux CI remains pending.
