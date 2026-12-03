@@ -43,3 +43,37 @@ Training a Zstandard dictionary was also screened read-only against that same V8
 ## Integration gate
 
 Do not replace V13 with a candidate based on its locator size alone. Require the full V8/V10/V11/V13 lifecycle certification and exact recovery checks, and measure query latency, construction time, peak memory, append/update cost, cross-platform byte stability, and crash recovery. Static MPHF/filter snapshots may fit sealed ranges; the online append path must keep bounded cost and recover atomically as new actions arrive.
+
+## V10 run-slot normalization screen (2026-12-03)
+
+The V10 locator repeats a text `run_id` in every fingerprint-index key. A local
+10,000-action long-ID experiment replaced that repeated value in a temporary
+copy with an integer `run_slot` directory plus a `(run_slot,fingerprint,
+sequence)` `WITHOUT ROWID` table. A compatibility view retained the existing
+three-column locator shape; insert, update, and delete triggers kept the
+copy's SQL mutation contract working.
+
+| Matched candidate | File bytes | Reduction vs V8 |
+|---|---:|---:|
+| V8 | 6,758,400 | — |
+| V10 | 1,613,824 | 76.12% |
+| V10 run-slot screen | 1,454,080 | 78.48% |
+| V11 | 1,441,792 | 78.67% |
+| V13 | 1,327,104 | 80.36% |
+
+The run-slot copy saved 159,744 B (9.90%) from V10 and 39 SQLite pages. The
+screen compared all 10,000 locator rows exactly, passed insert/update/delete
+probes, `integrity_check`, and `foreign_key_check`, and left the source database
+byte-for-byte unchanged. SQLite planned a lookup as a unique `run_id` directory
+seek followed by a primary-key seek on `(run_slot,fingerprint)`. This was one
+local synthetic sample; the resulting complete file remained above the 80%
+reduction gate, and no million-action benefit is inferred from it.
+
+The reproducible tool is
+`python -m marketworld.benchmarks.run_slot_locator_screen --database <V10.sqlite3>
+--reference-bytes <matched-V8-bytes>`. It backs up the source into a bounded
+temporary directory, reports aggregate sizes and validation outcomes, then
+deletes the candidate; it emits no run IDs, evidence rows, or database files.
+The normalized layout remains a research screen until its full online write,
+seal, independent recovery, mixed-run behavior, million-action storage, and
+cross-platform costs pass.
