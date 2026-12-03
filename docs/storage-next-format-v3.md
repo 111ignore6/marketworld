@@ -58,9 +58,13 @@ default: small payload probes show substantially higher encode CPU for a modest
 size gain. The million-action certification compares storage and elapsed time
 before this policy is considered for any broader use.
 
-Online million-action acceptance also requires exact independent recovery,
-unchanged source bytes, a V10 control below half the V8 file family, an 80%
-V11 reduction, and a sampled workspace no larger than 1,000,000,000 bytes.
+Online million-action acceptance requires both the writable V10 candidate and
+the run-ID-free V11 candidate to retain no more than 20% of the matched V8
+file family (at least 80% reduction), with exact independent recovery and
+unchanged V8 source bytes. Keep the V10 below-50% control as a diagnostic gate,
+and cap sampled workspace at 1,000,000,000 bytes. The 11.9% result in the local
+engine screen used only 4,000 durable actions and does not satisfy or measure
+this million-action target.
 
 ## Integrity limits
 

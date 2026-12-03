@@ -10,7 +10,10 @@ from marketworld.benchmarks.online_storage_certification import (
 
 def test_online_million_gates_enforce_workspace_limit() -> None:
     arms = {
-        "v10": {"retained_file_family_bytes": 500},
+        "v10": {
+            "retained_file_family_bytes": 200,
+            "exact_independent_v8_state_match": True,
+        },
         "v11": {
             "retained_file_family_bytes": 200,
             "exact_independent_v8_state_match": True,
@@ -23,9 +26,35 @@ def test_online_million_gates_enforce_workspace_limit() -> None:
         million_scale=True,
     )["sampled_workspace_peak_le_1gb"] is True
     assert _certification_gates(
+        v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        million_scale=True,
+    )["v10_online_file_family_le_20pct_of_v8"] is True
+    assert _certification_gates(
         v8_bytes=1000, arms=arms, peak_workspace=1_000_000_001,
         million_scale=True,
     )["sampled_workspace_peak_le_1gb"] is False
+
+
+def test_online_million_gates_require_eighty_percent_reduction() -> None:
+    arms = {
+        "v10": {
+            "retained_file_family_bytes": 201,
+            "exact_independent_v8_state_match": True,
+        },
+        "v11": {
+            "retained_file_family_bytes": 200,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
+    }
+
+    gates = _certification_gates(
+        v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        million_scale=True,
+    )
+
+    assert gates["v10_online_full_prefix_le_50pct_of_v8"] is True
+    assert gates["v10_online_file_family_le_20pct_of_v8"] is False
 
 
 @pytest.mark.parametrize("identifiers", ["short", "long"])
@@ -49,6 +78,12 @@ def test_v11_online_full_prefix_seal_matches_v8(
     assert report["arms"]["v11"]["exact_raw_evidence_match"] is True
     assert report["arms"]["v11"]["exact_metadata_match"] is True
     assert report["arms"]["v11"]["source_bytes_unchanged"] is True
+    assert report["arms"]["v11"]["candidate_bytes_unchanged"] is True
     assert report["arms"]["v11"]["schema_version"] == 11
+    assert report["arms"]["v11"]["group_max_actions"] == 256
+    assert report["arms"]["v11"]["batch_absence_prefetch"] is True
+    vacuum = report["arms"]["v11"]["first_incremental_vacuum"]
+    assert vacuum["free_pages_before"] >= vacuum["free_pages_after"]
+    assert vacuum["bytes_reclaimed"] >= 0
     assert (tmp_path / "online-storage" / "online-v11.sqlite3").is_file()
     assert not (tmp_path / "online-storage" / "online-v10.sqlite3").exists()

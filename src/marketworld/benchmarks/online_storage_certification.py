@@ -1,4 +1,4 @@
-"""Certify million-action V10/V11 online sealing and retained file size."""
+"""Million-action online V10/V11 writes, bounded sealing and storage certification."""
 
 from __future__ import annotations
 
@@ -11,30 +11,92 @@ import sqlite3
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import closing, contextmanager
+from hashlib import sha512
 from pathlib import Path
+from threading import RLock
 from typing import Any, cast
+from unittest.mock import patch
 
 from marketworld.benchmarks.archive_scale import workspace_bytes
-from marketworld.benchmarks.hybrid_advanced import (
-    RUN_ID,
-    _generate,
-    _recover_v8,
-    _source_head_hash,
-)
+from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.benchmarks.hybrid_advanced import RUN_ID
 from marketworld.benchmarks.profile import _rss_peak_bytes
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.market.models import Side
+from marketworld.participants.service import RunManager
+from marketworld.runs.experiment import ExperimentConfig
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
     SINGLE_RUN_FINGERPRINT_VERSION,
 )
-from marketworld.storage.group_commit import open_group_writer
+from marketworld.storage.group_commit import (
+    MAX_GROUP_ACTIONS,
+    GroupWriter,
+    Submit,
+    open_group_writer,
+)
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.hybrid_writer import open_hybrid_manager
+from marketworld.storage.sqlite import SQLiteStore
 
-STAGES = ("generate", "seal-v10", "seal-v11")
+STAGES = ("online-v10", "online-v11", "generate-v8", "verify")
 SAMPLE_INTERVAL = 0.1
 FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
 MAX_SAMPLED_WORKSPACE_BYTES = 1_000_000_000
+SEAL_FRACTION_PERCENT = 50
+FIXED_TIMELINE_TIME = "20261203T000000Z"
+FIXED_METADATA_TIME = "2026-12-03T00:00:00+00:00"
+
+
+@contextmanager
+def _deterministic_clock() -> Iterator[None]:
+    with (
+        patch.object(SQLiteStore, "_timeline_now", return_value=FIXED_TIMELINE_TIME),
+        patch.object(SQLiteStore, "_now", return_value=FIXED_METADATA_TIME),
+    ):
+        yield
+
+
+class _ReadOnlyV8Store(SQLiteStore):
+    """SQLiteStore read API without WAL/configuration writes to the source file."""
+
+    def __init__(self, path: Path) -> None:
+        resolved = path.resolve(strict=True)
+        self.path = str(resolved)
+        self._lock = RLock()
+        self._closed = False
+        self._connection = sqlite3.connect(
+            resolved.as_uri() + "?mode=ro", uri=True, isolation_level=None,
+            check_same_thread=False,
+        )
+        self._connection.row_factory = sqlite3.Row
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._closed:
+                self._connection.close()
+                self._closed = True
+
+
+def _recover_v8_readonly(path: Path) -> dict[str, Any]:
+    store = _ReadOnlyV8Store(path)
+    try:
+        manager = RunManager(store)
+        run = manager.get_run(RUN_ID)
+        return {RUN_ID: {
+            "status": run.status.value,
+            "current_tick": run.current_tick,
+            "market_revision": run.market_revision,
+            "head_sequence": store.timeline_head_sequence(RUN_ID),
+            "state_fingerprint": _state_fingerprint(
+                run.export_state(include_journal=False)
+            ),
+        }}
+    finally:
+        store.close()
 
 
 def _certification_gates(
@@ -47,13 +109,21 @@ def _certification_gates(
         "v10_online_full_prefix_le_50pct_of_v8": (
             int(arms["v10"]["retained_file_family_bytes"]) <= v8_bytes * 0.5
         ),
+        "v10_online_file_family_le_20pct_of_v8": (
+            int(arms["v10"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
+        ),
         "v11_online_file_family_le_20pct_of_v8": (
             int(arms["v11"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
+        ),
+        "v10_exact_independent_v8_state_match": (
+            arms["v10"]["exact_independent_v8_state_match"] is True
         ),
         "v11_exact_independent_v8_state_match": (
             arms["v11"]["exact_independent_v8_state_match"] is True
         ),
-        "v11_source_unchanged": arms["v11"]["source_bytes_unchanged"] is True,
+        "v8_source_unchanged_during_audit": (
+            arms["v11"]["source_bytes_unchanged"] is True
+        ),
         "sampled_workspace_peak_le_1gb": (
             peak_workspace <= MAX_SAMPLED_WORKSPACE_BYTES
         ),
@@ -83,94 +153,396 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
-    source = root / "v8.sqlite3"
-    started = time.perf_counter()
-    if stage == "generate":
-        metrics: dict[str, Any] = {}
-        head = _generate(source, pairs, identifiers, metrics)
-        metrics["source_head_hash"] = _source_head_hash(source)
-        result = {
-            **metrics,
-            "head_sequence": head,
-            "file_family_bytes": _family_bytes(source),
-        }
-    elif stage in ("seal-v10", "seal-v11"):
-        generated = json.loads((root / "generate.json").read_text(encoding="utf-8"))
-        head = int(generated["result"]["head_sequence"])
-        expected = _recover_v8(source)
-        source_hash_before = _sha256(source)
-        version, omit_locator_run_id = (
-            (FINGERPRINT_VERSION, False)
-            if stage == "seal-v10"
-            else (SINGLE_RUN_FINGERPRINT_VERSION, True)
+def _create_market(
+    path: Path, pairs: int,
+) -> tuple[SQLiteStore, RunManager, str, str, int]:
+    store = SQLiteStore(path)
+    try:
+        db = store._connection
+        if db.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+            raise RuntimeError("could not configure DELETE journal mode")
+        db.execute("PRAGMA synchronous=FULL")
+        specs = tuple(InstrumentSpec(
+            instrument_id=f"asset-{index}", name=f"Asset {index}",
+            initial_price_ticks=100,
+        ) for index in range(4))
+        manager = RunManager(store)
+        manager.create_run(ExperimentConfig(RUN_ID, 42, specs, 2))
+        with patch(
+            "marketworld.participants.service.token_urlsafe",
+            side_effect=("synthetic-buyer-token", "synthetic-seller-token"),
+        ):
+            buyer_token = manager.register_participant(
+                RUN_ID, "buyer", cash_minor=100 * pairs + 1,
+            )
+            seller_token = manager.register_participant(
+                RUN_ID, "seller",
+                positions={spec.instrument_id: pairs // 4 + 1 for spec in specs},
+            )
+        manager.start_run(RUN_ID)
+        head = store.timeline_head_sequence(RUN_ID)
+        return store, manager, buyer_token, seller_token, head
+    except BaseException:
+        store.close()
+        raise
+
+
+def _action_id(side: Side, index: int, identifiers: str) -> str:
+    label = f"{side.value}-action-{index}"
+    return sha512(label.encode()).hexdigest() if identifiers == "long" else label
+
+
+def _submit_pair(
+    manager: RunManager, buyer_token: str, seller_token: str,
+    index: int, identifiers: str,
+) -> int:
+    receipts = tuple(
+        manager.submit_order(
+            manager.authenticate(RUN_ID, command.token), command.action_id,
+            command.order_id, command.instrument_id, command.side,
+            command.price_ticks, command.quantity,
         )
-        candidate = root / f"online-v{version}.sqlite3"
-        build_started = time.perf_counter()
+        for command in _commands_for_pair(
+            index, buyer_token, seller_token, identifiers,
+        )
+    )
+    if any(not receipt.accepted for receipt in receipts):
+        raise RuntimeError("synthetic reference action was rejected")
+    return sum(len(receipt.trades) for receipt in receipts)
+
+
+def _commands_for_pair(
+    index: int, buyer_token: str, seller_token: str, identifiers: str,
+) -> tuple[Submit, Submit]:
+    instrument = f"asset-{index % 4}"
+    return (
+        Submit(
+            seller_token, _action_id(Side.SELL, index, identifiers),
+            f"sell-order-{index}", instrument, Side.SELL, 100, 1,
+        ),
+        Submit(
+            buyer_token, _action_id(Side.BUY, index, identifiers),
+            f"buy-order-{index}", instrument, Side.BUY, 100, 1,
+        ),
+    )
+
+
+def _commit_online_actions(
+    writer: GroupWriter, pairs: int, buyer_token: str, seller_token: str, identifiers: str,
+) -> tuple[int, int]:
+    commands: list[Submit] = []
+    actions = fills = 0
+
+    def commit_pending() -> None:
+        nonlocal actions, fills
+        receipts = writer.commit(tuple(commands))
+        if any(not receipt.accepted for receipt in receipts):
+            raise RuntimeError("synthetic online action was rejected")
+        actions += len(receipts)
+        fills += sum(len(receipt.trades) for receipt in receipts)
+        commands.clear()
+
+    for index in range(pairs):
+        commands.extend(_commands_for_pair(index, buyer_token, seller_token, identifiers))
+        if len(commands) == MAX_GROUP_ACTIONS:
+            commit_pending()
+    if commands:
+        commit_pending()
+    return actions, fills
+
+
+def _incremental_vacuum(path: Path) -> dict[str, int | float]:
+    before_bytes = path.stat().st_size
+    with closing(sqlite3.connect(path, isolation_level=None)) as db:
+        auto_vacuum = int(db.execute("PRAGMA auto_vacuum").fetchone()[0])
+        if auto_vacuum != 2:
+            raise RuntimeError("online candidate lacks incremental-vacuum support")
+        before_free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
+        initial_free = before_free
+        passes = 0
+        while before_free:
+            db.execute("PRAGMA incremental_vacuum(2000)").fetchall()
+            after_free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
+            if after_free >= before_free:
+                raise RuntimeError("incremental vacuum stopped reclaiming pages")
+            before_free = after_free
+            passes += 1
+        if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
+            raise RuntimeError("incremental vacuum failed SQLite integrity check")
+        if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise RuntimeError("incremental vacuum found a foreign key violation")
+        remaining_free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
+    return {
+        "bytes_before": before_bytes,
+        "bytes_after": path.stat().st_size,
+        "bytes_reclaimed": before_bytes - path.stat().st_size,
+        "free_pages_before": initial_free,
+        "free_pages_after": remaining_free,
+        "passes": passes,
+    }
+
+
+def _run_online_arm(
+    root: Path, pairs: int, identifiers: str, *, version: int,
+    omit_locator_run_id: bool,
+) -> dict[str, Any]:
+    bootstrap = root / f"bootstrap-v{version}.sqlite3"
+    candidate = root / f"online-v{version}.sqlite3"
+    with _deterministic_clock():
+        store, _manager, buyer_token, seller_token, initial_head = _create_market(
+            bootstrap, pairs,
+        )
+        store.close()
+        bootstrap_hash = _sha256(bootstrap)
         build = build_hybrid_direct(
-            source, candidate, RUN_ID, through_sequence=1, block_rows=1024,
-            codec="zstd-19", compact=True, omit_chain_hashes=True,
-            compact_hex_identifiers=True,
+            bootstrap, candidate, RUN_ID, through_sequence=initial_head,
+            codec="zstd-19", block_rows=1024, compact=True,
+            omit_chain_hashes=True, compact_hex_identifiers=True,
             omit_locator_run_id=omit_locator_run_id,
         )
-        build_seconds = time.perf_counter() - build_started
         if (
             build.get("version") != version
+            or build.get("range_block_version") != 3
             or build.get("exact_raw_evidence_match") is not True
             or build.get("exact_metadata_match") is not True
+            or _sha256(bootstrap) != bootstrap_hash
         ):
-            raise RuntimeError("online candidate failed exact source evidence checks")
+            raise RuntimeError("V10 bootstrap did not retain exact source evidence")
+        for suffix in FILE_FAMILY_SUFFIXES:
+            bootstrap.with_name(bootstrap.name + suffix).unlink(missing_ok=True)
 
-        writer_open_started = time.perf_counter()
+        write_started = time.perf_counter()
         with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
-            writer_open_seconds = time.perf_counter() - writer_open_started
-            seal_started = time.perf_counter()
-            seal = writer.seal(
+            writer._batch_absence = True
+            actions, fills = _commit_online_actions(
+                writer, pairs, buyer_token, seller_token, identifiers,
+            )
+        write_seconds = time.perf_counter() - write_started
+        if actions != pairs * 2 or fills != pairs:
+            raise RuntimeError("online V10 workload shape differs")
+
+        advance_started = time.perf_counter()
+        with open_hybrid_manager(candidate) as manager:
+            manager.advance_run(RUN_ID, 2)
+            advance_seconds = time.perf_counter() - advance_started
+            checkpoint_started = time.perf_counter()
+            manager.checkpoint_run(RUN_ID)
+            checkpoint_seconds = time.perf_counter() - checkpoint_started
+            expected_state_fingerprint = _state_fingerprint(
+                manager.get_run(RUN_ID).export_state(include_journal=False)
+            )
+
+        with closing(sqlite3.connect(candidate.as_uri() + "?mode=ro", uri=True)) as db:
+            row = db.execute(
+                "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (RUN_ID,),
+            ).fetchone()
+        if row is None or type(row[0]) is not int or not isinstance(row[1], bytes):
+            raise RuntimeError("online V10 run head is invalid")
+        head, head_hash = int(row[0]), bytes(row[1])
+        hot_rows = head - initial_head
+        if hot_rows < 2:
+            raise RuntimeError("online V10 run has no hot suffix")
+        boundary = initial_head + max(1, hot_rows * SEAL_FRACTION_PERCENT // 100)
+        boundary = min(boundary, head - 1)
+
+        seal_started = time.perf_counter()
+        with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
+            first_seal = writer.seal(
+                through_sequence=boundary, block_rows=1024, codec="zstd-19",
+                omit_chain_hashes=True, compact_hex_identifiers=True,
+            )
+        first_seal_seconds = time.perf_counter() - seal_started
+        vacuum_started = time.perf_counter()
+        first_vacuum = _incremental_vacuum(candidate)
+        first_vacuum["seconds"] = time.perf_counter() - vacuum_started
+
+        seal_started = time.perf_counter()
+        with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
+            final_seal = writer.seal(
                 through_sequence=head, block_rows=1024, codec="zstd-19",
                 omit_chain_hashes=True, compact_hex_identifiers=True,
             )
-            seal_seconds = time.perf_counter() - seal_started
-        if seal.get("verified") is not True or seal.get("sealed_through") != head:
-            raise RuntimeError("online full-prefix seal did not verify")
+        final_seal_seconds = time.perf_counter() - seal_started
+        vacuum_started = time.perf_counter()
+        final_vacuum = _incremental_vacuum(candidate)
+        final_vacuum["seconds"] = time.perf_counter() - vacuum_started
 
+    result = {
+        "schema_version": version,
+        "range_block_version": 3,
+        "range_codec": "zstd-19",
+        "online_write_verified": True,
+        "group_max_actions": MAX_GROUP_ACTIONS,
+        "batch_absence_prefetch": True,
+        "online_seal_verified": (
+            first_seal.get("verified") is True and final_seal.get("verified") is True
+        ),
+        "exact_independent_v8_state_match": False,
+        "exact_raw_evidence_match": False,
+        "exact_metadata_match": build.get("exact_metadata_match") is True,
+        "source_bytes_unchanged": False,
+        "head_sequence": head,
+        "source_head_hash": head_hash.hex(),
+        "pre_seal_live_state_fingerprint": expected_state_fingerprint,
+        "durable_actions": actions,
+        "fills": fills,
+        "write_seconds": write_seconds,
+        "write_actions_per_second": actions / write_seconds,
+        "advance_seconds": advance_seconds,
+        "checkpoint_seconds": checkpoint_seconds,
+        "initial_build_seconds": build.get("build_seconds"),
+        "first_online_seal_seconds": first_seal_seconds,
+        "final_online_seal_seconds": final_seal_seconds,
+        "online_seal_seconds": first_seal_seconds + final_seal_seconds,
+        "first_incremental_vacuum": first_vacuum,
+        "final_incremental_vacuum": final_vacuum,
+        "file_family": _file_family(candidate),
+        "retained_file_family_bytes": _family_bytes(candidate),
+        "sealed_blocks": int(first_seal.get("new_blocks", 0))
+        + int(final_seal.get("new_blocks", 0)),
+        "candidate_database": candidate.name,
+    }
+    if result["online_seal_verified"] is not True:
+        raise RuntimeError("online V10 seal stage did not verify")
+    return result
+
+
+def _generate_reference(path: Path, pairs: int, identifiers: str) -> dict[str, Any]:
+    with _deterministic_clock():
+        store, manager, buyer_token, seller_token, _ = _create_market(path, pairs)
+        write_started = time.perf_counter()
+        fills = sum(
+            _submit_pair(manager, buyer_token, seller_token, index, identifiers)
+            for index in range(pairs)
+        )
+        write_seconds = time.perf_counter() - write_started
+        advance_started = time.perf_counter()
+        manager.advance_run(RUN_ID, 2)
+        advance_seconds = time.perf_counter() - advance_started
+        checkpoint_started = time.perf_counter()
+        manager.checkpoint_run(RUN_ID)
+        checkpoint_seconds = time.perf_counter() - checkpoint_started
+        if fills != pairs:
+            raise RuntimeError("V8 reference workload differs")
+        run = manager.get_run(RUN_ID)
+        state_fingerprint = _state_fingerprint(run.export_state(include_journal=False))
+        head = store.timeline_head_sequence(RUN_ID)
+        head_row = store._connection.execute(
+            "SELECT head_hash FROM runs WHERE run_id=?", (RUN_ID,),
+        ).fetchone()
+        if head_row is None or not isinstance(head_row[0], bytes):
+            raise RuntimeError("V8 reference head hash is invalid")
+        source_head_hash = bytes(head_row[0]).hex()
+        store.close()
+
+    return {
+        "durable_actions": pairs * 2,
+        "fills": fills,
+        "head_sequence": head,
+        "source_head_hash": source_head_hash,
+        "live_state_fingerprint": state_fingerprint,
+        "write_seconds": write_seconds,
+        "write_actions_per_second": pairs * 2 / write_seconds,
+        "advance_seconds": advance_seconds,
+        "checkpoint_seconds": checkpoint_seconds,
+        "file_family": _file_family(path),
+        "file_family_bytes": _family_bytes(path),
+    }
+
+
+def _verify_reference(root: Path, pairs: int, identifiers: str) -> dict[str, Any]:
+    source = root / "v8.sqlite3"
+    generated = cast(
+        dict[str, Any],
+        json.loads((root / "generate-v8.json").read_text(encoding="utf-8")),
+    )["result"]
+    source_before = _sha256(source)
+    expected = _recover_v8_readonly(source)
+    if source_before != _sha256(source):
+        raise RuntimeError("independent V8 recovery modified the source database")
+    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
+        source_row = db.execute(
+            "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (RUN_ID,),
+        ).fetchone()
+    if source_row is None or not isinstance(source_row[1], bytes):
+        raise RuntimeError("V8 reference source head is invalid")
+    reference_head_hash = bytes(source_row[1]).hex()
+    if (
+        expected[RUN_ID]["head_sequence"] != source_row[0]
+        or expected[RUN_ID]["state_fingerprint"] is None
+        or expected[RUN_ID]["head_sequence"] != generated["head_sequence"]
+        or expected[RUN_ID]["state_fingerprint"] != generated["live_state_fingerprint"]
+        or reference_head_hash != generated["source_head_hash"]
+    ):
+        raise RuntimeError("independent V8 reference differs from its live state")
+    results: dict[str, dict[str, Any]] = {}
+    for arm in ("v10", "v11"):
+        candidate = root / f"online-{arm}.sqlite3"
+        before = _sha256(candidate)
         recovery_started = time.perf_counter()
         recovered = recover_hybrid(candidate)
         recovery_seconds = time.perf_counter() - recovery_started
-        exact_match = recovered.get("verified") is True and recovered.get("runs") == expected
-        source_unchanged = source_hash_before == _sha256(source)
-        if not exact_match:
-            raise RuntimeError("online sealed state differs from independent V8 recovery")
-        if not source_unchanged:
-            raise RuntimeError("online sealing modified the source V8 database")
-
-        result = {
-            "schema_version": version,
-            "range_block_version": 3,
-            "range_codec": "zstd-19",
-            "online_seal_verified": True,
-            "exact_independent_v8_state_match": True,
-            "exact_raw_evidence_match": True,
-            "exact_metadata_match": True,
-            "source_bytes_unchanged": True,
-            "head_sequence": head,
-            "build_seconds": build_seconds,
-            "writer_open_recovery_seconds": writer_open_seconds,
-            "online_seal_seconds": seal_seconds,
+        actual = recovered.get("runs")
+        exact = recovered.get("verified") is True and actual == expected
+        with closing(sqlite3.connect(candidate.as_uri() + "?mode=ro", uri=True)) as db:
+            row = db.execute(
+                "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (RUN_ID,),
+            ).fetchone()
+        if row is None or not isinstance(row[1], bytes):
+            raise RuntimeError(f"{arm} candidate head is invalid")
+        candidate_head_hash = bytes(row[1]).hex()
+        results[arm] = {
+            "exact_independent_v8_state_match": exact,
+            "exact_raw_evidence_match": candidate_head_hash == reference_head_hash,
+            "source_head_hash": candidate_head_hash,
+            "live_state_fingerprint": actual[RUN_ID]["state_fingerprint"]
+            if isinstance(actual, dict) and RUN_ID in actual else None,
             "independent_recovery_seconds": recovery_seconds,
-            "file_family": _file_family(candidate),
-            "retained_file_family_bytes": _family_bytes(candidate),
-            "sealed_blocks": seal.get("new_blocks"),
+            "candidate_bytes_unchanged": before == _sha256(candidate),
         }
-        # Keep the V11 result for final inspection. The V10 arm is a control;
-        # remove its synthetic database after its measured size is recorded.
-        if version == FINGERPRINT_VERSION:
-            for suffix in FILE_FAMILY_SUFFIXES:
-                member = candidate.with_name(candidate.name + suffix)
-                if member.exists():
-                    member.unlink()
-    else:
-        raise ValueError("unknown online storage certification stage")
+        online_report = cast(
+            dict[str, Any],
+            json.loads((root / f"online-{arm}.json").read_text(encoding="utf-8")),
+        )["result"]
+        if (
+            not exact or candidate_head_hash != reference_head_hash
+            or results[arm]["live_state_fingerprint"]
+            != online_report["pre_seal_live_state_fingerprint"]
+            or not results[arm]["candidate_bytes_unchanged"]
+        ):
+            raise RuntimeError(f"{arm} online candidate differs from V8 reference")
+    source_unchanged = source_before == _sha256(source)
+    if not source_unchanged:
+        raise RuntimeError("V8 reference source changed during independent audit")
+    if pairs <= 0 or identifiers not in ("short", "long"):
+        raise RuntimeError("invalid verification workload declaration")
+    return {
+        "verified": True,
+        "exact_raw_evidence_match": True,
+        "source_bytes_unchanged": source_unchanged,
+        "source_head_hash": reference_head_hash,
+        "live_state_fingerprint": expected[RUN_ID]["state_fingerprint"],
+        "arms": results,
+    }
 
+
+def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
+    started = time.perf_counter()
+    if stage in ("online-v10", "online-v11"):
+        version, omit_locator_run_id = (
+            (FINGERPRINT_VERSION, False) if stage == "online-v10"
+            else (SINGLE_RUN_FINGERPRINT_VERSION, True)
+        )
+        result = _run_online_arm(
+            root, pairs, identifiers, version=version,
+            omit_locator_run_id=omit_locator_run_id,
+        )
+    elif stage == "generate-v8":
+        result = _generate_reference(root / "v8.sqlite3", pairs, identifiers)
+    elif stage == "verify":
+        result = _verify_reference(root, pairs, identifiers)
+    else:
+        raise ValueError("unknown online storage stage")
     print(json.dumps({
         "stage": stage,
         "worker_seconds": time.perf_counter() - started,
@@ -179,7 +551,9 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
     }, allow_nan=False))
 
 
-def _run_stage(stage: str, root: Path, pairs: int, identifiers: str) -> dict[str, Any]:
+def _run_stage(
+    stage: str, root: Path, pairs: int, identifiers: str,
+) -> dict[str, Any]:
     report_path = root / f"{stage}.json"
     peak = workspace_bytes(root)
     samples = 0
@@ -222,26 +596,41 @@ def certify(
         raise ValueError("identifiers must be short or long")
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
-    stage_order = (
-        ("generate", "seal-v11", "seal-v10")
-        if platform.system() == "Windows"
-        else STAGES
+    arm_order = (
+        ("online-v10", "online-v11")
+        if platform.system() == "Linux"
+        else ("online-v11", "online-v10")
     )
-    stages = {
-        stage: _run_stage(stage, root, pairs, identifiers)
-        for stage in stage_order
-    }
-    generated = stages["generate"]["result"]
-    v8_bytes = int(generated["file_family_bytes"])
+    stages: dict[str, dict[str, Any]] = {}
+    for stage in (*arm_order, "generate-v8", "verify"):
+        stages[stage] = _run_stage(stage, root, pairs, identifiers)
+
+    generated = stages["generate-v8"]["result"]
+    verification = stages["verify"]["result"]
     arms = {
-        name: stages[f"seal-{name}"]["result"]
-        for name in ("v10", "v11")
+        "v10": stages["online-v10"]["result"],
+        "v11": stages["online-v11"]["result"],
     }
+    for name, arm in arms.items():
+        checked = verification["arms"][name]
+        arm["exact_independent_v8_state_match"] = checked[
+            "exact_independent_v8_state_match"
+        ]
+        arm["exact_raw_evidence_match"] = checked["exact_raw_evidence_match"]
+        arm["live_state_fingerprint"] = checked["live_state_fingerprint"]
+        arm["candidate_bytes_unchanged"] = checked["candidate_bytes_unchanged"]
+        arm["independent_recovery_seconds"] = checked["independent_recovery_seconds"]
+        arm["source_bytes_unchanged"] = verification["source_bytes_unchanged"]
+
+    # The V10 arm is retained through independent V8 comparison, then removed;
+    # the V11 candidate remains available in the isolated workspace for review.
+    for suffix in FILE_FAMILY_SUFFIXES:
+        (root / f"online-v{FINGERPRINT_VERSION}.sqlite3{suffix}").unlink(missing_ok=True)
+
+    v8_bytes = int(generated["file_family_bytes"])
     reductions = {
-        name: 100.0 * (
-            v8_bytes - int(result["retained_file_family_bytes"])
-        ) / v8_bytes
-        for name, result in arms.items()
+        name: 100.0 * (v8_bytes - int(arm["retained_file_family_bytes"])) / v8_bytes
+        for name, arm in arms.items()
     }
     million_scale = pairs == 500_000
     peak_workspace = max(
@@ -257,7 +646,7 @@ def certify(
         if stage["peak_rss_bytes"] is not None
     ]
     result = {
-        "report_version": 1,
+        "report_version": 2,
         "range_block_version": 3,
         "range_codec": "zstd-19",
         "github_sha": os.environ.get("GITHUB_SHA"),
@@ -275,31 +664,29 @@ def certify(
         "v8_source_file_family_bytes": v8_bytes,
         "file_family_reduction_percent_vs_v8": reductions,
         "arms": arms,
+        "exact_raw_evidence_match": verification["exact_raw_evidence_match"],
+        "source_bytes_unchanged": verification["source_bytes_unchanged"],
         "million_action_scale": million_scale,
         "gates": gates,
         "sampled_workspace_peak_bytes": peak_workspace,
         "max_stage_peak_rss_bytes": max(rss) if rss else None,
         "stages": stages,
         "notes": [
-            "Both candidates use the same deterministic V8 source, Zstandard level 19, "
-            "hashless compact-hex range block v3 and normal FULL/DELETE writer settings.",
-            "Each candidate starts with only the first committed sequence sealed; "
-            "the supported GroupWriter seals the complete remaining history online.",
-            "This fixed matched-pair workload is a focused seal/size probe, not the "
-            "complete workload matrix required for overall V10 acceptance.",
-            "The V11 writer path is exercised at full history scale; existing small-scale "
-            "tests separately cover appending new actions, idempotency and rollback.",
-            "The source is independently recovered and byte-checked before and after "
-            "candidate construction. Candidate state is compared to V8 recovery.",
-            "The V10 control is deleted after measurement; the V11 candidate remains "
-            "in the private workspace. Artifacts contain JSON reports only.",
-            "Workspace bytes are sampled every 100 ms and are a lower bound; they include "
-            "the V8 source and V11 candidate. File-family bytes include main/WAL/SHM/journal.",
-            "Million-action acceptance fails if sampled workspace exceeds 1,000,000,000 bytes.",
-            "There is one storage sample per arm. Arm order is reversed on Windows; "
-            "seal-time differences are exploratory and are not a throughput conclusion.",
-            "This certifies full-prefix online sealing, not million-action V11 ingestion "
-            "or crash recovery; those remain separate gates.",
+            "Both candidates are independently initialized from the same deterministic "
+            "synthetic market state and write the complete workload through GroupWriter.",
+            "Both candidates use identical ordered actions, fixed synthetic timestamps, "
+            "Zstandard level 19, range block v3 and FULL/DELETE durability.",
+            "Each full prefix is sealed in two audited transactions with incremental "
+            "vacuum between them to bound rollback-journal and retained-space peaks.",
+            "The independent V8 source is generated after both compact candidates, then "
+            "full state and source-head hashes are compared in a separate process.",
+            "This fixed matched-pair workload certifies online writing/sealing and storage; "
+            "the complete mixed workload matrix remains a separate acceptance task.",
+            "Workspace bytes are sampled every 100 ms and are a lower bound. Reports and "
+            "uploaded artifacts contain JSON only; auth tokens are synthetic and omitted.",
+            "Million-action gates require both online candidates <=20% of V8 (at least "
+            "80% storage reduction), the V10 control <=50%, and sampled workspace "
+            "<=1,000,000,000 bytes, with exact recovery and source retention.",
         ],
     }
     report_path = root / "online-storage-certification.json"
