@@ -231,8 +231,19 @@ def test_million_certification_enforces_workspace_limit() -> None:
         _require_scale_gates(
             500_000, v8_size=1000, v11_size=150, v12_size=120,
             peak_workspace=1_000_000_001,
+            v11_anchor_verified=True, v12_anchor_verified=True,
         )
     _require_scale_gates(
         500_000, v8_size=1000, v11_size=150, v12_size=120,
         peak_workspace=1_000_000_000,
+        v11_anchor_verified=True, v12_anchor_verified=True,
     )
+
+
+def test_million_certification_requires_both_external_anchor_audits() -> None:
+    with pytest.raises(RuntimeError, match="external anchor audit gate failed"):
+        _require_scale_gates(
+            500_000, v8_size=1000, v11_size=150, v12_size=120,
+            peak_workspace=1_000_000_000,
+            v11_anchor_verified=True, v12_anchor_verified=False,
+        )

@@ -1,4 +1,4 @@
-"""Million-action V10-to-V12 migration and 80% storage certification.
+"""Million-action V10-to-V12 migration, anchor and 80% storage certification.
 
 Uses one deterministic synthetic V8 source, builds a fully sealed hashless V10,
 migrates it to a new V11 file, and independently compares recovered state.
@@ -18,6 +18,7 @@ import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 from marketworld.benchmarks.archive_scale import workspace_bytes
@@ -26,11 +27,17 @@ from marketworld.benchmarks.profile import _rss_peak_bytes
 from marketworld.benchmarks.storage_metrics import storage_diagnostics
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.incremental_anchor import (
+    audit_incremental_anchor,
+    create_incremental_anchor,
+    decode_anchor,
+)
 from marketworld.storage.locator_migration import migrate_v10_to_v11
 from marketworld.storage.packed_locator_migration import migrate_v11_to_v12
 
 STAGES = (
-    "generate", "build-v10", "migrate-v11", "recover-v11", "migrate-v12", "recover-v12",
+    "generate", "build-v10", "migrate-v11", "recover-v11", "anchor-v11",
+    "migrate-v12", "recover-v12", "anchor-v12",
 )
 SAMPLE_INTERVAL = 0.1
 
@@ -60,7 +67,7 @@ def _sha256(path: Path) -> str:
 
 def _require_scale_gates(
     pairs: int, *, v8_size: int, v11_size: int, v12_size: int,
-    peak_workspace: int,
+    peak_workspace: int, v11_anchor_verified: bool, v12_anchor_verified: bool,
 ) -> None:
     if pairs != 500_000:
         return
@@ -68,6 +75,14 @@ def _require_scale_gates(
         raise RuntimeError("million-scale 80% storage reduction gate failed")
     if peak_workspace > 1_000_000_000:
         raise RuntimeError("million-scale sampled workspace exceeded 1 GB")
+    if not v11_anchor_verified or not v12_anchor_verified:
+        raise RuntimeError("million-scale V11/V12 external anchor audit gate failed")
+
+
+def _write_private(path: Path, payload: bytes) -> None:
+    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(descriptor, "wb") as output:
+        output.write(payload)
 
 
 def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
@@ -138,6 +153,41 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
             "exact_independent_state_match": True,
             "runs": recovered["runs"],
         }
+    elif stage in ("anchor-v11", "anchor-v12"):
+        candidate = v11 if stage == "anchor-v11" else v12
+        expected_version = 11 if stage == "anchor-v11" else 12
+        # Keep the authentication material outside the database and out of
+        # reports. Exercise an external file handoff, then remove it before
+        # the worker exits and before artifact collection.
+        with TemporaryDirectory(prefix=f"{stage}-auth-", dir=root) as auth_dir:
+            auth_root = Path(auth_dir)
+            key = os.urandom(32)
+            token = create_incremental_anchor(source, candidate, RUN_ID, key=key)
+            _write_private(auth_root / "anchor.key", key)
+            _write_private(auth_root / "anchor.token", token)
+            external_key = (auth_root / "anchor.key").read_bytes()
+            external_token = (auth_root / "anchor.token").read_bytes()
+            decoded = decode_anchor(external_token, external_key)
+            audit = audit_incremental_anchor(
+                source, candidate, RUN_ID, external_token, key=external_key,
+            )
+            result = {
+                "verified": audit["verified"] is True and audit["full_audit"] is True,
+                "full_audit": audit["full_audit"],
+                "version": decoded.version,
+                "sealed_through": decoded.through_sequence,
+                "blocks": decoded.block_count,
+                "token_bytes": len(external_token),
+            }
+        result["external_auth_files_cleaned"] = not auth_root.exists()
+        generated = json.loads((root / "generate.json").read_text(encoding="utf-8"))
+        if (
+            result["verified"] is not True
+            or result["version"] != expected_version
+            or result["sealed_through"] != generated["result"]["head_sequence"]
+            or result["external_auth_files_cleaned"] is not True
+        ):
+            raise RuntimeError(f"{stage} external full audit did not verify")
     else:
         raise ValueError("unknown migration certification stage")
 
@@ -219,6 +269,8 @@ def certify(
         or packed_migration["read_only_candidate"] is not True
         or packed_recovered["verified"] is not True
         or packed_recovered["exact_independent_state_match"] is not True
+        or stages["anchor-v11"]["result"]["verified"] is not True
+        or stages["anchor-v12"]["result"]["verified"] is not True
     ):
         raise RuntimeError("V10/V11/V12 migration correctness gate failed")
 
@@ -248,6 +300,8 @@ def certify(
     _require_scale_gates(
         pairs, v8_size=v8_size, v11_size=v11_size, v12_size=v12_size,
         peak_workspace=peak_workspace,
+        v11_anchor_verified=stages["anchor-v11"]["result"]["verified"],
+        v12_anchor_verified=stages["anchor-v12"]["result"]["verified"],
     )
     rss = [
         int(stage["peak_rss_bytes"])
@@ -255,7 +309,7 @@ def certify(
         if stage["peak_rss_bytes"] is not None
     ]
     result = {
-        "report_version": 2,
+        "report_version": 3,
         "environment": {
             "platform": platform.platform(),
             "python": sys.version.split()[0],
@@ -286,6 +340,8 @@ def certify(
             "packed_v12_file_family_le_20pct_of_v8": v12_size <= v8_size * 0.2,
             "packed_v12_smaller_than_v11": v12_size < v11_size,
             "sampled_workspace_peak_le_1gb": peak_workspace <= 1_000_000_000,
+            "v11_external_anchor_full_audit": stages["anchor-v11"]["result"]["verified"],
+            "v12_external_anchor_full_audit": stages["anchor-v12"]["result"]["verified"],
         } if million_scale else {},
         "sampled_workspace_peak_bytes": peak_workspace,
         "max_stage_peak_rss_bytes": max(rss) if rss else None,
@@ -297,8 +353,9 @@ def certify(
             "and verifies exact independent recovery before publication.",
             "V11-to-V12 migration writes a new packed-locator copy, retains byte-identical "
             "V11 source, and remains read-only pending append and crash certification.",
-            "The existing HMAC/MMR API supports schemas 9 and 10 only; V11/V12 external "
-            "anchors are not supported or published by this lab.",
+            "V11 and V12 external HMAC/MMR anchors are created and fully audited in isolated "
+            "fresh-process stages; ephemeral key/token files stay outside databases and are "
+            "deleted before artifact collection. Reports contain no secret material.",
             "File-family bytes include the SQLite main, WAL, SHM and rollback journal files.",
             "Each stage is a fresh process. Disk sampling is a 100 ms lower bound over visible "
             "workspace files; process RSS is stage-local.",
