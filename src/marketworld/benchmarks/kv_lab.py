@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import importlib
 import json
+import os
 import sqlite3
 import statistics
 import struct
@@ -24,6 +26,32 @@ from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES, TableSpec
 HEAD = b"H"
 MAP_BYTES = 128 * 1024 * 1024
 ENGINES = ("sqlite", "lmdb", "rocksdb")
+
+
+def _lmdb_path(path: Path) -> str:
+    resolved = path.resolve()
+    if os.name != "nt" or str(resolved).isascii():
+        return str(resolved)
+    # python-lmdb's Windows binding passes a narrow path to LMDB. Use an NTFS
+    # short path for Unicode parents so local Windows usernames remain usable.
+    kernel32 = ctypes.windll.kernel32
+    get_short_path = kernel32.GetShortPathNameW
+    get_short_path.argtypes = (
+        ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint,
+    )
+    get_short_path.restype = ctypes.c_uint
+    parent = str(resolved.parent)
+    required = get_short_path(parent, None, 0)
+    if not required:
+        raise OSError(ctypes.get_last_error(), "could not resolve LMDB path alias", parent)
+    buffer = ctypes.create_unicode_buffer(required + 1)
+    written = get_short_path(parent, buffer, len(buffer))
+    if not written or not buffer.value.isascii():
+        raise OSError(
+            ctypes.get_last_error(),
+            "LMDB needs an ASCII path; this volume has no usable 8.3 alias", parent,
+        )
+    return str(Path(buffer.value) / resolved.name)
 
 
 def key_part(value: object) -> bytes:
@@ -69,6 +97,7 @@ class KV:
         self.path = root / (engine + ".db")
         if self.path.exists() == fresh:
             raise ValueError("unexpected KV path existence")
+        root.mkdir(parents=True, exist_ok=True)
         self.db: Any
         self.txn: Any = None
         self.pending: dict[bytes, bytes] | None = None
@@ -82,7 +111,7 @@ class KV:
                 )
         elif engine == "lmdb":
             self.db = importlib.import_module("lmdb").open(
-                str(self.path), map_size=MAP_BYTES, create=fresh, subdir=True,
+                _lmdb_path(self.path), map_size=MAP_BYTES, create=fresh, subdir=True,
                 sync=True, metasync=True, writemap=False, map_async=False,
             )
         elif engine == "rocksdb":

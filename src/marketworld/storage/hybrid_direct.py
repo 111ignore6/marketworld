@@ -25,8 +25,10 @@ from marketworld.storage.event_blocks import table_rows
 from marketworld.storage.hybrid_candidate import DDL, _insert_sql, _verify
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
+    COMPACT_ACTION_HEX_VERSION,
     COMPACT_HEX_VERSION,
     HASHLESS_VERSION,
+    TRADE_REFERENCE_VERSION,
     SealError,
     _select_range,
     build_range,
@@ -46,9 +48,10 @@ def build_hybrid_direct(
     block_rows: int = 1024, codec: str = "deflate", compact: bool = False,
     omit_chain_hashes: bool = False, omit_locator_run_id: bool = False,
     compact_hex_identifiers: bool = False,
+    reference_trade_order_ids: bool = False,
     segmented_locator: bool = False,
     vacuum_candidate: bool = False,
-) -> dict[str, int | str | bool]:
+) -> dict[str, object]:
     """Write a fresh V9 or V10 candidate from a consistent single-run V8 snapshot.
 
     Explicitly limited to one active run; archived-run catalog is preserved.
@@ -59,8 +62,10 @@ def build_hybrid_direct(
         or type(block_rows) is not int or not 1 <= block_rows <= 16384
         or type(omit_chain_hashes) is not bool
         or type(compact_hex_identifiers) is not bool
+        or type(reference_trade_order_ids) is not bool
         or type(segmented_locator) is not bool
         or (compact_hex_identifiers and not omit_chain_hashes)
+        or (reference_trade_order_ids and not compact_hex_identifiers)
         or (segmented_locator and (not compact or omit_locator_run_id))
     ):
         raise ValueError("invalid hybrid range")
@@ -123,13 +128,17 @@ def build_hybrid_direct(
                     (run_id, through_sequence, anchor[0]),
                 )
                 blocks = 0
-                locator_snapshot = SegmentedLocator()
+                range_block_version_counts: dict[str, int] = {}
+                locator_snapshot = SegmentedLocator(
+                    fingerprint_bytes=4 if segmented_locator else 8,
+                )
                 for first in range(1, through_sequence + 1, block_rows):
                     locator_keys: list[tuple[str, str, str, int]] = []
                     block = build_range(
                         source, run_id, first, min(first + block_rows - 1, through_sequence),
                         codec=codec, omit_chain_hashes=omit_chain_hashes,
                         compact_hex_identifiers=compact_hex_identifiers,
+                        reference_trade_order_ids=reference_trade_order_ids,
                         identity_sink=locator_keys if segmented_locator else None,
                     )
                     target.execute(
@@ -137,10 +146,16 @@ def build_hybrid_direct(
                         astuple(block),
                     )
                     blocks += 1
+                    version_key = str(block.version)
+                    range_block_version_counts[version_key] = (
+                        range_block_version_counts.get(version_key, 0) + 1
+                    )
                     if segmented_locator:
                         last = min(first + block_rows - 1, through_sequence)
                         locator_rows = sorted(
-                            (action_locator.action_fingerprint(pid, aid), sequence)
+                            (action_locator.action_fingerprint(
+                                pid, aid, digest_size=locator_snapshot.fingerprint_bytes,
+                            ), sequence)
                             for _, pid, aid, sequence in locator_keys
                         )
                         locator_snapshot, _ = locator_snapshot.append(
@@ -225,12 +240,21 @@ def build_hybrid_direct(
         "source_retained": True, "production_compatible": False,
         "construction": "direct-single-run", "version": version,
         "range_block_version": (
+            COMPACT_ACTION_HEX_VERSION if reference_trade_order_ids and
+            range_block_version_counts.get(str(COMPACT_ACTION_HEX_VERSION), 0) else
+            TRADE_REFERENCE_VERSION if reference_trade_order_ids and
+            range_block_version_counts.get(str(TRADE_REFERENCE_VERSION), 0) else
             COMPACT_HEX_VERSION if compact_hex_identifiers else
             HASHLESS_VERSION if omit_chain_hashes else RANGE_VERSION
         ),
+        "range_block_version_counts": range_block_version_counts,
         "omitted_chain_hashes": omit_chain_hashes,
         "compact_hex_identifiers": compact_hex_identifiers,
+        "reference_trade_order_ids": reference_trade_order_ids,
         "omitted_locator_run_id": omit_locator_run_id,
         "segmented_locator": segmented_locator,
+        "locator_fingerprint_bits": (
+            locator_snapshot.fingerprint_bytes * 8 if segmented_locator else 0
+        ),
         "vacuum_candidate": vacuum_candidate,
     }

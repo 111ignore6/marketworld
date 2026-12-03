@@ -51,3 +51,20 @@ def test_empty_and_invalid() -> None:
             snapshot.append(last, rows, count=count)
     with pytest.raises(ValueError):
         SegmentedLocator().append(1, [(b"x" * 8, True)], count=1)
+
+
+def test_compact_fingerprint_segments_preserve_collisions_and_append() -> None:
+    snapshot = SegmentedLocator(fingerprint_bytes=4)
+    snapshot, first_bytes = snapshot.append(
+        66, [(b"x" * 4, i) for i in range(1, 66)], count=65,
+    )
+    assert first_bytes < 65 * 10
+    assert snapshot.candidates(b"x" * 4, limit=65) == tuple(range(1, 66))
+    snapshot, _ = snapshot.append(130, [(b"y" * 4, 100)], count=1)
+    assert snapshot.candidates(b"x" * 4, limit=65) == tuple(range(1, 66))
+    assert snapshot.candidates_many([b"x" * 4, b"y" * 4], limit=65) == (
+        tuple(range(1, 66)), (100,),
+    )
+    assert snapshot.candidates(b"y" * 4) == (100,)
+    with pytest.raises(ValueError):
+        snapshot.append(131, [(b"z" * 8, 131)], count=1)

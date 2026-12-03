@@ -835,3 +835,40 @@ The default change retains a single production policy (max 32, zero wait). The t
 parameter is retained for bounded performance comparisons, not a second runtime
 backend. A deterministic queue regression verifies greedy FIFO coalescing while
 the writer is busy. No artificial delay when only one request is ready.
+
+
+### V5 sealed ranges and compact V13 locator (2026-12-03)
+
+The latest storage experiment keeps V8 as the matched reference and writes
+V13's segmented locator in the same transaction as sealed evidence. Sealed
+range V5 is enabled for high-entropy identifiers: it packs eligible lowercase
+hex submit-order IDs into bytes, omits a request-hash copy only when it can be
+rebuilt exactly from the canonical action payload, references same-range
+trade orders by submit sequence, and reconstructs trade row coordinates and
+other verified redundant fields. Decoding restores the original scalar types
+and bytes before raw-evidence and hash-chain verification. The global trade-ID
+counter uses a signed 63-bit varint bound; same-range reference offsets keep
+their separate 16,383-sequence bound. V4 remains available as the compatibility
+candidate.
+
+New V13 segments use the versioned `MWPLI2` packed-locator encoding with a
+32-bit BLAKE2b fingerprint instead of the `MWPLI1` 64-bit fingerprint. The
+fingerprint is only an index hint: reads enumerate every candidate, check the
+bounded collision bucket, decode its original action ID from sealed evidence,
+and require exact participant/action equality. It never authenticates evidence
+or authorizes a request. The outer schema remains version 13; packed-locator
+magic versions the inner payload. Existing V13 `MWPLI1` segment sets remain
+readable and continue appending at 64 bits; new empty V13 candidates start at
+32 bits. A segment set cannot mix widths.
+
+Local Windows 10,000-action long-ID certification completed byte-exact source
+comparison, independent recovery, source-retention and restart/seal checks.
+V13 used 1,351,680 B against 6,782,976 B for V8 (80.07% smaller), versus
+1,388,544 B (79.53%) for the same V13 path with 64-bit locator fingerprints.
+The compact locator contained 53,033 B instead of 93,033 B. V10 and V11
+controls remained 1,638,400 B and 1,466,368 B, so they do not meet an 80%
+reduction at this scale. This is a local screening result, not the required
+million-action cross-platform acceptance. Next: run the complete workload
+matrix on Windows/Linux, measure collision distributions and lookup tails at
+scale, and keep 32-bit locator adoption only if the exact-recovery and resource
+gates pass. V8 remains the production reference during that review.

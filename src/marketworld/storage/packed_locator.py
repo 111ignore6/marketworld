@@ -10,7 +10,8 @@ from typing import BinaryIO, Generic, Self, TypeVar
 
 from marketworld.storage.locator_kernel import native_locator_kernel
 
-_MAGIC = b"MWPLI1\x00\x00"
+_MAGIC_V1 = b"MWPLI1\x00\x00"
+_MAGIC_V2 = b"MWPLI2\x00\x00"
 _HEADER = struct.Struct(">8sBBIQ")
 _U32 = struct.Struct(">I")
 _MAX_ROWS = 10_000_000
@@ -18,16 +19,20 @@ _MAX_SEQUENCE = (1 << 63) - 1
 _Buffer = TypeVar("_Buffer", bytes, mmap)
 
 
-def _layout(count: int, maximum: int) -> tuple[int, int]:
+def _layout(count: int, maximum: int, fingerprint_bytes: int = 8) -> tuple[int, int]:
+    if type(fingerprint_bytes) is not int or fingerprint_bytes not in (4, 8):
+        raise ValueError("unsupported locator fingerprint width")
     width = max(1, (maximum.bit_length() + 7) // 8)
     prefix = min(
-        range(3), key=lambda p: count * (8 - p + width) + 4 * ((1 << (8 * p)) + 1),
+        range(3), key=lambda p: count * (fingerprint_bytes - p + width)
+        + 4 * ((1 << (8 * p)) + 1),
     )
     return prefix, width
 
 
 def write_locator(
     target: BinaryIO, rows: Iterable[tuple[bytes, int]], *, count: int, maximum: int,
+    fingerprint_bytes: int = 8,
 ) -> int:
     """Write strictly sorted (fingerprint, sequence) rows with bounded workspace.
 
@@ -37,21 +42,23 @@ def write_locator(
     if (
         type(count) is not int or not 0 <= count <= _MAX_ROWS
         or type(maximum) is not int or not 0 <= maximum <= _MAX_SEQUENCE
+        or type(fingerprint_bytes) is not int or fingerprint_bytes not in (4, 8)
     ):
         raise ValueError("invalid locator dimensions")
     if target.tell() != 0:
         raise ValueError("locator target must start at zero")
-    prefix, width = _layout(count, maximum)
+    prefix, width = _layout(count, maximum, fingerprint_bytes)
     buckets = 1 << (8 * prefix)
     offsets = bytearray(4 * (buckets + 1))
-    target.write(_HEADER.pack(_MAGIC, prefix, width, count, maximum))
+    magic = _MAGIC_V1 if fingerprint_bytes == 8 else _MAGIC_V2
+    target.write(_HEADER.pack(magic, prefix, width, count, maximum))
     target.write(offsets)
     previous: tuple[bytes, int] | None = None
     seen = 0
     boundary = 0
     for fp, seq in rows:
         if (
-            type(fp) is not bytes or len(fp) != 8 or type(seq) is not int
+            type(fp) is not bytes or len(fp) != fingerprint_bytes or type(seq) is not int
             or not 1 <= seq <= maximum or seen >= count
         ):
             raise ValueError("invalid locator row")
@@ -85,22 +92,24 @@ class _PackedView(Generic[_Buffer]):  # noqa: UP046
     count: int
     maximum: int
     start: int
+    fingerprint_bytes: int
 
     @classmethod
     def _admit(cls, data: _Buffer) -> Self:
         if len(data) < _HEADER.size:
             raise ValueError("invalid locator buffer")
         magic, prefix, width, count, maximum = _HEADER.unpack_from(data)
+        fingerprint_bytes = 8 if magic == _MAGIC_V1 else 4 if magic == _MAGIC_V2 else 0
         if (
-            magic != _MAGIC or count > _MAX_ROWS or maximum > _MAX_SEQUENCE
-            or (prefix, width) != _layout(count, maximum)
+            not fingerprint_bytes or count > _MAX_ROWS or maximum > _MAX_SEQUENCE
+            or (prefix, width) != _layout(count, maximum, fingerprint_bytes)
         ):
             raise ValueError("invalid locator header")
         buckets = 1 << (8 * prefix)
         start = _HEADER.size + 4 * (buckets + 1)
-        if len(data) != start + count * (8 - prefix + width):
+        if len(data) != start + count * (fingerprint_bytes - prefix + width):
             raise ValueError("invalid locator length")
-        reader = cls(data, prefix, width, count, maximum, start)
+        reader = cls(data, prefix, width, count, maximum, start, fingerprint_bytes)
         if reader._offset(0) != 0 or reader._offset(buckets) != count:
             raise ValueError("invalid locator directory endpoints")
         reader._validate_records(buckets)
@@ -110,7 +119,7 @@ class _PackedView(Generic[_Buffer]):  # noqa: UP046
         # Fixed-width unsigned big-endian sequence bytes preserve numeric order.
         # Bucket prefixes are ordered by construction; compare suffix+sequence
         # directly within each bucket, without reconstructing Python tuples.
-        stride = 8 - self.prefix + self.width
+        stride = self.fingerprint_bytes - self.prefix + self.width
         zero = bytes(self.width)
         maximum = self.maximum.to_bytes(self.width, "big")
         low = 0
@@ -133,7 +142,7 @@ class _PackedView(Generic[_Buffer]):  # noqa: UP046
         return int(_U32.unpack_from(self.data, _HEADER.size + 4 * bucket)[0])
 
     def _record(self, index: int) -> tuple[bytes, int]:
-        suffix = 8 - self.prefix
+        suffix = self.fingerprint_bytes - self.prefix
         start = self.start + index * (suffix + self.width)
         return self.data[start:start + suffix], int.from_bytes(
             self.data[start + suffix:start + suffix + self.width], "big",
@@ -152,7 +161,7 @@ class _PackedView(Generic[_Buffer]):  # noqa: UP046
     def candidates(self, fp: bytes, *, limit: int = 64) -> tuple[int, ...]:
         """Return ALL matching candidates or fail closed at the collision bound."""
         if (
-            type(fp) is not bytes or len(fp) != 8
+            type(fp) is not bytes or len(fp) != self.fingerprint_bytes
             or type(limit) is not int or not 1 <= limit <= 4096
         ):
             raise ValueError("invalid fingerprint query")
@@ -192,7 +201,7 @@ class PackedLocator(_PackedView[bytes]):
 
     def _validate_records(self, buckets: int) -> None:
         kernel = native_locator_kernel()
-        if kernel is None:
+        if kernel is None or self.fingerprint_bytes != 8:
             super()._validate_records(buckets)
         else:
             kernel.validate_locator(self.data)
@@ -209,10 +218,12 @@ class PackedLocator(_PackedView[bytes]):
         if len(fingerprints) > 4096 or type(limit) is not int or not 1 <= limit <= 4096:
             raise ValueError("invalid locator batch dimensions")
         probes = tuple(fingerprints)
-        if len(probes) > 4096 or any(type(fp) is not bytes or len(fp) != 8 for fp in probes):
+        if len(probes) > 4096 or any(
+            type(fp) is not bytes or len(fp) != self.fingerprint_bytes for fp in probes
+        ):
             raise ValueError("invalid locator batch fingerprint")
         kernel = native_locator_kernel()
-        if kernel is not None:
+        if kernel is not None and self.fingerprint_bytes == 8:
             values: list[list[int]] = kernel.locator_candidates(self.data, probes, limit)
             return tuple(tuple(row) for row in values)
         output: list[tuple[int, ...]] = []

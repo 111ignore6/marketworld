@@ -147,19 +147,20 @@ class _HybridReadStore(SQLiteStore):
             self._verified_registrations = None
             try:
                 reader = self._reader(run_id)
-                # Hashless v2/v3 blocks are decoded into reconstructed event hashes,
+                # Hashless v2-v4 blocks are decoded into reconstructed event hashes,
                 # and decode_range verifies every event plus the block head. The
                 # catalog then authenticates the complete sequence of block
                 # anchors. Verify that catalog before allowing the scan to rely
                 # on those checks.
                 reader.verify_range_catalog()
                 cache = self._seal_audit_cache
+                hashless_placeholders = ",".join("?" for _ in HASHLESS_VERSIONS)
                 hashless_prefix_verified = (
                     cache is None
                     and reader.prefix > 0
                     and self._connection.execute(
                         "SELECT 1 FROM sealed_blocks WHERE run_id=? "
-                        "AND version NOT IN (?,?) LIMIT 1",
+                        f"AND version NOT IN ({hashless_placeholders}) LIMIT 1",
                         (run_id, *HASHLESS_VERSIONS),
                     ).fetchone() is None
                 )

@@ -48,4 +48,7 @@ class FilteredLocator:
             bloom = self._filters[index]
             return bloom is None or bloom.may_contain(fp)
 
-        return _candidate_batch(self._snapshot.segments, fingerprints, limit, include)
+        return _candidate_batch(
+            self._snapshot.segments, fingerprints, limit,
+            self._snapshot.fingerprint_bytes, include,
+        )

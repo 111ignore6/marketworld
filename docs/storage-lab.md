@@ -179,3 +179,51 @@ into one in 24.5 ms, with 1,647,790 B before, 1,648,672 B at the interior sample
 and 1,607,894 B after. Its single 10 ms sample captured less transient space than
 Ubuntu's, so the difference does not establish a platform peak ratio.
 [Windows report](storage-lab-rocks-compaction-windows-46877101888.json).
+
+### Current Windows optional-engine screen (2026-12-03)
+
+The optional `storage-lab` packages were installed in the repository virtual
+environment only. A 10,000-action KV screen with 128-action groups, exact typed
+evidence verification and rollback checks measured SQLite, LMDB and RocksDB at
+38,909, 46,306 and 48,122 events/s. P95 group times were 3.23, 3.01 and 2.45 ms.
+Retained file lengths were 5,292,032 B, 134,225,920 B and 1,594,963 B. Windows
+did not report allocated-byte counts; the LMDB file length includes its 128 MiB
+map reservation. These adapters use a static normalized KV format and do not
+run MarketWorld matching or semantic recovery. RocksDB's speed and compact files
+justify continued evaluation, with forced-flush/compaction peaks treated as a
+separate resource cost. LMDB improved this screen's throughput but not retained
+file length.
+
+DuckDB 1.5.6 passed typed-row and query checks, but the current transactional
+import path performed poorly for this event workload. At 10,000 actions,
+`multi_values` took 130.44 s versus SQLite's 0.161 s in the same StorageLab
+screen; DuckDB retained 4,730,880 B versus SQLite's 3,268,608 B. A separate
+2,000-action, two-repeat method comparison measured DuckDB import medians of
+27.79 s for `executemany`, 26.20 s for `multi_values`, and 26.33 s for
+`column_vectors`; all preserved typed evidence. The fastest method was only
+1.06x faster than the slowest. DuckDB point queries took about 1.5 s for 544
+keys while its aggregate query took about 1.3 ms. The same SQLite sample took
+about 5.1 ms for 544 point queries and 1.4 ms for the aggregate. Keep DuckDB as
+an analytical archive candidate; this evidence does not support it as the live
+event store or a write-path optimization. These are local screens, not a
+cross-platform durability or production ranking.
+
+On Windows, the optional LMDB lab resolves a non-ASCII parent directory through
+its NTFS short-path alias because the installed `python-lmdb` binding cannot
+open this path directly. If the volume does not expose an ASCII 8.3 alias, the
+lab fails with an explicit path error. This is a benchmark-adapter constraint;
+it does not add LMDB to the product or change the SQLite runtime path.
+
+### Zstandard dictionary screen (2026-12-03)
+
+A held-out dictionary screen used the same synthetic 10,000-action V13 long-ID
+file (11 sealed blocks, 21 compressed range payloads). The first seven blocks
+trained each dictionary; the final four blocks were held out. Plain Zstd-19
+payloads occupied 822,311 B. A 512 B dictionary yielded a 0.29% held-out
+payload saving and 0.21% net saving when its bytes were included in the total;
+an 8 KiB dictionary saved 0.48% on the held-out payloads but made the full
+payload-plus-dictionary total 0.03% larger. All candidates round-tripped
+exactly. These gains are too small and too workload-specific to justify
+versioned dictionary storage; no production format changed. The source file is
+1,351,680 B, so even the 512 B candidate saves only about 1.7 KiB at this scale.
+See [machine-readable results](storage-lab-zstd-dictionary-20261203.json).

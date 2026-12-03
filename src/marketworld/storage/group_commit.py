@@ -167,6 +167,7 @@ class GroupWriter:
         anchor_token: bytes | None = None, key: bytes | None = None,
         hot_preflight: bool = False, omit_chain_hashes: bool = False,
         compact_hex_identifiers: bool = False,
+        reference_trade_order_ids: bool = False,
     ) -> dict[str, int | bool | bytes]:
         """Seal while retaining the already recovered private manager.
 
@@ -178,8 +179,11 @@ class GroupWriter:
         """
         if (type(hot_preflight) is not bool or type(omit_chain_hashes) is not bool
                 or type(compact_hex_identifiers) is not bool
+                or type(reference_trade_order_ids) is not bool
                 or (compact_hex_identifiers and not omit_chain_hashes)):
             raise ValueError("seal options must be boolean")
+        if reference_trade_order_ids and not compact_hex_identifiers:
+            raise ValueError("trade order references require compact identifiers")
         old = _validate_seal_request(through_sequence, block_rows, anchor_token, key)
         with self._lock:
             self._require_usable()
@@ -196,6 +200,7 @@ class GroupWriter:
                         block_rows=block_rows, codec=codec, old=old, key=key,
                         omit_chain_hashes=omit_chain_hashes,
                         compact_hex_identifiers=compact_hex_identifiers,
+                        reference_trade_order_ids=reference_trade_order_ids,
                     )
                     self._manager.get_run(self._run_id)
                     if checked is not None:
@@ -208,6 +213,7 @@ class GroupWriter:
     def prepare_seal(
         self, *, through_sequence: int, block_rows: int = 256, codec: str = "deflate",
         omit_chain_hashes: bool = False, compact_hex_identifiers: bool = False,
+        reference_trade_order_ids: bool = False,
     ) -> PreparedSeal:
         """Read-only candidate preparation without holding the writer lock."""
         with self._lock:
@@ -217,6 +223,7 @@ class GroupWriter:
             path, self._run_id, through_sequence=through_sequence,
             block_rows=block_rows, codec=codec, omit_chain_hashes=omit_chain_hashes,
             compact_hex_identifiers=compact_hex_identifiers,
+            reference_trade_order_ids=reference_trade_order_ids,
         )
 
     def publish_prepared(self, plan: PreparedSeal) -> dict[str, int | bool | bytes]:
@@ -232,6 +239,7 @@ class GroupWriter:
                         block_rows=plan.block_rows, codec=plan.codec, old=None, key=None,
                         omit_chain_hashes=plan.omit_chain_hashes,
                         compact_hex_identifiers=plan.compact_hex_identifiers,
+                        reference_trade_order_ids=plan.reference_trade_order_ids,
                         prepared=plan,
                     )
                     self._manager.get_run(self._run_id)

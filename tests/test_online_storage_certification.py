@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -79,8 +80,13 @@ def test_v10_v11_v13_online_full_prefix_seal_matches_v8(
 
     assert report["workload"]["durable_actions"] == 40
     assert report["workload"]["fills"] == 20
+    assert report["workload"]["identifiers"] == identifiers
+    assert report["workload"]["order_identifiers"] == (
+        "sha256-128bit-hex" if identifiers == "long" else "short"
+    )
     assert len(report["workload"]["source_head_hash"]) == 64
-    assert report["range_block_version"] == 3
+    expected_range_version = 5 if identifiers == "long" else 4
+    assert report["range_block_version"] == expected_range_version
     assert report["range_codec"] == "zstd-19"
     assert report["arms"]["v10"]["exact_independent_v8_state_match"] is True
     assert report["arms"]["v11"]["online_seal_verified"] is True
@@ -92,10 +98,17 @@ def test_v10_v11_v13_online_full_prefix_seal_matches_v8(
     assert report["arms"]["v11"]["schema_version"] == 11
     assert report["arms"]["v11"]["group_max_actions"] == 256
     assert report["arms"]["v11"]["batch_absence_prefetch"] is True
+    reference_count_key = (
+        "range_block_version_5_count" if identifiers == "long"
+        else "range_block_version_4_count"
+    )
+    assert report["arms"]["v10"][reference_count_key] > 0
+    assert report["arms"]["v11"][reference_count_key] > 0
+    assert report["arms"]["v13"][reference_count_key] > 0
     vacuum = report["arms"]["v11"]["first_incremental_vacuum"]
     assert vacuum["free_pages_before"] >= vacuum["free_pages_after"]
     assert vacuum["bytes_reclaimed"] >= 0
-    assert (tmp_path / "online-storage" / "online-v11.sqlite3").is_file()
+    assert not (tmp_path / "online-storage" / "online-v11.sqlite3").exists()
     assert not (tmp_path / "online-storage" / "online-v10.sqlite3").exists()
     assert report["arms"]["v13"]["online_seal_verified"] is True
     assert report["arms"]["v13"]["exact_independent_v8_state_match"] is True
@@ -105,7 +118,29 @@ def test_v10_v11_v13_online_full_prefix_seal_matches_v8(
     assert report["arms"]["v13"]["group_max_actions"] == 256
     assert report["arms"]["v13"]["locator_segment_count"] > 0
     assert report["arms"]["v13"]["locator_payload_bytes"] > 0
+    assert report["arms"]["v13"]["locator_fingerprint_bits"] == 32
     assert report["arms"]["v13"]["locator_segment_bytes_written"] >= (
         report["arms"]["v13"]["locator_payload_bytes"]
     )
+    assert report["arms"]["v13"][reference_count_key] > 0
+    assert (tmp_path / "online-storage" / "online-v13.sqlite3").is_file()
+    if identifiers == "long":
+        from marketworld.storage.event_blocks import decode_rows, decompress
+        from marketworld.storage.wire_schema import TIMELINE
+
+        with sqlite3.connect(tmp_path / "online-storage" / "online-v13.sqlite3") as db:
+            block = db.execute(
+                "SELECT codec,timeline_count,timeline_raw_bytes,timeline "
+                "FROM sealed_blocks WHERE version=5 LIMIT 1",
+            ).fetchone()
+        assert block is not None
+        raw = decompress(bytes(block[3]), str(block[0]), int(block[2]))
+        rows = decode_rows(
+            raw, int(block[1]), len(TIMELINE), "column",
+            compact_hex_identifiers=True,
+        )
+        assert any(
+            event[3] == "submit_order" and event[6] == b"\x02"
+            for event in rows
+        )
     assert (tmp_path / "online-storage" / "online-v13.sqlite3").is_file()

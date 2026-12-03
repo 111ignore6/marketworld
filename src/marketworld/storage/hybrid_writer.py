@@ -29,7 +29,12 @@ from marketworld.storage.incremental_anchor import (
 )
 from marketworld.storage.prepared_seal import PreparedSeal, admit_prepared, verify_prepared_block
 from marketworld.storage.sealed_catalog import FIELDS
-from marketworld.storage.sealed_range import SealError, build_hot_range
+from marketworld.storage.sealed_range import (
+    COMPACT_ACTION_HEX_VERSION,
+    TRADE_REFERENCE_VERSION,
+    SealError,
+    build_hot_range,
+)
 from marketworld.storage.segmented_locator import SegmentedLocator
 from marketworld.storage.segmented_locator_store import persist_segments
 from marketworld.storage.sqlite import StaleRunError, StorageError
@@ -646,6 +651,7 @@ def _seal_in_transaction(
     old: PrefixAnchor | None, key: bytes | None,
     omit_chain_hashes: bool = False,
     compact_hex_identifiers: bool = False,
+    reference_trade_order_ids: bool = False,
     prepared: PreparedSeal | None = None,
 ) -> dict[str, int | bool | bytes]:
     """Rewrite verified evidence inside the caller's fenced write transaction."""
@@ -653,8 +659,11 @@ def _seal_in_transaction(
         raise StorageError("seal requires an active writable transaction")
     if (type(omit_chain_hashes) is not bool
             or type(compact_hex_identifiers) is not bool
+            or type(reference_trade_order_ids) is not bool
             or (compact_hex_identifiers and not omit_chain_hashes)):
         raise SealError("invalid seal encoding settings")
+    if reference_trade_order_ids and not compact_hex_identifiers:
+        raise SealError("trade order references require compact identifiers")
     reader = store._reader(run_id)
     prefix, head = reader.prefix, reader.head
     retry = old is not None and old.through_sequence < prefix == through_sequence
@@ -665,10 +674,12 @@ def _seal_in_transaction(
             through_sequence, block_rows, codec,
         ) or prepared.omit_chain_hashes != omit_chain_hashes or (
             prepared.compact_hex_identifiers != compact_hex_identifiers
-        ):
+        ) or prepared.reference_trade_order_ids != reference_trade_order_ids:
             raise SealError("prepared seal settings differ")
         admit_prepared(prepared, reader)
     blocks = 0
+    range_block_version_4_count = 0
+    range_block_version_5_count = 0
     locator_bytes_written = 0
     previous_locator = reader._segmented_locator
     locator_snapshot: SegmentedLocator | None = previous_locator
@@ -680,10 +691,13 @@ def _seal_in_transaction(
                 db, run_id, first, last, codec=codec, identity_sink=keys,
                 omit_chain_hashes=omit_chain_hashes,
                 compact_hex_identifiers=compact_hex_identifiers,
+                reference_trade_order_ids=reference_trade_order_ids,
             )
         else:
             block = prepared.blocks[blocks]
             keys = verify_prepared_block(db, block)
+        range_block_version_4_count += int(block.version == TRADE_REFERENCE_VERSION)
+        range_block_version_5_count += int(block.version == COMPACT_ACTION_HEX_VERSION)
         db.execute(
             f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
             astuple(block),
@@ -700,7 +714,9 @@ def _seal_in_transaction(
             if locator_snapshot is None:
                 raise SealError("segmented locator snapshot is missing")
             locator_rows = sorted(
-                (action_locator.action_fingerprint(pid, aid), sequence)
+                (action_locator.action_fingerprint(
+                    pid, aid, digest_size=locator_snapshot.fingerprint_bytes,
+                ), sequence)
                 for _, pid, aid, sequence in keys
             )
             locator_snapshot, written = locator_snapshot.append(
@@ -763,7 +779,13 @@ def _seal_in_transaction(
         "locator_payload_bytes": (
             locator_snapshot.bytes if locator_snapshot is not None else 0
         ),
+        "locator_fingerprint_bits": (
+            locator_snapshot.fingerprint_bytes * 8
+            if locator_snapshot is not None else 0
+        ),
         "locator_segment_bytes_written": locator_bytes_written,
+        "range_block_version_4_count": range_block_version_4_count,
+        "range_block_version_5_count": range_block_version_5_count,
     }
     if next_token is not None:
         report["anchor_token"] = next_token
@@ -791,6 +813,7 @@ def seal_hybrid_hot(
     anchor_token: bytes | None = None, key: bytes | None = None,
     omit_chain_hashes: bool = False,
     compact_hex_identifiers: bool = False,
+    reference_trade_order_ids: bool = False,
 ) -> dict[str, int | bool | bytes]:
     """Seal a standalone candidate's hot suffix, without a V8 source.
 
@@ -806,6 +829,8 @@ def seal_hybrid_hot(
                 store, db, run_id, through_sequence=through_sequence,
                 block_rows=block_rows, codec=codec,
                 omit_chain_hashes=omit_chain_hashes,
-                compact_hex_identifiers=compact_hex_identifiers, old=old, key=key,
+                compact_hex_identifiers=compact_hex_identifiers,
+                reference_trade_order_ids=reference_trade_order_ids,
+                old=old, key=key,
             )
         return report

@@ -78,6 +78,7 @@ jobs:
               raise SystemExit(f"expected {expected} platform reports, found {len(reports)}")
           fields = (
               "durable_actions", "fills", "head_sequence", "identifiers",
+              "order_identifiers",
               "source_head_hash", "live_state_fingerprint",
           )
           profiles = {report["workload"]["identifiers"] for report in reports}
@@ -89,6 +90,12 @@ jobs:
                   report for report in reports
                   if report["workload"]["identifiers"] == profile
               ]
+              expected_order_ids = (
+                  "sha256-128bit-hex" if profile == "long" else "short"
+              )
+              if any(report["workload"]["order_identifiers"] != expected_order_ids
+                     for report in paired):
+                  raise SystemExit(f"{profile} profile has the wrong order ID workload")
               platforms = {report["platform"].split("-")[0] for report in paired}
               if len(paired) != 2 or platforms != {"Linux", "Windows"}:
                   raise SystemExit(f"{profile} profile lacks one platform result")
@@ -97,8 +104,19 @@ jobs:
                   workload = report["workload"]
                   if any(workload.get(field) != baseline.get(field) for field in fields):
                       raise SystemExit("Windows and Linux source evidence fingerprints differ")
-                  if report["range_block_version"] != 3 or report["range_codec"] != "zstd-19":
+                  expected_version = 5 if profile == "long" else 4
+                  if (report["range_block_version"] != expected_version
+                          or report["range_codec"] != "zstd-19"):
                       raise SystemExit("a platform did not use the certified range format")
+                  reference_key = (
+                      "range_block_version_5_count" if profile == "long"
+                      else "range_block_version_4_count"
+                  )
+                  if any(report["arms"][name][reference_key] <= 0
+                         for name in ("v10", "v11", "v13")):
+                      raise SystemExit("a platform did not persist the expected ID references")
+                  if report["arms"]["v13"].get("locator_fingerprint_bits") != 32:
+                      raise SystemExit("V13 did not use the compact exact-checked locator")
                   if (report["arms"]["v11"]["exact_independent_v8_state_match"] is not True
                           or report["arms"]["v11"]["source_bytes_unchanged"] is not True):
                       raise SystemExit(

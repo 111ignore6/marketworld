@@ -106,7 +106,10 @@ def test_direct_single_run_locator_elides_repeated_run_id(
     finally:
         store.close()
     if forced_collision:
-        monkeypatch.setattr(action_locator, "action_fingerprint", lambda *_: b"\0" * 8)
+        def collide(*_args: object, digest_size: int = 8) -> bytes:
+            return bytes(digest_size)
+
+        monkeypatch.setattr(action_locator, "action_fingerprint", collide)
     build_hybrid_direct(source, baseline, RUN_ID, through_sequence=head, block_rows=4)
     result = build_hybrid_direct(
         source, compact, RUN_ID, through_sequence=head, block_rows=4,
@@ -138,7 +141,10 @@ def test_direct_segmented_locator_exact_roundtrip(
     finally:
         store.close()
     if forced_collision:
-        monkeypatch.setattr(action_locator, "action_fingerprint", lambda *_: b"\0" * 8)
+        def collide(*_args: object, digest_size: int = 8) -> bytes:
+            return bytes(digest_size)
+
+        monkeypatch.setattr(action_locator, "action_fingerprint", collide)
     result = build_hybrid_direct(
         source, candidate, RUN_ID, through_sequence=head, block_rows=4,
         compact=True, omit_chain_hashes=True, compact_hex_identifiers=True,
@@ -152,6 +158,7 @@ def test_direct_segmented_locator_exact_roundtrip(
 
     assert result["version"] == action_locator.SEGMENTED_SINGLE_RUN_VERSION
     assert result["segmented_locator"] is True
+    assert result["locator_fingerprint_bits"] == 32
     assert result["exact_raw_evidence_match"] is True
     assert result["exact_metadata_match"] is True
     assert recover_hybrid(candidate) == recover_hybrid(baseline)
@@ -261,3 +268,41 @@ def test_v3_compact_hex_range_recovers_long_action_ids(tmp_path: Path) -> None:
         ).fetchone()[0]
     assert v3_payload < v2_payload
     assert recover_hybrid(v3) == recover_hybrid(v2)
+
+
+def test_v4_trade_order_references_are_exact_and_smaller(tmp_path: Path) -> None:
+    from marketworld.benchmarks.hybrid_advanced import _generate
+
+    source = tmp_path / "long-identifiers.sqlite3"
+    v3 = tmp_path / "compact-hex-v3.sqlite3"
+    v4 = tmp_path / "trade-references-v4.sqlite3"
+    head = _generate(source, 24, "long")
+
+    build_hybrid_direct(
+        source, v3, "advanced-hybrid", through_sequence=head, block_rows=7,
+        codec="zstd", compact=True, omit_chain_hashes=True,
+        compact_hex_identifiers=True,
+    )
+    referenced = build_hybrid_direct(
+        source, v4, "advanced-hybrid", through_sequence=head, block_rows=7,
+        codec="zstd", compact=True, omit_chain_hashes=True,
+        compact_hex_identifiers=True, reference_trade_order_ids=True,
+    )
+
+    assert referenced["range_block_version"] == 4
+    assert referenced["range_block_version_counts"]["4"] > 0
+    assert referenced["exact_raw_evidence_match"] is True
+    assert referenced["exact_metadata_match"] is True
+    assert recover_hybrid(v4) == recover_hybrid(v3)
+    with sqlite3.connect(v3) as db:
+        v3_payload = db.execute(
+            "SELECT SUM(length(timeline)+length(trades)) FROM sealed_blocks",
+        ).fetchone()[0]
+    with sqlite3.connect(v4) as db:
+        v4_payload = db.execute(
+            "SELECT SUM(length(timeline)+length(trades)) FROM sealed_blocks",
+        ).fetchone()[0]
+        assert db.execute(
+            "SELECT COUNT(*) FROM sealed_blocks WHERE version=4",
+        ).fetchone()[0] == referenced["range_block_version_counts"]["4"]
+    assert v4_payload < v3_payload

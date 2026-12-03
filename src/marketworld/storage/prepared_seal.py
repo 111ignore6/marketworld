@@ -12,9 +12,11 @@ from typing import cast
 from marketworld.storage.event_blocks import DEFAULT_BLOCK_BYTES, RANGE_CODECS
 from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.sealed_range import (
+    COMPACT_ACTION_HEX_VERSION,
     COMPACT_HEX_VERSION,
     HASHLESS_VERSION,
     TIMELINE_SPEC,
+    TRADE_REFERENCE_VERSION,
     TRADE_SPEC,
     RangeBlock,
     SealError,
@@ -43,6 +45,7 @@ class PreparedSeal:
     codec: str
     omit_chain_hashes: bool
     compact_hex_identifiers: bool
+    reference_trade_order_ids: bool
     blocks: tuple[RangeBlock, ...]
 
 
@@ -51,6 +54,7 @@ def prepare_seal(
     block_rows: int = 256, codec: str = "deflate",
     omit_chain_hashes: bool = False,
     compact_hex_identifiers: bool = False,
+    reference_trade_order_ids: bool = False,
 ) -> PreparedSeal:
     """Prepare compressed candidates in a separate read-only snapshot.
 
@@ -62,8 +66,11 @@ def prepare_seal(
             or type(through_sequence) is not int or codec not in RANGE_CODECS
             or type(omit_chain_hashes) is not bool
             or type(compact_hex_identifiers) is not bool
+            or type(reference_trade_order_ids) is not bool
             or (compact_hex_identifiers and not omit_chain_hashes)):
         raise ValueError("invalid prepared seal settings")
+    if reference_trade_order_ids and not compact_hex_identifiers:
+        raise ValueError("trade order references require compact identifiers")
     with closing(sqlite3.connect(
         path.resolve(strict=True).as_uri() + "?mode=ro", uri=True, isolation_level=None,
     )) as db:
@@ -83,6 +90,7 @@ def prepare_seal(
                 db, run_id, first, last, previous, codec, DEFAULT_BLOCK_BYTES,
                 omit_chain_hashes=omit_chain_hashes,
                 compact_hex_identifiers=compact_hex_identifiers,
+                reference_trade_order_ids=reference_trade_order_ids,
             )
             weight += block_weight(block)
             if weight > MAX_PREPARED_BYTES:
@@ -92,7 +100,8 @@ def prepare_seal(
         return PreparedSeal(
             run_id, reader.version, reader.prefix, reader.prefix_hash,
             reader.head, reader.head_hash, through_sequence, block_rows, codec,
-            omit_chain_hashes, compact_hex_identifiers, tuple(blocks),
+            omit_chain_hashes, compact_hex_identifiers, reference_trade_order_ids,
+            tuple(blocks),
         )
 
 
@@ -112,7 +121,9 @@ def admit_prepared(plan: PreparedSeal, reader: EvidenceReader) -> None:
         or plan.codec not in RANGE_CODECS
         or type(plan.omit_chain_hashes) is not bool
         or type(plan.compact_hex_identifiers) is not bool
+        or type(plan.reference_trade_order_ids) is not bool
         or (plan.compact_hex_identifiers and not plan.omit_chain_hashes)
+        or (plan.reference_trade_order_ids and not plan.compact_hex_identifiers)
     ):
         raise SealError("stale or invalid prepared seal boundary")
     anchor = reader.timeline_at(plan.source_head)
@@ -130,9 +141,14 @@ def admit_prepared(plan: PreparedSeal, reader: EvidenceReader) -> None:
             or block.last_sequence < expected or block.previous_hash != previous
             or block.codec != plan.codec or block.timeline_raw_bytes < 0
             or block.trades_raw_bytes < 0
-            or block.version != (
-                COMPACT_HEX_VERSION if plan.compact_hex_identifiers else
-                HASHLESS_VERSION if plan.omit_chain_hashes else RANGE_VERSION
+            or block.version not in (
+                {
+                    COMPACT_HEX_VERSION, TRADE_REFERENCE_VERSION,
+                    COMPACT_ACTION_HEX_VERSION,
+                }
+                if plan.reference_trade_order_ids else
+                {COMPACT_HEX_VERSION if plan.compact_hex_identifiers else
+                 HASHLESS_VERSION if plan.omit_chain_hashes else RANGE_VERSION}
             )
         ):
             raise SealError("invalid prepared seal coverage")

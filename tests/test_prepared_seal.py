@@ -76,6 +76,27 @@ def test_v10_hashless_online_seal_recovers_exactly(
     assert recover_hybrid(path) == before
 
 
+def test_prepared_v5_compact_order_references_publish_exactly(tmp_path: Path) -> None:
+    path, buyer, seller = candidate(tmp_path)
+    with open_group_writer(path, RUN) as writer:
+        ask_id = "a" * 128
+        bid_id = "b" * 128
+        writer.commit((
+            Submit(seller, ask_id, ask_id, "ACME", Side.SELL, 100, 1),
+            Submit(buyer, bid_id, bid_id, "ACME", Side.BUY, 100, 1),
+        ))
+        head = writer.checkpoint()
+        before = recover_hybrid(path)
+        plan = writer.prepare_seal(
+            through_sequence=head, block_rows=16, omit_chain_hashes=True,
+            compact_hex_identifiers=True, reference_trade_order_ids=True,
+        )
+        assert plan.reference_trade_order_ids is True
+        report = writer.publish_prepared(plan)
+        assert report["range_block_version_5_count"] > 0
+    assert recover_hybrid(path) == before
+
+
 @pytest.mark.parametrize("kind", ["digest", "prefix", "source"])
 def test_prepared_publish_rejects_stale_or_tampered(
     tmp_path: Path, kind: str,

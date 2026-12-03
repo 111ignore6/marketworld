@@ -45,3 +45,21 @@ def test_collision_and_malformed() -> None:
     ):
         with pytest.raises(ValueError):
             write_locator(io.BytesIO(), bad_rows, count=count, maximum=65)
+
+
+def test_v2_compact_fingerprint_roundtrip_and_collisions() -> None:
+    rows = [(b"\x01\x02\x03\x04", i) for i in range(1, 66)]
+    rows.extend((i.to_bytes(4, "big"), i + 65) for i in range(1, 1000))
+    rows.sort()
+    target = io.BytesIO()
+    write_locator(target, rows, count=len(rows), maximum=1065, fingerprint_bytes=4)
+    locator = PackedLocator.open(target.getvalue())
+    assert locator.fingerprint_bytes == 4
+    assert list(locator.rows()) == rows
+    assert locator.candidates(b"\x01\x02\x03\x04", limit=65) == tuple(range(1, 66))
+    assert locator.candidates_many(
+        [b"\x01\x02\x03\x04", b"\xff" * 4], limit=65,
+    ) == (tuple(range(1, 66)), ())
+    assert locator.candidates(b"\xff" * 4) == ()
+    with pytest.raises(ValueError):
+        locator.candidates(b"\0" * 8)

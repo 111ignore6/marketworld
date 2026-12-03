@@ -1805,3 +1805,41 @@ disk. The job passed lint and 80 focused tests, then failed only the V10/V11
 80% size gates and workspace gate. V13 was not in this commit's run. This is a
 matched-pair storage screen; mixed workloads, request-tail latency, and an
 equivalent V8 recovery measurement remain open.
+
+### Windows GroupWriter CPU profile (2026-12-03)
+
+A one-repeat cProfile wrapped the existing 10,000-action mixed
+`group_persistence_compare` workload on the Windows i5-13500H (12 cores / 16
+threads, 15.73 GiB physical RAM; 1.6 GiB free at the time). The workload used
+FULL/DELETE and groups of at most 256. cProfile recorded 28.25 s and 28.96
+million calls across comparison, SQL-diagnostic and recovery stages;
+instrumentation makes these function totals unsuitable as production timings.
+The largest cumulative paths included `GroupWriter.commit` (160 calls, 21.35
+s), `SQLiteStore._idempotent` (40,000 calls, 8.88 s),
+`_HybridWriteStore._flush_group_actions` (160 calls, 10.76 s), and
+`SQLiteStore.record_action` (40,000 calls, 5.03 s). `sqlite3.Connection.execute`
+accounted for 9.35 s internal time across 22,702 calls. `_encode_action_payload`
+accounted for 0.38 s internal time across 40,000 calls, about 1.3% of profiled
+wall time. These timings overlap by call hierarchy. The benchmark's unprofiled
+single repeat measured bulk/single write at 1.824/1.854 s, or 5,481/5,393
+actions/s; the 1.6% throughput difference is too small for a stable claim.
+This profile places JSON payload encoding below SQL and per-action admission on
+this workload, so replacing it wholesale has a small Amdahl ceiling. Next work
+should measure and reduce database VM calls and transaction-local admission
+costs, then re-profile before adding a batch encoder. This sample is not an
+HTTP latency or million-action result.
+
+### Compact locator fingerprint and range V5 screen (2026-12-03)
+
+A local Windows long-ID run used 10,000 durable actions, 5,000 fills,
+FULL/DELETE, 256-action groups and Zstandard level 19. The deterministic V8
+reference was 6,782,976 B. V10 was 1,638,400 B (75.85% smaller), V11 was
+1,466,368 B (78.38%), and V13 with the new 32-bit packed locator was
+1,351,680 B (80.07%). Every arm passed exact raw-evidence comparison,
+independent V8 state recovery and source-byte retention. V13's locator payload
+fell from 93,033 B to 53,033 B versus the same V5 range encoding with the
+64-bit locator; its complete file fell by 36,864 B after SQLite page rounding.
+The V13 writer and recovery completed in 3.73 s and 1.02 s in this single run;
+these values are not a controlled latency comparison. The run is a small
+screen; million-action cross-platform certification and mixed-workload query
+tails remain open.

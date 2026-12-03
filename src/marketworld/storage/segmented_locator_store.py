@@ -32,6 +32,7 @@ def load_segments(db: sqlite3.Connection, through: int) -> SegmentedLocator:
         raise ValueError("segmented locator directory exceeds its bound")
     segments: list[LocatorSegment] = []
     total_bytes = 0
+    fingerprint_widths: set[int] = set()
     for first, last, level, digest, payload in rows:
         if (
             type(first) is not int or type(last) is not int or type(level) is not int
@@ -48,9 +49,15 @@ def load_segments(db: sqlite3.Connection, through: int) -> SegmentedLocator:
             raise ValueError("invalid packed locator segment") from exc
         if segment.digest() != digest:
             raise ValueError("locator segment digest differs")
+        fingerprint_widths.add(segment.packed.fingerprint_bytes)
         segments.append(segment)
+    if len(fingerprint_widths) > 1:
+        raise ValueError("segmented locator mixes fingerprint widths")
+    # Empty schema-13 candidates start with the compact V2 encoding. Existing
+    # V1 snapshots retain their 64-bit width across future appends.
+    fingerprint_bytes = next(iter(fingerprint_widths), 4)
     try:
-        snapshot = SegmentedLocator(tuple(segments))
+        snapshot = SegmentedLocator(tuple(segments), fingerprint_bytes)
     except ValueError as exc:
         raise ValueError("invalid segmented locator directory") from exc
     if snapshot.through != through or (through == 0 and segments):

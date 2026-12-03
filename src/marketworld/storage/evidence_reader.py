@@ -212,6 +212,15 @@ class EvidenceReader:
             return self._segmented_locator
         return self._packed_locator
 
+    def _action_fingerprint(self, participant_id: str, action_id: str) -> bytes:
+        locator = self._binary_locator()
+        digest_size = locator.fingerprint_bytes if locator is not None else 8
+        if digest_size == 8:
+            return action_locator.action_fingerprint(participant_id, action_id)
+        return action_locator.action_fingerprint(
+            participant_id, action_id, digest_size=digest_size,
+        )
+
     def admit_indexed_ranges(self) -> None:
         """Validate every range boundary before enabling a primary-key seek.
 
@@ -485,8 +494,8 @@ class EvidenceReader:
                 (self.run_id, participant_id, action_id),
             ).fetchone()
             return row is not None and row[0] == sequence
-        fingerprint = action_locator.action_fingerprint(participant_id, action_id)
         binary_locator = self._binary_locator()
+        fingerprint = self._action_fingerprint(participant_id, action_id)
         if binary_locator is not None:
             return sequence in binary_locator.candidates(
                 fingerprint, limit=MAX_COLLISION_BUCKET,
@@ -520,7 +529,7 @@ class EvidenceReader:
             if sealed:
                 return all(
                     sequence in binary_locator.candidates(
-                        action_locator.action_fingerprint(pid, aid),
+                        self._action_fingerprint(pid, aid),
                         limit=MAX_COLLISION_BUCKET,
                     )
                     for pid, aid, sequence in keys
@@ -547,7 +556,7 @@ class EvidenceReader:
             return int(row[0]) == (len(keys) if sealed else 0)
 
         fingerprints = [
-            action_locator.action_fingerprint(pid, aid) for pid, aid, _ in keys
+            self._action_fingerprint(pid, aid) for pid, aid, _ in keys
         ]
         slots = ",".join("(?,?)" for _ in keys)
         params = []
@@ -593,8 +602,8 @@ class EvidenceReader:
             if row is None or row[4:6] != (participant_id, action_id):
                 raise SealError("action locator differs from original evidence")
             return row
-        fingerprint = action_locator.action_fingerprint(participant_id, action_id)
         binary_locator = self._binary_locator()
+        fingerprint = self._action_fingerprint(participant_id, action_id)
         if binary_locator is not None:
             return self._resolve_fingerprint(
                 participant_id, action_id, fingerprint,
@@ -624,7 +633,14 @@ class EvidenceReader:
             row = self.timeline_at(sequence)
             if row is None or not isinstance(row[4], str) or not isinstance(row[5], str):
                 raise SealError("fingerprint locator lacks original action identity")
-            if action_locator.action_fingerprint(row[4], row[5]) != fingerprint:
+            candidate_fingerprint = (
+                action_locator.action_fingerprint(row[4], row[5])
+                if len(fingerprint) == 8 else
+                action_locator.action_fingerprint(
+                    row[4], row[5], digest_size=len(fingerprint),
+                )
+            )
+            if candidate_fingerprint != fingerprint:
                 raise SealError("fingerprint locator differs from original action")
             if row[4:6] == (participant_id, action_id):
                 if match is not None:
@@ -690,7 +706,11 @@ class EvidenceReader:
             if row is None or not isinstance(row[4], str) or not isinstance(row[5], str):
                 raise SealError("collision locator lacks original identity")
             key = (row[4], row[5])
-            if key in seen or action_locator.action_fingerprint(*key) != fingerprint:
+            candidate_fingerprint = (
+                action_locator.action_fingerprint(*key) if len(fingerprint) == 8 else
+                action_locator.action_fingerprint(*key, digest_size=len(fingerprint))
+            )
+            if key in seen or candidate_fingerprint != fingerprint:
                 raise SealError("invalid or duplicate exact collision identity")
             seen.add(key)
         if len(seen) != expected_count:
@@ -720,7 +740,7 @@ class EvidenceReader:
         slots = ",".join("(?,?,?)" for _ in keys)
         params: list[str | bytes] = []
         for pid, aid in keys:
-            params.extend((pid, aid, action_locator.action_fingerprint(pid, aid)))
+            params.extend((pid, aid, self._action_fingerprint(pid, aid)))
         params.extend((self.run_id, self.run_id))
         rows = self.db.execute(
             f"WITH wanted(pid,aid,fp) AS (VALUES {slots}) "
@@ -752,7 +772,7 @@ class EvidenceReader:
             ).fetchone()
             hot_sequence = int(hot[0]) if hot is not None else None
         else:
-            fingerprint = action_locator.action_fingerprint(participant_id, action_id)
+            fingerprint = self._action_fingerprint(participant_id, action_id)
             # One SQLite VM invocation for the common absent action. Both arms
             # retain their indexed equality probes and never infer exact identity
             # from a fingerprint alone. The extra two rows expose overflow even
@@ -833,7 +853,7 @@ class EvidenceReader:
                 binary_locator = self._binary_locator()
                 assert binary_locator is not None
                 candidates = binary_locator.candidates(
-                    action_locator.action_fingerprint(pid, aid),
+                    self._action_fingerprint(pid, aid),
                     limit=MAX_COLLISION_BUCKET,
                 )
                 hint_sequence = min(candidates, default=self.head + 1)
@@ -843,7 +863,7 @@ class EvidenceReader:
                 hint = self.db.execute(
                     "SELECT sequence FROM sealed_action_fingerprints WHERE run_id=? "
                     "AND fingerprint=? ORDER BY sequence LIMIT 1",
-                    (self.run_id, action_locator.action_fingerprint(pid, aid)),
+                    (self.run_id, self._action_fingerprint(pid, aid)),
                 ).fetchone()
             positions[(pid, aid)] = int(hint[0]) if hint is not None else self.head + 1
         found: dict[tuple[str, str], Row | None] = {}

@@ -54,6 +54,10 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     )
     build.add_argument("--omit-chain-hashes", action="store_true")
     build.add_argument("--compact-hex-identifiers", action="store_true")
+    build.add_argument(
+        "--reference-trade-order-ids", action="store_true",
+        help="store same-range order IDs as checked v4 action-sequence references",
+    )
     migrate = commands.add_parser(
         "migrate-v11", help="create a verified V11 single-run locator copy of a V10 database",
     )
@@ -87,6 +91,10 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
             sub.add_argument(
                 "--compact-hex-identifiers", action="store_true",
                 help="losslessly store 128-character hex identifiers as binary in v3 ranges",
+            )
+            sub.add_argument(
+                "--reference-trade-order-ids", action="store_true",
+                help="store same-range order IDs as checked v4 action-sequence references",
             )
 
 
@@ -137,6 +145,7 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
             omit_locator_run_id=args.omit_locator_run_id,
             omit_chain_hashes=args.omit_chain_hashes,
             compact_hex_identifiers=args.compact_hex_identifiers,
+            reference_trade_order_ids=args.reference_trade_order_ids,
             segmented_locator=args.segmented_locator,
         )
         # Raw equivalence precedes publication; semantic recovery is separate.
@@ -170,6 +179,7 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
             codec=args.codec, hot_preflight=args.hot_preflight,
             omit_chain_hashes=args.omit_chain_hashes,
             compact_hex_identifiers=args.compact_hex_identifiers,
+            reference_trade_order_ids=args.reference_trade_order_ids,
         ))
 
 

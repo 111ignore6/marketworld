@@ -43,7 +43,10 @@ from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.hybrid_writer import open_hybrid_manager
 from marketworld.storage.sqlite import SQLiteStore
 
-STAGES = ("online-v10", "online-v11", "online-v13", "generate-v8", "verify")
+STAGES = (
+    "online-v10", "online-v11", "online-v13", "generate-v8", "verify",
+    "verify-v10", "verify-v11", "verify-v13",
+)
 SAMPLE_INTERVAL = 0.1
 FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
 MAX_SAMPLED_WORKSPACE_BYTES = 1_000_000_000
@@ -199,6 +202,11 @@ def _action_id(side: Side, index: int, identifiers: str) -> str:
     return sha512(label.encode()).hexdigest() if identifiers == "long" else label
 
 
+def _order_id(side: Side, index: int, identifiers: str) -> str:
+    label = f"{side.value}-order-{index}"
+    return hashlib.sha256(label.encode()).hexdigest()[:32] if identifiers == "long" else label
+
+
 def _submit_pair(
     manager: RunManager, buyer_token: str, seller_token: str,
     index: int, identifiers: str,
@@ -225,11 +233,11 @@ def _commands_for_pair(
     return (
         Submit(
             seller_token, _action_id(Side.SELL, index, identifiers),
-            f"sell-order-{index}", instrument, Side.SELL, 100, 1,
+            _order_id(Side.SELL, index, identifiers), instrument, Side.SELL, 100, 1,
         ),
         Submit(
             buyer_token, _action_id(Side.BUY, index, identifiers),
-            f"buy-order-{index}", instrument, Side.BUY, 100, 1,
+            _order_id(Side.BUY, index, identifiers), instrument, Side.BUY, 100, 1,
         ),
     )
 
@@ -305,12 +313,12 @@ def _run_online_arm(
             bootstrap, candidate, RUN_ID, through_sequence=initial_head,
             codec="zstd-19", block_rows=1024, compact=True,
             omit_chain_hashes=True, compact_hex_identifiers=True,
+            reference_trade_order_ids=True,
             omit_locator_run_id=omit_locator_run_id,
             segmented_locator=segmented_locator,
         )
         if (
             build.get("version") != version
-            or build.get("range_block_version") != 3
             or build.get("exact_raw_evidence_match") is not True
             or build.get("exact_metadata_match") is not True
             or _sha256(bootstrap) != bootstrap_hash
@@ -358,6 +366,7 @@ def _run_online_arm(
             first_seal = writer.seal(
                 through_sequence=boundary, block_rows=1024, codec="zstd-19",
                 omit_chain_hashes=True, compact_hex_identifiers=True,
+                reference_trade_order_ids=True,
             )
         first_seal_seconds = time.perf_counter() - seal_started
         vacuum_started = time.perf_counter()
@@ -369,15 +378,27 @@ def _run_online_arm(
             final_seal = writer.seal(
                 through_sequence=head, block_rows=1024, codec="zstd-19",
                 omit_chain_hashes=True, compact_hex_identifiers=True,
+                reference_trade_order_ids=True,
             )
         final_seal_seconds = time.perf_counter() - seal_started
         vacuum_started = time.perf_counter()
         final_vacuum = _incremental_vacuum(candidate)
         final_vacuum["seconds"] = time.perf_counter() - vacuum_started
 
+    range_block_version_4_count = (
+        int(first_seal.get("range_block_version_4_count", 0))
+        + int(final_seal.get("range_block_version_4_count", 0))
+    )
+    range_block_version_5_count = (
+        int(first_seal.get("range_block_version_5_count", 0))
+        + int(final_seal.get("range_block_version_5_count", 0))
+    )
     result = {
         "schema_version": version,
-        "range_block_version": 3,
+        "range_block_version": (
+            5 if range_block_version_5_count else
+            4 if range_block_version_4_count else 3
+        ),
         "range_codec": "zstd-19",
         "online_write_verified": True,
         "group_max_actions": MAX_GROUP_ACTIONS,
@@ -412,10 +433,15 @@ def _run_online_arm(
         + int(final_seal.get("new_blocks", 0)),
         "locator_segment_count": int(final_seal.get("locator_segment_count", 0)),
         "locator_payload_bytes": int(final_seal.get("locator_payload_bytes", 0)),
+        "locator_fingerprint_bits": int(
+            final_seal.get("locator_fingerprint_bits", 0),
+        ),
         "locator_segment_bytes_written": (
             int(first_seal.get("locator_segment_bytes_written", 0))
             + int(final_seal.get("locator_segment_bytes_written", 0))
         ),
+        "range_block_version_4_count": range_block_version_4_count,
+        "range_block_version_5_count": range_block_version_5_count,
         "candidate_database": candidate.name,
     }
     if result["online_seal_verified"] is not True:
@@ -466,7 +492,10 @@ def _generate_reference(path: Path, pairs: int, identifiers: str) -> dict[str, A
     }
 
 
-def _verify_reference(root: Path, pairs: int, identifiers: str) -> dict[str, Any]:
+def _verify_reference(
+    root: Path, pairs: int, identifiers: str,
+    arms: Sequence[str] = ("v10", "v11", "v13"),
+) -> dict[str, Any]:
     source = root / "v8.sqlite3"
     generated = cast(
         dict[str, Any],
@@ -492,7 +521,9 @@ def _verify_reference(root: Path, pairs: int, identifiers: str) -> dict[str, Any
     ):
         raise RuntimeError("independent V8 reference differs from its live state")
     results: dict[str, dict[str, Any]] = {}
-    for arm in ("v10", "v11", "v13"):
+    for arm in arms:
+        if arm not in ("v10", "v11", "v13"):
+            raise RuntimeError("invalid online candidate verification request")
         candidate = root / f"online-{arm}.sqlite3"
         before = _sha256(candidate)
         recovery_started = time.perf_counter()
@@ -559,6 +590,10 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
         result = _generate_reference(root / "v8.sqlite3", pairs, identifiers)
     elif stage == "verify":
         result = _verify_reference(root, pairs, identifiers)
+    elif stage.startswith("verify-"):
+        result = _verify_reference(
+            root, pairs, identifiers, (stage.removeprefix("verify-"),),
+        )
     else:
         raise ValueError("unknown online storage stage")
     print(json.dumps({
@@ -614,24 +649,42 @@ def certify(
         raise ValueError("identifiers must be short or long")
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
-    arm_order = (
-        ("online-v10", "online-v11", "online-v13")
-        if platform.system() == "Linux"
-        else ("online-v13", "online-v10", "online-v11")
-    )
+    arm_order = ("online-v10", "online-v11", "online-v13")
     stages: dict[str, dict[str, Any]] = {}
-    for stage in (*arm_order, "generate-v8", "verify"):
-        stages[stage] = _run_stage(stage, root, pairs, identifiers)
-
+    stages["generate-v8"] = _run_stage("generate-v8", root, pairs, identifiers)
     generated = stages["generate-v8"]["result"]
-    verification = stages["verify"]["result"]
-    arms = {
-        "v10": stages["online-v10"]["result"],
-        "v11": stages["online-v11"]["result"],
-        "v13": stages["online-v13"]["result"],
+    arms: dict[str, dict[str, Any]] = {}
+    checked_arms: dict[str, dict[str, Any]] = {}
+    verification_stages: list[dict[str, Any]] = []
+    for stage in arm_order:
+        name = stage.removeprefix("online-")
+        verify_stage = f"verify-{name}"
+        stages[stage] = _run_stage(stage, root, pairs, identifiers)
+        checked_stage = _run_stage(verify_stage, root, pairs, identifiers)
+        verification_stages.append(checked_stage)
+        arms[name] = stages[stage]["result"]
+        checked_arms.update(checked_stage["result"]["arms"])
+        if name != "v13":
+            candidate = root / f"online-{name}.sqlite3"
+            for suffix in FILE_FAMILY_SUFFIXES:
+                candidate.with_name(candidate.name + suffix).unlink(missing_ok=True)
+
+    verification = {
+        "verified": all(stage["result"]["verified"] for stage in verification_stages),
+        "exact_raw_evidence_match": all(
+            stage["result"]["exact_raw_evidence_match"]
+            for stage in verification_stages
+        ),
+        "source_bytes_unchanged": all(
+            stage["result"]["source_bytes_unchanged"]
+            for stage in verification_stages
+        ),
+        "source_head_hash": generated["source_head_hash"],
+        "live_state_fingerprint": generated["live_state_fingerprint"],
+        "arms": checked_arms,
     }
     for name, arm in arms.items():
-        checked = verification["arms"][name]
+        checked = checked_arms[name]
         arm["exact_independent_v8_state_match"] = checked[
             "exact_independent_v8_state_match"
         ]
@@ -641,9 +694,7 @@ def certify(
         arm["independent_recovery_seconds"] = checked["independent_recovery_seconds"]
         arm["source_bytes_unchanged"] = verification["source_bytes_unchanged"]
 
-    # Retain the newest writable format for review after independent recovery.
-    for suffix in FILE_FAMILY_SUFFIXES:
-        (root / f"online-v{FINGERPRINT_VERSION}.sqlite3{suffix}").unlink(missing_ok=True)
+    # Keep only the newest writable candidate after each arm is audited.
 
     v8_bytes = int(generated["file_family_bytes"])
     reductions = {
@@ -664,8 +715,10 @@ def certify(
         if stage["peak_rss_bytes"] is not None
     ]
     result = {
-        "report_version": 3,
-        "range_block_version": 3,
+        "report_version": 5,
+        "range_block_version": max(
+            int(arm["range_block_version"]) for arm in arms.values()
+        ),
         "range_codec": "zstd-19",
         "github_sha": os.environ.get("GITHUB_SHA"),
         "platform": platform.platform(),
@@ -676,6 +729,9 @@ def certify(
             "fills": int(generated["fills"]),
             "head_sequence": int(generated["head_sequence"]),
             "identifiers": identifiers,
+            "order_identifiers": (
+                "sha256-128bit-hex" if identifiers == "long" else "short"
+            ),
             "live_state_fingerprint": generated["live_state_fingerprint"],
             "source_head_hash": generated["source_head_hash"],
         },
@@ -692,12 +748,16 @@ def certify(
         "notes": [
             "All candidates are independently initialized from the same deterministic "
             "synthetic market state and write the complete workload through GroupWriter.",
-            "All candidates use identical ordered actions, fixed synthetic timestamps, "
-            "Zstandard level 19, range block v3 and FULL/DELETE durability.",
+            "The long identifier profile uses SHA-512 action IDs and 128-bit "
+            "SHA-256-derived order IDs; the short profile uses readable synthetic IDs. "
+            "Candidates use identical "
+            "ordered actions, fixed synthetic timestamps, Zstandard level 19, same-range "
+            "trade references with compact submit-order payloads, and FULL/DELETE durability.",
             "Each full prefix is sealed in two audited transactions with incremental "
             "vacuum between them to bound rollback-journal and retained-space peaks.",
-            "The independent V8 source is generated after all compact candidates, then "
-            "full state and source-head hashes are compared in a separate process.",
+            "The independent V8 source is generated first. Each candidate is then built, "
+            "independently recovered and cleaned before the next candidate; V13 is retained "
+            "as the final review database.",
             "This fixed matched-pair workload certifies online writing/sealing and storage; "
             "the complete mixed workload matrix remains a separate acceptance task.",
             "Workspace bytes are sampled every 100 ms and are a lower bound. Reports and "
