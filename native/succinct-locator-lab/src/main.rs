@@ -25,6 +25,7 @@ const HEADER_BYTES: usize = HEADER_PREFIX_BYTES + 32;
 const MAX_ROWS: usize = 10_000_000;
 const MAX_U24: u32 = (1 << 24) - 1;
 const DEFAULT_REPEATS: usize = 5;
+const ALGORITHM_PTR_HASH: u8 = 5;
 
 #[derive(SerdeSerialize)]
 struct Report {
@@ -319,7 +320,9 @@ fn parse_candidate(bytes: &[u8]) -> Result<CandidateParts<'_>, String> {
     if bytes.len() < HEADER_BYTES || bytes.get(..8) != Some(MAGIC.as_slice()) {
         return Err("candidate header is absent or truncated".to_owned());
     }
-    if bytes[8] != FORMAT_VERSION || !matches!(bytes[9], 1 | 2 | 3 | 4 | 5) {
+    if bytes[8] != FORMAT_VERSION
+        || !matches!(bytes[9], 1 | 2 | 3 | 4 | ALGORITHM_PTR_HASH)
+    {
         return Err("unsupported candidate format or algorithm".to_owned());
     }
     let mut lengths = [0_u64; 4];
@@ -347,7 +350,7 @@ fn parse_candidate(bytes: &[u8]) -> Result<CandidateParts<'_>, String> {
         || (bytes[9] == 2 && filter_len < 19)
         || (bytes[9] == 3 && filter_len < BinaryFuse8::DESCRIPTOR_LEN)
         || (bytes[9] == 4 && filter_len == 0)
-        || (bytes[9] == 5 && filter_len < BinaryFuse8::DESCRIPTOR_LEN)
+        || (bytes[9] == ALGORITHM_PTR_HASH && filter_len < BinaryFuse8::DESCRIPTOR_LEN)
     {
         return Err("filter payload does not match the candidate algorithm".to_owned());
     }
@@ -432,7 +435,7 @@ fn ptr_hash_from_trusted_payload(bytes: &[u8]) -> Result<PtrHashCandidate, Strin
 fn validate_candidate_file(path: &Path) -> Result<(), String> {
     let bytes = fs::read(path).map_err(|error| format!("could not read candidate: {error}"))?;
     let parts = parse_candidate(&bytes)?;
-    if parts.algorithm == 5 {
+    if parts.algorithm == ALGORITHM_PTR_HASH {
         return Err(
             "PtrHash epserde files are trusted-input, platform-dependent artifacts; external loading is disabled"
                 .to_owned(),
@@ -544,7 +547,7 @@ fn report_candidate(
     )?;
     parse_candidate(&bytes)?;
     fs::write(artifact_path, &bytes).map_err(|error| format!("could not write candidate: {error}"))?;
-    if algorithm == 5 {
+    if algorithm == ALGORITHM_PTR_HASH {
         let written = fs::read(artifact_path)
             .map_err(|error| format!("could not reread candidate: {error}"))?;
         if written != bytes {
@@ -572,7 +575,7 @@ fn report_candidate(
         slot_map_seconds,
         library_serialize_roundtrip_seconds,
         artifact_write_validate_seconds,
-        artifact_validation_scope: if algorithm == 5 {
+        artifact_validation_scope: if algorithm == ALGORITHM_PTR_HASH {
             "outer frame verified; exact key replay used same-process trusted epserde round-trip"
         } else {
             "saved artifact reopened, checksum-checked, and replayed against present and absent keys"
@@ -827,7 +830,7 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
         ptr_hash_serialize_seconds + ptr_filter_serialize_seconds,
         ptr_query,
         &output.join("ptr-hash-default-binaryfuse8.bin"),
-        5,
+        ALGORITHM_PTR_HASH,
     )?;
 
     Ok(Report {
@@ -924,7 +927,14 @@ mod tests {
     fn external_ptr_hash_artifact_is_refused_before_deserialization() {
         let output = tempfile::tempdir().unwrap();
         let filter = vec![0; BinaryFuse8::DESCRIPTOR_LEN];
-        let framed = serialize_candidate(5, 1, b"untrusted", &filter, &[0, 0, 1]).unwrap();
+        let framed = serialize_candidate(
+            ALGORITHM_PTR_HASH,
+            1,
+            b"untrusted",
+            &filter,
+            &[0, 0, 1],
+        )
+        .unwrap();
         let path = output.path().join("untrusted.bin");
         fs::write(&path, framed).unwrap();
         let error = validate_candidate_file(&path).unwrap_err();

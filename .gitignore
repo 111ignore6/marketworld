@@ -20,3 +20,4 @@ dist/
 build/
 
 native/block-kernel/target/
+native/succinct-locator-lab/target/
