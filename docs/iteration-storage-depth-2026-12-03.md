@@ -31,6 +31,8 @@
 [`storage-lab.md`](storage-lab.md)。同一 V13 负载的 Zstd 训练字典留出测试中，8 KiB 字典只令留出压缩负载下降 0.48%，计入单份字典后整组反而增加约 0.03%；512 B 字典净节省约 1.7 KiB，因此未采用。原始报告见
 [`storage-lab-zstd-dictionary-20261203.json`](storage-lab-zstd-dictionary-20261203.json)。另完成 10,000 动作冷归档同源筛选：Parquet+Zstd-19 和 Vortex 0.96.0 均精确还原六表存储类型，但文件分别比 Storage Next `.mwn` 大 12.72% 和 19.59%；其筛选规模与语义验证不足以排除后续列投影/随机读取用途。Arrow 仅作为本轮内存互操作层，redb/MDBX 尚未测量。详见 [`storage-lab-columnar-20261203.json`](storage-lab-columnar-20261203.json) 和 [`storage-lab.md`](storage-lab.md)。
 
+另对同源 10,000 动作长 ID V10 副本筛选 SQLite 页尺寸：将只读源备份到临时目录后分别执行 `VACUUM`，验证候选表行摘要一致、`integrity_check` 与 `foreign_key_check` 通过，源 SHA-256 不变。原 4 KiB 页文件为 1,613,824 B；2 KiB 最小，为 1,556,480 B（相对原文件少 3.55%，相对同样 VACUUM 的 4 KiB 候选少 2.31%）；1 KiB 为 1,558,528 B，8/16/32 KiB 分别增长 4.06%/8.63%/36.04%。2 KiB 候选仍比同源 V8 的 20% 上限 1,351,680 B 多 204,800 B（总减量 76.97%），且未测读写速度或完整在线生命周期；不改默认页尺寸，也不将它计为 80% 达标。该快速筛选是探索性结果，尚未做更大规模复测。
+
 ## 验证、安全与资源
 
 - Windows 全量测试：627 passed、22 skipped、1 warning，71.18 秒。22 项跳过来自本机未构建的 Rust 扩展；唯一警告是 Starlette 对 HTTPX 测试客户端的弃用提示。
