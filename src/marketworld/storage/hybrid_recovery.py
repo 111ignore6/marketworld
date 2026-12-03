@@ -1,4 +1,4 @@
-"""Direct, read-only semantic recovery of isolated V9/V10/V11/V12/V13 candidates.
+"""Direct, read-only semantic recovery of isolated hybrid candidates.
 
 The normal RunManager replay and checkpoint validation are reused unchanged.
 No rehydrated database, temporary row table or writable V9 service is created.
@@ -7,7 +7,7 @@ No rehydrated database, temporary row table or writable V9 service is created.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from threading import RLock
 from typing import Any, cast
@@ -23,6 +23,7 @@ from marketworld.storage.evidence_reader import (
 from marketworld.storage.seal_audit_cache import SealAuditCache
 from marketworld.storage.sealed_range import HASHLESS_VERSIONS, SealError
 from marketworld.storage.sqlite import SQLiteStore, StorageError
+from marketworld.storage.stage_profile import profile_stage, stage_profile_active
 from marketworld.storage.wire_schema import TIMELINE
 
 _TIMELINE_NAMES = tuple(name for name, _ in TIMELINE)
@@ -79,14 +80,26 @@ class _HybridReadStore(SQLiteStore):
                 READABLE_VERSIONS
             ):
                 raise StorageError(
-                    "direct recovery requires isolated schema v9, v10, v11, v12 or v13"
+                    "direct recovery requires an isolated supported hybrid schema"
                 )
-            if self._connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
-                raise StorageError("hybrid foreign key violation")
-            if [tuple(row) for row in self._connection.execute("PRAGMA integrity_check")] != [
-                ("ok",)
-            ]:
-                raise StorageError("hybrid integrity violation")
+            database_bytes = 0
+            if stage_profile_active() and self.path != ":memory:":
+                try:
+                    database_bytes = Path(self.path).stat().st_size
+                except OSError:
+                    pass
+            with profile_stage("foreign_key_check") as sample:
+                if sample is not None:
+                    sample.input_bytes = database_bytes
+                if self._connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                    raise StorageError("hybrid foreign key violation")
+            with profile_stage("integrity_check") as sample:
+                if sample is not None:
+                    sample.input_bytes = database_bytes
+                if [tuple(row) for row in self._connection.execute("PRAGMA integrity_check")] != [
+                    ("ok",)
+                ]:
+                    raise StorageError("hybrid integrity violation")
         except BaseException:
             if self._owns_connection:
                 self._connection.close()
@@ -141,6 +154,46 @@ class _HybridReadStore(SQLiteStore):
         return result
 
     def verify_hash_chain(self, run_id: str) -> bool:
+        return self._verify_hash_chain(run_id)
+
+    def verify_hash_chain_with_events(
+        self,
+        run_id: str,
+        event_visitor: Callable[[dict[str, object]], None],
+        *,
+        through_sequence: int | None = None,
+    ) -> bool:
+        """Visit a verified prefix during the read-only hash-chain scan."""
+        if through_sequence is not None and (
+            type(through_sequence) is not int or through_sequence < 0
+        ):
+            raise ValueError("verified event prefix must be a non-negative sequence")
+        return self._verify_hash_chain(run_id, event_visitor, through_sequence)
+
+    def _verify_hash_chain(
+        self,
+        run_id: str,
+        event_visitor: Callable[[dict[str, object]], None] | None = None,
+        through_sequence: int | None = None,
+    ) -> bool:
+        input_bytes = 0
+        if stage_profile_active() and self.path != ":memory:":
+            try:
+                input_bytes = Path(self.path).stat().st_size
+            except OSError:
+                pass
+        with profile_stage("hash_verification") as sample:
+            if sample is not None:
+                sample.input_bytes = input_bytes
+            valid = self._verify_hash_chain_impl(run_id, event_visitor, through_sequence)
+            return valid
+
+    def _verify_hash_chain_impl(
+        self,
+        run_id: str,
+        event_visitor: Callable[[dict[str, object]], None] | None = None,
+        through_sequence: int | None = None,
+    ) -> bool:
         with self._lock:
             self._markers.pop(run_id, None)
             self._admitted_reader = None
@@ -153,7 +206,7 @@ class _HybridReadStore(SQLiteStore):
                 # anchors. Verify that catalog before allowing the scan to rely
                 # on those checks.
                 reader.verify_range_catalog()
-                cache = self._seal_audit_cache
+                cache = self._seal_audit_cache if event_visitor is None else None
                 hashless_placeholders = ",".join("?" for _ in HASHLESS_VERSIONS)
                 hashless_prefix_verified = (
                     cache is None
@@ -232,6 +285,10 @@ class _HybridReadStore(SQLiteStore):
                             if not reader.verify_locator_batch(keys, sealed=is_sealed):
                                 return False
                             keys.clear()
+                    if event_visitor is not None and (
+                        through_sequence is None or expected <= through_sequence
+                    ):
+                        event_visitor(self._record(raw, fills, previous, False))
                     previous = bytes(row["event_hash"])
                     expected += 1
                 if not reader.verify_locator_batch(sealed_keys, sealed=True):

@@ -9,12 +9,14 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import cast
 
+from marketworld.storage import action_locator
 from marketworld.storage.event_blocks import DEFAULT_BLOCK_BYTES, RANGE_CODECS
 from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.sealed_range import (
     COMPACT_ACTION_HEX_VERSION,
     COMPACT_HEX_VERSION,
     HASHLESS_VERSION,
+    RUN_ID_ELIDED_VERSION,
     TIMELINE_SPEC,
     TRADE_REFERENCE_VERSION,
     TRADE_SPEC,
@@ -66,17 +68,21 @@ def prepare_seal(
             or type(through_sequence) is not int or codec not in RANGE_CODECS
             or type(omit_chain_hashes) is not bool
             or type(compact_hex_identifiers) is not bool
-            or type(reference_trade_order_ids) is not bool
-            or (compact_hex_identifiers and not omit_chain_hashes)):
+                or type(reference_trade_order_ids) is not bool):
         raise ValueError("invalid prepared seal settings")
-    if reference_trade_order_ids and not compact_hex_identifiers:
-        raise ValueError("trade order references require compact identifiers")
     with closing(sqlite3.connect(
         path.resolve(strict=True).as_uri() + "?mode=ro", uri=True, isolation_level=None,
     )) as db:
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         reader = EvidenceReader(db, run_id)
+        if reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION:
+            omit_chain_hashes = True
+            compact_hex_identifiers = True
+        if compact_hex_identifiers and not omit_chain_hashes:
+            raise ValueError("compact identifiers require hashless ranges")
+        if reference_trade_order_ids and not compact_hex_identifiers:
+            raise ValueError("trade order references require compact identifiers")
         if not reader.prefix < through_sequence <= reader.head:
             raise SealError("prepared seal must advance within committed head")
         if through_sequence - reader.prefix > MAX_PREPARED_ROWS:
@@ -91,6 +97,7 @@ def prepare_seal(
                 omit_chain_hashes=omit_chain_hashes,
                 compact_hex_identifiers=compact_hex_identifiers,
                 reference_trade_order_ids=reference_trade_order_ids,
+                omit_run_id=(reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION),
             )
             weight += block_weight(block)
             if weight > MAX_PREPARED_BYTES:
@@ -124,6 +131,9 @@ def admit_prepared(plan: PreparedSeal, reader: EvidenceReader) -> None:
         or type(plan.reference_trade_order_ids) is not bool
         or (plan.compact_hex_identifiers and not plan.omit_chain_hashes)
         or (plan.reference_trade_order_ids and not plan.compact_hex_identifiers)
+        or (reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION and (
+            not plan.omit_chain_hashes or not plan.compact_hex_identifiers
+        ))
     ):
         raise SealError("stale or invalid prepared seal boundary")
     anchor = reader.timeline_at(plan.source_head)
@@ -142,7 +152,8 @@ def admit_prepared(plan: PreparedSeal, reader: EvidenceReader) -> None:
             or block.codec != plan.codec or block.timeline_raw_bytes < 0
             or block.trades_raw_bytes < 0
             or block.version not in (
-                {
+                {RUN_ID_ELIDED_VERSION}
+                if reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION else {
                     COMPACT_HEX_VERSION, TRADE_REFERENCE_VERSION,
                     COMPACT_ACTION_HEX_VERSION,
                 }

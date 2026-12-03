@@ -31,6 +31,18 @@ SINGLE_RUN_VIEW_DDL = """CREATE VIEW sealed_action_fingerprints AS
     FROM sealed_action_fingerprint_rows AS f
     CROSS JOIN sealed_prefix AS p"""
 
+RUN_SLOT_DIRECTORY_DDL = """CREATE TABLE sealed_action_fingerprint_runs (
+    run_slot INTEGER PRIMARY KEY CHECK(run_slot > 0),
+    run_id TEXT NOT NULL UNIQUE REFERENCES sealed_prefix(run_id) ON DELETE CASCADE
+) WITHOUT ROWID"""
+RUN_SLOT_ROWS_DDL = """CREATE TABLE sealed_action_fingerprint_rows (
+    run_slot INTEGER NOT NULL REFERENCES sealed_action_fingerprint_runs(run_slot)
+        ON DELETE CASCADE,
+    fingerprint BLOB NOT NULL CHECK(length(fingerprint)=8),
+    sequence INTEGER NOT NULL CHECK(sequence>0),
+    PRIMARY KEY(run_slot,fingerprint,sequence)
+) WITHOUT ROWID"""
+
 
 RANGE_INDEX_DDL = (
     "CREATE INDEX IF NOT EXISTS sealed_fingerprints_by_sequence "

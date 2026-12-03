@@ -47,6 +47,11 @@ def write_locator(
         raise ValueError("invalid locator dimensions")
     if target.tell() != 0:
         raise ValueError("locator target must start at zero")
+    kernel = native_locator_kernel()
+    if kernel is not None:
+        packed = kernel.encode_locator(rows, count, maximum, fingerprint_bytes)
+        target.write(packed)
+        return len(packed)
     prefix, width = _layout(count, maximum, fingerprint_bytes)
     buckets = 1 << (8 * prefix)
     offsets = bytearray(4 * (buckets + 1))
@@ -201,7 +206,7 @@ class PackedLocator(_PackedView[bytes]):
 
     def _validate_records(self, buckets: int) -> None:
         kernel = native_locator_kernel()
-        if kernel is None or self.fingerprint_bytes != 8:
+        if kernel is None:
             super()._validate_records(buckets)
         else:
             kernel.validate_locator(self.data)
@@ -223,7 +228,7 @@ class PackedLocator(_PackedView[bytes]):
         ):
             raise ValueError("invalid locator batch fingerprint")
         kernel = native_locator_kernel()
-        if kernel is not None and self.fingerprint_bytes == 8:
+        if kernel is not None:
             values: list[list[int]] = kernel.locator_candidates(self.data, probes, limit)
             return tuple(tuple(row) for row in values)
         output: list[tuple[int, ...]] = []
@@ -235,3 +240,29 @@ class PackedLocator(_PackedView[bytes]):
                 raise ValueError("locator batch result budget exceeded")
             output.append(row)
         return tuple(output)
+
+    def contains_many(
+        self, queries: Sequence[tuple[bytes, int]], *, limit: int = 64,
+    ) -> tuple[bool, ...]:
+        """Check a bounded batch of fingerprint/sequence pairs in one native call."""
+        if len(queries) > 4096 or type(limit) is not int or not 1 <= limit <= 4096:
+            raise ValueError("invalid locator membership batch")
+        probes = tuple(queries)
+        if len(probes) > 4096 or any(
+            type(query) is not tuple or len(query) != 2
+            or type(query[0]) is not bytes or len(query[0]) != self.fingerprint_bytes
+            or type(query[1]) is not int or query[1] < 1
+            for query in probes
+        ):
+            raise ValueError("invalid locator membership query")
+        kernel = native_locator_kernel()
+        if kernel is not None:
+            fingerprints = [query[0] for query in probes]
+            sequences = [query[1] for query in probes]
+            return tuple(kernel.locator_contains_many(
+                self.data, fingerprints, sequences, limit,
+            ))
+        return tuple(
+            sequence in self.candidates(fingerprint, limit=limit)
+            for fingerprint, sequence in probes
+        )

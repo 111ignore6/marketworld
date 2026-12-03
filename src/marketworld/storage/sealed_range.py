@@ -14,6 +14,7 @@ from hashlib import sha256
 from itertools import zip_longest
 from typing import cast
 
+from marketworld.storage.action_locator import K_WAY_SINGLE_RUN_VERSION
 from marketworld.storage.block_kernel import native_column_kernel
 from marketworld.storage.event_blocks import (
     DEFAULT_BLOCK_BYTES,
@@ -30,6 +31,7 @@ from marketworld.storage.event_blocks import (
 )
 from marketworld.storage.hashless_archive import rebuild_hashless_range
 from marketworld.storage.sqlite import SQLiteStore, StorageError
+from marketworld.storage.stage_profile import profile_stage
 from marketworld.storage.wire_schema import TIMELINE, TRADES, TableSpec
 
 VERSION = 1
@@ -37,15 +39,20 @@ HASHLESS_VERSION = 2
 COMPACT_HEX_VERSION = 3
 TRADE_REFERENCE_VERSION = 4
 COMPACT_ACTION_HEX_VERSION = 5
+RUN_ID_ELIDED_VERSION = 6
 HASHLESS_VERSIONS = (
     HASHLESS_VERSION, COMPACT_HEX_VERSION, TRADE_REFERENCE_VERSION,
-    COMPACT_ACTION_HEX_VERSION,
+    COMPACT_ACTION_HEX_VERSION, RUN_ID_ELIDED_VERSION,
 )
 DOMAIN = b"marketworld-sealed-range-v1\x00"
 HASHLESS_DOMAIN = b"marketworld-sealed-range-v2\x00"
 COMPACT_HEX_DOMAIN = b"marketworld-sealed-range-v3\x00"
 TRADE_REFERENCE_DOMAIN = b"marketworld-sealed-range-v4\x00"
 COMPACT_ACTION_HEX_DOMAIN = b"marketworld-sealed-range-v5\x00"
+RUN_ID_ELIDED_DOMAIN = b"marketworld-sealed-range-v6\x00"
+_V6_TRADE_PLAIN = 0
+_V6_TRADE_REFERENCES = 1
+_V6_TRADE_REFERENCES_COMPACT = 2
 _MAX_UVARINT_VALUE = (1 << 63) - 1
 _MAX_REFERENCE_UVARINT = 2 * 16_383
 
@@ -81,6 +88,7 @@ def _digest(block: RangeBlock) -> bytes:
         COMPACT_HEX_VERSION: COMPACT_HEX_DOMAIN,
         TRADE_REFERENCE_VERSION: TRADE_REFERENCE_DOMAIN,
         COMPACT_ACTION_HEX_VERSION: COMPACT_ACTION_HEX_DOMAIN,
+        RUN_ID_ELIDED_VERSION: RUN_ID_ELIDED_DOMAIN,
     }[block.version]
     digest = sha256(domain)
     # Unambiguous fixed-order length-prefixed fields. None has its own tag.
@@ -524,7 +532,7 @@ def _expand_submit_order_hex(timeline: list[Row]) -> tuple[list[Row], int, int]:
 
 def _decode_trade_references(
     raw: bytes, timeline: list[Row], count: int, first_sequence: int,
-    *, v5: bool = False, run_id: str = "",
+    *, v5: bool = False, run_id: str = "", omit_run_id: bool = False,
 ) -> list[Row]:
     map_bytes = (count + 1) // 2
     if len(raw) <= map_bytes:
@@ -561,8 +569,12 @@ def _decode_trade_references(
         offsets.append((row_offsets[0], row_offsets[1]))
     if count % 2 and side_map[-1] & 0xF0:
         raise SealError("nonzero trade reference padding")
-    stored = decode_rows(raw[cursor:], count, len(TRADES), "column",
-                         compact_hex_identifiers=True)
+    stored = decode_rows(
+        raw[cursor:], count, len(TRADES) - int(omit_run_id), "column",
+        compact_hex_identifiers=True,
+    )
+    if omit_run_id and not v5:
+        stored = [(run_id, *row) for row in stored]
     restored: list[Row] = []
     prior_sequence: int | None = None
     expected_trade_index = 0
@@ -571,22 +583,31 @@ def _decode_trade_references(
     ):
         fields = list(row)
         if v5:
-            relative_sequence = fields[1]
-            if (
-                fields[0] is not None or fields[2] is not None
-                or type(relative_sequence) is not int
-                or not 0 <= relative_sequence < len(timeline)
-            ):
-                raise SealError("invalid v5 trade row coordinates")
-            trade_sequence = first_sequence + relative_sequence
-            fields[0] = run_id
-            fields[1] = trade_sequence
+            if omit_run_id:
+                relative_sequence = fields[0]
+                if (
+                    fields[1] is not None or type(relative_sequence) is not int
+                    or not 0 <= relative_sequence < len(timeline)
+                ):
+                    raise SealError("invalid v6 trade row coordinates")
+                trade_sequence = first_sequence + relative_sequence
+                sequence_tail = fields[2:]
+            else:
+                relative_sequence = fields[1]
+                if (
+                    fields[0] is not None or fields[2] is not None
+                    or type(relative_sequence) is not int
+                    or not 0 <= relative_sequence < len(timeline)
+                ):
+                    raise SealError("invalid v5 trade row coordinates")
+                trade_sequence = first_sequence + relative_sequence
+                sequence_tail = fields[3:]
             if trade_sequence == prior_sequence:
                 expected_trade_index += 1
             else:
                 expected_trade_index = 0
                 prior_sequence = trade_sequence
-            fields[2] = expected_trade_index
+            fields = [run_id, trade_sequence, expected_trade_index, *sequence_tail]
         else:
             sequence_value = fields[1]
             if type(sequence_value) is not int:
@@ -674,6 +695,32 @@ def _decode_trade_references(
     return restored
 
 
+def _encode_range_rows(
+    rows: list[Row], columns: int, *, compact_hex: bool, omit_run_id: bool,
+) -> bytes:
+    if omit_run_id:
+        return encode_rows(
+            [row[1:] for row in rows], "column", columns - 1,
+            compact_hex_identifiers=compact_hex,
+        )
+    return encode_rows(
+        rows, "column", columns, compact_hex_identifiers=compact_hex,
+    )
+
+
+def _decode_range_rows(
+    data: bytes, count: int, columns: int, *, compact_hex: bool,
+    omit_run_id: bool, run_id: str,
+) -> list[Row]:
+    rows = decode_rows(
+        data, count, columns - int(omit_run_id), "column",
+        compact_hex_identifiers=compact_hex,
+    )
+    if omit_run_id:
+        return [(run_id, *row) for row in rows]
+    return rows
+
+
 TIMELINE_SPEC: TableSpec = ("timeline", TIMELINE, ("run_id", "sequence"))
 TRADE_SPEC: TableSpec = ("action_trades", TRADES, ("run_id", "sequence", "trade_index"))
 
@@ -682,15 +729,19 @@ def _read_bounded(
     connection: sqlite3.Connection, spec: TableSpec,
     run_id: str, first: int, last: int, budget: int,
 ) -> list[Row]:
-    rows: list[Row] = []
-    used = 5 * len(spec[1])
-    for record in _select_range(connection, spec, run_id, first, last):
-        row = cast(Row, tuple(record))
-        used += row_input_bytes(row)
-        if len(rows) >= MAX_ROWS or used > budget:
-            raise SealError("range exceeds bounded row or byte budget")
-        rows.append(row)
-    return rows
+    with profile_stage("raw_row_read") as sample:
+        rows: list[Row] = []
+        used = 5 * len(spec[1])
+        for record in _select_range(connection, spec, run_id, first, last):
+            row = cast(Row, tuple(record))
+            used += row_input_bytes(row)
+            if len(rows) >= MAX_ROWS or used > budget:
+                raise SealError("range exceeds bounded row or byte budget")
+            rows.append(row)
+        if sample is not None:
+            sample.input_bytes = used - 5 * len(spec[1])
+            sample.output_bytes = sample.input_bytes
+        return rows
 
 
 def _validate_rows(
@@ -755,31 +806,56 @@ def decode_range(block: RangeBlock) -> tuple[list[Row], list[Row]]:
         raise SealError("range digest mismatch")
     compact_hex = block.version in (
         COMPACT_HEX_VERSION, TRADE_REFERENCE_VERSION,
-        COMPACT_ACTION_HEX_VERSION,
+        COMPACT_ACTION_HEX_VERSION, RUN_ID_ELIDED_VERSION,
     )
-    timeline = decode_rows(
+    raw_trades: bytes | None = None
+    v6_trade_mode = _V6_TRADE_PLAIN
+    if block.trade_count and block.version == RUN_ID_ELIDED_VERSION:
+        packed_trades = decompress(block.trades, block.codec, block.trades_raw_bytes)
+        if not packed_trades or packed_trades[0] not in (
+            _V6_TRADE_PLAIN, _V6_TRADE_REFERENCES, _V6_TRADE_REFERENCES_COMPACT,
+        ):
+            raise SealError("invalid v6 trade encoding tag")
+        v6_trade_mode = packed_trades[0]
+        raw_trades = packed_trades[1:]
+    timeline = _decode_range_rows(
         decompress(block.timeline, block.codec, block.timeline_raw_bytes),
-        block.timeline_count, len(TIMELINE), "column",
-        compact_hex_identifiers=compact_hex,
+        block.timeline_count, len(TIMELINE), compact_hex=compact_hex,
+        omit_run_id=block.version == RUN_ID_ELIDED_VERSION, run_id=block.run_id,
     )
-    if block.version == COMPACT_ACTION_HEX_VERSION:
+    if block.version == COMPACT_ACTION_HEX_VERSION or (
+        block.version == RUN_ID_ELIDED_VERSION
+        and v6_trade_mode == _V6_TRADE_REFERENCES_COMPACT
+    ):
         timeline, compacted_payloads, _ = _expand_submit_order_hex(timeline)
         if compacted_payloads == 0:
-            raise SealError("v5 range contains no compact submit order IDs")
+            raise SealError("compact range contains no compact submit order IDs")
     if block.trade_count:
-        raw_trades = decompress(block.trades, block.codec, block.trades_raw_bytes)
-        trades = (
-            _decode_trade_references(
+        if raw_trades is None:
+            raw_trades = decompress(block.trades, block.codec, block.trades_raw_bytes)
+        if block.version == RUN_ID_ELIDED_VERSION:
+            if v6_trade_mode == _V6_TRADE_PLAIN:
+                trades = _decode_range_rows(
+                    raw_trades, block.trade_count, len(TRADES), compact_hex=True,
+                    omit_run_id=True, run_id=block.run_id,
+                )
+            else:
+                trades = _decode_trade_references(
+                    raw_trades, timeline, block.trade_count, block.first_sequence,
+                    v5=v6_trade_mode == _V6_TRADE_REFERENCES_COMPACT,
+                    run_id=block.run_id, omit_run_id=True,
+                )
+        elif block.version in (TRADE_REFERENCE_VERSION, COMPACT_ACTION_HEX_VERSION):
+            trades = _decode_trade_references(
                 raw_trades, timeline, block.trade_count, block.first_sequence,
                 v5=block.version == COMPACT_ACTION_HEX_VERSION,
                 run_id=block.run_id,
             )
-            if block.version in (TRADE_REFERENCE_VERSION, COMPACT_ACTION_HEX_VERSION) else
-            decode_rows(
+        else:
+            trades = decode_rows(
                 raw_trades, block.trade_count, len(TRADES), "column",
                 compact_hex_identifiers=compact_hex,
             )
-        )
     else:
         trades = []
     if block.version in HASHLESS_VERSIONS:
@@ -814,6 +890,7 @@ def build_range(
     omit_chain_hashes: bool = False,
     compact_hex_identifiers: bool = False,
     reference_trade_order_ids: bool = False,
+    omit_run_id: bool = False,
 ) -> RangeBlock:
     """Encode one bounded range inside the caller's consistent V8 transaction."""
     if not connection.in_transaction:
@@ -825,8 +902,10 @@ def build_range(
         or type(omit_chain_hashes) is not bool
         or type(compact_hex_identifiers) is not bool
         or type(reference_trade_order_ids) is not bool
+        or type(omit_run_id) is not bool
         or (compact_hex_identifiers and not omit_chain_hashes)
         or (reference_trade_order_ids and not compact_hex_identifiers)
+        or (omit_run_id and not omit_chain_hashes)
     ):
         raise SealError("invalid range settings")
     if connection.execute("PRAGMA user_version").fetchone()[0] != 8:
@@ -850,6 +929,7 @@ def build_range(
         identity_sink=identity_sink, omit_chain_hashes=omit_chain_hashes,
         compact_hex_identifiers=compact_hex_identifiers,
         reference_trade_order_ids=reference_trade_order_ids,
+        omit_run_id=omit_run_id,
     )
 
 
@@ -860,6 +940,7 @@ def build_hot_range(
     omit_chain_hashes: bool = False,
     compact_hex_identifiers: bool = False,
     reference_trade_order_ids: bool = False,
+    omit_run_id: bool = False,
 ) -> RangeBlock:
     """Encode the next contiguous hybrid hot range in the caller's transaction."""
     if not connection.in_transaction:
@@ -871,9 +952,13 @@ def build_hot_range(
         or type(omit_chain_hashes) is not bool
         or type(compact_hex_identifiers) is not bool
         or type(reference_trade_order_ids) is not bool
+        or type(omit_run_id) is not bool
         or (compact_hex_identifiers and not omit_chain_hashes)
         or (reference_trade_order_ids and not compact_hex_identifiers)
-        or connection.execute("PRAGMA user_version").fetchone()[0] not in (9, 10, 11, 13)
+        or (omit_run_id and not omit_chain_hashes)
+        or connection.execute("PRAGMA user_version").fetchone()[0] not in (
+            9, 10, 11, 13, K_WAY_SINGLE_RUN_VERSION, 15,
+        )
     ):
         raise SealError("invalid hybrid range settings")
     row = connection.execute(
@@ -891,6 +976,7 @@ def build_hot_range(
         identity_sink=identity_sink, omit_chain_hashes=omit_chain_hashes,
         compact_hex_identifiers=compact_hex_identifiers,
         reference_trade_order_ids=reference_trade_order_ids,
+        omit_run_id=omit_run_id,
     )
 
 
@@ -901,11 +987,13 @@ def _encode_range(
     omit_chain_hashes: bool = False,
     compact_hex_identifiers: bool = False,
     reference_trade_order_ids: bool = False,
+    omit_run_id: bool = False,
 ) -> RangeBlock:
     if (type(omit_chain_hashes) is not bool or type(compact_hex_identifiers) is not bool
-            or type(reference_trade_order_ids) is not bool
+            or type(reference_trade_order_ids) is not bool or type(omit_run_id) is not bool
             or (compact_hex_identifiers and not omit_chain_hashes)
-            or (reference_trade_order_ids and not compact_hex_identifiers)):
+            or (reference_trade_order_ids and not compact_hex_identifiers)
+            or (omit_run_id and not omit_chain_hashes)):
         raise SealError("invalid range encoding settings")
     old_limit = connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, byte_budget)
     try:
@@ -934,18 +1022,20 @@ def _encode_range(
             ))
     else:
         compact_timeline = timeline
-    raw_timeline = encode_rows(
-        compact_timeline, "column", len(TIMELINE),
-        compact_hex_identifiers=compact_hex_identifiers,
+    raw_timeline = _encode_range_rows(
+        compact_timeline, len(TIMELINE), compact_hex=compact_hex_identifiers,
+        omit_run_id=omit_run_id,
     )
-    raw_trades = encode_rows(
-        trades, "column", len(TRADES),
-        compact_hex_identifiers=compact_hex_identifiers,
+    raw_trades = _encode_range_rows(
+        trades, len(TRADES), compact_hex=compact_hex_identifiers,
+        omit_run_id=omit_run_id,
     ) if trades else b""
-    range_version = (
+    range_version = RUN_ID_ELIDED_VERSION if omit_run_id else (
         COMPACT_HEX_VERSION if compact_hex_identifiers else
         HASHLESS_VERSION if omit_chain_hashes else VERSION
     )
+    if omit_run_id and trades:
+        raw_trades = bytes((_V6_TRADE_PLAIN,)) + raw_trades
     payload_candidates = [(range_version, raw_timeline, raw_trades)]
     if reference_trade_order_ids and trades:
         (
@@ -954,32 +1044,38 @@ def _encode_range(
         ) = _trade_reference_payload(timeline, trades)
         # Rebuild the column payload with one or both same-range action IDs
         # omitted from the trade rows; the prefix describes their exact source.
-        referenced_rows = encode_rows(
-            compacted_trades, "column", len(TRADES), compact_hex_identifiers=True,
+        referenced_rows = _encode_range_rows(
+            compacted_trades, len(TRADES), compact_hex=True,
+            omit_run_id=omit_run_id,
         )
-        referenced_payload = reference_prefix + referenced_rows
+        referenced_payload = (
+            bytes((_V6_TRADE_REFERENCES,)) if omit_run_id else b""
+        ) + reference_prefix + referenced_rows
         if reference_count and len(referenced_payload) < len(raw_trades):
             payload_candidates.append((
-                TRADE_REFERENCE_VERSION, raw_timeline, referenced_payload,
+                RUN_ID_ELIDED_VERSION if omit_run_id else TRADE_REFERENCE_VERSION,
+                raw_timeline, referenced_payload,
             ))
         compacted_timeline, compacted_payloads, _ = (
             _compact_submit_order_hex(compact_timeline)
         )
         if reference_count and compacted_payloads:
-            compacted_timeline_payload = encode_rows(
-                compacted_timeline, "column", len(TIMELINE),
-                compact_hex_identifiers=True,
+            compacted_timeline_payload = _encode_range_rows(
+                compacted_timeline, len(TIMELINE), compact_hex=True,
+                omit_run_id=omit_run_id,
             )
             coordinate_compacted_rows = _compact_trade_fields_v5(
                 timeline, trades, compacted_trades, reference_targets,
                 local_order_instruments, compact_redundant_fields=False,
             )
-            coordinate_compacted_payload = reference_prefix + encode_rows(
-                coordinate_compacted_rows, "column", len(TRADES),
-                compact_hex_identifiers=True,
+            coordinate_compacted_payload = (
+                bytes((_V6_TRADE_REFERENCES_COMPACT,)) if omit_run_id else b""
+            ) + reference_prefix + _encode_range_rows(
+                coordinate_compacted_rows, len(TRADES), compact_hex=True,
+                omit_run_id=omit_run_id,
             )
             payload_candidates.append((
-                COMPACT_ACTION_HEX_VERSION,
+                RUN_ID_ELIDED_VERSION if omit_run_id else COMPACT_ACTION_HEX_VERSION,
                 compacted_timeline_payload,
                 coordinate_compacted_payload,
             ))
@@ -987,13 +1083,15 @@ def _encode_range(
                 timeline, trades, compacted_trades, reference_targets,
                 local_order_instruments,
             )
-            compacted_trade_payload = reference_prefix + encode_rows(
-                compacted_trade_rows, "column", len(TRADES),
-                compact_hex_identifiers=True,
+            compacted_trade_payload = (
+                bytes((_V6_TRADE_REFERENCES_COMPACT,)) if omit_run_id else b""
+            ) + reference_prefix + _encode_range_rows(
+                compacted_trade_rows, len(TRADES), compact_hex=True,
+                omit_run_id=omit_run_id,
             )
             if compacted_trade_payload != coordinate_compacted_payload:
                 payload_candidates.append((
-                    COMPACT_ACTION_HEX_VERSION,
+                    RUN_ID_ELIDED_VERSION if omit_run_id else COMPACT_ACTION_HEX_VERSION,
                     compacted_timeline_payload,
                     compacted_trade_payload,
                 ))

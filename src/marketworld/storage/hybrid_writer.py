@@ -12,6 +12,7 @@ from typing import cast
 
 from marketworld.participants.service import RunManager
 from marketworld.storage import action_locator
+from marketworld.storage.event_blocks import row_input_bytes
 from marketworld.storage.evidence_reader import (
     LOCATOR_BATCH_ROWS,
     VERSION,
@@ -27,6 +28,7 @@ from marketworld.storage.incremental_anchor import (
     decode_anchor,
     encode_anchor,
 )
+from marketworld.storage.kway_locator_store import persist_kway_locator
 from marketworld.storage.prepared_seal import PreparedSeal, admit_prepared, verify_prepared_block
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
@@ -35,10 +37,24 @@ from marketworld.storage.sealed_range import (
     SealError,
     build_hot_range,
 )
-from marketworld.storage.segmented_locator import SegmentedLocator
+from marketworld.storage.segmented_locator import KWaySegmentedLocator, SegmentedLocator
 from marketworld.storage.segmented_locator_store import persist_segments
 from marketworld.storage.sqlite import StaleRunError, StorageError
+from marketworld.storage.stage_profile import (
+    add_sql_transaction_bytes,
+    profile_stage,
+    stage_profile_active,
+)
 from marketworld.storage.wire_schema import TRADES
+
+
+def _profiled_database_bytes(path: str) -> int:
+    if not stage_profile_active():
+        return 0
+    try:
+        return Path(path).stat().st_size
+    except OSError:
+        return 0
 
 
 class _HybridWriteStore(_HybridReadStore):
@@ -68,7 +84,7 @@ class _HybridWriteStore(_HybridReadStore):
         self._absent_probe: tuple[str, str, str, int] | None = None
         self._group_action_reader: EvidenceReader | None = None
         self._receipt_cache: ReceiptBlockCache | None = ReceiptBlockCache()
-        self._segment_locator_cache: SegmentedLocator | None = None
+        self._segment_locator_cache: SegmentedLocator | KWaySegmentedLocator | None = None
         self._segment_locator_data_version: int | None = None
         self._segment_locator_invalidated = False
         self._connection = sqlite3.connect(
@@ -79,7 +95,7 @@ class _HybridWriteStore(_HybridReadStore):
         try:
             db = self._connection
             if db.execute("PRAGMA user_version").fetchone()[0] not in WRITABLE_VERSIONS:
-                raise StorageError("group writer requires V9/V10/V11/V13 candidate")
+                raise StorageError("group writer requires an isolated writable hybrid candidate")
             if db.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
                 raise StorageError("experimental writer requires DELETE journal")
             db.execute("PRAGMA foreign_keys=ON")
@@ -92,10 +108,18 @@ class _HybridWriteStore(_HybridReadStore):
                 reader = self._reader(str(rows[0][0]))
                 if not reader.prefix:
                     raise StorageError("experimental writer requires a sealed prefix")
-                if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
-                    raise StorageError("hybrid foreign key violation")
-                if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
-                    raise StorageError("hybrid integrity violation")
+                with profile_stage("foreign_key_check") as sample:
+                    if sample is not None:
+                        sample.input_bytes = _profiled_database_bytes(self.path)
+                    if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                        raise StorageError("hybrid foreign key violation")
+                with profile_stage("integrity_check") as sample:
+                    if sample is not None:
+                        sample.input_bytes = _profiled_database_bytes(self.path)
+                    if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [
+                        ("ok",)
+                    ]:
+                        raise StorageError("hybrid integrity violation")
         except BaseException:
             self.close()
             raise
@@ -131,7 +155,10 @@ class _HybridWriteStore(_HybridReadStore):
             db, run_id, receipt_cache=self._receipt_cache,
             _segmented_locator_cache=cached,
         )
-        if reader.version == action_locator.SEGMENTED_SINGLE_RUN_VERSION and cached is None:
+        if reader.version in (
+            action_locator.SEGMENTED_SINGLE_RUN_VERSION,
+            action_locator.K_WAY_SINGLE_RUN_VERSION,
+        ) and cached is None:
             self._segment_locator_cache = reader._segmented_locator
             self._segment_locator_data_version = data_version
         return reader
@@ -234,7 +261,21 @@ class _HybridWriteStore(_HybridReadStore):
 
     def _flush_group_actions(self) -> None:
         """Insert ordered timeline rows in bounded multi-row statements and batch fills."""
+        with profile_stage("sqlite_write") as sample:
+            input_bytes = self._flush_group_actions_profiled(sample)
+            if sample is not None:
+                sample.input_bytes = input_bytes
+                sample.output_bytes = input_bytes
+            add_sql_transaction_bytes(input_bytes)
+
+    def _flush_group_actions_profiled(self, sample: object) -> int:
         db = self._connection
+        input_bytes = 0
+        if sample is not None:
+            input_bytes += sum(
+                row_input_bytes(cast(tuple[int | str | bytes | None, ...], row))
+                for row in self._group_timeline_rows
+            )
         columns = (
             "run_id, sequence, tick, event_type, participant_id, action_id, "
             "request_hash, payload_json, payload_blob, accepted, response_json, "
@@ -256,17 +297,23 @@ class _HybridWriteStore(_HybridReadStore):
         trade_batch: list[tuple[object, ...]] = []
         for run_id, sequence, trades in self._group_trade_actions:
             for index, trade in enumerate(trades):
-                trade_batch.append((
+                trade_row = (
                     run_id, sequence, index, trade["trade_id"], trade["instrument_id"],
                     trade["buyer_id"], trade["seller_id"], trade["price_ticks"],
                     trade["quantity"], trade["buy_order_id"], trade["sell_order_id"],
                     trade["executed_at"],
-                ))
+                )
+                if sample is not None:
+                    input_bytes += row_input_bytes(
+                        cast(tuple[int | str | bytes | None, ...], trade_row)
+                    )
+                trade_batch.append(trade_row)
                 if len(trade_batch) == 512:
                     db.executemany(insert_trade, trade_batch)
                     trade_batch.clear()
         if trade_batch:
             db.executemany(insert_trade, trade_batch)
+        return input_bytes
 
     def _group_action_record(
         self, key: tuple[str, str, str],
@@ -659,12 +706,18 @@ def _seal_in_transaction(
         raise StorageError("seal requires an active writable transaction")
     if (type(omit_chain_hashes) is not bool
             or type(compact_hex_identifiers) is not bool
-            or type(reference_trade_order_ids) is not bool
-            or (compact_hex_identifiers and not omit_chain_hashes)):
+            or type(reference_trade_order_ids) is not bool):
         raise SealError("invalid seal encoding settings")
+    reader = store._reader(run_id)
+    if reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION:
+        # V15 fixes one compact event representation and one slot-directory
+        # mapping so callers cannot accidentally publish mixed row layouts.
+        omit_chain_hashes = True
+        compact_hex_identifiers = True
+    if compact_hex_identifiers and not omit_chain_hashes:
+        raise SealError("compact identifiers require hashless ranges")
     if reference_trade_order_ids and not compact_hex_identifiers:
         raise SealError("trade order references require compact identifiers")
-    reader = store._reader(run_id)
     prefix, head = reader.prefix, reader.head
     retry = old is not None and old.through_sequence < prefix == through_sequence
     if not retry and not prefix < through_sequence <= head:
@@ -680,9 +733,10 @@ def _seal_in_transaction(
     blocks = 0
     range_block_version_4_count = 0
     range_block_version_5_count = 0
+    range_block_version_6_count = 0
     locator_bytes_written = 0
     previous_locator = reader._segmented_locator
-    locator_snapshot: SegmentedLocator | None = previous_locator
+    locator_snapshot: SegmentedLocator | KWaySegmentedLocator | None = previous_locator
     for first in range(prefix + 1, through_sequence + 1, block_rows):
         last = min(first + block_rows - 1, through_sequence)
         if prepared is None:
@@ -692,59 +746,105 @@ def _seal_in_transaction(
                 omit_chain_hashes=omit_chain_hashes,
                 compact_hex_identifiers=compact_hex_identifiers,
                 reference_trade_order_ids=reference_trade_order_ids,
+                omit_run_id=(reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION),
             )
         else:
             block = prepared.blocks[blocks]
             keys = verify_prepared_block(db, block)
         range_block_version_4_count += int(block.version == TRADE_REFERENCE_VERSION)
         range_block_version_5_count += int(block.version == COMPACT_ACTION_HEX_VERSION)
-        db.execute(
-            f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
-            astuple(block),
-        )
-        if reader.version == VERSION:
-            db.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
-        elif reader.version == action_locator.SINGLE_RUN_FINGERPRINT_VERSION:
-            db.executemany(
-                "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?)",
-                ((action_locator.action_fingerprint(pid, aid), seq)
-                 for _, pid, aid, seq in keys),
+        range_block_version_6_count += int(block.version == 6)
+        with profile_stage("sqlite_write") as sample:
+            block_values = astuple(block)
+            db.execute(
+                f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
+                block_values,
             )
-        elif reader.version == action_locator.SEGMENTED_SINGLE_RUN_VERSION:
-            if locator_snapshot is None:
-                raise SealError("segmented locator snapshot is missing")
-            locator_rows = sorted(
-                (action_locator.action_fingerprint(
-                    pid, aid, digest_size=locator_snapshot.fingerprint_bytes,
-                ), sequence)
-                for _, pid, aid, sequence in keys
+            write_bytes = row_input_bytes(block_values)
+            if reader.version == VERSION:
+                db.executemany("INSERT INTO sealed_actions VALUES (?,?,?,?)", keys)
+            elif reader.version == action_locator.SINGLE_RUN_FINGERPRINT_VERSION:
+                db.executemany(
+                    "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?)",
+                    ((action_locator.action_fingerprint(pid, aid), seq)
+                     for _, pid, aid, seq in keys),
+                )
+            elif reader.version in (
+                action_locator.SEGMENTED_SINGLE_RUN_VERSION,
+                action_locator.K_WAY_SINGLE_RUN_VERSION,
+            ):
+                if locator_snapshot is None:
+                    raise SealError("segmented locator snapshot is missing")
+                with profile_stage("locator_key_build") as locator_sample:
+                    locator_rows = sorted(
+                        (action_locator.action_fingerprint(
+                            pid, aid, digest_size=locator_snapshot.fingerprint_bytes,
+                        ), sequence)
+                        for _, pid, aid, sequence in keys
+                    )
+                    if locator_sample is not None:
+                        locator_sample.input_bytes = sum(
+                            row_input_bytes(key) for key in keys
+                        )
+                        locator_sample.output_bytes = len(locator_rows) * (
+                            locator_snapshot.fingerprint_bytes + 8
+                        )
+                locator_snapshot, written = locator_snapshot.append(
+                    last, locator_rows, count=len(locator_rows),
+                )
+                locator_bytes_written += written
+            elif reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION:
+                db.executemany(
+                    "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?,?)",
+                    ((reader._locator_owner, action_locator.action_fingerprint(pid, aid), seq)
+                     for _, pid, aid, seq in keys),
+                )
+            else:
+                db.executemany(
+                    "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
+                    ((rid, action_locator.action_fingerprint(pid, aid), seq)
+                     for rid, pid, aid, seq in keys),
+                )
+            removed = db.execute(
+                "DELETE FROM timeline WHERE run_id=? AND sequence BETWEEN ? AND ?",
+                (run_id, first, last),
+            ).rowcount
+            if removed != last - first + 1:
+                raise SealError("unexpected hot row removal count")
+            db.execute(
+                "UPDATE sealed_prefix SET last_sequence=?,head_hash=? WHERE run_id=?",
+                (last, block.head_hash, run_id),
             )
-            locator_snapshot, written = locator_snapshot.append(
-                last, locator_rows, count=len(locator_rows),
-            )
-            locator_bytes_written += written
-        else:
-            db.executemany(
-                "INSERT INTO sealed_action_fingerprints VALUES (?,?,?)",
-                ((rid, action_locator.action_fingerprint(pid, aid), seq)
-                 for rid, pid, aid, seq in keys),
-            )
-        removed = db.execute(
-            "DELETE FROM timeline WHERE run_id=? AND sequence BETWEEN ? AND ?",
-            (run_id, first, last),
-        ).rowcount
-        if removed != last - first + 1:
-            raise SealError("unexpected hot row removal count")
-        db.execute(
-            "UPDATE sealed_prefix SET last_sequence=?,head_hash=? WHERE run_id=?",
-            (last, block.head_hash, run_id),
-        )
+            if sample is not None:
+                sample.input_bytes = write_bytes
+                sample.output_bytes = write_bytes
+            add_sql_transaction_bytes(write_bytes)
         blocks += 1
-    if reader.version == action_locator.SEGMENTED_SINGLE_RUN_VERSION:
+    if reader.version in (
+        action_locator.SEGMENTED_SINGLE_RUN_VERSION,
+        action_locator.K_WAY_SINGLE_RUN_VERSION,
+    ):
         if previous_locator is None or locator_snapshot is None:
             raise SealError("segmented locator snapshot is missing")
         try:
-            persist_segments(db, previous_locator, locator_snapshot)
+            with profile_stage("sqlite_write") as sample:
+                if reader.version == action_locator.K_WAY_SINGLE_RUN_VERSION:
+                    if not isinstance(previous_locator, KWaySegmentedLocator) or not isinstance(
+                        locator_snapshot, KWaySegmentedLocator,
+                    ):
+                        raise SealError("k-way locator snapshot is invalid")
+                    persist_kway_locator(db, previous_locator, locator_snapshot)
+                else:
+                    if not isinstance(previous_locator, SegmentedLocator) or not isinstance(
+                        locator_snapshot, SegmentedLocator,
+                    ):
+                        raise SealError("binary-carry locator snapshot is invalid")
+                    persist_segments(db, previous_locator, locator_snapshot)
+                written_bytes = locator_snapshot.bytes
+                if sample is not None:
+                    sample.input_bytes = written_bytes
+                    sample.output_bytes = written_bytes
+                add_sql_transaction_bytes(written_bytes)
         except ValueError as exc:
             raise SealError("could not publish segmented locator") from exc
         store._invalidate_segment_locator_cache()
@@ -755,10 +855,16 @@ def _seal_in_transaction(
         raise SealError("sealed trade rows were not removed")
     if not store.verify_hash_chain(run_id):
         raise SealError("sealed hybrid evidence did not verify")
-    if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
-        raise SealError("hybrid foreign key violation")
-    if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
-        raise SealError("hybrid integrity violation")
+    with profile_stage("foreign_key_check") as sample:
+        if sample is not None:
+            sample.input_bytes = _profiled_database_bytes(store.path)
+        if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise SealError("hybrid foreign key violation")
+    with profile_stage("integrity_check") as sample:
+        if sample is not None:
+            sample.input_bytes = _profiled_database_bytes(store.path)
+        if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
+            raise SealError("hybrid integrity violation")
     after = store._reader(run_id)
     if after.head != head or after.head_hash != reader.head_hash:
         raise SealError("sealing changed committed head")
@@ -786,6 +892,7 @@ def _seal_in_transaction(
         "locator_segment_bytes_written": locator_bytes_written,
         "range_block_version_4_count": range_block_version_4_count,
         "range_block_version_5_count": range_block_version_5_count,
+        "range_block_version_6_count": range_block_version_6_count,
     }
     if next_token is not None:
         report["anchor_token"] = next_token

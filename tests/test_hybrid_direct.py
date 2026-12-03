@@ -10,7 +10,12 @@ from marketworld.benchmarks.profile import run_profile
 from marketworld.storage.hybrid_candidate import build_hybrid, rehydrate_hybrid
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
-from marketworld.storage.sealed_range import SealError
+from marketworld.storage.sealed_range import (
+    RUN_ID_ELIDED_VERSION,
+    SealError,
+    build_range,
+    decode_range,
+)
 from marketworld.storage.sqlite import SQLiteStore
 
 RUN_ID = "profile-persisted"
@@ -63,6 +68,43 @@ def test_direct_invalid_boundary_has_no_output(tmp_path: Path) -> None:
     with pytest.raises(SealError, match="committed source head"):
         build_hybrid_direct(source, direct, RUN_ID, through_sequence=1000)
     assert not direct.exists()
+
+
+@pytest.mark.parametrize("reference_trade_order_ids", [False, True])
+def test_run_id_elided_range_v6_roundtrips_trades(
+    tmp_path: Path, reference_trade_order_ids: bool,
+) -> None:
+    source = tmp_path / "source.sqlite3"
+    run_profile(source, pairs=16, workload="multi")
+    store = SQLiteStore(source)
+    try:
+        head = store.timeline_head_sequence(RUN_ID)
+    finally:
+        store.close()
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("BEGIN")
+        block = build_range(
+            db, RUN_ID, 1, min(32, head), omit_chain_hashes=True,
+            compact_hex_identifiers=True,
+            reference_trade_order_ids=reference_trade_order_ids,
+            omit_run_id=True,
+        )
+        timeline, trades = decode_range(block)
+        assert block.version == RUN_ID_ELIDED_VERSION
+        assert all(row[0] == RUN_ID for row in timeline)
+        assert all(row[0] == RUN_ID for row in trades)
+        assert block.trade_count > 0
+        assert block.trades_raw_bytes > 1
+        source_rows = db.execute(
+            "SELECT * FROM timeline WHERE run_id=? AND sequence BETWEEN ? AND ? "
+            "ORDER BY sequence", (RUN_ID, block.first_sequence, block.last_sequence),
+        ).fetchall()
+        assert [tuple(row) for row in source_rows] == timeline
+        source_trades = db.execute(
+            "SELECT * FROM action_trades WHERE run_id=? AND sequence BETWEEN ? AND ? "
+            "ORDER BY sequence,trade_index", (RUN_ID, block.first_sequence, block.last_sequence),
+        ).fetchall()
+        assert [tuple(row) for row in source_trades] == trades
 
 @pytest.mark.parametrize("forced_collision", [False, True])
 def test_direct_compact_build_without_intermediate_v9(

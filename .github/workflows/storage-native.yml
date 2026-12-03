@@ -4,6 +4,15 @@ on:
     branches: ["work/storage-next"]
     paths:
       - ".github/benchmark-requests/storage-native.txt"
+      - "native/block-kernel/**"
+      - "src/marketworld/storage/packed_locator.py"
+      - "src/marketworld/storage/segmented_locator.py"
+      - "src/marketworld/storage/locator_kernel.py"
+      - "src/marketworld/benchmarks/native_locator_compare.py"
+      - "src/marketworld/benchmarks/locator_compaction_compare.py"
+      - "tests/test_native_locator.py"
+      - "tests/test_v14_kway_locator.py"
+      - "tests/test_locator_compaction_compare.py"
   workflow_dispatch:
 concurrency:
   group: storage-native-${{ github.ref }}
@@ -31,10 +40,11 @@ jobs:
       - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/mw-rust-target" >> "$GITHUB_ENV"
       - run: maturin build --manifest-path native/block-kernel/Cargo.toml --release --out "$RUNNER_TEMP/mw-wheels" --interpreter python
       - run: python -c "import glob,os,subprocess,sys; subprocess.check_call([sys.executable,'-m','pip','install',*glob.glob(os.path.join(os.environ['RUNNER_TEMP'],'mw-wheels','*.whl'))])"
-      - run: python -c "import marketworld_block_kernel as k; assert k.LOCATOR_API == 1 and k.BLOCK_API == 2"
+      - run: python -c "import marketworld_block_kernel as k; assert k.LOCATOR_API == 2 and k.BLOCK_API == 2"
       - run: ruff check . && mypy && pytest -q
       - run: MARKETWORLD_BLOCK_KERNEL=rust pytest -q tests/test_event_blocks.py tests/test_archive_next.py
       - run: MARKETWORLD_LOCATOR_KERNEL=rust pytest -q tests/test_packed_locator.py tests/test_native_locator.py tests/test_segmented_locator.py tests/test_locator_acceleration.py tests/test_verified_locator.py
+      - run: MARKETWORLD_LOCATOR_KERNEL=rust pytest -q tests/test_v14_kway_locator.py
       - name: Same-source native kernel comparison
         run: |
           mkdir -p artifacts
@@ -42,6 +52,10 @@ jobs:
           python -m marketworld.benchmarks.profile --pairs 5000 --workload matched --database "$RUNNER_TEMP/native.sqlite3" --json-output artifacts/source.json
           python -m marketworld.benchmarks.native_blocks --database "$RUNNER_TEMP/native.sqlite3" --json-output artifacts/native-blocks.json
           python -m marketworld.benchmarks.native_locator_compare --rows 1000000 --repeats 7 --json-output artifacts/native-locator.json
+          MARKETWORLD_LOCATOR_KERNEL=python python -m marketworld.benchmarks.locator_compaction_compare --workdir "$RUNNER_TEMP/locator-compaction-python" --rows 1000000 --batches 978 --repeats 3 --distribution variable --arms binary,fanout-8 > /dev/null
+          cp "$RUNNER_TEMP/locator-compaction-python/locator-compaction-compare.json" artifacts/locator-compaction-python-1m.json
+          MARKETWORLD_LOCATOR_KERNEL=rust python -m marketworld.benchmarks.locator_compaction_compare --workdir "$RUNNER_TEMP/locator-compaction-rust" --rows 1000000 --batches 978 --repeats 3 --distribution variable --arms binary,fanout-8 > /dev/null
+          cp "$RUNNER_TEMP/locator-compaction-rust/locator-compaction-compare.json" artifacts/locator-compaction-rust-1m.json
       - uses: actions/upload-artifact@v4
         with:
           name: native-blocks-${{ matrix.os }}

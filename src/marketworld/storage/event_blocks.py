@@ -12,6 +12,7 @@ from itertools import pairwise
 from typing import IO, Any, cast
 
 from marketworld.storage.block_kernel import native_column_kernel, native_kernel
+from marketworld.storage.stage_profile import profile_stage
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES, TableSpec
 
 type Value = int | str | bytes | None
@@ -382,11 +383,17 @@ def encode_rows(
         raise BlockError("invalid identifier encoding option")
     if not 1 <= len(rows) <= MAX_ROWS or any(len(row) != columns for row in rows):
         raise BlockError("invalid block shape")
-    if sum(map(row_input_bytes, rows)) + 5 * columns > MAX_RAW:
+    input_bytes = sum(map(row_input_bytes, rows))
+    if input_bytes + 5 * columns > MAX_RAW:
         raise BlockError("input block exceeds raw size budget")
-    return _encode_budgeted_rows(
-        rows, layout, columns, compact_hex_identifiers=compact_hex_identifiers,
-    )
+    with profile_stage("event_block_encoding") as sample:
+        result = _encode_budgeted_rows(
+            rows, layout, columns, compact_hex_identifiers=compact_hex_identifiers,
+        )
+        if sample is not None:
+            sample.input_bytes = input_bytes
+            sample.output_bytes = len(result)
+        return result
 
 
 def _encode_budgeted_rows(
@@ -438,9 +445,15 @@ def decode_rows(
             for _ in range(columns)
         ) for _ in range(count)]
     elif layout == "column":
-        kernel = None if compact_hex_identifiers else native_column_kernel()
-        if kernel is not None:
+        kernel = native_column_kernel()
+        native_compact_hex = (
+            kernel is not None
+            and getattr(kernel, "COMPACT_HEX_API", None) == 1
+        )
+        if kernel is not None and (not compact_hex_identifiers or native_compact_hex):
             try:
+                if compact_hex_identifiers:
+                    return list(kernel.decode_columns(data, count, columns, True))
                 return list(kernel.decode_columns(data, count, columns))
             except (ValueError, TypeError, OverflowError) as exc:
                 raise BlockError("invalid native column block") from exc
@@ -459,46 +472,56 @@ def decode_rows(
 
 
 def compress(data: bytes, codec: str) -> bytes:
-    if codec == "deflate":
-        return zlib.compress(data, 6)
-    if codec in ("zstd", "zstd-19"):
-        module = importlib.import_module("zstandard")
-        level = 19 if codec == "zstd-19" else 3
-        return bytes(module.ZstdCompressor(level=level).compress(data))
-    if codec == "lz4":
-        module = importlib.import_module("lz4.block")
-        return bytes(module.compress(data, store_size=False))
-    raise BlockError("unknown compressor")
+    with profile_stage(f"compression.{codec}") as sample:
+        if codec == "deflate":
+            result = zlib.compress(data, 6)
+        elif codec in ("zstd", "zstd-19"):
+            module = importlib.import_module("zstandard")
+            level = 19 if codec == "zstd-19" else 3
+            result = bytes(module.ZstdCompressor(level=level).compress(data))
+        elif codec == "lz4":
+            module = importlib.import_module("lz4.block")
+            result = bytes(module.compress(data, store_size=False))
+        else:
+            raise BlockError("unknown compressor")
+        if sample is not None:
+            sample.input_bytes = len(data)
+            sample.output_bytes = len(result)
+        return result
 
 
 def decompress(data: bytes, codec: str, expected: int) -> bytes:
     if not 0 < expected <= MAX_RAW:
         raise BlockError("invalid raw length")
-    try:
-        if codec == "deflate":
-            decoder = zlib.decompressobj()
-            raw = decoder.decompress(data, expected + 1)
-            if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
-                raise BlockError("invalid deflate frame")
-        elif codec in ("zstd", "zstd-19"):
-            module = importlib.import_module("zstandard")
-            if module.frame_content_size(data) != expected:
-                raise BlockError("invalid Zstandard content size")
-            raw = bytes(module.ZstdDecompressor(max_window_size=MAX_RAW // 1024).decompress(
-                data, max_output_size=expected, allow_extra_data=False
-            ))
-        elif codec == "lz4":
-            module = importlib.import_module("lz4.block")
-            raw = bytes(module.decompress(data, uncompressed_size=expected))
-        else:
-            raise BlockError("unknown compressor")
-    except (BlockError, ImportError):
-        raise
-    except Exception as exc:
-        raise BlockError("decompression failed") from exc
-    if len(raw) != expected:
-        raise BlockError("decoded length mismatch")
-    return raw
+    with profile_stage(f"decompression.{codec}") as sample:
+        try:
+            if codec == "deflate":
+                decoder = zlib.decompressobj()
+                raw = decoder.decompress(data, expected + 1)
+                if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+                    raise BlockError("invalid deflate frame")
+            elif codec in ("zstd", "zstd-19"):
+                module = importlib.import_module("zstandard")
+                if module.frame_content_size(data) != expected:
+                    raise BlockError("invalid Zstandard content size")
+                raw = bytes(module.ZstdDecompressor(max_window_size=MAX_RAW // 1024).decompress(
+                    data, max_output_size=expected, allow_extra_data=False
+                ))
+            elif codec == "lz4":
+                module = importlib.import_module("lz4.block")
+                raw = bytes(module.decompress(data, uncompressed_size=expected))
+            else:
+                raise BlockError("unknown compressor")
+        except (BlockError, ImportError):
+            raise
+        except Exception as exc:
+            raise BlockError("decompression failed") from exc
+        if len(raw) != expected:
+            raise BlockError("decoded length mismatch")
+        if sample is not None:
+            sample.input_bytes = len(data)
+            sample.output_bytes = len(raw)
+        return raw
 
 
 def table_rows(connection: sqlite3.Connection, spec: TableSpec) -> sqlite3.Cursor:

@@ -346,7 +346,7 @@ def rehydrate_hybrid(source_path: Path, output: Path) -> dict[str, object]:
             version = int(source.execute("PRAGMA user_version").fetchone()[0])
             if version not in READABLE_VERSIONS:
                 raise SealError(
-                    "rehydration requires isolated schema v9, v10, v11, v12 or v13"
+                    "rehydration requires an isolated supported hybrid schema"
                 )
             if source.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise SealError("hybrid source foreign key violation")
@@ -387,6 +387,12 @@ def rehydrate_hybrid(source_path: Path, output: Path) -> dict[str, object]:
                     target.execute("DROP TABLE sealed_locator_pack")
                 elif version == action_locator.SEGMENTED_SINGLE_RUN_VERSION:
                     target.execute("DROP TABLE sealed_locator_segments")
+                elif version == action_locator.K_WAY_SINGLE_RUN_VERSION:
+                    target.execute("DROP TABLE sealed_locator_kway_segments")
+                    target.execute("DROP TABLE sealed_locator_kway_config")
+                elif version == action_locator.RUN_SLOT_LOCATOR_VERSION:
+                    target.execute("DROP TABLE sealed_action_fingerprint_rows")
+                    target.execute("DROP TABLE sealed_action_fingerprint_runs")
                 else:
                     locator = "sealed_actions" if version == VERSION else (
                         "sealed_action_fingerprints"

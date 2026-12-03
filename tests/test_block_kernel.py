@@ -128,6 +128,61 @@ def test_whole_native_block_differential() -> None:
             ]
 
 
+def test_native_compact_hex_column_decode_matches_python() -> None:
+    kernel = pytest.importorskip("marketworld_block_kernel")
+    assert getattr(kernel, "COMPACT_HEX_API", None) == 1
+    lower = "0123456789abcdef" * 8
+    upper = lower.upper()
+    cases = (
+        ([(lower,), (None,), ("fedcba9876543210" * 8,)], 4),
+        ([(upper,), (None,), ("FEDCBA9876543210" * 8,)], 5),
+        ([(lower,), (upper,), (None,)], 6),
+    )
+    for rows, expected_tag in cases:
+        compact = encode_rows(rows, "column", 1, compact_hex_identifiers=True)
+        assert compact[4] == expected_tag
+        with use_kernel("python"):
+            expected = decode_rows(
+                compact, len(rows), 1, "column", compact_hex_identifiers=True,
+            )
+        with use_kernel("rust"):
+            actual = decode_rows(
+                compact, len(rows), 1, "column", compact_hex_identifiers=True,
+            )
+        assert actual == expected == rows
+        assert [tuple(map(type, row)) for row in actual] == [
+            tuple(map(type, row)) for row in rows
+        ]
+
+
+def test_native_compact_hex_scalar_tags_and_rejection() -> None:
+    kernel = pytest.importorskip("marketworld_block_kernel")
+    assert getattr(kernel, "COMPACT_HEX_API", None) == 1
+    lower = bytes(range(64)).hex()
+    upper = lower.upper()
+    for tag, expected in ((4, lower), (5, upper)):
+        column = bytes((0, tag)) + bytes(range(64)) + b"\x00"
+        block = U32.pack(len(column)) + column
+        with use_kernel("rust"):
+            assert decode_rows(
+                block, 2, 1, "column", compact_hex_identifiers=True,
+            ) == [(expected,), (None,)]
+
+    malformed = (
+        (b"\x04\x00", 1),  # compact presence bitmap cannot be empty
+        (b"\x04\x03" + bytes(64), 1),  # nonzero bitmap padding
+        (b"\x06\x0d" + bytes(128), 2),  # reserved mixed-case code
+        (b"\x06\x05" + bytes(64), 2),  # missing one case or truncated data
+    )
+    with use_kernel("rust"):
+        for column, count in malformed:
+            block = U32.pack(len(column)) + column
+            with pytest.raises(BlockError):
+                decode_rows(
+                    block, count, 1, "column", compact_hex_identifiers=True,
+                )
+
+
 @pytest.mark.parametrize("backend", ["python", "rust"])
 def test_whole_block_rejects_malformed_columns(backend: str) -> None:
     if backend == "rust":

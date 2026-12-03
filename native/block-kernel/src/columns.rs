@@ -29,6 +29,20 @@ fn spend(total: &mut usize, amount: usize) -> PyResult<()> {
     Ok(())
 }
 
+fn compact_hex(bytes: &[u8], uppercase: bool) -> String {
+    let alphabet = if uppercase {
+        b"0123456789ABCDEF"
+    } else {
+        b"0123456789abcdef"
+    };
+    let mut value = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        value.push(char::from(alphabet[usize::from(*byte >> 4)]));
+        value.push(char::from(alphabet[usize::from(*byte & 0x0f)]));
+    }
+    value
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Value {
     Null,
@@ -198,7 +212,7 @@ impl<'a> Reader<'a> {
         let b: [u8; 8] = self.take(8)?.try_into().map_err(|_| invalid("truncated i64"))?;
         Ok(i64::from_be_bytes(b))
     }
-    fn scalar(&mut self) -> PyResult<Value> {
+    fn scalar(&mut self, compact_hex_identifiers: bool) -> PyResult<Value> {
         match self.byte()? {
             0 => Ok(Value::Null),
             1 => Ok(Value::Int(self.i64()?)),
@@ -210,6 +224,12 @@ impl<'a> Reader<'a> {
             3 => {
                 let n = self.u32()?;
                 Ok(Value::Blob(self.take(n)?.to_vec()))
+            }
+            4 if compact_hex_identifiers => {
+                Ok(Value::Text(compact_hex(self.take(64)?, false)))
+            }
+            5 if compact_hex_identifiers => {
+                Ok(Value::Text(compact_hex(self.take(64)?, true)))
             }
             _ => Err(invalid("unknown scalar tag")),
         }
@@ -223,7 +243,10 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn decode_column(py: Python<'_>, data: &[u8], count: usize, budget: &mut usize)
+fn decode_column(
+    py: Python<'_>, data: &[u8], count: usize, budget: &mut usize,
+    compact_hex_identifiers: bool,
+)
     -> PyResult<Vec<Py<PyAny>>>
 {
     let mut r = Reader { remaining: data };
@@ -232,7 +255,7 @@ fn decode_column(py: Python<'_>, data: &[u8], count: usize, budget: &mut usize)
     match tag {
         0 => {
             for _ in 0..count {
-                let value = r.scalar()?;
+                let value = r.scalar(compact_hex_identifiers)?;
                 spend(budget, value.input_size())?;
                 output.push(value.python(py)?);
             }
@@ -246,7 +269,7 @@ fn decode_column(py: Python<'_>, data: &[u8], count: usize, budget: &mut usize)
             let mut seen = HashSet::new();
             let mut symbols = Vec::with_capacity(n);
             for _ in 0..n {
-                let value = r.scalar()?;
+                let value = r.scalar(compact_hex_identifiers)?;
                 let cost = value.input_size();
                 let obj = value.python(py)?;
                 if !seen.insert(value) { return Err(invalid("duplicate dictionary symbol")); }
@@ -274,6 +297,45 @@ fn decode_column(py: Python<'_>, data: &[u8], count: usize, budget: &mut usize)
                 };
                 let n = i64::try_from(value).map_err(|_| invalid("integer out of range"))?;
                 output.push(Value::Int(n).python(py)?);
+            }
+        }
+        4 | 5 if compact_hex_identifiers => {
+            let present = r.packed(count, 1)?;
+            if !present.contains(&1) {
+                return Err(invalid("empty compact hex column"));
+            }
+            for is_present in present {
+                if is_present == 0 {
+                    spend(budget, 1)?;
+                    output.push(Value::Null.python(py)?);
+                } else {
+                    spend(budget, 5 + 4 * 128)?;
+                    output.push(Value::Text(compact_hex(r.take(64)?, tag == 5)).python(py)?);
+                }
+            }
+        }
+        6 if compact_hex_identifiers => {
+            let cases = r.packed(count, 2)?;
+            if cases.iter().any(|case| *case > 2)
+                || !cases.contains(&1)
+                || !cases.contains(&2)
+            {
+                return Err(invalid("invalid mixed-case hex column codes"));
+            }
+            for case in cases {
+                match case {
+                    0 => {
+                        spend(budget, 1)?;
+                        output.push(Value::Null.python(py)?);
+                    }
+                    1 | 2 => {
+                        spend(budget, 5 + 4 * 128)?;
+                        output.push(
+                            Value::Text(compact_hex(r.take(64)?, case == 2)).python(py)?,
+                        );
+                    }
+                    _ => return Err(invalid("invalid mixed-case hex column codes")),
+                }
             }
         }
         _ => return Err(invalid("unknown column encoding")),
@@ -317,8 +379,11 @@ pub fn encode_columns<'py>(py: Python<'py>, rows: &Bound<'py, PyAny>, columns: u
     Ok(PyBytes::new(py, &out))
 }
 
-#[pyfunction]
-pub fn decode_columns<'py>(py: Python<'py>, data: &[u8], count: usize, columns: usize)
+#[pyfunction(signature = (data, count, columns, compact_hex_identifiers=false))]
+pub fn decode_columns<'py>(
+    py: Python<'py>, data: &[u8], count: usize, columns: usize,
+    compact_hex_identifiers: bool,
+)
     -> PyResult<Vec<Bound<'py, PyTuple>>>
 {
     shape(count, columns)?;
@@ -328,7 +393,9 @@ pub fn decode_columns<'py>(py: Python<'py>, data: &[u8], count: usize, columns: 
     let mut values = Vec::with_capacity(columns);
     for _ in 0..columns {
         let n = r.u32()?;
-        values.push(decode_column(py, r.take(n)?, count, &mut budget)?);
+        values.push(decode_column(
+            py, r.take(n)?, count, &mut budget, compact_hex_identifiers,
+        )?);
     }
     r.finish()?;
     (0..count).map(|i| PyTuple::new(py, values.iter().map(|c| c[i].bind(py)))).collect()

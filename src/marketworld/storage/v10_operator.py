@@ -11,7 +11,9 @@ from pathlib import Path
 
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
+    K_WAY_SINGLE_RUN_VERSION,
     PACKED_SINGLE_RUN_FINGERPRINT_VERSION,
+    RUN_SLOT_LOCATOR_VERSION,
     SEGMENTED_SINGLE_RUN_VERSION,
     SINGLE_RUN_FINGERPRINT_VERSION,
 )
@@ -51,6 +53,14 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     build.add_argument(
         "--segmented-locator", action="store_true",
         help="build schema 13's appendable binary-carry locator",
+    )
+    build.add_argument(
+        "--kway-locator-fanout", type=int, choices=(4, 8, 16),
+        help="build isolated schema 14 with the selected k-way compaction fanout",
+    )
+    build.add_argument(
+        "--run-slot-locator", action="store_true",
+        help="build isolated schema 15 with a direct integer run-slot locator",
     )
     build.add_argument("--omit-chain-hashes", action="store_true")
     build.add_argument("--compact-hex-identifiers", action="store_true")
@@ -107,8 +117,10 @@ def inspect_v10(path: Path) -> dict[str, object]:
         if version not in (
             FINGERPRINT_VERSION, SINGLE_RUN_FINGERPRINT_VERSION,
             PACKED_SINGLE_RUN_FINGERPRINT_VERSION, SEGMENTED_SINGLE_RUN_VERSION,
+            K_WAY_SINGLE_RUN_VERSION,
+            RUN_SLOT_LOCATOR_VERSION,
         ):
-            raise StorageError("operator command requires V10 isolation (schema 10/11/12/13)")
+            raise StorageError("operator command requires V10 isolation for a supported candidate")
         runs = db.execute("SELECT run_id,status,current_tick FROM runs LIMIT 2").fetchall()
         if len(runs) != 1:
             raise StorageError("operator command requires exactly one run")
@@ -147,6 +159,8 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
             compact_hex_identifiers=args.compact_hex_identifiers,
             reference_trade_order_ids=args.reference_trade_order_ids,
             segmented_locator=args.segmented_locator,
+            run_slot_locator=args.run_slot_locator,
+            kway_locator_fanout=args.kway_locator_fanout,
         )
         # Raw equivalence precedes publication; semantic recovery is separate.
         # Retain a failed candidate for diagnosis; never silently delete it.

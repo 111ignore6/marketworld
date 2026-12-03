@@ -14,6 +14,7 @@ def test_online_million_gates_enforce_workspace_limit() -> None:
         "v10": {
             "retained_file_family_bytes": 200,
             "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
         },
         "v11": {
             "retained_file_family_bytes": 200,
@@ -21,6 +22,16 @@ def test_online_million_gates_enforce_workspace_limit() -> None:
             "source_bytes_unchanged": True,
         },
         "v13": {
+            "retained_file_family_bytes": 200,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
+        "v14": {
+            "retained_file_family_bytes": 200,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
+        "v15": {
             "retained_file_family_bytes": 200,
             "exact_independent_v8_state_match": True,
             "source_bytes_unchanged": True,
@@ -46,6 +57,7 @@ def test_online_million_gates_require_eighty_percent_reduction() -> None:
         "v10": {
             "retained_file_family_bytes": 201,
             "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
         },
         "v11": {
             "retained_file_family_bytes": 200,
@@ -53,6 +65,16 @@ def test_online_million_gates_require_eighty_percent_reduction() -> None:
             "source_bytes_unchanged": True,
         },
         "v13": {
+            "retained_file_family_bytes": 200,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
+        "v14": {
+            "retained_file_family_bytes": 200,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
+        "v15": {
             "retained_file_family_bytes": 200,
             "exact_independent_v8_state_match": True,
             "source_bytes_unchanged": True,
@@ -68,8 +90,26 @@ def test_online_million_gates_require_eighty_percent_reduction() -> None:
     assert gates["v10_online_file_family_le_20pct_of_v8"] is False
 
 
+def test_single_pair_online_schedule_keeps_partial_and_final_seals(
+    tmp_path: Path,
+) -> None:
+    report = certify(
+        tmp_path / "single-pair-online-storage",
+        pairs=1,
+        identifiers="short",
+    )
+
+    for arm in ("v10", "v11", "v13", "v14", "v15"):
+        online = report["arms"][arm]
+        assert online["online_seal_verified"] is True
+        assert online["seal_phase_count"] == 2
+        assert online["online_seal_phases"][-1]["through_sequence"] == (
+            report["workload"]["head_sequence"]
+        )
+
+
 @pytest.mark.parametrize("identifiers", ["short", "long"])
-def test_v10_v11_v13_online_full_prefix_seal_matches_v8(
+def test_online_storage_candidates_full_prefix_seal_matches_v8(
     tmp_path: Path, identifiers: str,
 ) -> None:
     report = certify(
@@ -85,13 +125,63 @@ def test_v10_v11_v13_online_full_prefix_seal_matches_v8(
         "sha256-128bit-hex" if identifiers == "long" else "short"
     )
     assert len(report["workload"]["source_head_hash"]) == 64
-    expected_range_version = 5 if identifiers == "long" else 4
-    assert report["range_block_version"] == expected_range_version
+    assert report["range_block_version"] == 6
+    assert report["report_version"] == 7
     assert report["range_codec"] == "zstd-19"
+    assert report["stage_profile"]["schema_version"] == 1
+    assert report["stage_profile"]["resource_sample_interval_seconds"] == 0.1
+    assert "physical device writes" in report["stage_profile"]["byte_semantics"]
+    profile_names = {
+        name
+        for stage in report["stages"].values()
+        for name in stage["profile_stages"]
+    }
+    assert {
+        "raw_row_read",
+        "event_block_encoding",
+        "compression.zstd-19",
+        "decompression.zstd-19",
+        "sqlite_write",
+        "sqlite_commit_sync",
+        "hash_verification",
+        "integrity_check",
+        "foreign_key_check",
+        "independent_recovery",
+        "state_replay",
+        "checkpoint_prefix_restore",
+        "locator_build",
+        "locator_merge",
+    } <= profile_names
+    sample = next(
+        iter(report["stages"]["online-v13"]["profile_stages"].values())
+    )
+    assert {
+        "calls",
+        "wall_seconds",
+        "cpu_seconds",
+        "input_bytes",
+        "output_bytes",
+        "sampled_peak_rss_bytes",
+        "sampled_peak_workspace_bytes",
+        "sampled_peak_sqlite_sidecar_bytes",
+        "resource_samples",
+    } <= sample.keys()
     assert report["arms"]["v10"]["exact_independent_v8_state_match"] is True
-    for arm in ("v10", "v11", "v13"):
+    for arm in ("v10", "v11", "v13", "v14", "v15"):
         online = report["arms"][arm]
-        assert online["seal_schedule"] == "write-and-seal-first-half-before-second-half"
+        assert online["seal_schedule"] == (
+            "write-and-seal-bounded-prefixes-with-final-hot-suffix"
+        )
+        assert online["seal_chunk_target_percent"] == 20
+        assert online["seal_chunk_pairs"] == 4
+        assert online["seal_phase_count"] == 5
+        assert len(online["online_seal_phases"]) == 5
+        assert all(phase["verified"] for phase in online["online_seal_phases"])
+        phase_sequences = [
+            phase["through_sequence"] for phase in online["online_seal_phases"]
+        ]
+        assert phase_sequences == sorted(set(phase_sequences))
+        assert phase_sequences[-1] == report["workload"]["head_sequence"]
         assert 0 < online["first_seal_through_sequence"] < report["workload"]["head_sequence"]
     assert report["arms"]["v11"]["online_seal_verified"] is True
     assert report["arms"]["v11"]["exact_independent_v8_state_match"] is True
@@ -127,24 +217,21 @@ def test_v10_v11_v13_online_full_prefix_seal_matches_v8(
         report["arms"]["v13"]["locator_payload_bytes"]
     )
     assert report["arms"]["v13"][reference_count_key] > 0
-    assert (tmp_path / "online-storage" / "online-v13.sqlite3").is_file()
-    if identifiers == "long":
-        from marketworld.storage.event_blocks import decode_rows, decompress
-        from marketworld.storage.wire_schema import TIMELINE
-
-        with sqlite3.connect(tmp_path / "online-storage" / "online-v13.sqlite3") as db:
-            block = db.execute(
-                "SELECT codec,timeline_count,timeline_raw_bytes,timeline "
-                "FROM sealed_blocks WHERE version=5 LIMIT 1",
-            ).fetchone()
-        assert block is not None
-        raw = decompress(bytes(block[3]), str(block[0]), int(block[2]))
-        rows = decode_rows(
-            raw, int(block[1]), len(TIMELINE), "column",
-            compact_hex_identifiers=True,
-        )
-        assert any(
-            event[3] == "submit_order" and event[6] == b"\x02"
-            for event in rows
-        )
-    assert (tmp_path / "online-storage" / "online-v13.sqlite3").is_file()
+    assert not (tmp_path / "online-storage" / "online-v13.sqlite3").exists()
+    assert report["arms"]["v14"]["online_seal_verified"] is True
+    assert report["arms"]["v14"]["exact_independent_v8_state_match"] is True
+    assert report["arms"]["v14"]["schema_version"] == 14
+    assert report["arms"]["v14"]["kway_locator_fanout"] == 8
+    assert report["arms"]["v14"]["locator_segment_count"] > 0
+    assert report["arms"]["v14"]["locator_fingerprint_bits"] == 32
+    assert not (tmp_path / "online-storage" / "online-v14.sqlite3").exists()
+    assert (tmp_path / "online-storage" / "online-v15.sqlite3").is_file()
+    assert report["arms"]["v15"]["schema_version"] == 15
+    assert report["arms"]["v15"]["range_block_version_6_count"] > 0
+    assert report["arms"]["v15"]["exact_independent_v8_state_match"] is True
+    with sqlite3.connect(tmp_path / "online-storage" / "online-v15.sqlite3") as db:
+        assert db.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('view','trigger') "
+            "AND name LIKE '%fingerprint%'",
+        ).fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM sealed_action_fingerprint_runs").fetchone()[0] == 1

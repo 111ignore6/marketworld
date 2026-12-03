@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from marketworld.storage.segmented_locator import SegmentedLocator
+from marketworld.storage.segmented_locator import KWaySegmentedLocator, SegmentedLocator
 
 
 @pytest.mark.parametrize("rounds", [1, 3, 17, 64])
@@ -77,3 +77,64 @@ def test_compact_fingerprint_segments_preserve_collisions_and_append() -> None:
         snapshot.contains(b"x" * 8, 1)
     with pytest.raises(ValueError):
         snapshot.contains(b"x" * 4, True)
+
+
+@pytest.mark.parametrize("fanout", [4, 8, 16])
+def test_kway_compaction_preserves_rows_and_tier_bounds(fanout: int) -> None:
+    snapshot = KWaySegmentedLocator(fingerprint_bytes=4, fanout=fanout)
+    expected = []
+    batches = fanout * fanout + 3
+    for index in range(batches):
+        sequence = index + 1
+        fingerprint = b"\x00" * 4 if sequence % 13 == 0 else sequence.to_bytes(4, "big")
+        batch = [(fingerprint, sequence)]
+        previous = snapshot
+        snapshot, written = snapshot.append(sequence, batch, count=1)
+        expected.extend(batch)
+        assert previous.through == index
+        assert written >= len(snapshot.segments[-1].packed.data)
+        level_counts: dict[int, int] = {}
+        previous_level = 10_000
+        for segment in snapshot.segments:
+            assert segment.level <= previous_level
+            previous_level = segment.level
+            level_counts[segment.level] = level_counts.get(segment.level, 0) + 1
+        assert all(count < fanout for count in level_counts.values())
+    assert snapshot.count == batches
+    assert list(snapshot.rows()) == sorted(expected)
+    assert snapshot.candidates(b"\x00" * 4) == tuple(
+        sequence for fingerprint, sequence in sorted(expected)
+        if fingerprint == b"\x00" * 4
+    )
+    miss = b"\xff" * 4
+    assert snapshot.candidates(miss) == ()
+    assert not snapshot.contains(miss, batches + 1)
+    assert snapshot.candidates_many([b"\x00" * 4, miss]) == (
+        snapshot.candidates(b"\x00" * 4), (),
+    )
+
+
+@pytest.mark.parametrize("fanout", [4, 8, 16])
+def test_kway_compaction_carries_only_after_full_tier(fanout: int) -> None:
+    snapshot = KWaySegmentedLocator(fanout=fanout)
+    for sequence in range(1, fanout):
+        snapshot, _ = snapshot.append(sequence, [(b"x" * 8, sequence)], count=1)
+        assert len(snapshot.segments) == sequence
+        assert all(segment.level == 0 for segment in snapshot.segments)
+    snapshot, _ = snapshot.append(
+        fanout, [(b"x" * 8, fanout)], count=1,
+    )
+    assert len(snapshot.segments) == 1
+    assert snapshot.segments[0].level == 1
+    for sequence in range(fanout + 1, fanout * fanout + 1):
+        snapshot, _ = snapshot.append(sequence, [(b"x" * 8, sequence)], count=1)
+    assert len(snapshot.segments) == 1
+    assert snapshot.segments[0].level == 2
+
+
+def test_kway_compaction_rejects_unsupported_fanout_and_directory() -> None:
+    with pytest.raises(ValueError, match="fanout"):
+        KWaySegmentedLocator(fanout=2)
+    invalid = SegmentedLocator().append(1, [(b"x" * 8, 1)], count=1)[0]
+    with pytest.raises(ValueError, match="directory"):
+        KWaySegmentedLocator((*invalid.segments, *invalid.segments), fanout=4)

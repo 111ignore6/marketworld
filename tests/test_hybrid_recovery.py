@@ -99,5 +99,23 @@ def test_direct_recovery_rejects_corrupt_evidence(tmp_path: Path, corruption: st
 def test_recovery_adapter_refuses_v8(tmp_path: Path) -> None:
     source = tmp_path / "source.sqlite3"
     run_profile(source, pairs=2)
-    with pytest.raises(StorageError, match="schema v9"):
+    with pytest.raises(StorageError, match="isolated supported hybrid schema"):
         recover_hybrid(source)
+
+
+def test_verified_hybrid_scan_visits_only_requested_prefix(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite3"
+    candidate = tmp_path / "hybrid.sqlite3"
+    run_profile(source, pairs=12)
+    build_hybrid(source, candidate, RUN_ID, through_sequence=12, block_rows=4)
+
+    reader = _HybridReadStore(candidate)
+    try:
+        observed: list[dict[str, object]] = []
+        assert reader.verify_hash_chain_with_events(
+            RUN_ID, observed.append, through_sequence=12,
+        )
+        expected = list(reader.iter_timeline(RUN_ID))[:12]
+        assert observed == expected
+    finally:
+        reader.close()

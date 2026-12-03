@@ -29,6 +29,8 @@ from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
+    K_WAY_SINGLE_RUN_VERSION,
+    RUN_SLOT_LOCATOR_VERSION,
     SEGMENTED_SINGLE_RUN_VERSION,
     SINGLE_RUN_FINGERPRINT_VERSION,
 )
@@ -42,15 +44,17 @@ from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.hybrid_writer import open_hybrid_manager
 from marketworld.storage.sqlite import SQLiteStore
+from marketworld.storage.stage_profile import StageProfiler, profile_stage
 
 STAGES = (
-    "online-v10", "online-v11", "online-v13", "generate-v8", "verify",
-    "verify-v10", "verify-v11", "verify-v13",
+    "online-v10", "online-v11", "online-v13", "online-v14", "online-v15",
+    "generate-v8", "verify", "verify-v10", "verify-v11", "verify-v13",
+    "verify-v14", "verify-v15",
 )
 SAMPLE_INTERVAL = 0.1
 FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
 MAX_SAMPLED_WORKSPACE_BYTES = 1_000_000_000
-SEAL_FRACTION_PERCENT = 50
+SEAL_CHUNK_PERCENT = 20
 FIXED_TIMELINE_TIME = "20261203T000000Z"
 FIXED_METADATA_TIME = "2026-12-03T00:00:00+00:00"
 
@@ -122,6 +126,12 @@ def _certification_gates(
         "v13_online_file_family_le_20pct_of_v8": (
             int(arms["v13"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
         ),
+        "v14_online_file_family_le_20pct_of_v8": (
+            int(arms["v14"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
+        ),
+        "v15_online_file_family_le_20pct_of_v8": (
+            int(arms["v15"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
+        ),
         "v10_exact_independent_v8_state_match": (
             arms["v10"]["exact_independent_v8_state_match"] is True
         ),
@@ -131,8 +141,15 @@ def _certification_gates(
         "v13_exact_independent_v8_state_match": (
             arms["v13"]["exact_independent_v8_state_match"] is True
         ),
+        "v14_exact_independent_v8_state_match": (
+            arms["v14"]["exact_independent_v8_state_match"] is True
+        ),
+        "v15_exact_independent_v8_state_match": (
+            arms["v15"]["exact_independent_v8_state_match"] is True
+        ),
         "v8_source_unchanged_during_audit": (
-            arms["v13"]["source_bytes_unchanged"] is True
+            all(arms[name]["source_bytes_unchanged"] is True
+            for name in ("v10", "v11", "v13", "v14", "v15"))
         ),
         "sampled_workspace_peak_le_1gb": (
             peak_workspace <= MAX_SAMPLED_WORKSPACE_BYTES
@@ -286,17 +303,27 @@ def _incremental_vacuum(
         before_free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
         initial_free = before_free
         passes = 0
-        while before_free:
-            db.execute("PRAGMA incremental_vacuum(2000)").fetchall()
-            after_free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
-            if after_free >= before_free:
-                raise RuntimeError("incremental vacuum stopped reclaiming pages")
-            before_free = after_free
-            passes += 1
-        if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
-            raise RuntimeError("incremental vacuum failed SQLite integrity check")
-        if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
-            raise RuntimeError("incremental vacuum found a foreign key violation")
+        with profile_stage("incremental_vacuum") as sample:
+            while before_free:
+                db.execute("PRAGMA incremental_vacuum(2000)").fetchall()
+                after_free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
+                if after_free >= before_free:
+                    raise RuntimeError("incremental vacuum stopped reclaiming pages")
+                before_free = after_free
+                passes += 1
+            if sample is not None:
+                sample.input_bytes = before_bytes
+                sample.output_bytes = max(0, before_bytes - path.stat().st_size)
+        with profile_stage("integrity_check") as sample:
+            if sample is not None:
+                sample.input_bytes = path.stat().st_size
+            if [tuple(row) for row in db.execute("PRAGMA integrity_check")] != [("ok",)]:
+                raise RuntimeError("incremental vacuum failed SQLite integrity check")
+        with profile_stage("foreign_key_check") as sample:
+            if sample is not None:
+                sample.input_bytes = path.stat().st_size
+            if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise RuntimeError("incremental vacuum found a foreign key violation")
         remaining_free = int(db.execute("PRAGMA freelist_count").fetchone()[0])
     return {
         "bytes_before": before_bytes,
@@ -318,9 +345,29 @@ def _seal_online_prefix(
     )
 
 
+def _seal_and_reclaim(
+    writer: GroupWriter, candidate: Path, through_sequence: int,
+) -> dict[str, Any]:
+    seal_started = time.perf_counter()
+    seal = _seal_online_prefix(writer, through_sequence)
+    seal_seconds = time.perf_counter() - seal_started
+    vacuum_started = time.perf_counter()
+    vacuum = _incremental_vacuum(
+        candidate, connection=writer._store._connection,
+    )
+    vacuum["seconds"] = time.perf_counter() - vacuum_started
+    return {
+        "through_sequence": through_sequence,
+        "seal_seconds": seal_seconds,
+        "seal": seal,
+        "vacuum": vacuum,
+    }
+
+
 def _run_online_arm(
     root: Path, pairs: int, identifiers: str, *, version: int,
     omit_locator_run_id: bool, segmented_locator: bool = False,
+    run_slot_locator: bool = False, kway_locator_fanout: int | None = None,
 ) -> dict[str, Any]:
     bootstrap = root / f"bootstrap-v{version}.sqlite3"
     candidate = root / f"online-v{version}.sqlite3"
@@ -337,6 +384,8 @@ def _run_online_arm(
             reference_trade_order_ids=True,
             omit_locator_run_id=omit_locator_run_id,
             segmented_locator=segmented_locator,
+            run_slot_locator=run_slot_locator,
+            kway_locator_fanout=kway_locator_fanout,
         )
         if (
             build.get("version") != version
@@ -349,48 +398,40 @@ def _run_online_arm(
             bootstrap.with_name(bootstrap.name + suffix).unlink(missing_ok=True)
 
         write_started = time.perf_counter()
-        first_seal: dict[str, int | bool | bytes] | None = None
-        first_seal_seconds = 0.0
-        first_vacuum: dict[str, int | float] = {
-            "bytes_before": candidate.stat().st_size,
-            "bytes_after": candidate.stat().st_size,
-            "bytes_reclaimed": 0,
-            "free_pages_before": 0,
-            "free_pages_after": 0,
-            "passes": 0,
-            "seconds": 0.0,
-        }
-        first_pairs = (
-            max(1, min(pairs - 1, pairs * SEAL_FRACTION_PERCENT // 100))
+        seal_phases: list[dict[str, Any]] = []
+        actions = fills = committed_pairs = 0
+        seal_chunk_pairs = (
+            max(1, min(pairs - 1, pairs * SEAL_CHUNK_PERCENT // 100))
             if pairs >= 2 else pairs
         )
         with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
             writer._batch_absence = True
-            if 0 < first_pairs < pairs:
-                first_actions, first_fills = _commit_online_actions(
-                    writer, first_pairs, buyer_token, seller_token, identifiers,
+            remaining_pairs = pairs
+            while remaining_pairs > seal_chunk_pairs:
+                chunk_pairs = min(seal_chunk_pairs, remaining_pairs - 1)
+                chunk_actions, chunk_fills = _commit_online_actions(
+                    writer, chunk_pairs, buyer_token, seller_token, identifiers,
+                    start_pair=committed_pairs,
                 )
-                boundary = initial_head + first_actions
-                seal_started = time.perf_counter()
-                first_seal = _seal_online_prefix(writer, boundary)
-                first_seal_seconds = time.perf_counter() - seal_started
-                vacuum_started = time.perf_counter()
-                first_vacuum = _incremental_vacuum(
-                    candidate, connection=writer._store._connection,
+                actions += chunk_actions
+                fills += chunk_fills
+                committed_pairs += chunk_pairs
+                remaining_pairs -= chunk_pairs
+                seal_phases.append(_seal_and_reclaim(
+                    writer, candidate, initial_head + actions,
+                ))
+            if remaining_pairs:
+                chunk_actions, chunk_fills = _commit_online_actions(
+                    writer, remaining_pairs, buyer_token, seller_token, identifiers,
+                    start_pair=committed_pairs,
                 )
-                first_vacuum["seconds"] = time.perf_counter() - vacuum_started
-                second_actions, second_fills = _commit_online_actions(
-                    writer, pairs - first_pairs, buyer_token, seller_token, identifiers,
-                    start_pair=first_pairs,
-                )
-                actions, fills = first_actions + second_actions, first_fills + second_fills
-            else:
-                actions, fills = _commit_online_actions(
-                    writer, pairs, buyer_token, seller_token, identifiers,
-                )
+                actions += chunk_actions
+                fills += chunk_fills
+                committed_pairs += remaining_pairs
         write_seconds = (
             time.perf_counter() - write_started
-            - first_seal_seconds - float(first_vacuum["seconds"])
+            - sum(float(phase["seal_seconds"]) for phase in seal_phases)
+            - sum(float(phase["vacuum"]["seconds"]) for phase in seal_phases)
         )
         if actions != pairs * 2 or fills != pairs:
             raise RuntimeError("online V10 workload shape differs")
@@ -416,38 +457,41 @@ def _run_online_arm(
         hot_rows = head - initial_head
         if hot_rows < 2:
             raise RuntimeError("online V10 run has no hot suffix")
-        if first_seal is None:
-            boundary = initial_head + max(1, hot_rows * SEAL_FRACTION_PERCENT // 100)
+        if not seal_phases:
+            boundary = initial_head + max(1, hot_rows * SEAL_CHUNK_PERCENT // 100)
             boundary = min(boundary, head - 1)
-            seal_started = time.perf_counter()
             with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
-                first_seal = _seal_online_prefix(writer, boundary)
-            first_seal_seconds = time.perf_counter() - seal_started
-            vacuum_started = time.perf_counter()
-            first_vacuum = _incremental_vacuum(candidate)
-            first_vacuum["seconds"] = time.perf_counter() - vacuum_started
-        if first_seal is None:
+                seal_phases.append(_seal_and_reclaim(writer, candidate, boundary))
+        if not seal_phases:
             raise RuntimeError("online V10 first seal did not run")
 
-        seal_started = time.perf_counter()
         with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
-            final_seal = _seal_online_prefix(writer, head)
-        final_seal_seconds = time.perf_counter() - seal_started
-        vacuum_started = time.perf_counter()
-        final_vacuum = _incremental_vacuum(candidate)
-        final_vacuum["seconds"] = time.perf_counter() - vacuum_started
+            final_phase = _seal_and_reclaim(writer, candidate, head)
+
+    first_phase = seal_phases[0]
+    first_seal = first_phase["seal"]
+    final_seal = final_phase["seal"]
+    all_seal_phases = [*seal_phases, final_phase]
+    seal_results = [phase["seal"] for phase in all_seal_phases]
+    first_vacuum = first_phase["vacuum"]
+    final_vacuum = final_phase["vacuum"]
+    first_seal_seconds = float(first_phase["seal_seconds"])
+    final_seal_seconds = float(final_phase["seal_seconds"])
+    total_seal_seconds = sum(float(phase["seal_seconds"]) for phase in all_seal_phases)
 
     range_block_version_4_count = (
-        int(first_seal.get("range_block_version_4_count", 0))
-        + int(final_seal.get("range_block_version_4_count", 0))
+        sum(int(seal.get("range_block_version_4_count", 0)) for seal in seal_results)
     )
     range_block_version_5_count = (
-        int(first_seal.get("range_block_version_5_count", 0))
-        + int(final_seal.get("range_block_version_5_count", 0))
+        sum(int(seal.get("range_block_version_5_count", 0)) for seal in seal_results)
+    )
+    range_block_version_6_count = (
+        sum(int(seal.get("range_block_version_6_count", 0)) for seal in seal_results)
     )
     result = {
         "schema_version": version,
         "range_block_version": (
+            6 if range_block_version_6_count else
             5 if range_block_version_5_count else
             4 if range_block_version_4_count else 3
         ),
@@ -455,10 +499,12 @@ def _run_online_arm(
         "online_write_verified": True,
         "group_max_actions": MAX_GROUP_ACTIONS,
         "batch_absence_prefetch": True,
-        "seal_schedule": "write-and-seal-first-half-before-second-half",
+        "seal_schedule": "write-and-seal-bounded-prefixes-with-final-hot-suffix",
+        "seal_chunk_target_percent": SEAL_CHUNK_PERCENT,
+        "seal_chunk_pairs": seal_chunk_pairs,
         "first_seal_through_sequence": int(first_seal["sealed_through"]),
         "online_seal_verified": (
-            first_seal.get("verified") is True and final_seal.get("verified") is True
+            all(seal.get("verified") is True for seal in seal_results)
         ),
         # The separate V8 audit stage fills these fields in the top-level
         # certification report; do not encode "not checked yet" as failure.
@@ -478,24 +524,36 @@ def _run_online_arm(
         "initial_build_seconds": build.get("build_seconds"),
         "first_online_seal_seconds": first_seal_seconds,
         "final_online_seal_seconds": final_seal_seconds,
-        "online_seal_seconds": first_seal_seconds + final_seal_seconds,
+        "online_seal_seconds": total_seal_seconds,
+        "seal_phase_count": len(all_seal_phases),
+        "online_seal_phases": [
+            {
+                "through_sequence": int(phase["through_sequence"]),
+                "seal_seconds": float(phase["seal_seconds"]),
+                "verified": phase["seal"].get("verified") is True,
+                "new_blocks": int(phase["seal"].get("new_blocks", 0)),
+                "vacuum_bytes_reclaimed": int(phase["vacuum"]["bytes_reclaimed"]),
+                "vacuum_seconds": float(phase["vacuum"]["seconds"]),
+            }
+            for phase in all_seal_phases
+        ],
         "first_incremental_vacuum": first_vacuum,
         "final_incremental_vacuum": final_vacuum,
         "file_family": _file_family(candidate),
         "retained_file_family_bytes": _family_bytes(candidate),
-        "sealed_blocks": int(first_seal.get("new_blocks", 0))
-        + int(final_seal.get("new_blocks", 0)),
+        "sealed_blocks": sum(int(seal.get("new_blocks", 0)) for seal in seal_results),
         "locator_segment_count": int(final_seal.get("locator_segment_count", 0)),
         "locator_payload_bytes": int(final_seal.get("locator_payload_bytes", 0)),
         "locator_fingerprint_bits": int(
             final_seal.get("locator_fingerprint_bits", 0),
         ),
-        "locator_segment_bytes_written": (
-            int(first_seal.get("locator_segment_bytes_written", 0))
-            + int(final_seal.get("locator_segment_bytes_written", 0))
+        "kway_locator_fanout": kway_locator_fanout,
+        "locator_segment_bytes_written": sum(
+            int(seal.get("locator_segment_bytes_written", 0)) for seal in seal_results
         ),
         "range_block_version_4_count": range_block_version_4_count,
         "range_block_version_5_count": range_block_version_5_count,
+        "range_block_version_6_count": range_block_version_6_count,
         "candidate_database": candidate.name,
     }
     if result["online_seal_verified"] is not True:
@@ -548,7 +606,7 @@ def _generate_reference(path: Path, pairs: int, identifiers: str) -> dict[str, A
 
 def _verify_reference(
     root: Path, pairs: int, identifiers: str,
-    arms: Sequence[str] = ("v10", "v11", "v13"),
+    arms: Sequence[str] = ("v10", "v11", "v13", "v14"),
 ) -> dict[str, Any]:
     source = root / "v8.sqlite3"
     generated = cast(
@@ -576,12 +634,15 @@ def _verify_reference(
         raise RuntimeError("independent V8 reference differs from its live state")
     results: dict[str, dict[str, Any]] = {}
     for arm in arms:
-        if arm not in ("v10", "v11", "v13"):
+        if arm not in ("v10", "v11", "v13", "v14", "v15"):
             raise RuntimeError("invalid online candidate verification request")
         candidate = root / f"online-{arm}.sqlite3"
         before = _sha256(candidate)
         recovery_started = time.perf_counter()
-        recovered = recover_hybrid(candidate)
+        with profile_stage("independent_recovery") as sample:
+            if sample is not None:
+                sample.input_bytes = _family_bytes(candidate)
+            recovered = recover_hybrid(candidate)
         recovery_seconds = time.perf_counter() - recovery_started
         actual = recovered.get("runs")
         exact = recovered.get("verified") is True and actual == expected
@@ -627,18 +688,42 @@ def _verify_reference(
     }
 
 
-def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
+def _worker(
+    stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
+) -> None:
     started = time.perf_counter()
-    if stage in ("online-v10", "online-v11", "online-v13"):
+    with StageProfiler(root) as profiler:
+        result = _worker_result(
+            stage, root, pairs, identifiers, locator_fanout=locator_fanout,
+        )
+    print(json.dumps({
+        "stage": stage,
+        "worker_seconds": time.perf_counter() - started,
+        "peak_rss_bytes": _rss_peak_bytes(),
+        "profile_stages": profiler.report(),
+        "result": result,
+    }, allow_nan=False))
+
+
+def _worker_result(
+    stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
+) -> dict[str, Any]:
+    if stage in (
+        "online-v10", "online-v11", "online-v13", "online-v14", "online-v15",
+    ):
         version, omit_locator_run_id = (
             (FINGERPRINT_VERSION, False) if stage == "online-v10" else
             (SINGLE_RUN_FINGERPRINT_VERSION, True) if stage == "online-v11" else
+            (K_WAY_SINGLE_RUN_VERSION, False) if stage == "online-v14" else
+            (RUN_SLOT_LOCATOR_VERSION, False) if stage == "online-v15" else
             (SEGMENTED_SINGLE_RUN_VERSION, False)
         )
         result = _run_online_arm(
             root, pairs, identifiers, version=version,
             omit_locator_run_id=omit_locator_run_id,
             segmented_locator=stage == "online-v13",
+            run_slot_locator=stage == "online-v15",
+            kway_locator_fanout=locator_fanout if stage == "online-v14" else None,
         )
     elif stage == "generate-v8":
         result = _generate_reference(root / "v8.sqlite3", pairs, identifiers)
@@ -650,16 +735,11 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
         )
     else:
         raise ValueError("unknown online storage stage")
-    print(json.dumps({
-        "stage": stage,
-        "worker_seconds": time.perf_counter() - started,
-        "peak_rss_bytes": _rss_peak_bytes(),
-        "result": result,
-    }, allow_nan=False))
+    return result
 
 
 def _run_stage(
-    stage: str, root: Path, pairs: int, identifiers: str,
+    stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
 ) -> dict[str, Any]:
     report_path = root / f"{stage}.json"
     peak = workspace_bytes(root)
@@ -669,6 +749,8 @@ def _run_stage(
         "--workdir", str(root), "--pairs", str(pairs), "--identifiers", identifiers,
         "--worker", stage,
     ]
+    if stage == "online-v14":
+        command.extend(("--locator-fanout", str(locator_fanout)))
     env = {**os.environ, "SQLITE_TMPDIR": str(root), "TMPDIR": str(root)}
     started = time.perf_counter()
     with report_path.open("x", encoding="utf-8") as output:
@@ -696,14 +778,19 @@ def _run_stage(
 
 def certify(
     root: Path, *, pairs: int = 500_000, identifiers: str = "short",
+    locator_fanout: int = 8,
 ) -> dict[str, Any]:
     if type(pairs) is not int or not 1 <= pairs <= 500_000:
         raise ValueError("pairs must be in 1..500000")
     if identifiers not in ("short", "long"):
         raise ValueError("identifiers must be short or long")
+    if type(locator_fanout) is not int or locator_fanout not in (4, 8, 16):
+        raise ValueError("locator fanout must be 4, 8 or 16")
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
-    arm_order = ("online-v10", "online-v11", "online-v13")
+    arm_order = (
+        "online-v10", "online-v11", "online-v13", "online-v14", "online-v15",
+    )
     stages: dict[str, dict[str, Any]] = {}
     stages["generate-v8"] = _run_stage("generate-v8", root, pairs, identifiers)
     generated = stages["generate-v8"]["result"]
@@ -713,12 +800,16 @@ def certify(
     for stage in arm_order:
         name = stage.removeprefix("online-")
         verify_stage = f"verify-{name}"
-        stages[stage] = _run_stage(stage, root, pairs, identifiers)
+        stages[stage] = _run_stage(
+            stage, root, pairs, identifiers,
+            locator_fanout=locator_fanout if stage == "online-v14" else 8,
+        )
         checked_stage = _run_stage(verify_stage, root, pairs, identifiers)
+        stages[verify_stage] = checked_stage
         verification_stages.append(checked_stage)
         arms[name] = stages[stage]["result"]
         checked_arms.update(checked_stage["result"]["arms"])
-        if name != "v13":
+        if name != "v15":
             candidate = root / f"online-{name}.sqlite3"
             for suffix in FILE_FAMILY_SUFFIXES:
                 candidate.with_name(candidate.name + suffix).unlink(missing_ok=True)
@@ -769,7 +860,7 @@ def certify(
         if stage["peak_rss_bytes"] is not None
     ]
     result = {
-        "report_version": 5,
+        "report_version": 7,
         "range_block_version": max(
             int(arm["range_block_version"]) for arm in arms.values()
         ),
@@ -778,6 +869,20 @@ def certify(
         "platform": platform.platform(),
         "python": sys.version.split()[0],
         "sqlite": sqlite3.sqlite_version,
+        "stage_profile": {
+            "schema_version": 1,
+            "resource_sample_interval_seconds": SAMPLE_INTERVAL,
+            "byte_semantics": (
+                "logical payload bytes at instrumented software boundaries; SQLite "
+                "write and commit byte counts are not physical device writes"
+            ),
+            "timing_semantics": (
+                "nested stage durations overlap; CPU is current-thread time"
+            ),
+            "resource_peak_semantics": (
+                "sampled lower bound; short-lived peaks may fall between samples"
+            ),
+        },
         "workload": {
             "durable_actions": int(generated["durable_actions"]),
             "fills": int(generated["fills"]),
@@ -800,6 +905,12 @@ def certify(
         "max_stage_peak_rss_bytes": max(rss) if rss else None,
         "stages": stages,
         "notes": [
+            "Each worker includes opt-in stage profiles with wall time, current-thread CPU, "
+            "logical input/output bytes and sampled RSS/workspace/SQLite sidecar peaks. "
+            "Nested stage durations overlap and must not be summed. Row byte counts use "
+            "bounded SQLite values; compression buffers use exact lengths. SQLite write "
+            "and commit bytes are logical payload, not physical device writes. Samples run "
+            "every 100 ms and may miss shorter resource peaks.",
             "All candidates are independently initialized from the same deterministic "
             "synthetic market state and write the complete workload through GroupWriter.",
             "The long identifier profile uses SHA-512 action IDs and 128-bit "
@@ -807,8 +918,10 @@ def certify(
             "Candidates use identical "
             "ordered actions, fixed synthetic timestamps, Zstandard level 19, same-range "
             "trade references with compact submit-order payloads, and FULL/DELETE durability.",
-            "Each full prefix is sealed in two audited transactions with incremental "
-            "vacuum between them to bound rollback-journal and retained-space peaks.",
+            "Each prefix is sealed in bounded audited chunks targeted at "
+            "20% of the pair workload. "
+            "Incremental vacuum after each intermediate chunk bounds "
+            "rollback-journal and retained-space peaks.",
             "The independent V8 source is generated first. Each candidate is then built, "
             "independently recovered and cleaned before the next candidate; V13 is retained "
             "as the final review database.",
@@ -816,11 +929,13 @@ def certify(
             "the complete mixed workload matrix remains a separate acceptance task.",
             "Workspace bytes are sampled every 100 ms and are a lower bound. Reports and "
             "uploaded artifacts contain JSON only; auth tokens are synthetic and omitted.",
-            "Million-action gates require online V10, V11 and V13 candidates <=20% of V8 "
+            "Million-action gates require online V10, V11, V13, V14 and V15 candidates <=20% of V8 "
             "(at least 80% storage reduction), plus a V10 control <=50% and workspace "
             "<=1,000,000,000 bytes, with exact recovery and source retention.",
             "V13 stores appendable binary-carry locator segments in the same SQLite "
             "transaction as each newly sealed event range.",
+            "V14 stores appendable fixed-fanout 4/8/16 k-way locator segments in the same "
+            "SQLite transaction as each newly sealed event range.",
         ],
     }
     report_path = root / "online-storage-certification.json"
@@ -838,13 +953,20 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--workdir", type=Path, required=True)
     parser.add_argument("--pairs", type=int, default=500_000)
     parser.add_argument("--identifiers", choices=("short", "long"), default="short")
+    parser.add_argument("--locator-fanout", type=int, choices=(4, 8, 16), default=8)
     parser.add_argument("--worker", choices=STAGES, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
-        _worker(args.worker, args.workdir, args.pairs, args.identifiers)
+        _worker(
+            args.worker, args.workdir, args.pairs, args.identifiers,
+            locator_fanout=args.locator_fanout,
+        )
     else:
         print(json.dumps(
-            certify(args.workdir, pairs=args.pairs, identifiers=args.identifiers),
+            certify(
+                args.workdir, pairs=args.pairs, identifiers=args.identifiers,
+                locator_fanout=args.locator_fanout,
+            ),
             indent=2, sort_keys=True, allow_nan=False,
         ), flush=True)
 

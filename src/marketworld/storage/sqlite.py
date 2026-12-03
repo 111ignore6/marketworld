@@ -2,14 +2,21 @@
 
 import json
 import sqlite3
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from hashlib import sha256
 from json.encoder import encode_basestring
 from pathlib import Path
 from threading import RLock
-from typing import Any
+from typing import Any, cast
+
+from marketworld.storage.stage_profile import (
+    profile_stage,
+    sql_transaction_bytes,
+    sql_transaction_profile,
+    stage_profile_active,
+)
 
 DEFAULT_CHECKPOINT_RETENTION = 2
 
@@ -295,14 +302,21 @@ class SQLiteStore:
     def transaction(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
             self._ensure_open()
-            self._connection.execute("BEGIN IMMEDIATE")
-            try:
-                yield self._connection
-                self._connection.commit()
-            except BaseException:
-                if self._connection.in_transaction:
-                    self._connection.rollback()
-                raise
+            with sql_transaction_profile():
+                self._connection.execute("BEGIN IMMEDIATE")
+                try:
+                    yield self._connection
+                    with profile_stage("sqlite_commit_sync") as sample:
+                        written_bytes = sql_transaction_bytes()
+                        if sample is not None:
+                            sample.input_bytes = written_bytes
+                        self._connection.commit()
+                        if sample is not None:
+                            sample.output_bytes = written_bytes
+                except BaseException:
+                    if self._connection.in_transaction:
+                        self._connection.rollback()
+                    raise
 
     def create_run(self, run_id: str, config: Mapping[str, object]) -> None:
         now = self._now()
@@ -1256,6 +1270,21 @@ class SQLiteStore:
         return True
 
     def verify_hash_chain(self, run_id: str) -> bool:
+        input_bytes = 0
+        if stage_profile_active() and self.path != ":memory:":
+            try:
+                input_bytes = Path(self.path).stat().st_size
+            except OSError:
+                pass
+        with profile_stage("hash_verification") as sample:
+            if sample is not None:
+                sample.input_bytes = input_bytes
+            valid = self._verify_hash_chain(run_id)
+            if sample is not None:
+                sample.output_bytes = 0
+            return valid
+
+    def _verify_hash_chain(self, run_id: str) -> bool:
         """Verify the timeline, normalized fills, and local committed head."""
         with self._lock:
             self._ensure_open()
@@ -1309,6 +1338,36 @@ class SQLiteStore:
                 and int(anchor["head_sequence"]) == expected_sequence - 1
                 and anchor["head_hash"] == previous_hash
             )
+
+    def verify_hash_chain_with_events(
+        self,
+        run_id: str,
+        event_visitor: Callable[[dict[str, object]], None],
+        *,
+        through_sequence: int | None = None,
+    ) -> bool:
+        """Verify evidence, then visit a bounded prefix while holding the store lock.
+
+        Storage adapters with a fused verifier can override this to reuse the
+        verified scan. The base SQLite implementation preserves the same
+        snapshot boundary by holding its lock across verification and iteration.
+        """
+        if through_sequence is not None and (
+            type(through_sequence) is not int or through_sequence < 0
+        ):
+            raise ValueError("verified event prefix must be a non-negative sequence")
+        with self._lock:
+            self._ensure_open()
+            if not self.verify_hash_chain(run_id):
+                return False
+            for event in self.iter_timeline(run_id):
+                if (
+                    through_sequence is not None
+                    and cast(int, event["sequence"]) > through_sequence
+                ):
+                    break
+                event_visitor(event)
+            return True
 
     def database_stats(self) -> dict[str, int | str]:
         with self._lock:

@@ -16,13 +16,16 @@ from marketworld.storage.compact_locator import (
     DDL as FINGERPRINT_DDL,
 )
 from marketworld.storage.compact_locator import (
-    SINGLE_RUN_DDL as SINGLE_RUN_FINGERPRINT_DDL,
-)
-from marketworld.storage.compact_locator import (
+    RUN_SLOT_DIRECTORY_DDL,
+    RUN_SLOT_ROWS_DDL,
     SINGLE_RUN_VIEW_DDL,
 )
-from marketworld.storage.event_blocks import table_rows
+from marketworld.storage.compact_locator import (
+    SINGLE_RUN_DDL as SINGLE_RUN_FINGERPRINT_DDL,
+)
+from marketworld.storage.event_blocks import row_input_bytes, table_rows
 from marketworld.storage.hybrid_candidate import DDL, _insert_sql, _verify
+from marketworld.storage.kway_locator_store import initialize_kway_locator, persist_kway_locator
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
     COMPACT_ACTION_HEX_VERSION,
@@ -36,10 +39,11 @@ from marketworld.storage.sealed_range import (
 from marketworld.storage.sealed_range import (
     VERSION as RANGE_VERSION,
 )
-from marketworld.storage.segmented_locator import SegmentedLocator
+from marketworld.storage.segmented_locator import KWaySegmentedLocator, SegmentedLocator
 from marketworld.storage.segmented_locator_store import DDL as SEGMENTED_LOCATOR_DDL
 from marketworld.storage.segmented_locator_store import persist_segments
 from marketworld.storage.sqlite import SQLiteStore
+from marketworld.storage.stage_profile import add_sql_transaction_bytes, profile_stage
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
 
 
@@ -50,6 +54,8 @@ def build_hybrid_direct(
     compact_hex_identifiers: bool = False,
     reference_trade_order_ids: bool = False,
     segmented_locator: bool = False,
+    run_slot_locator: bool = False,
+    kway_locator_fanout: int | None = None,
     vacuum_candidate: bool = False,
 ) -> dict[str, object]:
     """Write a fresh V9 or V10 candidate from a consistent single-run V8 snapshot.
@@ -57,6 +63,9 @@ def build_hybrid_direct(
     Explicitly limited to one active run; archived-run catalog is preserved.
     The original source is never modified. The old clone/seal path stays available.
     """
+    if type(run_slot_locator) is bool and run_slot_locator:
+        omit_chain_hashes = True
+        compact_hex_identifiers = True
     if (
         type(through_sequence) is not int or through_sequence < 1
         or type(block_rows) is not int or not 1 <= block_rows <= 16384
@@ -64,9 +73,20 @@ def build_hybrid_direct(
         or type(compact_hex_identifiers) is not bool
         or type(reference_trade_order_ids) is not bool
         or type(segmented_locator) is not bool
+        or type(run_slot_locator) is not bool
+        or (kway_locator_fanout is not None and (
+            type(kway_locator_fanout) is not int or kway_locator_fanout not in (4, 8, 16)
+        ))
         or (compact_hex_identifiers and not omit_chain_hashes)
         or (reference_trade_order_ids and not compact_hex_identifiers)
         or (segmented_locator and (not compact or omit_locator_run_id))
+        or (kway_locator_fanout is not None and (
+            not compact or omit_locator_run_id or segmented_locator or run_slot_locator
+        ))
+        or (run_slot_locator and (
+            not compact or omit_locator_run_id or segmented_locator
+            or not omit_chain_hashes or not compact_hex_identifiers
+        ))
     ):
         raise ValueError("invalid hybrid range")
     if omit_locator_run_id and not compact:
@@ -119,19 +139,34 @@ def build_hybrid_direct(
                 if omit_locator_run_id:
                     target.execute(SINGLE_RUN_FINGERPRINT_DDL)
                     target.execute(SINGLE_RUN_VIEW_DDL)
+                elif run_slot_locator:
+                    target.execute(RUN_SLOT_DIRECTORY_DDL)
+                    target.execute(RUN_SLOT_ROWS_DDL)
                 elif segmented_locator:
                     target.execute(SEGMENTED_LOCATOR_DDL)
+                elif kway_locator_fanout is not None:
+                    initialize_kway_locator(target, kway_locator_fanout)
                 else:
                     target.execute(FINGERPRINT_DDL if compact else DDL[2])
                 target.execute(
                     "INSERT INTO sealed_prefix VALUES (?,?,?)",
                     (run_id, through_sequence, anchor[0]),
                 )
+                if run_slot_locator:
+                    target.execute(
+                        "INSERT INTO sealed_action_fingerprint_runs VALUES (?,?)",
+                        (1, run_id),
+                    )
                 blocks = 0
                 range_block_version_counts: dict[str, int] = {}
-                locator_snapshot = SegmentedLocator(
-                    fingerprint_bytes=4 if segmented_locator else 8,
+                locator_snapshot: SegmentedLocator | KWaySegmentedLocator = (
+                    KWaySegmentedLocator(
+                        fingerprint_bytes=4, fanout=kway_locator_fanout,
+                    )
+                    if kway_locator_fanout is not None else
+                    SegmentedLocator(fingerprint_bytes=4 if segmented_locator else 8)
                 )
+                sqlite_logical_bytes = 0
                 for first in range(1, through_sequence + 1, block_rows):
                     locator_keys: list[tuple[str, str, str, int]] = []
                     block = build_range(
@@ -139,18 +174,29 @@ def build_hybrid_direct(
                         codec=codec, omit_chain_hashes=omit_chain_hashes,
                         compact_hex_identifiers=compact_hex_identifiers,
                         reference_trade_order_ids=reference_trade_order_ids,
-                        identity_sink=locator_keys if segmented_locator else None,
+                        identity_sink=locator_keys
+                        if segmented_locator or kway_locator_fanout is not None else None,
+                        omit_run_id=run_slot_locator,
                     )
-                    target.execute(
-                        f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
-                        astuple(block),
-                    )
+                    block_values = astuple(block)
+                    with profile_stage("sqlite_write") as sample:
+                        target.execute(
+                            f"INSERT INTO sealed_blocks ({FIELDS}) "
+                            f"VALUES ({','.join('?' * 14)})",
+                            block_values,
+                        )
+                        written_bytes = row_input_bytes(block_values)
+                        sqlite_logical_bytes += written_bytes
+                        if sample is not None:
+                            sample.input_bytes = written_bytes
+                            sample.output_bytes = written_bytes
+                        add_sql_transaction_bytes(written_bytes)
                     blocks += 1
                     version_key = str(block.version)
                     range_block_version_counts[version_key] = (
                         range_block_version_counts.get(version_key, 0) + 1
                     )
-                    if segmented_locator:
+                    if segmented_locator or kway_locator_fanout is not None:
                         last = min(first + block_rows - 1, through_sequence)
                         locator_rows = sorted(
                             (action_locator.action_fingerprint(
@@ -162,15 +208,46 @@ def build_hybrid_direct(
                             last, locator_rows, count=len(locator_rows),
                         )
                 if segmented_locator:
-                    persist_segments(target, SegmentedLocator(), locator_snapshot)
-                if not segmented_locator:
+                    if not isinstance(locator_snapshot, SegmentedLocator):
+                        raise SealError("binary-carry locator snapshot is invalid")
+                    with profile_stage("sqlite_write") as sample:
+                        persist_segments(target, SegmentedLocator(), locator_snapshot)
+                        written_bytes = locator_snapshot.bytes
+                        sqlite_logical_bytes += written_bytes
+                        if sample is not None:
+                            sample.input_bytes = written_bytes
+                            sample.output_bytes = written_bytes
+                        add_sql_transaction_bytes(written_bytes)
+                elif kway_locator_fanout is not None:
+                    if not isinstance(locator_snapshot, KWaySegmentedLocator):
+                        raise SealError("k-way locator snapshot is invalid")
+                    with profile_stage("sqlite_write") as sample:
+                        persist_kway_locator(
+                            target, KWaySegmentedLocator(
+                                fingerprint_bytes=4, fanout=kway_locator_fanout,
+                            ),
+                            locator_snapshot,
+                        )
+                        written_bytes = locator_snapshot.bytes
+                        sqlite_logical_bytes += written_bytes
+                        if sample is not None:
+                            sample.input_bytes = written_bytes
+                            sample.output_bytes = written_bytes
+                        add_sql_transaction_bytes(written_bytes)
+                if not segmented_locator and kway_locator_fanout is None:
                     keys = source.execute(
                         "SELECT run_id,participant_id,action_id,sequence FROM timeline "
                         "WHERE run_id=? AND sequence<=? AND participant_id IS NOT NULL "
                         "AND action_id IS NOT NULL ORDER BY participant_id,action_id",
                         (run_id, through_sequence),
                     )
-                    if omit_locator_run_id:
+                    if run_slot_locator:
+                        target.executemany(
+                            "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?,?)",
+                            ((1, action_locator.action_fingerprint(pid, aid), seq)
+                             for _, pid, aid, seq in keys),
+                        )
+                    elif omit_locator_run_id:
                         target.executemany(
                             "INSERT INTO sealed_action_fingerprint_rows VALUES (?,?)",
                             ((action_locator.action_fingerprint(pid, aid), seq)
@@ -201,11 +278,18 @@ def build_hybrid_direct(
                     raise SealError("direct build changed committed head")
                 version = (
                     action_locator.SEGMENTED_SINGLE_RUN_VERSION if segmented_locator else
+                    action_locator.K_WAY_SINGLE_RUN_VERSION
+                    if kway_locator_fanout is not None else
+                    action_locator.RUN_SLOT_LOCATOR_VERSION if run_slot_locator else
                     action_locator.SINGLE_RUN_FINGERPRINT_VERSION if omit_locator_run_id
                     else action_locator.FINGERPRINT_VERSION if compact else 9
                 )
                 target.execute(f"PRAGMA user_version={version}")
-                target.commit()
+                with profile_stage("sqlite_commit_sync") as sample:
+                    target.commit()
+                    if sample is not None:
+                        sample.input_bytes = sqlite_logical_bytes
+                        sample.output_bytes = sqlite_logical_bytes
             except BaseException:
                 target.rollback()
                 raise
@@ -240,6 +324,7 @@ def build_hybrid_direct(
         "source_retained": True, "production_compatible": False,
         "construction": "direct-single-run", "version": version,
         "range_block_version": (
+            6 if run_slot_locator and range_block_version_counts.get("6", 0) else
             COMPACT_ACTION_HEX_VERSION if reference_trade_order_ids and
             range_block_version_counts.get(str(COMPACT_ACTION_HEX_VERSION), 0) else
             TRADE_REFERENCE_VERSION if reference_trade_order_ids and
@@ -251,10 +336,13 @@ def build_hybrid_direct(
         "omitted_chain_hashes": omit_chain_hashes,
         "compact_hex_identifiers": compact_hex_identifiers,
         "reference_trade_order_ids": reference_trade_order_ids,
-        "omitted_locator_run_id": omit_locator_run_id,
+        "omitted_locator_run_id": omit_locator_run_id or run_slot_locator,
+        "run_slot_locator": run_slot_locator,
         "segmented_locator": segmented_locator,
+        "kway_locator_fanout": kway_locator_fanout,
         "locator_fingerprint_bits": (
-            locator_snapshot.fingerprint_bytes * 8 if segmented_locator else 0
+            locator_snapshot.fingerprint_bytes * 8
+            if segmented_locator or kway_locator_fanout is not None else 0
         ),
         "vacuum_candidate": vacuum_candidate,
     }

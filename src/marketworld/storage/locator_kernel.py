@@ -16,8 +16,8 @@ _BACKEND: ContextVar[str | None] = ContextVar("locator_backend", default=None)
 @lru_cache(maxsize=1)
 def _load() -> ModuleType:
     module = importlib.import_module("marketworld_block_kernel")
-    if getattr(module, "LOCATOR_API", None) != 1:
-        raise RuntimeError("native locator ABI requires LOCATOR_API=1")
+    if getattr(module, "LOCATOR_API", None) != 2:
+        raise RuntimeError("native locator ABI requires LOCATOR_API=2")
     return module
 
 

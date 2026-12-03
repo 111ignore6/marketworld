@@ -15,6 +15,7 @@ from threading import RLock
 
 from marketworld.market.models import Side
 from marketworld.participants.service import ActionReceipt, RunManager
+from marketworld.storage import action_locator
 from marketworld.storage.hybrid_writer import (
     _HybridWriteStore,
     _operator_store,
@@ -179,17 +180,22 @@ class GroupWriter:
         """
         if (type(hot_preflight) is not bool or type(omit_chain_hashes) is not bool
                 or type(compact_hex_identifiers) is not bool
-                or type(reference_trade_order_ids) is not bool
-                or (compact_hex_identifiers and not omit_chain_hashes)):
+                or type(reference_trade_order_ids) is not bool):
             raise ValueError("seal options must be boolean")
-        if reference_trade_order_ids and not compact_hex_identifiers:
-            raise ValueError("trade order references require compact identifiers")
         old = _validate_seal_request(through_sequence, block_rows, anchor_token, key)
         with self._lock:
             self._require_usable()
             try:
                 with self._store.transaction() as db:
                     self._require_owned_snapshot()
+                    reader = self._store._reader(self._run_id)
+                    if reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION:
+                        omit_chain_hashes = True
+                        compact_hex_identifiers = True
+                    if compact_hex_identifiers and not omit_chain_hashes:
+                        raise ValueError("compact identifiers require hashless ranges")
+                    if reference_trade_order_ids and not compact_hex_identifiers:
+                        raise ValueError("trade order references require compact identifiers")
                     checked = None
                     if hot_preflight:
                         checked = _verify_hot_preflight(self._store, db, self._run_id)

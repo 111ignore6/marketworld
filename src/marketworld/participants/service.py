@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from json.encoder import encode_basestring_ascii
+from pathlib import Path
 from secrets import token_urlsafe
 from threading import RLock
 from typing import Any, cast
@@ -42,6 +43,7 @@ from marketworld.storage.sqlite import (
     StaleRunError,
     StorageError,
 )
+from marketworld.storage.stage_profile import profile_stage
 
 logger = logging.getLogger(__name__)
 
@@ -217,7 +219,13 @@ class RunManager:
         self._checkpoint_errors: dict[str, str] = {}
         self._lock = RLock()
         if self._store is not None and recover:
-            self._restore_from_store()
+            with profile_stage("state_replay") as sample:
+                if sample is not None:
+                    try:
+                        sample.input_bytes = Path(self._store.path).stat().st_size
+                    except (AttributeError, OSError, TypeError, ValueError):
+                        pass
+                self._restore_from_store()
 
     def create_run(self, config: ExperimentConfig) -> ExperimentRun:
         with self._lock:
@@ -883,9 +891,13 @@ class RunManager:
         run_id: str,
         config: ExperimentConfig,
         participant_records: dict[str, dict[str, Any]],
-    ) -> tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None:
+    ) -> tuple[
+        tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None,
+        bool,
+    ]:
         """Try the newest retained checkpoint first, then older valid snapshots."""
         assert self._store is not None
+        chain_verified = [False]
         for sequence in self._store.recent_checkpoint_sequences(
             run_id, limit=DEFAULT_CHECKPOINT_RETENTION
         ):
@@ -895,12 +907,17 @@ class RunManager:
             if checkpoint["valid"] is not True:
                 continue
             restored = self._restore_checkpoint_candidate(
-                run_id, config, participant_records, checkpoint
+                run_id,
+                config,
+                participant_records,
+                checkpoint,
+                verify_chain=not chain_verified[0],
+                chain_verified=chain_verified,
             )
             del checkpoint
             if restored is not None:
-                return restored
-        return None
+                return restored, chain_verified[0]
+        return None, chain_verified[0]
 
     def _checkpoint_journal_source(
         self,
@@ -1016,6 +1033,9 @@ class RunManager:
         config: ExperimentConfig,
         participant_records: dict[str, dict[str, Any]],
         checkpoint: dict[str, object],
+        *,
+        verify_chain: bool,
+        chain_verified: list[bool],
     ) -> tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None:
         """Validate one checkpoint blob against its marker and preceding evidence."""
         assert self._store is not None
@@ -1104,11 +1124,14 @@ class RunManager:
             expected_status = RunStatus.CREATED
             expected_tick = 0
             has_created = False
-            for event_raw in self._store.iter_timeline(run_id, include_trades=False):
+            prefix_valid = True
+
+            def check_prefix_event(event_raw: dict[str, object]) -> bool:
+                nonlocal expected_status, expected_tick, has_created
                 event = cast(dict[str, Any], event_raw)
                 event_sequence = int(event["sequence"])
                 if event_sequence > base_sequence:
-                    break
+                    return True
                 event_type = str(event["event_type"])
                 payload = cast(dict[str, Any], event["payload"])
                 event_tick = int(event["tick"])
@@ -1120,20 +1143,20 @@ class RunManager:
                         or event_tick != 0
                         or payload != self._config_payload(config)
                     ):
-                        return None
+                        return False
                     has_created = True
                 elif not has_created:
-                    return None
+                    return False
                 elif event_type == "participant_registered":
                     if expected_status is not RunStatus.CREATED or event_tick != expected_tick:
-                        return None
+                        return False
                     participant_id = payload.get("participant_id")
                     if (
                         not isinstance(participant_id, str)
                         or participant_id in registered
                         or participant_id not in participant_records
                     ):
-                        return None
+                        return False
                     participant = participant_records[participant_id]
                     expected_payload = {
                         "participant_id": participant_id,
@@ -1143,7 +1166,7 @@ class RunManager:
                         "initial_positions": participant["initial_positions"],
                     }
                     if payload != expected_payload:
-                        return None
+                        return False
                     scopes = frozenset(cast(list[str], participant["scopes"]))
                     digest = bytes(participant["token_hash"])
                     principals[digest] = ParticipantPrincipal(run_id, participant_id, scopes)
@@ -1153,10 +1176,10 @@ class RunManager:
                         expected_status not in (RunStatus.CREATED, RunStatus.RUNNING)
                         or event_tick != expected_tick
                     ):
-                        return None
+                        return False
                     scenario_event = ScenarioEvent.from_record(payload)
                     if scenario_event.event_id in scenario_ids:
-                        return None
+                        return False
                     self._scenario_registry.validate(run, scenario_event)
                     scenario_ids.add(scenario_event.event_id)
                 elif event_type == "start":
@@ -1166,18 +1189,18 @@ class RunManager:
                         or registered != set(participant_records)
                         or response != {"status": RunStatus.RUNNING.value}
                     ):
-                        return None
+                        return False
                     expected_status = RunStatus.RUNNING
                 elif event_type == "advance":
                     if expected_status is not RunStatus.RUNNING or event_tick < expected_tick:
-                        return None
+                        return False
                     if (
                         not isinstance(response, dict)
                         or response.get("current_tick") != event_tick
                         or response.get("status")
                         not in (RunStatus.RUNNING.value, RunStatus.COMPLETED.value)
                     ):
-                        return None
+                        return False
                     expected_status = RunStatus(str(response["status"]))
                     expected_tick = event_tick
                 elif event_type == "pause":
@@ -1186,7 +1209,7 @@ class RunManager:
                         or event_tick != expected_tick
                         or response != {"status": RunStatus.PAUSED.value}
                     ):
-                        return None
+                        return False
                     expected_status = RunStatus.PAUSED
                 elif event_type == "resume":
                     if (
@@ -1194,7 +1217,7 @@ class RunManager:
                         or event_tick != expected_tick
                         or response != {"status": RunStatus.RUNNING.value}
                     ):
-                        return None
+                        return False
                     expected_status = RunStatus.RUNNING
                 elif event_type == "failure":
                     if (
@@ -1203,7 +1226,7 @@ class RunManager:
                         or payload.get("failure_policy")
                         not in (None, "last-committed-prefix-v1")
                     ):
-                        return None
+                        return False
                     expected_status = RunStatus.FAILED
                 elif event_type in {"submit_order", "cancel_order"}:
                     participant_id = event["participant_id"]
@@ -1219,12 +1242,12 @@ class RunManager:
                         or payload.get("action_type") != event_type
                         or event["request_hash"] != self._request_fingerprint(payload)
                     ):
-                        return None
+                        return False
                     action_scopes = frozenset(
                         cast(list[str], participant_records[participant_id]["scopes"])
                     )
                     if self.TRADING_SCOPE not in action_scopes:
-                        return None
+                        return False
                 elif event_type == "checkpoint_created":
                     previous_hash = event["previous_hash"]
                     expected_previous = (
@@ -1243,17 +1266,46 @@ class RunManager:
                             "state_hash": payload.get("state_hash"),
                         }
                     ):
-                        return None
+                        return False
                 else:
-                    return None
+                    return False
 
                 if event_type not in {"run_created", "advance"} and event_tick != expected_tick:
-                    return None
+                    return False
                 if event_type == "run_created" and event_tick != 0:
-                    return None
+                    return False
+                return True
+
+            def visit_prefix_event(event_raw: dict[str, object]) -> None:
+                nonlocal prefix_valid
+                if not prefix_valid:
+                    return
+                try:
+                    prefix_valid = check_prefix_event(event_raw)
+                except (CheckpointError, KeyError, TypeError, ValueError):
+                    prefix_valid = False
+
+            if verify_chain:
+                if not self._store.verify_hash_chain_with_events(
+                    run_id,
+                    visit_prefix_event,
+                    through_sequence=base_sequence,
+                ):
+                    chain_verified[0] = True
+                    raise StorageError(f"timeline hash chain is invalid for run {run_id}")
+                chain_verified[0] = True
+            else:
+                for event_raw in self._store.iter_timeline(run_id, include_trades=False):
+                    event = event_raw
+                    if cast(int, event["sequence"]) > base_sequence:
+                        break
+                    visit_prefix_event(event)
+                    if not prefix_valid:
+                        break
 
             if (
-                not has_created
+                not prefix_valid
+                or not has_created
                 or scenario_ids != run._scenario_event_ids
                 or registered != run._participant_ids
                 or expected_status is not run.status
@@ -1261,7 +1313,11 @@ class RunManager:
             ):
                 return None
             return run, sequence, registered, principals
-        except (CheckpointError, KeyError, TypeError, ValueError, StorageError):
+        except StorageError:
+            if verify_chain and chain_verified[0]:
+                raise
+            return None
+        except (CheckpointError, KeyError, TypeError, ValueError):
             return None
 
     def _restore_from_store(self) -> None:
@@ -1270,8 +1326,6 @@ class RunManager:
             stored_run = cast(dict[str, Any], stored_run_raw)
             run_id = str(stored_run["run_id"])
             expected_head = int(stored_run["head_sequence"])
-            if not self._store.verify_hash_chain(run_id):
-                raise StorageError(f"timeline hash chain is invalid for run {run_id}")
             config_data = cast(dict[str, Any], stored_run["config"])
             instrument_data = cast(list[dict[str, Any]], config_data["instruments"])
             instruments = tuple(self._instrument_from_record(item) for item in instrument_data)
@@ -1300,9 +1354,18 @@ class RunManager:
                 )
                 for participant_id, record in participant_records.items()
             }
-            checkpoint = self._restore_checkpoint_prefix(
-                run_id, config, participant_records
-            )
+            with profile_stage("checkpoint_prefix_restore") as sample:
+                try:
+                    checkpoint_bytes = Path(self._store.path).stat().st_size
+                except (AttributeError, OSError, TypeError, ValueError):
+                    checkpoint_bytes = 0
+                if sample is not None:
+                    sample.input_bytes = checkpoint_bytes
+                checkpoint, chain_verified = self._restore_checkpoint_prefix(
+                    run_id, config, participant_records
+                )
+            if not chain_verified and not self._store.verify_hash_chain(run_id):
+                raise StorageError(f"timeline hash chain is invalid for run {run_id}")
             if checkpoint is None:
                 run = ExperimentRun(config)
                 replay_after = 0

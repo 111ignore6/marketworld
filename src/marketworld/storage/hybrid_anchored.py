@@ -358,6 +358,10 @@ def extend_sealed_prefix_anchored(
             last_hash = cast(bytes, reader.prefix_hash)
             locator_count = 0
             previous_locator = reader._segmented_locator
+            if previous_locator is not None and not isinstance(
+                previous_locator, SegmentedLocator,
+            ):
+                raise SealError("anchored incremental seal requires the V13 locator")
             locator_snapshot: SegmentedLocator | None = previous_locator
 
             def reclaim(first: int, last: int) -> int:
