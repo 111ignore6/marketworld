@@ -101,11 +101,18 @@ def test_v16_runless_locator_online_crud_recovery_and_rehydration(
     assert recover_hybrid(target) == before_seal
     restored = tmp_path / "restored-v8.sqlite3"
     assert rehydrate_hybrid(target, restored)["verified"] is True
+    with closing(sqlite3.connect(restored)) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert db.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
+            "AND name='sealed_action_fingerprint_single'",
+        ).fetchone()[0] == 0
     with closing(sqlite3.connect(target)) as db:
         db.execute("BEGIN")
         reader = EvidenceReader(db, RUN)
         assert reader.action("buyer", "bid-v16") is not None
         assert reader.action("seller", "ask-v16") is not None
+        assert reader.action("seller", "cancel-v16") is not None
         assert reader.action("buyer", "missing-v16") is None
         assert reader.locator_count() > 0
         assert db.execute(
