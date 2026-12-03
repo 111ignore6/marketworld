@@ -67,33 +67,32 @@ the current exact evidence check and full independent audit.
 
 ## Recommended bounded experiment
 
-1. Pin `ptr_hash = 2.1.5` in a benchmark-only Rust crate; do not add it to the
-   runtime dependency set or V10 persistent format.
-2. Generate deterministic synthetic `(participant_id, action_id)` keys with
-   the same lengths and distribution as the MarketWorld identifier corpus.
-   Feed MPHF stable 128-bit digests, detect digest duplicates during build,
-   and retain an exact-semantics fallback for such duplicates.
-3. Compare V13's segmented 32-bit fingerprint locator with `CompactPtrHash`
-   and `DefaultPtrHash`, sweeping tag widths 8/12/16/24/32 bits. Report index,
-   tag, sequence and framing bytes separately; build time; query throughput;
-   absent-key probe rate; P50/P95/P99; append/merge cost; peak RSS; and exact
-   identity-check counts.
-4. Include positive, absent, duplicate-digest, tag-collision and corrupted
-   snapshot cases. For every apparent positive, decode the original evidence
-   and compare the full original identifiers. Require identical recovered
-   heads/state and byte-exact source validation.
-5. Run both Linux and Windows builds/benchmarks. On Windows, use the project's
-   normal hosted CI; the current local machine has no `cargo`/`rustc`.
-6. Accept only if it reduces the measured locator *and* total database file
-   family enough to justify build/reopen complexity, with exact correctness,
-   bounded memory and no unacceptable query-tail or append amplification.
-   It should not be described as an 80% storage win unless the matched whole
-   file-family measurements meet that target.
+The first bounded prototype is now in `native/succinct-locator-lab`. It pins
+`ptr_hash = 2.1.5` outside the runtime dependency set and compares
+`DefaultPtrHash<Xxh3Int, u64>` plus BinaryFuse8 against the existing candidates.
+The benchmark hashes synthetic 128-bit keys to 64-bit inputs and rejects any
+duplicate digest in the source set. It checks the original full key after each
+filter-positive lookup. The CI matrix remains 10,000/1,000,000 rows on Linux
+and Windows, with JSON-only artifacts.
+
+The first prototype does not yet sweep `CompactPtrHash` or tag widths, and it
+does not include SQLite evidence reads, append/merge amplification, or complete
+file-family size. Those are follow-up gates only if the first result justifies
+the extra implementation. The queried workload reports positive/negative
+median locator time and exact candidate counts; it does not claim request-level
+P95/P99 latency.
+
+The epserde loader is unsafe and its format is platform-representation
+dependent. For that reason the lab only loads bytes just serialized by the same
+process. Its external `--validate` path rejects PtrHash artifacts; the
+benchmark binary is not a durable MarketWorld format. This boundary avoids
+turning a research serializer into a trust boundary.
 
 ## Decision
 
-Proceed to a benchmark-only prototype when hosted Rust CI time is available.
-Do not integrate PtrHash into V10 or its public storage format based on its
-bits/key headline. For the user's 80% goal, continue measuring and optimizing
-the sealed event encoding and block compression first; the locator is a
-secondary opportunity.
+The first prototype is ready for hosted CI once the million-action online
+storage certification releases the shared benchmark window. Do not integrate
+PtrHash into V10 or its public storage format based on upstream bits/key
+figures. For the user's 80% goal, use the results to decide whether index
+storage deserves a second iteration, while continuing to target the much larger
+sealed event encoding and block-storage components.

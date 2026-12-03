@@ -39,7 +39,6 @@ jobs:
           name: succinct-locator-${{ matrix.os }}-${{ matrix.rows }}
           path: |
             runtime/succinct-locator-lab/*.json
-            runtime/succinct-locator-lab/*.bin
             native/succinct-locator-lab/Cargo.lock
           if-no-files-found: warn
           retention-days: 7

@@ -1,7 +1,10 @@
+use epserde::prelude::*;
 use ph::fmph::GOFunction;
 use ph::phast::Function as PhastFunction;
 use pleat::filter::StdRibbon;
-use serde::Serialize;
+use ptr_hash::hash::Xxh3Int;
+use ptr_hash::{DefaultPtrHash, PtrHashParams};
+use serde::Serialize as SerdeSerialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::env;
@@ -13,6 +16,7 @@ use xorf::{BinaryFuse8, BinaryFuse8Ref, DmaSerializable, Filter, FilterRef, Xor8
 
 type Key = [u64; 2];
 type Phast = PhastFunction<ph::fmph::Bits8>;
+type PtrHashCandidate = DefaultPtrHash<Xxh3Int, u64>;
 
 const MAGIC: &[u8; 8] = b"MWPHLAB1";
 const FORMAT_VERSION: u8 = 1;
@@ -22,7 +26,7 @@ const MAX_ROWS: usize = 10_000_000;
 const MAX_U24: u32 = (1 << 24) - 1;
 const DEFAULT_REPEATS: usize = 5;
 
-#[derive(Serialize)]
+#[derive(SerdeSerialize)]
 struct Report {
     schema: &'static str,
     rows: usize,
@@ -31,10 +35,11 @@ struct Report {
     packed_v13_reference_bytes: usize,
     packed_v13_fingerprint_bits: u8,
     exact_check_model: &'static str,
+    ptr_hash_artifact_scope: &'static str,
     candidates: Vec<CandidateReport>,
 }
 
-#[derive(Serialize)]
+#[derive(SerdeSerialize)]
 struct CandidateReport {
     name: &'static str,
     function_bytes: usize,
@@ -49,6 +54,7 @@ struct CandidateReport {
     slot_map_seconds: f64,
     library_serialize_roundtrip_seconds: f64,
     artifact_write_validate_seconds: f64,
+    artifact_validation_scope: &'static str,
     positive_query_median_ns: f64,
     negative_query_median_ns: f64,
     false_negative_count: usize,
@@ -69,6 +75,23 @@ fn key_for(sequence: usize) -> Key {
         splitmix64(sequence ^ 0xa076_1d64_78bd_642f),
         splitmix64(sequence ^ 0xe703_7ed1_a0b4_28db),
     ]
+}
+
+fn ptr_hash_key(key: &Key) -> u64 {
+    splitmix64(key[0] ^ splitmix64(key[1]))
+}
+
+fn ptr_hash_keys(keys: &[Key]) -> Result<Vec<u64>, String> {
+    let mut seen = HashSet::with_capacity(keys.len());
+    let mut hashed = Vec::with_capacity(keys.len());
+    for key in keys {
+        let hashed_key = ptr_hash_key(key);
+        if !seen.insert(hashed_key) {
+            return Err("PtrHash 64-bit key digest collision; candidate rejected".to_owned());
+        }
+        hashed.push(hashed_key);
+    }
+    Ok(hashed)
 }
 
 fn miss_for(index: usize) -> Key {
@@ -296,7 +319,7 @@ fn parse_candidate(bytes: &[u8]) -> Result<CandidateParts<'_>, String> {
     if bytes.len() < HEADER_BYTES || bytes.get(..8) != Some(MAGIC.as_slice()) {
         return Err("candidate header is absent or truncated".to_owned());
     }
-    if bytes[8] != FORMAT_VERSION || !matches!(bytes[9], 1 | 2 | 3 | 4) {
+    if bytes[8] != FORMAT_VERSION || !matches!(bytes[9], 1 | 2 | 3 | 4 | 5) {
         return Err("unsupported candidate format or algorithm".to_owned());
     }
     let mut lengths = [0_u64; 4];
@@ -324,6 +347,7 @@ fn parse_candidate(bytes: &[u8]) -> Result<CandidateParts<'_>, String> {
         || (bytes[9] == 2 && filter_len < 19)
         || (bytes[9] == 3 && filter_len < BinaryFuse8::DESCRIPTOR_LEN)
         || (bytes[9] == 4 && filter_len == 0)
+        || (bytes[9] == 5 && filter_len < BinaryFuse8::DESCRIPTOR_LEN)
     {
         return Err("filter payload does not match the candidate algorithm".to_owned());
     }
@@ -384,9 +408,36 @@ fn binary_fuse8_payload(filter: &BinaryFuse8) -> Vec<u8> {
     bytes
 }
 
+fn ptr_hash_payload(function: &PtrHashCandidate) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    // epserde uses trusted-input, platform-dependent bytes. Only data serialized
+    // by this process is passed to its unsafe loader below.
+    unsafe { function.serialize(&mut bytes) }
+        .map_err(|error| format!("PtrHash serialization failed: {error}"))?;
+    Ok(bytes)
+}
+
+fn ptr_hash_from_trusted_payload(bytes: &[u8]) -> Result<PtrHashCandidate, String> {
+    let mut cursor = Cursor::new(bytes);
+    // This loader receives only the in-memory output of ptr_hash_payload;
+    // external PtrHash artifacts are never deserialized.
+    let function = unsafe { PtrHashCandidate::deserialize_full(&mut cursor) }
+        .map_err(|error| format!("PtrHash trusted round-trip failed: {error}"))?;
+    if cursor.position() as usize != bytes.len() {
+        return Err("PtrHash payload has trailing or missing bytes".to_owned());
+    }
+    Ok(function)
+}
+
 fn validate_candidate_file(path: &Path) -> Result<(), String> {
     let bytes = fs::read(path).map_err(|error| format!("could not read candidate: {error}"))?;
     let parts = parse_candidate(&bytes)?;
+    if parts.algorithm == 5 {
+        return Err(
+            "PtrHash epserde files are trusted-input, platform-dependent artifacts; external loading is disabled"
+                .to_owned(),
+        );
+    }
     let (keys, misses) = keys_for(parts.rows)?;
     let order = shuffled_order(parts.rows);
     validate_decoded_candidate(parts, &keys, &misses, &order)
@@ -493,7 +544,16 @@ fn report_candidate(
     )?;
     parse_candidate(&bytes)?;
     fs::write(artifact_path, &bytes).map_err(|error| format!("could not write candidate: {error}"))?;
-    validate_candidate_file(artifact_path)?;
+    if algorithm == 5 {
+        let written = fs::read(artifact_path)
+            .map_err(|error| format!("could not reread candidate: {error}"))?;
+        if written != bytes {
+            return Err("PtrHash artifact bytes changed after writing".to_owned());
+        }
+        parse_candidate(&written)?;
+    } else {
+        validate_candidate_file(artifact_path)?;
+    }
     let artifact_write_validate_seconds = artifact_started.elapsed().as_secs_f64();
     let total = bytes.len();
     let frame = HEADER_BYTES;
@@ -512,6 +572,11 @@ fn report_candidate(
         slot_map_seconds,
         library_serialize_roundtrip_seconds,
         artifact_write_validate_seconds,
+        artifact_validation_scope: if algorithm == 5 {
+            "outer frame verified; exact key replay used same-process trusted epserde round-trip"
+        } else {
+            "saved artifact reopened, checksum-checked, and replayed against present and absent keys"
+        },
         positive_query_median_ns: query.0,
         negative_query_median_ns: query.1,
         false_negative_count: query.2,
@@ -706,15 +771,82 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
         4,
     )?;
 
+    let ptr_key_started = Instant::now();
+    let ptr_keys = ptr_hash_keys(&keys)?;
+    let ptr_key_build_seconds = ptr_key_started.elapsed().as_secs_f64();
+    let ptr_build_started = Instant::now();
+    let ptr_hash = PtrHashCandidate::try_new(&ptr_keys, PtrHashParams::default())
+        .ok_or("PtrHash construction failed after its bounded retries")?;
+    let ptr_hash_build_seconds = ptr_build_started.elapsed().as_secs_f64();
+    let ptr_map_started = Instant::now();
+    let ptr_map = build_slot_map(&keys, |key| Some(ptr_hash.index(&ptr_hash_key(key))))?;
+    let ptr_slot_map_seconds = ptr_map_started.elapsed().as_secs_f64();
+    let ptr_filter_started = Instant::now();
+    let ptr_filter = BinaryFuse8::try_from(ptr_keys.as_slice())
+        .map_err(|error| format!("PtrHash BinaryFuse8 build failed: {error}"))?;
+    let ptr_filter_build_seconds = ptr_filter_started.elapsed().as_secs_f64();
+    for key in &ptr_keys {
+        if !ptr_filter.contains(key) {
+            return Err("PtrHash BinaryFuse8 filter returned a false negative".to_owned());
+        }
+    }
+    let ptr_serialize_started = Instant::now();
+    let ptr_hash_bytes = ptr_hash_payload(&ptr_hash)?;
+    let reopened_ptr_hash = ptr_hash_from_trusted_payload(&ptr_hash_bytes)?;
+    let ptr_hash_serialize_seconds = ptr_serialize_started.elapsed().as_secs_f64();
+    let ptr_filter_serialize_started = Instant::now();
+    let ptr_filter_bytes = binary_fuse8_payload(&ptr_filter);
+    let ptr_descriptor_end = BinaryFuse8::DESCRIPTOR_LEN;
+    let reopened_ptr_filter = BinaryFuse8Ref::from_dma(
+        &ptr_filter_bytes[..ptr_descriptor_end],
+        &ptr_filter_bytes[ptr_descriptor_end..],
+    );
+    let ptr_filter_serialize_seconds = ptr_filter_serialize_started.elapsed().as_secs_f64();
+    let ptr_query = query_stats(
+        &keys,
+        &misses,
+        &order,
+        &ptr_map,
+        repeats,
+        |key| {
+            let hashed_key = ptr_hash_key(key);
+            reopened_ptr_filter
+                .contains(&hashed_key)
+                .then(|| reopened_ptr_hash.index(&hashed_key))
+        },
+    )?;
+    let ptr_report = report_candidate(
+        "ptr-hash-default-binaryfuse8",
+        rows,
+        packed_bytes,
+        &ptr_hash_bytes,
+        &ptr_filter_bytes,
+        &ptr_map,
+        ptr_key_build_seconds + ptr_hash_build_seconds + ptr_filter_build_seconds,
+        ptr_slot_map_seconds,
+        ptr_hash_serialize_seconds + ptr_filter_serialize_seconds,
+        ptr_query,
+        &output.join("ptr-hash-default-binaryfuse8.bin"),
+        5,
+    )?;
+
     Ok(Report {
-        schema: "marketworld-succinct-locator-screen-v1",
+        schema: "marketworld-succinct-locator-screen-v2",
         rows,
         repeats,
         key_model: "uniform deterministic synthetic 128-bit action-key digests; no user data",
         packed_v13_reference_bytes: packed_bytes,
         packed_v13_fingerprint_bits: 32,
         exact_check_model: "slot-to-sequence followed by full 128-bit source-key comparison; no SQLite evidence decode",
-        candidates: vec![fmphgo_report, phast_report, binary_fuse_report, ribbon_report],
+        ptr_hash_artifact_scope:
+            "PtrHash epserde bytes are reopened only in-process from self-generated data; external loading and cross-platform persistence are not supported",
+        candidates: vec![
+            fmphgo_report,
+            phast_report,
+            binary_fuse_report,
+            ribbon_report,
+            ptr_report,
+        ],
     })
 }
 
@@ -756,6 +888,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ptr_hash_rejects_duplicate_source_digests() {
+        let key = [42_u64, 99_u64];
+        assert!(ptr_hash_keys(&[key, key]).is_err());
+    }
+
+    #[test]
     fn u24_round_trips_boundaries() {
         for value in [1, 127, 255, 256, 65_535, 65_536, MAX_U24] {
             let mut bytes = [0; 3];
@@ -783,6 +921,17 @@ mod tests {
     }
 
     #[test]
+    fn external_ptr_hash_artifact_is_refused_before_deserialization() {
+        let output = tempfile::tempdir().unwrap();
+        let filter = vec![0; BinaryFuse8::DESCRIPTOR_LEN];
+        let framed = serialize_candidate(5, 1, b"untrusted", &filter, &[0, 0, 1]).unwrap();
+        let path = output.path().join("untrusted.bin");
+        fs::write(&path, framed).unwrap();
+        let error = validate_candidate_file(&path).unwrap_err();
+        assert!(error.contains("external loading is disabled"));
+    }
+
+    #[test]
     fn xor8_payload_rejects_fingerprint_length_mismatch() {
         let mut bytes = vec![0; 18];
         bytes[8..16].copy_from_slice(&1_u64.to_le_bytes());
@@ -803,7 +952,7 @@ mod tests {
     fn small_cross_algorithm_screen_round_trips_exactly() {
         let output = tempfile::tempdir().unwrap();
         let report = run(1_024, 2, output.path()).unwrap();
-        assert_eq!(report.candidates.len(), 4);
+        assert_eq!(report.candidates.len(), 5);
         assert!(report.candidates.iter().all(|candidate| {
             candidate.false_negative_count == 0
                 && candidate.exact_false_accept_count == 0

@@ -12,12 +12,13 @@ The current local 10,000-action long-ID result is V10 1,613,824 B versus V8 6,75
 
 ## Candidate technologies
 
-The lab screens four on-disk locator compositions against the V13 packed locator byte formula:
+The lab screens five on-disk locator compositions against the V13 packed locator byte formula:
 
 1. `ph` FMPHGO plus a 24-bit slot-to-sequence map.
 2. `ph` PHast plus an Xor8 negative prefilter plus the same map.
 3. `ph` PHast plus a BinaryFuse8 negative prefilter plus the same map.
 4. `ph` PHast plus a pleated standard Ribbon filter (8 result bits) plus the same map.
+5. PtrHash `DefaultPtrHash` over checked 64-bit key digests, BinaryFuse8, and the same map.
 
 `ph` documents PHast below 2 bits/key and FMPHGO around 2.1 bits/key, with constant-time expected lookup. PHast/FMPHGO membership alone is not an existence proof for absent keys: each candidate therefore validates the full 128-bit source key after resolving its sequence. The filter can only skip definite misses; false positives still go through exact evidence comparison. [ph crate documentation](https://docs.rs/ph/latest/ph/).
 
@@ -25,13 +26,26 @@ Binary Fuse is the newer filter variant screened alongside Xor8. Its immutable l
 
 The lab also screens `pleat::StdRibbon<8>`. Its serialized filter includes a versioned header and checksum, supports checked reload, and estimates a false-positive rate near 2^-8; its pleated builder targets better construction locality. These are upstream properties, not MarketWorld results. Keep this pre-1.0 candidate isolated until CI confirms its build, correctness, memory use, serialized bytes, and exact-check query latency. [StdRibbon API](https://docs.rs/pleat/latest/pleat/filter/struct.StdRibbon.html), [format and validation](https://docs.rs/pleat/latest/pleat/format/).
 
+The PtrHash screen is a benchmark-only implementation pinned to `ptr_hash`
+2.1.5. It pre-hashes each synthetic 128-bit key to 64 bits and rejects the
+build if two source keys share a digest. A BinaryFuse8 filter skips definite
+misses; every apparent hit still resolves the slot-to-sequence map and checks
+the complete original 128-bit key. PtrHash maps are defined only over their
+construction set, so an MPHF result never counts as proof that an identifier
+exists. The screen uses epserde solely for a same-process round trip of bytes
+it created itself. Its CLI refuses to deserialize external PtrHash artifacts,
+and the GitHub workflow uploads JSON results only; the candidate binary is
+neither a runtime format nor a cross-platform persistence contract. See the
+[PtrHash upstream API](https://docs.rs/ptr_hash/latest/ptr_hash/) and
+[epserde safety/format notes](https://docs.rs/epserde/latest/epserde/).
+
 ## Screen contract
 
 - Synthetic deterministic 128-bit keys only; no user data, database files, credentials, or secrets are uploaded.
 - Test rows are 10,000 and 1,000,000 on Linux and Windows. A separate 10,000,000-row run remains gated on one-million results and measured runner memory.
 - Report serialized locator bytes including its versioned frame, SHA-256, filter, and sequence map; report MPH, filter, and map sizes separately.
 - Report construction, map construction, library serialize/reload, full artifact write/validation, positive and negative median query latency, candidate checks, and exact false accepts/misses separately.
-- Reopen each artifact, verify its checksum and dimensions, replay all source keys and an equal-sized absent-key set, and require zero false negatives and zero exact false accepts.
+- Reopen each supported artifact, verify its checksum and dimensions, replay all source keys and an equal-sized absent-key set, and require zero false negatives and zero exact false accepts. PtrHash gets an in-process round trip only; untrusted serialized bytes are never loaded.
 - These figures cover the locator only. Do not present their reduction as total database reduction.
 
 ## Rejected compression screen
