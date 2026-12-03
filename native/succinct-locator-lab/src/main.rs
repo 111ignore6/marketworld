@@ -556,7 +556,7 @@ fn report_candidate(
     )?;
     parse_candidate(&bytes)?;
     fs::write(artifact_path, &bytes).map_err(|error| format!("could not write candidate: {error}"))?;
-    if algorithm == ALGORITHM_PTR_HASH {
+    if is_ptr_hash_algorithm(algorithm) {
         let written = fs::read(artifact_path)
             .map_err(|error| format!("could not reread candidate: {error}"))?;
         if written != bytes {
@@ -595,6 +595,84 @@ fn report_candidate(
         exact_false_accept_count: query.3,
         negative_candidate_checks_per_repeat: query.4,
     })
+}
+
+fn report_ptr_hash_candidate<T, Build, Index>(
+    name: &'static str,
+    algorithm: u8,
+    keys: &[Key],
+    misses: &[Key],
+    order: &[usize],
+    ptr_keys: &[u64],
+    ptr_key_build_seconds: f64,
+    repeats: usize,
+    packed_bytes: usize,
+    output: &Path,
+    build: Build,
+    index: Index,
+) -> Result<CandidateReport, String>
+where
+    T: Serialize + Deserialize,
+    Build: FnOnce(&[u64]) -> Option<T>,
+    Index: Fn(&T, &u64) -> usize,
+{
+    let rows = keys.len();
+    let build_started = Instant::now();
+    let function = build(ptr_keys)
+        .ok_or_else(|| format!("{name} construction failed after its bounded retries"))?;
+    let function_build_seconds = build_started.elapsed().as_secs_f64();
+
+    let map_started = Instant::now();
+    let slot_map = build_slot_map(keys, |key| Some(index(&function, &ptr_hash_key(key))))?;
+    let slot_map_seconds = map_started.elapsed().as_secs_f64();
+
+    let filter_started = Instant::now();
+    let filter = BinaryFuse8::try_from(ptr_keys)
+        .map_err(|error| format!("{name} BinaryFuse8 build failed: {error}"))?;
+    let filter_build_seconds = filter_started.elapsed().as_secs_f64();
+    for key in ptr_keys {
+        if !filter.contains(key) {
+            return Err(format!("{name} BinaryFuse8 filter returned a false negative"));
+        }
+    }
+
+    let function_serialize_started = Instant::now();
+    let function_bytes = ptr_hash_payload(&function)?;
+    drop(function);
+    let reopened_function = ptr_hash_from_trusted_payload(&function_bytes)?;
+    let function_serialize_seconds = function_serialize_started.elapsed().as_secs_f64();
+
+    let filter_serialize_started = Instant::now();
+    let filter_bytes = binary_fuse8_payload(&filter);
+    drop(filter);
+    let descriptor_end = BinaryFuse8::DESCRIPTOR_LEN;
+    let reopened_filter = BinaryFuse8Ref::from_dma(
+        &filter_bytes[..descriptor_end],
+        &filter_bytes[descriptor_end..],
+    );
+    let filter_serialize_seconds = filter_serialize_started.elapsed().as_secs_f64();
+
+    let query = query_stats(keys, misses, order, &slot_map, repeats, |key| {
+        let hashed_key = ptr_hash_key(key);
+        reopened_filter
+            .contains(&hashed_key)
+            .then(|| index(&reopened_function, &hashed_key))
+    })?;
+
+    report_candidate(
+        name,
+        rows,
+        packed_bytes,
+        &function_bytes,
+        &filter_bytes,
+        &slot_map,
+        ptr_key_build_seconds + function_build_seconds + filter_build_seconds,
+        slot_map_seconds,
+        function_serialize_seconds + filter_serialize_seconds,
+        query,
+        &output.join(format!("{name}.bin")),
+        algorithm,
+    )
 }
 
 fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
@@ -786,131 +864,33 @@ fn run(rows: usize, repeats: usize, output: &Path) -> Result<Report, String> {
     let ptr_key_started = Instant::now();
     let ptr_keys = ptr_hash_keys(&keys)?;
     let ptr_key_build_seconds = ptr_key_started.elapsed().as_secs_f64();
-    let ptr_build_started = Instant::now();
-    let ptr_hash = PtrHashCandidate::try_new(&ptr_keys, PtrHashParams::default())
-        .ok_or("PtrHash construction failed after its bounded retries")?;
-    let ptr_hash_build_seconds = ptr_build_started.elapsed().as_secs_f64();
-    let ptr_map_started = Instant::now();
-    let ptr_map = build_slot_map(&keys, |key| Some(ptr_hash.index(&ptr_hash_key(key))))?;
-    let ptr_slot_map_seconds = ptr_map_started.elapsed().as_secs_f64();
-    let ptr_filter_started = Instant::now();
-    let ptr_filter = BinaryFuse8::try_from(ptr_keys.as_slice())
-        .map_err(|error| format!("PtrHash BinaryFuse8 build failed: {error}"))?;
-    let ptr_filter_build_seconds = ptr_filter_started.elapsed().as_secs_f64();
-    for key in &ptr_keys {
-        if !ptr_filter.contains(key) {
-            return Err("PtrHash BinaryFuse8 filter returned a false negative".to_owned());
-        }
-    }
-    let ptr_serialize_started = Instant::now();
-    let ptr_hash_bytes = ptr_hash_payload(&ptr_hash)?;
-    let reopened_ptr_hash = ptr_hash_from_trusted_payload(&ptr_hash_bytes)?;
-    let ptr_hash_serialize_seconds = ptr_serialize_started.elapsed().as_secs_f64();
-    let ptr_filter_serialize_started = Instant::now();
-    let ptr_filter_bytes = binary_fuse8_payload(&ptr_filter);
-    let ptr_descriptor_end = BinaryFuse8::DESCRIPTOR_LEN;
-    let reopened_ptr_filter = BinaryFuse8Ref::from_dma(
-        &ptr_filter_bytes[..ptr_descriptor_end],
-        &ptr_filter_bytes[ptr_descriptor_end..],
-    );
-    let ptr_filter_serialize_seconds = ptr_filter_serialize_started.elapsed().as_secs_f64();
-    let ptr_query = query_stats(
-        &keys,
-        &misses,
-        &order,
-        &ptr_map,
-        repeats,
-        |key| {
-            let hashed_key = ptr_hash_key(key);
-            reopened_ptr_filter
-                .contains(&hashed_key)
-                .then(|| reopened_ptr_hash.index(&hashed_key))
-        },
-    )?;
-    let ptr_report = report_candidate(
+    let ptr_report = report_ptr_hash_candidate(
         "ptr-hash-default-binaryfuse8",
-        rows,
-        packed_bytes,
-        &ptr_hash_bytes,
-        &ptr_filter_bytes,
-        &ptr_map,
-        ptr_key_build_seconds + ptr_hash_build_seconds + ptr_filter_build_seconds,
-        ptr_slot_map_seconds,
-        ptr_hash_serialize_seconds + ptr_filter_serialize_seconds,
-        ptr_query,
-        &output.join("ptr-hash-default-binaryfuse8.bin"),
         ALGORITHM_PTR_HASH,
-    )?;
-
-    drop(ptr_map);
-    drop(reopened_ptr_filter);
-    drop(ptr_filter_bytes);
-    drop(ptr_filter);
-    drop(ptr_hash_bytes);
-    drop(reopened_ptr_hash);
-    drop(ptr_hash);
-
-    let compact_ptr_build_started = Instant::now();
-    let compact_ptr_hash =
-        CompactPtrHashCandidate::try_new(&ptr_keys, PtrHashParams::default_compact())
-            .ok_or("CompactPtrHash construction failed after its bounded retries")?;
-    let compact_ptr_hash_build_seconds = compact_ptr_build_started.elapsed().as_secs_f64();
-    let compact_ptr_map_started = Instant::now();
-    let compact_ptr_map =
-        build_slot_map(&keys, |key| Some(compact_ptr_hash.index(&ptr_hash_key(key))))?;
-    let compact_ptr_slot_map_seconds = compact_ptr_map_started.elapsed().as_secs_f64();
-    let compact_ptr_filter_started = Instant::now();
-    let compact_ptr_filter = BinaryFuse8::try_from(ptr_keys.as_slice())
-        .map_err(|error| format!("CompactPtrHash BinaryFuse8 build failed: {error}"))?;
-    let compact_ptr_filter_build_seconds =
-        compact_ptr_filter_started.elapsed().as_secs_f64();
-    for key in &ptr_keys {
-        if !compact_ptr_filter.contains(key) {
-            return Err("CompactPtrHash BinaryFuse8 filter returned a false negative".to_owned());
-        }
-    }
-    let compact_ptr_serialize_started = Instant::now();
-    let compact_ptr_hash_bytes = ptr_hash_payload(&compact_ptr_hash)?;
-    let reopened_compact_ptr_hash = ptr_hash_from_trusted_payload(&compact_ptr_hash_bytes)?;
-    let compact_ptr_hash_serialize_seconds =
-        compact_ptr_serialize_started.elapsed().as_secs_f64();
-    let compact_ptr_filter_serialize_started = Instant::now();
-    let compact_ptr_filter_bytes = binary_fuse8_payload(&compact_ptr_filter);
-    let compact_ptr_descriptor_end = BinaryFuse8::DESCRIPTOR_LEN;
-    let reopened_compact_ptr_filter = BinaryFuse8Ref::from_dma(
-        &compact_ptr_filter_bytes[..compact_ptr_descriptor_end],
-        &compact_ptr_filter_bytes[compact_ptr_descriptor_end..],
-    );
-    let compact_ptr_filter_serialize_seconds =
-        compact_ptr_filter_serialize_started.elapsed().as_secs_f64();
-    let compact_ptr_query = query_stats(
         &keys,
         &misses,
         &order,
-        &compact_ptr_map,
+        &ptr_keys,
+        ptr_key_build_seconds,
         repeats,
-        |key| {
-            let hashed_key = ptr_hash_key(key);
-            reopened_compact_ptr_filter
-                .contains(&hashed_key)
-                .then(|| reopened_compact_ptr_hash.index(&hashed_key))
-        },
-    )?;
-    let compact_ptr_report = report_candidate(
-        "ptr-hash-compact-binaryfuse8",
-        rows,
         packed_bytes,
-        &compact_ptr_hash_bytes,
-        &compact_ptr_filter_bytes,
-        &compact_ptr_map,
-        ptr_key_build_seconds
-            + compact_ptr_hash_build_seconds
-            + compact_ptr_filter_build_seconds,
-        compact_ptr_slot_map_seconds,
-        compact_ptr_hash_serialize_seconds + compact_ptr_filter_serialize_seconds,
-        compact_ptr_query,
-        &output.join("ptr-hash-compact-binaryfuse8.bin"),
+        output,
+        |hashes| PtrHashCandidate::try_new(hashes, PtrHashParams::default()),
+        |function, key| function.index(key),
+    )?;
+    let compact_ptr_report = report_ptr_hash_candidate(
+        "ptr-hash-compact-binaryfuse8",
         ALGORITHM_COMPACT_PTR_HASH,
+        &keys,
+        &misses,
+        &order,
+        &ptr_keys,
+        ptr_key_build_seconds,
+        repeats,
+        packed_bytes,
+        output,
+        |hashes| CompactPtrHashCandidate::try_new(hashes, PtrHashParams::default_compact()),
+        |function, key| function.index(key),
     )?;
 
     Ok(Report {
