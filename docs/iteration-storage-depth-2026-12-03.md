@@ -28,8 +28,8 @@
 这只是 1 万条本机筛选；V13 仅略过 80% 门槛，V10/V11 未达标，百万级 Windows/Linux 结果尚未产生。单次 V13 写入、封存、恢复时间仅作运行记录，不作为受控速度结论。
 
 新技术筛选方面，LMDB/RocksDB/DuckDB 的 Windows KV/分析筛查见
-[`storage-lab.md`](storage-lab.md)。另对同一 V13 负载做了 Zstd 训练字典留出测试：11 个块，前 7 块训练、后 4 块留出；8 KiB 字典只令留出压缩负载下降 0.48%，计入单份字典后整组反而增加约 0.03%。512 B 字典的净节省约 1.7 KiB，低于值得新增持久化版本和元数据的收益门槛，因此未采用。原始机器报告见
-[`storage-lab-zstd-dictionary-20261203.json`](storage-lab-zstd-dictionary-20261203.json)。Parquet、Arrow、Vortex 和 redb/MDBX 仍是后续同源筛选候选，未宣称已经验证。
+[`storage-lab.md`](storage-lab.md)。同一 V13 负载的 Zstd 训练字典留出测试中，8 KiB 字典只令留出压缩负载下降 0.48%，计入单份字典后整组反而增加约 0.03%；512 B 字典净节省约 1.7 KiB，因此未采用。原始报告见
+[`storage-lab-zstd-dictionary-20261203.json`](storage-lab-zstd-dictionary-20261203.json)。另完成 10,000 动作冷归档同源筛选：Parquet+Zstd-19 和 Vortex 0.96.0 均精确还原六表存储类型，但文件分别比 Storage Next `.mwn` 大 12.72% 和 19.59%；其筛选规模与语义验证不足以排除后续列投影/随机读取用途。Arrow 仅作为本轮内存互操作层，redb/MDBX 尚未测量。详见 [`storage-lab-columnar-20261203.json`](storage-lab-columnar-20261203.json) 和 [`storage-lab.md`](storage-lab.md)。
 
 ## 验证、安全与资源
 
@@ -42,5 +42,5 @@
 ## 未完成与下一步
 
 1. 推送后读取四个 Windows/Linux × short/long 百万动作结果。V10、V11、V13 均要独立通过完整证据、状态恢复、源文件不变、FULL/DELETE、80% 文件族和 1 GB 工作区门槛；未通过时继续优化，不能用 V13 结果代替 V10/V11。
-2. 在规模结果稳定后评估 Vortex/Parquet/Arrow 冷归档与 redb/MDBX/RocksDB 活跃存储候选，统一数据、正确性、Windows 支持、资源与维护成本。
+2. 扩大 Vortex/Parquet 冷归档筛选至混合 workload 与规模数据，补充投影/范围查询并执行哈希链及语义恢复；按统一 durability、Windows 支持、资源与维护成本筛 redb/MDBX/RocksDB 活跃存储候选。
 3. 继续主任务中的 MMR 包含/范围证明、令牌持久化与真实进程中断、并发快照 fencing、增长型长期运行、混合负载 P95/P99、峰值内存和完整生命周期 profiling。当前提交不代表这些阶段完成。

@@ -1,0 +1,279 @@
+{
+  "schema": "marketworld-columnar-tech-screen-v1",
+  "date": "2026-12-03",
+  "source": "D:\\Temp\\mw-v5-loc32-long-20261203\\v8.sqlite3",
+  "source_bytes": 6782976,
+  "source_actions": 10000,
+  "source_id_profile": "long",
+  "source_tables": [
+    {
+      "name": "runs",
+      "columns": [
+        "run_id",
+        "config_json",
+        "status",
+        "current_tick",
+        "created_at",
+        "updated_at",
+        "head_sequence",
+        "head_hash"
+      ],
+      "primary_key": [
+        "run_id"
+      ],
+      "rows": 1,
+      "storage_classes": {
+        "run_id": "text",
+        "config_json": "text",
+        "status": "text",
+        "current_tick": "int",
+        "created_at": "text",
+        "updated_at": "text",
+        "head_sequence": "int",
+        "head_hash": "blob"
+      }
+    },
+    {
+      "name": "participants",
+      "columns": [
+        "run_id",
+        "participant_id",
+        "token_hash",
+        "scopes_json",
+        "initial_cash_minor",
+        "initial_positions_json",
+        "created_at"
+      ],
+      "primary_key": [
+        "run_id",
+        "participant_id"
+      ],
+      "rows": 2,
+      "storage_classes": {
+        "run_id": "text",
+        "participant_id": "text",
+        "token_hash": "blob",
+        "scopes_json": "text",
+        "initial_cash_minor": "int",
+        "initial_positions_json": "text",
+        "created_at": "text"
+      }
+    },
+    {
+      "name": "timeline",
+      "columns": [
+        "run_id",
+        "sequence",
+        "tick",
+        "event_type",
+        "participant_id",
+        "action_id",
+        "request_hash",
+        "payload_json",
+        "payload_blob",
+        "accepted",
+        "response_json",
+        "previous_hash",
+        "event_hash",
+        "hash_version",
+        "created_at"
+      ],
+      "primary_key": [
+        "run_id",
+        "sequence"
+      ],
+      "rows": 10007,
+      "storage_classes": {
+        "run_id": "text",
+        "sequence": "int",
+        "tick": "int",
+        "event_type": "text",
+        "participant_id": "text",
+        "action_id": "text",
+        "request_hash": "blob",
+        "payload_json": "text",
+        "payload_blob": "blob",
+        "accepted": "int",
+        "response_json": "tagged",
+        "previous_hash": "blob",
+        "event_hash": "blob",
+        "hash_version": "int",
+        "created_at": "text"
+      }
+    },
+    {
+      "name": "action_trades",
+      "columns": [
+        "run_id",
+        "sequence",
+        "trade_index",
+        "trade_id",
+        "instrument_id",
+        "buyer_id",
+        "seller_id",
+        "price_ticks",
+        "quantity",
+        "buy_order_id",
+        "sell_order_id",
+        "executed_at"
+      ],
+      "primary_key": [
+        "run_id",
+        "sequence",
+        "trade_index"
+      ],
+      "rows": 5000,
+      "storage_classes": {
+        "run_id": "text",
+        "sequence": "int",
+        "trade_index": "int",
+        "trade_id": "text",
+        "instrument_id": "text",
+        "buyer_id": "text",
+        "seller_id": "text",
+        "price_ticks": "int",
+        "quantity": "int",
+        "buy_order_id": "text",
+        "sell_order_id": "text",
+        "executed_at": "int"
+      }
+    },
+    {
+      "name": "checkpoints",
+      "columns": [
+        "run_id",
+        "sequence",
+        "tick",
+        "compression",
+        "state_blob",
+        "state_hash",
+        "created_at"
+      ],
+      "primary_key": [
+        "run_id",
+        "sequence"
+      ],
+      "rows": 2,
+      "storage_classes": {
+        "run_id": "text",
+        "sequence": "int",
+        "tick": "int",
+        "compression": "text",
+        "state_blob": "blob",
+        "state_hash": "blob",
+        "created_at": "text"
+      }
+    },
+    {
+      "name": "archived_runs",
+      "columns": [
+        "run_id",
+        "head_sequence",
+        "head_hash",
+        "archive_sha256",
+        "archive_path",
+        "backup_path",
+        "reclaimed_at"
+      ],
+      "primary_key": [
+        "run_id"
+      ],
+      "rows": 0,
+      "storage_classes": {
+        "run_id": "text",
+        "head_sequence": "int",
+        "head_hash": "blob",
+        "archive_sha256": "text",
+        "archive_path": "text",
+        "backup_path": "text",
+        "reclaimed_at": "text"
+      }
+    }
+  ],
+  "parquet_compression": "zstd level 19, dictionary enabled, 4096-row groups",
+  "vortex_compression": "Vortex 0.96.0 default writer strategy",
+  "pyarrow_version": "26.0.1",
+  "vortex_data_version": "0.96.0",
+  "repeats": 3,
+  "runs": {
+    "archive_next": [
+      {
+        "bytes": 1926526,
+        "archive_create_and_full_verify_seconds": 1.1205554999760352,
+        "verified": true,
+        "source_retained": true
+      },
+      {
+        "bytes": 1926526,
+        "archive_create_and_full_verify_seconds": 1.0957416000310332,
+        "verified": true,
+        "source_retained": true
+      },
+      {
+        "bytes": 1926526,
+        "archive_create_and_full_verify_seconds": 1.1218801000504754,
+        "verified": true,
+        "source_retained": true
+      }
+    ],
+    "parquet_zstd19": [
+      {
+        "bytes": 2171619,
+        "write_seconds": 0.4453404000378214,
+        "readback_exact_check_seconds": 0.10010250000050291,
+        "exact": true
+      },
+      {
+        "bytes": 2171619,
+        "write_seconds": 0.44849490001797676,
+        "readback_exact_check_seconds": 0.07932540000183508,
+        "exact": true
+      },
+      {
+        "bytes": 2171619,
+        "write_seconds": 0.4423687999951653,
+        "readback_exact_check_seconds": 0.07862270000623539,
+        "exact": true
+      }
+    ],
+    "vortex_default": [
+      {
+        "bytes": 2303985,
+        "write_seconds": 0.06453790003433824,
+        "readback_exact_check_seconds": 0.08667980000609532,
+        "exact": true
+      },
+      {
+        "bytes": 2303985,
+        "write_seconds": 0.06017270003212616,
+        "readback_exact_check_seconds": 0.07302380003966391,
+        "exact": true
+      },
+      {
+        "bytes": 2303985,
+        "write_seconds": 0.0644492999999784,
+        "readback_exact_check_seconds": 0.07238850003341213,
+        "exact": true
+      }
+    ]
+  },
+  "medians": {
+    "archive_next": {
+      "bytes": 1926526,
+      "archive_create_and_full_verify_seconds": 1.1206,
+      "all_verified": true
+    },
+    "parquet_zstd19": {
+      "bytes": 2171619,
+      "write_seconds": 0.4453,
+      "readback_exact_check_seconds": 0.0793,
+      "all_exact": true
+    },
+    "vortex_default": {
+      "bytes": 2303985,
+      "write_seconds": 0.0644,
+      "readback_exact_check_seconds": 0.073,
+      "all_exact": true
+    }
+  }
+}

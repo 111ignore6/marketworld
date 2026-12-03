@@ -227,3 +227,26 @@ exactly. These gains are too small and too workload-specific to justify
 versioned dictionary storage; no production format changed. The source file is
 1,351,680 B, so even the 512 B candidate saves only about 1.7 KiB at this scale.
 See [machine-readable results](storage-lab-zstd-dictionary-20261203.json).
+
+### Vortex and Parquet cold-archive screen (2026-12-03)
+
+Three alternating local repetitions used the same synthetic 10,000-action
+long-ID V8 database and all six archive tables, preserving SQLite NULL/integer/
+text/blob classes and comparing every restored cell. Storage Next's verified
+`.mwn` archive was 1,926,526 B. Parquet with Zstd-19, dictionary encoding and
+4,096-row groups was 2,171,619 B (+12.72%); Vortex 0.96.0's default writer was
+2,303,985 B (+19.59%). Relative to the 6,782,976 B source database, those files
+were 71.60%, 67.98% and 66.03% smaller respectively. The result does not
+support either columnar format as a storage-size replacement for this archive.
+
+Median Parquet write/read-and-exact-check times were 0.445/0.079 s; Vortex was
+0.064/0.073 s. Storage Next took 1.121 s for archive creation plus its full
+restore verification, so these timings do not have equal validation depth and
+do not establish a speedup. The Parquet/Vortex arms checked typed table
+round-trips, not event hash-chain and semantic recovery. Vortex's official
+Python guide describes its API as evolving; its scan/random-access performance
+and 100k/million behavior remain unmeasured here. Keep both as cold-archive
+research candidates, not live transactional stores. See
+[machine-readable results](storage-lab-columnar-20261203.json), the [Vortex
+Python API](https://docs.vortex.dev/api/python/), and [Apache Parquet
+documentation](https://parquet.apache.org/docs/overview/).
