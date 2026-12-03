@@ -29,6 +29,7 @@ MAX_STORED = MAX_RAW + 1024 * 1024
 MAX_ROWS = 16384
 PACK_CHUNK_VALUES = 32
 CODECS = ("deflate", "zstd", "lz4")
+RANGE_CODECS = (*CODECS, "zstd-19")
 LAYOUTS = ("row", "column")
 
 
@@ -60,12 +61,42 @@ class Reader:
             raise BlockError("trailing field bytes")
 
 
-def _scalar(value: Value) -> bytes:
+def _hex_identifier(value: str) -> tuple[int, bytes] | None:
+    """Return a canonical case code and the exact binary value when eligible."""
+    if len(value) != 128 or not value.isascii():
+        return None
+    try:
+        raw = bytes.fromhex(value)
+    except ValueError:
+        return None
+    if len(raw) != 64:
+        return None
+    if value == value.lower():
+        return 1, raw
+    if value == value.upper():
+        return 2, raw
+    return 3, raw
+
+
+def _compact_hex_scalar(value: str) -> bytes | None:
+    """Encode a uniformly cased 128-character hex value as 64 bytes."""
+    encoded = _hex_identifier(value)
+    if encoded is None or encoded[0] == 3:
+        return None
+    case, raw = encoded
+    return bytes((3 + case,)) + raw
+
+
+def _scalar(value: Value, *, compact_hex_identifiers: bool = False) -> bytes:
     if value is None:
         return b"\x00"
     if type(value) is int:
         return b"\x01" + I64.pack(value)
     if isinstance(value, str):
+        if compact_hex_identifiers:
+            compact = _compact_hex_scalar(value)
+            if compact is not None:
+                return compact
         raw = value.encode("utf-8")
         return b"\x02" + U32.pack(len(raw)) + raw
     if isinstance(value, bytes):
@@ -73,7 +104,7 @@ def _scalar(value: Value) -> bytes:
     raise BlockError("unsupported SQLite storage class")
 
 
-def _read_scalar(reader: Reader) -> Value:
+def _read_scalar(reader: Reader, *, compact_hex_identifiers: bool = False) -> Value:
     tag = reader.byte()
     if tag == 0:
         return None
@@ -87,6 +118,9 @@ def _read_scalar(reader: Reader) -> Value:
             return data.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise BlockError("invalid UTF-8") from exc
+    if tag in (4, 5) and compact_hex_identifiers:
+        value = reader.take(64).hex()
+        return value.upper() if tag == 5 else value
     raise BlockError("unknown scalar tag")
 
 
@@ -203,13 +237,20 @@ def _integer_column(values: Sequence[int]) -> bytes:
     return b"\x03" + bytes([delta_width]) + I64.pack(values[0]) + _pack(deltas, delta_width)
 
 
-def _column(values: Sequence[Value]) -> bytes:
+def _column(values: Sequence[Value], *, compact_hex_identifiers: bool = False) -> bytes:
     if all(type(value) is int for value in values):
         return _integer_column(cast(Sequence[int], values))
+    if compact_hex_identifiers:
+        compact = _compact_hex_column(values)
+        if compact is not None:
+            return compact
     # Mixed/text/blob columns retain their original dictionary selection.
     symbols: dict[Value, int] = {}
     ids = [symbols.setdefault(value, len(symbols)) for value in values]
-    scalars = [_scalar(value) for value in symbols]
+    scalars = [
+        _scalar(value, compact_hex_identifiers=compact_hex_identifiers)
+        for value in symbols
+    ]
     lengths = [len(item) for item in scalars]
     width = _bits(ids)
     sizes = (1 + sum(lengths[i] for i in ids),
@@ -220,24 +261,83 @@ def _column(values: Sequence[Value]) -> bytes:
             + b"".join(scalars) + _pack(ids, width))
 
 
-def _decode_column(data: bytes, count: int) -> list[Value]:
+def _compact_hex_column(values: Sequence[Value]) -> bytes | None:
+    cases: list[int] = []
+    raw_values: list[bytes] = []
+    saw_lower = saw_upper = False
+    for value in values:
+        if value is None:
+            cases.append(0)
+            continue
+        if not isinstance(value, str):
+            return None
+        encoded = _hex_identifier(value)
+        if encoded is None or encoded[0] == 3:
+            return None
+        case, raw = encoded
+        cases.append(case)
+        raw_values.append(raw)
+        saw_lower |= case == 1
+        saw_upper |= case == 2
+    if not raw_values:
+        return None
+    payload = b"".join(raw_values)
+    if saw_lower and saw_upper:
+        # 0 = NULL, 1 = lowercase, 2 = uppercase; code 3 is invalid.
+        return b"\x06" + _pack(cases, 2) + payload
+    # A single case mode needs only one presence bit per row.
+    present = [int(case != 0) for case in cases]
+    return bytes((4 if saw_lower else 5,)) + _pack(present, 1) + payload
+
+
+def _decode_column(
+    data: bytes, count: int, *, compact_hex_identifiers: bool = False,
+) -> list[Value]:
     reader = Reader(data)
     tag = reader.byte()
     values: list[Value]
     if tag == 0:
-        values = [_read_scalar(reader) for _ in range(count)]
+        values = [
+            _read_scalar(reader, compact_hex_identifiers=compact_hex_identifiers)
+            for _ in range(count)
+        ]
     elif tag == 1:
         n = reader.length()
         width = reader.byte()
         if not 1 <= n <= count or width != (n - 1).bit_length():
             raise BlockError("invalid dictionary size or width")
-        symbols = [_read_scalar(reader) for _ in range(n)]
+        symbols = [
+            _read_scalar(reader, compact_hex_identifiers=compact_hex_identifiers)
+            for _ in range(n)
+        ]
         if len(set(symbols)) != n:
             raise BlockError("duplicate dictionary symbol")
         ids = _unpack(reader, count, width)
         if any(i >= n for i in ids):
             raise BlockError("invalid dictionary reference")
         values = [symbols[i] for i in ids]
+    elif tag in (4, 5):
+        present = _unpack(reader, count, 1)
+        if not any(present):
+            raise BlockError("empty compact hex column")
+        values = []
+        for is_present in present:
+            if is_present:
+                value = reader.take(64).hex()
+                values.append(value.upper() if tag == 5 else value)
+            else:
+                values.append(None)
+    elif tag == 6:
+        cases = _unpack(reader, count, 2)
+        if 1 not in cases or 2 not in cases or any(case == 3 for case in cases):
+            raise BlockError("invalid mixed-case hex column codes")
+        values = []
+        for case in cases:
+            if case == 0:
+                values.append(None)
+            else:
+                value = reader.take(64).hex()
+                values.append(value.upper() if case == 2 else value)
     elif tag in (2, 3):
         width = reader.byte()
         base = int(I64.unpack(reader.take(8))[0])
@@ -274,28 +374,47 @@ def row_input_bytes(row: Row) -> int:
     return total
 
 
-def encode_rows(rows: Sequence[Row], layout: str, columns: int) -> bytes:
+def encode_rows(
+    rows: Sequence[Row], layout: str, columns: int, *,
+    compact_hex_identifiers: bool = False,
+) -> bytes:
+    if type(compact_hex_identifiers) is not bool:
+        raise BlockError("invalid identifier encoding option")
     if not 1 <= len(rows) <= MAX_ROWS or any(len(row) != columns for row in rows):
         raise BlockError("invalid block shape")
     if sum(map(row_input_bytes, rows)) + 5 * columns > MAX_RAW:
         raise BlockError("input block exceeds raw size budget")
-    return _encode_budgeted_rows(rows, layout, columns)
+    return _encode_budgeted_rows(
+        rows, layout, columns, compact_hex_identifiers=compact_hex_identifiers,
+    )
 
 
-def _encode_budgeted_rows(rows: Sequence[Row], layout: str, columns: int) -> bytes:
+def _encode_budgeted_rows(
+    rows: Sequence[Row], layout: str, columns: int, *,
+    compact_hex_identifiers: bool = False,
+) -> bytes:
     # Stream batches have already passed the same input byte budget in _batches.
     # The native boundary also validates independently.
     if layout == "row":
-        data = b"".join(_scalar(value) for row in rows for value in row)
+        data = b"".join(
+            _scalar(value, compact_hex_identifiers=compact_hex_identifiers)
+            for row in rows for value in row
+        )
     elif layout == "column":
-        kernel = native_column_kernel()
+        # ABI 2 only understands the original scalar tags. Versioned compact
+        # identifier blocks use the reference path until a native ABI supports
+        # the new tags.
+        kernel = None if compact_hex_identifiers else native_column_kernel()
         if kernel is not None:
             try:
                 data = bytes(kernel.encode_columns(rows, columns))
             except (ValueError, TypeError, OverflowError) as exc:
                 raise BlockError("invalid native column block") from exc
         else:
-            parts = [_column(values) for values in zip(*rows, strict=True)]
+            parts = [
+                _column(values, compact_hex_identifiers=compact_hex_identifiers)
+                for values in zip(*rows, strict=True)
+            ]
             data = b"".join(U32.pack(len(part)) + part for part in parts)
     else:
         raise BlockError("unknown layout")
@@ -304,20 +423,34 @@ def _encode_budgeted_rows(rows: Sequence[Row], layout: str, columns: int) -> byt
     return data
 
 
-def decode_rows(data: bytes, count: int, columns: int, layout: str) -> list[Row]:
+def decode_rows(
+    data: bytes, count: int, columns: int, layout: str, *,
+    compact_hex_identifiers: bool = False,
+) -> list[Row]:
+    if type(compact_hex_identifiers) is not bool:
+        raise BlockError("invalid identifier encoding option")
     if not 1 <= count <= MAX_ROWS or len(data) > MAX_RAW:
         raise BlockError("invalid block size")
     reader = Reader(data)
     if layout == "row":
-        rows = [tuple(_read_scalar(reader) for _ in range(columns)) for _ in range(count)]
+        rows = [tuple(
+            _read_scalar(reader, compact_hex_identifiers=compact_hex_identifiers)
+            for _ in range(columns)
+        ) for _ in range(count)]
     elif layout == "column":
-        kernel = native_column_kernel()
+        kernel = None if compact_hex_identifiers else native_column_kernel()
         if kernel is not None:
             try:
                 return list(kernel.decode_columns(data, count, columns))
             except (ValueError, TypeError, OverflowError) as exc:
                 raise BlockError("invalid native column block") from exc
-        values = [_decode_column(reader.take(reader.length()), count) for _ in range(columns)]
+        values = [
+            _decode_column(
+                reader.take(reader.length()), count,
+                compact_hex_identifiers=compact_hex_identifiers,
+            )
+            for _ in range(columns)
+        ]
         rows = list(zip(*values, strict=True))
     else:
         raise BlockError("unknown layout")
@@ -328,9 +461,10 @@ def decode_rows(data: bytes, count: int, columns: int, layout: str) -> list[Row]
 def compress(data: bytes, codec: str) -> bytes:
     if codec == "deflate":
         return zlib.compress(data, 6)
-    if codec == "zstd":
+    if codec in ("zstd", "zstd-19"):
         module = importlib.import_module("zstandard")
-        return bytes(module.ZstdCompressor(level=3).compress(data))
+        level = 19 if codec == "zstd-19" else 3
+        return bytes(module.ZstdCompressor(level=level).compress(data))
     if codec == "lz4":
         module = importlib.import_module("lz4.block")
         return bytes(module.compress(data, store_size=False))
@@ -346,7 +480,7 @@ def decompress(data: bytes, codec: str, expected: int) -> bytes:
             raw = decoder.decompress(data, expected + 1)
             if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
                 raise BlockError("invalid deflate frame")
-        elif codec == "zstd":
+        elif codec in ("zstd", "zstd-19"):
             module = importlib.import_module("zstandard")
             if module.frame_content_size(data) != expected:
                 raise BlockError("invalid Zstandard content size")

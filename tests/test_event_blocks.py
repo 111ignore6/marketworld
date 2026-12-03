@@ -10,6 +10,7 @@ from marketworld.storage.event_blocks import (
     CODECS,
     LAYOUTS,
     BlockError,
+    compress,
     decode_rows,
     decompress,
     encode_rows,
@@ -27,6 +28,44 @@ def test_exact_mixed_values(layout: str) -> None:
         ("", -1, None, "a", b""),
     ]
     assert decode_rows(encode_rows(rows, layout, 5), 3, 5, layout) == rows
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_compact_hex_identifiers_are_lossless_and_version_gated(layout: str) -> None:
+    lower = "0123456789abcdef" * 8
+    upper = lower.upper()
+    mixed = lower[:64] + upper[64:]
+    rows = [(lower,), (upper,), (mixed,), ("g" + lower[1:],)]
+
+    original = encode_rows(rows, layout, 1)
+    compact = encode_rows(rows, layout, 1, compact_hex_identifiers=True)
+
+    assert compact != original
+    assert len(compact) < len(original)
+    assert decode_rows(compact, len(rows), 1, layout, compact_hex_identifiers=True) == rows
+    with pytest.raises(BlockError, match="unknown (scalar tag|column encoding)"):
+        decode_rows(compact, len(rows), 1, layout)
+
+
+def test_compact_hex_option_requires_a_boolean() -> None:
+    with pytest.raises(BlockError, match="identifier encoding option"):
+        encode_rows([("value",)], "row", 1, compact_hex_identifiers=1)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("values", "column_tag"),
+    [
+        ([("ab" * 64,), (None,), ("cd" * 64,)], 4),
+        ([("AB" * 64,), (None,), ("CD" * 64,)], 5),
+        ([("ab" * 64,), ("CD" * 64,), (None,)], 6),
+    ],
+)
+def test_compact_hex_column_elides_per_value_tags(values, column_tag: int) -> None:
+    compact = encode_rows(values, "column", 1, compact_hex_identifiers=True)
+    assert compact[4] == column_tag
+    assert decode_rows(
+        compact, len(values), 1, "column", compact_hex_identifiers=True,
+    ) == values
 
 
 @pytest.mark.parametrize("values", [
@@ -65,3 +104,10 @@ def test_decompression_bound() -> None:
     import zlib
     with pytest.raises(BlockError):
         decompress(zlib.compress(b"x" * 10000), "deflate", 1)
+
+
+def test_zstd_19_range_codec_roundtrip() -> None:
+    pytest.importorskip("zstandard")
+    raw = b"marketworld-range-v3" * 1024
+    assert decompress(compress(raw, "zstd-19"), "zstd-19", len(raw)) == raw
+    assert CODECS == ("deflate", "zstd", "lz4")

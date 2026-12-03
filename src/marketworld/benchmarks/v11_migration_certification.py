@@ -22,7 +22,12 @@ from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 from marketworld.benchmarks.archive_scale import workspace_bytes
-from marketworld.benchmarks.hybrid_advanced import RUN_ID, _generate, _recover_v8
+from marketworld.benchmarks.hybrid_advanced import (
+    RUN_ID,
+    _generate,
+    _recover_v8,
+    _source_head_hash,
+)
 from marketworld.benchmarks.profile import _rss_peak_bytes
 from marketworld.benchmarks.storage_metrics import storage_diagnostics
 from marketworld.storage.hybrid_direct import build_hybrid_direct
@@ -96,13 +101,14 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
         result = {}
         head = _generate(source, pairs, identifiers, result)
         result["head_sequence"] = head
+        result["source_head_hash"] = _source_head_hash(source)
         result["file_family_bytes"] = _file_family_bytes(source)
     elif stage == "build-v10":
         generated = json.loads((root / "generate.json").read_text(encoding="utf-8"))
         head = generated["result"]["head_sequence"]
         result = build_hybrid_direct(
-            source, v10, RUN_ID, through_sequence=head, codec="zstd",
-            compact=True, omit_chain_hashes=True,
+            source, v10, RUN_ID, through_sequence=head, codec="zstd-19",
+            compact=True, omit_chain_hashes=True, compact_hex_identifiers=True,
         )
     elif stage == "migrate-v11":
         before = _sha256(v10)
@@ -310,6 +316,8 @@ def certify(
     ]
     result = {
         "report_version": 3,
+        "range_block_version": 3,
+        "range_codec": "zstd-19",
         "environment": {
             "platform": platform.platform(),
             "python": sys.version.split()[0],
@@ -322,6 +330,8 @@ def certify(
             "fills": generated["fills"],
             "identifiers": identifiers,
             "head_sequence": generated["head_sequence"],
+            "source_head_hash": generated["source_head_hash"],
+            "live_state_fingerprint": generated["live_state_fingerprint"],
         },
         "storage": {
             "file_family_bytes": sizes,
@@ -347,8 +357,8 @@ def certify(
         "max_stage_peak_rss_bytes": max(rss) if rss else None,
         "stages": stages,
         "notes": [
-            "One deterministic synthetic V8 source; V10 is fully sealed with Zstd "
-            "and hashless v2 blocks.",
+            "One deterministic synthetic V8 source; V10 is fully sealed with Zstd level 19 "
+            "and hashless compact-hex range v3 blocks.",
             "V10-to-V11 migration writes a new file, retains byte-identical V10 source, "
             "and verifies exact independent recovery before publication.",
             "V11-to-V12 migration writes a new packed-locator copy, retains byte-identical "

@@ -157,3 +157,37 @@ def test_hashless_recovery_reuses_verified_sealed_chain(
     finally:
         reader.close()
     assert calls == head - through
+
+
+def test_v3_compact_hex_range_recovers_long_action_ids(tmp_path: Path) -> None:
+    from marketworld.benchmarks.hybrid_advanced import _generate
+
+    source = tmp_path / "long-identifiers.sqlite3"
+    v2 = tmp_path / "hashless-v2.sqlite3"
+    v3 = tmp_path / "compact-hex-v3.sqlite3"
+    head = _generate(source, 12, "long")
+
+    baseline = build_hybrid_direct(
+        source, v2, "advanced-hybrid", through_sequence=head, block_rows=8,
+        codec="zstd", compact=True, omit_chain_hashes=True,
+    )
+    compacted = build_hybrid_direct(
+        source, v3, "advanced-hybrid", through_sequence=head, block_rows=8,
+        codec="zstd", compact=True, omit_chain_hashes=True,
+        compact_hex_identifiers=True,
+    )
+
+    assert baseline["range_block_version"] == 2
+    assert compacted["range_block_version"] == 3
+    assert compacted["exact_raw_evidence_match"] is True
+    assert compacted["exact_metadata_match"] is True
+    with sqlite3.connect(v2) as db:
+        v2_payload = db.execute(
+            "SELECT SUM(length(timeline)+length(trades)) FROM sealed_blocks",
+        ).fetchone()[0]
+    with sqlite3.connect(v3) as db:
+        v3_payload = db.execute(
+            "SELECT SUM(length(timeline)+length(trades)) FROM sealed_blocks",
+        ).fetchone()[0]
+    assert v3_payload < v2_payload
+    assert recover_hybrid(v3) == recover_hybrid(v2)

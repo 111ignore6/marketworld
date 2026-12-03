@@ -38,8 +38,9 @@ def test_prepared_seal_allows_later_append(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("prepared", [False, True])
+@pytest.mark.parametrize("compact_hex", [False, True])
 def test_v10_hashless_online_seal_recovers_exactly(
-    tmp_path: Path, prepared: bool,
+    tmp_path: Path, prepared: bool, compact_hex: bool,
 ) -> None:
     import sqlite3
     from contextlib import closing
@@ -57,19 +58,21 @@ def test_v10_hashless_online_seal_recovers_exactly(
         if prepared:
             plan = writer.prepare_seal(
                 through_sequence=head, block_rows=2, omit_chain_hashes=True,
+                compact_hex_identifiers=compact_hex,
             )
             assert plan.omit_chain_hashes is True
             report = writer.publish_prepared(plan)
         else:
             report = writer.seal(
                 through_sequence=head, block_rows=2, omit_chain_hashes=True,
+                compact_hex_identifiers=compact_hex,
             )
         assert report["omitted_chain_hashes"] is True
     with closing(sqlite3.connect(path)) as db:
         assert db.execute(
             "SELECT DISTINCT version FROM sealed_blocks WHERE first_sequence>?",
             (old_prefix,),
-        ).fetchall() == [(2,)]
+        ).fetchall() == [(3 if compact_hex else 2,)]
     assert recover_hybrid(path) == before
 
 

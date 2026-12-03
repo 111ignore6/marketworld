@@ -14,11 +14,11 @@ from typing import cast
 
 from marketworld.storage.block_kernel import native_column_kernel
 from marketworld.storage.event_blocks import (
-    CODECS,
     DEFAULT_BLOCK_BYTES,
     MAX_RAW,
     MAX_ROWS,
     MAX_STORED,
+    RANGE_CODECS,
     Row,
     compress,
     decode_rows,
@@ -32,8 +32,11 @@ from marketworld.storage.wire_schema import TIMELINE, TRADES, TableSpec
 
 VERSION = 1
 HASHLESS_VERSION = 2
+COMPACT_HEX_VERSION = 3
+HASHLESS_VERSIONS = (HASHLESS_VERSION, COMPACT_HEX_VERSION)
 DOMAIN = b"marketworld-sealed-range-v1\x00"
 HASHLESS_DOMAIN = b"marketworld-sealed-range-v2\x00"
+COMPACT_HEX_DOMAIN = b"marketworld-sealed-range-v3\x00"
 
 
 class SealError(ValueError):
@@ -59,9 +62,14 @@ class RangeBlock:
 
 
 def _digest(block: RangeBlock) -> bytes:
-    if block.version not in (VERSION, HASHLESS_VERSION):
+    if block.version not in (VERSION, *HASHLESS_VERSIONS):
         raise SealError("unsupported range version")
-    digest = sha256(DOMAIN if block.version == VERSION else HASHLESS_DOMAIN)
+    domain = {
+        VERSION: DOMAIN,
+        HASHLESS_VERSION: HASHLESS_DOMAIN,
+        COMPACT_HEX_VERSION: COMPACT_HEX_DOMAIN,
+    }[block.version]
+    digest = sha256(domain)
     # Unambiguous fixed-order length-prefixed fields. None has its own tag.
     for value in (
         block.version, block.run_id, block.first_sequence, block.last_sequence,
@@ -159,9 +167,9 @@ def _validate_rows(
 def decode_range(block: RangeBlock) -> tuple[list[Row], list[Row]]:
     """Validate framing and decode bounded blocks; not a full run hash-chain check."""
     if (
-        block.version not in (VERSION, HASHLESS_VERSION)
+        block.version not in (VERSION, *HASHLESS_VERSIONS)
         or not block.run_id
-        or block.codec not in CODECS
+        or block.codec not in RANGE_CODECS
         or not 1 <= block.first_sequence <= block.last_sequence
         or not 1 <= block.timeline_count <= MAX_ROWS
         or block.timeline_count != block.last_sequence - block.first_sequence + 1
@@ -182,12 +190,14 @@ def decode_range(block: RangeBlock) -> tuple[list[Row], list[Row]]:
     timeline = decode_rows(
         decompress(block.timeline, block.codec, block.timeline_raw_bytes),
         block.timeline_count, len(TIMELINE), "column",
+        compact_hex_identifiers=block.version == COMPACT_HEX_VERSION,
     )
     trades = decode_rows(
         decompress(block.trades, block.codec, block.trades_raw_bytes),
         block.trade_count, len(TRADES), "column",
+        compact_hex_identifiers=block.version == COMPACT_HEX_VERSION,
     ) if block.trade_count else []
-    if block.version == HASHLESS_VERSION:
+    if block.version in HASHLESS_VERSIONS:
         try:
             timeline, rebuilt_head = rebuild_hashless_range(
                 block.run_id, block.first_sequence, block.previous_hash, timeline, trades,
@@ -199,7 +209,7 @@ def decode_range(block: RangeBlock) -> tuple[list[Row], list[Row]]:
     # Whole-column ABI 2 enforces the same expanded scalar budget during
     # decoding, before constructing Python rows. Do not repeat that scan.
     # The Python and bit-only paths still require the full budget check.
-    if native_column_kernel() is None:
+    if block.version == COMPACT_HEX_VERSION or native_column_kernel() is None:
         for rows, columns in ((timeline, TIMELINE), (trades, TRADES)):
             if sum(map(row_input_bytes, rows)) + 5 * len(columns) > MAX_RAW:
                 raise SealError("decoded scalar budget exceeded")
@@ -216,6 +226,7 @@ def build_range(
     codec: str = "deflate",
     byte_budget: int = DEFAULT_BLOCK_BYTES,
     omit_chain_hashes: bool = False,
+    compact_hex_identifiers: bool = False,
 ) -> RangeBlock:
     """Encode one bounded range inside the caller's consistent V8 transaction."""
     if not connection.in_transaction:
@@ -223,7 +234,10 @@ def build_range(
     if (
         not run_id or type(first) is not int or type(last) is not int
         or not 1 <= first <= last or last - first + 1 > MAX_ROWS
-        or codec not in (*CODECS, "auto") or not 1 <= byte_budget <= MAX_RAW
+        or codec not in (*RANGE_CODECS, "auto") or not 1 <= byte_budget <= MAX_RAW
+        or type(omit_chain_hashes) is not bool
+        or type(compact_hex_identifiers) is not bool
+        or (compact_hex_identifiers and not omit_chain_hashes)
     ):
         raise SealError("invalid range settings")
     if connection.execute("PRAGMA user_version").fetchone()[0] != 8:
@@ -245,6 +259,7 @@ def build_range(
     return _encode_range(
         connection, run_id, first, last, previous, codec, byte_budget,
         omit_chain_hashes=omit_chain_hashes,
+        compact_hex_identifiers=compact_hex_identifiers,
     )
 
 
@@ -253,6 +268,7 @@ def build_hot_range(
     *, codec: str = "deflate", byte_budget: int = DEFAULT_BLOCK_BYTES,
     identity_sink: list[tuple[str, str, str, int]] | None = None,
     omit_chain_hashes: bool = False,
+    compact_hex_identifiers: bool = False,
 ) -> RangeBlock:
     """Encode the next contiguous hybrid hot range in the caller's transaction."""
     if not connection.in_transaction:
@@ -260,7 +276,10 @@ def build_hot_range(
     if (
         not run_id or type(first) is not int or type(last) is not int
         or not 1 <= first <= last or last - first + 1 > MAX_ROWS
-        or codec not in (*CODECS, "auto") or not 1 <= byte_budget <= MAX_RAW
+        or codec not in (*RANGE_CODECS, "auto") or not 1 <= byte_budget <= MAX_RAW
+        or type(omit_chain_hashes) is not bool
+        or type(compact_hex_identifiers) is not bool
+        or (compact_hex_identifiers and not omit_chain_hashes)
         or connection.execute("PRAGMA user_version").fetchone()[0] not in (9, 10, 11)
     ):
         raise SealError("invalid hybrid range settings")
@@ -277,6 +296,7 @@ def build_hot_range(
     return _encode_range(
         connection, run_id, first, last, row[1], codec, byte_budget,
         identity_sink=identity_sink, omit_chain_hashes=omit_chain_hashes,
+        compact_hex_identifiers=compact_hex_identifiers,
     )
 
 
@@ -285,7 +305,11 @@ def _encode_range(
     previous: bytes | None, codec: str, byte_budget: int,
     *, identity_sink: list[tuple[str, str, str, int]] | None = None,
     omit_chain_hashes: bool = False,
+    compact_hex_identifiers: bool = False,
 ) -> RangeBlock:
+    if (type(omit_chain_hashes) is not bool or type(compact_hex_identifiers) is not bool
+            or (compact_hex_identifiers and not omit_chain_hashes)):
+        raise SealError("invalid range encoding settings")
     old_limit = connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, byte_budget)
     try:
         timeline = _read_bounded(connection, TIMELINE_SPEC, run_id, first, last, byte_budget)
@@ -313,8 +337,14 @@ def _encode_range(
             ))
     else:
         compact_timeline = timeline
-    raw_timeline = encode_rows(compact_timeline, "column", len(TIMELINE))
-    raw_trades = encode_rows(trades, "column", len(TRADES)) if trades else b""
+    raw_timeline = encode_rows(
+        compact_timeline, "column", len(TIMELINE),
+        compact_hex_identifiers=compact_hex_identifiers,
+    )
+    raw_trades = encode_rows(
+        trades, "column", len(TRADES),
+        compact_hex_identifiers=compact_hex_identifiers,
+    ) if trades else b""
     # Adaptive compression is an opt-in construction policy, not a new
     # persisted codec. Evaluate the actual payload bytes, including framing.
     # Missing optional dependencies fail explicitly rather than silently
@@ -331,7 +361,8 @@ def _encode_range(
         raise SealError("no compression candidate")
     _, selected, encoded_timeline, encoded_trades = best
     block = RangeBlock(
-        HASHLESS_VERSION if omit_chain_hashes else VERSION,
+        ((COMPACT_HEX_VERSION if compact_hex_identifiers else HASHLESS_VERSION)
+         if omit_chain_hashes else VERSION),
         run_id, first, last, previous, head_hash, selected,
         len(timeline), len(trades), len(raw_timeline), len(raw_trades),
         encoded_timeline, encoded_trades, b"",

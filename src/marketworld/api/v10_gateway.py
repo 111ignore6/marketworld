@@ -278,10 +278,15 @@ class V10Gateway:
         return self._write(lambda: self._manager.checkpoint_run(self._run_id))
 
 
-    def seal(self, *, omit_chain_hashes: bool = False) -> dict[str, object]:
+    def seal(
+        self, *, omit_chain_hashes: bool = False,
+        compact_hex_identifiers: bool = False,
+    ) -> dict[str, object]:
         """Seal the committed head without restarting the service or copying a database."""
-        if type(omit_chain_hashes) is not bool:
-            raise ValueError("omit_chain_hashes must be boolean")
+        if (type(omit_chain_hashes) is not bool
+                or type(compact_hex_identifiers) is not bool
+                or (compact_hex_identifiers and not omit_chain_hashes)):
+            raise ValueError("invalid seal encoding options")
         def write() -> dict[str, object]:
             db = self._store._connection
             reader = EvidenceReader(db, self._run_id)
@@ -296,6 +301,7 @@ class V10Gateway:
                 self._store, db, self._run_id, through_sequence=reader.head,
                 block_rows=1024, codec="deflate", old=None, key=None,
                 omit_chain_hashes=omit_chain_hashes,
+                compact_hex_identifiers=compact_hex_identifiers,
             )
             self._manager.get_run(self._run_id)
             return dict(report)

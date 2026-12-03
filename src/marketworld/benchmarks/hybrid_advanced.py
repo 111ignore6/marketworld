@@ -122,6 +122,15 @@ def _recover_v8(path: Path) -> dict[str, Any]:
         store.close()
 
 
+def _source_head_hash(path: Path) -> str:
+    """Return the hash-chain head binding the generated logical event evidence."""
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT head_hash FROM runs WHERE run_id=?", (RUN_ID,)).fetchone()
+    if row is None or not isinstance(row[0], bytes) or len(row[0]) != 32:
+        raise RuntimeError("synthetic source head hash is invalid")
+    return row[0].hex()
+
+
 def _lookups(path: Path, keys: list[tuple[str, str]]) -> tuple[float, list[Any]]:
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")

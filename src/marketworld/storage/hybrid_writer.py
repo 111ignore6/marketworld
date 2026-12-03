@@ -606,11 +606,16 @@ def _seal_in_transaction(
     through_sequence: int, block_rows: int, codec: str,
     old: PrefixAnchor | None, key: bytes | None,
     omit_chain_hashes: bool = False,
+    compact_hex_identifiers: bool = False,
     prepared: PreparedSeal | None = None,
 ) -> dict[str, int | bool | bytes]:
     """Rewrite verified evidence inside the caller's fenced write transaction."""
     if not db.in_transaction or db.execute("PRAGMA query_only").fetchone()[0] != 0:
         raise StorageError("seal requires an active writable transaction")
+    if (type(omit_chain_hashes) is not bool
+            or type(compact_hex_identifiers) is not bool
+            or (compact_hex_identifiers and not omit_chain_hashes)):
+        raise SealError("invalid seal encoding settings")
     reader = EvidenceReader(db, run_id)
     prefix, head = reader.prefix, reader.head
     retry = old is not None and old.through_sequence < prefix == through_sequence
@@ -619,7 +624,9 @@ def _seal_in_transaction(
     if prepared is not None:
         if (prepared.through, prepared.block_rows, prepared.codec) != (
             through_sequence, block_rows, codec,
-        ) or prepared.omit_chain_hashes != omit_chain_hashes:
+        ) or prepared.omit_chain_hashes != omit_chain_hashes or (
+            prepared.compact_hex_identifiers != compact_hex_identifiers
+        ):
             raise SealError("prepared seal settings differ")
         admit_prepared(prepared, reader)
     blocks = 0
@@ -630,6 +637,7 @@ def _seal_in_transaction(
             block = build_hot_range(
                 db, run_id, first, last, codec=codec, identity_sink=keys,
                 omit_chain_hashes=omit_chain_hashes,
+                compact_hex_identifiers=compact_hex_identifiers,
             )
         else:
             block = prepared.blocks[blocks]
@@ -714,6 +722,7 @@ def seal_hybrid_hot(
     block_rows: int = 1024, codec: str = "deflate",
     anchor_token: bytes | None = None, key: bytes | None = None,
     omit_chain_hashes: bool = False,
+    compact_hex_identifiers: bool = False,
 ) -> dict[str, int | bool | bytes]:
     """Seal a standalone candidate's hot suffix, without a V8 source.
 
@@ -728,6 +737,7 @@ def seal_hybrid_hot(
             report = _seal_in_transaction(
                 store, db, run_id, through_sequence=through_sequence,
                 block_rows=block_rows, codec=codec,
-                omit_chain_hashes=omit_chain_hashes, old=old, key=key,
+                omit_chain_hashes=omit_chain_hashes,
+                compact_hex_identifiers=compact_hex_identifiers, old=old, key=key,
             )
         return report

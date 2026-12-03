@@ -16,7 +16,12 @@ from pathlib import Path
 from typing import Any, cast
 
 from marketworld.benchmarks.archive_scale import workspace_bytes
-from marketworld.benchmarks.hybrid_advanced import RUN_ID, _generate, _recover_v8
+from marketworld.benchmarks.hybrid_advanced import (
+    RUN_ID,
+    _generate,
+    _recover_v8,
+    _source_head_hash,
+)
 from marketworld.benchmarks.profile import _rss_peak_bytes
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
@@ -60,6 +65,7 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
     if stage == "generate":
         metrics: dict[str, Any] = {}
         head = _generate(source, pairs, identifiers, metrics)
+        metrics["source_head_hash"] = _source_head_hash(source)
         result = {
             **metrics,
             "head_sequence": head,
@@ -79,7 +85,8 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
         build_started = time.perf_counter()
         build = build_hybrid_direct(
             source, candidate, RUN_ID, through_sequence=1, block_rows=1024,
-            codec="zstd", compact=True, omit_chain_hashes=True,
+            codec="zstd-19", compact=True, omit_chain_hashes=True,
+            compact_hex_identifiers=True,
             omit_locator_run_id=omit_locator_run_id,
         )
         build_seconds = time.perf_counter() - build_started
@@ -95,8 +102,8 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
             writer_open_seconds = time.perf_counter() - writer_open_started
             seal_started = time.perf_counter()
             seal = writer.seal(
-                through_sequence=head, block_rows=1024, codec="zstd",
-                omit_chain_hashes=True,
+                through_sequence=head, block_rows=1024, codec="zstd-19",
+                omit_chain_hashes=True, compact_hex_identifiers=True,
             )
             seal_seconds = time.perf_counter() - seal_started
         if seal.get("verified") is not True or seal.get("sealed_through") != head:
@@ -114,6 +121,8 @@ def _worker(stage: str, root: Path, pairs: int, identifiers: str) -> None:
 
         result = {
             "schema_version": version,
+            "range_block_version": 3,
+            "range_codec": "zstd-19",
             "online_seal_verified": True,
             "exact_independent_v8_state_match": True,
             "exact_raw_evidence_match": True,
@@ -233,6 +242,8 @@ def certify(
     ]
     result = {
         "report_version": 1,
+        "range_block_version": 3,
+        "range_codec": "zstd-19",
         "github_sha": os.environ.get("GITHUB_SHA"),
         "platform": platform.platform(),
         "python": sys.version.split()[0],
@@ -243,6 +254,7 @@ def certify(
             "head_sequence": int(generated["head_sequence"]),
             "identifiers": identifiers,
             "live_state_fingerprint": generated["live_state_fingerprint"],
+            "source_head_hash": generated["source_head_hash"],
         },
         "v8_source_file_family_bytes": v8_bytes,
         "file_family_reduction_percent_vs_v8": reductions,
@@ -253,8 +265,8 @@ def certify(
         "max_stage_peak_rss_bytes": max(rss) if rss else None,
         "stages": stages,
         "notes": [
-            "Both candidates use the same deterministic V8 source, Zstandard v3, "
-            "hashless range blocks and the normal FULL/DELETE writer settings.",
+            "Both candidates use the same deterministic V8 source, Zstandard level 19, "
+            "hashless compact-hex range block v3 and normal FULL/DELETE writer settings.",
             "Each candidate starts with only the first committed sequence sealed; "
             "the supported GroupWriter seals the complete remaining history online.",
             "This fixed matched-pair workload is a focused seal/size probe, not the "
@@ -278,7 +290,8 @@ def certify(
         json.dump(result, output, indent=2, sort_keys=True, allow_nan=False)
         output.write("\n")
     if million_scale and not all(gates.values()):
-        raise RuntimeError("million-action online V11 storage/correctness gate failed")
+        failed = ", ".join(name for name, passed in gates.items() if not passed)
+        raise RuntimeError(f"million-action online storage/correctness gates failed: {failed}")
     return result
 
 

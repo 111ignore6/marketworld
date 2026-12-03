@@ -21,7 +21,7 @@ from marketworld.storage.evidence_reader import (
     EvidenceReader,
 )
 from marketworld.storage.seal_audit_cache import SealAuditCache
-from marketworld.storage.sealed_range import HASHLESS_VERSION, SealError
+from marketworld.storage.sealed_range import HASHLESS_VERSIONS, SealError
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 from marketworld.storage.wire_schema import TIMELINE
 
@@ -145,7 +145,7 @@ class _HybridReadStore(SQLiteStore):
             self._verified_registrations = None
             try:
                 reader = self._reader(run_id)
-                # A hashless v2 block is decoded into reconstructed event hashes,
+                # Hashless v2/v3 blocks are decoded into reconstructed event hashes,
                 # and decode_range verifies every event plus the block head. The
                 # catalog then authenticates the complete sequence of block
                 # anchors. Verify that catalog before allowing the scan to rely
@@ -156,8 +156,9 @@ class _HybridReadStore(SQLiteStore):
                     cache is None
                     and reader.prefix > 0
                     and self._connection.execute(
-                        "SELECT 1 FROM sealed_blocks WHERE run_id=? AND version<>? LIMIT 1",
-                        (run_id, HASHLESS_VERSION),
+                        "SELECT 1 FROM sealed_blocks WHERE run_id=? "
+                        "AND version NOT IN (?,?) LIMIT 1",
+                        (run_id, *HASHLESS_VERSIONS),
                     ).fetchone() is None
                 )
                 if self._connection.execute(

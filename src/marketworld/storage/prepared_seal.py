@@ -9,9 +9,11 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import cast
 
-from marketworld.storage.event_blocks import CODECS, DEFAULT_BLOCK_BYTES
+from marketworld.storage.event_blocks import DEFAULT_BLOCK_BYTES, RANGE_CODECS
 from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.sealed_range import (
+    COMPACT_HEX_VERSION,
+    HASHLESS_VERSION,
     TIMELINE_SPEC,
     TRADE_SPEC,
     RangeBlock,
@@ -19,6 +21,9 @@ from marketworld.storage.sealed_range import (
     _encode_range,
     _select_range,
     decode_range,
+)
+from marketworld.storage.sealed_range import (
+    VERSION as RANGE_VERSION,
 )
 
 MAX_PREPARED_ROWS = 4096
@@ -37,6 +42,7 @@ class PreparedSeal:
     block_rows: int
     codec: str
     omit_chain_hashes: bool
+    compact_hex_identifiers: bool
     blocks: tuple[RangeBlock, ...]
 
 
@@ -44,6 +50,7 @@ def prepare_seal(
     path: Path, run_id: str, *, through_sequence: int,
     block_rows: int = 256, codec: str = "deflate",
     omit_chain_hashes: bool = False,
+    compact_hex_identifiers: bool = False,
 ) -> PreparedSeal:
     """Prepare compressed candidates in a separate read-only snapshot.
 
@@ -52,8 +59,10 @@ def prepare_seal(
     The caller must still own the cooperating writer when publishing.
     """
     if (type(block_rows) is not int or not 1 <= block_rows <= MAX_PREPARED_ROWS
-            or type(through_sequence) is not int or codec not in CODECS
-            or type(omit_chain_hashes) is not bool):
+            or type(through_sequence) is not int or codec not in RANGE_CODECS
+            or type(omit_chain_hashes) is not bool
+            or type(compact_hex_identifiers) is not bool
+            or (compact_hex_identifiers and not omit_chain_hashes)):
         raise ValueError("invalid prepared seal settings")
     with closing(sqlite3.connect(
         path.resolve(strict=True).as_uri() + "?mode=ro", uri=True, isolation_level=None,
@@ -73,6 +82,7 @@ def prepare_seal(
             block = _encode_range(
                 db, run_id, first, last, previous, codec, DEFAULT_BLOCK_BYTES,
                 omit_chain_hashes=omit_chain_hashes,
+                compact_hex_identifiers=compact_hex_identifiers,
             )
             weight += block_weight(block)
             if weight > MAX_PREPARED_BYTES:
@@ -82,7 +92,7 @@ def prepare_seal(
         return PreparedSeal(
             run_id, reader.version, reader.prefix, reader.prefix_hash,
             reader.head, reader.head_hash, through_sequence, block_rows, codec,
-            omit_chain_hashes, tuple(blocks),
+            omit_chain_hashes, compact_hex_identifiers, tuple(blocks),
         )
 
 
@@ -98,8 +108,11 @@ def admit_prepared(plan: PreparedSeal, reader: EvidenceReader) -> None:
         or plan.prefix != reader.prefix or plan.prefix_hash != reader.prefix_hash
         or not reader.prefix < plan.through <= plan.source_head <= reader.head
         or plan.through - reader.prefix > MAX_PREPARED_ROWS
-        or not 1 <= plan.block_rows <= MAX_PREPARED_ROWS or plan.codec not in CODECS
+        or not 1 <= plan.block_rows <= MAX_PREPARED_ROWS
+        or plan.codec not in RANGE_CODECS
         or type(plan.omit_chain_hashes) is not bool
+        or type(plan.compact_hex_identifiers) is not bool
+        or (plan.compact_hex_identifiers and not plan.omit_chain_hashes)
     ):
         raise SealError("stale or invalid prepared seal boundary")
     anchor = reader.timeline_at(plan.source_head)
@@ -117,7 +130,10 @@ def admit_prepared(plan: PreparedSeal, reader: EvidenceReader) -> None:
             or block.last_sequence < expected or block.previous_hash != previous
             or block.codec != plan.codec or block.timeline_raw_bytes < 0
             or block.trades_raw_bytes < 0
-            or (block.version == 2) != plan.omit_chain_hashes
+            or block.version != (
+                COMPACT_HEX_VERSION if plan.compact_hex_identifiers else
+                HASHLESS_VERSION if plan.omit_chain_hashes else RANGE_VERSION
+            )
         ):
             raise SealError("invalid prepared seal coverage")
         weight += block_weight(block)

@@ -17,6 +17,9 @@ def test_v11_online_full_prefix_seal_matches_v8(
 
     assert report["workload"]["durable_actions"] == 40
     assert report["workload"]["fills"] == 20
+    assert len(report["workload"]["source_head_hash"]) == 64
+    assert report["range_block_version"] == 3
+    assert report["range_codec"] == "zstd-19"
     assert report["arms"]["v10"]["exact_independent_v8_state_match"] is True
     assert report["arms"]["v11"]["online_seal_verified"] is True
     assert report["arms"]["v11"]["exact_independent_v8_state_match"] is True

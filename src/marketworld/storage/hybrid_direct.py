@@ -24,7 +24,16 @@ from marketworld.storage.compact_locator import (
 from marketworld.storage.event_blocks import table_rows
 from marketworld.storage.hybrid_candidate import DDL, _insert_sql, _verify
 from marketworld.storage.sealed_catalog import FIELDS
-from marketworld.storage.sealed_range import SealError, _select_range, build_range
+from marketworld.storage.sealed_range import (
+    COMPACT_HEX_VERSION,
+    HASHLESS_VERSION,
+    SealError,
+    _select_range,
+    build_range,
+)
+from marketworld.storage.sealed_range import (
+    VERSION as RANGE_VERSION,
+)
 from marketworld.storage.sqlite import SQLiteStore
 from marketworld.storage.wire_schema import ARCHIVE_TABLES, TABLES
 
@@ -33,6 +42,7 @@ def build_hybrid_direct(
     source_path: Path, output: Path, run_id: str, *, through_sequence: int,
     block_rows: int = 1024, codec: str = "deflate", compact: bool = False,
     omit_chain_hashes: bool = False, omit_locator_run_id: bool = False,
+    compact_hex_identifiers: bool = False,
     vacuum_candidate: bool = False,
 ) -> dict[str, int | str | bool]:
     """Write a fresh V9 or V10 candidate from a consistent single-run V8 snapshot.
@@ -43,6 +53,9 @@ def build_hybrid_direct(
     if (
         type(through_sequence) is not int or through_sequence < 1
         or type(block_rows) is not int or not 1 <= block_rows <= 16384
+        or type(omit_chain_hashes) is not bool
+        or type(compact_hex_identifiers) is not bool
+        or (compact_hex_identifiers and not omit_chain_hashes)
     ):
         raise ValueError("invalid hybrid range")
     if omit_locator_run_id and not compact:
@@ -106,6 +119,7 @@ def build_hybrid_direct(
                     block = build_range(
                         source, run_id, first, min(first + block_rows - 1, through_sequence),
                         codec=codec, omit_chain_hashes=omit_chain_hashes,
+                        compact_hex_identifiers=compact_hex_identifiers,
                     )
                     target.execute(
                         f"INSERT INTO sealed_blocks ({FIELDS}) VALUES ({','.join('?' * 14)})",
@@ -186,8 +200,12 @@ def build_hybrid_direct(
         "exact_raw_evidence_match": True, "exact_metadata_match": True,
         "source_retained": True, "production_compatible": False,
         "construction": "direct-single-run", "version": version,
-        "range_block_version": 2 if omit_chain_hashes else 1,
+        "range_block_version": (
+            COMPACT_HEX_VERSION if compact_hex_identifiers else
+            HASHLESS_VERSION if omit_chain_hashes else RANGE_VERSION
+        ),
         "omitted_chain_hashes": omit_chain_hashes,
+        "compact_hex_identifiers": compact_hex_identifiers,
         "omitted_locator_run_id": omit_locator_run_id,
         "vacuum_candidate": vacuum_candidate,
     }

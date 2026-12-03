@@ -40,11 +40,15 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     build.add_argument("--run-id", required=True)
     build.add_argument("--through-sequence", type=int, required=True)
     build.add_argument("--block-rows", type=int, default=1024)
-    build.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="deflate")
+    build.add_argument(
+        "--codec", choices=("deflate", "zstd", "zstd-19", "lz4"), default="deflate",
+    )
     build.add_argument(
         "--omit-locator-run-id", action="store_true",
         help="build schema 11's single-run locator layout",
     )
+    build.add_argument("--omit-chain-hashes", action="store_true")
+    build.add_argument("--compact-hex-identifiers", action="store_true")
     migrate = commands.add_parser(
         "migrate-v11", help="create a verified V11 single-run locator copy of a V10 database",
     )
@@ -66,11 +70,18 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
         if command == "seal":
             sub.add_argument("--through-sequence", type=int, required=True)
             sub.add_argument("--block-rows", type=int, default=1024)
-            sub.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="deflate")
+            sub.add_argument(
+                "--codec", choices=("deflate", "zstd", "zstd-19", "lz4"),
+                default="deflate",
+            )
             sub.add_argument("--hot-preflight", action="store_true")
             sub.add_argument(
                 "--omit-chain-hashes", action="store_true",
                 help="store compact ranges and reconstruct event hashes during verification",
+            )
+            sub.add_argument(
+                "--compact-hex-identifiers", action="store_true",
+                help="losslessly store 128-character hex identifiers as binary in v3 ranges",
             )
 
 
@@ -119,6 +130,8 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
             args.source, args.output, args.run_id, through_sequence=args.through_sequence,
             block_rows=args.block_rows, codec=args.codec, compact=True,
             omit_locator_run_id=args.omit_locator_run_id,
+            omit_chain_hashes=args.omit_chain_hashes,
+            compact_hex_identifiers=args.compact_hex_identifiers,
         )
         # Raw equivalence precedes publication; semantic recovery is separate.
         # Retain a failed candidate for diagnosis; never silently delete it.
@@ -150,6 +163,7 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
             through_sequence=args.through_sequence, block_rows=args.block_rows,
             codec=args.codec, hot_preflight=args.hot_preflight,
             omit_chain_hashes=args.omit_chain_hashes,
+            compact_hex_identifiers=args.compact_hex_identifiers,
         ))
 
 

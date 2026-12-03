@@ -136,7 +136,7 @@ H. profile v5 已提供 matched、resting、cancel、multi 四种小规模负载
 - 提交代码、测试、文档；不要自动合并 main，不要提交环境/数据库/密钥。
 - 每次交接报告只需一个文档：实际变更、提交号、测试结果（命令/环境/通过失败数量）、性能数据、仍有的问题及下一步最优任务。不要把规划写成已经实现。
 
-推荐先读 docs/storage-next.md（当前架构决策和交付门槛）、docs/architecture.md、docs/roadmap.md，以及最新迭代报告 docs/iteration-storage-next-native-2026-12-01.md 和格式规范 docs/storage-next-format-v1.md。经济与参赛约束见 docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md；性能历史见 docs/performance-baseline.md。旧迭代报告作为历史证据，不能覆盖当前契约。
+推荐先读 docs/storage-next.md（当前架构决策和交付门槛）、docs/architecture.md、docs/roadmap.md，以及最新迭代报告 docs/iteration-storage-next-native-2026-12-01.md 和格式规范 docs/storage-next-format-v1.md 至 docs/storage-next-format-v3.md。v3 仅适用于显式启用的实验性 hashless range block，不改变默认归档格式；性能历史见 docs/performance-baseline.md。旧迭代报告作为历史证据，不能覆盖当前契约。
 
 历史迭代 `work/run-archive-storage-lab`：单 run 归档与独立字典编码实验，代码提交 `5d05d65`；Ruff、Mypy 和 pytest 187 passed、1 warning。产品 SQLite schema 仍为 v7；字典实验仅对隔离成交表进行物理布局对比，不修改源库。性能结果以当前 CI artifact 为准。尚未实现热库自动清理，不得删除任何唯一原始证据。
 
