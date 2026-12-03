@@ -204,8 +204,10 @@ def _verify_new_locators(
             raise SealError("segmented action locator is missing")
         count = 0
         for participant_id, action_id, sequence in expected:
-            fingerprint = action_locator.action_fingerprint(participant_id, action_id)
-            if sequence not in locator.candidates(fingerprint, limit=4096):
+            fingerprint = action_locator.action_fingerprint(
+                participant_id, action_id, digest_size=locator.fingerprint_bytes,
+            )
+            if not locator.contains(fingerprint, sequence, limit=4096):
                 raise SealError("new segmented action locator differs from source")
             count += 1
         return count
@@ -378,7 +380,9 @@ def extend_sealed_prefix_anchored(
                     if locator_snapshot is None:
                         raise SealError("segmented action locator is missing")
                     rows = sorted(
-                        (action_locator.action_fingerprint(pid, aid), seq)
+                        (action_locator.action_fingerprint(
+                            pid, aid, digest_size=locator_snapshot.fingerprint_bytes,
+                        ), seq)
                         for _, pid, aid, seq in keys
                     )
                     locator_snapshot, _ = locator_snapshot.append(

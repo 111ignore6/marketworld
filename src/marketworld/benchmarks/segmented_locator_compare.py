@@ -19,6 +19,64 @@ from marketworld.storage.packed_locator import PackedLocator, write_locator
 from marketworld.storage.segmented_locator import SegmentedLocator
 
 
+def _membership_screen(rows: int, repeats: int = 5) -> dict[str, Any]:
+    """Compare generic segment scans with sequence-directed exact membership."""
+    # Keep a non-power-of-two append count so the measured snapshot has several
+    # binary-carry segments instead of collapsing into one perfect-tree segment.
+    membership_batch = max(1, (rows + 112) // 113)
+    rng = random.Random(104729)
+    keys = [
+        (rng.getrandbits(32).to_bytes(4, "big"), sequence)
+        for sequence in range(1, rows + 1)
+    ]
+    snapshot = SegmentedLocator(fingerprint_bytes=4)
+    for offset in range(0, rows, membership_batch):
+        chunk = sorted(keys[offset:offset + membership_batch])
+        snapshot, _ = snapshot.append(
+            min(offset + membership_batch, rows), chunk, count=len(chunk),
+        )
+
+    timings: dict[str, list[float]] = {"scan_all_segments": [], "sequence_directed": []}
+    for repeat in range(repeats):
+        order = (
+            ("scan_all_segments", "sequence_directed") if repeat % 2 == 0
+            else ("sequence_directed", "scan_all_segments")
+        )
+        for mode in order:
+            started = time.perf_counter()
+            if mode == "scan_all_segments":
+                exact = all(
+                    sequence in snapshot.candidates(fp, limit=4096)
+                    for fp, sequence in keys
+                )
+            else:
+                exact = all(snapshot.contains(fp, sequence) for fp, sequence in keys)
+            elapsed = time.perf_counter() - started
+            if not exact:
+                raise RuntimeError("segmented locator membership result differs")
+            timings[mode].append(elapsed)
+    medians = {
+        name: sorted(samples)[len(samples) // 2] for name, samples in timings.items()
+    }
+    return {
+        "rows": rows,
+        "batch_rows": membership_batch,
+        "segments": len(snapshot.segments),
+        "fingerprint_bits": snapshot.fingerprint_bytes * 8,
+        "repeats": repeats,
+        "exact_membership": True,
+        "median_seconds": medians,
+        "sequence_directed_speedup": (
+            medians["scan_all_segments"] / medians["sequence_directed"]
+        ),
+        "notes": [
+            "Deterministic 32-bit synthetic fingerprints; collisions remain exact-checked.",
+            "Measures immutable in-memory membership only, not SQLite I/O or sealing.",
+            "The sequence-directed API checks the single segment owning the known sequence.",
+        ],
+    }
+
+
 def compare(root: Path, *, rounds: int = 64, batch: int = 2000) -> dict[str, Any]:
     if not 1 <= rounds <= 128 or not 1 <= batch or rounds * batch > 1_000_000:
         raise ValueError("invalid synthetic workload")
@@ -105,6 +163,7 @@ def compare(root: Path, *, rounds: int = 64, batch: int = 2000) -> dict[str, Any
     result = {
         "rows": rounds * batch, "rounds": rounds, "batch": batch,
         "samples": samples, "sidecar": sidecar,
+        "membership_screen": _membership_screen(rounds * batch),
         "exact_final_rows": True,
         "encoded_write_reduction": 1 - samples["segments"]["encoded_bytes"]
         / samples["rebuild"]["encoded_bytes"],

@@ -66,5 +66,14 @@ def test_compact_fingerprint_segments_preserve_collisions_and_append() -> None:
         tuple(range(1, 66)), (100,),
     )
     assert snapshot.candidates(b"y" * 4) == (100,)
+    assert snapshot.contains(b"x" * 4, 1)
+    assert snapshot.contains(b"x" * 4, 65)
+    assert not snapshot.contains(b"x" * 4, 100)
+    assert snapshot.contains(b"y" * 4, 100)
+    assert not snapshot.contains(b"y" * 4, 131)
     with pytest.raises(ValueError):
         snapshot.append(131, [(b"z" * 8, 131)], count=1)
+    with pytest.raises(ValueError):
+        snapshot.contains(b"x" * 8, 1)
+    with pytest.raises(ValueError):
+        snapshot.contains(b"x" * 4, True)

@@ -497,6 +497,10 @@ class EvidenceReader:
         binary_locator = self._binary_locator()
         fingerprint = self._action_fingerprint(participant_id, action_id)
         if binary_locator is not None:
+            if isinstance(binary_locator, SegmentedLocator):
+                return binary_locator.contains(
+                    fingerprint, sequence, limit=MAX_COLLISION_BUCKET,
+                )
             return sequence in binary_locator.candidates(
                 fingerprint, limit=MAX_COLLISION_BUCKET,
             )
@@ -527,6 +531,14 @@ class EvidenceReader:
         binary_locator = self._binary_locator()
         if binary_locator is not None:
             if sealed:
+                if isinstance(binary_locator, SegmentedLocator):
+                    return all(
+                        binary_locator.contains(
+                            self._action_fingerprint(pid, aid), sequence,
+                            limit=MAX_COLLISION_BUCKET,
+                        )
+                        for pid, aid, sequence in keys
+                    )
                 return all(
                     sequence in binary_locator.candidates(
                         self._action_fingerprint(pid, aid),

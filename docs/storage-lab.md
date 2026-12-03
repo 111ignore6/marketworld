@@ -302,14 +302,40 @@ The next high-upside index candidate is a minimal perfect hash function
 (MPHF), especially the Rust [PtrHash implementation](https://github.com/RagnarGrootKoerkamp/PTRHash).
 Its repository reports 2.15–3.00 bits per key for selected query/build
 variants; these are upstream measurements, not MarketWorld results. An MPHF
-can map an immutable key set to dense slots, but an absent key can still map to
-a valid slot. MarketWorld must retain exact identity comparison against the
-event evidence after every possible lookup. The existing range/segment
-compaction also means merge rebuild time and cumulative write amplification
-must be measured alongside bytes, collision behavior and P95/P99 lookup cost.
+maps an immutable key set to dense slots, but an absent key can still map to a
+valid slot. A MarketWorld design must preserve exact comparison with original
+event evidence. It also needs a slot-to-sequence permutation and some way to
+reject most absent keys before reading their evidence. A 24-bit tag plus packed
+17-bit sequence would already cost 41 bits/key before the MPHF directory and
+metadata, versus 56 bits/key for the current 32-bit fingerprint plus 24-bit
+sequence at 128k rows; the possible locator saving is meaningful, but the
+expected whole-file saving is much smaller. Shorter tags reduce bytes while
+increasing absent-key evidence probes. The segment merge schedule also means
+construction time, cumulative write amplification, and P95/P99 lookups matter
+as much as the static size.
 
-This is a research candidate only: the current Windows host has no `rustc` or
-`cargo`, so no local prototype or production dependency was added. The project
-will first test a bounded per-segment prototype in hosted CI and compare its
-full lifecycle with the existing exact 32-bit fingerprint locator. MPHF
-behavior for absent keys is documented by the [BBHash project](https://github.com/rizkg/BBHash#querying-keys-that-are-not-in-the-input-set); original-key verification remains mandatory.
+This remains a research candidate: the current Windows host has no `rustc` or
+`cargo`, and no production dependency or format was added. Any prototype must
+measure MarketWorld keys, tag widths, absent-key probes, exact identity checks,
+serialization validation, cross-platform persistence, and binary-carry merge
+costs against V13. The general absent-key behavior is documented by the
+[BBHash project](https://github.com/rizkg/BBHash#querying-keys-that-are-not-in-the-input-set);
+exact original-key verification remains mandatory.
+
+### Sequence-directed segmented-locator verification (2026-12-03)
+
+Anchored V13 extension and recovery already know the exact action sequence they
+are verifying. They now binary-search the bounded segment directory by sequence
+and probe only that segment; V13's 32-bit fingerprint width is also carried
+through both append construction and source comparison. Before this fix, the
+anchored path used the default 64-bit digest while appending and searching the
+32-bit V13 layout, so this path could fail before certifying a new suffix.
+
+The extended deterministic in-memory screen used 128,000 rows, 113 append
+batches, 4 segments, 32-bit fingerprints, and 5 alternating repeats. Both paths
+returned exact membership for every key. Median lookup time fell from 3.155 s
+when scanning all segments to 1.065 s when routing by known sequence (2.96x).
+This excludes SQLite I/O, block decoding, and full sealing, so it is a locator
+substep result only. The report is
+[machine-readable](storage-lab-segmented-locator-20261203.json); the existing
+command reproduces it with `--rounds 64 --batch 2000`.

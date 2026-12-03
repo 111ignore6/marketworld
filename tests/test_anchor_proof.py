@@ -12,7 +12,10 @@ import pytest
 from marketworld.benchmarks.profile import run_profile
 from marketworld.storage.anchor_proof import build_block_inclusion, verify_block_inclusion
 from marketworld.storage.compact_locator import RANGE_LOCATOR_SQL, prepare_locator_range_index
-from marketworld.storage.hybrid_anchored import _verify_new_locators
+from marketworld.storage.hybrid_anchored import (
+    _verify_new_locators,
+    extend_sealed_prefix_anchored,
+)
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.incremental_anchor import create_incremental_anchor
 from marketworld.storage.sealed_catalog import FIELDS
@@ -63,6 +66,33 @@ def test_block_proofs_cover_all_peaks_and_authenticate_payload(tmp_path: Path) -
                 verify_block_inclusion(replace(block, run_id="other"), proof, token, key=KEY)
     with pytest.raises(SealError):
         build_block_inclusion(reversed(blocks[:4]), 2, token, key=KEY)
+
+
+def test_anchored_v13_extension_verifies_32_bit_locators(tmp_path: Path) -> None:
+    from marketworld.storage.hybrid_recovery import recover_hybrid
+    from marketworld.storage.incremental_anchor import decode_anchor
+
+    source, candidate = tmp_path / "source.db", tmp_path / "candidate.db"
+    run_profile(source, pairs=20)
+    build_hybrid_direct(
+        source, candidate, RUN, through_sequence=8, compact=True,
+        segmented_locator=True, block_rows=4,
+    )
+    token = create_incremental_anchor(source, candidate, RUN, key=KEY)
+    anchor = decode_anchor(token, KEY)
+    assert anchor.version == 13
+
+    extended = extend_sealed_prefix_anchored(
+        source, candidate, RUN, through_sequence=20,
+        anchor_token=token, key=KEY, block_rows=4,
+    )
+
+    next_token = extended["anchor_token"]
+    assert isinstance(next_token, bytes)
+    assert extended["version"] == 13
+    assert extended["verified_suffix_rows"] == 12
+    assert decode_anchor(next_token, KEY).through_sequence == 20
+    assert recover_hybrid(candidate)["verified"] is True
 
 def test_external_anchor_compare_and_replace(tmp_path: Path) -> None:
     from marketworld.storage.anchor_state import load_anchor, publish_anchor

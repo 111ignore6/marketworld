@@ -140,6 +140,28 @@ class SegmentedLocator:
                 raise ValueError("segmented locator collision budget exceeded")
         return tuple(result)
 
+    def contains(self, fp: builtins.bytes, sequence: int, *, limit: int = 4096) -> bool:
+        """Check a known key/sequence pair in only its owning immutable segment."""
+        if (
+            type(fp) is not builtins.bytes or len(fp) != self.fingerprint_bytes
+            or type(sequence) is not int or type(limit) is not int
+            or not 1 <= limit <= 4096
+        ):
+            raise ValueError("invalid segmented locator membership query")
+        if sequence < 1 or sequence > self.through:
+            return False
+        low, high = 0, len(self.segments)
+        while low < high:
+            middle = (low + high) // 2
+            if self.segments[middle].last < sequence:
+                low = middle + 1
+            else:
+                high = middle
+        if low == len(self.segments) or self.segments[low].first > sequence:
+            raise ValueError("segmented locator has a sequence coverage gap")
+        segment = self.segments[low]
+        return sequence in segment.candidates(fp, limit=limit)
+
 
     def candidates_many(
         self, fingerprints: Sequence[builtins.bytes], *, limit: int = 64,

@@ -53,3 +53,15 @@
 - 包含 V5 范围编码和当前 locator 的认证 [47056502676](https://github.com/111ignore6/marketworld/actions/runs/47056502676) 已启动。Ubuntu 两个作业在 Ruff/Mypy 步骤失败，因为此矩阵位于修复 Linux `ctypes` 类型存根错误之前的 `778a498`；Windows short/long 仍在封存认证中。此次 Linux 失败不能视为 V5 存储结果，也没有把旧 V3 数字移作 V5 认证结论。
 - 本机最新资源复核为可用内存约 2.76 GiB、D: 剩余约 93.5 GiB；仅运行了 10k 级只读存储筛选，没有在本机启动百万级数据库复制。
 - 新技术候选新增 MPHF/PtrHash 研究方向；当前 Windows 会话缺少 Rust 工具链，因此未编译或引入依赖。仍需先在 CI 比较空间、构建与合并写放大、精确缺失键验证及 P95/P99，再决定是否采用。
+
+## 本轮继续研发（2026-12-03）
+
+- 修复 anchored V13 32 位 locator 增量路径：追加和对照校验都按已加载 locator 的指纹宽度计算；已知序号的 membership 先二分定位所属段，再只搜索该段。之前这条路径会把 8 字节默认指纹交给 4 字节 V13 locator，并且校验每项时扫描全部段。
+- 扩展可复现 segmented locator screen：128,000 行、113 个追加批次、4 段、32 位确定性合成指纹，5 次交替重复。已知序号路径中位数 1.065 秒，全段扫描 3.155 秒，提速 2.96 倍；两者逐项返回精确相同。该微基准不含 SQLite、块解码或完整封存，不能作为端到端性能结论。机器报告见 [`storage-lab-segmented-locator-20261203.json`](storage-lab-segmented-locator-20261203.json)。
+- 新增 V13 anchored 追加集成回归；针对定向测试 14 项通过。当前代码的全量 Windows 测试为 **628 passed、22 skipped、1 warning，71.63 秒**；Ruff 与 Mypy 通过。22 个跳过项均因本机未构建 Rust 扩展；唯一警告仍是 Starlette/HTTPX 弃用提示。
+- 新技术筛选继续考虑 PtrHash/MPHF，但没有照搬上游 bits/key 指标。随机序号映射还需维护 slot→sequence 置换；未收录键仍须做原始身份精确核对。以 128k 序号宽度估算，24 位指纹标签加 17 位序号需 41 bits/key，加入 MPHF 本体、序列化校验和证据读取后收益会进一步缩小。下一步只有通过实际键分布、缺失键负载、合并写放大及尾延迟对照，才考虑做格式候选。
+- 本机硬件复核：Intel i5-13500H，12 核/16 线程；测试期间可用内存约 2.20 GiB，D: 剩余约 86.98 GiB。没有在本机启动百万行数据库副本。
+- GitHub 认证方面，V5 旧提交 `778a498` 的两个 Windows 百万级封存作业仍在执行；Linux 作业在旧 `ctypes` 类型问题处停止。修复提交 `07a16e0` 的新四平台/ID 矩阵已排队等待旧矩阵结束；该新矩阵才覆盖类型修复后的 V5 Linux 数据。新增 anchored 专项 Windows/Linux 验证也已登记，当前尚无 CI 通过结论。
+- 对 PtrHash 的初步技术考察依据其当前 Rust 文档与仓库：上游列出 CompactPtrHash 约 2.15 bits/key，并采用 MIT 许可；这不是 MarketWorld 的实测。关键限制是 MPHF 对未收录键也可能返回合法槽，必须继续做证据精确检查。[PtrHash 文档](https://docs.rs/ptr_hash/latest/ptr_hash/)；[PtrHash 许可与仓库说明](https://github.com/RagnarGrootKoerkamp/PTRHash)。
+
+代码提交：`2568124faf8f4a98f443e56c10749c06a570e4a8`（`perf(storage): route locator checks by sequence`）。该提交只修复并加速 V13 anchored locator 校验，不改变持久化格式，不改变 SQLite durability，也不把 V13 提升为权威存储。V10/V11/V13 的百万级 80% 文件族减量与 1 GB 工作区认证仍未完成。

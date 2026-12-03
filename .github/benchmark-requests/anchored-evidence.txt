@@ -1,1 +1,2 @@
 2026-12-02: explicitly verify pending anchored evidence, frontier and recovery projection candidates; existing synthetic defaults only.
+2026-12-03: re-certify anchored V13 32-bit locator append and exact membership after fixing digest-width propagation and sequence-directed segment lookup; run the existing Windows/Linux proofs, growth, frontier, and recovery-projection comparisons.

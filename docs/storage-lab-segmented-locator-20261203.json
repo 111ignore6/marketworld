@@ -1,0 +1,954 @@
+{
+  "rows": 128000,
+  "rounds": 64,
+  "batch": 2000,
+  "samples": {
+    "rebuild": {
+      "encoded_bytes": 40611200,
+      "wall_seconds": 3.856653099996038,
+      "steps": [
+        {
+          "round": 1,
+          "encoded_bytes": 19050,
+          "retained_bytes": 19050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.0012817999813705683
+        },
+        {
+          "round": 2,
+          "encoded_bytes": 37050,
+          "retained_bytes": 37050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.002461099997162819
+        },
+        {
+          "round": 3,
+          "encoded_bytes": 55050,
+          "retained_bytes": 55050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.00427299999864772
+        },
+        {
+          "round": 4,
+          "encoded_bytes": 73050,
+          "retained_bytes": 73050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.004774500033818185
+        },
+        {
+          "round": 5,
+          "encoded_bytes": 91050,
+          "retained_bytes": 91050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.005793399992398918
+        },
+        {
+          "round": 6,
+          "encoded_bytes": 109050,
+          "retained_bytes": 109050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.007854999974370003
+        },
+        {
+          "round": 7,
+          "encoded_bytes": 127050,
+          "retained_bytes": 127050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.008866099989973009
+        },
+        {
+          "round": 8,
+          "encoded_bytes": 145050,
+          "retained_bytes": 145050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.011061199998948723
+        },
+        {
+          "round": 9,
+          "encoded_bytes": 163050,
+          "retained_bytes": 163050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.01257150003220886
+        },
+        {
+          "round": 10,
+          "encoded_bytes": 181050,
+          "retained_bytes": 181050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.012433899973984808
+        },
+        {
+          "round": 11,
+          "encoded_bytes": 199050,
+          "retained_bytes": 199050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.014930700010154396
+        },
+        {
+          "round": 12,
+          "encoded_bytes": 217050,
+          "retained_bytes": 217050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.01821479998761788
+        },
+        {
+          "round": 13,
+          "encoded_bytes": 235050,
+          "retained_bytes": 235050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.020032299973536283
+        },
+        {
+          "round": 14,
+          "encoded_bytes": 253050,
+          "retained_bytes": 253050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.021596200007479638
+        },
+        {
+          "round": 15,
+          "encoded_bytes": 271050,
+          "retained_bytes": 271050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.023849899997003376
+        },
+        {
+          "round": 16,
+          "encoded_bytes": 289050,
+          "retained_bytes": 289050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.025930000003427267
+        },
+        {
+          "round": 17,
+          "encoded_bytes": 307050,
+          "retained_bytes": 307050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.02780669997446239
+        },
+        {
+          "round": 18,
+          "encoded_bytes": 325050,
+          "retained_bytes": 325050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.027928600029554218
+        },
+        {
+          "round": 19,
+          "encoded_bytes": 343050,
+          "retained_bytes": 343050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.028445599949918687
+        },
+        {
+          "round": 20,
+          "encoded_bytes": 361050,
+          "retained_bytes": 361050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.03031339996960014
+        },
+        {
+          "round": 21,
+          "encoded_bytes": 379050,
+          "retained_bytes": 379050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.038802399998530746
+        },
+        {
+          "round": 22,
+          "encoded_bytes": 397050,
+          "retained_bytes": 397050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.0597262000082992
+        },
+        {
+          "round": 23,
+          "encoded_bytes": 415050,
+          "retained_bytes": 415050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.03784950001863763
+        },
+        {
+          "round": 24,
+          "encoded_bytes": 433050,
+          "retained_bytes": 433050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.05345170001965016
+        },
+        {
+          "round": 25,
+          "encoded_bytes": 451050,
+          "retained_bytes": 451050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.05085259996121749
+        },
+        {
+          "round": 26,
+          "encoded_bytes": 469050,
+          "retained_bytes": 469050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.0424879000056535
+        },
+        {
+          "round": 27,
+          "encoded_bytes": 487050,
+          "retained_bytes": 487050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.045345199992880225
+        },
+        {
+          "round": 28,
+          "encoded_bytes": 505050,
+          "retained_bytes": 505050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.04614029999356717
+        },
+        {
+          "round": 29,
+          "encoded_bytes": 523050,
+          "retained_bytes": 523050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.05069139995612204
+        },
+        {
+          "round": 30,
+          "encoded_bytes": 541050,
+          "retained_bytes": 541050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.05067369999596849
+        },
+        {
+          "round": 31,
+          "encoded_bytes": 559050,
+          "retained_bytes": 559050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.05639909999445081
+        },
+        {
+          "round": 32,
+          "encoded_bytes": 577050,
+          "retained_bytes": 577050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.05361780000384897
+        },
+        {
+          "round": 33,
+          "encoded_bytes": 661050,
+          "retained_bytes": 661050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.05529980000574142
+        },
+        {
+          "round": 34,
+          "encoded_bytes": 681050,
+          "retained_bytes": 681050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.05872229998931289
+        },
+        {
+          "round": 35,
+          "encoded_bytes": 701050,
+          "retained_bytes": 701050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.058178899984341115
+        },
+        {
+          "round": 36,
+          "encoded_bytes": 721050,
+          "retained_bytes": 721050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.07113900000695139
+        },
+        {
+          "round": 37,
+          "encoded_bytes": 741050,
+          "retained_bytes": 741050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.06426329998066649
+        },
+        {
+          "round": 38,
+          "encoded_bytes": 761050,
+          "retained_bytes": 761050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.07146369997644797
+        },
+        {
+          "round": 39,
+          "encoded_bytes": 781050,
+          "retained_bytes": 781050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.07241339999018237
+        },
+        {
+          "round": 40,
+          "encoded_bytes": 801050,
+          "retained_bytes": 801050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.06927400000859052
+        },
+        {
+          "round": 41,
+          "encoded_bytes": 821050,
+          "retained_bytes": 821050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.07707780000055209
+        },
+        {
+          "round": 42,
+          "encoded_bytes": 841050,
+          "retained_bytes": 841050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.07733419997384772
+        },
+        {
+          "round": 43,
+          "encoded_bytes": 861050,
+          "retained_bytes": 861050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.07569100003456697
+        },
+        {
+          "round": 44,
+          "encoded_bytes": 881050,
+          "retained_bytes": 881050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.08447519998298958
+        },
+        {
+          "round": 45,
+          "encoded_bytes": 901050,
+          "retained_bytes": 901050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.07961700001033023
+        },
+        {
+          "round": 46,
+          "encoded_bytes": 921050,
+          "retained_bytes": 921050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.08346049999818206
+        },
+        {
+          "round": 47,
+          "encoded_bytes": 941050,
+          "retained_bytes": 941050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.08307809999678284
+        },
+        {
+          "round": 48,
+          "encoded_bytes": 961050,
+          "retained_bytes": 961050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.08577290002722293
+        },
+        {
+          "round": 49,
+          "encoded_bytes": 981050,
+          "retained_bytes": 981050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.09284449997358024
+        },
+        {
+          "round": 50,
+          "encoded_bytes": 1001050,
+          "retained_bytes": 1001050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.08953210001345724
+        },
+        {
+          "round": 51,
+          "encoded_bytes": 1021050,
+          "retained_bytes": 1021050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.10070540005108342
+        },
+        {
+          "round": 52,
+          "encoded_bytes": 1041050,
+          "retained_bytes": 1041050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.09899710002355278
+        },
+        {
+          "round": 53,
+          "encoded_bytes": 1061050,
+          "retained_bytes": 1061050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.10012670001015067
+        },
+        {
+          "round": 54,
+          "encoded_bytes": 1081050,
+          "retained_bytes": 1081050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.1047398999799043
+        },
+        {
+          "round": 55,
+          "encoded_bytes": 1101050,
+          "retained_bytes": 1101050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.10605130001204088
+        },
+        {
+          "round": 56,
+          "encoded_bytes": 1121050,
+          "retained_bytes": 1121050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.10326110001187772
+        },
+        {
+          "round": 57,
+          "encoded_bytes": 1141050,
+          "retained_bytes": 1141050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.11071939999237657
+        },
+        {
+          "round": 58,
+          "encoded_bytes": 1161050,
+          "retained_bytes": 1161050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.10889249999308959
+        },
+        {
+          "round": 59,
+          "encoded_bytes": 1181050,
+          "retained_bytes": 1181050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.11094820004655048
+        },
+        {
+          "round": 60,
+          "encoded_bytes": 1201050,
+          "retained_bytes": 1201050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.11550180002814159
+        },
+        {
+          "round": 61,
+          "encoded_bytes": 1221050,
+          "retained_bytes": 1221050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.12473169999429956
+        },
+        {
+          "round": 62,
+          "encoded_bytes": 1241050,
+          "retained_bytes": 1241050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.13094100001035258
+        },
+        {
+          "round": 63,
+          "encoded_bytes": 1261050,
+          "retained_bytes": 1261050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.15403729997342452
+        },
+        {
+          "round": 64,
+          "encoded_bytes": 1281050,
+          "retained_bytes": 1281050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.13866029999917373
+        }
+      ],
+      "retained_bytes": 1281050
+    },
+    "segments": {
+      "encoded_bytes": 8325350,
+      "wall_seconds": 1.1970151999848895,
+      "steps": [
+        {
+          "round": 1,
+          "encoded_bytes": 19050,
+          "retained_bytes": 19050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.0014764000079594553
+        },
+        {
+          "round": 2,
+          "encoded_bytes": 56100,
+          "retained_bytes": 37050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.006544100004248321
+        },
+        {
+          "round": 3,
+          "encoded_bytes": 19050,
+          "retained_bytes": 56100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.001373699982650578
+        },
+        {
+          "round": 4,
+          "encoded_bytes": 129150,
+          "retained_bytes": 73050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.0175557000329718
+        },
+        {
+          "round": 5,
+          "encoded_bytes": 19050,
+          "retained_bytes": 92100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.001526600040961057
+        },
+        {
+          "round": 6,
+          "encoded_bytes": 56100,
+          "retained_bytes": 110100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.007717100030276924
+        },
+        {
+          "round": 7,
+          "encoded_bytes": 19050,
+          "retained_bytes": 129150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.0016807999927550554
+        },
+        {
+          "round": 8,
+          "encoded_bytes": 274200,
+          "retained_bytes": 145050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.03626369999255985
+        },
+        {
+          "round": 9,
+          "encoded_bytes": 19050,
+          "retained_bytes": 164100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.0017638999852351844
+        },
+        {
+          "round": 10,
+          "encoded_bytes": 56100,
+          "retained_bytes": 182100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.008136900025419891
+        },
+        {
+          "round": 11,
+          "encoded_bytes": 19050,
+          "retained_bytes": 201150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.0015964999911375344
+        },
+        {
+          "round": 12,
+          "encoded_bytes": 129150,
+          "retained_bytes": 218100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.019315400044433773
+        },
+        {
+          "round": 13,
+          "encoded_bytes": 19050,
+          "retained_bytes": 237150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.0018720000516623259
+        },
+        {
+          "round": 14,
+          "encoded_bytes": 56100,
+          "retained_bytes": 255150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.008436699979938567
+        },
+        {
+          "round": 15,
+          "encoded_bytes": 19050,
+          "retained_bytes": 274200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.0016500999918207526
+        },
+        {
+          "round": 16,
+          "encoded_bytes": 563250,
+          "retained_bytes": 289050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.07960009999806061
+        },
+        {
+          "round": 17,
+          "encoded_bytes": 19050,
+          "retained_bytes": 308100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.0016400999738834798
+        },
+        {
+          "round": 18,
+          "encoded_bytes": 56100,
+          "retained_bytes": 326100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.007094500004313886
+        },
+        {
+          "round": 19,
+          "encoded_bytes": 19050,
+          "retained_bytes": 345150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.0014828000566922128
+        },
+        {
+          "round": 20,
+          "encoded_bytes": 129150,
+          "retained_bytes": 362100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.017216000007465482
+        },
+        {
+          "round": 21,
+          "encoded_bytes": 19050,
+          "retained_bytes": 381150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.0013828999944962561
+        },
+        {
+          "round": 22,
+          "encoded_bytes": 56100,
+          "retained_bytes": 399150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.007627999992109835
+        },
+        {
+          "round": 23,
+          "encoded_bytes": 19050,
+          "retained_bytes": 418200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.001755500037688762
+        },
+        {
+          "round": 24,
+          "encoded_bytes": 274200,
+          "retained_bytes": 434100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.04095579998102039
+        },
+        {
+          "round": 25,
+          "encoded_bytes": 19050,
+          "retained_bytes": 453150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.0018081999733112752
+        },
+        {
+          "round": 26,
+          "encoded_bytes": 56100,
+          "retained_bytes": 471150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.00803749996703118
+        },
+        {
+          "round": 27,
+          "encoded_bytes": 19050,
+          "retained_bytes": 490200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.0020798000041395426
+        },
+        {
+          "round": 28,
+          "encoded_bytes": 129150,
+          "retained_bytes": 507150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.020244200015440583
+        },
+        {
+          "round": 29,
+          "encoded_bytes": 19050,
+          "retained_bytes": 526200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.0020590000203810632
+        },
+        {
+          "round": 30,
+          "encoded_bytes": 56100,
+          "retained_bytes": 544200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.007056400005239993
+        },
+        {
+          "round": 31,
+          "encoded_bytes": 19050,
+          "retained_bytes": 563250,
+          "segments": 5,
+          "build_and_admission_seconds": 0.0016803000471554697
+        },
+        {
+          "round": 32,
+          "encoded_bytes": 1140300,
+          "retained_bytes": 577050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.17940809996798635
+        },
+        {
+          "round": 33,
+          "encoded_bytes": 19050,
+          "retained_bytes": 596100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.0017392000299878418
+        },
+        {
+          "round": 34,
+          "encoded_bytes": 56100,
+          "retained_bytes": 614100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.00848810002207756
+        },
+        {
+          "round": 35,
+          "encoded_bytes": 19050,
+          "retained_bytes": 633150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.002066300017759204
+        },
+        {
+          "round": 36,
+          "encoded_bytes": 129150,
+          "retained_bytes": 650100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.020531799993477762
+        },
+        {
+          "round": 37,
+          "encoded_bytes": 19050,
+          "retained_bytes": 669150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.001338500005658716
+        },
+        {
+          "round": 38,
+          "encoded_bytes": 56100,
+          "retained_bytes": 687150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.00687609997112304
+        },
+        {
+          "round": 39,
+          "encoded_bytes": 19050,
+          "retained_bytes": 706200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.001676499960012734
+        },
+        {
+          "round": 40,
+          "encoded_bytes": 274200,
+          "retained_bytes": 722100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.04286590003175661
+        },
+        {
+          "round": 41,
+          "encoded_bytes": 19050,
+          "retained_bytes": 741150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.001493800024036318
+        },
+        {
+          "round": 42,
+          "encoded_bytes": 56100,
+          "retained_bytes": 759150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.00766730000032112
+        },
+        {
+          "round": 43,
+          "encoded_bytes": 19050,
+          "retained_bytes": 778200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.0014539000112563372
+        },
+        {
+          "round": 44,
+          "encoded_bytes": 129150,
+          "retained_bytes": 795150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.020890199986752123
+        },
+        {
+          "round": 45,
+          "encoded_bytes": 19050,
+          "retained_bytes": 814200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.0017567999893799424
+        },
+        {
+          "round": 46,
+          "encoded_bytes": 56100,
+          "retained_bytes": 832200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.007371500018052757
+        },
+        {
+          "round": 47,
+          "encoded_bytes": 19050,
+          "retained_bytes": 851250,
+          "segments": 5,
+          "build_and_admission_seconds": 0.0020958000095561147
+        },
+        {
+          "round": 48,
+          "encoded_bytes": 563250,
+          "retained_bytes": 866100,
+          "segments": 2,
+          "build_and_admission_seconds": 0.0885613999562338
+        },
+        {
+          "round": 49,
+          "encoded_bytes": 19050,
+          "retained_bytes": 885150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.0013782999594695866
+        },
+        {
+          "round": 50,
+          "encoded_bytes": 56100,
+          "retained_bytes": 903150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.00742280000122264
+        },
+        {
+          "round": 51,
+          "encoded_bytes": 19050,
+          "retained_bytes": 922200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.0013707000180147588
+        },
+        {
+          "round": 52,
+          "encoded_bytes": 129150,
+          "retained_bytes": 939150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.021489500009920448
+        },
+        {
+          "round": 53,
+          "encoded_bytes": 19050,
+          "retained_bytes": 958200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.0019679999677464366
+        },
+        {
+          "round": 54,
+          "encoded_bytes": 56100,
+          "retained_bytes": 976200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.008260099973995239
+        },
+        {
+          "round": 55,
+          "encoded_bytes": 19050,
+          "retained_bytes": 995250,
+          "segments": 5,
+          "build_and_admission_seconds": 0.0013310000067576766
+        },
+        {
+          "round": 56,
+          "encoded_bytes": 274200,
+          "retained_bytes": 1011150,
+          "segments": 3,
+          "build_and_admission_seconds": 0.03984030004357919
+        },
+        {
+          "round": 57,
+          "encoded_bytes": 19050,
+          "retained_bytes": 1030200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.002273000020068139
+        },
+        {
+          "round": 58,
+          "encoded_bytes": 56100,
+          "retained_bytes": 1048200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.0067687000264413655
+        },
+        {
+          "round": 59,
+          "encoded_bytes": 19050,
+          "retained_bytes": 1067250,
+          "segments": 5,
+          "build_and_admission_seconds": 0.0015018999692983925
+        },
+        {
+          "round": 60,
+          "encoded_bytes": 129150,
+          "retained_bytes": 1084200,
+          "segments": 4,
+          "build_and_admission_seconds": 0.017852699966169894
+        },
+        {
+          "round": 61,
+          "encoded_bytes": 19050,
+          "retained_bytes": 1103250,
+          "segments": 5,
+          "build_and_admission_seconds": 0.0013898999895900488
+        },
+        {
+          "round": 62,
+          "encoded_bytes": 56100,
+          "retained_bytes": 1121250,
+          "segments": 5,
+          "build_and_admission_seconds": 0.008808800019323826
+        },
+        {
+          "round": 63,
+          "encoded_bytes": 19050,
+          "retained_bytes": 1140300,
+          "segments": 6,
+          "build_and_admission_seconds": 0.0015305000124499202
+        },
+        {
+          "round": 64,
+          "encoded_bytes": 2421350,
+          "retained_bytes": 1281050,
+          "segments": 1,
+          "build_and_admission_seconds": 0.3572598000173457
+        }
+      ],
+      "retained_bytes": 1281050
+    }
+  },
+  "sidecar": {
+    "publication_seconds": 0.3523033998790197,
+    "final_load_seconds": 0.024119799956679344,
+    "final_database_bytes": 1294336,
+    "post_commit_database_bytes_peak": 1294336
+  },
+  "membership_screen": {
+    "rows": 128000,
+    "batch_rows": 1133,
+    "segments": 4,
+    "fingerprint_bits": 32,
+    "repeats": 5,
+    "exact_membership": true,
+    "median_seconds": {
+      "scan_all_segments": 3.1549635999836028,
+      "sequence_directed": 1.0654030000441708
+    },
+    "sequence_directed_speedup": 2.9612865740501957,
+    "notes": [
+      "Deterministic 32-bit synthetic fingerprints; collisions remain exact-checked.",
+      "Measures immutable in-memory membership only, not SQLite I/O or sealing.",
+      "The sequence-directed API checks the single segment owning the known sequence."
+    ]
+  },
+  "exact_final_rows": true,
+  "encoded_write_reduction": 0.7949986703175479,
+  "algorithm_speedup": 3.221891501498663,
+  "python": "3.12.0",
+  "sqlite": "3.42.0",
+  "platform": "Windows",
+  "notes": [
+    "One deterministic synthetic sample per arm; generation excluded.",
+    "Logical encoder output, NOT physical disk write amplification.",
+    "Publication reads retained segments and separately authenticates the snapshot.",
+    "Database length sampled after commits; rollback journal peaks not measured.",
+    "All files in the isolated temporary directory are disposable derived data."
+  ]
+}

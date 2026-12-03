@@ -872,3 +872,21 @@ million-action cross-platform acceptance. Next: run the complete workload
 matrix on Windows/Linux, measure collision distributions and lookup tails at
 scale, and keep 32-bit locator adoption only if the exact-recovery and resource
 gates pass. V8 remains the production reference during that review.
+
+### Anchored V13 locator verification follow-up (2026-12-03)
+
+Anchored extension verifies newly written locator entries against source
+evidence. The V13 format uses 32-bit fingerprints, so its append and verification
+paths must use the width carried by the admitted segment set; using the default
+64-bit fingerprint could reject valid V13 additions. When the source row
+provides the sequence, verification now binary-searches the segment directory
+and probes only the owning segment. Recovery's sealed-key batch check and the
+reader's exact locator membership helper use the same sequence-directed path.
+Fingerprint matches remain hints; exact original-ID comparison remains part of
+action reads.
+
+The 128,000-row, 32-bit in-memory screen retained exact results across four
+segments and measured a 2.96x median membership speedup over scanning all
+segments (five alternating repeats). It excludes database I/O and evidence
+decoding. See [the screen report](storage-lab-segmented-locator-20261203.json)
+and [the storage lab decision](storage-lab.md#sequence-directed-segmented-locator-verification-2026-12-03).
