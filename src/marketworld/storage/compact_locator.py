@@ -46,7 +46,7 @@ RUN_SLOT_ROWS_DDL = """CREATE TABLE sealed_action_fingerprint_rows (
 # V16 is the canonical single-run shape: ownership comes from the database's
 # one-run metadata and is not repeated in each locator row or compatibility view.
 SINGLE_RUN_ROW_LOCATOR_DDL = """CREATE TABLE sealed_action_fingerprint_single (
-    fingerprint BLOB NOT NULL CHECK(length(fingerprint)=8),
+    fingerprint BLOB NOT NULL CHECK(length(fingerprint)=4),
     sequence INTEGER NOT NULL CHECK(sequence>0),
     PRIMARY KEY(fingerprint,sequence)
 ) WITHOUT ROWID"""

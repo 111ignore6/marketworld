@@ -253,6 +253,7 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
     assert (tmp_path / "online-storage" / "online-v16.sqlite3").is_file()
     assert report["arms"]["v16"]["schema_version"] == 16
     assert report["arms"]["v16"]["single_run_row_locator"] is True
+    assert report["arms"]["v16"]["locator_fingerprint_bits"] == 32
     assert report["arms"]["v16"]["range_block_version_6_count"] > 0
     assert report["arms"]["v16"]["exact_independent_v8_state_match"] is True
     with sqlite3.connect(tmp_path / "online-storage" / "online-v16.sqlite3") as db:

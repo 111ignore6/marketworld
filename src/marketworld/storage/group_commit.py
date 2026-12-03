@@ -189,10 +189,7 @@ class GroupWriter:
                 with self._store.transaction() as db:
                     self._require_owned_snapshot()
                     reader = self._store._reader(self._run_id)
-                    if reader.version in (
-                        action_locator.RUN_SLOT_LOCATOR_VERSION,
-                        action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION,
-                    ):
+                    if action_locator.locator_uses_run_id_elided_ranges(reader.version):
                         omit_chain_hashes = True
                         compact_hex_identifiers = True
                     if compact_hex_identifiers and not omit_chain_hashes:

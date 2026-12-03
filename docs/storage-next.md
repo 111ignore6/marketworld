@@ -1021,3 +1021,29 @@ repeat. PtrHash Default/Compact triggered 100,000 exact checks on every crafted
 miss repeat. These are local in-memory index timings; SQLite evidence I/O and
 full file-family savings remain unmeasured, and the Windows/Linux CI run is
 pending.
+
+### Isolated schema 16: single-run row locator
+
+Schema 16 is an opt-in writable experiment, not the normal V10 format and not
+a production promotion. Build a new candidate with
+`marketworld v10 build --single-run-row-locator`; append and seal it through
+the existing V10 gateway and `GroupWriter` APIs. The source is retained, and
+there is no in-place migration or multi-run support.
+
+The candidate must contain exactly one `runs` row and its one matching sealed
+prefix. Its locator is `sealed_action_fingerprint_single(fingerprint BLOB,
+sequence INTEGER)`, with 4-byte BLAKE2b fingerprints, positive sequences, primary key
+`(fingerprint, sequence)`, and `WITHOUT ROWID`. The database-level Run metadata
+owns these rows; the locator stores no Run ID or slot. It has no locator view,
+trigger, foreign key, or secondary index. Reads reject multiple Runs, a
+missing/mismatched prefix, or a rowid table with the otherwise matching
+columns. Original IDs remain in the sealed evidence and are compared after a
+fingerprint hit; collisions do not establish identity.
+
+The locator is a derived, append-only index. Actions such as cancel remain
+timeline evidence and do not mutate or erase locator rows. Independent V8
+rehydration builds a separate target and drops the V16 locator there. The
+candidate has passed local direct/prepared seal and recovery tests; its 100k
+comparison, million-action size gate, Windows/Linux certification, and any
+migration protocol remain pending. Do not select it as the active format until
+those gates and the full recovery checks pass.

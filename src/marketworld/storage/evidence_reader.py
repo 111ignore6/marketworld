@@ -199,11 +199,14 @@ class EvidenceReader:
                     "SELECT run_id FROM sealed_prefix LIMIT 2",
                 ).fetchall()) != ((run_id,),)
                 or tuple(tuple(row) for row in db.execute(
-                    "SELECT name,type FROM pragma_table_list "
+                    "SELECT name,type,wr FROM pragma_table_list "
                     "WHERE name='sealed_action_fingerprint_single'",
-                ).fetchall()) != (("sealed_action_fingerprint_single", "table"),)
+                ).fetchall()) != (("sealed_action_fingerprint_single", "table", 1),)
             ):
-                raise SealError("single-run locator requires one run and its sealed prefix")
+                raise SealError(
+                    "single-run locator requires one run, its sealed prefix, "
+                    "and a WITHOUT ROWID table",
+                )
             columns = tuple(tuple(row) for row in db.execute(
                 'SELECT name,type,"notnull",pk FROM pragma_table_info '
                 "('sealed_action_fingerprint_single') ORDER BY cid",
@@ -297,7 +300,11 @@ class EvidenceReader:
 
     def _action_fingerprint(self, participant_id: str, action_id: str) -> bytes:
         locator = self._binary_locator()
-        digest_size = locator.fingerprint_bytes if locator is not None else 8
+        digest_size = (
+            locator.fingerprint_bytes if locator is not None else
+            action_locator.SINGLE_RUN_ROW_FINGERPRINT_BYTES
+            if self.version == action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION else 8
+        )
         if digest_size == 8:
             return action_locator.action_fingerprint(participant_id, action_id)
         return action_locator.action_fingerprint(

@@ -709,10 +709,7 @@ def _seal_in_transaction(
             or type(reference_trade_order_ids) is not bool):
         raise SealError("invalid seal encoding settings")
     reader = store._reader(run_id)
-    if reader.version in (
-        action_locator.RUN_SLOT_LOCATOR_VERSION,
-        action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION,
-    ):
+    if action_locator.locator_uses_run_id_elided_ranges(reader.version):
         # V15/V16 fix one compact event representation and one locator layout
         # so callers cannot accidentally publish mixed row layouts.
         omit_chain_hashes = True
@@ -749,9 +746,8 @@ def _seal_in_transaction(
                 omit_chain_hashes=omit_chain_hashes,
                 compact_hex_identifiers=compact_hex_identifiers,
                 reference_trade_order_ids=reference_trade_order_ids,
-                omit_run_id=reader.version in (
-                    action_locator.RUN_SLOT_LOCATOR_VERSION,
-                    action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION,
+                omit_run_id=action_locator.locator_uses_run_id_elided_ranges(
+                    reader.version,
                 ),
             )
         else:
@@ -808,7 +804,10 @@ def _seal_in_transaction(
             elif reader.version == action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION:
                 db.executemany(
                     "INSERT INTO sealed_action_fingerprint_single VALUES (?,?)",
-                    ((action_locator.action_fingerprint(pid, aid), seq)
+                    ((action_locator.action_fingerprint(
+                        pid, aid,
+                        digest_size=action_locator.SINGLE_RUN_ROW_FINGERPRINT_BYTES,
+                    ), seq)
                      for _, pid, aid, seq in keys),
                 )
             else:
@@ -899,7 +898,10 @@ def _seal_in_transaction(
         ),
         "locator_fingerprint_bits": (
             locator_snapshot.fingerprint_bytes * 8
-            if locator_snapshot is not None else 0
+            if locator_snapshot is not None else
+            64 if reader.version == action_locator.RUN_SLOT_LOCATOR_VERSION else
+            action_locator.SINGLE_RUN_ROW_FINGERPRINT_BYTES * 8
+            if reader.version == action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION else 0
         ),
         "locator_segment_bytes_written": locator_bytes_written,
         "range_block_version_4_count": range_block_version_4_count,

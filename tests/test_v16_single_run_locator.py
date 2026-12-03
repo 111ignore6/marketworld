@@ -43,6 +43,7 @@ def test_v16_runless_locator_online_crud_recovery_and_rehydration(
         single_run_row_locator=True, reference_trade_order_ids=True,
     )
     assert built["version"] == SINGLE_RUN_ROW_LOCATOR_VERSION
+    assert built["locator_fingerprint_bits"] == 32
     assert built["range_block_version"] == 6
     assert inspect_v10(target)["version"] == SINGLE_RUN_ROW_LOCATOR_VERSION
     assert recover_hybrid(target) == recover_hybrid(baseline)
@@ -61,6 +62,9 @@ def test_v16_runless_locator_online_crud_recovery_and_rehydration(
         assert db.execute(
             "SELECT sql FROM sqlite_master WHERE name='sealed_action_fingerprint_single'",
         ).fetchone()[0].endswith("WITHOUT ROWID")
+        assert "length(fingerprint)=4" in db.execute(
+            "SELECT sql FROM sqlite_master WHERE name='sealed_action_fingerprint_single'",
+        ).fetchone()[0]
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
 
@@ -104,6 +108,10 @@ def test_v16_runless_locator_online_crud_recovery_and_rehydration(
         assert reader.action("seller", "ask-v16") is not None
         assert reader.action("buyer", "missing-v16") is None
         assert reader.locator_count() > 0
+        assert db.execute(
+            "SELECT COUNT(*) FROM sealed_action_fingerprint_single "
+            "WHERE length(fingerprint)<>4",
+        ).fetchone()[0] == 0
         reader.verify_locator_collisions()
         db.rollback()
 
@@ -134,3 +142,102 @@ def test_v16_rejects_second_run_metadata_row(tmp_path: Path) -> None:
         with pytest.raises(SealError, match="single-run locator requires one run"):
             EvidenceReader(db, RUN)
         db.rollback()
+
+
+def test_v16_rejects_rowid_locator_layout(tmp_path: Path) -> None:
+    source = tmp_path / "initial.sqlite3"
+    candidate(tmp_path)
+    v16 = tmp_path / "v16.sqlite3"
+    build_hybrid_direct(
+        source, v16, RUN, through_sequence=1, compact=True,
+        single_run_row_locator=True,
+    )
+    with closing(sqlite3.connect(v16)) as db:
+        rows = db.execute(
+            "SELECT fingerprint,sequence FROM sealed_action_fingerprint_single",
+        ).fetchall()
+        db.execute("DROP TABLE sealed_action_fingerprint_single")
+        db.execute(
+            "CREATE TABLE sealed_action_fingerprint_single ("
+            "fingerprint BLOB NOT NULL CHECK(length(fingerprint)=4),"
+            "sequence INTEGER NOT NULL CHECK(sequence>0),"
+            "PRIMARY KEY(fingerprint,sequence))",
+        )
+        db.executemany(
+            "INSERT INTO sealed_action_fingerprint_single VALUES (?,?)", rows,
+        )
+        db.commit()
+    with closing(sqlite3.connect(v16)) as db:
+        db.execute("BEGIN")
+        with pytest.raises(SealError, match="WITHOUT ROWID table"):
+            EvidenceReader(db, RUN)
+        db.rollback()
+
+
+def test_v16_seal_failure_rolls_back_and_reopens(tmp_path: Path) -> None:
+    source = tmp_path / "initial.sqlite3"
+    _baseline, _buyer, seller = candidate(tmp_path)
+    v16 = tmp_path / "v16.sqlite3"
+    build_hybrid_direct(
+        source, v16, RUN, through_sequence=1, compact=True,
+        single_run_row_locator=True,
+    )
+    ask = Submit(seller, "ask-fault", "ask-fault", "ACME", Side.SELL, 100, 1)
+    with open_group_writer(
+        v16, RUN, required_version=SINGLE_RUN_ROW_LOCATOR_VERSION,
+    ) as writer:
+        writer.commit((ask,))
+        head = writer.checkpoint()
+    state_before = recover_hybrid(v16)["runs"][RUN]["state_fingerprint"]
+    with closing(sqlite3.connect(v16)) as db:
+        before = (
+            db.execute(
+                "SELECT last_sequence,head_hash FROM sealed_prefix WHERE run_id=?",
+                (RUN,),
+            ).fetchone(),
+            db.execute("SELECT COUNT(*) FROM sealed_blocks").fetchone(),
+            db.execute(
+                "SELECT COUNT(*) FROM sealed_action_fingerprint_single",
+            ).fetchone(),
+        )
+        db.execute(
+            "CREATE TRIGGER fail_v16_locator BEFORE INSERT "
+            "ON sealed_action_fingerprint_single BEGIN "
+            "SELECT RAISE(ABORT,'injected V16 locator failure'); END",
+        )
+        db.commit()
+
+    with pytest.raises(sqlite3.IntegrityError, match="injected V16 locator failure"):
+        with open_group_writer(
+            v16, RUN, required_version=SINGLE_RUN_ROW_LOCATOR_VERSION,
+        ) as writer:
+            writer.seal(
+                through_sequence=head, block_rows=2, codec="zstd",
+                reference_trade_order_ids=True,
+            )
+
+    with closing(sqlite3.connect(v16)) as db:
+        after = (
+            db.execute(
+                "SELECT last_sequence,head_hash FROM sealed_prefix WHERE run_id=?",
+                (RUN,),
+            ).fetchone(),
+            db.execute("SELECT COUNT(*) FROM sealed_blocks").fetchone(),
+            db.execute(
+                "SELECT COUNT(*) FROM sealed_action_fingerprint_single",
+            ).fetchone(),
+        )
+        assert after == before
+        db.execute("DROP TRIGGER fail_v16_locator")
+        db.commit()
+
+    assert recover_hybrid(v16)["runs"][RUN]["state_fingerprint"] == state_before
+    with open_group_writer(
+        v16, RUN, required_version=SINGLE_RUN_ROW_LOCATOR_VERSION,
+    ) as writer:
+        report = writer.seal(
+            through_sequence=head, block_rows=2, codec="zstd",
+            reference_trade_order_ids=True,
+        )
+        assert report["verified"] is True
+    assert recover_hybrid(v16)["verified"] is True

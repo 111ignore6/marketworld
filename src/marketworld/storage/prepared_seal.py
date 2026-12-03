@@ -76,10 +76,7 @@ def prepare_seal(
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         reader = EvidenceReader(db, run_id)
-        if reader.version in (
-            action_locator.RUN_SLOT_LOCATOR_VERSION,
-            action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION,
-        ):
+        if action_locator.locator_uses_run_id_elided_ranges(reader.version):
             omit_chain_hashes = True
             compact_hex_identifiers = True
         if compact_hex_identifiers and not omit_chain_hashes:
@@ -100,9 +97,8 @@ def prepare_seal(
                 omit_chain_hashes=omit_chain_hashes,
                 compact_hex_identifiers=compact_hex_identifiers,
                 reference_trade_order_ids=reference_trade_order_ids,
-                omit_run_id=reader.version in (
-                    action_locator.RUN_SLOT_LOCATOR_VERSION,
-                    action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION,
+                omit_run_id=action_locator.locator_uses_run_id_elided_ranges(
+                    reader.version,
                 ),
             )
             weight += block_weight(block)
@@ -137,10 +133,7 @@ def admit_prepared(plan: PreparedSeal, reader: EvidenceReader) -> None:
         or type(plan.reference_trade_order_ids) is not bool
         or (plan.compact_hex_identifiers and not plan.omit_chain_hashes)
         or (plan.reference_trade_order_ids and not plan.compact_hex_identifiers)
-        or (reader.version in (
-            action_locator.RUN_SLOT_LOCATOR_VERSION,
-            action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION,
-        ) and (
+        or (action_locator.locator_uses_run_id_elided_ranges(reader.version) and (
             not plan.omit_chain_hashes or not plan.compact_hex_identifiers
         ))
     ):
@@ -162,9 +155,8 @@ def admit_prepared(plan: PreparedSeal, reader: EvidenceReader) -> None:
             or block.trades_raw_bytes < 0
             or block.version not in (
                 {RUN_ID_ELIDED_VERSION}
-                if reader.version in (
-                    action_locator.RUN_SLOT_LOCATOR_VERSION,
-                    action_locator.SINGLE_RUN_ROW_LOCATOR_VERSION,
+                if action_locator.locator_uses_run_id_elided_ranges(
+                    reader.version,
                 ) else {
                     COMPACT_HEX_VERSION, TRADE_REFERENCE_VERSION,
                     COMPACT_ACTION_HEX_VERSION,

@@ -55,6 +55,18 @@ Replay is semantic verification of the local evidence, not proof of an
 externally anchored archive. The current recovery path fails closed on
 inconsistent receipts or transition results.
 
+### Isolated V16 storage experiment
+
+Schema 16 is an opt-in single-run online Locator candidate. Its derived
+`sealed_action_fingerprint_single` table stores only fingerprint and sequence
+under a composite `WITHOUT ROWID` key; the single Run and sealed prefix in
+database metadata define ownership. It has no per-row owner, compatibility
+view, or locator trigger, and rejects multi-run databases. It remains a
+benchmark candidate: V10 stays the only normal storage route until the same
+durability, exact-evidence, full-recovery, 80% file-family, and Windows/Linux
+scale gates pass. See [Storage Next](storage-next.md#isolated-schema-16-single-run-row-locator)
+for the format and API contract.
+
 ## Versioned state checkpoints
 
 `ExperimentRun.export_state()` and `ExperimentRun.from_state()` implement

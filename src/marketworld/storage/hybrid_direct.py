@@ -65,6 +65,7 @@ def build_hybrid_direct(
     Explicitly limited to one active run; archived-run catalog is preserved.
     The original source is never modified. The old clone/seal path stays available.
     """
+    run_id_elided_locator = run_slot_locator or single_run_row_locator
     if type(run_slot_locator) is bool and run_slot_locator:
         omit_chain_hashes = True
         compact_hex_identifiers = True
@@ -190,7 +191,7 @@ def build_hybrid_direct(
                         reference_trade_order_ids=reference_trade_order_ids,
                         identity_sink=locator_keys
                         if segmented_locator or kway_locator_fanout is not None else None,
-                        omit_run_id=run_slot_locator or single_run_row_locator,
+                        omit_run_id=run_id_elided_locator,
                     )
                     block_values = astuple(block)
                     with profile_stage("sqlite_write") as sample:
@@ -270,7 +271,10 @@ def build_hybrid_direct(
                     elif single_run_row_locator:
                         target.executemany(
                             "INSERT INTO sealed_action_fingerprint_single VALUES (?,?)",
-                            ((action_locator.action_fingerprint(pid, aid), seq)
+                            ((action_locator.action_fingerprint(
+                                pid, aid,
+                                digest_size=action_locator.SINGLE_RUN_ROW_FINGERPRINT_BYTES,
+                            ), seq)
                              for _, pid, aid, seq in keys),
                         )
                     elif compact:
@@ -345,8 +349,8 @@ def build_hybrid_direct(
         "source_retained": True, "production_compatible": False,
         "construction": "direct-single-run", "version": version,
         "range_block_version": (
-            6 if (run_slot_locator or single_run_row_locator)
-            and range_block_version_counts.get("6", 0) else
+            6 if run_id_elided_locator and range_block_version_counts.get("6", 0)
+            else
             COMPACT_ACTION_HEX_VERSION if reference_trade_order_ids and
             range_block_version_counts.get(str(COMPACT_ACTION_HEX_VERSION), 0) else
             TRADE_REFERENCE_VERSION if reference_trade_order_ids and
@@ -359,7 +363,7 @@ def build_hybrid_direct(
         "compact_hex_identifiers": compact_hex_identifiers,
         "reference_trade_order_ids": reference_trade_order_ids,
         "omitted_locator_run_id": (
-            omit_locator_run_id or run_slot_locator or single_run_row_locator
+            omit_locator_run_id or run_id_elided_locator
         ),
         "run_slot_locator": run_slot_locator,
         "single_run_row_locator": single_run_row_locator,
@@ -367,7 +371,10 @@ def build_hybrid_direct(
         "kway_locator_fanout": kway_locator_fanout,
         "locator_fingerprint_bits": (
             locator_snapshot.fingerprint_bytes * 8
-            if segmented_locator or kway_locator_fanout is not None else 0
+            if segmented_locator or kway_locator_fanout is not None else
+            64 if run_slot_locator else
+            action_locator.SINGLE_RUN_ROW_FINGERPRINT_BYTES * 8
+            if single_run_row_locator else 0
         ),
         "vacuum_candidate": vacuum_candidate,
     }
