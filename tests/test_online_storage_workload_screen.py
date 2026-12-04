@@ -39,10 +39,14 @@ def _reports() -> list[dict[str, object]]:
                                 }
                                 for stage_name in (
                                     "generate-v8", "online-v14", "verify-v14",
+                                    "online-v16", "verify-v16",
                                 )
                             },
                             "v8_source_file_family_bytes": 1_000,
-                            "file_family_reduction_percent_vs_v8": {"v14": 81.0},
+                            "file_family_reduction_percent_vs_v8": {
+                                "v14": 81.0,
+                                "v16": 79.0,
+                            },
                             "exact_raw_evidence_match": True,
                             "source_bytes_unchanged": True,
                             "workload": {
@@ -64,43 +68,58 @@ def _reports() -> list[dict[str, object]]:
                                     ["zstd-5", "zstd-19"]
                                     if repetition == 1 else ["zstd-19", "zstd-5"]
                                 ),
-                                "selected_arm": "v14",
+                                "selected_arms": ["v14", "v16"],
+                                "arm_order": (
+                                    ["v14", "v16"]
+                                    if repetition == 1 else ["v16", "v14"]
+                                ),
                             },
-                            "arms": {"v14": {
-                                "kway_locator_fanout": 8,
-                                "range_codec": codec,
-                                "exact_independent_v8_state_match": True,
-                                "source_bytes_unchanged": True,
-                                "write_actions_per_second": 2_000.0,
-                                "write_trades_per_second": 1_000.0,
-                                "write_seconds": 50.0,
-                                "online_seal_seconds": 10.0,
-                                "independent_recovery_seconds": 8.0,
-                                "retained_file_family_bytes": 190,
-                                "locator_segment_bytes_written": 80,
-                                "group_commit_latency_ms": {
-                                    "p50": 1.0,
-                                    "p95": 2.0,
-                                    "p99": 3.0,
+                            "arms": {
+                                "v14": {
+                                    **_arm(codec, family_bytes=190),
+                                    "kway_locator_fanout": 8,
                                 },
-                            }},
+                                "v16": {
+                                    **_arm(codec, family_bytes=210),
+                                    "single_run_row_locator": True,
+                                },
+                            },
                         })
     return reports
+
+
+def _arm(codec: str, *, family_bytes: int) -> dict[str, object]:
+    return {
+        "range_codec": codec,
+        "exact_independent_v8_state_match": True,
+        "source_bytes_unchanged": True,
+        "write_actions_per_second": 2_000.0,
+        "write_trades_per_second": 1_000.0,
+        "write_seconds": 50.0,
+        "online_seal_seconds": 10.0,
+        "independent_recovery_seconds": 8.0,
+        "retained_file_family_bytes": family_bytes,
+        "locator_segment_bytes_written": 80,
+        "group_commit_latency_ms": {"p50": 1.0, "p95": 2.0, "p99": 3.0},
+    }
 
 
 def test_summary_uses_published_max_stage_rss_schema() -> None:
     summary = summarize_reports(_reports())
 
     assert summary["sample_count"] == 80
-    assert summary["schema"] == "marketworld-online-workload-screen-v2"
+    assert summary["schema"] == "marketworld-online-workload-screen-v3"
     assert len(summary["reports"]) == 40
     first = summary["reports"][0]
     assert first["median_max_stage_peak_rss_bytes"] == 1_001.5
-    assert [sample["max_stage_peak_rss_bytes"] for sample in first["samples"]] == [
+    assert [sample["max_stage_peak_rss_bytes"] for sample in first["certification_samples"]] == [
         1_001,
         1_002,
     ]
-    assert first["samples"][0]["stages"]["online-v14"]["profile_stages"]["example"][
+    assert first["arms"]["v14"]["median_file_family_reduction_percent_vs_v8"] == 81.0
+    assert first["arms"]["v16"]["median_file_family_reduction_percent_vs_v8"] == 79.0
+    assert first["arms"]["v16"]["clears_80pct_file_family_screen"] is False
+    assert first["certification_samples"][0]["stages"]["online-v14"]["profile_stages"]["example"][
         "wall_seconds"
     ] == 0.6
 
@@ -131,8 +150,16 @@ def test_summary_fails_when_reports_mix_commits() -> None:
 def test_summary_fails_when_independent_recovery_is_not_exact() -> None:
     reports = _reports()
     broken = deepcopy(reports[0])
-    broken["arms"]["v14"]["exact_independent_v8_state_match"] = False  # type: ignore[index]
+    broken["arms"]["v16"]["exact_independent_v8_state_match"] = False  # type: ignore[index]
     reports[0] = broken
 
     with pytest.raises(ValueError, match="exact_independent_v8_state_match"):
+        summarize_reports(reports)
+
+
+def test_summary_rejects_non_alternating_candidate_order() -> None:
+    reports = _reports()
+    reports[0]["screen"]["arm_order"] = ["v16", "v14"]  # type: ignore[index]
+
+    with pytest.raises(ValueError, match="arm order is not alternating"):
         summarize_reports(reports)

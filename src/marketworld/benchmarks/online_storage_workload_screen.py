@@ -13,6 +13,7 @@ WORKLOADS = ("matched", "resting", "cancel", "multi", "mixed")
 IDENTIFIERS = ("short", "long")
 PLATFORMS = ("Linux", "Windows")
 CODECS = ("zstd-5", "zstd-19")
+ARMS = ("v14", "v16")
 REPETITIONS = (1, 2)
 EXPECTED_REPORTS = (
     len(WORKLOADS) * len(IDENTIFIERS) * len(PLATFORMS)
@@ -84,8 +85,11 @@ def _validate_report(report: dict[str, Any]) -> tuple[str, str, str, str, int]:
     expected_order = ["zstd-5", "zstd-19"] if repetition == 1 else ["zstd-19", "zstd-5"]
     if screen.get("codec_order") != expected_order:
         raise ValueError(f"{scenario}/{identifiers}/{repetition} is not alternating")
-    if screen.get("selected_arm") != "v14":
-        raise ValueError("workload screen must measure V14")
+    expected_arm_order = list(ARMS) if repetition == 1 else list(reversed(ARMS))
+    if screen.get("selected_arms") != list(ARMS):
+        raise ValueError("workload screen must compare V14 and V16")
+    if screen.get("arm_order") != expected_arm_order:
+        raise ValueError(f"{scenario}/{identifiers}/{repetition} arm order is not alternating")
 
     # This is the published schema from online_storage_certification.py. Keep it
     # required: a missing platform measurement must fail instead of being faked.
@@ -99,16 +103,25 @@ def _validate_report(report: dict[str, Any]) -> tuple[str, str, str, str, int]:
     )
 
     arms = _object(report.get("arms"), "report.arms")
-    if set(arms) != {"v14"}:
-        raise ValueError("workload screen must contain only the V14 arm")
-    arm = _object(arms.get("v14"), "report.arms.v14")
-    if arm.get("kway_locator_fanout") != 8:
-        raise ValueError("workload screen must use V14 locator fanout 8")
-    if arm.get("range_codec") != codec:
-        raise ValueError("report and V14 range codec differ")
-    for field in ("exact_independent_v8_state_match", "source_bytes_unchanged"):
-        if arm.get(field) is not True:
-            raise ValueError(f"V14 report failed {field}")
+    if set(arms) != set(ARMS):
+        raise ValueError("workload screen must compare exactly V14 and V16")
+    for arm_name in ARMS:
+        arm = _object(arms.get(arm_name), f"report.arms.{arm_name}")
+        if arm.get("range_codec") != codec:
+            raise ValueError(f"report and {arm_name.upper()} range codec differ")
+        if arm_name == "v14" and arm.get("kway_locator_fanout") != 8:
+            raise ValueError("workload screen must use V14 locator fanout 8")
+        if arm_name == "v16" and arm.get("single_run_row_locator") is not True:
+            raise ValueError("workload screen must use the V16 runless-row layout")
+        for field in ("exact_independent_v8_state_match", "source_bytes_unchanged"):
+            if arm.get(field) is not True:
+                raise ValueError(f"{arm_name.upper()} report failed {field}")
+        _required_number(
+            _object(report.get("file_family_reduction_percent_vs_v8"),
+                    "report.file_family_reduction_percent_vs_v8"),
+            arm_name,
+            "report.file_family_reduction_percent_vs_v8",
+        )
     if report.get("exact_raw_evidence_match") is not True:
         raise ValueError("report failed exact raw evidence comparison")
     if report.get("source_bytes_unchanged") is not True:
@@ -121,7 +134,7 @@ def summarize_reports(
     reports: list[dict[str, Any]], *, run_id: str | None = None,
     server_url: str | None = None, repository: str | None = None,
 ) -> dict[str, Any]:
-    """Validate all 80 samples and return medians without filling missing data."""
+    """Validate all 80 samples and compare both finalists without filling gaps."""
     if len(reports) != EXPECTED_REPORTS:
         raise ValueError(
             f"expected {EXPECTED_REPORTS} platform/workload reports, found {len(reports)}"
@@ -168,14 +181,15 @@ def summarize_reports(
     if run_id and server_url and repository:
         workflow_url = f"{server_url}/{repository}/actions/runs/{run_id}"
     summary: dict[str, Any] = {
-        "schema": "marketworld-online-workload-screen-v2",
+        "schema": "marketworld-online-workload-screen-v3",
         "code_commit": reports[0].get("github_sha"),
         "workflow_run_id": run_id,
         "workflow_run_url": workflow_url,
         "sample_count": len(reports),
         "sample_protocol": (
-            "100k durable actions per cell; V14 fanout 8; two codec repetitions "
-            "in reversed order; SQLite DELETE/FULL; complete independent recovery"
+            "100k durable actions per cell; V14 fanout 8 and V16 runless rows; "
+            "two codec and candidate orders in reversed sequence; SQLite DELETE/FULL; "
+            "complete independent recovery"
         ),
         "measurement_semantics": (
             "actions/s and trades/s cover online writes; group-commit P50/P95/P99 "
@@ -193,21 +207,17 @@ def summarize_reports(
                         grouped[(platform_name, workload_name, identifier_name, codec, repeat)]
                         for repeat in REPETITIONS
                     ]
-                    arms = []
+                    arm_samples: dict[str, list[dict[str, Any]]] = {
+                        arm_name: [] for arm_name in ARMS
+                    }
+                    detailed_stages: list[dict[str, Any]] = []
                     for sample in samples:
                         sample_arms = _object(sample.get("arms"), "report.arms")
-                        arms.append(
-                            _object(sample_arms.get("v14"), "report.arms.v14")
-                        )
-                    reductions = [
-                        float(
-                            _object(
-                                sample.get("file_family_reduction_percent_vs_v8"),
-                                "report.file_family_reduction_percent_vs_v8",
-                            )["v14"]
-                        )
-                        for sample in samples
-                    ]
+                        for arm_name in ARMS:
+                            arm_samples[arm_name].append(
+                                _object(sample_arms.get(arm_name),
+                                        f"report.arms.{arm_name}")
+                            )
                     peak_rss = [
                         int(_required_number(
                             sample, "max_stage_peak_rss_bytes", "report", integer=True,
@@ -220,13 +230,15 @@ def summarize_reports(
                         ))
                         for sample in samples
                     ]
-                    detailed_samples = []
-                    for sample, arm, rss_value, workspace_value, reduction in zip(
-                        samples, arms, peak_rss, workspace, reductions, strict=True,
+                    for sample, rss_value, workspace_value in zip(
+                        samples, peak_rss, workspace, strict=True,
                     ):
                         raw_stages = _object(sample.get("stages"), "report.stages")
-                        stage_details = {}
-                        for stage_name in ("generate-v8", "online-v14", "verify-v14"):
+                        stage_details: dict[str, Any] = {}
+                        for stage_name in (
+                            "generate-v8", "online-v14", "verify-v14",
+                            "online-v16", "verify-v16",
+                        ):
                             stage = _object(
                                 raw_stages.get(stage_name),
                                 f"report.stages.{stage_name}",
@@ -245,38 +257,121 @@ def summarize_reports(
                                     f"report.stages.{stage_name}.profile_stages",
                                 ),
                             }
-                        detailed_samples.append({
+                        detailed_stages.append({
                             "repeat": sample["screen"]["repetition"],
-                            "actions_per_second": arm["write_actions_per_second"],
-                            "trades_per_second": arm["write_trades_per_second"],
-                            "group_commit_latency_ms": arm["group_commit_latency_ms"],
-                            "write_seconds": arm["write_seconds"],
-                            "seal_seconds": arm["online_seal_seconds"],
-                            "recovery_seconds": arm["independent_recovery_seconds"],
-                            "file_family_bytes": arm["retained_file_family_bytes"],
-                            "file_family_reduction_percent_vs_v8": reduction,
-                            "cumulative_locator_bytes_encoded": arm[
-                                "locator_segment_bytes_written"
-                            ],
                             "max_stage_peak_rss_bytes": rss_value,
-                            "sampled_workspace_bytes": workspace_value,
+                            "sampled_workspace_peak_bytes": workspace_value,
                             "stages": stage_details,
                         })
-                    commit_latency: dict[str, float] = {}
-                    for percentile in ("p50", "p95", "p99"):
-                        latencies = [
-                            _object(
-                                arm.get("group_commit_latency_ms"),
-                                "arm.group_commit_latency_ms",
-                            )
-                            for arm in arms
-                        ]
-                        commit_latency[percentile] = median(
+                    candidate_summaries: dict[str, Any] = {}
+                    for arm_name, arms in arm_samples.items():
+                        reductions = [
                             float(_required_number(
-                                latency, percentile, "arm.group_commit_latency_ms",
+                                _object(
+                                    sample.get("file_family_reduction_percent_vs_v8"),
+                                    "report.file_family_reduction_percent_vs_v8",
+                                ),
+                                arm_name,
+                                "report.file_family_reduction_percent_vs_v8",
                             ))
-                            for latency in latencies
-                        )
+                            for sample in samples
+                        ]
+                        online_stages = [
+                            _object(
+                                _object(sample.get("stages"), "report.stages").get(
+                                    f"online-{arm_name}"
+                                ),
+                                f"report.stages.online-{arm_name}",
+                            )
+                            for sample in samples
+                        ]
+                        commit_latency: dict[str, float] = {}
+                        for percentile in ("p50", "p95", "p99"):
+                            latencies = [
+                                _object(
+                                    arm.get("group_commit_latency_ms"),
+                                    f"report.arms.{arm_name}.group_commit_latency_ms",
+                                )
+                                for arm in arms
+                            ]
+                            commit_latency[percentile] = median(
+                                float(_required_number(
+                                    latency, percentile,
+                                    f"report.arms.{arm_name}.group_commit_latency_ms",
+                                ))
+                                for latency in latencies
+                            )
+                        candidate_samples: list[dict[str, Any]] = []
+                        for sample, arm, reduction, stage in zip(
+                            samples, arms, reductions, online_stages, strict=True,
+                        ):
+                            candidate_samples.append({
+                                "repeat": sample["screen"]["repetition"],
+                                "actions_per_second": arm["write_actions_per_second"],
+                                "trades_per_second": arm["write_trades_per_second"],
+                                "group_commit_latency_ms": arm[
+                                    "group_commit_latency_ms"
+                                ],
+                                "write_seconds": arm["write_seconds"],
+                                "seal_seconds": arm["online_seal_seconds"],
+                                "recovery_seconds": arm[
+                                    "independent_recovery_seconds"
+                                ],
+                                "file_family_bytes": arm[
+                                    "retained_file_family_bytes"
+                                ],
+                                "file_family_reduction_percent_vs_v8": reduction,
+                                "cumulative_locator_bytes_encoded": arm[
+                                    "locator_segment_bytes_written"
+                                ],
+                                "online_stage_peak_rss_bytes": stage[
+                                    "peak_rss_bytes"
+                                ],
+                                "online_stage_workspace_bytes": stage[
+                                    "sampled_workspace_peak_bytes"
+                                ],
+                            })
+                        candidate_summaries[arm_name] = {
+                            "median_actions_per_second": median(
+                                float(arm["write_actions_per_second"]) for arm in arms
+                            ),
+                            "median_trades_per_second": median(
+                                float(arm["write_trades_per_second"]) for arm in arms
+                            ),
+                            "median_write_seconds": median(
+                                float(arm["write_seconds"]) for arm in arms
+                            ),
+                            "median_seal_seconds": median(
+                                float(arm["online_seal_seconds"]) for arm in arms
+                            ),
+                            "median_independent_recovery_seconds": median(
+                                float(arm["independent_recovery_seconds"]) for arm in arms
+                            ),
+                            "median_file_family_bytes": median(
+                                int(arm["retained_file_family_bytes"]) for arm in arms
+                            ),
+                            "median_file_family_reduction_percent_vs_v8": median(reductions),
+                            "clears_80pct_file_family_screen": median(reductions) >= 80.0,
+                            "median_cumulative_locator_bytes_encoded": median(
+                                int(arm["locator_segment_bytes_written"]) for arm in arms
+                            ),
+                            "median_group_commit_latency_ms": commit_latency,
+                            "median_online_stage_peak_rss_bytes": median(
+                                int(_required_number(
+                                    stage, "peak_rss_bytes", f"online-{arm_name}",
+                                    integer=True,
+                                ))
+                                for stage in online_stages
+                            ),
+                            "median_online_stage_workspace_bytes": median(
+                                int(_required_number(
+                                    stage, "sampled_workspace_peak_bytes",
+                                    f"online-{arm_name}", integer=True,
+                                ))
+                                for stage in online_stages
+                            ),
+                            "samples": candidate_samples,
+                        }
                     summary["reports"].append({
                         "platform": platform_name,
                         "workload": workload_name,
@@ -287,33 +382,10 @@ def summarize_reports(
                         "fills": samples[0]["workload"]["fills"],
                         "source_head_hash": samples[0]["workload"]["source_head_hash"],
                         "v8_source_file_family_bytes": samples[0]["v8_source_file_family_bytes"],
-                        "median_actions_per_second": median(
-                            float(arm["write_actions_per_second"]) for arm in arms
-                        ),
-                        "median_trades_per_second": median(
-                            float(arm["write_trades_per_second"]) for arm in arms
-                        ),
-                        "median_write_seconds": median(
-                            float(arm["write_seconds"]) for arm in arms
-                        ),
-                        "median_seal_seconds": median(
-                            float(arm["online_seal_seconds"]) for arm in arms
-                        ),
-                        "median_independent_recovery_seconds": median(
-                            float(arm["independent_recovery_seconds"]) for arm in arms
-                        ),
-                        "median_file_family_bytes": median(
-                            int(arm["retained_file_family_bytes"]) for arm in arms
-                        ),
-                        "median_file_family_reduction_percent_vs_v8": median(reductions),
-                        "clears_80pct_file_family_screen": median(reductions) >= 80.0,
-                        "median_cumulative_locator_bytes_encoded": median(
-                            int(arm["locator_segment_bytes_written"]) for arm in arms
-                        ),
-                        "median_group_commit_latency_ms": commit_latency,
                         "median_max_stage_peak_rss_bytes": median(peak_rss),
                         "median_sampled_workspace_bytes": median(workspace),
-                        "samples": detailed_samples,
+                        "certification_samples": detailed_stages,
+                        "arms": candidate_summaries,
                     })
     return summary
 
