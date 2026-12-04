@@ -1066,6 +1066,13 @@ with exact recovery in both repetitions. These are one-platform screens;
 the resting candidate needs page and checkpoint-state attribution before
 choosing an optimization. It is not covered by the cancel-hash estimate.
 
+The Ubuntu 100k long-ID mixed cell also missed 80% in both repetitions:
+Zstd 19 retained 14,372,864 B (77.80% reduction), and Zstd 5 retained
+14,393,344 B (77.77%). Independent recovery took 15.27–15.37 s; exact raw
+evidence, state and source immutability checks passed. The 100k Ubuntu long-ID
+screen now covers all five shapes; Windows remains pending. This result further
+limits conclusions based on matched workloads alone.
+
 The corresponding local Windows 100k long-ID resting run reproduced the
 28,831,744 B candidate, with exact independent state, raw evidence and source
 immutability checks. A separately rebuilt candidate attributed 16,224,256 B
