@@ -85,7 +85,7 @@
 - 子进程在 `checkpoint_run` 返回、SQLite 事务已提交后立即 `os._exit(91)`；父进程重开数据库并恢复成功。随后损坏最新字典快照，系统从完整基准检查点恢复并仅重放 `cancel` 后缀。
 - 再写第三个字典快照会按现有策略清理完整基准。新增回归验证此时旧基准 blob 不再存在，重启放弃两个无法独立解码的字典快照并完整重放 `action`、`cancel`，得到同一状态。该测试验证正确回退，不代表快恢复。
 - 后续测试扩展到五个检查点：旧字典基准轮换后，旧中间检查点损坏而最新字典检查点可读但找不到其基准时，恢复安全退回完整重放；随后显式创建新的完整基准，再创建依赖新基准的字典检查点，验证重启可无后缀重放恢复。最后损坏最新字典 blob，恢复器从新完整基准回退并保持状态一致。基准重建由隔离测试明确触发，尚未实现为正式自动轮换策略。
-- 该扩展在 Windows 本地完整运行 `tests/test_checkpoint_persistence.py`：**13 passed**；该测试文件的 Ruff 检查通过。此新覆盖尚未经过远端双平台 CI。实验仍未模拟物理断电、磁盘同步故障或百万级字典检查点历史。
+- 该扩展提交于 `04124ea`。Windows 本地完整运行 `tests/test_checkpoint_persistence.py`：**13 passed**；该测试文件的 Ruff 检查通过。质量 runs [47327729477](https://github.com/111ignore6/marketworld/actions/runs/47327729477) / [47327737783](https://github.com/111ignore6/marketworld/actions/runs/47327737783) 在 Linux/Windows 各通过 **741 passed、46 skipped、1 warning**。该 CI 是质量回归，不是字典格式的独立性能认证。实验仍未模拟物理断电、磁盘同步故障或百万级字典检查点历史。
 
 ## 代码与质量检查
 

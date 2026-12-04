@@ -11,10 +11,11 @@ The dated milestones below retain their original acceptance snapshots. Use the c
    produced 80 exact-recovery reports, but its summary job failed because the
    clean runner lacked a source checkout and `PYTHONPATH`. Re-aggregating those
    artifacts locally found 14/40 V14 and 24/40 V16 cells below the 80% file-family
-   goal. Follow-up run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705)
-   is running on preflight-enabled code but still uses the old summary job; it
-   cannot serve as the million prerequisite. Fix the job, complete a clean 100k
-   run, then run the finalist million matrix. The earlier matched-only million
+   goal. The summary job fix is in `7ff706f`. Run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705)
+   still uses the old summary job, so it cannot qualify. Fixed run
+   [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899)
+   is pending behind it; require all 20 matrix jobs and the aggregate to pass,
+   then run the finalist million matrix. The earlier matched-only million
    run completed 4/8 cells and exceeded 1 GB workspace on long-ID Linux.
 2. **Close recovery and architecture evidence.** Keep full independent audit;
    test checkpoint rotation/corruption/fallback; compare V14/V16 with the same

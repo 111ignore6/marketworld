@@ -5,8 +5,10 @@
 > candidates. The latest completed V14/V16 100k matrix has 80 exact-recovery
 > reports; local aggregation found 14/40 V14 and 24/40 V16 cells below the 80%
 > file-family goal. GitHub's summary job failed because its clean runner did not
-> check out the package source or set `PYTHONPATH`; a follow-up run is in progress
-> on the preflight-enabled commit, and a successful post-fix run is still required
+> check out the package source or set `PYTHONPATH`; the fix is in `7ff706f`.
+> Run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705)
+> still uses the old summary job, while fixed run [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899)
+> is queued behind it. A successful post-fix matrix and aggregate are required
 > before million certification. The earlier million matched-only run produced
 > four of eight reports; the available long-ID Linux report exceeded the 1 GB
 > workspace gate. See the [current state audit](marketworld-state-audit-2026-12-04.md)
