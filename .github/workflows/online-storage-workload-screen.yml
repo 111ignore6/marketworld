@@ -14,6 +14,16 @@ on:
           - lab-reservation-history-v1
         default: default
         required: true
+      candidate_order:
+        description: "定点 V14/V16 的执行顺序；复测时使用反转的平台交错顺序"
+        type: choice
+        options:
+          - platform-alternating
+          - reverse-platform-alternating
+          - v14-first
+          - v16-first
+        default: platform-alternating
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -52,18 +62,37 @@ jobs:
           IDENTIFIERS: ${{ matrix.identifiers }}
           WORKLOAD: ${{ matrix.workload }}
           PAIRS: ${{ matrix.workload == 'resting' && '100000' || matrix.workload == 'mixed' && '57143' || '50000' }}
-          ARM_ORDER: ${{ matrix.os == 'windows-latest' && 'v14 v16' || 'v16 v14' }}
+          CANDIDATE_ORDER: ${{ inputs.candidate_order || 'platform-alternating' }}
           CHECKPOINT_LAYOUT: ${{ github.event_name == 'workflow_dispatch' && inputs.checkpoint_layout || 'default' }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            case "$CANDIDATE_ORDER" in
+              v14-first) arm_order="v14 v16" ;;
+              v16-first) arm_order="v16 v14" ;;
+              reverse-platform-alternating)
+                if [ "$RUNNER_OS" = "Windows" ]; then
+                  arm_order="v16 v14"
+                else
+                  arm_order="v14 v16"
+                fi
+                ;;
+              platform-alternating)
+                if [ "$RUNNER_OS" = "Windows" ]; then
+                  arm_order="v14 v16"
+                else
+                  arm_order="v16 v14"
+                fi
+                ;;
+              *) exit 2 ;;
+            esac
             workdir="$RUNNER_TEMP/marketworld-workload/$WORKLOAD/$IDENTIFIERS/focus-zstd-5"
             python -u -m marketworld.benchmarks.online_storage_certification \
               --workdir "$workdir" --pairs "$PAIRS" \
               --identifiers "$IDENTIFIERS" --workload "$WORKLOAD" \
-              --arms $ARM_ORDER --finalist-pair --range-codec zstd-5 \
+              --arms $arm_order --finalist-pair --range-codec zstd-5 \
               --checkpoint-layout "$CHECKPOINT_LAYOUT" \
               > "$RUNNER_TEMP/storage-attribution-stdout.json"
-            python - "$workdir/online-storage-certification.json" "$ARM_ORDER" <<'PY'
+            python - "$workdir/online-storage-certification.json" "$arm_order" <<'PY'
           import json
           import sys
           from pathlib import Path
