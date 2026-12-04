@@ -30,3 +30,19 @@ def test_rejects_index_mismatch_and_duplicate_orders() -> None:
     exchange["books"]["a"]["resting_orders"].append(order)
     with pytest.raises(CheckpointError):
         compact_live_index(envelope)
+
+
+def test_consumed_tree_roundtrips_and_rejection_is_atomic() -> None:
+    exchange = {"books": {"a": {"resting_orders": [
+        {"order": {"order_id": "x", "instrument_id": "a"}}
+    ]}}, "live_order_instrument": {"x": "a"}}
+    envelope = {"run_state": {"market": {"exchange": exchange}}}
+    original = copy.deepcopy(envelope)
+    assert compact_live_index(envelope, consume=True) is envelope
+    assert expand_live_index(envelope, consume=True) is envelope
+    assert envelope == original
+    exchange["live_order_instrument"] = {"x": "wrong"}
+    invalid = copy.deepcopy(envelope)
+    with pytest.raises(CheckpointError):
+        compact_live_index(envelope, consume=True)
+    assert envelope == invalid

@@ -39,9 +39,11 @@ def _derive_live_index(exchange: dict[str, Any]) -> dict[str, str]:
     return result
 
 
-def compact_live_index(envelope: dict[str, Any]) -> dict[str, Any]:
-    """Return a copy without a redundant index after an exact comparison."""
-    result = deepcopy(envelope)
+def compact_live_index(envelope: dict[str, Any], *, consume: bool = False) -> dict[str, Any]:
+    """Omit the verified index; consume transfers ownership of the input tree."""
+    if type(consume) is not bool:
+        raise CheckpointError("consume must be boolean")
+    result = envelope if consume else deepcopy(envelope)
     exchange = _exchange(result)
     if exchange.get("live_order_instrument") != _derive_live_index(exchange):
         raise CheckpointError("live-order index does not match resting orders")
@@ -49,9 +51,11 @@ def compact_live_index(envelope: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def expand_live_index(envelope: dict[str, Any]) -> dict[str, Any]:
-    """Return a copy with its live index reconstructed from the books."""
-    result = deepcopy(envelope)
+def expand_live_index(envelope: dict[str, Any], *, consume: bool = False) -> dict[str, Any]:
+    """Rebuild the index; consume transfers ownership of the input tree."""
+    if type(consume) is not bool:
+        raise CheckpointError("consume must be boolean")
+    result = envelope if consume else deepcopy(envelope)
     exchange = _exchange(result)
     if "live_order_instrument" in exchange:
         raise CheckpointError("compact checkpoint already contains live-order index")
