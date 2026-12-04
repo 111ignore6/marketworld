@@ -62,6 +62,7 @@ def test_versioned_lab_codec_roundtrip_and_corruption() -> None:
     }}}}
     blob = encode_compact_checkpoint(envelope)
     assert decode_compact_checkpoint(blob) == envelope
+    assert envelope["run_state"]["market"]["exchange"]["live_order_instrument"] == {"x": "a"}
     for damaged in (blob[:-1], b"BADHDR!!" + blob[8:], blob + b"x"):
         with pytest.raises(CheckpointError):
             decode_compact_checkpoint(damaged)

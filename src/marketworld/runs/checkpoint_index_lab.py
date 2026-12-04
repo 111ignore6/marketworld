@@ -72,7 +72,19 @@ def expand_live_index(envelope: dict[str, Any], *, consume: bool = False) -> dic
 
 def encode_compact_checkpoint(envelope: dict[str, Any]) -> bytes:
     """Encode an isolated, version-tagged candidate without mutating the input."""
-    compact = compact_live_index(envelope)
+    # Copy only the dictionaries on the edited path; all other values are
+    # read-only during encoding and remain owned by the caller.
+    exchange = _exchange(envelope)
+    if exchange.get("live_order_instrument") != _derive_live_index(exchange):
+        raise CheckpointError("live-order index does not match resting orders")
+    compact_exchange = dict(exchange)
+    del compact_exchange["live_order_instrument"]
+    compact = dict(envelope)
+    run_state = dict(envelope["run_state"])
+    market = dict(run_state["market"])
+    market["exchange"] = compact_exchange
+    run_state["market"] = market
+    compact["run_state"] = run_state
     return _LAB_MAGIC + encode_checkpoint(compact, ZSTD_CHECKPOINT_COMPRESSION)
 
 
