@@ -1081,6 +1081,18 @@ order-ID rejection and fallback to prior valid checkpoints; any deduplication
 must also preserve crash recovery. This single-run attribution does not yet
 establish a safe encoding or a lifecycle performance gain.
 
+An isolated inspection of the latest resting checkpoint reconstructed all
+100,000 `live_order_instrument` mappings exactly from the resting books. Its
+100,000 reservations also matched the corresponding book orders on owner,
+instrument, side, limit price and remaining quantity; this observation does
+not establish that every reservation field is generally derivable. Recompressing
+the same decoded envelope with Zstd 3 after removing only the live mapping
+reduced the synthetic blob from 8,078,971 B to 6,153,637 B (1,925,334 B),
+excluding new format framing. Two retained snapshots could therefore have a
+substantial opportunity, but this diagnostic did not implement serialization,
+reconstruction, order-priority checks or corruption/fallback behavior. The
+existing checkpoint format and retention policy remain unchanged.
+
 The million-action online matrix has produced its first Ubuntu short-ID cells
 ([workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304017),
 commit `5ae2c8e`). With DELETE/FULL, all six arms passed exact raw evidence,
