@@ -1104,6 +1104,16 @@ decoded envelope and are not process RSS or uninstrumented latency. A bounded
 streaming or ownership-aware implementation and end-to-end comparison are
 needed before integrating a versioned checkpoint codec.
 
+The lab codec was additionally exercised inside the normal 100k resting
+`recover_hybrid` call by intercepting checkpoint decode, encoding and decoding
+the resulting envelope with the lab codec, and then continuing the existing
+full chain, journal and semantic validation. The complete returned recovery
+result matched an unmodified recovery; the selected checkpoint changed from
+8,102,104 B to 6,169,851 B. This one-process intervention took 13.2 s including
+re-encoding and is not a recovery-speed comparison. The database and its
+checkpoint marker were not modified, so this does not certify an on-disk codec,
+marker/hash migration, fallback or crash behavior.
+
 The million-action online matrix has produced its first Ubuntu short-ID cells
 ([workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304017),
 commit `5ae2c8e`). With DELETE/FULL, all six arms passed exact raw evidence,
