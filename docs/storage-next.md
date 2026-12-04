@@ -1129,6 +1129,19 @@ serialization and compression; decoding includes rebuilding the live index.
 These are one-machine component samples without process RSS or actual SQLite
 transactions, and do not establish a service recovery speedup.
 
+A local 100k long-ID resting online experiment injected the lab checkpoint
+codec into the existing writer transaction. The resulting V14 file was
+24,961,024 B versus 28,831,744 B for the earlier same-workload candidate,
+and independent `recover_hybrid` returned the same status, tick, revision,
+head sequence and state fingerprint as the V8 reference. This is a single
+Windows sample with a test-only codec injection, not a new supported format.
+The certification harness did not finish: the direct worker invocation did
+not write the expected `online-v14.json`, so the full source comparison was
+not completed. A changed checkpoint codec also changes its authenticated
+timeline marker and head hash; a valid comparison must explicitly distinguish
+the unchanged business-evidence prefix from the newly created marker. No
+full raw-evidence equivalence, fault certification or speedup is claimed.
+
 The million-action online matrix has produced its first Ubuntu short-ID cells
 ([workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304017),
 commit `5ae2c8e`). With DELETE/FULL, all six arms passed exact raw evidence,
