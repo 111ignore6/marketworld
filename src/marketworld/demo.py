@@ -149,31 +149,9 @@ def _build_init_manifest(scenario: ScenarioManifest, run_id: str) -> InitManifes
     })
 
 
-def _selected_round_indices(scenario: ScenarioManifest, *, limit: int = 6) -> tuple[int, ...]:
-    """Select deterministic quote rounds around scenario transitions.
-
-    The logical clock still traverses the complete scenario and dispatches every
-    event. Fewer HTTP decisions keep the one-command preview responsive without
-    changing engine rules or the configured logical duration.
-    """
-    rounds = scenario.rounds
-    if rounds <= limit:
-        return tuple(range(1, rounds + 1))
-    interval = scenario.reference_policy.interval_ticks
-    candidates = {1, rounds}
-    for event in scenario.events:
-        event_round = min(rounds, max(1, (event.tick + interval - 1) // interval))
-        candidates.add(event_round)
-        if event.halted:
-            candidates.add(max(1, event_round - 1))
-    if len(candidates) <= limit:
-        return tuple(sorted(candidates))
-    endpoints = {1, rounds}
-    transitions = sorted(candidates - endpoints)
-    selected = set(endpoints)
-    selected.update(transitions[:2])
-    selected.update(transitions[-2:])
-    return tuple(sorted(selected))
+def _decision_round_indices(scenario: ScenarioManifest) -> tuple[int, ...]:
+    """Run every declared Agent decision round in deterministic order."""
+    return tuple(range(1, scenario.rounds + 1))
 
 
 def _http_json(
@@ -587,12 +565,12 @@ def run_demo(
                     midpoints[instrument_id] = midpoint
                     round_plan[instrument_id] = (midpoint, take_buy)
                 decision_plan[round_index] = round_plan
-            selected_rounds = _selected_round_indices(scenario)
+            decision_rounds = _decision_round_indices(scenario)
             skipped_halted_rounds = 0
             accepted_trade_receipts: list[dict[str, object]] = []
             volume = 0
 
-            for round_index in selected_rounds:
+            for round_index in decision_rounds:
                 tick = round_index * policy.interval_ticks
                 advanced = _http_json(
                     base_url,
@@ -823,10 +801,10 @@ def run_demo(
             "seed": scenario.seed,
             "duration_ticks": scenario.duration_ticks,
             "reference_rounds": [
-                round_index * policy.interval_ticks for round_index in selected_rounds
+                round_index * policy.interval_ticks for round_index in decision_rounds
             ],
             "scenario_rounds": scenario.rounds,
-            "round_selection_policy": "first-and-transition-rounds-v1",
+            "round_selection_policy": "all-scenario-rounds-v1",
             "api_protocol_version": protocol_version,
             "state_fingerprint": state_fingerprint,
             "head_sequence": head_sequence,

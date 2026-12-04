@@ -75,20 +75,14 @@ OpenAPI documents the success response model and the common `ApiError` schema fo
 
 ## 4. Frontend behavior and type generation
 
-Use the generated FastAPI OpenAPI document as the only source of TypeScript request/response types. The backend schema can generate types with [`@hey-api/openapi-ts`](https://heyapi.dev/docs/openapi/typescript/get-started). Pin an exact generator version in the frontend project's package manifest; its maintainers currently describe the package as being in initial development. A types-only configuration can look like this:
+Use the generated FastAPI OpenAPI document as the only source of TypeScript request/response types. [`openapi-typescript`](https://openapi-ts.dev/cli) generates runtime-free types from an OpenAPI file. Pin an exact generator version in the frontend project's package manifest. Version 7.13.0 was verified against this branch's generated OpenAPI document in a temporary Windows directory; no frontend dependency or generated artifact is committed in this backend-only Preview.
 
-```ts
-// openapi-ts.config.ts
-import { defineConfig } from '@hey-api/openapi-ts';
-
-export default defineConfig({
-  input: 'http://127.0.0.1:8000/openapi.json',
-  output: 'src/generated/marketworld-api',
-  plugins: ['@hey-api/typescript'],
-});
+```bash
+npm install --save-dev --save-exact openapi-typescript@7.13.0
+npx openapi-typescript http://127.0.0.1:8000/openapi.json --output src/generated/marketworld-api.d.ts
 ```
 
-Install the pinned generator version as a frontend development dependency, then run `npx openapi-ts` from that workspace. The [`@hey-api/typescript` plugin](https://heyapi.dev/docs/openapi/typescript/plugins/typescript) emits request, response, and reusable schema types. Regenerate types when the backend OpenAPI changes; do not hand-maintain duplicate interfaces. Put HTTP/auth handling in one typed client layer, not in UI components.
+The verified output includes the participant observation/fill/receipt schemas and operator request/response paths. Regenerate types when the backend OpenAPI changes; do not hand-maintain duplicate interfaces. This generator emits types, not an HTTP client. Put HTTP/auth handling in one typed client layer, not in UI components.
 
 There is no SSE or WebSocket endpoint. Poll `GET /api/v1/operator/run` for operator status and the participant observation/fill cursor for entrant views. Keep one request in flight per view, use a bounded interval with backoff on transient errors, and stop polling when the run is terminal or the API returns a non-retryable authorization/not-found error. Use the fills cursor instead of repeatedly downloading trade history. Large timelines, database files and archives are not exposed through a read/report API.
 

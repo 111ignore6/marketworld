@@ -10,7 +10,7 @@ Participants may use any internal architecture, tools, Harnesses, or sub-agents.
 
 **Storage certification remains separate and incomplete.** V8 remains the correctness/performance reference; V10 is the active Preview backend, not a release-certified format. V14 and V16 remain candidates. The latest audited 100k evidence still contains cells that miss the 80% file-family target, and the earlier million finalist run is incomplete with one workspace above 1 GB. The [phase audit](docs/marketworld-phase-audit-2026-12-04.md) records the last storage-certification snapshot; this Preview work does not change those results or promote a storage format.
 
-The Preview's one-command demo runs the full logical scenario through the public loopback HTTP service, while selecting a small deterministic set of Agent decision rounds for responsiveness. It records the sampling policy. It then stops the service, independently verifies and recovers the SQLite evidence, restarts the service, and compares the recovered participant-visible results. Tokens are generated in memory and are not written to the output bundle. Batch runs remain trusted local processes; sampled resource figures are observations, not quotas. This is a development Preview, not a hosted competition or a security sandbox. See [Preview setup](docs/backend-preview.md) for scope and acceptance status.
+The Preview's one-command demo runs every Agent decision round in the full logical scenario through the public loopback HTTP service. It then stops the service, independently verifies and recovers the SQLite evidence, restarts the service, and compares the recovered participant-visible results. Tokens are generated in memory and are not written to the output bundle. Batch runs remain trusted local processes; sampled resource figures are observations, not quotas. This is a development Preview, not a hosted competition or a security sandbox. See [Preview setup](docs/backend-preview.md) for scope and acceptance status.
 
 ## Historical engineering status snapshot (earlier 2026-12-04; superseded)
 
@@ -54,7 +54,7 @@ marketworld demo --output runtime/backend-preview
 
 The output directory must not already exist. The command starts one local V10 HTTP service on an ephemeral loopback port and connects two separate `MarketWorldClient` instances through the participant API. The runner retains the scenario manifest, per-Agent JSONL transcripts, lifecycle and metric reports, and the SQLite database. It performs an independent recovery and SQLite integrity check before restarting the service and comparing the recovered results. Review `manifest.json`, `report.json`, and `agents/` under the output directory. On failure, the command retains diagnostic artifacts in the new output directory. The demo is deterministic and local; it does not launch untrusted Agent code or expose a remote service.
 
-The current reference scenario has a longer logical horizon than the number of HTTP decision rounds used by the demo. The runner advances the full logical clock and dispatches all scheduled events, but selects decision rounds around the beginning, halt/resume transitions, and end. The output records the selected rounds so the reduced interaction count is visible.
+The demo executes all configured HTTP decision rounds, advances the logical clock across the full duration, and dispatches every scheduled event. Its output records the complete round schedule.
 
 ## Manual single-run service setup
 
