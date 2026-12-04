@@ -33,6 +33,23 @@ SQLite 对象页归因（Linux，Windows 运行时无 `dbstat`）：
 
 80% 文件族缩减门槛为 V8 的 20%（约 14.45 MB）。V14 与 V16 在该负载均差约 15.65/16.51 MB；即使消除全部 Locator 也不足以过线。应先压缩检查点冗余和 RangeBlock payload，再评估 Locator 的边际价值。
 
+## 无成交负载的 RangeBlock compact-action 编码筛选（2026-12-04）
+
+代码审计发现，现有 `_compact_submit_order_hex` 只在 `reference_trade_order_ids=True` 且当前块含成交记录时运行。`resting` 与 `cancel` 块没有成交，因此长订单 ID 和可从 payload 重建的 request hash 一直留在 V3 编码中。解码器已有紧凑 action 恢复能力，编码器却没有为这些块生成 V5/V6 候选。
+
+在 Windows 本机用同一个 10,000-action、long-ID、resting SQLite 源文件做了筛选（源库 6,590,464 B，含 10,007 条时间线记录、无成交；Zstd 5、单次测量、FULL/DELETE）。RangeBlock 结果为：
+
+| 编码 | timeline 压缩字节 | 原始 RangeBlock 字节 | 两块编码与内置往返校验耗时 |
+|---|---:|---:|---:|
+| V3 | 1,180,435 B | 1,637,303 B | 0.461 s |
+| V5 | 819,942 B | 1,098,571 B | 1.009 s |
+
+压缩 timeline 减少 **360,493 B（30.54%）**，RangeBlock 原始编码量减少 **538,732 B（32.90%）**。两个候选块都经 `build_range` 的逐行、类型精确往返验证，且另行与源 timeline 比较。V6 的省略 run_id 布局也有同样的无成交解码回归覆盖。
+
+这次筛选的候选编码耗时约为 V3 的 2.19 倍，表明保留与解码紧凑候选有额外 CPU 成本；该计时只包含两块构建和内部验证，不能代表端到端封存、恢复或服务延迟。未测 RSS、SQLite 整库文件族、事务提交或状态恢复，所以不会据此宣称生产性能改善。按 10k 字节差线性估算，100k 可节省约 3.60 MB；相对先前候选距 80% 门槛仍可能差约 0.49 MB，这只是筛选优先级估算。
+
+实现保持 RangeBlock 版本号不变：无成交时，仅当 submit ID 确实被紧凑编码才生成 V5 候选；V6 以已有 submit payload 标记识别该变体。V5 与 V6 仍需在当前代码提交上通过 Windows/Linux 100k 的 `resting / long ID`、`cancel / long ID` 和完整矩阵；80% 文件族门槛、独立恢复、资源和吞吐须由认证报告共同判定。在认证完成前，这只是候选编码路径，不提升在线格式状态。
+
 ## 检查点历史订单 ID 实验
 
 实现位于 `checkpoint_reservation_lab.py`，仅由认证 runner 的显式 `--checkpoint-layout lab-reservation-history-v1` 启用，且限 V14 worker。默认服务 codec 和持久化格式保持不变。

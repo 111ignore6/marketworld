@@ -825,10 +825,16 @@ def decode_range(block: RangeBlock) -> tuple[list[Row], list[Row]]:
     )
     if block.version == COMPACT_ACTION_HEX_VERSION or (
         block.version == RUN_ID_ELIDED_VERSION
-        and v6_trade_mode == _V6_TRADE_REFERENCES_COMPACT
+        and (
+            v6_trade_mode == _V6_TRADE_REFERENCES_COMPACT
+            or block.trade_count == 0
+        )
     ):
         timeline, compacted_payloads, _ = _expand_submit_order_hex(timeline)
-        if compacted_payloads == 0:
+        if compacted_payloads == 0 and (
+            block.version == COMPACT_ACTION_HEX_VERSION
+            or v6_trade_mode == _V6_TRADE_REFERENCES_COMPACT
+        ):
             raise SealError("compact range contains no compact submit order IDs")
     if block.trade_count:
         if raw_trades is None:
@@ -1037,64 +1043,75 @@ def _encode_range(
     if omit_run_id and trades:
         raw_trades = bytes((_V6_TRADE_PLAIN,)) + raw_trades
     payload_candidates = [(range_version, raw_timeline, raw_trades)]
-    if reference_trade_order_ids and trades:
-        (
-            reference_prefix, reference_count, compacted_trades,
-            reference_targets, local_order_instruments,
-        ) = _trade_reference_payload(timeline, trades)
-        # Rebuild the column payload with one or both same-range action IDs
-        # omitted from the trade rows; the prefix describes their exact source.
-        referenced_rows = _encode_range_rows(
-            compacted_trades, len(TRADES), compact_hex=True,
-            omit_run_id=omit_run_id,
-        )
-        referenced_payload = (
-            bytes((_V6_TRADE_REFERENCES,)) if omit_run_id else b""
-        ) + reference_prefix + referenced_rows
-        if reference_count and len(referenced_payload) < len(raw_trades):
-            payload_candidates.append((
-                RUN_ID_ELIDED_VERSION if omit_run_id else TRADE_REFERENCE_VERSION,
-                raw_timeline, referenced_payload,
-            ))
+    if reference_trade_order_ids:
         compacted_timeline, compacted_payloads, _ = (
             _compact_submit_order_hex(compact_timeline)
         )
-        if reference_count and compacted_payloads:
-            compacted_timeline_payload = _encode_range_rows(
-                compacted_timeline, len(TIMELINE), compact_hex=True,
-                omit_run_id=omit_run_id,
-            )
-            coordinate_compacted_rows = _compact_trade_fields_v5(
-                timeline, trades, compacted_trades, reference_targets,
-                local_order_instruments, compact_redundant_fields=False,
-            )
-            coordinate_compacted_payload = (
-                bytes((_V6_TRADE_REFERENCES_COMPACT,)) if omit_run_id else b""
-            ) + reference_prefix + _encode_range_rows(
-                coordinate_compacted_rows, len(TRADES), compact_hex=True,
-                omit_run_id=omit_run_id,
-            )
+        compacted_timeline_payload = _encode_range_rows(
+            compacted_timeline, len(TIMELINE), compact_hex=True,
+            omit_run_id=omit_run_id,
+        ) if compacted_payloads else b""
+        if not trades and compacted_payloads:
+            # The compact-action layout also supports hashless ranges without
+            # trade rows. Keep this candidate so resting-order workloads can
+            # compact submit IDs and reconstructible request hashes instead of
+            # silently falling back to an earlier layout because there are no
+            # trades.
             payload_candidates.append((
                 RUN_ID_ELIDED_VERSION if omit_run_id else COMPACT_ACTION_HEX_VERSION,
-                compacted_timeline_payload,
-                coordinate_compacted_payload,
+                compacted_timeline_payload, b"",
             ))
-            compacted_trade_rows = _compact_trade_fields_v5(
-                timeline, trades, compacted_trades, reference_targets,
-                local_order_instruments,
-            )
-            compacted_trade_payload = (
-                bytes((_V6_TRADE_REFERENCES_COMPACT,)) if omit_run_id else b""
-            ) + reference_prefix + _encode_range_rows(
-                compacted_trade_rows, len(TRADES), compact_hex=True,
+        elif trades:
+            (
+                reference_prefix, reference_count, compacted_trades,
+                reference_targets, local_order_instruments,
+            ) = _trade_reference_payload(timeline, trades)
+            # Rebuild the column payload with one or both same-range action IDs
+            # omitted from the trade rows; the prefix describes their exact source.
+            referenced_rows = _encode_range_rows(
+                compacted_trades, len(TRADES), compact_hex=True,
                 omit_run_id=omit_run_id,
             )
-            if compacted_trade_payload != coordinate_compacted_payload:
+            referenced_payload = (
+                bytes((_V6_TRADE_REFERENCES,)) if omit_run_id else b""
+            ) + reference_prefix + referenced_rows
+            if reference_count and len(referenced_payload) < len(raw_trades):
+                payload_candidates.append((
+                    RUN_ID_ELIDED_VERSION if omit_run_id else TRADE_REFERENCE_VERSION,
+                    raw_timeline, referenced_payload,
+                ))
+            if reference_count and compacted_payloads:
+                coordinate_compacted_rows = _compact_trade_fields_v5(
+                    timeline, trades, compacted_trades, reference_targets,
+                    local_order_instruments, compact_redundant_fields=False,
+                )
+                coordinate_compacted_payload = (
+                    bytes((_V6_TRADE_REFERENCES_COMPACT,)) if omit_run_id else b""
+                ) + reference_prefix + _encode_range_rows(
+                    coordinate_compacted_rows, len(TRADES), compact_hex=True,
+                    omit_run_id=omit_run_id,
+                )
                 payload_candidates.append((
                     RUN_ID_ELIDED_VERSION if omit_run_id else COMPACT_ACTION_HEX_VERSION,
                     compacted_timeline_payload,
-                    compacted_trade_payload,
+                    coordinate_compacted_payload,
                 ))
+                compacted_trade_rows = _compact_trade_fields_v5(
+                    timeline, trades, compacted_trades, reference_targets,
+                    local_order_instruments,
+                )
+                compacted_trade_payload = (
+                    bytes((_V6_TRADE_REFERENCES_COMPACT,)) if omit_run_id else b""
+                ) + reference_prefix + _encode_range_rows(
+                    compacted_trade_rows, len(TRADES), compact_hex=True,
+                    omit_run_id=omit_run_id,
+                )
+                if compacted_trade_payload != coordinate_compacted_payload:
+                    payload_candidates.append((
+                        RUN_ID_ELIDED_VERSION if omit_run_id else COMPACT_ACTION_HEX_VERSION,
+                        compacted_timeline_payload,
+                        compacted_trade_payload,
+                    ))
     # Adaptive compression is an opt-in construction policy, not a new
     # persisted codec. Evaluate the actual payload bytes, including framing.
     # Missing optional dependencies fail explicitly rather than silently
