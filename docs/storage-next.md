@@ -1042,6 +1042,20 @@ measure SQLite pages, full independent recovery, repeats or cross-platform
 behavior. The saving alone is smaller than the approximately 1.66 MB file
 gap, so checkpoint and cancel-action representation remain relevant.
 
+On the same 101 blocks, an additional isolated transform replaced a cancel
+request hash only when recomputing it from the original payload produced the
+identical stored bytes. All 50,000 cancel hashes were reconstructible. Together
+with compact submit IDs/hashes, Zstd 19 timeline payload was 8,843,402 B versus
+11,310,647 B, saving 2,467,245 B. Each omitted cancel hash was checked against
+the original; this diagnostic did not implement a decoder for a durable new
+format or perform an independent recovery. Its payload saving exceeds the
+observed file gap, but SQLite pages, version metadata and end-to-end costs must
+be measured before claiming the 80% gate. Separately, packing the 50,000
+fixed-width hexadecimal seen-order IDs into 16-byte values round-tripped exactly
+and compressed to 800,030 B versus 892,331 B for their JSON array at Zstd 3;
+this is a 92,301 B component saving per checkpoint, excluding new framing and
+mixed-ID handling. No checkpoint format or retention policy changed.
+
 The external-prefix path already reuses the existing HMAC/MMR implementation:
 it begins with a full source/candidate audit, verifies only newly appended
 source and hot-row suffixes on later sync/seal calls, and returns the next
