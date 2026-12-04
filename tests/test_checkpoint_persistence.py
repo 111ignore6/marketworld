@@ -139,8 +139,9 @@ def test_restart_uses_checkpoint_and_replays_only_the_suffix(
         store.close()
 
 
+@pytest.mark.parametrize("combined", [False, True])
 def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, combined: bool
 ) -> None:
     pytest.importorskip("zstandard")
     import marketworld.participants.service as service
@@ -148,17 +149,23 @@ def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
         decode_compact_checkpoint,
         encode_compact_checkpoint,
     )
+    from marketworld.runs.checkpoint_reservation_lab import (
+        decode_compact_reservation_checkpoint,
+        encode_compact_reservation_checkpoint,
+    )
 
-    lab_codec = "lab-live-index-v1"
+    lab_codec = "lab-reservation-v1" if combined else "lab-live-index-v1"
+    lab_encode = encode_compact_reservation_checkpoint if combined else encode_compact_checkpoint
+    lab_decode = decode_compact_reservation_checkpoint if combined else decode_compact_checkpoint
     original_decode = service.decode_checkpoint
     monkeypatch.setattr(service, "checkpoint_compression", lambda: lab_codec)
     monkeypatch.setattr(
-        service, "encode_checkpoint", lambda state, _: encode_compact_checkpoint(state)
+        service, "encode_checkpoint", lambda state, _: lab_encode(state)
     )
     monkeypatch.setattr(service, "SUPPORTED_CHECKPOINT_COMPRESSIONS",
                         service.SUPPORTED_CHECKPOINT_COMPRESSIONS | {lab_codec})
     monkeypatch.setattr(service, "decode_checkpoint", lambda blob, codec=None: (
-        decode_compact_checkpoint(blob) if codec == lab_codec else original_decode(blob, codec)
+        lab_decode(blob) if codec == lab_codec else original_decode(blob, codec)
     ))
     path = tmp_path / "lab.sqlite3"
     store = SQLiteStore(path)
