@@ -262,6 +262,48 @@ manager.checkpoint_run('checkpoint-durable')
         store.close()
 
 
+def test_compact_checkpoint_process_exit_after_commit(tmp_path: Path, monkeypatch) -> None:
+    pytest.importorskip("zstandard")
+    import marketworld.participants.service as service
+    from marketworld.runs.checkpoint_index_lab import decode_compact_checkpoint
+
+    path = tmp_path / "checkpoint-committed-exit.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    before = store.timeline_head_sequence("checkpoint-durable")
+    store.close()
+    script = """
+import os, sys
+import marketworld.participants.service as service
+from marketworld.runs.checkpoint_index_lab import encode_compact_checkpoint
+from marketworld.storage.sqlite import SQLiteStore
+service.checkpoint_compression = lambda: 'lab-live-index-v1'
+service.encode_checkpoint = lambda state, codec: encode_compact_checkpoint(state)
+store = SQLiteStore(sys.argv[1])
+manager = service.RunManager(store)
+manager.checkpoint_run('checkpoint-durable')
+os._exit(74)
+"""
+    child = subprocess.run([sys.executable, "-c", script, str(path)], check=False, timeout=30)
+    assert child.returncode == 74
+    original_decode = service.decode_checkpoint
+    monkeypatch.setattr(service, "SUPPORTED_CHECKPOINT_COMPRESSIONS",
+                        service.SUPPORTED_CHECKPOINT_COMPRESSIONS | {"lab-live-index-v1"})
+    monkeypatch.setattr(service, "decode_checkpoint", lambda blob, codec=None: (
+        decode_compact_checkpoint(blob) if codec == "lab-live-index-v1"
+        else original_decode(blob, codec)
+    ))
+    store = SQLiteStore(path)
+    try:
+        assert store.timeline_head_sequence("checkpoint-durable") == before + 1
+        assert store.latest_checkpoint("checkpoint-durable")["valid"] is True
+        assert store.verify_hash_chain("checkpoint-durable")
+        assert RunManager(store).get_run("checkpoint-durable").config.run_id == "checkpoint-durable"
+    finally:
+        store.close()
+
+
 def test_corrupt_checkpoint_falls_back_to_verified_full_replay(tmp_path: Path) -> None:
     path = tmp_path / "checkpoint-corrupt.sqlite3"
     _, expected = prepare_checkpointed_run(path)
