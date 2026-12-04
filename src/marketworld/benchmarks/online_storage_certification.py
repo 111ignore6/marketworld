@@ -1272,12 +1272,15 @@ def certify(
         if stage["peak_rss_bytes"] is not None
     ]
     result = {
-        "report_version": 8,
+        "report_version": 9,
         "range_block_version": max(
             int(arm["range_block_version"]) for arm in arms.values()
         ),
         "range_codec": range_codec,
-        "checkpoint_layout": checkpoint_layout,
+        "checkpoint_layouts": {
+            name: checkpoint_layout if name == "v14" else "default"
+            for name in arm_names
+        },
         "selected_arms": list(arm_names),
         "certification_mode": (
             "million-action-v14-v16-finalists" if finalist_pair and million_scale else

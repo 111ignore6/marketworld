@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
+from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request
 
@@ -15,6 +17,7 @@ from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.sdk import (
+    MAX_RESPONSE_BYTES,
     MarketWorldClient,
     MarketWorldHTTPError,
     MarketWorldProtocolError,
@@ -98,7 +101,9 @@ def test_reference_sdk_runs_participant_http_lifecycle(
 ) -> None:
     api, buyer_token, seller_token = sdk_api
     calls: list[tuple[Request, float]] = []
-    monkeypatch.setattr("marketworld.sdk.urlopen", _bridge_to_test_client(api, calls))
+    monkeypatch.setattr(
+        "marketworld.sdk._open_without_redirect", _bridge_to_test_client(api, calls),
+    )
     buyer = MarketWorldClient("http://localhost", "run-api", buyer_token, timeout=3.0)
     seller = MarketWorldClient("http://localhost", "run-api", seller_token)
 
@@ -144,7 +149,9 @@ def test_sdk_surfaces_http_status_without_echoing_credentials(
 ) -> None:
     api, buyer_token, _ = sdk_api
     calls: list[tuple[Request, float]] = []
-    monkeypatch.setattr("marketworld.sdk.urlopen", _bridge_to_test_client(api, calls))
+    monkeypatch.setattr(
+        "marketworld.sdk._open_without_redirect", _bridge_to_test_client(api, calls),
+    )
     buyer = MarketWorldClient("http://localhost", "run-api", buyer_token)
     buyer.submit_order(
         order_id="bid-1", instrument_id="ACME", side="buy", price_ticks=100,
@@ -182,8 +189,78 @@ def test_sdk_limits_and_json_response_validation(monkeypatch: pytest.MonkeyPatch
         )
 
     monkeypatch.setattr(
-        "marketworld.sdk.urlopen",
+        "marketworld.sdk._open_without_redirect",
         lambda request, *, timeout: _Response(200, b"[]"),
     )
     with pytest.raises(MarketWorldProtocolError, match="JSON object"):
+        client.protocol()
+
+
+def test_sdk_rejects_redirects_without_forwarding_bearer() -> None:
+    target_authorization: list[str | None] = []
+    target_url = ""
+
+    class TargetHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            target_authorization.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, _format: str, *args: object) -> None:
+            return
+
+    class RedirectHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(302)
+            self.send_header("Location", target_url)
+            self.end_headers()
+
+        def log_message(self, _format: str, *args: object) -> None:
+            return
+
+    target_server = ThreadingHTTPServer(("127.0.0.1", 0), TargetHandler)
+    target_url = f"http://127.0.0.1:{target_server.server_address[1]}/steal"
+    redirect_server = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+    target_thread = Thread(target=target_server.serve_forever, daemon=True)
+    redirect_thread = Thread(target=redirect_server.serve_forever, daemon=True)
+    target_thread.start()
+    redirect_thread.start()
+    try:
+        client = MarketWorldClient(
+            f"http://127.0.0.1:{redirect_server.server_address[1]}",
+            "run-api",
+            "sensitive-participant-token",
+        )
+        with pytest.raises(MarketWorldHTTPError) as raised:
+            client.observation()
+        assert raised.value.status_code == 302
+        assert target_authorization == []
+    finally:
+        redirect_server.shutdown()
+        target_server.shutdown()
+        redirect_thread.join(timeout=2)
+        target_thread.join(timeout=2)
+        redirect_server.server_close()
+        target_server.server_close()
+
+
+def test_sdk_rejects_oversized_http_error_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = MarketWorldClient("http://localhost:8000", "run-api", "participant-token")
+    error = HTTPError(
+        "http://localhost:8000/api/v1/protocol",
+        500,
+        "server error",
+        None,
+        BytesIO(b"x" * (MAX_RESPONSE_BYTES + 1)),
+    )
+
+    def raise_http_error(request: Request, *, timeout: float) -> _Response:
+        raise error
+
+    monkeypatch.setattr("marketworld.sdk._open_without_redirect", raise_http_error)
+    with pytest.raises(MarketWorldProtocolError, match="16 MiB"):
         client.protocol()

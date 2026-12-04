@@ -1,6 +1,6 @@
 # PR #6 整合审查（2026-12-04）
 
-> **当前复核（2026-12-04 14:12 UTC）：** PR 仍 Open/Draft，base `work/timeline-layout-lab@89a63bd`、head `work/storage-next@1e27b91`；GitHub 显示 549 commits、369 files、+129,149/-703 行。开发分支相对 main ahead 907、behind 0。新提交仅含文档、合成指标 JSON 与完整 benchmark 请求，没有修改运行时源码。current-head full matrix [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) 已排队；Linux/Windows quality run [47351569822](https://github.com/111ignore6/marketworld/actions/runs/47351569822) / [47351581175](https://github.com/111ignore6/marketworld/actions/runs/47351581175) 正在运行。保持 Draft，不合并、不 retarget、不改写历史。详见[最新状态审计第 14 节](marketworld-state-audit-2026-12-04.md#14-当前分支提交与完整筛选队列-2026-12-04-1412-utc)。
+> **历史复核快照（2026-12-04 14:12 UTC；后续状态以[阶段审计](marketworld-phase-audit-2026-12-04.md)为准）：** PR 当时为 Open/Draft，base `work/timeline-layout-lab@89a63bd`、head `work/storage-next@1e27b91`；当时 GitHub 显示 549 commits、369 files、+129,149/-703 行。开发分支当时相对 main ahead 907、behind 0。该快照发现新提交仅含文档、合成指标 JSON 与完整 benchmark 请求，没有修改运行时源码。旧矩阵及质量 CI 状态已过期；保持 Draft，不合并、不 retarget、不改写历史。当前 PR #6 范围和 CI 状态见[阶段审计](marketworld-phase-audit-2026-12-04.md)。
 
 ## 审查范围
 

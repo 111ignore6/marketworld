@@ -2,12 +2,14 @@
 
 import json
 import sys
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from marketworld.scenarios.batch import BatchPlan, run_batch
+from marketworld.scenarios.batch_state import canonical
 from marketworld.scenarios.process_decider import (
     DecisionProcessError,
     DecisionTimeout,
@@ -106,6 +108,87 @@ def test_independent_batch_same_seeds_and_no_composite(tmp_path: Path) -> None:
         run_batch(plan, tmp_path, tmp_path / "batch")
 
 
+def test_batch_child_receives_only_allowlisted_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MARKETWORLD_OPERATOR_TOKEN", "operator-secret-test")
+    monkeypatch.setenv("MARKETWORLD_DATABASE_PATH", "operator-db-test")
+    monkeypatch.setenv("OPENAI_API_KEY", "entrant-secret-test")
+    script = """
+import json, os, sys
+if os.environ.get("OPENAI_API_KEY") != "entrant-secret-test":
+    sys.exit(19)
+if "MARKETWORLD_OPERATOR_TOKEN" in os.environ:
+    sys.exit(20)
+if "MARKETWORLD_DATABASE_PATH" in os.environ:
+    sys.exit(21)
+for line in sys.stdin:
+    request = json.loads(line)
+    print(json.dumps({
+        "protocol": request["protocol"],
+        "round": request["round"],
+        "observed_revision": request["observation"]["market_revision"],
+        "actions": [],
+    }), flush=True)
+"""
+    plan = _plan(tmp_path, [{
+        "entrant_id": "isolated-env",
+        "command": _command(script),
+        "timeout_seconds": 5.0,
+        "environment_allowlist": ["OPENAI_API_KEY"],
+        "environment_revision": "v1",
+    }], [1])
+    result = run_batch(plan, tmp_path, tmp_path / "batch")
+
+    assert result["scored_trials"] == 1
+    report_text = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (tmp_path / "batch").rglob("*.json")
+    )
+    assert "operator-secret-test" not in report_text
+    assert "operator-db-test" not in report_text
+    assert "entrant-secret-test" not in report_text
+
+
+def test_batch_environment_allowlist_rejects_operator_secrets(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError, match="reserved"):
+        _plan(tmp_path, [{
+            "entrant_id": "invalid-env",
+            "command": _command(HOLD),
+            "timeout_seconds": 5.0,
+            "environment_allowlist": ["MARKETWORLD_OPERATOR_TOKEN"],
+            "environment_revision": "v1",
+        }], [1])
+    with pytest.raises(ValidationError, match="reserved"):
+        _plan(tmp_path, [{
+            "entrant_id": "invalid-encoding-env",
+            "command": _command(HOLD),
+            "timeout_seconds": 5.0,
+            "environment_allowlist": ["PYTHONIOENCODING"],
+            "environment_revision": "v1",
+        }], [1])
+
+
+def test_empty_environment_allowlist_preserves_legacy_resume_fingerprint(
+    tmp_path: Path,
+) -> None:
+    plan = _plan(tmp_path, [{
+        "entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 5.0,
+    }], [1])
+    root = tmp_path / "batch"
+    run_batch(plan, tmp_path, root)
+    identity = json.loads((root / "batch-identity.json").read_text(encoding="utf-8"))
+    legacy_plan = plan.model_dump(mode="json")
+    for entrant in legacy_plan["entrants"]:
+        entrant.pop("environment_allowlist", None)
+        entrant.pop("environment_revision", None)
+    expected = sha256(canonical({
+        "plan": legacy_plan,
+        "trials": identity["trials"],
+    }).encode("utf-8")).hexdigest()
+    assert identity["plan_fingerprint"] == expected
+
+
 def test_batch_retains_failures_without_fake_scores(tmp_path: Path) -> None:
     plan = _plan(tmp_path, [
         {"entrant_id": "timeout", "command": _command("import time; time.sleep(10)"),
@@ -199,3 +282,68 @@ def test_resume_rejects_mismatched_saved_report(tmp_path: Path) -> None:
     report.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="world report differs"):
         run_batch(plan, tmp_path, root, resume=True)
+
+
+def test_batch_allowlisted_environment_requires_safe_revision(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValidationError, match="environment_revision"):
+        _plan(tmp_path, [{
+            "entrant_id": "missing-revision",
+            "command": _command(HOLD),
+            "timeout_seconds": 5.0,
+            "environment_allowlist": ["OPENAI_API_KEY"],
+        }], [1])
+    with pytest.raises(ValidationError, match="revision"):
+        _plan(tmp_path, [{
+            "entrant_id": "invalid-revision",
+            "command": _command(HOLD),
+            "timeout_seconds": 5.0,
+            "environment_allowlist": ["OPENAI_API_KEY"],
+            "environment_revision": "sk-pretend-secret",
+        }], [1])
+
+
+def test_batch_resume_rejects_environment_revision_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "first-entrant-secret")
+    first = _plan(tmp_path, [{
+        "entrant_id": "versioned-env",
+        "command": _command(HOLD),
+        "timeout_seconds": 5.0,
+        "environment_allowlist": ["OPENAI_API_KEY"],
+        "environment_revision": "v1",
+    }], [1])
+    root = tmp_path / "batch"
+    result = run_batch(first, tmp_path, root)
+    assert result["scored_trials"] == 1
+    assert result["entrant_environment_revisions"] == {"versioned-env": "v1"}
+
+    monkeypatch.setenv("OPENAI_API_KEY", "rotated-entrant-secret")
+    second = _plan(tmp_path, [{
+        "entrant_id": "versioned-env",
+        "command": _command(HOLD),
+        "timeout_seconds": 5.0,
+        "environment_allowlist": ["OPENAI_API_KEY"],
+        "environment_revision": "v2",
+    }], [1])
+    with pytest.raises(ValueError, match="fingerprint differs"):
+        run_batch(second, tmp_path, root, resume=True)
+
+
+def test_batch_missing_allowlisted_environment_fails_before_workspace_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("MW_TEST_ENTRANT_KEY", raising=False)
+    plan = _plan(tmp_path, [{
+        "entrant_id": "missing-env",
+        "command": _command(HOLD),
+        "timeout_seconds": 5.0,
+        "environment_allowlist": ["MW_TEST_ENTRANT_KEY"],
+        "environment_revision": "v1",
+    }], [1])
+    root = tmp_path / "batch"
+    with pytest.raises(ValueError, match="is unset"):
+        run_batch(plan, tmp_path, root)
+    assert not root.exists()

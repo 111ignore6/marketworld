@@ -235,11 +235,17 @@ def test_finalist_pair_runs_as_an_isolated_small_scale_certification(
         pairs=1,
         arm_names=("v14", "v16"),
         finalist_pair=True,
+        checkpoint_layout="lab-reservation-history-v1",
     )
 
     assert report["selected_arms"] == ["v14", "v16"]
     assert report["certification_mode"] == "small-scale-v14-v16-pair"
     assert set(report["arms"]) == {"v14", "v16"}
+    assert report["report_version"] == 9
+    assert report["checkpoint_layouts"] == {
+        "v14": "lab-reservation-history-v1",
+        "v16": "default",
+    }
 
 
 def test_finalist_pair_cli_selects_both_candidates_by_default(
@@ -378,7 +384,9 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
     )
     assert len(report["workload"]["source_head_hash"]) == 64
     assert report["range_block_version"] == 6
-    assert report["report_version"] == 8
+    assert report["report_version"] == 9
+    assert report["checkpoint_layouts"]["v14"] == "default"
+    assert report["checkpoint_layouts"]["v16"] == "default"
     assert report["range_codec"] == "zstd-19"
     assert report["stage_profile"]["schema_version"] == 1
     assert report["stage_profile"]["resource_sample_interval_seconds"] == 0.1

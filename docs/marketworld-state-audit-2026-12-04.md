@@ -1,5 +1,7 @@
 # MarketWorld 当前状态审计（2026-12-04）
 
+> **Current snapshot 2026-12-04 15:32 UTC:** this older report's detailed sections begin from a 13:14 UTC snapshot and have been superseded. Use the [latest phase audit](marketworld-phase-audit-2026-12-04.md) for the current branch, PR, CI, certification, resource and product status. Historical measurements below remain available as evidence tied to their original commits and runs.
+
 本报告依据 2026-12-04 13:14 UTC 的开发分支、GitHub Actions 原始报告、PR 元数据、本机合成样本和仓库文档重建状态。它区分 100k 全量筛选、定点归因、百万级认证、候选实现和正式分支入口；实验结果不自动提升存储格式。当前分支仍是 `c702f9f`，本地包含检查点历史 ID 外置候选、对应恢复/汇总测试、手动认证参数和本文档更新，尚未提交。
 
 ## 1. 仓库、分支与 PR #6

@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
-from typing import Literal, cast
+from typing import Any, Literal, cast
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from marketworld.market.models import Side
 
@@ -41,6 +41,24 @@ class MarketWorldHTTPError(MarketWorldError):
         )
         suffix = f" ({self.code})" if self.code else ""
         super().__init__(f"MarketWorld API returned HTTP {status_code}{suffix}")
+
+
+class _RejectRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: Request,
+        fp: object,
+        code: int,
+        msg: str,
+        headers: object,
+        newurl: str,
+    ) -> None:
+        """Never forward authorization headers to a Location target."""
+        return None
+
+
+def _open_without_redirect(request: Request, *, timeout: float) -> Any:
+    return build_opener(_RejectRedirectHandler()).open(request, timeout=timeout)
 
 
 class MarketWorldClient:
@@ -226,7 +244,7 @@ class MarketWorldClient:
         request = Request(url, data=data, headers=headers, method=method)
 
         try:
-            with urlopen(request, timeout=self._timeout) as response:
+            with _open_without_redirect(request, timeout=self._timeout) as response:
                 status = response.status
                 raw = response.read(MAX_RESPONSE_BYTES + 1)
         except HTTPError as exc:
@@ -234,7 +252,13 @@ class MarketWorldClient:
                 raw = exc.read(MAX_RESPONSE_BYTES + 1)
             finally:
                 exc.close()
-            raise MarketWorldHTTPError(exc.code, self._decode_error_payload(raw)) from None
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise MarketWorldProtocolError(
+                    "MarketWorld response exceeds the 16 MiB limit",
+                ) from None
+            raise MarketWorldHTTPError(
+                exc.code, self._decode_error_payload(raw),
+            ) from None
         except OSError:
             raise MarketWorldTransportError("MarketWorld API request failed") from None
 

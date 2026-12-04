@@ -39,7 +39,8 @@ Order submission and cancellation require a caller-generated idempotency key. Cr
 
 - `MarketWorldHTTPError` exposes `status_code`, optional machine-readable `code`, and the parsed response `payload`. Its string representation does not include the bearer token or response detail.
 - `MarketWorldTransportError` indicates a connection, timeout, or read failure. The SDK intentionally performs no implicit retry.
-- `MarketWorldProtocolError` indicates invalid JSON, a non-object response, or a response larger than 16 MiB.
+- `MarketWorldProtocolError` indicates invalid JSON, a non-object response, or a response body larger than 16 MiB, including an oversized HTTP error body.
+- Redirect responses are never followed, so the SDK does not forward its bearer token to a `Location` target; the original response is surfaced as an HTTP error.
 - HTTPS is required for non-loopback hosts. Plain HTTP is accepted only for `localhost`, `127.0.0.1`, and `::1` development services.
 
 The token is held in the client process and sent only in the `Authorization` header; callers should load it from their own secret store or environment and must not include it in experiment reports. This SDK does not create a contestant sandbox or manage API-key access for external model providers.

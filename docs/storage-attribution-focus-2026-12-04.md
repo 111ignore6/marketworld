@@ -1,8 +1,9 @@
 # MarketWorld 存储空间归因与检查点候选（2026-12-04）
 
-> 当前进度（2026-12-04 14:38 UTC）：隔离检查点历史布局和反向默认布局的第二轮 Linux/Windows 100k focused 认证均已通过。V14 仍未达到相对 V8 的 80% 文件族缩减门槛。新增的无成交 V5/V6 compact-action 编码在本地 10k resting 筛选中减少了 RangeBlock 字节，但带来明显构建耗时。代码质量 push [47354746591](https://github.com/111ignore6/marketworld/actions/runs/47354746591) 与 PR [47355061462](https://github.com/111ignore6/marketworld/actions/runs/47355061462) 均已通过；当前代码全矩阵 [47354746628](https://github.com/111ignore6/marketworld/actions/runs/47354746628) 为 pending，双平台 `resting / long-ID` 定点认证 [47355114567](https://github.com/111ignore6/marketworld/actions/runs/47355114567) 为 queued。逐平台、逐候选的上一轮报告见[JSON 对照报告](checkpoint-history-focused-2026-12-04.json)，队列与分支详情见[状态审计第 15 节](marketworld-state-audit-2026-12-04.md#15-无成交-rangeblock-编码修复与当前-head-认证-2026-12-04-1438-utc)。
+> 最新定点结果（2026-12-04）：同一 100k long-ID/resting/Zstd5 输入、同一 durability 下，run [47357224899](https://github.com/111ignore6/marketworld/actions/runs/47357224899) 与 [47362209824](https://github.com/111ignore6/marketworld/actions/runs/47362209824) 完成 Linux/Windows 两轮交替。V14 lab-reservation-history-v1 完整文件族均为 13,778,944 B（比 V8 小 80.93%），单格通过空间门槛；V16 为 26,181,632 B（小 63.77%），未通过。V14 候选链、语义证据和独立状态恢复通过；checkpoint marker/hash 改变使原始字节匹配为 false。V16 原始证据匹配通过。该结果只覆盖一格，不代表格式晋升。旧完整 100k run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 产出 80 份报告，但最终汇总 job 因缺少 checkout/PYTHONPATH 失败；当前严格汇总器本地接收 80/80 份并发现 V14 有 14/40、V16 有 24/40 格未达 80%。修复版完整矩阵仍排队/等待。完整状态见[阶段现状审计](marketworld-phase-audit-2026-12-04.md)。
 
-## 当前结论
+
+## 之前的空间归因（早期快照，详见下方历史数据）
 
 100k `resting / long-ID / Zstd 5` 的 Linux/Windows 定点认证已完成，运行 [47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245) 使用 `c702f9f`。V14/V16 完整文件族分别为约 30.10/30.96 MB，仅比 V8 小 58.35%/57.16%，远未达到 80% 缩减门槛。Linux `dbstat` 显示 V14 的 checkpoints 为 16.22 MB、sealed_blocks 为 13.24 MB、k-way Locator 为 0.54 MB；V16 另有 1.40 MB 的 single-run fingerprint 表。主要空间缺口来自检查点和事件块，不在 Locator。
 
@@ -75,7 +76,7 @@ SQLite 对象页归因（Linux，Windows 运行时无 `dbstat`）：
 
 - 质量 CI `c702f9f`：Ubuntu [47332140760](https://github.com/111ignore6/marketworld/actions/runs/47332140760) 与 Windows [47332148987](https://github.com/111ignore6/marketworld/actions/runs/47332148987) 均成功。
 - 跨平台 100k 定点归因 `c702f9f`：[47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245) 成功；仅覆盖 `resting / long-ID / Zstd 5`，不是完整 80 报告矩阵。
-- 修复版完整 100k workflow [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899) 仍为 pending；更早的 [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 仍 queued。不会取消旧运行，也不把其视为修复版汇总通过。
+- 修复版完整 100k workflow [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899) 与 [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) 当前仍 queued；后续 [47354746628](https://github.com/111ignore6/marketworld/actions/runs/47354746628) pending。旧 run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 已结束，但汇总失败。本地严格重算仅用于完整观察其 80 份已生成报告，不能替代修复版 workflow 的通过状态。
 - 上述 10k 检查点候选是本地 Windows 单次实验；在 100k 对照和故障生命周期检查完成前，不运行百万级候选认证或宣称正式采用。
 
 ## 本地回归与审查

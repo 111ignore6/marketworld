@@ -77,6 +77,10 @@ def _reports() -> list[dict[str, object]]:
                                     if repetition == 1 else ["v16", "v14"]
                                 ),
                             },
+                            "checkpoint_layouts": {
+                                "v14": "default",
+                                "v16": "default",
+                            },
                             "arms": {
                                 "v14": {
                                     **_arm(codec, family_bytes=190),
@@ -181,4 +185,15 @@ def test_summary_rejects_non_alternating_candidate_order() -> None:
     reports[0]["screen"]["arm_order"] = ["v16", "v14"]  # type: ignore[index]
 
     with pytest.raises(ValueError, match="arm order is not alternating"):
+        summarize_reports(reports)
+
+
+def test_full_screen_rejects_experimental_checkpoint_layouts() -> None:
+    reports = _reports()
+    reports[0]["checkpoint_layouts"] = {
+        "v14": "lab-reservation-history-v1",
+        "v16": "default",
+    }
+
+    with pytest.raises(ValueError, match="requires default checkpoint layouts"):
         summarize_reports(reports)

@@ -1,10 +1,12 @@
 # Engineering roadmap
 
-**Current primary development line: `work/storage-next` (reviewed 2026-12-04 14:12 UTC).** V8 is the compatibility/correctness reference baseline. V10 is the normal CLI/HTTP backend on this development branch; release certification is incomplete. V14/V16 and checkpoint-history layouts remain candidates. The repeated weak-cell checkpoint candidate is smaller than default V14 but still misses the 80% V8 file-family gate; its default repeat passed on both OSes. Current-head full matrix [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) is queued behind earlier full-screen runs. See the [current state audit](marketworld-state-audit-2026-12-04.md) for live CI evidence and the [architecture contract](storage-next.md) for format invariants.
+**Current priorities (updated 2026-12-04 16:00 UTC):** read the [phase audit](marketworld-phase-audit-2026-12-04.md). The old complete 100k run produced 80 authentic reports but failed in the final compare job; strict local reaggregation shows 14/40 V14 and 24/40 V16 misses, so neither candidate is ready to advance. Wait for a fixed complete-matrix CI aggregate, then use all cells and failure/resource data to select at most two finalists before five-workload Windows/Linux million certification. Keep candidate layouts experimental until the full lifecycle passes. In parallel, harden participant process launch; filesystem/network/process-tree isolation and workload resource limits still gate untrusted entrants. Then deliver calibrated scenarios, reproducible experiment provenance, independent score reports and a runnable demo. Do not merge PR #6 or retarget it to main during this phase.
+
+**Earlier roadmap snapshot (2026-12-04 14:12 UTC; superseded by the current phase audit).**
 
 The dated milestones below retain their original acceptance snapshots. Use the current priorities below when older entries conflict.
 
-## Current delivery priorities (2026-12-04 14:12 UTC)
+## Earlier delivery priorities (2026-12-04 14:12 UTC; superseded)
 
 1. **Finish Stage A storage certification.** Preserve the strict size, durability,
    exact recovery and resource gates. The V14/V16 100k run [47285505453](https://github.com/111ignore6/marketworld/actions/runs/47285505453)

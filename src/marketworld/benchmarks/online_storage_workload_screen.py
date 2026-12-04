@@ -91,6 +91,16 @@ def _validate_report(report: dict[str, Any]) -> tuple[str, str, str, str, int]:
     if screen.get("arm_order") != expected_arm_order:
         raise ValueError(f"{scenario}/{identifiers}/{repetition} arm order is not alternating")
 
+    checkpoint_layouts = report.get("checkpoint_layouts")
+    if checkpoint_layouts is not None:
+        layouts = _object(checkpoint_layouts, "report.checkpoint_layouts")
+        if set(layouts) != set(ARMS) or any(
+            not isinstance(layout, str) for layout in layouts.values()
+        ):
+            raise ValueError("report.checkpoint_layouts must name both finalist layouts")
+        if any(layout != "default" for layout in layouts.values()):
+            raise ValueError("full workload screen requires default checkpoint layouts")
+
     # This is the published schema from online_storage_certification.py. Keep it
     # required: a missing platform measurement must fail instead of being faked.
     rss = _required_number(

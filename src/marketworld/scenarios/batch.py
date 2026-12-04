@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import statistics
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -36,6 +37,20 @@ from marketworld.scenarios.windows import MAX_ACTIONS, run_windows
 MAX_TRIALS = 128
 ID = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 Seed = Annotated[int, Field(ge=0, lt=2**256)]
+EnvironmentName = Annotated[
+    str,
+    Field(min_length=1, max_length=128, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$"),
+]
+EnvironmentRevision = Annotated[
+    str,
+    Field(min_length=2, max_length=16, pattern=r"^v[0-9]+(?:\.[0-9]+){0,2}$"),
+]
+_RESERVED_ENVIRONMENT_NAMES = frozenset({
+    "APPDATA", "COMSPEC", "HOME", "LANG", "LC_ALL", "LC_CTYPE",
+    "LOCALAPPDATA", "PATH", "PATHEXT", "PYTHONHOME", "PYTHONIOENCODING",
+    "PYTHONPATH", "PYTHONUTF8", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR",
+    "TZ", "USERPROFILE", "WINDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
+})
 
 
 class BatchModel(BaseModel):
@@ -62,6 +77,32 @@ class Entrant(BatchModel):
         Field(min_length=1, max_length=64),
     ]
     timeout_seconds: Annotated[float, Field(gt=0, le=3600)]
+    environment_allowlist: Annotated[tuple[EnvironmentName, ...], Field(max_length=64)] = ()
+    environment_revision: EnvironmentRevision | None = None
+
+    @model_validator(mode="after")
+    def validate_environment_allowlist(self) -> Entrant:
+        normalized = [
+            name.casefold() if os.name == "nt" else name
+            for name in self.environment_allowlist
+        ]
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("duplicate environment allowlist name")
+        if any(
+            name.upper().startswith("MARKETWORLD_")
+            or name.upper() in _RESERVED_ENVIRONMENT_NAMES
+            for name in self.environment_allowlist
+        ):
+            raise ValueError("reserved environment variables cannot be forwarded")
+        if self.environment_allowlist and self.environment_revision is None:
+            raise ValueError(
+                "environment_revision is required when environment_allowlist is non-empty",
+            )
+        if not self.environment_allowlist and self.environment_revision is not None:
+            raise ValueError(
+                "environment_revision requires a non-empty environment_allowlist",
+            )
+        return self
 
 
 class BatchPlan(BatchModel):
@@ -90,6 +131,67 @@ def load_batch(path: Path) -> BatchPlan:
     if len(raw) > MAX_MANIFEST_BYTES:
         raise ValueError("batch configuration exceeds input budget")
     return BatchPlan.model_validate_json(raw)
+
+
+def _allowlisted_environment(entrant: Entrant) -> dict[str, str]:
+    """Resolve only explicitly requested host variables; never serialize values."""
+    source = os.environ
+    casefolded = (
+        {name.casefold(): value for name, value in source.items()}
+        if os.name == "nt" else {}
+    )
+    result: dict[str, str] = {}
+    for name in entrant.environment_allowlist:
+        value = source.get(name)
+        if value is None and os.name == "nt":
+            value = casefolded.get(name.casefold())
+        if value is None:
+            raise ValueError(f"allowlisted entrant environment variable is unset: {name}")
+        result[name] = value
+    return result
+
+
+def _agent_environment(
+    agent_root: Path,
+    allowlisted: Mapping[str, str],
+) -> dict[str, str]:
+    """Build a small per-trial environment without inheriting operator secrets."""
+    home = agent_root / ".home"
+    temporary = agent_root / ".tmp"
+    config = home / ".config"
+    cache = home / ".cache"
+    appdata = home / "AppData" / "Roaming"
+    local_appdata = home / "AppData" / "Local"
+    for directory in (home, temporary, config, cache, appdata, local_appdata):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    environment = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "HOME": str(home),
+        "TMPDIR": str(temporary),
+        "TEMP": str(temporary),
+        "TMP": str(temporary),
+        "XDG_CONFIG_HOME": str(config),
+        "XDG_CACHE_HOME": str(cache),
+        "PYTHONIOENCODING": "utf-8",
+    }
+    if os.name == "nt":
+        environment.update({
+            "USERPROFILE": str(home),
+            "APPDATA": str(appdata),
+            "LOCALAPPDATA": str(local_appdata),
+        })
+        for name in ("SystemRoot", "WINDIR", "COMSPEC", "PATHEXT"):
+            value = os.environ.get(name)
+            if value is not None:
+                environment[name] = value
+    else:
+        for name in ("LANG", "LC_ALL", "LC_CTYPE", "TZ"):
+            value = os.environ.get(name)
+            if value is not None:
+                environment[name] = value
+    environment.update(allowlisted)
+    return environment
 
 
 def summarize_trials(trials: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -169,6 +271,10 @@ def run_batch(
     No secret values or command arguments are copied to public reports.
     """
     plan = BatchPlan.model_validate_json(plan.model_dump_json())
+    entrant_environments = {
+        entrant.entrant_id: _allowlisted_environment(entrant)
+        for entrant in plan.entrants
+    }
     prepared: list[tuple[Case, int, ScenarioManifest, InformationPlan | None]] = []
     for case in plan.cases:
         manifest = load_manifest((base / case.manifest).resolve(strict=True))
@@ -203,10 +309,17 @@ def run_batch(
                     information.canonical().encode("utf-8"),
                 ).hexdigest() if information is not None else None,
             })
+    plan_identity = plan.model_dump(mode="json")
+    # Keep the schema-v1 fingerprint byte-for-byte compatible for existing
+    # workspaces that did not declare an environment allowlist.
+    for entrant_identity in plan_identity["entrants"]:
+        if not entrant_identity.get("environment_allowlist"):
+            entrant_identity.pop("environment_allowlist", None)
+            entrant_identity.pop("environment_revision", None)
     identity = {
         "catalog_version": 1,
         "plan_fingerprint": sha256(canonical({
-            "plan": plan.model_dump(mode="json"), "trials": descriptors,
+            "plan": plan_identity, "trials": descriptors,
         }).encode("utf-8")).hexdigest(),
         "trials": descriptors,
     }
@@ -269,7 +382,12 @@ def run_batch(
                 trial_started = time.perf_counter()
                 try:
                     with ProcessDecider(
-                        entrant.command, agent_root, entrant.timeout_seconds,
+                        entrant.command,
+                        agent_root,
+                        entrant.timeout_seconds,
+                        env=_agent_environment(
+                            agent_root, entrant_environments[entrant.entrant_id],
+                        ),
                     ) as decide:
                         report = run_windows(
                             manifest, trial_root / "world", decide, information=information,
@@ -315,6 +433,11 @@ def run_batch(
                 row["wall_seconds"] for row in trials if row["wall_seconds"] is not None
             ),
             "plan_fingerprint": identity["plan_fingerprint"],
+            "entrant_environment_revisions": {
+                entrant.entrant_id: entrant.environment_revision
+                for entrant in plan.entrants
+                if entrant.environment_revision is not None
+            },
             "trials": trials, "summaries": summarize_trials(trials),
             "case_comparisons": compare_trials(trials),
             "notes": [
@@ -326,8 +449,11 @@ def run_batch(
                 "Independent case rankings require a fully scored cohort; no composite, "
                 "cross-case pooling or significance claims.",
                 "Per-window deadline covers process pipe exchange, not a total experiment quota.",
-                "OS isolation, resource quotas, privacy of seed/config/evidence and external "
-                "model access are operator responsibilities; subprocess is not a sandbox.",
+                "Child processes receive a minimal OS environment and only explicitly "
+                "allowlisted host variables; values are not written to reports.",
+                "Filesystem/network isolation, process-tree and resource quotas, and privacy "
+                "of seed/config/evidence remain operator responsibilities; subprocess is "
+                "not a sandbox.",
             ],
         }
         atomic_json(root / "batch-report.json", result)

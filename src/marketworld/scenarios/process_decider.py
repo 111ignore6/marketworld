@@ -12,7 +12,7 @@ import os
 import queue
 import subprocess
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +34,14 @@ class DecisionTimeout(DecisionProcessError):
 class ProcessDecider:
     """One persistent agent process per experiment; no shell invocation."""
 
-    def __init__(self, command: Sequence[str], cwd: Path, timeout_seconds: float) -> None:
+    def __init__(
+        self,
+        command: Sequence[str],
+        cwd: Path,
+        timeout_seconds: float,
+        *,
+        env: Mapping[str, str] | None = None,
+    ) -> None:
         if (
             not command or any(not isinstance(arg, str) or not arg for arg in command)
             or isinstance(timeout_seconds, bool) or not math.isfinite(timeout_seconds)
@@ -48,6 +55,7 @@ class ProcessDecider:
         self._process = subprocess.Popen(
             list(command), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, bufsize=0, shell=False,
+            env=dict(env) if env is not None else None,
         )
 
     def __enter__(self) -> ProcessDecider:

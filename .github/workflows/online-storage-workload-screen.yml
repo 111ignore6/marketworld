@@ -101,7 +101,13 @@ jobs:
           report = json.loads(report_path.read_text(encoding="utf-8"))
           report["screen"] = {
               "mode": "focused-storage-attribution",
-              "checkpoint_layout": report.get("checkpoint_layout", "default"),
+              "checkpoint_layouts": report.get(
+                  "checkpoint_layouts",
+                  {
+                      "v14": report.get("checkpoint_layout", "default"),
+                      "v16": "default",
+                  },
+              ),
               "selected_arms": ["v14", "v16"],
               "arm_order": sys.argv[2].split(),
               "codec_order": ["zstd-5"],
@@ -173,19 +179,30 @@ jobs:
                   raise SystemExit("focused storage attribution marker is missing")
               if report.get("range_codec") != "zstd-5":
                   raise SystemExit("focused storage attribution must use Zstd 5")
-              if report.get("checkpoint_layout", "default") != os.environ["CHECKPOINT_LAYOUT"]:
-                  raise SystemExit("focused report checkpoint layout differs from request")
+              checkpoint_layouts = report.get(
+                  "checkpoint_layouts",
+                  {
+                      "v14": report.get("checkpoint_layout", "default"),
+                      "v16": "default",
+                  },
+              )
+              expected_layouts = {
+                  "v14": os.environ["CHECKPOINT_LAYOUT"],
+                  "v16": "default",
+              }
+              if checkpoint_layouts != expected_layouts:
+                  raise SystemExit("focused report checkpoint layouts differ from request")
               if report["workload"]["durable_actions"] != 100000:
                   raise SystemExit("focused storage attribution must run 100k actions")
-              layout = report.get("checkpoint_layout", "default")
-              if layout == "default" and report["exact_raw_evidence_match"] is not True:
+              if checkpoint_layouts["v14"] == "default" and report["exact_raw_evidence_match"] is not True:
                   raise SystemExit("focused baseline failed exact raw evidence comparison")
-              if layout != "default" and report.get("exact_semantic_evidence_match") is not True:
+              if checkpoint_layouts["v14"] != "default" and report.get("exact_semantic_evidence_match") is not True:
                   raise SystemExit("focused checkpoint candidate failed exact semantic evidence comparison")
               if report["source_bytes_unchanged"] is not True:
                   raise SystemExit("focused storage attribution changed its V8 source")
               for arm_name in ("v14", "v16"):
                   arm = report["arms"][arm_name]
+                  layout = checkpoint_layouts[arm_name]
                   if arm["exact_independent_v8_state_match"] is not True:
                       raise SystemExit(f"{arm_name} failed independent recovery")
                   evidence_ok = (
@@ -280,10 +297,16 @@ jobs:
                   raise SystemExit("focused report is not 100k actions")
               if report["workload"]["scenario"] != "resting" or report["workload"]["identifiers"] != "long":
                   raise SystemExit("focused report workload differs")
-              layout = report.get("checkpoint_layout", "default")
+              checkpoint_layouts = report.get(
+                  "checkpoint_layouts",
+                  {
+                      "v14": report.get("checkpoint_layout", "default"),
+                      "v16": "default",
+                  },
+              )
               evidence_match = (
                   report.get("exact_raw_evidence_match") is True
-                  if layout == "default"
+                  if all(layout == "default" for layout in checkpoint_layouts.values())
                   else report.get("exact_semantic_evidence_match") is True
               )
               if not evidence_match:
@@ -296,7 +319,7 @@ jobs:
               row = {
                   "platform": report["platform"],
                   "code_commit": report["github_sha"],
-                  "checkpoint_layout": report.get("checkpoint_layout", "default"),
+                  "checkpoint_layouts": checkpoint_layouts,
                   "v8_file_family_bytes": report["v8_source_file_family_bytes"],
                   "v8_sqlite_storage_diagnostics": report["v8_sqlite_storage_diagnostics"],
                   "peak_rss_bytes": report["max_stage_peak_rss_bytes"],
@@ -330,7 +353,7 @@ jobs:
           platforms = {row["platform"].split("-", 1)[0] for row in reports}
           if platforms != {"Linux", "Windows"}:
               raise SystemExit(f"expected Linux and Windows, found {sorted(platforms)}")
-          if len({row["checkpoint_layout"] for row in reports}) != 1:
+          if len({json.dumps(row["checkpoint_layouts"], sort_keys=True) for row in reports}) != 1:
               raise SystemExit("platform reports use different checkpoint layouts")
           summary = {
               "schema": "marketworld-storage-attribution-v1",
