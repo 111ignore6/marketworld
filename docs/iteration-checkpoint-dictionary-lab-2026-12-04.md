@@ -90,7 +90,7 @@
 
 候选实现位于 `src/marketworld/runs/checkpoint_dictionary_lab.py`，基准 JSON 提取与紧凑预约校验位于 `src/marketworld/runs/checkpoint_reservation_lab.py`。相关回归覆盖精确往返、错误基准序号/哈希/内容、损坏及多余 frame 数据、类型边界、进程退出、损坏快照回退和基准清理后的完整重放。
 
-当前代码完整测试套件 **710 passed、40 skipped、1 warning**（136.27 s）；序号零拒绝检查包含在本次完整测试中。Ruff 全仓检查通过，Mypy 的 152 个源文件通过，`git diff --check` 通过。40 个跳过项都因可选 `marketworld_block_kernel` 未安装，故本机没有完成 Rust 内核构建认证。最终提交的 Linux/Windows CI 仍待推送后检查。
+当前 Windows 本机完整测试套件 **710 passed、40 skipped、1 warning**（136.27 s）；Ruff 全仓检查、Mypy 的 152 个源文件和 `git diff --check` 均通过。提交 `e08d72497c19e448919b5f307584621fe7b2f368` 的[双平台 quality CI](https://github.com/111ignore6/marketworld/actions/runs/47275871998) 已通过：Ubuntu **704 passed、46 skipped**（53.11 s），Windows **704 passed、46 skipped**（236.23 s），两侧各 1 warning。CI 跳过项包括 40 个可选 Rust 内核测试和 2 个可选 DuckDB 测试；本次 CI 没有构建 Rust 内核，也没有运行存储性能矩阵或百万级认证。
 
 ## 后续门槛
 
