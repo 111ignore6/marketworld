@@ -195,7 +195,19 @@ def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
     store.close()
 
 
-def test_checkpoint_insert_failure_rolls_back_marker(tmp_path: Path) -> None:
+@pytest.mark.parametrize("lab_codec", [False, True])
+def test_checkpoint_insert_failure_rolls_back_marker(
+    tmp_path: Path, monkeypatch, lab_codec: bool
+) -> None:
+    if lab_codec:
+        pytest.importorskip("zstandard")
+        import marketworld.participants.service as service
+        from marketworld.runs.checkpoint_index_lab import encode_compact_checkpoint
+
+        monkeypatch.setattr(service, "checkpoint_compression", lambda: "lab-live-index-v1")
+        monkeypatch.setattr(
+            service, "encode_checkpoint", lambda state, _: encode_compact_checkpoint(state)
+        )
     path = tmp_path / "checkpoint-rollback.sqlite3"
     store = SQLiteStore(path)
     manager = RunManager(store)
