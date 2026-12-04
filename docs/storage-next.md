@@ -993,6 +993,18 @@ The screen uses only V14 to shortlist scenarios and codecs; its hosted results
 are pending. The full five-format million-action certification remains a
 matched-pair matrix. It does not certify every workload at million scale.
 
+Partial hosted results for commit `5ae2c8efacfd093e638f8d96be73ce69a467f939`
+show that the 80% gate is workload-dependent. On Ubuntu with 100,000 durable
+actions, long IDs and the cancel scenario, both alternating repetitions retained
+14,069,760 B with Zstd 19 (77.33% below V8) and 14,852,096 B with Zstd 5
+(76.07% below V8). Both levels missed the gate despite exact evidence, state
+recovery and source immutability checks passing. Seal times were 18.11–18.36 s
+and 15.54–15.57 s respectively; independent recovery was 4.83–4.85 s. These
+are two repetitions on one hosted platform, not a cross-platform conclusion.
+The uploaded summaries do not contain the candidate database or SQLite page
+ownership, so the cause of the remaining bytes needs a same-workload layout
+measurement. Other workload cells and the million-action run remain pending.
+
 The external-prefix path already reuses the existing HMAC/MMR implementation:
 it begins with a full source/candidate audit, verifies only newly appended
 source and hot-row suffixes on later sync/seal calls, and returns the next
