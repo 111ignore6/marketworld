@@ -1,7 +1,9 @@
+import hashlib
 import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -139,9 +141,11 @@ def test_restart_uses_checkpoint_and_replays_only_the_suffix(
         store.close()
 
 
-@pytest.mark.parametrize("combined", [False, True])
+@pytest.mark.parametrize("codec_mode", ["live-index", "reservation", "dictionary"])
 def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
-    tmp_path: Path, monkeypatch, combined: bool
+    tmp_path: Path,
+    monkeypatch,
+    codec_mode: Literal["live-index", "reservation", "dictionary"],
 ) -> None:
     pytest.importorskip("zstandard")
     import marketworld.participants.service as service
@@ -153,21 +157,119 @@ def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
         decode_compact_reservation_checkpoint,
         encode_compact_reservation_checkpoint,
     )
-
-    lab_codec = "lab-reservation-v1" if combined else "lab-live-index-v1"
-    lab_encode = encode_compact_reservation_checkpoint if combined else encode_compact_checkpoint
-    lab_decode = decode_compact_reservation_checkpoint if combined else decode_compact_checkpoint
-    original_decode = service.decode_checkpoint
-    monkeypatch.setattr(service, "checkpoint_compression", lambda: lab_codec)
-    monkeypatch.setattr(
-        service, "encode_checkpoint", lambda state, _: lab_encode(state)
-    )
-    monkeypatch.setattr(service, "SUPPORTED_CHECKPOINT_COMPRESSIONS",
-                        service.SUPPORTED_CHECKPOINT_COMPRESSIONS | {lab_codec})
-    monkeypatch.setattr(service, "decode_checkpoint", lambda blob, codec=None: (
-        lab_decode(blob) if codec == lab_codec else original_decode(blob, codec)
-    ))
     path = tmp_path / "lab.sqlite3"
+    base_state: dict[str, object] | bytes | None = None
+    base_blob: bytes | None = None
+    base_marker_sequence: int | None = None
+
+    if codec_mode == "dictionary":
+        from marketworld.runs.checkpoint_dictionary_lab import (
+            decode_dictionary_checkpoint,
+            dictionary_checkpoint_base,
+            encode_dictionary_checkpoint,
+        )
+        from marketworld.runs.checkpoint_reservation_lab import (
+            compact_reservation_checkpoint_json,
+            compact_reservation_envelope,
+            expand_compact_reservation_envelope,
+        )
+
+        base_codec = "lab-reservation-v1"
+        lab_codec = "lab-dictionary-v1"
+        compression_calls = 0
+
+        def selected_codec() -> str:
+            nonlocal compression_calls
+            compression_calls += 1
+            return base_codec if compression_calls == 1 else lab_codec
+
+        def encode_lab(state: dict[str, object], compression: str) -> bytes:
+            nonlocal base_blob, base_state, base_marker_sequence
+            compact = compact_reservation_envelope(state)
+            if compression == base_codec:
+                base_blob = encode_compact_reservation_checkpoint(state)
+                base_state = compact_reservation_checkpoint_json(base_blob)
+                base_marker_sequence = int(state["base_sequence"]) + 1
+                return base_blob
+            if (compression != lab_codec or base_blob is None or base_state is None
+                    or base_marker_sequence is None):
+                raise ValueError("dictionary lab checkpoint base is unavailable")
+            return encode_dictionary_checkpoint(
+                compact,
+                base_state,
+                dictionary_sequence=base_marker_sequence,
+                dictionary_blob_hash=hashlib.sha256(base_blob).digest(),
+                zstd_level=9,
+                window_log=20,
+            )
+
+        def decode_lab(blob: bytes, compression: str | None = None):
+            if compression == base_codec:
+                return decode_compact_reservation_checkpoint(blob)
+            if compression != lab_codec:
+                return original_decode(blob, compression)
+            base_sequence, base_blob_hash = dictionary_checkpoint_base(blob)
+            with sqlite3.connect(path) as connection:
+                row = connection.execute(
+                    "SELECT compression,state_blob,state_hash FROM checkpoints "
+                    "WHERE run_id=? AND sequence=?",
+                    ("checkpoint-durable", base_sequence),
+                ).fetchone()
+            if row is None or row[0] != base_codec:
+                raise ValueError("dictionary checkpoint base row is unavailable")
+            retained_blob = bytes(row[1])
+            retained_hash = bytes(row[2])
+            if (hashlib.sha256(retained_blob).digest() != retained_hash
+                    or retained_hash != base_blob_hash):
+                raise ValueError("dictionary checkpoint base hash differs")
+            compact_base = compact_reservation_checkpoint_json(retained_blob)
+            compact_target = decode_dictionary_checkpoint(
+                blob,
+                compact_base,
+                dictionary_sequence=base_sequence,
+                dictionary_blob_hash=retained_hash,
+            )
+            return expand_compact_reservation_envelope(compact_target)
+
+        lab_encode = encode_lab
+        lab_decode = decode_lab
+        monkeypatch.setattr(service, "checkpoint_compression", selected_codec)
+    else:
+        lab_codec = (
+            "lab-reservation-v1" if codec_mode == "reservation"
+            else "lab-live-index-v1"
+        )
+        lab_encode = (
+            encode_compact_reservation_checkpoint if codec_mode == "reservation"
+            else encode_compact_checkpoint
+        )
+        lab_decode = (
+            decode_compact_reservation_checkpoint if codec_mode == "reservation"
+            else decode_compact_checkpoint
+        )
+    original_decode = service.decode_checkpoint
+    if codec_mode != "dictionary":
+        monkeypatch.setattr(service, "checkpoint_compression", lambda: lab_codec)
+        monkeypatch.setattr(
+            service, "encode_checkpoint", lambda state, _: lab_encode(state)
+        )
+    if codec_mode == "dictionary":
+        monkeypatch.setattr(service, "encode_checkpoint", lab_encode)
+    monkeypatch.setattr(
+        service,
+        "SUPPORTED_CHECKPOINT_COMPRESSIONS",
+        service.SUPPORTED_CHECKPOINT_COMPRESSIONS
+        | (
+            {"lab-reservation-v1", lab_codec}
+            if codec_mode == "dictionary" else {lab_codec}
+        ),
+    )
+    if codec_mode != "dictionary":
+        monkeypatch.setattr(service, "decode_checkpoint", lambda blob, codec=None: (
+            lab_decode(blob) if codec == lab_codec else original_decode(blob, codec)
+        ))
+    else:
+        monkeypatch.setattr(service, "decode_checkpoint", lab_decode)
     store = SQLiteStore(path)
     manager = RunManager(store)
     manager.create_run(make_config())
@@ -177,8 +279,71 @@ def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
     manager.submit_order(principal, "action", "order", "ACME", Side.SELL, 100, 2)
     first = manager.checkpoint_run("checkpoint-durable")
     manager.cancel_order(principal, "cancel", "order")
-    latest = manager.checkpoint_run("checkpoint-durable")
     expected = manager.get_run("checkpoint-durable").export_state()
+    if codec_mode == "dictionary":
+        store.close()
+        child = r"""
+import hashlib
+import os
+import sqlite3
+import sys
+from pathlib import Path
+from marketworld.participants.service import RunManager
+from marketworld.runs.checkpoint_dictionary_lab import encode_dictionary_checkpoint
+from marketworld.runs.checkpoint_reservation_lab import (
+    compact_reservation_checkpoint_json,
+    compact_reservation_envelope,
+    decode_compact_reservation_checkpoint,
+)
+from marketworld.storage.sqlite import SQLiteStore
+import marketworld.participants.service as service
+
+path = Path(sys.argv[1])
+run_id = "checkpoint-durable"
+base_sequence = int(sys.argv[2])
+with sqlite3.connect(path) as db:
+    base_row = db.execute(
+        "SELECT compression,state_blob,state_hash FROM checkpoints "
+        "WHERE run_id=? AND sequence=?", (run_id, base_sequence),
+    ).fetchone()
+if base_row is None or base_row[0] != "lab-reservation-v1":
+    raise RuntimeError("missing retained full checkpoint")
+base_blob, base_hash = bytes(base_row[1]), bytes(base_row[2])
+if hashlib.sha256(base_blob).digest() != base_hash:
+    raise RuntimeError("retained full checkpoint hash mismatch")
+base_json = compact_reservation_checkpoint_json(base_blob)
+service.SUPPORTED_CHECKPOINT_COMPRESSIONS |= {
+    "lab-reservation-v1", "lab-dictionary-v1",
+}
+original_decode = service.decode_checkpoint
+service.decode_checkpoint = lambda blob, codec=None: (
+    decode_compact_reservation_checkpoint(blob)
+    if codec == "lab-reservation-v1" else original_decode(blob, codec)
+)
+service.checkpoint_compression = lambda: "lab-dictionary-v1"
+service.encode_checkpoint = lambda state, _codec: encode_dictionary_checkpoint(
+    compact_reservation_envelope(state), base_json,
+    dictionary_sequence=base_sequence,
+    dictionary_blob_hash=base_hash,
+    zstd_level=9,
+    window_log=20,
+)
+store = SQLiteStore(path)
+RunManager(store).checkpoint_run(run_id)
+os._exit(91)
+"""
+        crashed = subprocess.run(
+            [sys.executable, "-c", child, str(path), str(first)],
+            capture_output=True,
+            check=False,
+        )
+        assert crashed.returncode == 91, crashed.stderr.decode(errors="replace")
+        store = SQLiteStore(path)
+        checkpoint = store.latest_checkpoint("checkpoint-durable")
+        assert checkpoint is not None
+        latest = int(checkpoint["sequence"])
+    else:
+        latest = manager.checkpoint_run("checkpoint-durable")
     checkpoint = store.latest_checkpoint("checkpoint-durable")
     assert checkpoint is not None and checkpoint["valid"] is True
     marker = store.timeline_record("checkpoint-durable", checkpoint["sequence"])
@@ -198,9 +363,25 @@ def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
 
     monkeypatch.setattr(RunManager, "_execute_action", track)
     store = SQLiteStore(path)
-    assert RunManager(store).get_run("checkpoint-durable").export_state() == expected
+    recovered_manager = RunManager(store)
+    assert recovered_manager.get_run("checkpoint-durable").export_state() == expected
     assert store.checkpoint_record("checkpoint-durable", first)["valid"] is True
     assert replayed == ["cancel"]
+    if codec_mode == "dictionary":
+        # The normal policy retains two blobs. A third dictionary checkpoint
+        # prunes its full base, so restart must fall back to the full timeline.
+        service.checkpoint_compression = lambda: lab_codec
+        replayed.clear()
+        third = recovered_manager.checkpoint_run("checkpoint-durable")
+        third_marker = store.timeline_record("checkpoint-durable", third)
+        assert third_marker is not None
+        assert third_marker["payload"]["compression"] == lab_codec
+        assert store.checkpoint_record("checkpoint-durable", first) is None
+        store.close()
+        store = SQLiteStore(path)
+        replayed.clear()
+        assert RunManager(store).get_run("checkpoint-durable").export_state() == expected
+        assert replayed == ["action", "cancel"]
     store.close()
 
 

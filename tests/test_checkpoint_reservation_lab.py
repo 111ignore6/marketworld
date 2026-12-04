@@ -38,5 +38,8 @@ def test_reservation_roundtrip_with_partial_buy_and_sell() -> None:
     reservations[0]["remaining_quantity"] = 1
     with pytest.raises(CheckpointError):
         compact_reservations(exchange)
+    reservations[0]["remaining_quantity"] = True
+    with pytest.raises(CheckpointError):
+        compact_reservations(exchange)
     with pytest.raises(CheckpointError):
         expand_reservations(exchange, [True, 0])

@@ -1313,3 +1313,33 @@ do not use them as pure-level comparisons. V16 remains experimental: its
 Windows/Linux million-action file-family gate, failure certification at scale,
 and migration contract are still pending. Do not select it as the active
 format until those gates pass.
+
+### Isolated Zstandard dictionary checkpoint (2026-12-04)
+
+An isolated lab codec writes a full compact checkpoint using the canonical JSON
+bytes of a retained full checkpoint as a Zstandard raw-content dictionary. It
+does not write a delta state and does not change the service's supported codec
+set or normal checkpoint format. At 100k resting long-ID actions under
+DELETE/FULL, the 17,076,224 B V14 candidate was 76.37% below the 72,265,728 B
+V8 file; it was about 40.8% smaller than the same-source 28,831,744 B V14
+full-checkpoint candidate. The requested 80% reduction remains unmet by about
+2.62 MB. `dbstat` attributes 11.98 MB to sealed blocks, 4.48 MB to checkpoints,
+and 0.54 MB to the 8-way Locator, so event-block encoding and checkpoint
+retention remain the highest-value size targets.
+
+In two alternating fresh-process recovery rounds, the dictionary candidate's
+median wall time was 11.081 s versus 10.600 s for full V14, while median peak
+working set fell from about 292 MB to 215 MB. Treat this as a small Windows
+sample: the candidate reduced file size and memory but did not demonstrate
+faster recovery. Existing recovery profiles identify state replay and full
+history verification as larger costs than block decompression; see
+[`recovery-authenticated-checkpoint-research-2026-12-04.md`](recovery-authenticated-checkpoint-research-2026-12-04.md).
+
+The lab candidate binds a dictionary checkpoint to the retained base blob hash,
+sequence and canonical JSON hash. Current storage keeps only the latest two
+checkpoint blobs. After a third dictionary checkpoint, that policy prunes the
+full base; a regression confirms recovery then falls back to full timeline
+replay. This is correct but removes the fast-recovery benefit. Base-aware
+retention/rebasing, five-round same-source comparisons, Windows/Linux recovery,
+and the million-action gate remain open. Full measurements and limitations are
+in [`iteration-checkpoint-dictionary-lab-2026-12-04.md`](iteration-checkpoint-dictionary-lab-2026-12-04.md).

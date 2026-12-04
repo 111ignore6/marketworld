@@ -318,3 +318,16 @@ See [Storage Next locator range and historical authentication results](iteration
 - [x] Evaluate one-byte uvarint direct return with the same 10k mixed FULL/DELETE workload on Windows/Linux; gains did not repeat (+1.6%/-1.0%), so remove the fast path and retain the original loop.
 - [x] Replace per-action strftime formatting with equivalent compact UTC field formatting; fixed-date equivalence and local 10k mixed exact-recovery benchmark completed.
 - [x] Certify timestamp formatting across Windows/Linux, five 10k mixed FULL/DELETE rounds each; median GroupWriter gains +3.8%/+5.7%, retained sizes equal and exact independent recovery.
+
+
+### Isolated checkpoint compression and recovery (2026-12-04)
+
+- [x] Implement bounded raw-content Zstandard dictionary checkpoint codec in the lab; bind sequence, base blob hash and canonical base-state hash, with frame and decompression budgets.
+- [x] Measure one 100k resting long-ID Windows candidate against same-source V8/V14 references: 76.37% smaller than V8, exact independent business-state recovery, and about 26% lower peak recovery RSS than full-checkpoint V14.
+- [x] Add abrupt post-commit process exit, corrupted-latest fallback and third-checkpoint base-pruning fallback regressions. Full timeline replay remains correct when the dictionary base has been pruned.
+- [ ] The 80% file-family reduction gate remains unmet by about 2.62 MB. Profile and reduce the 11.98 MB sealed-block family and 4.48 MB checkpoint family under the same workload and durability.
+- [ ] Define and fault-test base retention/rebasing for long-running dictionary checkpoints; repeat at least five alternating online/recovery rounds, compare Zstd 3/5/9/19, and account for complete lifecycle cost.
+- [ ] Run the current-code 100k Linux candidate and, only after it passes, million-action Windows/Linux gates. Keep the candidate isolated until all gates pass.
+- [ ] Continue the recovery path from measured hotspots: state replay and full-history verification dominate; assess authenticated checkpoint reuse only with compact journal semantics, periodic full audit, and independent restore intact.
+
+See [`iteration-checkpoint-dictionary-lab-2026-12-04.md`](iteration-checkpoint-dictionary-lab-2026-12-04.md) and [`recovery-authenticated-checkpoint-research-2026-12-04.md`](recovery-authenticated-checkpoint-research-2026-12-04.md).
