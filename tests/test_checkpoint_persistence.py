@@ -389,6 +389,127 @@ os._exit(91)
             seller, "duplicate-order-action", "order", "ACME",
             Side.SELL, 100, 1,
         ) == rejected_duplicate
+        expected = recovered_manager.get_run("checkpoint-durable").export_state()
+
+        third = recovered_manager.checkpoint_run("checkpoint-durable")
+        third_marker = store.timeline_record("checkpoint-durable", third)
+        assert third_marker is not None
+        assert third_marker["payload"]["compression"] == lab_codec
+        assert store.checkpoint_record("checkpoint-durable", first) is None
+
+        action_after_third = recovered_manager.submit_order(
+            seller, "action-after-third", "order-after-third", "ACME",
+            Side.SELL, 110, 1,
+        )
+        assert action_after_third.accepted is True
+        fourth = recovered_manager.checkpoint_run("checkpoint-durable")
+        fourth_marker = store.timeline_record("checkpoint-durable", fourth)
+        assert fourth_marker is not None
+        assert fourth_marker["payload"]["compression"] == lab_codec
+        expected = recovered_manager.get_run("checkpoint-durable").export_state()
+        assert store.checkpoint_record("checkpoint-durable", latest) is None
+        assert store.recent_checkpoint_sequences("checkpoint-durable") == (
+            fourth, third,
+        )
+        third_checkpoint = store.checkpoint_record("checkpoint-durable", third)
+        fourth_checkpoint = store.checkpoint_record("checkpoint-durable", fourth)
+        assert third_checkpoint is not None and third_checkpoint["valid"] is True
+        assert fourth_checkpoint is not None and fourth_checkpoint["valid"] is True
+        fourth_blob = bytes(fourth_checkpoint["state_blob"])
+
+        # A corrupt newest blob must fall back to the middle checkpoint and
+        # replay only the accepted action committed after that snapshot.
+        with sqlite3.connect(path) as connection:
+            connection.execute(
+                "UPDATE checkpoints SET state_blob = ? WHERE run_id = ? AND sequence = ?",
+                (b"corrupt-latest", "checkpoint-durable", fourth),
+            )
+        store.close()
+        replayed.clear()
+        store = SQLiteStore(path)
+        middle_manager = RunManager(store)
+        assert middle_manager.get_run("checkpoint-durable").export_state() == expected
+        assert replayed == ["action-after-third"]
+
+        # A damaged middle blob is ignored when the latest remains valid.
+        with sqlite3.connect(path) as connection:
+            connection.execute(
+                "UPDATE checkpoints SET state_blob = ? WHERE run_id = ? AND sequence = ?",
+                (b"corrupt-middle", "checkpoint-durable", third),
+            )
+            connection.execute(
+                "UPDATE checkpoints SET state_blob = ? WHERE run_id = ? AND sequence = ?",
+                (fourth_blob, "checkpoint-durable", fourth),
+            )
+        store.close()
+        replayed.clear()
+        store = SQLiteStore(path)
+        latest_manager = RunManager(store)
+        assert latest_manager.get_run("checkpoint-durable").export_state() == expected
+        assert replayed == []
+
+        # If both retained blobs are corrupt, recover from the complete timeline.
+        with sqlite3.connect(path) as connection:
+            connection.execute(
+                "UPDATE checkpoints SET state_blob = ? WHERE run_id = ? AND sequence = ?",
+                (b"corrupt-latest", "checkpoint-durable", fourth),
+            )
+        store.close()
+        replayed.clear()
+        store = SQLiteStore(path)
+        fallback_manager = RunManager(store)
+        assert fallback_manager.get_run("checkpoint-durable").export_state() == expected
+        assert replayed == [
+            "action", "cancel", "duplicate-order-action", "action-after-third",
+        ]
+
+        store.close()
+        child = r"""
+import os
+import sys
+
+import marketworld.participants.service as service
+from marketworld.participants.service import RunManager
+from marketworld.runs.checkpoint_reservation_lab import (
+    decode_compact_reservation_checkpoint,
+    encode_compact_reservation_checkpoint,
+)
+from marketworld.storage.sqlite import SQLiteStore
+
+codec = "lab-reservation-history-v1"
+service.SUPPORTED_CHECKPOINT_COMPRESSIONS |= {codec}
+service.checkpoint_compression = lambda: codec
+service.encode_checkpoint = lambda state, _codec: encode_compact_reservation_checkpoint(
+    state, externalize_seen_order_ids=True,
+)
+original_decode = service.decode_checkpoint
+service.decode_checkpoint = lambda blob, compression=None: (
+    decode_compact_reservation_checkpoint(blob)
+    if compression == codec else original_decode(blob, compression)
+)
+store = SQLiteStore(sys.argv[1])
+RunManager(store).checkpoint_run("checkpoint-durable")
+os._exit(93)
+"""
+        crashed = subprocess.run(
+            [sys.executable, "-c", child, str(path)],
+            capture_output=True,
+            check=False,
+        )
+        assert crashed.returncode == 93, crashed.stderr.decode(errors="replace")
+        store = SQLiteStore(path)
+        crashed_checkpoint = store.latest_checkpoint("checkpoint-durable")
+        assert crashed_checkpoint is not None and crashed_checkpoint["valid"] is True
+        assert crashed_checkpoint["compression"] == lab_codec
+        store.close()
+        replayed.clear()
+        store = SQLiteStore(path)
+        crash_recovery_manager = RunManager(store)
+        assert (
+            crash_recovery_manager.get_run("checkpoint-durable").export_state()
+            == expected
+        )
+        assert replayed == []
     if codec_mode == "dictionary":
         # The normal policy retains two blobs. A third dictionary checkpoint
         # prunes its full base, so restart must fall back to the full timeline.
