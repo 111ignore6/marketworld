@@ -1142,6 +1142,15 @@ timeline marker and head hash; a valid comparison must explicitly distinguish
 the unchanged business-evidence prefix from the newly created marker. No
 full raw-evidence equivalence, fault certification or speedup is claimed.
 
+Follow-up comparison of the same retained databases verified all 100,005 typed
+timeline rows before the first checkpoint marker byte-for-byte and by SQLite
+storage class; there were no trade rows in this workload. The two checkpoint
+markers at sequences 100,006 and 100,007 intentionally differ because their
+codec, blob length and digest differ. Both histories independently recovered
+the same state. This establishes equality of the pre-checkpoint evidence for
+this sample, not equality of the two full chains or certification for other
+workloads and crash boundaries.
+
 The million-action online matrix has produced its first Ubuntu short-ID cells
 ([workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304017),
 commit `5ae2c8e`). With DELETE/FULL, all six arms passed exact raw evidence,
