@@ -1066,6 +1066,18 @@ with exact recovery in both repetitions. These are one-platform screens;
 the resting candidate needs page and checkpoint-state attribution before
 choosing an optimization. It is not covered by the cancel-hash estimate.
 
+The million-action online matrix has produced its first Ubuntu short-ID cells
+([workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304017),
+commit `5ae2c8e`). With DELETE/FULL, all six arms passed exact raw evidence,
+independent state recovery and source immutability; sampled workspace stayed
+below 1 GB. V8 occupied 328,589,312 B. Zstd 5 / 19 file-family reductions were
+V10 76.21% / 77.42%, V11 81.65% / 82.87%, V13 85.62% / 86.84%, V14
+85.65% / 86.87%, V15 81.29% / 82.51%, and V16 83.00% / 84.22%. V10 missed
+the 80% gate at both levels. V14 independent recovery took 79.3 / 78.8 s and
+sealing 228.9 / 266.0 s; V10 recovery took 69.8 / 70.4 s. These are single
+measurements per level on a hosted machine, not paired repeat-based speed
+claims. Long-ID and Windows cells are still pending; no format is promoted.
+
 The external-prefix path already reuses the existing HMAC/MMR implementation:
 it begins with a full source/candidate audit, verifies only newly appended
 source and hot-row suffixes on later sync/seal calls, and returns the next
