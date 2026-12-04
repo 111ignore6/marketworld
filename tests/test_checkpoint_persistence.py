@@ -195,6 +195,25 @@ def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
     store.close()
 
 
+def test_checkpoint_insert_failure_rolls_back_marker(tmp_path: Path) -> None:
+    path = tmp_path / "checkpoint-rollback.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    head = store.timeline_head_sequence("checkpoint-durable")
+    with store.transaction() as db:
+        db.execute(
+            "CREATE TRIGGER reject_checkpoint BEFORE INSERT ON checkpoints "
+            "BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+        )
+    with pytest.raises(StorageError):
+        manager.checkpoint_run("checkpoint-durable")
+    assert store.timeline_head_sequence("checkpoint-durable") == head
+    assert store.recent_checkpoint_sequences("checkpoint-durable") == ()
+    assert store.verify_hash_chain("checkpoint-durable")
+    store.close()
+
+
 def test_corrupt_checkpoint_falls_back_to_verified_full_replay(tmp_path: Path) -> None:
     path = tmp_path / "checkpoint-corrupt.sqlite3"
     _, expected = prepare_checkpointed_run(path)
