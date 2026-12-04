@@ -1093,6 +1093,17 @@ substantial opportunity, but this diagnostic did not implement serialization,
 reconstruction, order-priority checks or corruption/fallback behavior. The
 existing checkpoint format and retention policy remain unchanged.
 
+The isolated `checkpoint_index_lab` implementation now verifies the mapping
+before omission and reconstructs it from books, rejecting duplicate IDs and
+instrument mismatches. A 100k resting envelope round-tripped exactly. Its
+current defensive deep copies are too expensive to treat as the online design:
+one Windows run with `tracemalloc` enabled measured 2.75 s / 103 MB traced
+peak for compaction and 2.71 s / about 98 MB additional traced peak for
+expansion. These are Python allocation diagnostics, exclude the initial
+decoded envelope and are not process RSS or uninstrumented latency. A bounded
+streaming or ownership-aware implementation and end-to-end comparison are
+needed before integrating a versioned checkpoint codec.
+
 The million-action online matrix has produced its first Ubuntu short-ID cells
 ([workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304017),
 commit `5ae2c8e`). With DELETE/FULL, all six arms passed exact raw evidence,
