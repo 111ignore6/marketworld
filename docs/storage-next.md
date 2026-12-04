@@ -1019,6 +1019,18 @@ sample, not a repeat-based performance comparison. The first standard-library
 SQLite build lacked `dbstat`; a second local Python SQLite build provided the
 page attribution on the closed candidate.
 
+Further inspection of those two checkpoint blobs found 50,000 `seen_order_ids`
+in each and no resting orders; each blob compressed to about 894 KB. The seen
+IDs enforce order-ID reuse rules and cannot simply be discarded. The sampled
+sealed blocks were all range version 3. In `_encode_range`, the version 5
+compact submit-ID and reconstructible request-hash candidate is constructed
+only inside `if reference_trade_order_ids and trades`; a cancel workload has
+no trades, so it never tries that candidate even though submit events exist.
+An isolated new range candidate should measure compact action payloads for
+trade-free blocks, preserve the frozen version semantics and exact typed
+round-trip, and cover cancel payloads separately. This is a source-code
+finding, not a measured saving or a format promotion.
+
 The external-prefix path already reuses the existing HMAC/MMR implementation:
 it begins with a full source/candidate audit, verifies only newly appended
 source and hot-row suffixes on later sync/seal calls, and returns the next
