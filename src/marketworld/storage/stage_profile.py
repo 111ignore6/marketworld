@@ -5,10 +5,11 @@ from __future__ import annotations
 import os
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Any
@@ -41,7 +42,12 @@ class _StageMetrics:
 
 
 class StageProfiler:
-    """Collect named-stage metrics only while an explicit benchmark is active."""
+    """Collect interval-sampled stage resources during explicit benchmarks.
+
+    Callers that need an exact process-lifetime RSS peak should also capture the
+    platform's high-water mark; this profiler avoids a synchronous OS query on
+    every short nested stage call.
+    """
 
     def __init__(self, root: Path, *, sample_interval_seconds: float = 0.1) -> None:
         if (
@@ -87,7 +93,8 @@ class StageProfiler:
             metrics = self._metrics.setdefault(name, _StageMetrics())
             first_sample = metrics.calls == 0 and metrics.resource_samples == 0
             self._active_names.append(name)
-        self._sample_rss()
+        # Tiny transaction stages are covered by the sampler thread. A
+        # synchronous RSS query here would scale with the number of commits.
         if first_sample:
             self._sample_resources()
         wall_started = time.perf_counter()
@@ -97,7 +104,6 @@ class StageProfiler:
         finally:
             wall_seconds = time.perf_counter() - wall_started
             cpu_seconds = time.thread_time() - cpu_started
-            self._sample_rss()
             if wall_seconds >= self.sample_interval_seconds:
                 self._sample_resources()
             with self._lock:
@@ -133,20 +139,6 @@ class StageProfiler:
     def _sample_loop(self) -> None:
         while not self._stop.wait(self.sample_interval_seconds):
             self._sample_resources()
-
-    def _sample_rss(self) -> None:
-        rss = _current_rss_bytes()
-        if rss is None:
-            return
-        with self._lock:
-            names = tuple(self._active_names)
-            for name in names:
-                metrics = self._metrics[name]
-                metrics.sampled_peak_rss_bytes = max(
-                    rss,
-                    metrics.sampled_peak_rss_bytes or 0,
-                )
-                metrics.resource_samples += 1
 
     def _sample_resources(self) -> None:
         with self._lock:
@@ -229,41 +221,51 @@ def _directory_sizes(root: Path) -> tuple[int, int]:
 
 def _current_rss_bytes() -> int | None:
     if sys.platform == "win32":
-        import ctypes
-        from ctypes import wintypes
-
-        class _ProcessMemoryCounters(ctypes.Structure):
-            _fields_ = [
-                ("cb", wintypes.DWORD),
-                ("PageFaultCount", wintypes.DWORD),
-                ("PeakWorkingSetSize", ctypes.c_size_t),
-                ("WorkingSetSize", ctypes.c_size_t),
-                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-                ("PagefileUsage", ctypes.c_size_t),
-                ("PeakPagefileUsage", ctypes.c_size_t),
-            ]
-
-        counters = _ProcessMemoryCounters()
-        counters.cb = ctypes.sizeof(counters)
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        psapi = ctypes.WinDLL("psapi", use_last_error=True)
-        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-        get_info = psapi.GetProcessMemoryInfo
-        get_info.argtypes = [
-            wintypes.HANDLE,
-            ctypes.POINTER(_ProcessMemoryCounters),
-            wintypes.DWORD,
-        ]
-        get_info.restype = wintypes.BOOL
-        if not get_info(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
-            return None
-        return int(counters.WorkingSetSize)
+        return _windows_rss_reader()()
     statm = Path("/proc/self/statm")
     try:
         resident_pages = int(statm.read_text(encoding="ascii").split()[1])
         return resident_pages * int(os.sysconf("SC_PAGE_SIZE"))
     except (FileNotFoundError, IndexError, OSError, ValueError):
         return None
+
+
+@lru_cache(maxsize=1)
+def _windows_rss_reader() -> Callable[[], int | None]:
+    """Load Windows RSS APIs once; callers sample them on a bounded cadence."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _ProcessMemoryCounters(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    get_info = psapi.GetProcessMemoryInfo
+    get_info.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_ProcessMemoryCounters),
+        wintypes.DWORD,
+    ]
+    get_info.restype = wintypes.BOOL
+
+    def read_working_set() -> int | None:
+        counters = _ProcessMemoryCounters()
+        counters.cb = ctypes.sizeof(counters)
+        if not get_info(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+            return None
+        return int(counters.WorkingSetSize)
+
+    return read_working_set

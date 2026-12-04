@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import marketworld.storage.stage_profile as stage_profile
 from marketworld.storage.stage_profile import StageProfiler, profile_stage
 
 
@@ -28,3 +29,27 @@ def test_stage_profile_accumulates_time_and_byte_counts(tmp_path: Path) -> None:
 def test_stage_profile_is_a_noop_without_an_active_collector() -> None:
     with profile_stage("unprofiled") as sample:
         assert sample is None
+
+
+def test_short_profiled_calls_do_not_sample_rss_per_call(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    rss_reads = 0
+
+    def read_rss() -> int:
+        nonlocal rss_reads
+        rss_reads += 1
+        return 1024
+
+    monkeypatch.setattr(stage_profile, "_current_rss_bytes", read_rss)
+    profiler = StageProfiler(tmp_path, sample_interval_seconds=60)
+    with profiler:
+        for _ in range(1000):
+            with profile_stage("sqlite_commit_sync"):
+                pass
+
+    stage = profiler.report()["sqlite_commit_sync"]
+    assert stage["calls"] == 1000
+    assert rss_reads == 1
+    assert stage["resource_samples"] == 1
+    assert stage["sampled_peak_rss_bytes"] == 1024

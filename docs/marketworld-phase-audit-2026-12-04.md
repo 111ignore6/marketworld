@@ -1,6 +1,6 @@
 # MarketWorld 阶段性交付现状报告
 
-**核查时间：2026-12-05 00:32 +08:00。** 本报告重新读取本地分支、GitHub PR/Actions、可用认证报告和当前代码；更早的同日快照不作为本报告的当前事实。
+**核查时间：2026-12-05 00:43 +08:00。** 本报告重新读取本地分支、GitHub PR/Actions、可用认证报告和当前代码；更早的同日快照不作为本报告的当前事实。
 
 ## 1. 硬件与执行边界
 
@@ -18,6 +18,7 @@
 | 工作流/证据 | 最新可核实状态 | 结论 |
 |---|---|---|
 | quality，commit ed054af | [47362140446](https://github.com/111ignore6/marketworld/actions/runs/47362140446) 与 [47362151857](https://github.com/111ignore6/marketworld/actions/runs/47362151857) 均成功 | Linux/Windows 质量门通过。它们不认证百万负载。 |
+| quality，commit 743ae67 | [47377481347](https://github.com/111ignore6/marketworld/actions/runs/47377481347) 与 [47377500908](https://github.com/111ignore6/marketworld/actions/runs/47377500908) 均成功 | 本轮已推送的报告、汇总、batch 环境和 SDK 修改通过 Linux/Windows 质量门。当前未提交的 profiler 采样改动不在这些 run 内。 |
 | online-storage-workload-screen，focused | [47362209824](https://github.com/111ignore6/marketworld/actions/runs/47362209824) 成功 | 只覆盖 100k long-ID/resting/Zstd5 的 V14/V16 配对和 lab-reservation-history-v1 检查点布局；跨平台汇总步骤按 focused 模式跳过。 |
 | online-storage-workload-screen，完整矩阵 | 旧 run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 已结束为 failure；修复版 [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899) 与后续 [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) 仍 queued，[47354746628](https://github.com/111ignore6/marketworld/actions/runs/47354746628) pending | 旧 run 的 20 个矩阵 job 产出 80 份报告；最终汇总 job 因缺少 checkout/PYTHONPATH 无法导入 `marketworld`。当前严格汇总器本地接收 80/80 份并生成 40 格对照，但尚无修复版 workflow 汇总通过。详见下方报告链接；不取消排队任务。 |
 | 百万在线候选认证 | [47232304017](https://github.com/111ignore6/marketworld/actions/runs/47232304017) 整体失败 | 基于旧提交 5ae2c8e；仅 matched，8 格中 4 格有报告、4 格失败/取消。不是当前格式或五类 workload 的认证。 |
@@ -53,6 +54,10 @@ V14 的原始字节报告因检查点 marker/hash 有预期差异；语义证据
 
 run 47232304017 的 4 份有效 matched 证书里，V14/V16 在 short-ID 样本的文件族缩减约 83.0–86.9%；Ubuntu long-ID/Zstd19 为约 81.36%/80.08%。但该 long-ID 单元的认证工作区约 1.189 GB，超过 1 GB 限制；另一个 Windows short-ID/Zstd5 报告记录 V8 源生成阶段 RSS 约 13.23 GB。它们必须作为真实资源问题呈报，不能归到错误的候选阶段，也不能用单项文件大小掩盖。其余 4/8 单元没有有效报告，且运行没有覆盖 resting/cancel/multi/mixed。因此当前没有百万 finalist 通过结论。
 
+同一批原始报告显示，Windows short-ID/matched/Zstd5 与 Linux 对应单元具有相同的源 head、状态 fingerprint 和 V8 文件大小（328,589,312 B），但 V8 生成阶段工作时间为 1,728.4 s 对 582.5 s，进程峰值工作集为 13,225,361,408 B 对 2,136,535,040 B。两边 `sqlite_commit_sync` 都计到 1,000,007 次；Windows 记录约 2,009,253 次 RSS 采样，Linux 约 2,003,694 次。源码审计确认，旧 `StageProfiler.measure` 在每个短事务 context 的进入和退出同步读取一次 RSS；Windows 每次还重复解析 ctypes 结构并获取 Win32 API 函数。它造成了可量化的测量器开销，可能放大 Windows wall/CPU 时间。高 RSS 由真实 OS 工作集计数器记录，当前不能归咎于采样器或宣布已修复。
+
+工作树中已改为每个阶段首次采样、后台按 100 ms 周期采样、长于采样间隔的调用结束时补采，并缓存 Windows RSS API。1000 次短 stage context 的回归测试确认 RSS 查询只调用 1 次；相关测试 75 项通过，Ruff 和 Mypy 通过。该修改尚未进入 CI，也没有新的一百万 Windows 重测；等 CI 后先用小型同机对照测量采样开销，再重新跑原 Windows/Linux matched 单元，检查 RSS 是否仍达到 13 GB。旧报告原样保留，不能以新采样策略覆盖。
+
 当前百万认证 workflow 一次只收一个 workload 参数；要覆盖五类 workload 需要五组受同一成功 100k screen commit/run 约束的矩阵，并且每组都要保留短/长 ID、Windows/Linux、候选、压缩级别、完整恢复和资源报告。运行成本和 runner 队列需要在完整 100k 结果出来后再安排，避免重复堆积超时任务。
 
 ## 6. 恢复瓶颈和架构状态
@@ -77,4 +82,4 @@ V8 是兼容、正确性与性能参考基线；V10 是 work/storage-next 上常
 
 **阶段 C：正在推进，尚未交付完整 Benchmark。** 已有参赛协议和 HTTP SDK；先完成稳定接口、隔离执行和可复现实验，再建立经过校准的场景集、评分报告和榜单。不得以 UI 代替后端验收。
 
-本轮代码验证（仍未提交）：相关 batch、SDK、认证报告、严格 100k 汇总与检查点恢复测试 72 项通过，另有 1 条 Starlette/HTTPX 弃用警告；Ruff 全仓通过；Mypy 155 个源文件通过。检查点候选报告现按 V14/V16 分别标记布局，完整矩阵拒绝实验布局；SDK 拒绝 HTTP 重定向和超大错误响应。GitHub quality 的成功状态仍只覆盖 ed054af，不包含当前工作区修改；提交后需取得新的 Linux/Windows CI 结果。
+本轮已推送提交 `743ae67` 修正 V14/V16 检查点布局报告，归档严格重算的 100k 证据，并收紧 batch/SDK 隐私边界。其相关测试 72 项、Ruff 全仓和 Mypy 155 个源文件通过；GitHub quality 的 Linux/Windows 两个 run 均成功。另有 stage profiler 采样频率修正，75 项相关测试、Ruff 和 Mypy 通过；该修改需要随本轮提交后由 GitHub CI 再验证。完整 Pytest 和百万级复测都未在资源受限的本机运行。
