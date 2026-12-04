@@ -1,4 +1,4 @@
-> **Current operating policy (2026-12-04 14:08 UTC):** V8 is the compatibility
+> **Current operating policy (2026-12-04 14:12 UTC):** V8 is the compatibility
 > and correctness reference; V10 is the normal CLI/HTTP backend on
 > `work/storage-next`, with no release or migration certification. PR #6 remains
 > Draft and is not merged to `main`. V14/V16 and dictionary/checkpoint-history
@@ -15,6 +15,10 @@
 > matched-only reports and one long-ID workspace above 1 GB. Quality CI success
 > does not satisfy storage certification. See the [current state audit](marketworld-state-audit-2026-12-04.md)
 > and [focused attribution report](storage-attribution-focus-2026-12-04.md).
+> Current-head full workload screen [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020)
+> is queued behind earlier runs. The current repository head is `1e27b91`; it
+> updates reports and the benchmark request only, while measured implementation
+> code remains unchanged from `70a1fae`.
 > Older dated decisions below are historical snapshots.
 
 > Newly generated online certification reports include SQLite object-page

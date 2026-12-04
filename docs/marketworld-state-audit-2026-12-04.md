@@ -213,3 +213,14 @@ Linux `dbstat` 中候选 V14 的 checkpoints 为 **4,689,920 B**、sealed_blocks
 - V8 为正确性/兼容参考；V10 为 `work/storage-next` CLI/HTTP 开发路由，尚无 release/migration 认证；V14/V16 和 checkpoint-history 均为候选。PR #6 保持 Draft。
 - dictionary checkpoint 已通过若干轮换、损坏、基准清理/重建和强制退出回归，但缺少正式格式的跨平台全生命周期、百万规模和快速恢复验收；完整历史重放回退正确性不能当作快速恢复通过。
 - Stage A 仍未通过：完整 100k clean aggregate 未在当前 head 验收，80% 失败单元未收敛，百万候选矩阵不完整。Stage B 的认证检查点研究不得跳过完整审计；Stage C 仍需受信任 entrant 原型之外的 Windows/Linux OS 隔离、稳定 SDK、可恢复批量实验和可复现排行榜。
+
+## 14. 当前分支提交与完整筛选队列（`1e27b91`，2026-12-04 14:12 UTC）
+
+- 当前 `work/storage-next` head 为 `1e27b910e82930831f7cc91d1b21b5693fd72b49`。该提交只更新报告、可追溯的合成指标 JSON 和完整矩阵请求文件；与 70a1fae 比较，未修改运行时代码。
+- PR #6 为 Open/Draft，base 仍是 `work/timeline-layout-lab`；head 已更新为 `1e27b91`。GitHub 当前显示 **549 commits、369 files、+129,149/-703 行**；分支相对 `main` ahead 907、behind 0。没有执行 merge、rebase、retarget 或 main 写入。
+- 当前 head 的完整五类 × 双 ID × 双平台 100k 筛选 [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) 已由 push 请求触发，状态 **queued**。它会验证 20 个 workload jobs、80 份报告和 schema-v3 aggregate，并保留未过空间/资源门的单元。
+- 更早的 run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 仍占用筛选并发组：当前根状态显示 queued，Windows long/matched 与 long/resting 单元正在执行，long/cancel 也已 active，其余 long workload 排队。修复版 [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899) 仍 pending。三个完整矩阵都保留；未取消旧 run。
+- 提交 `1e27b91` 的质量 push/PR runs [47351569822](https://github.com/111ignore6/marketworld/actions/runs/47351569822) 和 [47351581175](https://github.com/111ignore6/marketworld/actions/runs/47351581175) 当时均为 in progress；`70a1fae` 的双平台质量 runs 已成功。新 100k run 尚无性能/空间结论。
+- [focused JSON 报告](checkpoint-history-focused-2026-12-04.json)包括四个跨平台 focused run、八份候选报告的文件族、写入、封存、恢复、尾延迟、RSS/工作区与证据状态；只含合成 workload 指纹和数值，没有数据库、事件 payload 或凭证。原始 SQLite 留在本地临时目录。
+
+下一步先跟进新 full-screen run 与 quality CI。若 clean aggregate 正常完成，按原严格门槛复核每个 workload 的失败单元和剩余文件大小；80% 门槛、恢复正确性或资源门任一未通过，V14/V16 均继续保持候选。完成 100k 归因和候选筛选后，再决定百万认证范围；不重复启动现有队列已覆盖的矩阵。

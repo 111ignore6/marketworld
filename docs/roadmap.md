@@ -1,10 +1,10 @@
 # Engineering roadmap
 
-**Current primary development line: `work/storage-next` (reviewed 2026-12-04 14:08 UTC).** V8 is the compatibility/correctness reference baseline. V10 is the normal CLI/HTTP backend on this development branch; release certification is incomplete. V14/V16 and checkpoint-history layouts remain candidates. The repeated weak-cell checkpoint candidate is smaller than default V14 but still misses the 80% V8 file-family gate; its default repeat passed on both OSes. See the [current state audit](marketworld-state-audit-2026-12-04.md) for live CI evidence and the [architecture contract](storage-next.md) for format invariants.
+**Current primary development line: `work/storage-next` (reviewed 2026-12-04 14:12 UTC).** V8 is the compatibility/correctness reference baseline. V10 is the normal CLI/HTTP backend on this development branch; release certification is incomplete. V14/V16 and checkpoint-history layouts remain candidates. The repeated weak-cell checkpoint candidate is smaller than default V14 but still misses the 80% V8 file-family gate; its default repeat passed on both OSes. Current-head full matrix [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) is queued behind earlier full-screen runs. See the [current state audit](marketworld-state-audit-2026-12-04.md) for live CI evidence and the [architecture contract](storage-next.md) for format invariants.
 
 The dated milestones below retain their original acceptance snapshots. Use the current priorities below when older entries conflict.
 
-## Current delivery priorities (2026-12-04 14:08 UTC)
+## Current delivery priorities (2026-12-04 14:12 UTC)
 
 1. **Finish Stage A storage certification.** Preserve the strict size, durability,
    exact recovery and resource gates. The V14/V16 100k run [47285505453](https://github.com/111ignore6/marketworld/actions/runs/47285505453)

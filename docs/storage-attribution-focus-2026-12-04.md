@@ -1,6 +1,6 @@
 # MarketWorld 存储空间归因与检查点候选（2026-12-04）
 
-> 当前进度（2026-12-04 14:08 UTC）：隔离检查点历史布局和反向默认布局的第二轮 Linux/Windows 100k focused 认证均已通过。两轮 ABBA 顺序中，V14 文件大小跨平台稳定；计时则受运行器/平台波动影响，不能支撑稳定速度排名，V14 仍未达到相对 V8 的 80% 文件族缩减门槛。逐平台、逐候选的原始数值已筛除数据库与事件内容，保存在[JSON 对照报告](checkpoint-history-focused-2026-12-04.json)。下列早期样本和计时均保留为历史记录；最新差异、资源口径和 CI 队列见[状态审计第 13 节](marketworld-state-audit-2026-12-04.md#13-当前状态复核-70a1fae-2026-12-04-1408-utc)。
+> 当前进度（2026-12-04 14:12 UTC）：隔离检查点历史布局和反向默认布局的第二轮 Linux/Windows 100k focused 认证均已通过。两轮 ABBA 顺序中，V14 文件大小跨平台稳定；计时则受运行器/平台波动影响，不能支撑稳定速度排名，V14 仍未达到相对 V8 的 80% 文件族缩减门槛。逐平台、逐候选的指标保存在[JSON 对照报告](checkpoint-history-focused-2026-12-04.json)。当前 head 的完整 100k matrix run [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) 正排队执行；最新差异和 CI 队列见[状态审计第 14 节](marketworld-state-audit-2026-12-04.md#14-当前分支提交与完整筛选队列-2026-12-04-1412-utc)。
 
 ## 当前结论
 
