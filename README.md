@@ -307,6 +307,8 @@ Use the storage-next extra for Zstd. This reads a bounded ordered sample of each
 
 The first external integration uses synchronous JSONL over stdin/stdout. Run the example client:
 
+For HTTP participants, the standard-library [`MarketWorldClient` reference SDK](docs/entrant-sdk.md) covers observation, order submit/cancel, private fills, live orders, and durable receipts. The SDK uses HTTPS off loopback and requires callers to reuse the same idempotency key after an uncertain write outcome.
+
 ```bash
 python examples/decision_client.py --manifest scenarios/reference-liquidity-halt-v1.json --workdir runtime/interactive-demo
 ```
