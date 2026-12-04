@@ -1,6 +1,6 @@
 # MarketWorld 存储空间归因与检查点候选（2026-12-04）
 
-> 当前进度（2026-12-04 14:31 UTC）：隔离检查点历史布局和反向默认布局的第二轮 Linux/Windows 100k focused 认证均已通过。V14 仍未达到相对 V8 的 80% 文件族缩减门槛。新增的无成交 V5/V6 compact-action 编码在本地 10k resting 筛选中减少了 RangeBlock 字节，但带来明显构建耗时；当前代码提交 `874067f` 的全矩阵运行 [47354746628](https://github.com/111ignore6/marketworld/actions/runs/47354746628) 仍为 pending，质量 CI [47354746591](https://github.com/111ignore6/marketworld/actions/runs/47354746591) 正在执行。逐平台、逐候选的上一轮报告见[JSON 对照报告](checkpoint-history-focused-2026-12-04.json)，队列与分支详情见[状态审计第 15 节](marketworld-state-audit-2026-12-04.md#15-无成交-rangeblock-编码修复与当前-head-认证-2026-12-04-1431-utc)。
+> 当前进度（2026-12-04 14:38 UTC）：隔离检查点历史布局和反向默认布局的第二轮 Linux/Windows 100k focused 认证均已通过。V14 仍未达到相对 V8 的 80% 文件族缩减门槛。新增的无成交 V5/V6 compact-action 编码在本地 10k resting 筛选中减少了 RangeBlock 字节，但带来明显构建耗时。代码质量 push [47354746591](https://github.com/111ignore6/marketworld/actions/runs/47354746591) 与 PR [47355061462](https://github.com/111ignore6/marketworld/actions/runs/47355061462) 均已通过；当前代码全矩阵 [47354746628](https://github.com/111ignore6/marketworld/actions/runs/47354746628) 为 pending，双平台 `resting / long-ID` 定点认证 [47355114567](https://github.com/111ignore6/marketworld/actions/runs/47355114567) 为 queued。逐平台、逐候选的上一轮报告见[JSON 对照报告](checkpoint-history-focused-2026-12-04.json)，队列与分支详情见[状态审计第 15 节](marketworld-state-audit-2026-12-04.md#15-无成交-rangeblock-编码修复与当前-head-认证-2026-12-04-1438-utc)。
 
 ## 当前结论
 
@@ -44,7 +44,7 @@ SQLite 对象页归因（Linux，Windows 运行时无 `dbstat`）：
 | V3 | 1,180,435 B | 1,637,303 B | 0.461 s |
 | V5 | 819,942 B | 1,098,571 B | 1.009 s |
 
-压缩 timeline 减少 **360,493 B（30.54%）**，RangeBlock 原始编码量减少 **538,732 B（32.90%）**。两个候选块都经 `build_range` 的逐行、类型精确往返验证，且另行与源 timeline 比较。V6 的省略 run_id 布局也有同样的无成交解码回归覆盖。
+压缩 timeline 减少 **360,493 B（30.54%）**，未压缩范围 payload 减少 **538,732 B（32.90%）**。两个候选块都经 `build_range` 的逐行、类型精确往返验证，且另行与源 timeline 比较。V6 的省略 run_id 布局也有同样的无成交解码回归覆盖。完整参数、环境、hash 和限制见[机器可读筛选结果](no-trade-compact-action-screen-2026-12-04.json)。
 
 这次筛选的候选编码耗时约为 V3 的 2.19 倍，表明保留与解码紧凑候选有额外 CPU 成本；该计时只包含两块构建和内部验证，不能代表端到端封存、恢复或服务延迟。未测 RSS、SQLite 整库文件族、事务提交或状态恢复，所以不会据此宣称生产性能改善。按 10k 字节差线性估算，100k 可节省约 3.60 MB；相对先前候选距 80% 门槛仍可能差约 0.49 MB，这只是筛选优先级估算。
 

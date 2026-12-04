@@ -1,0 +1,73 @@
+{
+  "schema": "marketworld-range-no-trade-screen-v1",
+  "measured_on": "2026-12-04",
+  "code_commit": "874067fa01f49007a0aa7bfd2dfe19408bd219ca",
+  "environment": {
+    "os": "Windows 10 19045",
+    "python": "3.12.0",
+    "sqlite": "3.42.0",
+    "cpu": "Intel Core i5-13500H"
+  },
+  "source": {
+    "kind": "deterministic synthetic V8 SQLite",
+    "durable_actions": 10000,
+    "timeline_rows": 10007,
+    "trade_rows": 0,
+    "file_bytes": 6590464,
+    "sha256": "d4182628dc74443fff7c1da0ee0c1d43ab811a8835dd24c6fce7b4525569b2c9",
+    "identifiers": "long",
+    "workload": "resting",
+    "durability": "DELETE/FULL"
+  },
+  "range_settings": {
+    "codec": "zstd-5",
+    "max_rows_per_range": 8192,
+    "omit_chain_hashes": true,
+    "compact_hex_identifiers": true,
+    "omit_run_id": false,
+    "candidate_flag_reference_trade_order_ids": true,
+    "candidate_blocks": 2
+  },
+  "results": {
+    "v3": {
+      "range_versions": {"3": 2},
+      "compressed_timeline_bytes": 1180435,
+      "compressed_trade_bytes": 0,
+      "uncompressed_range_payload_bytes": 1637303,
+      "build_decode_roundtrip_seconds": 0.4609,
+      "roundtrip_exact": true
+    },
+    "v5": {
+      "range_versions": {"5": 2},
+      "compressed_timeline_bytes": 819942,
+      "compressed_trade_bytes": 0,
+      "uncompressed_range_payload_bytes": 1098571,
+      "build_decode_roundtrip_seconds": 1.0088,
+      "roundtrip_exact": true
+    }
+  },
+  "comparison": {
+    "compressed_timeline_bytes_saved": 360493,
+    "compressed_timeline_reduction_fraction": 0.3054,
+    "uncompressed_range_payload_bytes_saved": 538732,
+    "uncompressed_range_payload_reduction_fraction": 0.3290,
+    "build_decode_roundtrip_time_ratio_v5_over_v3": 2.1883,
+    "complete_file_family_measured": false,
+    "independent_recovery_measured": false,
+    "peak_rss_measured": false
+  },
+  "evidence": {
+    "both_candidates_built_from_same_read_transaction": true,
+    "build_range_typed_source_roundtrip_passed": true,
+    "decoded_rows_equal_between_candidates": true,
+    "decoded_candidate_rows_equal_source_timeline": true,
+    "source_database_included_in_repository": false
+  },
+  "limitations": [
+    "Single Windows 10k action screen; it is not 100k or million-action certification.",
+    "The measured range bytes do not include SQLite pages, indexes, checkpoints, or sidecar files.",
+    "The measured encode path includes candidate selection and exact decode round-trip validation; it does not measure full online sealing or independent restore.",
+    "No process RSS or peak workspace was measured.",
+    "The single timing pair is not stable enough to rank production latency."
+  ]
+}

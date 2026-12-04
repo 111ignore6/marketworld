@@ -225,21 +225,22 @@ Linux `dbstat` 中候选 V14 的 checkpoints 为 **4,689,920 B**、sealed_blocks
 
 下一步先跟进新 full-screen run 与 quality CI。若 clean aggregate 正常完成，按原严格门槛复核每个 workload 的失败单元和剩余文件大小；80% 门槛、恢复正确性或资源门任一未通过，V14/V16 均继续保持候选。完成 100k 归因和候选筛选后，再决定百万认证范围；不重复启动现有队列已覆盖的矩阵。
 
-## 15. 无成交 RangeBlock 编码修复与当前 head 认证（2026-12-04 14:31 UTC）
+## 15. 无成交 RangeBlock 编码修复与当前 head 认证（2026-12-04 14:38 UTC）
 
 ### 实际改动与本地验证
 
 - 提交 `874067fa01f49007a0aa7bfd2dfe19408bd219ca` 已推送到 `work/storage-next`。`sealed_range.py` 现在会为无成交但含可紧凑 submit-order ID 的范围构造 V5 候选；V6 单 Run 省略 run_id 布局也支持该无成交变体。版本号、源 SQLite 格式和权威存储没有变化。
 - 新增测试验证 resting/long-ID 范围在 V5 与 V6 的原始值、Python 类型和源时间线完全一致；既有有成交 V5/V6 路径保持通过。
 - 本地 `.venv` 全 suite：**754 passed、40 skipped、1 warning，144.88 s**；Ruff、修改文件的 mypy 和 `git diff --check` 通过。跳过项均因可选 `marketworld_block_kernel` 没有安装；一个 warning 来自 Starlette TestClient 对 `httpx` 的弃用提示。
-- 单机 Windows 筛选使用同一份 10,000-action、long-ID、resting、Zstd 5、FULL/DELETE 的源 SQLite（10,007 条时间线记录、0 成交），以 8,192 行切成两块。V3/V5 的 timeline 压缩量分别为 **1,180,435/819,942 B**（减少 **30.54%**）；RangeBlock 原始量分别为 **1,637,303/1,098,571 B**（减少 **32.90%**）。两种布局均由 `build_range` 内部逐行类型精确往返校验。构建加校验耗时为 **0.461/1.009 s**，候选约慢 2.19 倍；这是范围构建小样本，未测恢复整库、事务提交或 RSS。
+- 单机 Windows 筛选使用同一份 10,000-action、long-ID、resting、Zstd 5、FULL/DELETE 的源 SQLite（10,007 条时间线记录、0 成交），以 8,192 行切成两块。V3/V5 的 timeline 压缩量分别为 **1,180,435/819,942 B**（减少 **30.54%**）；未压缩范围 payload 分别为 **1,637,303/1,098,571 B**（减少 **32.90%**）。两种布局均由 `build_range` 内部逐行类型精确往返校验。构建加校验耗时为 **0.461/1.009 s**，候选约慢 2.19 倍；这是范围构建小样本，未测恢复整库、事务提交或 RSS。
+- 参数、运行环境、合成源库 SHA-256、字节统计和限制已写入[机器可读报告](no-trade-compact-action-screen-2026-12-04.json)，报告不包含 SQLite 数据库或原始事件。
 - 若按该字节差线性估算到 100k，范围编码约少 3.60 MB，先前候选距 80% 文件族上限仍可能剩约 0.49 MB。此数只用于排优先级，不能替代整库实测。V5 压缩运行增加的 CPU 成本也必须纳入全生命周期判断。
 
 ### GitHub 当前状态
 
 - 当前分支 HEAD 与 `origin/work/storage-next` 一致，工作区干净。PR #6 为 Open/Draft、未合并，base `work/timeline-layout-lab`；当前为 **551 commits、369 files、+129,246/-703 行**。没有改写历史、合并 PR、改 base 或写入 main。
-- 当前代码 head 的质量 push run [47354746591](https://github.com/111ignore6/marketworld/actions/runs/47354746591) 与 PR run [47354761233](https://github.com/111ignore6/marketworld/actions/runs/47354761233) 在查询时均为 in progress。
-- 当前代码 head 的完整 Windows/Linux 100k matrix [47354746628](https://github.com/111ignore6/marketworld/actions/runs/47354746628) 在查询时为 pending，保留 20 个工作负载单元、两种 ID、五类负载、双平台、V14/V16、Zstd 5/19 与交替重复。文档 head `e175717` 的先前矩阵 [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) 当时仍在执行，旧矩阵 [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 也尚有长 ID 单元运行；均未取消。它们不能验证 `874067f` 的改动。
+- 当前代码质量 push run [47354746591](https://github.com/111ignore6/marketworld/actions/runs/47354746591) 成功；包含同一代码和审计更新的 PR run [47355061462](https://github.com/111ignore6/marketworld/actions/runs/47355061462) 也成功。质量通过仅证明 CI 回归，不代表存储认证通过。
+- 当前代码 head 的完整 Windows/Linux 100k matrix [47354746628](https://github.com/111ignore6/marketworld/actions/runs/47354746628) 在查询时为 pending，保留 20 个工作负载单元、两种 ID、五类负载、双平台、V14/V16、Zstd 5/19 与交替重复。另一个双平台 `resting / long-ID` 定点 workflow [47355114567](https://github.com/111ignore6/marketworld/actions/runs/47355114567) 在查询时为 queued。文档 head `e175717` 的先前矩阵 [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) 与旧矩阵 [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 当时仍有 Windows long-ID 单元运行；均未取消。它们不能验证 `874067f` 的改动。
 - 百万认证没有因为这次 10k 筛选或 CI 质量任务而通过。当前仍未得到完整五类 workload、Windows/Linux 的百万级 V14/V16 文件族、恢复、资源、延迟和完整证据矩阵；80% 门槛未证明。
 
 ### 阶段影响
