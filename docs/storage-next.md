@@ -1031,6 +1031,17 @@ trade-free blocks, preserve the frozen version semantics and exact typed
 round-trip, and cover cancel payloads separately. This is a source-code
 finding, not a measured saving or a format promotion.
 
+A local diagnostic decoded all 101 blocks of the Windows 100k cancel candidate,
+removed the redundant chain fields as in the existing hashless encoding, then
+applied the existing compact submit-ID/request-hash transform and verified its
+exact row round trip before recompressing with Zstd 19. It compacted 50,000
+submit IDs and 50,000 reconstructible request hashes; timeline payload fell
+from 11,310,647 B to 10,589,579 B, a saving of 721,068 B (6.38%). This is
+one isolated payload experiment; it did not publish a new range version or
+measure SQLite pages, full independent recovery, repeats or cross-platform
+behavior. The saving alone is smaller than the approximately 1.66 MB file
+gap, so checkpoint and cancel-action representation remain relevant.
+
 The external-prefix path already reuses the existing HMAC/MMR implementation:
 it begins with a full source/candidate audit, verifies only newly appended
 source and hot-row suffixes on later sync/seal calls, and returns the next
