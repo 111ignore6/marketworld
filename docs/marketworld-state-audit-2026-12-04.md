@@ -4,25 +4,29 @@
 
 ## 1. 仓库、分支与 PR #6
 
-- 当前分支为 `work/storage-next`，审计起始提交为 `60d8be281fbc6e1aaeb1f5e05c8717c9b5a01342`，当时与 `origin/work/storage-next` 同步且工作区干净。
-- GitHub `main` 为 `acad050ddfd65d9fbcec99abf5507799b5edf3ec`。`work/storage-next` 相对 `main` 是 892 个提交 ahead、0 个 behind；该比较说明提交关系，不表示已审查或应合并。
-- [PR #6](https://github.com/111ignore6/marketworld/pull/6) 仍为 open/draft，head 是 `work/storage-next`，base 是 `work/timeline-layout-lab@89a63bd54e951221b07eb6823caa2fd181ab5434`，不是 `main`。PR 显示 534 个提交、359 个文件、增加 76,230 行、删除 701 行。Base 相对 `main` 多 358 个提交；head 相对 `main` 多 892 个提交。GitHub 报告可合并，只代表当前分支图没有冲突，不代表变更范围合理、架构验收通过或适合合并。
-- PR #6 的 534 个提交覆盖面过宽，包含存储、恢复、Benchmark、文档等多个阶段。建议保留为开发线审查记录，不把它当作一次性主线交付；后续先根据独立审查和本报告确定范围，再分阶段形成可验证的整合变更。当前未合并，也没有改写 base/head。
+- 当前分支为 `work/storage-next`；本报告的性能与 CI 代码基线是 `a7dbd4c`。审计从 `60d8be281fbc6e1aaeb1f5e05c8717c9b5a01342` 起步，期间推送了审计/汇总器修复 `c93e8cf`、类型修复 `6686b76` 和 V14/V16 筛选器 `a7dbd4c`；本次报告同步只更新文档。
+- GitHub `main` 为 `acad050ddfd65d9fbcec99abf5507799b5edf3ec`。`work/storage-next` 相对 `main` 是 895 个提交 ahead、0 个 behind；该比较说明提交关系，不表示已审查或应合并。
+- [PR #6](https://github.com/111ignore6/marketworld/pull/6) 仍为 open/draft，性能审计快照 head 是 `work/storage-next@a7dbd4c`，base 是 `work/timeline-layout-lab@89a63bd54e951221b07eb6823caa2fd181ab5434`，不是 `main`。该快照 GitHub 显示 537 个提交、365 个文件、增加 105,453 行、删除 703 行。Base 相对 `main` 多 358 个提交；head 相对 `main` 多 895 个提交。GitHub 报告可合并，只代表该快照分支图没有冲突，不代表变更范围合理、架构验收通过或适合合并。
+- PR #6 的 537 个提交覆盖面过宽，包含存储、恢复、Benchmark、文档等多个阶段。建议保留为开发线审查记录，不把它当作一次性主线交付；后续先根据独立审查和本报告确定范围，再分阶段形成可验证的整合变更。当前未合并，也没有改写 base/head。
 - 工作流运行结果与 PR 检查必须分开看。下面列出的新矩阵运行基于 `5ae2c8ef`，它是 PR head 的祖先；它们提供测量代码范围内的证据，不等于 PR head `60d8be` 的完整验收。PR 本身没有对应 head 的完整 Actions 结论。
-- `quality.yml` 原先只对 base=`main` 的 pull request 触发，而 PR #6 的 base 是 `work/timeline-layout-lab`；GitHub check-runs/statuses 均为空。已把该 base 加入质量 workflow 的 PR 过滤条件。推送后等待真实 PR check 运行确认，尚未把配置修改写成已验证。
+- `quality.yml` 原先只对 base=`main` 的 pull request 触发，而 PR #6 的 base 是 `work/timeline-layout-lab`；GitHub check-runs/statuses 均为空。已把该 base 加入质量 workflow 的 PR 过滤条件，并在 `a7dbd4c` 的 push/PR Windows、Ubuntu 检查中验证通过。
 
 ## 2. CI 与质量状态
 
 | 工作流 | 真实状态 | 结论 |
 |---|---|---|
 | `quality`，run [47275871998](https://github.com/111ignore6/marketworld/actions/runs/47275871998)，commit `e08d724` | Ubuntu、Windows 均完成 | 每个平台 704 passed、46 optional skipped、1 warning。Rust 扩展、DuckDB 等可选能力未在这次质量作业中完整构建/运行；该结果不代表性能或百万认证。随后 `60d8be2` 是文档记录提交。 |
-| `online-storage-workload-screen`，run [47232879933](https://github.com/111ignore6/marketworld/actions/runs/47232879933)，commit `5ae2c8e` | 20 个矩阵任务完成；汇总任务失败 | 矩阵任务上传了全部 80 份报告，逐项 exact evidence 与 independent recovery 均通过。汇总器访问不存在的 `peak_rss_bytes`，实际报告字段为 `max_stage_peak_rss_bytes`，因此末尾出现 `KeyError`。没有证据表明矩阵恢复或输入一致性检查失败。此处已改为独立、可测的汇总模块，缺失 RSS 会硬失败；当前本地回放全部 80 份 artifact 成功，等待新 CI 运行。 |
+| `quality`，push run [47285450336](https://github.com/111ignore6/marketworld/actions/runs/47285450336) 与 PR run [47285459788](https://github.com/111ignore6/marketworld/actions/runs/47285459788)，commit `a7dbd4c` | Ubuntu、Windows 均完成 | push 与 PR 两个事件的质量作业均通过；PR #6 已获得对应 base 的真实质量检查。该结果只认证代码质量门，不代表存储性能门通过。 |
+| `quality`，runs [47282395606](https://github.com/111ignore6/marketworld/actions/runs/47282395606) / [47282403033](https://github.com/111ignore6/marketworld/actions/runs/47282403033)，commit `c93e8cf` | Ubuntu、Windows 均失败 | 新汇总模块的数值字段被 mypy 判定为返回 `Any`，未进入后续测试。`6686b76` 修正了类型收窄；其后的 `a7dbd4c` push/PR 质量作业已双平台通过。 |
+| `online-storage-workload-screen`，run [47232879933](https://github.com/111ignore6/marketworld/actions/runs/47232879933)，commit `5ae2c8e` | 20 个矩阵任务完成；汇总任务失败 | 矩阵任务上传了全部 80 份报告，逐项 exact evidence 与 independent recovery 均通过。汇总器访问不存在的 `peak_rss_bytes`，实际报告字段为 `max_stage_peak_rss_bytes`，因此末尾出现 `KeyError`。没有证据表明矩阵恢复或输入一致性检查失败。对应字段修复与严格本地回放测试已完成；当前全矩阵改为同源 V14/V16 对照。 |
+| `online-storage-workload-screen`，run [47282893130](https://github.com/111ignore6/marketworld/actions/runs/47282893130)，commit `6686b76` | 已取消 | 这是单测 V14 的过渡重跑；3 个 Ubuntu short 样本先完成，随后为切换到 V14/V16 同源对照而取消。汇总因其余样本缺失而失败，不属于候选恢复失败或完整矩阵结论。 |
+| `online-storage-workload-screen`，run [47285505453](https://github.com/111ignore6/marketworld/actions/runs/47285505453)，commit `a7dbd4c` | 运行中 | 新矩阵覆盖两平台、五类 workload、两类 ID、Zstd 5/19 和两轮交替顺序；每份报告对 V14 fanout=8 与 V16 runless-row 同源写入、封存、独立恢复。审计时 2 个 Ubuntu short 工作负载正在运行，其余排队；汇总未完成。 |
 | `zstd-lifecycle-screen`，run [47232303995](https://github.com/111ignore6/marketworld/actions/runs/47232303995)，commit `5ae2c8e` | Linux/Windows × short/long 四个任务成功 | Zstd 3/5/9/19 共 16 个配置、每个三次交替重复；100k durable actions，独立状态恢复、原始证据比对和输入不可变检查通过。完整指标已保存至 [Zstd 生命周期结果](zstd-lifecycle-screen-2026-12-04.json)。 |
-| `online-storage-certification`，run [47232304017](https://github.com/111ignore6/marketworld/actions/runs/47232304017)，commit `5ae2c8e` | 审计时仍在运行 | 这是 1,000,000 actions 的 matched 矩阵，仅覆盖 OS × short/long × Zstd 5/19 八格，并非五类 workload。已取到四份完整报告；两份 job 到达 120 分钟超时并取消，两份当时仍运行。已完成报告都通过 exact evidence/state 检查，但 V10 的 80% size gate 未通过；Ubuntu long-ID/Zstd19 的 workspace gate 也未通过。 |
+| `online-storage-certification`，run [47232304017](https://github.com/111ignore6/marketworld/actions/runs/47232304017)，commit `5ae2c8e` | 已完成，整体失败 | 这是 1,000,000 actions 的 matched 矩阵，仅覆盖 OS × short/long × Zstd 5/19 八格，并非五类 workload。4/8 格产出完整证书，另 4 格达到 120 分钟上限后取消；跨平台汇总因缺少四份报告失败。4 份证书中的六个候选均通过 exact evidence/state 检查，但 V10 都未达到 80% 完整文件族缩减；long-ID/Zstd19 中 V11/V15 也未达线，Ubuntu 该格工作区超过 1 GB。 |
 | 百万级 V11/V12 migration，run [46997582132](https://github.com/111ignore6/marketworld/actions/runs/46997582132) | Windows、Ubuntu 成功 | 离线迁移达到短 ID 文件族门槛；它不认证百万级在线写入。 |
 | 百万级外部锚定，run [47009247063](https://github.com/111ignore6/marketworld/actions/runs/47009247063) | Windows、Ubuntu 成功 | V11/V12 完整锚定审计通过；不证明增量运行期的旧前缀不可变，也不覆盖在线写入、强杀及 V12 追加恢复。 |
 
-本次汇总器修复做了三项约束：读取实际发布的 `max_stage_peak_rss_bytes`；将其在结果中标成最大阶段 RSS；对缺字段或非数字指标报错，不填零、不跳过样本、不弱化 80 份报告完整性要求。新增测试覆盖正确字段、RSS 缺失、报告缺失、commit 混入和独立恢复失败。已在本机完成 Ruff、Mypy、5 个新测试和 80 份既有 artifact 的完整汇总；新 commit 上的 Linux/Windows CI 尚待执行。
+汇总器修复要求读取实际发布的 `max_stage_peak_rss_bytes`，将其标成最大阶段 RSS，并对缺字段或非数字指标直接失败；它不填零、不跳过样本、不降低 80 份报告完整性要求。当前汇总器 schema v3 会并列保存 V14/V16 的完整阶段 Profile、单候选 RSS/工作区和对照数据。Ruff、全包 Mypy、6 个汇总器测试通过；`a7dbd4c` push/PR 的 Linux/Windows 质量 CI 均通过。新的 80 份对照尚未结束。
 
 ## 3. 100k 五类 workload 筛选
 
@@ -47,7 +51,7 @@ run `47232879933` 覆盖 V14 fanout=8、SQLite DELETE/FULL、short/long ID、Lin
 
 ## 4. 百万级在线候选：已完成部分和失败项
 
-当前百万 workflow 只跑 matched workload、六个 Locator/存储候选、短/长 ID 和 Zstd 5/19。已完成样本如下；尚缺 Windows long 两个 codec、Ubuntu long/Zstd5 与 Windows short/Zstd19 等格，不能外推为完整矩阵认证。
+当前百万 workflow 只跑 matched workload、六个 Locator/存储候选、短/长 ID 和 Zstd 5/19。run `47232304017` 最终仅留下四个完整格；其它四格达到 120 分钟上限并取消，因此总体认证失败，不能外推为完整矩阵认证。
 
 | 已完成样本 | 候选 | 文件族缩减 | 独立恢复 | 写入吞吐 | 工作区峰值 |
 |---|---|---:|---:|---:|---:|
@@ -60,12 +64,18 @@ run `47232879933` 覆盖 V14 fanout=8、SQLite DELETE/FULL、short/long ID、Lin
 | Ubuntu / long / Zstd19 | V14 | 81.36% | 108.87 s | 7,142 actions/s | 1,189 MB（失败） |
 | Ubuntu / long / Zstd19 | V16 | 80.08% | 104.66 s | 8,611 actions/s | 1,189 MB（失败） |
 
-上述八行仅列 V14/V16；完整已下载报告中 V10/V11/V13/V15 所有恢复均 exact，但 V10 在四份已完成报告中都没有达到 80%。long-ID/Zstd19 的 V11、V15 也未达到 80%；V13 达到 81.35%。workspace 峰值主要出现在在线构建阶段：V14 已约 1.031 GB，V16 阶段约 1.189 GB。此候选路径超过 1 GB 门槛约 189 MB。Windows short/Zstd5 的 V8 生成阶段报告 RSS 达 13.23 GB；在线候选阶段约 1.52–1.60 GB。该高峰来自独立 V8 源生成进程，不应归到 V14/V16 候选自身，但它是真实报告的资源风险，需在后续矩阵复核并缩减生成阶段常驻状态。
+上述八行仅列 V14/V16；4 份已完成证书中的六个候选恢复均 exact，但 V10 都没有达到 80%。long-ID/Zstd19 的 V11、V15 也未达到 80%；V13/V14 达到约 81.35%，V16 仅以 80.08% 通过。Windows short/Zstd5 的 V8 生成阶段报告 RSS 达 13.23 GB；在线候选阶段约 1.52–1.60 GB。该高峰来自独立 V8 源生成进程，不应归到 V14/V16 候选自身，但它是真实资源风险。
+
+Ubuntu / long-ID / Zstd19 的证书给出了具体资源拆分：V8 源文件族 669,798,400 B；`generate-v8` 峰值 RSS 约 2.08 GiB、工作区约 0.62 GiB；`online-v14` 峰值 RSS 约 1.53 GiB、工作区 1,031,412,076 B；`online-v16` 峰值 RSS 约 1.53 GiB、工作区 1,188,749,852 B。两候选在线阶段采样的 SQLite sidecar 峰值约 123.7 MiB / 132.6 MiB；V16 认证还保留 V15 文件用于直接对照。门槛按完整认证根目录计算，两个候选阶段都超 1,000,000,000 B，V16 超约 189 MB。不能把它解释成单次恢复所需内存。
+
+同一证书的分阶段 Profile 显示，V14 在线路径 `state_replay` 累计约 210.9 秒、`hash_verification` 约 328.1 秒、`checkpoint_prefix_restore` 约 99.3 秒；这些是多次嵌套阶段调用的累计时间，不能相加为单次恢复时间。V14 的恢复单项约 108.9 秒。后续恢复优化应优先减少历史重放和重复完整哈希链扫描，并保留完整审计与最终独立恢复。
 
 ### V14 与 V16 的取舍
 
 - 本地 Windows、100k matched long-ID、两轮交替实验：[完整报告](storage-lab-v14-v16-100k-windows-2026-12-04.json)。V14 文件族 12,644,352 B、缩减 81.11%、吞吐 6,386 actions/s、独立恢复 10.639 s；V16 为 13,500,416 B、缩减 79.83%、吞吐 7,548 actions/s、恢复 10.062 s。V16 吞吐约快 18.2%、恢复约快 5.4%，文件族大约多 6.8%；两者在线峰值 RSS 均约 0.27 GB、workspace 约 0.12 GB，均 exact。
 - 部分百万 matched 样本保持相同取舍：V14 更省文件，V16 写入吞吐较高、恢复稍快。短 ID 两者均过 80%；long-ID/Zstd19 中 V16 仅余 0.08 个百分点空间余量，且 workspace 超标。当前证据不支持宣布任一格式为普遍胜者。
+- 同一 Ubuntu / 1m matched / long-ID / Zstd19 证书还验证了 Locator 累计写放大：V13 二叉合并累计编码 50,499,720 B、最终 Locator 5,724,794 B，约 8.82×；V14 八路合并累计编码 19,570,080 B、最终 Locator 5,603,850 B，约 3.49×，累计写入量下降约 60%。V14 相对 V13 写入吞吐低约 9%，最终文件族相近。该结果支持继续保留 V14 fanout=8 作为候选，仍需用完整跨平台和 workload 矩阵复核。
+- `online-v14` 在该百万样本的完整封存约 380.6 秒、写入约 140.0 秒、独立恢复约 108.9 秒、吞吐约 7,142 actions/s；V16 对应约 341.1 秒、116.1 秒、104.7 秒、8,611 actions/s。单格显示 V16 更快、V14 更省空间，不能代替重复交替实验。
 - 先以 100k 全矩阵筛选，再完成五类 workload 的百万级 finalist 认证。V14/V16 的百万测试必须复用同源数据并保留 durability、完全恢复、workspace 和 P95/P99 门槛。
 
 ## 5. Zstandard 生命周期比较与恢复瓶颈
@@ -121,7 +131,7 @@ Level 19 对 short ID 文件族减少约 8.3%，但完整周期慢约 26–30%�
 
 ## 9. 下一步执行与验收
 
-1. **Stage A — 完成审计与认证**：合入汇总器修复并重新运行 `online-storage-workload-screen`；等现有百万 matched matrix 完结、保留每个失败格与超时日志；按 100k 数据筛选 V14/V16 finalist，在同数据、同 durability 下完成百万 workload/ID/平台/压缩级别矩阵。工作区、RSS、完整文件族、尾延迟或 exact restore 任一不满足，均如实标记失败。
+1. **Stage A — 完成审计与认证**：汇总器与 PR 质量门已修复并通过双平台质量 CI。当前运行 `47285505453` 对 V14/V16 做完整 100k 同源、反向顺序筛选；据结果选定 finalist，再以减少后的候选矩阵完成百万级 workload/ID/平台/压缩级别认证。上一轮百万 matched 的 4/8 完整报告和 4 个超时格均须保留；工作区、RSS、完整文件族、尾延迟或 exact restore 任一不满足，都如实标记失败。
 2. **Stage B — 恢复与收敛**：按完整生命周期补齐 checkpoint rotation/fault matrix；以 SQLite 唯一事务库复用 HMAC/MMR，隔离试验认证检查点和 journal 快照，比较完整历史审计、认证后缀恢复和最终独立恢复的周期成本；据结果收敛格式并删减重复代码。未达到百万恢复显著改善及跨平台中断验收前不接入默认恢复。
 3. **Stage C — Benchmark 交付**：在存储读写/恢复接口稳定后，先实现可审查的跨平台参赛进程沙箱，阻断对 manifest、seed、future events、数据库、父环境及外网的越权访问；再闭合参赛 HTTP/JSONL SDK 协议、确定性多场景和独立实验运行，最后补复现报告、多维评价与排行榜及下载即用 Demo。
 
