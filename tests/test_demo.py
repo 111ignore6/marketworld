@@ -15,6 +15,17 @@ def _read_json(path: Path) -> dict[str, object]:
     return value
 
 
+def _short_scenario(path: Path) -> Path:
+    scenario = json.loads(
+        Path("scenarios/reference-liquidity-halt-v1.json").read_text(encoding="utf-8")
+    )
+    scenario["scenario_id"] = "demo-repeatability-v1"
+    scenario["duration_ticks"] = 4
+    scenario["events"] = []
+    path.write_text(json.dumps(scenario), encoding="utf-8")
+    return path
+
+
 def test_demo_trades_over_http_and_verifies_restart(tmp_path: Path) -> None:
     output = tmp_path / "runs" / "demo"
     report = run_demo(output)
@@ -22,6 +33,12 @@ def test_demo_trades_over_http_and_verifies_restart(tmp_path: Path) -> None:
     assert report["agent_count"] == 2
     assert report["actions"] > 0
     assert report["fills"] > 0
+    assert report["scenario_rounds"] == 29
+    assert report["reference_rounds"] == list(range(1, 30))
+    assert report["actions"] == 212
+    assert report["fills"] == 53
+    assert report["private_fill_records"] == 106
+    assert report["volume"] == 82
     assert report["recovery_verified"] is True
     assert report["receipt_count_verified"] == report["actions"]
     assert report["state_fingerprint"]
@@ -68,14 +85,16 @@ def test_demo_trades_over_http_and_verifies_restart(tmp_path: Path) -> None:
 
 
 def test_demo_core_result_is_reproducible_and_does_not_overwrite(tmp_path: Path) -> None:
-    first = run_demo(tmp_path / "first")
-    second = run_demo(tmp_path / "second")
+    scenario_path = _short_scenario(tmp_path / "repeatable-scenario.json")
+    first = run_demo(tmp_path / "first", scenario_path=scenario_path)
+    second = run_demo(tmp_path / "second", scenario_path=scenario_path)
     assert first["deterministic_result_sha256"] == second["deterministic_result_sha256"]
+    assert first["reference_rounds"] == [1, 2, 3]
 
     existing = tmp_path / "existing"
     existing.mkdir()
     marker = existing / "keep.txt"
     marker.write_text("preserve", encoding="utf-8")
     with pytest.raises(FileExistsError):
-        run_demo(existing)
+        run_demo(existing, scenario_path=scenario_path)
     assert marker.read_text(encoding="utf-8") == "preserve"
