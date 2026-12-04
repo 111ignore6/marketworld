@@ -7,7 +7,9 @@ from typing import cast
 from marketworld.storage.event_blocks import Row
 from marketworld.storage.sealed_range import SealError, _request_hash_for_compact_payload
 
-_MARKER = b"\x02"
+# The existing compact-submit range uses b"\x02" for reconstructed hashes.
+# Keep a distinct marker so both transforms can compose without ambiguity.
+_MARKER = b"\x03"
 
 
 def compact_cancel_hashes(rows: list[Row]) -> tuple[list[Row], int]:
