@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'diagnostics' || 'screen' }}
   cancel-in-progress: false
 jobs:
   screen:
@@ -26,37 +26,70 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        if: ${{ github.event_name != 'workflow_dispatch' || (matrix.identifiers == 'long' && matrix.workload == 'resting') }}
       - uses: actions/setup-python@v5
+        if: ${{ github.event_name != 'workflow_dispatch' || (matrix.identifiers == 'long' && matrix.workload == 'resting') }}
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,storage-next]"
+        if: ${{ github.event_name != 'workflow_dispatch' || (matrix.identifiers == 'long' && matrix.workload == 'resting') }}
       - run: python -m ruff check . && python -m mypy
+        if: ${{ github.event_name != 'workflow_dispatch' || (matrix.identifiers == 'long' && matrix.workload == 'resting') }}
       - run: python -m pytest -q tests/test_online_storage_certification.py
+        if: ${{ github.event_name != 'workflow_dispatch' || (matrix.identifiers == 'long' && matrix.workload == 'resting') }}
       - name: Run alternating codec candidates
+        if: ${{ github.event_name != 'workflow_dispatch' || (matrix.identifiers == 'long' && matrix.workload == 'resting') }}
         env:
           IDENTIFIERS: ${{ matrix.identifiers }}
           WORKLOAD: ${{ matrix.workload }}
           PAIRS: ${{ matrix.workload == 'resting' && '100000' || matrix.workload == 'mixed' && '57143' || '50000' }}
+          ARM_ORDER: ${{ matrix.os == 'windows-latest' && 'v14 v16' || 'v16 v14' }}
         run: |
-          for repeat in 1 2; do
-            if [ "$repeat" = 1 ]; then
-              codecs="zstd-5 zstd-19"
-              order="zstd-5,zstd-19"
-              arms="v14 v16"
-              arm_order="v14,v16"
-            else
-              codecs="zstd-19 zstd-5"
-              order="zstd-19,zstd-5"
-              arms="v16 v14"
-              arm_order="v16,v14"
-            fi
-            for codec in $codecs; do
-              workdir="$RUNNER_TEMP/marketworld-workload/$WORKLOAD/$IDENTIFIERS/$repeat-$codec"
-              python -u -m marketworld.benchmarks.online_storage_certification \
-                --workdir "$workdir" --pairs "$PAIRS" \
-                --identifiers "$IDENTIFIERS" --workload "$WORKLOAD" \
-                --arms $arms --range-codec "$codec"
-              python - "$workdir/online-storage-certification.json" "$repeat" "$order" "$arm_order" <<'PY'
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            workdir="$RUNNER_TEMP/marketworld-workload/$WORKLOAD/$IDENTIFIERS/focus-zstd-5"
+            python -u -m marketworld.benchmarks.online_storage_certification \
+              --workdir "$workdir" --pairs "$PAIRS" \
+              --identifiers "$IDENTIFIERS" --workload "$WORKLOAD" \
+              --arms $ARM_ORDER --finalist-pair --range-codec zstd-5 \
+              > "$RUNNER_TEMP/storage-attribution-stdout.json"
+            python - "$workdir/online-storage-certification.json" "$ARM_ORDER" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          report_path = Path(sys.argv[1])
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          report["screen"] = {
+              "mode": "focused-storage-attribution",
+              "selected_arms": ["v14", "v16"],
+              "arm_order": sys.argv[2].split(),
+              "codec_order": ["zstd-5"],
+          }
+          report_path.write_text(
+              json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          else
+            for repeat in 1 2; do
+              if [ "$repeat" = 1 ]; then
+                codecs="zstd-5 zstd-19"
+                order="zstd-5,zstd-19"
+                arms="v14 v16"
+                arm_order="v14,v16"
+              else
+                codecs="zstd-19 zstd-5"
+                order="zstd-19,zstd-5"
+                arms="v16 v14"
+                arm_order="v16,v14"
+              fi
+              for codec in $codecs; do
+                workdir="$RUNNER_TEMP/marketworld-workload/$WORKLOAD/$IDENTIFIERS/$repeat-$codec"
+                python -u -m marketworld.benchmarks.online_storage_certification \
+                  --workdir "$workdir" --pairs "$PAIRS" \
+                  --identifiers "$IDENTIFIERS" --workload "$WORKLOAD" \
+                  --arms $arms --range-codec "$codec"
+                python - "$workdir/online-storage-certification.json" "$repeat" "$order" "$arm_order" <<'PY'
           import json
           import sys
           from pathlib import Path
@@ -74,9 +107,11 @@ jobs:
               encoding="utf-8",
           )
           PY
+              done
             done
-          done
+          fi
       - name: Verify identical input and exact recovery
+        if: ${{ github.event_name != 'workflow_dispatch' || (matrix.identifiers == 'long' && matrix.workload == 'resting') }}
         env:
           IDENTIFIERS: ${{ matrix.identifiers }}
           WORKLOAD: ${{ matrix.workload }}
@@ -88,6 +123,29 @@ jobs:
 
           root = Path(os.environ["RUNNER_TEMP"]) / "marketworld-workload" / os.environ["WORKLOAD"] / os.environ["IDENTIFIERS"]
           reports = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(root.rglob("online-storage-certification.json"))]
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              if len(reports) != 1:
+                  raise SystemExit(f"expected one focused report, found {len(reports)}")
+              report = reports[0]
+              if report.get("screen", {}).get("mode") != "focused-storage-attribution":
+                  raise SystemExit("focused storage attribution marker is missing")
+              if report.get("range_codec") != "zstd-5":
+                  raise SystemExit("focused storage attribution must use Zstd 5")
+              if report["workload"]["durable_actions"] != 100000:
+                  raise SystemExit("focused storage attribution must run 100k actions")
+              if report["exact_raw_evidence_match"] is not True or report["source_bytes_unchanged"] is not True:
+                  raise SystemExit("focused storage attribution failed evidence or source immutability")
+              for arm_name in ("v14", "v16"):
+                  arm = report["arms"][arm_name]
+                  if arm["exact_independent_v8_state_match"] is not True:
+                      raise SystemExit(f"{arm_name} failed independent recovery")
+                  diagnostics = arm.get("sqlite_storage_diagnostics")
+                  if not isinstance(diagnostics, dict) or "sqlite_object_page_bytes" not in diagnostics:
+                      raise SystemExit(f"{arm_name} storage diagnostics are missing")
+              diagnostics = report.get("v8_sqlite_storage_diagnostics")
+              if not isinstance(diagnostics, dict) or "sqlite_object_page_bytes" not in diagnostics:
+                  raise SystemExit("V8 storage diagnostics are missing")
+              raise SystemExit(0)
           if len(reports) != 4:
               raise SystemExit(f"expected four alternating reports, found {len(reports)}")
           fields = ("durable_actions", "fills", "pairs", "scenario", "identifiers", "order_identifiers", "source_head_hash", "live_state_fingerprint", "head_sequence")
@@ -108,14 +166,14 @@ jobs:
                   raise SystemExit("screen workload has fewer than 100k durable actions")
           PY
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && (github.event_name != 'workflow_dispatch' || (matrix.identifiers == 'long' && matrix.workload == 'resting')) }}
         with:
           name: online-storage-workload-${{ matrix.os }}-${{ matrix.identifiers }}-${{ matrix.workload }}
           path: ${{ runner.temp }}/marketworld-workload/${{ matrix.workload }}/${{ matrix.identifiers }}/**/online-storage-certification.json
           if-no-files-found: warn
           retention-days: 7
   compare-platform-results:
-    if: always()
+    if: ${{ always() && github.event_name != 'workflow_dispatch' }}
     needs: screen
     runs-on: ubuntu-latest
     steps:
@@ -139,4 +197,87 @@ jobs:
           name: online-storage-workload-summary
           path: online-workload-screen-summary.json
           if-no-files-found: warn
+          retention-days: 7
+  summarize-storage-attribution:
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    needs: screen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: online-storage-workload-*
+          path: reports
+      - name: Compare platform storage attribution
+        run: |
+          python - <<'PY'
+          import json
+          import platform
+          from pathlib import Path
+
+          paths = sorted(Path("reports").rglob("online-storage-certification.json"))
+          if len(paths) != 2:
+              raise SystemExit(f"expected Linux and Windows reports, found {len(paths)}")
+          reports = []
+          for path in paths:
+              report = json.loads(path.read_text(encoding="utf-8"))
+              if report["workload"]["durable_actions"] != 100000:
+                  raise SystemExit("focused report is not 100k actions")
+              if report["workload"]["scenario"] != "resting" or report["workload"]["identifiers"] != "long":
+                  raise SystemExit("focused report workload differs")
+              if report["exact_raw_evidence_match"] is not True:
+                  raise SystemExit("focused report failed raw evidence check")
+              if report["source_bytes_unchanged"] is not True:
+                  raise SystemExit("focused report changed its V8 source")
+              source_diagnostics = report.get("v8_sqlite_storage_diagnostics")
+              if not isinstance(source_diagnostics, dict) or "sqlite_object_page_bytes" not in source_diagnostics:
+                  raise SystemExit("V8 diagnostics omit SQLite object pages")
+              row = {
+                  "platform": report["platform"],
+                  "code_commit": report["github_sha"],
+                  "v8_file_family_bytes": report["v8_source_file_family_bytes"],
+                  "v8_sqlite_storage_diagnostics": report["v8_sqlite_storage_diagnostics"],
+                  "peak_rss_bytes": report["max_stage_peak_rss_bytes"],
+                  "sampled_workspace_peak_bytes": report["sampled_workspace_peak_bytes"],
+                  "arms": {},
+              }
+              for name in ("v14", "v16"):
+                  arm = report["arms"][name]
+                  if arm["exact_independent_v8_state_match"] is not True:
+                      raise SystemExit(f"{name} failed independent recovery")
+                  diagnostics = arm["sqlite_storage_diagnostics"]
+                  if "sqlite_object_page_bytes" not in diagnostics:
+                      raise SystemExit(f"{name} diagnostics omit SQLite object pages")
+                  row["arms"][name] = {
+                      "file_family_bytes": arm["retained_file_family_bytes"],
+                      "file_family_reduction_percent_vs_v8": report[
+                          "file_family_reduction_percent_vs_v8"
+                      ][name],
+                      "independent_recovery_seconds": arm[
+                          "independent_recovery_seconds"
+                      ],
+                      "sqlite_storage_diagnostics": diagnostics,
+                  }
+              reports.append(row)
+          platforms = {row["platform"].split("-", 1)[0] for row in reports}
+          if platforms != {"Linux", "Windows"}:
+              raise SystemExit(f"expected Linux and Windows, found {sorted(platforms)}")
+          summary = {
+              "schema": "marketworld-storage-attribution-v1",
+              "sample_count": len(reports),
+              "workload": "100k resting / long identifiers / Zstd 5",
+              "full_independent_recovery_required": True,
+              "reports": reports,
+          }
+          Path("storage-attribution-summary.json").write_text(
+              json.dumps(summary, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          print(json.dumps(summary, indent=2, sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: storage-attribution-summary
+          path: storage-attribution-summary.json
+          if-no-files-found: error
           retention-days: 7
