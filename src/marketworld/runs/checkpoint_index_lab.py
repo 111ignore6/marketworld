@@ -6,6 +6,7 @@ from copy import deepcopy
 from typing import Any
 
 from marketworld.runs.checkpoint import (
+    MAX_CHECKPOINT_BYTES,
     ZSTD_CHECKPOINT_COMPRESSION,
     CheckpointError,
     decode_checkpoint,
@@ -87,12 +88,16 @@ def encode_compact_checkpoint(envelope: dict[str, Any]) -> bytes:
     market["exchange"] = compact_exchange
     run_state["market"] = market
     compact["run_state"] = run_state
-    return _LAB_MAGIC + encode_checkpoint(compact, ZSTD_CHECKPOINT_COMPRESSION)
+    encoded = _LAB_MAGIC + encode_checkpoint(compact, ZSTD_CHECKPOINT_COMPRESSION)
+    if len(encoded) > MAX_CHECKPOINT_BYTES:
+        raise CheckpointError("compact checkpoint exceeds the size budget")
+    return encoded
 
 
 def decode_compact_checkpoint(blob: bytes) -> dict[str, Any]:
     """Decode the isolated candidate with the normal bounded Zstandard reader."""
-    if not isinstance(blob, bytes) or not blob.startswith(_LAB_MAGIC):
+    if (not isinstance(blob, bytes) or len(blob) > MAX_CHECKPOINT_BYTES
+            or not blob.startswith(_LAB_MAGIC)):
         raise CheckpointError("invalid compact checkpoint lab header")
     compact = decode_checkpoint(blob[len(_LAB_MAGIC):], ZSTD_CHECKPOINT_COMPRESSION)
     return expand_live_index(compact, consume=True)
