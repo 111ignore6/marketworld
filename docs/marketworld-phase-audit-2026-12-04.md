@@ -1,6 +1,6 @@
 # MarketWorld 阶段性交付现状报告
 
-**核查时间：2026-12-05 00:43 +08:00。** 本报告重新读取本地分支、GitHub PR/Actions、可用认证报告和当前代码；更早的同日快照不作为本报告的当前事实。
+**核查时间：2026-12-05 00:48 +08:00。** 本报告重新读取本地分支、GitHub PR/Actions、可用认证报告和当前代码；更早的同日快照不作为本报告的当前事实。
 
 ## 1. 硬件与执行边界
 
@@ -8,8 +8,8 @@
 
 ## 2. 仓库、提交与 PR #6
 
-- 本地及远端开发分支为 work/storage-next，远端最新提交为 ed054af987fdafdd71119e9d56866ab5e575b04f。当前工作树包含批量参赛子进程环境隔离、SDK 重定向安全修复、检查点布局报告修正、回归测试和状态文档修改，尚未进入 CI。
-- origin/main 为 acad050ddfd65d9fbcec99abf5507799b5edf3ec；开发分支相对 main 为 ahead 913、behind 0。PR #6 仍 Open / Draft，base 是 work/timeline-layout-lab，head 为 work/storage-next。GitHub REST API 报告 555 commits、373 files、+129,874/-703；GitHub 的 mergeable=true 只说明当前 Git 快照可合并，不代表架构验收或范围合理。
+- 本地及远端开发分支为 work/storage-next，远端最新提交为 d58d0d6adc584e6f7e1fe98c608518856fb041f9。提交 `743ae67` 修正报告布局、归档 100k 证据并收紧 batch/SDK 隐私边界；`d58d0d6` 降低高频资源 profiler 开销。
+- origin/main 为 acad050ddfd65d9fbcec99abf5507799b5edf3ec；开发分支相对 main 为 ahead 915、behind 0。PR #6 仍 Open / Draft，base 是 work/timeline-layout-lab，head 为 work/storage-next。GitHub REST API 报告 557 commits、379 files、+136,763/-703；GitHub 的 mergeable=true 只说明当前 Git 快照可合并，不代表架构验收或范围合理。
 - main 是 head 与 main 的共同祖先；当前开发线是线性堆叠在 timeline-layout-lab 上，不存在需要通过重写历史来“去重”的证据。风险在于 PR 跨越 555 个提交、多个架构和产品模块，且 base 本身比 main 多 358 个提交。
 - 整合决策：不合并 main、不改 PR base、不重写远端历史。先完成可独立验收的阶段，再从 main 建立小型交付分支，明确承接需要的基础提交；PR #6 保留为开发线总览，分阶段提交的依赖与验证写入报告。
 
@@ -19,8 +19,10 @@
 |---|---|---|
 | quality，commit ed054af | [47362140446](https://github.com/111ignore6/marketworld/actions/runs/47362140446) 与 [47362151857](https://github.com/111ignore6/marketworld/actions/runs/47362151857) 均成功 | Linux/Windows 质量门通过。它们不认证百万负载。 |
 | quality，commit 743ae67 | [47377481347](https://github.com/111ignore6/marketworld/actions/runs/47377481347) 与 [47377500908](https://github.com/111ignore6/marketworld/actions/runs/47377500908) 均成功 | 本轮已推送的报告、汇总、batch 环境和 SDK 修改通过 Linux/Windows 质量门。当前未提交的 profiler 采样改动不在这些 run 内。 |
+| quality，commit d58d0d6 | [47379633747](https://github.com/111ignore6/marketworld/actions/runs/47379633747) queued | profiler 采样频率修复已推送；尚未得到 Windows/Linux CI 结论。 |
+| zstd-lifecycle-screen，commit d58d0d6 | [47379633905](https://github.com/111ignore6/marketworld/actions/runs/47379633905) queued | 等待同一流程完成 100k、Zstd 3/5/9/19 生命周期对照；当前没有本次复测结果。 |
 | online-storage-workload-screen，focused | [47362209824](https://github.com/111ignore6/marketworld/actions/runs/47362209824) 成功 | 只覆盖 100k long-ID/resting/Zstd5 的 V14/V16 配对和 lab-reservation-history-v1 检查点布局；跨平台汇总步骤按 focused 模式跳过。 |
-| online-storage-workload-screen，完整矩阵 | 旧 run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 已结束为 failure；修复版 [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899) 与后续 [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) 仍 queued，[47354746628](https://github.com/111ignore6/marketworld/actions/runs/47354746628) pending | 旧 run 的 20 个矩阵 job 产出 80 份报告；最终汇总 job 因缺少 checkout/PYTHONPATH 无法导入 `marketworld`。当前严格汇总器本地接收 80/80 份并生成 40 格对照，但尚无修复版 workflow 汇总通过。详见下方报告链接；不取消排队任务。 |
+| online-storage-workload-screen，完整矩阵 | 旧 run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 已结束为 failure；修复版 [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899) 与 [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) 的 run 状态仍 queued，已分别有 Linux/Windows workload job 运行，[47354746628](https://github.com/111ignore6/marketworld/actions/runs/47354746628) pending | 旧 run 的 20 个矩阵 job 产出 80 份报告；最终汇总 job 因缺少 checkout/PYTHONPATH 无法导入 `marketworld`。当前严格汇总器本地接收 80/80 份并生成 40 格对照，但尚无修复版 workflow 汇总通过。修复版基于旧 profiler 采样策略，文件族和正确性数据可筛选，计时数据须在 d58d0d6 的 profiler 修正后重测。详见下方报告链接；不取消在途任务。 |
 | 百万在线候选认证 | [47232304017](https://github.com/111ignore6/marketworld/actions/runs/47232304017) 整体失败 | 基于旧提交 5ae2c8e；仅 matched，8 格中 4 格有报告、4 格失败/取消。不是当前格式或五类 workload 的认证。 |
 | Zstd 生命周期筛选 | [47232303995](https://github.com/111ignore6/marketworld/actions/runs/47232303995) | 100k matched 样本的 Zstd 3/5/9/19 对照已完成；可用于压缩级别筛选，不是当前候选的百万级认证。 |
 
@@ -82,4 +84,4 @@ V8 是兼容、正确性与性能参考基线；V10 是 work/storage-next 上常
 
 **阶段 C：正在推进，尚未交付完整 Benchmark。** 已有参赛协议和 HTTP SDK；先完成稳定接口、隔离执行和可复现实验，再建立经过校准的场景集、评分报告和榜单。不得以 UI 代替后端验收。
 
-本轮已推送提交 `743ae67` 修正 V14/V16 检查点布局报告，归档严格重算的 100k 证据，并收紧 batch/SDK 隐私边界。其相关测试 72 项、Ruff 全仓和 Mypy 155 个源文件通过；GitHub quality 的 Linux/Windows 两个 run 均成功。另有 stage profiler 采样频率修正，75 项相关测试、Ruff 和 Mypy 通过；该修改需要随本轮提交后由 GitHub CI 再验证。完整 Pytest 和百万级复测都未在资源受限的本机运行。
+已推送提交 `743ae67` 修正 V14/V16 检查点布局报告、归档严格重算的 100k 证据并收紧 batch/SDK 隐私边界；相关测试 72 项、Ruff 全仓、Mypy 155 个源文件通过，GitHub quality 的 Linux/Windows 两个 run 均成功。提交 `d58d0d6` 改进 profiler 采样，相关测试 75 项、Ruff 和 Mypy 通过；它的 GitHub quality 仍排队。完整 Pytest 和百万级复测都未在资源受限的本机运行。

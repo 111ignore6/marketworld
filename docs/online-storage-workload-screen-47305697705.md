@@ -4,7 +4,7 @@
 - Source commit: `7d8bab702321e2399867d719c304f5f064174698`; aggregation code: `ed054af987fdafdd71119e9d56866ab5e575b04f`.
 - Scope: 100k actions per cell; 5 workloads × 2 identifier profiles × 2 OS × 2 codecs × 2 alternating repeats = 80 certification reports, summarized as 40 comparison cells.
 - The original cross-platform aggregation job failed because its clean runner lacked checkout/PYTHONPATH. Every candidate job produced reports; the current strict aggregator accepted all 80 reports without filling missing metrics.
-- This is a 100k screening run. It is not a million-action certification. Each cell contains two repetitions; use its variation as screening evidence, not final performance ranking.
+- This is a 100k screening run. It is not a million-action certification. Each cell contains two repetitions. The source predates the profiler sampling fix in `d58d0d6`, so retain its storage/correctness evidence and remeasure timings before final performance ranking.
 - Every report includes measured peak RSS and sampled workspace. Missing RSS, incomplete cells, mixed commits, non-exact recovery, or source mutation are hard failures in the aggregator.
 
 ## Complete 40-cell comparison
