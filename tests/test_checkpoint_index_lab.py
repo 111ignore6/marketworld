@@ -3,7 +3,12 @@ import copy
 import pytest
 
 from marketworld.runs.checkpoint import CheckpointError
-from marketworld.runs.checkpoint_index_lab import compact_live_index, expand_live_index
+from marketworld.runs.checkpoint_index_lab import (
+    compact_live_index,
+    decode_compact_checkpoint,
+    encode_compact_checkpoint,
+    expand_live_index,
+)
 
 
 def test_live_index_roundtrip_and_input_unchanged() -> None:
@@ -46,3 +51,17 @@ def test_consumed_tree_roundtrips_and_rejection_is_atomic() -> None:
     with pytest.raises(CheckpointError):
         compact_live_index(envelope, consume=True)
     assert envelope == invalid
+
+
+def test_versioned_lab_codec_roundtrip_and_corruption() -> None:
+    pytest.importorskip("zstandard")
+    envelope = {"run_state": {"market": {"exchange": {
+        "books": {"a": {"resting_orders": [
+            {"order": {"order_id": "x", "instrument_id": "a"}}
+        ]}}, "live_order_instrument": {"x": "a"},
+    }}}}
+    blob = encode_compact_checkpoint(envelope)
+    assert decode_compact_checkpoint(blob) == envelope
+    for damaged in (blob[:-1], b"BADHDR!!" + blob[8:], blob + b"x"):
+        with pytest.raises(CheckpointError):
+            decode_compact_checkpoint(damaged)

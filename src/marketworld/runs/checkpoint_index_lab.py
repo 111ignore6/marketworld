@@ -5,7 +5,14 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from marketworld.runs.checkpoint import CheckpointError
+from marketworld.runs.checkpoint import (
+    ZSTD_CHECKPOINT_COMPRESSION,
+    CheckpointError,
+    decode_checkpoint,
+    encode_checkpoint,
+)
+
+_LAB_MAGIC = b"MWIDX01\x00"
 
 
 def _exchange(envelope: dict[str, Any]) -> dict[str, Any]:
@@ -61,3 +68,17 @@ def expand_live_index(envelope: dict[str, Any], *, consume: bool = False) -> dic
         raise CheckpointError("compact checkpoint already contains live-order index")
     exchange["live_order_instrument"] = _derive_live_index(exchange)
     return result
+
+
+def encode_compact_checkpoint(envelope: dict[str, Any]) -> bytes:
+    """Encode an isolated, version-tagged candidate without mutating the input."""
+    compact = compact_live_index(envelope)
+    return _LAB_MAGIC + encode_checkpoint(compact, ZSTD_CHECKPOINT_COMPRESSION)
+
+
+def decode_compact_checkpoint(blob: bytes) -> dict[str, Any]:
+    """Decode the isolated candidate with the normal bounded Zstandard reader."""
+    if not isinstance(blob, bytes) or not blob.startswith(_LAB_MAGIC):
+        raise CheckpointError("invalid compact checkpoint lab header")
+    compact = decode_checkpoint(blob[len(_LAB_MAGIC):], ZSTD_CHECKPOINT_COMPRESSION)
+    return expand_live_index(compact, consume=True)
