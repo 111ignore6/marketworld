@@ -216,9 +216,9 @@ V14 使用隔离 schema 14；V13 格式语义保持不变。先前 V14 计时异
 
 原生候选扩展到 0.4.0 / `LOCATOR_API=2`，设计保持显式 opt-in，默认继续走 Python 参考实现。Rust 侧增加 MWPLI1 64 位与 MWPLI2 32 位共同解析，批量候选查询、批量 fingerprint/sequence 成员验证、从迭代器直接编码最终 Packed Locator，以及在 Rust 内按多路顺序归并现有 Packed Segment；V13/V14 的 Python API 接入原生批处理与归并。对照测试要求两个后端产生字节完全相同的 Packed Locator，并覆盖 fanout 4/8/16、两种指纹宽度、碰撞限制及畸形输入异常。
 
-本地全量 Python 回归 656 passed、41 skipped；跳过项依赖本机未安装的 Rust 扩展及可选存储实验引擎。Ruff 全仓检查、147 个源文件的 Mypy 和 `git diff --check` 通过。Rust 还没有经过本机编译或运行，因此没有 native 吞吐/RSS/端到端恢复数据；Storage Native CI 已配置 Windows/Linux 编译、字节差分、在线 V14 事务与恢复、百万级 Locator compaction 的 Python/Rust 双后端对照。未取得 CI 双平台结果前不启用默认后端，也不记录原生加速结论。
+本地全量 Python 回归 656 passed、41 skipped；跳过项依赖本机未安装的 Rust 扩展及可选存储实验引擎。Ruff 全仓检查、147 个源文件的 Mypy 和 `git diff --check` 通过。后续 `storage-next-native` CI 已在 Windows/Linux 通过编译和差分认证：32/64 位 Packed Locator 编码、候选结果及成员校验逐字节一致；百万 Locator 的 V14 8-way 累计编码由 49,942,616 B 降至 19,009,539 B。Rust 版 fanout-8 构建/归并中位数为 Windows 0.88 s、Linux 0.90 s，Python 为 6.84/6.29 s。32 位 Locator 的 Rust admission 比 Python 快约 49 倍、批量查询快 6.7–7.9 倍、成员校验快 5.3–5.5 倍。详细跨平台数据见[`P3/P4 CI 汇总`](storage-lab-p3-p4-ci-2026-12-04.json)和[Storage Native workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304008)。Rust 仍保持显式可选，不据 Locator 组件性能晋升默认后端；全量在线写入/恢复、峰值资源和包装成本矩阵仍需完成。
 
-代码审查跟踪：纳入本报告，不创建 GitHub Issue。审查范围为本轮当前工作树相对 `work/storage-next` 基线的代码差异及用户研发任务；分别核对规范/约束和任务规格。Size-tiered 的字节/行数/序号跨度与 Zstd-3 尺寸筛选均保留为 benchmark；压缩尺寸没有改变合并拓扑，CPU 有额外成本，因此不晋升在线格式。全量 Python 回归通过；Rust 双平台 CI 尚未执行。随后继续 P4 增量验证与完整 Zstd 等级对照，P5 索引技术筛选仍未开始。
+代码审查跟踪：纳入本报告，不创建 GitHub Issue。审查范围为本轮当前工作树相对 `work/storage-next` 基线的代码差异及用户研发任务；分别核对规范/约束和任务规格。Size-tiered 的字节/行数/序号跨度与 Zstd-3 尺寸筛选均保留为 benchmark；压缩尺寸没有改变合并拓扑，CPU 有额外成本，因此不晋升在线格式。Rust 双平台组件 CI 和四级 Zstd 100k 生命周期矩阵已通过，相关汇总见[`P3/P4 CI 汇总`](storage-lab-p3-p4-ci-2026-12-04.json)。P4 增量锚定仍需扩展到周期审计和强制终止恢复；1m 在线多格式认证及五场景工作负载矩阵仍在执行，不能将组件筛选结果当成正式格式验收。
 
 ## P4：Zstandard 等级完整生命周期对照（2026-12-04）
 

@@ -891,6 +891,33 @@ segments (five alternating repeats). It excludes database I/O and evidence
 decoding. See [the screen report](storage-lab-segmented-locator-20261203.json)
 and [the storage lab decision](storage-lab.md#sequence-directed-segmented-locator-verification-2026-12-03).
 
+### P3: Rust batch Locator and V14 eight-way component results (2026-12-04)
+
+The Windows/Linux `storage-next-native` workflow passed on code commit
+`5ae2c8e`. For one million rows and 978 append batches, Python and Rust produced
+byte-identical binary-carry and fanout-8 Locator outputs, with exact row
+admission. Fanout 8 reduced cumulative encoding from 49,942,616 B to
+19,009,539 B (8.84x to 3.51x write amplification), while final packed bytes
+fell from 5,646,956 B to 5,411,330 B. The final directory grew from 6 to 12
+segments and the peak published directory from 9 to 21. Candidate lookup P99
+rose from 0.052 to 0.091 ms on Linux and 0.079 to 0.116 ms on Windows; the
+sequence-directed membership path remained substantially faster than scanning
+all segments.
+
+Across Linux/Windows, Python fanout-8 build and compaction took 6.29/6.84 s;
+Rust took 0.90/0.88 s. Binary-carry took 16.32/17.92 s in Python and
+1.33/1.40 s in Rust. The separate seven-repeat packed-Locator screen confirmed
+byte-identical encoding, candidate results and membership for both 32-bit and
+64-bit fingerprints. For the 32-bit, one-million-row case, Rust reduced
+admission from 264/269 ms to 5.4/5.5 ms, batch queries from 13.8/14.8 ms to
+2.1/1.9 ms, and membership checks from 10.6/11.3 ms to 1.9/2.1 ms on
+Linux/Windows. Python remains the default reference backend; this component
+result does not promote V14 or establish end-to-end online/recovery gains.
+The combined compaction-process RSS peak was about 525 MB Linux and 503 MB
+Windows across both strategies, so it is not attributable to one arm. Full
+metrics are in the [P3/P4 CI summary](storage-lab-p3-p4-ci-2026-12-04.json)
+and [native workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304008).
+
 ### P4: range Zstandard level screen (2026-12-04)
 
 The range codec now accepts explicit Zstandard levels 3, 5, 9 and 19 without
@@ -933,11 +960,22 @@ Treat Zstandard 5 as the next online candidate, not as a promoted default. The
 million-action online certification now compares Zstandard 5 and 19 across the
 same V10/V11/V13/V14/V15 source workload on Windows/Linux short/long IDs, with
 FULL/DELETE, exact evidence checks and independent recovery. Results are pending
-the pushed CI run. The completed level comparison currently covers one Windows
-long-ID workload at 100k actions. Recovery wall times, file-system cache and
-100 ms resource samples remain machine-specific; per-phase resource profiles
-were captured in all five repeats. V10 itself remains
-below the 80% storage gate in the existing 100k sample. Incremental external
+the pushed CI run. The separate four-level hosted screen completed on Windows
+and Linux for short and long IDs, with three alternating repeats per cell and
+exact independent recovery. At 100k actions, long-ID file families were
+12,673,024 B for all four levels; short-ID files were 4,399,104 B at level 19
+and 4,800,512 B at levels 3/5/9. Recovery was 12.3–12.5 s on Linux and
+13.1–13.8 s on Windows across levels; `state_replay` dominated, while
+decompression stayed below 50 ms and SQLite integrity/foreign-key checks stayed
+in the millisecond range. Level 5 sealed the long-ID candidate in 12.75–14.23 s
+versus 19.25–22.29 s at level 19, with essentially unchanged restore time.
+For short IDs, level 19 saved about 0.4 MB while taking roughly 6–8 s longer to
+seal. These are 100k synthetic workload results; machine caches and sampled
+resource peaks remain platform-specific. Full stage medians are in the
+[P3/P4 CI summary](storage-lab-p3-p4-ci-2026-12-04.json) and [Zstandard
+workflow](https://github.com/111ignore6/marketworld/actions/runs/47232303995).
+V10 itself remains below the 80% storage gate in the existing 100k sample.
+Incremental external
 anchors also remain experimental: the 1k growth comparison was slower overall
 after anchor bootstrap and mandatory final full audit, so full auditing and
 independent restore remain required. No compaction work moves to a background
