@@ -9,10 +9,26 @@ import marketworld.benchmarks.online_storage_certification as certification
 import marketworld.benchmarks.online_storage_certification_request as certification_request
 from marketworld.benchmarks.online_storage_certification import (
     _certification_gates,
+    _json_values_equal_exact,
     _nearest_rank,
     _validate_arm_selection,
     certify,
 )
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "expected"),
+    [
+        ({"accepted": True}, {"accepted": 1}, False),
+        ({"nested": [False]}, {"nested": [0]}, False),
+        ({"sequence": 4}, {"sequence": 4}, True),
+        (["order", None], ["order", None], True),
+    ],
+)
+def test_checkpoint_evidence_json_comparison_preserves_types(
+    left: object, right: object, expected: bool,
+) -> None:
+    assert _json_values_equal_exact(left, right) is expected
 
 
 def test_online_million_gates_enforce_workspace_limit() -> None:
@@ -112,11 +128,14 @@ def test_online_million_finalist_pair_keeps_per_candidate_gates() -> None:
         "v14": {
             "retained_file_family_bytes": 199,
             "exact_independent_v8_state_match": True,
+            "exact_raw_evidence_match": True,
             "source_bytes_unchanged": True,
         },
         "v16": {
             "retained_file_family_bytes": 201,
             "exact_independent_v8_state_match": False,
+            "exact_raw_evidence_match": False,
+            "exact_semantic_evidence_match": False,
             "source_bytes_unchanged": True,
         },
     }
@@ -129,8 +148,10 @@ def test_online_million_finalist_pair_keeps_per_candidate_gates() -> None:
     assert gates == {
         "v14_online_file_family_le_20pct_of_v8": True,
         "v14_exact_independent_v8_state_match": True,
+        "v14_exact_evidence_equivalence": True,
         "v16_online_file_family_le_20pct_of_v8": False,
         "v16_exact_independent_v8_state_match": False,
+        "v16_exact_evidence_equivalence": False,
         "v8_source_unchanged_during_audit": True,
         "sampled_workspace_peak_le_1gb": True,
     }
@@ -229,10 +250,12 @@ def test_finalist_pair_cli_selects_both_candidates_by_default(
     def fake_certify(
         root: Path, *, pairs: int, identifiers: str, locator_fanout: int,
         range_codec: str, workload: str, arm_names: Sequence[str],
+        checkpoint_layout: str,
         finalist_pair: bool, screen_run_id: str | None,
         screen_validation_token: str | None,
     ) -> dict[str, object]:
         selected["arm_names"] = tuple(arm_names)
+        selected["checkpoint_layout"] = checkpoint_layout
         selected["finalist_pair"] = finalist_pair
         selected["screen_run_id"] = screen_run_id
         selected["screen_validation_token"] = screen_validation_token
@@ -245,6 +268,7 @@ def test_finalist_pair_cli_selects_both_candidates_by_default(
 
     assert selected == {
         "arm_names": ("v14", "v16"),
+        "checkpoint_layout": "default",
         "finalist_pair": True,
         "screen_run_id": None,
         "screen_validation_token": None,
@@ -263,10 +287,12 @@ def test_million_cli_validates_screen_and_hides_token_from_workers(
     def fake_certify(
         root: Path, *, pairs: int, identifiers: str, locator_fanout: int,
         range_codec: str, workload: str, arm_names: Sequence[str],
+        checkpoint_layout: str,
         finalist_pair: bool, screen_run_id: str | None,
         screen_validation_token: str | None,
     ) -> dict[str, object]:
         assert "GITHUB_TOKEN" not in os.environ
+        certification_calls["checkpoint_layout"] = checkpoint_layout
         certification_calls["screen_run_id"] = screen_run_id
         certification_calls["screen_validation_token"] = screen_validation_token
         return {"selected_arms": list(arm_names)}
@@ -280,6 +306,7 @@ def test_million_cli_validates_screen_and_hides_token_from_workers(
     ])
 
     assert certification_calls == {
+        "checkpoint_layout": "default",
         "screen_run_id": "12345",
         "screen_validation_token": "test-token",
     }

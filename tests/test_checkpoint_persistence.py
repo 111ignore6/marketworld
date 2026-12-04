@@ -3,7 +3,7 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
@@ -141,11 +141,16 @@ def test_restart_uses_checkpoint_and_replays_only_the_suffix(
         store.close()
 
 
-@pytest.mark.parametrize("codec_mode", ["live-index", "reservation", "dictionary"])
+@pytest.mark.parametrize(
+    "codec_mode",
+    ["live-index", "reservation", "reservation-history", "dictionary"],
+)
 def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
     tmp_path: Path,
     monkeypatch,
-    codec_mode: Literal["live-index", "reservation", "dictionary"],
+    codec_mode: Literal[
+        "live-index", "reservation", "reservation-history", "dictionary"
+    ],
 ) -> None:
     pytest.importorskip("zstandard")
     import marketworld.participants.service as service
@@ -235,18 +240,24 @@ def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
         lab_decode = decode_lab
         monkeypatch.setattr(service, "checkpoint_compression", selected_codec)
     else:
-        lab_codec = (
-            "lab-reservation-v1" if codec_mode == "reservation"
-            else "lab-live-index-v1"
-        )
-        lab_encode = (
-            encode_compact_reservation_checkpoint if codec_mode == "reservation"
-            else encode_compact_checkpoint
-        )
-        lab_decode = (
-            decode_compact_reservation_checkpoint if codec_mode == "reservation"
-            else decode_compact_checkpoint
-        )
+        if codec_mode in ("reservation", "reservation-history"):
+            lab_codec = (
+                "lab-reservation-history-v1"
+                if codec_mode == "reservation-history"
+                else "lab-reservation-v1"
+            )
+            if codec_mode == "reservation-history":
+                def lab_encode(state: dict[str, Any]) -> bytes:
+                    return encode_compact_reservation_checkpoint(
+                        state, externalize_seen_order_ids=True,
+                    )
+            else:
+                lab_encode = encode_compact_reservation_checkpoint
+            lab_decode = decode_compact_reservation_checkpoint
+        else:
+            lab_codec = "lab-live-index-v1"
+            lab_encode = encode_compact_checkpoint
+            lab_decode = decode_compact_checkpoint
     original_decode = service.decode_checkpoint
     if codec_mode != "dictionary":
         monkeypatch.setattr(service, "checkpoint_compression", lambda: lab_codec)
@@ -367,6 +378,17 @@ os._exit(91)
     assert recovered_manager.get_run("checkpoint-durable").export_state() == expected
     assert store.checkpoint_record("checkpoint-durable", first)["valid"] is True
     assert replayed == ["cancel"]
+    if codec_mode == "reservation-history":
+        seller = recovered_manager.authenticate("checkpoint-durable", token)
+        rejected_duplicate = recovered_manager.submit_order(
+            seller, "duplicate-order-action", "order", "ACME",
+            Side.SELL, 100, 1,
+        )
+        assert rejected_duplicate.accepted is False
+        assert recovered_manager.submit_order(
+            seller, "duplicate-order-action", "order", "ACME",
+            Side.SELL, 100, 1,
+        ) == rejected_duplicate
     if codec_mode == "dictionary":
         # The normal policy retains two blobs. A third dictionary checkpoint
         # prunes its full base, so restart must fall back to the full timeline.

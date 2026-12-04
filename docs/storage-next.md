@@ -1,19 +1,27 @@
-> **Current operating policy (2026-12-04):** V8 is the compatibility and
-> correctness reference; V10 is the normal CLI/HTTP backend on
-> `work/storage-next`. This development-branch route is not release-certified
-> and has not been merged to `main`. V14/V16 and dictionary checkpoints remain
-> candidates. The latest completed V14/V16 100k matrix has 80 exact-recovery
-> reports; local aggregation found 14/40 V14 and 24/40 V16 cells below the 80%
-> file-family goal. GitHub's summary job failed because its clean runner did not
-> check out the package source or set `PYTHONPATH`; the fix is in `7ff706f`.
-> Run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705)
-> still uses the old summary job, while fixed run [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899)
-> is queued behind it. A successful post-fix matrix and aggregate are required
-> before million certification. The earlier million matched-only run produced
-> four of eight reports; the available long-ID Linux report exceeded the 1 GB
-> workspace gate. See the [current state audit](marketworld-state-audit-2026-12-04.md)
-> for current run IDs and measurements. Older dated decisions below are historical
-> snapshots and do not describe the current development-branch default.
+> **Current operating policy (2026-12-04 13:14 UTC):** V8 is the compatibility
+> and correctness reference; V10 is the normal CLI/HTTP backend on
+> `work/storage-next`, with no release or migration certification. PR #6 remains
+> Draft and is not merged to `main`. V14/V16 and dictionary checkpoints remain
+> candidates. The latest full 100k matrix has 80 exact-recovery reports; local
+> aggregation found 14/40 V14 and 24/40 V16 cells below the 80% file-family goal.
+> The summary runner fix in `7ff706f` remains unverified because full rerun
+> [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899)
+> is pending behind older run
+> [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705),
+> which is still queued. Cross-platform 100k attribution
+> [47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245)
+> succeeded for resting/long-ID/Zstd5: V14/V16 reduce the full file family by
+> 58.35%/57.16%; Linux pages are dominated by checkpoints and sealed blocks.
+> A local 10k checkpoint-history lab saves 20.37% of V14's family size in one
+> sample, but is not 100k or lifecycle certified. The earlier million matched
+> matrix produced four of eight reports and exceeded the 1 GB workspace limit
+> in one long-ID Linux cell. See the [current state audit](marketworld-state-audit-2026-12-04.md)
+> and [focused attribution report](storage-attribution-focus-2026-12-04.md).
+> Older dated decisions below are historical snapshots.
+
+> Newly generated online certification reports include SQLite object-page
+> attribution after independent recovery timing. Platforms without SQLite
+> `dbstat` expose a null diagnostic instead of inferred sizes.
 
 # Storage Next — 正式架构决策与交付契约
 

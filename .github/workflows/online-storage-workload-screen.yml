@@ -5,6 +5,15 @@ on:
     paths:
       - ".github/benchmark-requests/online-storage-workload-screen.txt"
   workflow_dispatch:
+    inputs:
+      checkpoint_layout:
+        description: "定点比较的检查点布局；候选布局仅用于 V14/V16 实验"
+        type: choice
+        options:
+          - default
+          - lab-reservation-history-v1
+        default: default
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -44,6 +53,7 @@ jobs:
           WORKLOAD: ${{ matrix.workload }}
           PAIRS: ${{ matrix.workload == 'resting' && '100000' || matrix.workload == 'mixed' && '57143' || '50000' }}
           ARM_ORDER: ${{ matrix.os == 'windows-latest' && 'v14 v16' || 'v16 v14' }}
+          CHECKPOINT_LAYOUT: ${{ github.event_name == 'workflow_dispatch' && inputs.checkpoint_layout || 'default' }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             workdir="$RUNNER_TEMP/marketworld-workload/$WORKLOAD/$IDENTIFIERS/focus-zstd-5"
@@ -51,6 +61,7 @@ jobs:
               --workdir "$workdir" --pairs "$PAIRS" \
               --identifiers "$IDENTIFIERS" --workload "$WORKLOAD" \
               --arms $ARM_ORDER --finalist-pair --range-codec zstd-5 \
+              --checkpoint-layout "$CHECKPOINT_LAYOUT" \
               > "$RUNNER_TEMP/storage-attribution-stdout.json"
             python - "$workdir/online-storage-certification.json" "$ARM_ORDER" <<'PY'
           import json
@@ -61,6 +72,7 @@ jobs:
           report = json.loads(report_path.read_text(encoding="utf-8"))
           report["screen"] = {
               "mode": "focused-storage-attribution",
+              "checkpoint_layout": report.get("checkpoint_layout", "default"),
               "selected_arms": ["v14", "v16"],
               "arm_order": sys.argv[2].split(),
               "codec_order": ["zstd-5"],
@@ -115,6 +127,7 @@ jobs:
         env:
           IDENTIFIERS: ${{ matrix.identifiers }}
           WORKLOAD: ${{ matrix.workload }}
+          CHECKPOINT_LAYOUT: ${{ github.event_name == 'workflow_dispatch' && inputs.checkpoint_layout || 'default' }}
         run: |
           python - <<'PY'
           import json
@@ -131,14 +144,28 @@ jobs:
                   raise SystemExit("focused storage attribution marker is missing")
               if report.get("range_codec") != "zstd-5":
                   raise SystemExit("focused storage attribution must use Zstd 5")
+              if report.get("checkpoint_layout", "default") != os.environ["CHECKPOINT_LAYOUT"]:
+                  raise SystemExit("focused report checkpoint layout differs from request")
               if report["workload"]["durable_actions"] != 100000:
                   raise SystemExit("focused storage attribution must run 100k actions")
-              if report["exact_raw_evidence_match"] is not True or report["source_bytes_unchanged"] is not True:
-                  raise SystemExit("focused storage attribution failed evidence or source immutability")
+              layout = report.get("checkpoint_layout", "default")
+              if layout == "default" and report["exact_raw_evidence_match"] is not True:
+                  raise SystemExit("focused baseline failed exact raw evidence comparison")
+              if layout != "default" and report.get("exact_semantic_evidence_match") is not True:
+                  raise SystemExit("focused checkpoint candidate failed exact semantic evidence comparison")
+              if report["source_bytes_unchanged"] is not True:
+                  raise SystemExit("focused storage attribution changed its V8 source")
               for arm_name in ("v14", "v16"):
                   arm = report["arms"][arm_name]
                   if arm["exact_independent_v8_state_match"] is not True:
                       raise SystemExit(f"{arm_name} failed independent recovery")
+                  evidence_ok = (
+                      arm["exact_raw_evidence_match"] is True
+                      if layout == "default"
+                      else arm.get("exact_semantic_evidence_match") is True
+                  )
+                  if not evidence_ok:
+                      raise SystemExit(f"{arm_name} failed evidence equivalence")
                   diagnostics = arm.get("sqlite_storage_diagnostics")
                   if not isinstance(diagnostics, dict) or "sqlite_object_page_bytes" not in diagnostics:
                       raise SystemExit(f"{arm_name} storage diagnostics are missing")
@@ -224,8 +251,14 @@ jobs:
                   raise SystemExit("focused report is not 100k actions")
               if report["workload"]["scenario"] != "resting" or report["workload"]["identifiers"] != "long":
                   raise SystemExit("focused report workload differs")
-              if report["exact_raw_evidence_match"] is not True:
-                  raise SystemExit("focused report failed raw evidence check")
+              layout = report.get("checkpoint_layout", "default")
+              evidence_match = (
+                  report.get("exact_raw_evidence_match") is True
+                  if layout == "default"
+                  else report.get("exact_semantic_evidence_match") is True
+              )
+              if not evidence_match:
+                  raise SystemExit("focused report failed exact evidence comparison")
               if report["source_bytes_unchanged"] is not True:
                   raise SystemExit("focused report changed its V8 source")
               source_diagnostics = report.get("v8_sqlite_storage_diagnostics")
@@ -234,6 +267,7 @@ jobs:
               row = {
                   "platform": report["platform"],
                   "code_commit": report["github_sha"],
+                  "checkpoint_layout": report.get("checkpoint_layout", "default"),
                   "v8_file_family_bytes": report["v8_source_file_family_bytes"],
                   "v8_sqlite_storage_diagnostics": report["v8_sqlite_storage_diagnostics"],
                   "peak_rss_bytes": report["max_stage_peak_rss_bytes"],
@@ -255,12 +289,20 @@ jobs:
                       "independent_recovery_seconds": arm[
                           "independent_recovery_seconds"
                       ],
+                      "exact_raw_evidence_match": arm[
+                          "exact_raw_evidence_match"
+                      ],
+                      "exact_semantic_evidence_match": arm[
+                          "exact_semantic_evidence_match"
+                      ],
                       "sqlite_storage_diagnostics": diagnostics,
                   }
               reports.append(row)
           platforms = {row["platform"].split("-", 1)[0] for row in reports}
           if platforms != {"Linux", "Windows"}:
               raise SystemExit(f"expected Linux and Windows, found {sorted(platforms)}")
+          if len({row["checkpoint_layout"] for row in reports}) != 1:
+              raise SystemExit("platform reports use different checkpoint layouts")
           summary = {
               "schema": "marketworld-storage-attribution-v1",
               "sample_count": len(reports),

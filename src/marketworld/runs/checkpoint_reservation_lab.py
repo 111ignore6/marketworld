@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+from collections.abc import Iterable
 from typing import Any
 
 from marketworld.runs.checkpoint import (
@@ -17,6 +18,7 @@ from marketworld.runs.checkpoint import (
 from marketworld.runs.checkpoint_index_lab import _derive_live_index, _exchange, expand_live_index
 
 _MAGIC = b"MWIDX02\x00"
+_HISTORY_MAGIC = b"MWIDX03\x00"
 
 
 def compact_reservation_checkpoint_json(blob: bytes) -> bytes:
@@ -117,14 +119,30 @@ def expand_reservations(exchange: dict[str, Any], cash: list[int]) -> list[dict[
     ]
 
 
-def compact_reservation_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
+def compact_reservation_envelope(
+    envelope: dict[str, Any], *, externalize_seen_order_ids: bool = False,
+) -> dict[str, Any]:
     """Build the compact lab representation without changing the caller's tree."""
+    if type(externalize_seen_order_ids) is not bool:
+        raise CheckpointError("externalize_seen_order_ids must be boolean")
     exchange = _exchange(envelope)
-    if exchange.get("live_order_instrument") != _derive_live_index(exchange):
+    live_index = _derive_live_index(exchange)
+    if exchange.get("live_order_instrument") != live_index:
         raise CheckpointError("live-order index does not match resting orders")
     cash = compact_reservations(exchange)
     compact_exchange = dict(exchange)
     del compact_exchange["live_order_instrument"]
+    if externalize_seen_order_ids:
+        seen_order_ids = exchange.get("seen_order_ids")
+        if (
+            not isinstance(seen_order_ids, list)
+            or any(not isinstance(item, str) or not item for item in seen_order_ids)
+            or len(set(seen_order_ids)) != len(seen_order_ids)
+            or not set(live_index).issubset(seen_order_ids)
+        ):
+            raise CheckpointError("invalid historical order-id checkpoint index")
+        del compact_exchange["seen_order_ids"]
+        compact_exchange["seen_order_ids_externalized"] = True
     ledger = dict(exchange["ledger"])
     ledger["reservations"] = cash
     compact_exchange["ledger"] = ledger
@@ -142,6 +160,13 @@ def expand_compact_reservation_envelope(
 ) -> dict[str, Any]:
     """Rebuild omitted state fields from the compact lab representation."""
     exchange = _exchange(envelope)
+    externalized = exchange.get("seen_order_ids_externalized")
+    if externalized is not None and type(externalized) is not bool:
+        raise CheckpointError("invalid externalized order-id checkpoint marker")
+    if externalized is True:
+        if "seen_order_ids" in exchange:
+            raise CheckpointError("externalized order-id checkpoint retains its index")
+        exchange["seen_order_ids"] = sorted(_derive_live_index(exchange))
     try:
         ledger = exchange["ledger"]
         if not isinstance(ledger, dict):
@@ -154,19 +179,46 @@ def expand_compact_reservation_envelope(
     return expand_live_index(envelope, consume=True)
 
 
-def encode_compact_reservation_checkpoint(envelope: dict[str, Any]) -> bytes:
+def encode_compact_reservation_checkpoint(
+    envelope: dict[str, Any], *, externalize_seen_order_ids: bool = False,
+) -> bytes:
     """Encode an isolated candidate after validating both derived structures."""
-    compact = compact_reservation_envelope(envelope)
-    blob = _MAGIC + encode_checkpoint(compact, ZSTD_CHECKPOINT_COMPRESSION)
+    compact = compact_reservation_envelope(
+        envelope, externalize_seen_order_ids=externalize_seen_order_ids,
+    )
+    magic = _HISTORY_MAGIC if externalize_seen_order_ids else _MAGIC
+    blob = magic + encode_checkpoint(compact, ZSTD_CHECKPOINT_COMPRESSION)
     if len(blob) > MAX_CHECKPOINT_BYTES:
         raise CheckpointError("compact checkpoint exceeds the size budget")
     return blob
 
 
-def decode_compact_reservation_checkpoint(blob: bytes) -> dict[str, Any]:
+def decode_compact_reservation_checkpoint(
+    blob: bytes, *, seen_order_ids: Iterable[str] | None = None,
+) -> dict[str, Any]:
     """Decode the bounded lab candidate and reconstruct its derived fields."""
-    if (not isinstance(blob, bytes) or len(blob) > MAX_CHECKPOINT_BYTES
-            or not blob.startswith(_MAGIC)):
+    if not isinstance(blob, bytes) or len(blob) > MAX_CHECKPOINT_BYTES:
         raise CheckpointError("invalid reservation checkpoint lab header")
-    envelope = decode_checkpoint(blob[len(_MAGIC):], ZSTD_CHECKPOINT_COMPRESSION)
-    return expand_compact_reservation_envelope(envelope)
+    if blob.startswith(_HISTORY_MAGIC):
+        magic = _HISTORY_MAGIC
+    elif blob.startswith(_MAGIC):
+        magic = _MAGIC
+    else:
+        raise CheckpointError("invalid reservation checkpoint lab header")
+    envelope = decode_checkpoint(blob[len(magic):], ZSTD_CHECKPOINT_COMPRESSION)
+    expanded = expand_compact_reservation_envelope(envelope)
+    exchange = _exchange(expanded)
+    if exchange.get("seen_order_ids_externalized") is True and seen_order_ids is not None:
+        try:
+            recovered = list(seen_order_ids)
+            if (
+                any(not isinstance(item, str) or not item for item in recovered)
+                or len(set(recovered)) != len(recovered)
+                or not set(_derive_live_index(exchange)).issubset(recovered)
+            ):
+                raise CheckpointError("invalid reconstructed order-id index")
+            exchange["seen_order_ids"] = recovered
+            del exchange["seen_order_ids_externalized"]
+        except TypeError as exc:
+            raise CheckpointError("invalid reconstructed order-id index") from exc
+    return expanded

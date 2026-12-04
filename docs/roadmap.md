@@ -12,11 +12,20 @@ The dated milestones below retain their original acceptance snapshots. Use the c
    clean runner lacked a source checkout and `PYTHONPATH`. Re-aggregating those
    artifacts locally found 14/40 V14 and 24/40 V16 cells below the 80% file-family
    goal. The summary job fix is in `7ff706f`. Run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705)
-   still uses the old summary job, so it cannot qualify. Fixed run
+   still uses the old summary job, so it cannot qualify. Fixed full run
    [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899)
-   is pending behind it; require all 20 matrix jobs and the aggregate to pass,
-   then run the finalist million matrix. The earlier matched-only million
-   run completed 4/8 cells and exceeded 1 GB workspace on long-ID Linux.
+   is pending behind it; require all 20 matrix jobs and the aggregate to pass.
+   Focused cross-platform object attribution [47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245)
+   completed successfully for the weakest resting/long-ID/Zstd5 cell. Both
+   candidates reduce the full family by only 58.35%/57.16%; checkpoints and
+   sealed blocks dominate. A 10k local checkpoint-history candidate saves 20.37%
+   of V14's family size but is a single sample and has not passed lifecycle or
+   100k certification. See the [attribution report](storage-attribution-focus-2026-12-04.md).
+   The fixed complete 100k run [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899)
+   is still pending behind an older queued run. Do not start finalist million
+   certification until the fixed full screen and checkpoint lifecycle gates pass.
+   The earlier matched-only million run completed 4/8 cells and exceeded 1 GB
+   workspace on long-ID Linux.
 2. **Close recovery and architecture evidence.** Keep full independent audit;
    test checkpoint rotation/corruption/fallback; compare V14/V16 with the same
    workload source and report recovery, memory and file-family costs together.

@@ -1843,3 +1843,45 @@ The V13 writer and recovery completed in 3.73 s and 1.02 s in this single run;
 these values are not a controlled latency comparison. The run is a small
 screen; million-action cross-platform certification and mixed-workload query
 tails remain open.
+
+### SQLite object-page attribution in online certification (2026-12-04)
+
+Commit `6658aca` adds `storage_diagnostics` to the online V8/V14/V16 certification
+report after each independent-recovery timer has stopped. It records complete
+file-family bytes, SQLite page count/size, freelist pages, and per-table/index
+`dbstat` page bytes. The workload summary carries these diagnostics into its
+JSON artifact. A platform SQLite build without `dbstat` emits an explicit null;
+the report does not infer object sizes. The focused Windows/Linux 100k rerun of
+the weakest resting/long-ID/Zstd5 cell is [run 47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245).
+
+A local Windows smoke used 5,000 resting actions, long IDs, Zstd 5 and
+FULL/DELETE on Python 3.13.0 / SQLite 3.51.1. V8 was 3,215,360 B; V14 was
+1,110,016 B (65.48% smaller) and V16 was 1,134,592 B (64.71% smaller). Exact
+raw evidence and independent recovered state matched. V8's `timeline` plus its
+index occupied 2,805,760 B. Each candidate used 638,976 B for `sealed_blocks`
+and 372,736 B for checkpoints; V14 locator segments used 45,056 B and V16's
+runless fingerprint table used 73,728 B. Recovery was 0.573/0.525 s and maximum
+stage RSS was 139,964,416 B. This one 5k run validates instrumentation only;
+its 65% size reductions and sub-second recovery do not predict the 100k or
+million scale. See the [focused attribution report](storage-attribution-focus-2026-12-04.md)
+and existing [100k checkpoint and block analysis](storage-next.md).
+
+### Cross-platform 100k and checkpoint-history lab (2026-12-04)
+
+The cross-platform focused run [47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245)
+completed on `c702f9f`. For 100k resting actions, long IDs, Zstd 5 and
+DELETE/FULL, V8's file family was 72,265,728 B. V14 retained 30,097,408 B
+(58.35% smaller) and V16 retained 30,957,568 B (57.16% smaller) on both
+platforms. Independent recovery was 8.002/7.376 s on Linux and 14.250/13.063 s
+on Windows. Linux `dbstat` attributed V14's 16,224,256 B to checkpoints,
+13,242,368 B to sealed blocks and 544,768 B to Locator segments; Windows
+explicitly reports no `dbstat` data. This is far from the 80% file-family goal.
+
+An isolated 10k Windows experiment omitted historical `seen_order_ids` from
+V14 checkpoints and reconstructed the set from the fully verified history.
+File size fell from 2,412,544 B to 1,921,024 B (20.37% within V14; the reduction
+vs V8 improved from 63.39% to 70.85%). Write wall time increased 7.2%, while
+independent restore was 0.6% slower in this single pair. No 100k or million
+conclusion, cross-platform lifecycle result or format promotion follows from
+this sample. The default codec remains unchanged; see the
+[attribution report](storage-attribution-focus-2026-12-04.md).

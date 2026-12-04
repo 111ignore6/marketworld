@@ -35,6 +35,9 @@ def test_reservation_roundtrip_with_partial_buy_and_sell() -> None:
     for broken in (blob[:-1], b"bad" + blob, blob + b"x"):
         with pytest.raises(CheckpointError):
             decode_compact_reservation_checkpoint(broken)
+    unknown_version = b"MWIDX99\x00" + blob[8:]
+    with pytest.raises(CheckpointError, match="invalid reservation checkpoint lab header"):
+        decode_compact_reservation_checkpoint(unknown_version)
     reservations[0]["remaining_quantity"] = 1
     with pytest.raises(CheckpointError):
         compact_reservations(exchange)

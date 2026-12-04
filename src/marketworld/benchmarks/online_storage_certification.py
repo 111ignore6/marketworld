@@ -37,6 +37,7 @@ from marketworld.storage.action_locator import (
     SINGLE_RUN_FINGERPRINT_VERSION,
     SINGLE_RUN_ROW_LOCATOR_VERSION,
 )
+from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.group_commit import (
     MAX_GROUP_ACTIONS,
     Cancel,
@@ -70,6 +71,7 @@ FINALIST_ARM_NAMES = ("v14", "v16")
 SAMPLE_INTERVAL = 0.1
 FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
 MAX_SAMPLED_WORKSPACE_BYTES = 1_000_000_000
+CHECKPOINT_LAYOUTS = ("default", "lab-reservation-history-v1")
 SEAL_CHUNK_PERCENT = 20
 ONLINE_RANGE_CODECS = ("zstd-3", "zstd-5", "zstd-9", "zstd-19")
 FIXED_TIMELINE_TIME = "20261203T000000Z"
@@ -124,6 +126,145 @@ def _recover_v8_readonly(path: Path) -> dict[str, Any]:
         store.close()
 
 
+def _json_values_equal_exact(left: Any, right: Any) -> bool:
+    """Compare JSON values without Python's bool/int equivalence."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _json_values_equal_exact(left[key], right[key]) for key in left
+        )
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            _json_values_equal_exact(left_item, right_item)
+            for left_item, right_item in zip(left, right, strict=True)
+        )
+    return bool(left == right)
+
+
+def _same_business_evidence_except_checkpoint_encoding(
+    source: Path, candidate: Path,
+) -> bool:
+    """Compare exact logical event/trade bodies when checkpoint layout changes hashes.
+
+    ``recover_hybrid`` independently verifies the candidate's complete chain.
+    This comparison permits only checkpoint codec metadata and the resulting
+    chain hashes to differ; other timeline values and normalized trade rows
+    must remain identical. EvidenceReader includes rows already moved into
+    immutable sealed blocks, so this check covers the complete logical history.
+    """
+    with (
+        closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as left_db,
+        closing(sqlite3.connect(candidate.as_uri() + "?mode=ro", uri=True)) as right_db,
+    ):
+        left_db.execute("BEGIN")
+        right_db.execute("BEGIN")
+        right_reader = EvidenceReader(right_db, RUN_ID)
+        left_timeline = left_db.execute(
+            "SELECT run_id,sequence,tick,event_type,participant_id,action_id,"
+            "request_hash,payload_json,accepted,response_json,previous_hash,"
+            "event_hash,hash_version,created_at FROM timeline "
+            "WHERE run_id=? ORDER BY sequence",
+            (RUN_ID,),
+        )
+        left_trade_cursor = left_db.execute(
+            "SELECT run_id,sequence,trade_index,trade_id,instrument_id,buyer_id,"
+            "seller_id,price_ticks,quantity,buy_order_id,sell_order_id,executed_at "
+            "FROM action_trades WHERE run_id=? ORDER BY sequence,trade_index",
+            (RUN_ID,),
+        )
+
+        def source_events() -> Iterator[
+            tuple[tuple[object, ...], tuple[tuple[object, ...], ...]]
+        ]:
+            trade = left_trade_cursor.fetchone()
+            for raw_event in left_timeline:
+                event = tuple(raw_event)
+                fills = []
+                sequence = event[1]
+                while trade is not None and trade[1] == sequence:
+                    fills.append(tuple(trade))
+                    trade = left_trade_cursor.fetchone()
+                if trade is not None and trade[1] < sequence:
+                    raise ValueError("source trade is orphaned")
+                yield event, tuple(fills)
+            if trade is not None:
+                raise ValueError("source has trailing orphan trades")
+
+        stable_indices = tuple(i for i in range(14) if i not in (10, 11))
+        try:
+            for left_pair, right_pair in zip(
+                source_events(), right_reader.events(), strict=True,
+            ):
+                left, left_fills = left_pair
+                right_raw, right_fills = right_pair
+                # Hybrid rows add payload_blob after payload_json; it is an
+                # encoding detail, while the decoded JSON and fills are exact.
+                right = (
+                    tuple(right_raw[:8])
+                    + tuple(right_raw[9:])
+                )
+                if left[3] != "checkpoint_created":
+                    if tuple(left[i] for i in stable_indices) != tuple(
+                        right[i] for i in stable_indices
+                    ):
+                        return False
+                else:
+                    if right[3] != "checkpoint_created":
+                        return False
+                    marker_indices = (0, 1, 2, 3, 4, 5, 6, 8, 12, 13)
+                    if tuple(left[i] for i in marker_indices) != tuple(
+                        right[i] for i in marker_indices
+                    ):
+                        return False
+                    try:
+                        left_payload = json.loads(cast(str, left[7]))
+                        right_payload = json.loads(cast(str, right[7]))
+                        left_response = json.loads(cast(str, left[9]))
+                        right_response = json.loads(cast(str, right[9]))
+                    except (TypeError, json.JSONDecodeError):
+                        return False
+                    if not all(
+                        isinstance(value, dict)
+                        for value in (
+                            left_payload, right_payload, left_response, right_response,
+                        )
+                    ):
+                        return False
+                    ignored_payload = {
+                        "base_hash", "compression", "state_hash", "state_size_bytes",
+                    }
+                    normalized_left = {
+                        key: value for key, value in left_payload.items()
+                        if key not in ignored_payload
+                    }
+                    normalized_right = {
+                        key: value for key, value in right_payload.items()
+                        if key not in ignored_payload
+                    }
+                    if not _json_values_equal_exact(
+                        normalized_left, normalized_right,
+                    ):
+                        return False
+                    normalized_left_response = {
+                        key: value for key, value in left_response.items()
+                        if key != "state_hash"
+                    }
+                    normalized_right_response = {
+                        key: value for key, value in right_response.items()
+                        if key != "state_hash"
+                    }
+                    if not _json_values_equal_exact(
+                        normalized_left_response, normalized_right_response,
+                    ):
+                        return False
+                if left_fills != right_fills:
+                    return False
+        except (ValueError, sqlite3.Error):
+            return False
+        return True
+
+
 def _certification_gates(
     *, v8_bytes: int, arms: dict[str, dict[str, Any]], peak_workspace: int,
     million_scale: bool,
@@ -144,6 +285,10 @@ def _certification_gates(
         )
         gates[f"{name}_exact_independent_v8_state_match"] = (
             arm["exact_independent_v8_state_match"] is True
+        )
+        gates[f"{name}_exact_evidence_equivalence"] = (
+            arm.get("exact_raw_evidence_match") is True
+            or arm.get("exact_semantic_evidence_match") is True
         )
     gates["v8_source_unchanged_during_audit"] = bool(arms) and all(
         arm["source_bytes_unchanged"] is True for arm in arms.values()
@@ -722,6 +867,7 @@ def _generate_reference(
 def _verify_reference(
     root: Path, pairs: int, identifiers: str,
     arms: Sequence[str] = ARM_NAMES,
+    *, checkpoint_layout: str = "default",
 ) -> dict[str, Any]:
     source = root / "v8.sqlite3"
     generated = cast(
@@ -768,9 +914,20 @@ def _verify_reference(
         if row is None or not isinstance(row[1], bytes):
             raise RuntimeError(f"{arm} candidate head is invalid")
         candidate_head_hash = bytes(row[1]).hex()
+        raw_evidence_match = candidate_head_hash == reference_head_hash
+        semantic_evidence_match = raw_evidence_match
+        if (
+            checkpoint_layout == "lab-reservation-history-v1"
+            and arm == "v14"
+            and not raw_evidence_match
+        ):
+            semantic_evidence_match = (
+                _same_business_evidence_except_checkpoint_encoding(source, candidate)
+            )
         results[arm] = {
             "exact_independent_v8_state_match": exact,
-            "exact_raw_evidence_match": candidate_head_hash == reference_head_hash,
+            "exact_raw_evidence_match": raw_evidence_match,
+            "exact_semantic_evidence_match": semantic_evidence_match,
             "source_head_hash": candidate_head_hash,
             "live_state_fingerprint": actual[RUN_ID]["state_fingerprint"]
             if isinstance(actual, dict) and RUN_ID in actual else None,
@@ -782,7 +939,7 @@ def _verify_reference(
             json.loads((root / f"online-{arm}.json").read_text(encoding="utf-8")),
         )["result"]
         if (
-            not exact or candidate_head_hash != reference_head_hash
+            not exact or not (raw_evidence_match or semantic_evidence_match)
             or results[arm]["live_state_fingerprint"]
             != online_report["pre_seal_live_state_fingerprint"]
             or not results[arm]["candidate_bytes_unchanged"]
@@ -795,7 +952,14 @@ def _verify_reference(
         raise RuntimeError("invalid verification workload declaration")
     return {
         "verified": True,
-        "exact_raw_evidence_match": True,
+        "exact_raw_evidence_match": all(
+            result["exact_raw_evidence_match"] is True
+            for result in results.values()
+        ),
+        "exact_semantic_evidence_match": all(
+            result["exact_semantic_evidence_match"] is True
+            for result in results.values()
+        ),
         "source_bytes_unchanged": source_unchanged,
         "source_head_hash": reference_head_hash,
         "live_state_fingerprint": expected[RUN_ID]["state_fingerprint"],
@@ -806,12 +970,14 @@ def _verify_reference(
 def _worker(
     stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
     range_codec: str = "zstd-19", workload: str = "matched",
+    checkpoint_layout: str = "default",
 ) -> None:
     started = time.perf_counter()
     with StageProfiler(root) as profiler:
         result = _worker_result(
             stage, root, pairs, identifiers, locator_fanout=locator_fanout,
             range_codec=range_codec, workload=workload,
+            checkpoint_layout=checkpoint_layout,
         )
     print(json.dumps({
         "stage": stage,
@@ -822,10 +988,54 @@ def _worker(
     }, allow_nan=False))
 
 
+def _configure_checkpoint_layout(layout: str) -> None:
+    """Install an explicit checkpoint codec only inside an isolated worker."""
+    if layout == "default":
+        return
+    if layout != "lab-reservation-history-v1":
+        raise ValueError("unsupported checkpoint layout")
+
+    import marketworld.participants.service as service
+    from marketworld.runs.checkpoint_reservation_lab import (
+        decode_compact_reservation_checkpoint,
+        encode_compact_reservation_checkpoint,
+    )
+
+    codec = "lab-reservation-history-v1"
+    namespace = vars(service)
+    original_decode = cast(Any, namespace["decode_checkpoint"])
+    supported = cast(frozenset[str], namespace["SUPPORTED_CHECKPOINT_COMPRESSIONS"])
+
+    def selected_compression() -> str:
+        return codec
+
+    def encode(state: dict[str, Any], _compression: str) -> bytes:
+        return encode_compact_reservation_checkpoint(
+            state, externalize_seen_order_ids=True,
+        )
+
+    def decode(blob: bytes, compression: str | None = None) -> dict[str, Any]:
+        if compression == codec:
+            return decode_compact_reservation_checkpoint(blob)
+        return cast(dict[str, Any], original_decode(blob, compression))
+
+    namespace["SUPPORTED_CHECKPOINT_COMPRESSIONS"] = supported | {codec}
+    namespace["checkpoint_compression"] = selected_compression
+    namespace["encode_checkpoint"] = encode
+    namespace["decode_checkpoint"] = decode
+
+
 def _worker_result(
     stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
     range_codec: str = "zstd-19", workload: str = "matched",
+    checkpoint_layout: str = "default",
 ) -> dict[str, Any]:
+    if checkpoint_layout not in CHECKPOINT_LAYOUTS:
+        raise ValueError("unsupported checkpoint layout")
+    if checkpoint_layout != "default":
+        if stage not in ("online-v14", "verify-v14"):
+            raise ValueError("checkpoint lab layout is restricted to V14 candidate workers")
+        _configure_checkpoint_layout(checkpoint_layout)
     if stage in (
         "online-v10", "online-v11", "online-v13", "online-v14", "online-v15",
         "online-v16",
@@ -856,6 +1066,7 @@ def _worker_result(
     elif stage.startswith("verify-"):
         result = _verify_reference(
             root, pairs, identifiers, (stage.removeprefix("verify-"),),
+            checkpoint_layout=checkpoint_layout,
         )
     else:
         raise ValueError("unknown online storage stage")
@@ -865,6 +1076,7 @@ def _worker_result(
 def _run_stage(
     stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
     range_codec: str = "zstd-19", workload: str = "matched",
+    checkpoint_layout: str = "default",
 ) -> dict[str, Any]:
     report_path = root / f"{stage}.json"
     peak = workspace_bytes(root)
@@ -877,6 +1089,8 @@ def _run_stage(
     ]
     if stage == "online-v14":
         command.extend(("--locator-fanout", str(locator_fanout)))
+    if stage in ("online-v14", "verify-v14") and checkpoint_layout != "default":
+        command.extend(("--checkpoint-layout", checkpoint_layout))
     env = {
         key: value for key, value in os.environ.items()
         if key != "GITHUB_TOKEN"
@@ -910,6 +1124,7 @@ def certify(
     root: Path, *, pairs: int = 500_000, identifiers: str = "short",
     locator_fanout: int = 8, range_codec: str = "zstd-19",
     workload: str = "matched", arm_names: Sequence[str] = ARM_NAMES,
+    checkpoint_layout: str = "default",
     finalist_pair: bool = False,
     screen_run_id: str | None = None,
     screen_validation_token: str | None = None,
@@ -924,6 +1139,12 @@ def certify(
         raise ValueError("locator fanout must be 4, 8 or 16")
     if range_codec not in ONLINE_RANGE_CODECS:
         raise ValueError("range codec must be a supported explicit Zstandard level")
+    if checkpoint_layout not in CHECKPOINT_LAYOUTS:
+        raise ValueError("unsupported checkpoint layout")
+    if checkpoint_layout != "default" and (
+        not finalist_pair or set(arm_names) != set(FINALIST_ARM_NAMES)
+    ):
+        raise ValueError("checkpoint lab layout requires the V14/V16 finalist pair")
     expected_actions, _ = _workload_totals(pairs, workload)
     _validate_arm_selection(
         arm_names, expected_actions=expected_actions, finalist_pair=finalist_pair,
@@ -977,9 +1198,11 @@ def certify(
             stage, root, pairs, identifiers,
             locator_fanout=locator_fanout if stage == "online-v14" else 8,
             range_codec=range_codec, workload=workload,
+            checkpoint_layout=checkpoint_layout,
         )
         checked_stage = _run_stage(
             verify_stage, root, pairs, identifiers, workload=workload,
+            checkpoint_layout=checkpoint_layout,
         )
         stages[verify_stage] = checked_stage
         verification_stages.append(checked_stage)
@@ -1001,6 +1224,10 @@ def certify(
             stage["result"]["exact_raw_evidence_match"]
             for stage in verification_stages
         ),
+        "exact_semantic_evidence_match": all(
+            stage["result"]["exact_semantic_evidence_match"]
+            for stage in verification_stages
+        ),
         "source_bytes_unchanged": all(
             stage["result"]["source_bytes_unchanged"]
             for stage in verification_stages
@@ -1015,6 +1242,9 @@ def certify(
             "exact_independent_v8_state_match"
         ]
         arm["exact_raw_evidence_match"] = checked["exact_raw_evidence_match"]
+        arm["exact_semantic_evidence_match"] = checked[
+            "exact_semantic_evidence_match"
+        ]
         arm["live_state_fingerprint"] = checked["live_state_fingerprint"]
         arm["candidate_bytes_unchanged"] = checked["candidate_bytes_unchanged"]
         arm["independent_recovery_seconds"] = checked["independent_recovery_seconds"]
@@ -1047,6 +1277,7 @@ def certify(
             int(arm["range_block_version"]) for arm in arms.values()
         ),
         "range_codec": range_codec,
+        "checkpoint_layout": checkpoint_layout,
         "selected_arms": list(arm_names),
         "certification_mode": (
             "million-action-v14-v16-finalists" if finalist_pair and million_scale else
@@ -1092,6 +1323,9 @@ def certify(
         "file_family_reduction_percent_vs_v8": reductions,
         "arms": arms,
         "exact_raw_evidence_match": verification["exact_raw_evidence_match"],
+        "exact_semantic_evidence_match": verification[
+            "exact_semantic_evidence_match"
+        ],
         "source_bytes_unchanged": verification["source_bytes_unchanged"],
         "million_action_scale": million_scale,
         "gates": gates,
@@ -1137,6 +1371,14 @@ def certify(
             "views, or locator triggers; its owner is the one-run database metadata.",
         ],
     }
+    if checkpoint_layout != "default":
+        result["notes"].append(
+            "The isolated checkpoint lab intentionally changes checkpoint marker payloads, "
+            "so exact_raw_evidence_match and the V8 chain head may differ. Acceptance then "
+            "requires exact semantic timeline/trade equality through EvidenceReader, a "
+            "fully verified candidate hash chain, exact independent state recovery, and an "
+            "unchanged V8 source; this does not promote the checkpoint layout."
+        )
     report_path = root / "online-storage-certification.json"
     with report_path.open("x", encoding="utf-8") as output:
         json.dump(result, output, indent=2, sort_keys=True, allow_nan=False)
@@ -1169,13 +1411,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--range-codec", choices=ONLINE_RANGE_CODECS, default="zstd-19",
     )
+    parser.add_argument(
+        "--checkpoint-layout", choices=CHECKPOINT_LAYOUTS, default="default",
+        help="isolated V14 checkpoint codec candidate; does not change the default format",
+    )
     parser.add_argument("--worker", choices=STAGES, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
         _worker(
             args.worker, args.workdir, args.pairs, args.identifiers,
             locator_fanout=args.locator_fanout, range_codec=args.range_codec,
-            workload=args.workload,
+            workload=args.workload, checkpoint_layout=args.checkpoint_layout,
         )
     else:
         arm_names = args.arms
@@ -1197,6 +1443,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 args.workdir, pairs=args.pairs, identifiers=args.identifiers,
                 locator_fanout=args.locator_fanout, range_codec=args.range_codec,
                 workload=args.workload, arm_names=arm_names,
+                checkpoint_layout=args.checkpoint_layout,
                 finalist_pair=args.finalist_pair,
                 screen_run_id=args.screen_run_id,
                 screen_validation_token=token,

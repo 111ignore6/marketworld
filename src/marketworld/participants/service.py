@@ -1097,6 +1097,27 @@ class RunManager:
             run_state = envelope.get("run_state")
             if not isinstance(run_state, dict):
                 return None
+            market_state = run_state.get("market")
+            exchange_state = (
+                market_state.get("exchange")
+                if isinstance(market_state, dict)
+                else None
+            )
+            externalized_seen_order_ids = False
+            if isinstance(exchange_state, dict):
+                externalized_marker = exchange_state.get(
+                    "seen_order_ids_externalized"
+                )
+                if externalized_marker is not None:
+                    if (
+                        externalized_marker is not True
+                        or compression != "lab-reservation-history-v1"
+                    ):
+                        return None
+                    externalized_seen_order_ids = True
+            reconstructed_seen_order_ids: set[str] | None = (
+                set() if externalized_seen_order_ids else None
+            )
             journal_source = self._checkpoint_journal_source(
                 run_id, base_sequence, participant_records, config.fee_bps
             )
@@ -1248,6 +1269,22 @@ class RunManager:
                     )
                     if self.TRADING_SCOPE not in action_scopes:
                         return False
+                    if (
+                        reconstructed_seen_order_ids is not None
+                        and event_type == "submit_order"
+                    ):
+                        accepted = event["accepted"]
+                        order_id = payload.get("order_id")
+                        if (
+                            type(accepted) is not bool
+                            or not isinstance(order_id, str)
+                            or not order_id
+                        ):
+                            return False
+                        if accepted:
+                            if order_id in reconstructed_seen_order_ids:
+                                return False
+                            reconstructed_seen_order_ids.add(order_id)
                 elif event_type == "checkpoint_created":
                     previous_hash = event["previous_hash"]
                     expected_previous = (
@@ -1312,6 +1349,14 @@ class RunManager:
                 or expected_tick != run.current_tick
             ):
                 return None
+            if reconstructed_seen_order_ids is not None:
+                exchange = run._market._exchange
+                if not exchange._seen_order_ids.issubset(
+                    reconstructed_seen_order_ids
+                ):
+                    return None
+                exchange._seen_order_ids.clear()
+                exchange._seen_order_ids.update(reconstructed_seen_order_ids)
             return run, sequence, registered, principals
         except StorageError:
             if verify_chain and chain_verified[0]:
