@@ -32,15 +32,19 @@ def _required_number(
     if key not in value:
         raise ValueError(f"{location} is missing required field {key!r}")
     result = value[key]
-    if (
-        isinstance(result, bool)
-        or not isinstance(result, (int, float))
-        or (integer and not isinstance(result, int))
-    ):
+    if isinstance(result, bool):
         raise ValueError(f"{location}.{key} must be a numeric measurement")
-    if result < 0:
+    if isinstance(result, int):
+        number: int | float = result
+    elif isinstance(result, float):
+        number = result
+    else:
+        raise ValueError(f"{location}.{key} must be a numeric measurement")
+    if integer and not isinstance(number, int):
+        raise ValueError(f"{location}.{key} must be a numeric measurement")
+    if number < 0:
         raise ValueError(f"{location}.{key} must not be negative")
-    return result
+    return number
 
 
 def _platform(report: dict[str, Any]) -> str:
