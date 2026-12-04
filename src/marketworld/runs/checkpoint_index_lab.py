@@ -34,6 +34,8 @@ def _derive_live_index(exchange: dict[str, Any]) -> dict[str, str]:
         for instrument, book in books.items():
             if not isinstance(instrument, str) or not instrument:
                 raise TypeError
+            if not isinstance(book, dict) or not isinstance(book.get("resting_orders"), list):
+                raise TypeError
             for entry in book["resting_orders"]:
                 order = entry["order"]
                 order_id = order["order_id"]

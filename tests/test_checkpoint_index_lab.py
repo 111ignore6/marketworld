@@ -66,3 +66,12 @@ def test_versioned_lab_codec_roundtrip_and_corruption() -> None:
     for damaged in (blob[:-1], b"BADHDR!!" + blob[8:], blob + b"x"):
         with pytest.raises(CheckpointError):
             decode_compact_checkpoint(damaged)
+
+
+@pytest.mark.parametrize("orders", ["", {}, None, 0])
+def test_rejects_non_array_order_collection(orders: object) -> None:
+    envelope = {"run_state": {"market": {"exchange": {
+        "books": {"a": {"resting_orders": orders}}, "live_order_instrument": {},
+    }}}}
+    with pytest.raises(CheckpointError):
+        compact_live_index(envelope)
