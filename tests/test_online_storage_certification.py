@@ -356,6 +356,11 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
     assert report["stage_profile"]["schema_version"] == 1
     assert report["stage_profile"]["resource_sample_interval_seconds"] == 0.1
     assert "physical device writes" in report["stage_profile"]["byte_semantics"]
+    v8_diagnostics = report["v8_sqlite_storage_diagnostics"]
+    assert v8_diagnostics["sqlite_page_count"] > 0
+    assert sum(v8_diagnostics["file_family_bytes"].values()) == (
+        report["v8_source_file_family_bytes"]
+    )
     profile_names = {
         name
         for stage in report["stages"].values()
@@ -396,6 +401,16 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
     assert report["arms"]["v10"]["exact_independent_v8_state_match"] is True
     for arm in ("v10", "v11", "v13", "v14", "v15", "v16"):
         online = report["arms"][arm]
+        diagnostics = online["sqlite_storage_diagnostics"]
+        assert diagnostics["sqlite_page_count"] > 0
+        assert sum(diagnostics["file_family_bytes"].values()) == (
+            online["retained_file_family_bytes"]
+        )
+        objects = diagnostics["sqlite_object_page_bytes"]
+        if objects is not None:
+            assert sum(objects.values()) <= (
+                diagnostics["sqlite_page_count"] * diagnostics["sqlite_page_size"]
+            )
         assert online["seal_schedule"] == (
             "write-and-seal-bounded-prefixes-with-final-hot-suffix"
         )

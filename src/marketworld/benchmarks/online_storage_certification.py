@@ -24,6 +24,7 @@ from marketworld.benchmarks.archive_scale import workspace_bytes
 from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.benchmarks.hybrid_advanced import RUN_ID
 from marketworld.benchmarks.profile import _rss_peak_bytes
+from marketworld.benchmarks.storage_metrics import storage_diagnostics
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
@@ -982,10 +983,15 @@ def certify(
         )
         stages[verify_stage] = checked_stage
         verification_stages.append(checked_stage)
-        arms[name] = stages[stage]["result"]
+        arms[name] = dict(stages[stage]["result"])
         checked_arms.update(checked_stage["result"]["arms"])
+        candidate = root / f"online-{name}.sqlite3"
+        if not candidate.is_file():
+            raise RuntimeError(f"online {name.upper()} candidate disappeared before diagnostics")
+        # Collect page ownership only after independent recovery has finished,
+        # so dbstat traversal cannot warm the candidate before its restore timer.
+        arms[name]["sqlite_storage_diagnostics"] = storage_diagnostics(candidate)
         if name not in ("v15", "v16"):
-            candidate = root / f"online-{name}.sqlite3"
             for suffix in FILE_FAMILY_SUFFIXES:
                 candidate.with_name(candidate.name + suffix).unlink(missing_ok=True)
 
@@ -1029,6 +1035,7 @@ def certify(
         v8_bytes=v8_bytes, arms=arms, peak_workspace=peak_workspace,
         million_scale=million_scale,
     )
+    v8_storage_diagnostics = storage_diagnostics(root / "v8.sqlite3")
     rss = [
         int(stage["peak_rss_bytes"])
         for stage in stages.values()
@@ -1081,6 +1088,7 @@ def certify(
             "source_head_hash": generated["source_head_hash"],
         },
         "v8_source_file_family_bytes": v8_bytes,
+        "v8_sqlite_storage_diagnostics": v8_storage_diagnostics,
         "file_family_reduction_percent_vs_v8": reductions,
         "arms": arms,
         "exact_raw_evidence_match": verification["exact_raw_evidence_match"],

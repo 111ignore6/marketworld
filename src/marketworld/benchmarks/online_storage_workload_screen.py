@@ -261,6 +261,9 @@ def summarize_reports(
                             "repeat": sample["screen"]["repetition"],
                             "max_stage_peak_rss_bytes": rss_value,
                             "sampled_workspace_peak_bytes": workspace_value,
+                            "v8_sqlite_storage_diagnostics": sample.get(
+                                "v8_sqlite_storage_diagnostics"
+                            ),
                             "stages": stage_details,
                         })
                     candidate_summaries: dict[str, Any] = {}
@@ -330,6 +333,9 @@ def summarize_reports(
                                 "online_stage_workspace_bytes": stage[
                                     "sampled_workspace_peak_bytes"
                                 ],
+                                "sqlite_storage_diagnostics": arm.get(
+                                    "sqlite_storage_diagnostics"
+                                ),
                             })
                         candidate_summaries[arm_name] = {
                             "median_actions_per_second": median(
@@ -382,6 +388,9 @@ def summarize_reports(
                         "fills": samples[0]["workload"]["fills"],
                         "source_head_hash": samples[0]["workload"]["source_head_hash"],
                         "v8_source_file_family_bytes": samples[0]["v8_source_file_family_bytes"],
+                        "v8_sqlite_storage_diagnostics": samples[0].get(
+                            "v8_sqlite_storage_diagnostics"
+                        ),
                         "median_max_stage_peak_rss_bytes": median(peak_rss),
                         "median_sampled_workspace_bytes": median(workspace),
                         "certification_samples": detailed_stages,

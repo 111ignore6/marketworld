@@ -21,6 +21,9 @@ def _reports() -> list[dict[str, object]]:
                             "range_codec": codec,
                             "max_stage_peak_rss_bytes": 1_000 + repetition,
                             "sampled_workspace_peak_bytes": 500,
+                            "v8_sqlite_storage_diagnostics": {
+                                "sqlite_object_page_bytes": {"table:timeline": 800},
+                            },
                             "stages": {
                                 stage_name: {
                                     "worker_seconds": 1.0,
@@ -78,10 +81,20 @@ def _reports() -> list[dict[str, object]]:
                                 "v14": {
                                     **_arm(codec, family_bytes=190),
                                     "kway_locator_fanout": 8,
+                                    "sqlite_storage_diagnostics": {
+                                        "sqlite_object_page_bytes": {
+                                            "table:sealed_blocks": 100,
+                                        },
+                                    },
                                 },
                                 "v16": {
                                     **_arm(codec, family_bytes=210),
                                     "single_run_row_locator": True,
+                                    "sqlite_storage_diagnostics": {
+                                        "sqlite_object_page_bytes": {
+                                            "table:sealed_blocks": 110,
+                                        },
+                                    },
                                 },
                             },
                         })
@@ -119,6 +132,12 @@ def test_summary_uses_published_max_stage_rss_schema() -> None:
     assert first["arms"]["v14"]["median_file_family_reduction_percent_vs_v8"] == 81.0
     assert first["arms"]["v16"]["median_file_family_reduction_percent_vs_v8"] == 79.0
     assert first["arms"]["v16"]["clears_80pct_file_family_screen"] is False
+    assert first["v8_sqlite_storage_diagnostics"]["sqlite_object_page_bytes"] == {
+        "table:timeline": 800,
+    }
+    assert first["arms"]["v14"]["samples"][0]["sqlite_storage_diagnostics"][
+        "sqlite_object_page_bytes"
+    ] == {"table:sealed_blocks": 100}
     assert first["certification_samples"][0]["stages"]["online-v14"]["profile_stages"]["example"][
         "wall_seconds"
     ] == 0.6
