@@ -65,6 +65,7 @@ WORKLOAD_SHAPES = {
     "multi": (2, 1),
 }
 ARM_NAMES = ("v10", "v11", "v13", "v14", "v15", "v16")
+FINALIST_ARM_NAMES = ("v14", "v16")
 SAMPLE_INTERVAL = 0.1
 FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
 MAX_SAMPLED_WORKSPACE_BYTES = 1_000_000_000
@@ -128,54 +129,52 @@ def _certification_gates(
 ) -> dict[str, bool]:
     if not million_scale:
         return {}
-    return {
-        "v10_online_full_prefix_le_50pct_of_v8": (
+    gates: dict[str, bool] = {}
+    if "v10" in arms:
+        gates["v10_online_full_prefix_le_50pct_of_v8"] = (
             int(arms["v10"]["retained_file_family_bytes"]) <= v8_bytes * 0.5
-        ),
-        "v10_online_file_family_le_20pct_of_v8": (
-            int(arms["v10"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
-        ),
-        "v11_online_file_family_le_20pct_of_v8": (
-            int(arms["v11"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
-        ),
-        "v13_online_file_family_le_20pct_of_v8": (
-            int(arms["v13"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
-        ),
-        "v14_online_file_family_le_20pct_of_v8": (
-            int(arms["v14"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
-        ),
-        "v15_online_file_family_le_20pct_of_v8": (
-            int(arms["v15"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
-        ),
-        "v16_online_file_family_le_20pct_of_v8": (
-            int(arms["v16"]["retained_file_family_bytes"]) <= v8_bytes * 0.2
-        ),
-        "v10_exact_independent_v8_state_match": (
-            arms["v10"]["exact_independent_v8_state_match"] is True
-        ),
-        "v11_exact_independent_v8_state_match": (
-            arms["v11"]["exact_independent_v8_state_match"] is True
-        ),
-        "v13_exact_independent_v8_state_match": (
-            arms["v13"]["exact_independent_v8_state_match"] is True
-        ),
-        "v14_exact_independent_v8_state_match": (
-            arms["v14"]["exact_independent_v8_state_match"] is True
-        ),
-        "v15_exact_independent_v8_state_match": (
-            arms["v15"]["exact_independent_v8_state_match"] is True
-        ),
-        "v16_exact_independent_v8_state_match": (
-            arms["v16"]["exact_independent_v8_state_match"] is True
-        ),
-        "v8_source_unchanged_during_audit": (
-            all(arms[name]["source_bytes_unchanged"] is True
-            for name in ("v10", "v11", "v13", "v14", "v15", "v16"))
-        ),
-        "sampled_workspace_peak_le_1gb": (
-            peak_workspace <= MAX_SAMPLED_WORKSPACE_BYTES
-        ),
-    }
+        )
+    for name in ARM_NAMES:
+        if name not in arms:
+            continue
+        arm = arms[name]
+        gates[f"{name}_online_file_family_le_20pct_of_v8"] = (
+            int(arm["retained_file_family_bytes"]) <= v8_bytes * 0.2
+        )
+        gates[f"{name}_exact_independent_v8_state_match"] = (
+            arm["exact_independent_v8_state_match"] is True
+        )
+    gates["v8_source_unchanged_during_audit"] = bool(arms) and all(
+        arm["source_bytes_unchanged"] is True for arm in arms.values()
+    )
+    gates["sampled_workspace_peak_le_1gb"] = (
+        peak_workspace <= MAX_SAMPLED_WORKSPACE_BYTES
+    )
+    return gates
+
+
+def _validate_arm_selection(
+    arm_names: Sequence[str], *, expected_actions: int, finalist_pair: bool,
+) -> None:
+    if type(finalist_pair) is not bool:
+        raise ValueError("finalist-pair mode must be a boolean")
+    if (
+        not arm_names or len(set(arm_names)) != len(arm_names)
+        or any(name not in ARM_NAMES for name in arm_names)
+    ):
+        raise ValueError("arm names must be a non-empty unique supported subset")
+    selected = set(arm_names)
+    if finalist_pair and selected != set(FINALIST_ARM_NAMES):
+        raise ValueError("finalist-pair mode requires exactly V14 and V16")
+    if (
+        expected_actions >= 1_000_000
+        and selected != set(ARM_NAMES)
+        and not finalist_pair
+    ):
+        raise ValueError(
+            "million-action certification requires every storage arm or the "
+            "explicit V14/V16 finalist-pair mode"
+        )
 
 
 def _file_family(path: Path) -> dict[str, int]:
@@ -877,7 +876,11 @@ def _run_stage(
     ]
     if stage == "online-v14":
         command.extend(("--locator-fanout", str(locator_fanout)))
-    env = {**os.environ, "SQLITE_TMPDIR": str(root), "TMPDIR": str(root)}
+    env = {
+        key: value for key, value in os.environ.items()
+        if key != "GITHUB_TOKEN"
+    }
+    env.update({"SQLITE_TMPDIR": str(root), "TMPDIR": str(root)})
     started = time.perf_counter()
     with report_path.open("x", encoding="utf-8") as output:
         process = subprocess.Popen(command, stdout=output, env=env)
@@ -906,6 +909,9 @@ def certify(
     root: Path, *, pairs: int = 500_000, identifiers: str = "short",
     locator_fanout: int = 8, range_codec: str = "zstd-19",
     workload: str = "matched", arm_names: Sequence[str] = ARM_NAMES,
+    finalist_pair: bool = False,
+    screen_run_id: str | None = None,
+    screen_validation_token: str | None = None,
 ) -> dict[str, Any]:
     if type(pairs) is not int or not 1 <= pairs <= 1_000_000:
         raise ValueError("pairs must be in 1..1000000")
@@ -917,14 +923,41 @@ def certify(
         raise ValueError("locator fanout must be 4, 8 or 16")
     if range_codec not in ONLINE_RANGE_CODECS:
         raise ValueError("range codec must be a supported explicit Zstandard level")
-    if (
-        not arm_names or len(set(arm_names)) != len(arm_names)
-        or any(name not in ARM_NAMES for name in arm_names)
-    ):
-        raise ValueError("arm names must be a non-empty unique supported subset")
     expected_actions, _ = _workload_totals(pairs, workload)
-    if expected_actions >= 1_000_000 and set(arm_names) != set(ARM_NAMES):
-        raise ValueError("million-action certification requires every storage arm")
+    _validate_arm_selection(
+        arm_names, expected_actions=expected_actions, finalist_pair=finalist_pair,
+    )
+    validated_screen_run_id: str | None = None
+    screen_run_sha: str | None = None
+    if expected_actions >= 1_000_000:
+        from marketworld.benchmarks.online_storage_certification_request import (
+            parse_request,
+            validate_screen_run,
+        )
+
+        if not screen_validation_token:
+            raise ValueError(
+                "million-action certification requires a GitHub token to validate its 100k screen"
+            )
+        repository = os.environ.get("GITHUB_REPOSITORY")
+        current_sha = os.environ.get("GITHUB_SHA")
+        if not repository or not current_sha:
+            raise ValueError("million-action certification requires its GitHub repository and SHA")
+        request = parse_request(
+            pairs=str(pairs),
+            certification_mode=("finalist-pair" if finalist_pair else "all-arms"),
+            workload=workload,
+            screen_run_id=screen_run_id or "",
+        )
+        screen_validation = validate_screen_run(
+            request,
+            repository=repository,
+            token=screen_validation_token,
+            current_sha=current_sha,
+            repository_root=Path.cwd(),
+        )
+        validated_screen_run_id = screen_validation.run_id
+        screen_run_sha = screen_validation.screen_sha
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
     arm_order = tuple(f"online-{name}" for name in arm_names)
@@ -1007,6 +1040,15 @@ def certify(
             int(arm["range_block_version"]) for arm in arms.values()
         ),
         "range_codec": range_codec,
+        "selected_arms": list(arm_names),
+        "certification_mode": (
+            "million-action-v14-v16-finalists" if finalist_pair and million_scale else
+            "small-scale-v14-v16-pair" if finalist_pair else
+            "all-storage-arms" if set(arm_names) == set(ARM_NAMES) else
+            "selected-subset"
+        ),
+        "prerequisite_100k_screen_run_id": validated_screen_run_id,
+        "prerequisite_100k_screen_commit_sha": screen_run_sha,
         "github_sha": os.environ.get("GITHUB_SHA"),
         "platform": platform.platform(),
         "python": sys.version.split()[0],
@@ -1073,10 +1115,12 @@ def certify(
             "a scenario matrix is required before general performance conclusions.",
             "Workspace bytes are sampled every 100 ms and are a lower bound. Reports and "
             "uploaded artifacts contain JSON only; auth tokens are synthetic and omitted.",
-            "Million-action gates require online V10, V11, V13, V14, V15 and V16 "
-            "candidates <=20% of V8 "
-            "(at least 80% storage reduction), plus a V10 control <=50% and workspace "
-            "<=1,000,000,000 bytes, with exact recovery and source retention.",
+            "Million-action gates are generated for exactly the selected arms. Every "
+            "selected candidate must reduce the complete V8 file family by at least "
+            "80%, recover independently to the exact state, preserve source bytes, "
+            "and keep sampled workspace <=1,000,000,000 bytes. The default mode "
+            "selects all six historical arms; explicit finalist-pair mode selects "
+            "exactly V14 and V16 for same-source certification.",
             "V13 stores appendable binary-carry locator segments in the same SQLite "
             "transaction as each newly sealed event range.",
             "V14 stores appendable fixed-fanout 4/8/16 k-way locator segments in the same "
@@ -1101,7 +1145,18 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--pairs", type=int, default=500_000)
     parser.add_argument("--identifiers", choices=("short", "long"), default="short")
     parser.add_argument("--workload", choices=WORKLOADS, default="matched")
-    parser.add_argument("--arms", choices=ARM_NAMES, nargs="+", default=ARM_NAMES)
+    parser.add_argument("--arms", choices=ARM_NAMES, nargs="+")
+    parser.add_argument(
+        "--finalist-pair", action="store_true",
+        help=(
+            "select exactly V14 and V16 for finalist certification; at million "
+            "scale, each candidate retains the full acceptance gates"
+        ),
+    )
+    parser.add_argument(
+        "--screen-run-id",
+        help="successful complete 100k V14/V16 screen run required by the million-action workflow",
+    )
     parser.add_argument("--locator-fanout", type=int, choices=(4, 8, 16), default=8)
     parser.add_argument(
         "--range-codec", choices=ONLINE_RANGE_CODECS, default="zstd-19",
@@ -1115,12 +1170,34 @@ def main(argv: Sequence[str] | None = None) -> None:
             workload=args.workload,
         )
     else:
-        print(json.dumps(
-            certify(
+        arm_names = args.arms
+        if arm_names is None:
+            arm_names = FINALIST_ARM_NAMES if args.finalist_pair else ARM_NAMES
+        token: str | None = None
+        expected_actions, _ = _workload_totals(args.pairs, args.workload)
+        if expected_actions >= 1_000_000:
+            _validate_arm_selection(
+                arm_names,
+                expected_actions=expected_actions,
+                finalist_pair=args.finalist_pair,
+            )
+            token = os.environ.pop("GITHUB_TOKEN", None)
+            if not token:
+                raise ValueError("million-action CLI execution requires a GitHub Actions token")
+        try:
+            result = certify(
                 args.workdir, pairs=args.pairs, identifiers=args.identifiers,
                 locator_fanout=args.locator_fanout, range_codec=args.range_codec,
-                workload=args.workload, arm_names=args.arms,
-            ),
+                workload=args.workload, arm_names=arm_names,
+                finalist_pair=args.finalist_pair,
+                screen_run_id=args.screen_run_id,
+                screen_validation_token=token,
+            )
+        finally:
+            if token is not None:
+                os.environ["GITHUB_TOKEN"] = token
+        print(json.dumps(
+            result,
             indent=2, sort_keys=True, allow_nan=False,
         ), flush=True)
 

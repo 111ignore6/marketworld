@@ -1,11 +1,16 @@
+import os
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
+import marketworld.benchmarks.online_storage_certification as certification
+import marketworld.benchmarks.online_storage_certification_request as certification_request
 from marketworld.benchmarks.online_storage_certification import (
     _certification_gates,
     _nearest_rank,
+    _validate_arm_selection,
     certify,
 )
 
@@ -38,7 +43,7 @@ def test_online_million_gates_enforce_workspace_limit() -> None:
             "source_bytes_unchanged": True,
         },
         "v16": {
-            "retained_file_family_bytes": 200,
+            "retained_file_family_bytes": 201,
             "exact_independent_v8_state_match": True,
             "source_bytes_unchanged": True,
         },
@@ -100,6 +105,214 @@ def test_online_million_gates_require_eighty_percent_reduction() -> None:
     assert gates["v10_online_full_prefix_le_50pct_of_v8"] is True
     assert gates["v10_online_file_family_le_20pct_of_v8"] is False
     assert gates["v16_online_file_family_le_20pct_of_v8"] is False
+
+
+def test_online_million_finalist_pair_keeps_per_candidate_gates() -> None:
+    arms = {
+        "v14": {
+            "retained_file_family_bytes": 199,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        },
+        "v16": {
+            "retained_file_family_bytes": 201,
+            "exact_independent_v8_state_match": False,
+            "source_bytes_unchanged": True,
+        },
+    }
+
+    gates = _certification_gates(
+        v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        million_scale=True,
+    )
+
+    assert gates == {
+        "v14_online_file_family_le_20pct_of_v8": True,
+        "v14_exact_independent_v8_state_match": True,
+        "v16_online_file_family_le_20pct_of_v8": False,
+        "v16_exact_independent_v8_state_match": False,
+        "v8_source_unchanged_during_audit": True,
+        "sampled_workspace_peak_le_1gb": True,
+    }
+
+
+def test_million_finalist_mode_is_explicit_and_exactly_v14_v16() -> None:
+    all_arms = ("v10", "v11", "v13", "v14", "v15", "v16")
+    finalists = ("v14", "v16")
+    _validate_arm_selection(
+        all_arms, expected_actions=1_000_000, finalist_pair=False,
+    )
+    _validate_arm_selection(
+        finalists, expected_actions=1_000_000, finalist_pair=True,
+    )
+
+    with pytest.raises(ValueError, match="explicit V14/V16 finalist-pair"):
+        _validate_arm_selection(
+            finalists, expected_actions=1_000_000, finalist_pair=False,
+        )
+    with pytest.raises(ValueError, match="exactly V14 and V16"):
+        _validate_arm_selection(
+            ("v14",), expected_actions=1_000_000, finalist_pair=True,
+        )
+
+
+def test_million_api_requires_a_github_token_before_creating_workdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workdir = tmp_path / "million-without-token"
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="GitHub token"):
+        certify(
+            workdir,
+            pairs=500_000,
+            arm_names=("v14", "v16"),
+            finalist_pair=True,
+        )
+    assert not workdir.exists()
+
+
+def test_million_api_validates_screen_before_creating_workdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workdir = tmp_path / "million-with-rejected-screen"
+    monkeypatch.setenv("GITHUB_REPOSITORY", "111ignore6/marketworld")
+    monkeypatch.setenv("GITHUB_SHA", "current-sha")
+    validation_calls: list[tuple[str, str]] = []
+
+    def reject_screen(
+        request: certification_request.CertificationRequest, *, repository: str,
+        token: str, current_sha: str, repository_root: Path,
+    ) -> certification_request.ValidatedScreenRun:
+        validation_calls.append((request.screen_run_id, token))
+        assert repository == "111ignore6/marketworld"
+        assert current_sha == "current-sha"
+        assert repository_root == Path.cwd()
+        assert not workdir.exists()
+        raise ValueError("referenced screen run rejected")
+
+    monkeypatch.setattr(certification_request, "validate_screen_run", reject_screen)
+
+    with pytest.raises(ValueError, match="screen run rejected"):
+        certify(
+            workdir,
+            pairs=500_000,
+            arm_names=("v14", "v16"),
+            finalist_pair=True,
+            screen_run_id="12345",
+            screen_validation_token="explicit-test-token",
+        )
+
+    assert validation_calls == [("12345", "explicit-test-token")]
+    assert not workdir.exists()
+
+
+def test_finalist_pair_runs_as_an_isolated_small_scale_certification(
+    tmp_path: Path,
+) -> None:
+    report = certify(
+        tmp_path / "finalist-pair",
+        pairs=1,
+        arm_names=("v14", "v16"),
+        finalist_pair=True,
+    )
+
+    assert report["selected_arms"] == ["v14", "v16"]
+    assert report["certification_mode"] == "small-scale-v14-v16-pair"
+    assert set(report["arms"]) == {"v14", "v16"}
+
+
+def test_finalist_pair_cli_selects_both_candidates_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    selected: dict[str, object] = {}
+
+    def fake_certify(
+        root: Path, *, pairs: int, identifiers: str, locator_fanout: int,
+        range_codec: str, workload: str, arm_names: Sequence[str],
+        finalist_pair: bool, screen_run_id: str | None,
+        screen_validation_token: str | None,
+    ) -> dict[str, object]:
+        selected["arm_names"] = tuple(arm_names)
+        selected["finalist_pair"] = finalist_pair
+        selected["screen_run_id"] = screen_run_id
+        selected["screen_validation_token"] = screen_validation_token
+        return {"selected_arms": list(arm_names)}
+
+    monkeypatch.setattr(certification, "certify", fake_certify)
+    certification.main([
+        "--workdir", str(tmp_path / "cli"), "--pairs", "1", "--finalist-pair",
+    ])
+
+    assert selected == {
+        "arm_names": ("v14", "v16"),
+        "finalist_pair": True,
+        "screen_run_id": None,
+        "screen_validation_token": None,
+    }
+    assert '"selected_arms": [\n    "v14",\n    "v16"\n  ]' in capsys.readouterr().out
+
+
+def test_million_cli_validates_screen_and_hides_token_from_workers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "111ignore6/marketworld")
+    monkeypatch.setenv("GITHUB_SHA", "current-sha")
+    certification_calls: dict[str, object] = {}
+
+    def fake_certify(
+        root: Path, *, pairs: int, identifiers: str, locator_fanout: int,
+        range_codec: str, workload: str, arm_names: Sequence[str],
+        finalist_pair: bool, screen_run_id: str | None,
+        screen_validation_token: str | None,
+    ) -> dict[str, object]:
+        assert "GITHUB_TOKEN" not in os.environ
+        certification_calls["screen_run_id"] = screen_run_id
+        certification_calls["screen_validation_token"] = screen_validation_token
+        return {"selected_arms": list(arm_names)}
+
+    monkeypatch.setattr(certification, "certify", fake_certify)
+    certification.main([
+        "--workdir", str(tmp_path / "million"),
+        "--pairs", "500000",
+        "--finalist-pair",
+        "--screen-run-id", "12345",
+    ])
+
+    assert certification_calls == {
+        "screen_run_id": "12345",
+        "screen_validation_token": "test-token",
+    }
+    assert os.environ["GITHUB_TOKEN"] == "test-token"
+    assert "selected_arms" in capsys.readouterr().out
+
+
+def test_worker_subprocess_environment_excludes_github_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeProcess:
+        def poll(self) -> int:
+            return 0
+
+        def wait(self) -> int:
+            return 0
+
+    def fake_popen(
+        command: Sequence[str], *, stdout: object, env: dict[str, str],
+    ) -> FakeProcess:
+        captured.update(env)
+        stdout.write('{"stage":"verify"}')  # type: ignore[attr-defined]
+        return FakeProcess()
+
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic-secret")
+    monkeypatch.setattr(certification.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(certification.time, "sleep", lambda _seconds: None)
+
+    certification._run_stage("verify", tmp_path, 1, "short")
+
+    assert "GITHUB_TOKEN" not in captured
 
 
 def test_single_pair_online_schedule_keeps_partial_and_final_seals(

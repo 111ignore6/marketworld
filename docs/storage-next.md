@@ -1350,3 +1350,45 @@ replay. This is correct but removes the fast-recovery benefit. Base-aware
 retention/rebasing, five-round same-source comparisons, Windows/Linux recovery,
 and the million-action gate remain open. Full measurements and limitations are
 in [`iteration-checkpoint-dictionary-lab-2026-12-04.md`](iteration-checkpoint-dictionary-lab-2026-12-04.md).
+
+### Controlled V14/V16 million-action finalist certification (2026-12-04)
+
+`marketworld.benchmarks.online_storage_certification` keeps the six-arm path as
+its default. The explicit `--finalist-pair` option selects exactly V14 and V16
+from one generated V8 source; each candidate still has to meet the full-file-
+family <=20% of V8 gate, exact independent state/evidence recovery, unchanged
+source, and sampled workspace <=1,000,000,000 B. The report identifies
+`selected_arms` and `certification_mode`; gates are emitted for each selected
+arm. This option does not certify an unselected historical arm or promote a
+format.
+
+The online certification workflow exposes this mode and the five deterministic
+workloads as explicit dispatch choices. Every million run requires a successful,
+complete 100k screen run ID. The resolver checks the GitHub run and workflow
+identity, requires the screen commit to be an ancestor, and rejects it if the
+complete `src/marketworld` or `native` trees, either certification workflow, or
+dependency configuration changed afterward. It refuses older screen runs whose
+commit predates the preflight module, so the request validator and finalist
+selection are covered by the same source comparison. Each million CLI run calls
+the GitHub validator inside the certification API before creating its work
+directory; the API accepts a screen run ID and explicit token, not a caller-
+constructed validation proof. The CLI removes the token from its environment,
+and worker subprocess creation filters it again. The cross-platform summarizer independently recomputes the 80%
+file-family and 1,000,000,000 B workspace thresholds from report measurements.
+Each report records both the prerequisite screen run ID and source commit SHA
+for traceability. A screen commit that predates this resolver is rejected, so
+the currently running earlier matrix cannot be used as the million prerequisite.
+On the
+current development branch, a marker-triggered run can request these values
+with `MW_ONLINE_STORAGE_MODE`, `MW_ONLINE_STORAGE_WORKLOAD`,
+`MW_ONLINE_STORAGE_PAIRS`, and `MW_ONLINE_STORAGE_SCREEN_RUN` entries in
+`.github/benchmark-requests/online-storage-certification.txt`; absent mode and
+workload entries retain all-arms/matched defaults, but the screen run ID remains
+required. Artifact names include the resolved mode and workload; the screen run
+ID is recorded in each JSON report. Matched, cancel, and multi workloads
+need at least 500,000 pair units for one million durable actions; resting needs
+1,000,000 and mixed needs 571,429. It rejects a request below one million before
+building a source database. The 100k V14/V16 screening matrix must finish before
+launching finalist certification. The new mode is a runner capability only;
+no new million-action result is implied until its Windows/Linux reports and
+cross-platform comparison complete.

@@ -6,9 +6,25 @@ on:
   workflow_dispatch:
     inputs:
       pairs:
-        description: "Matched pairs (500000 = 1 million durable actions)"
+        description: "Pair/workload units (million actions need 500k matched/cancel/multi, 1m resting or 571429 mixed)"
         type: number
         default: 500000
+        required: true
+      certification_mode:
+        description: "Certify all historical arms or the V14/V16 finalist pair"
+        type: choice
+        options: [all-arms, finalist-pair]
+        default: all-arms
+        required: true
+      workload:
+        description: "Deterministic workload to certify at the selected scale"
+        type: choice
+        options: [matched, resting, cancel, multi, mixed]
+        default: matched
+        required: true
+      screen_run_id:
+        description: "Successful complete 100k V14/V16 screen run ID required before million certification"
+        type: string
         required: true
 permissions:
   contents: read
@@ -16,7 +32,46 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  resolve-request:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      pairs: ${{ steps.resolve.outputs.pairs }}
+      certification_mode: ${{ steps.resolve.outputs.certification_mode }}
+      workload: ${{ steps.resolve.outputs.workload }}
+      screen_run_id: ${{ steps.resolve.outputs.screen_run_id }}
+      screen_commit_sha: ${{ steps.resolve.outputs.screen_commit_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[storage-next]"
+      - name: Resolve and validate certification request
+        id: resolve
+        env:
+          REQUEST_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.certification_mode || 'all-arms' }}
+          REQUEST_WORKLOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.workload || 'matched' }}
+          REQUEST_PAIRS: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.pairs) || '500000' }}
+          REQUEST_SCREEN_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.screen_run_id || '' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python -m marketworld.benchmarks.online_storage_certification_request \
+            --pairs "$REQUEST_PAIRS" \
+            --mode "$REQUEST_MODE" \
+            --workload "$REQUEST_WORKLOAD" \
+            --screen-run-id "$REQUEST_SCREEN_RUN_ID" \
+            --marker .github/benchmark-requests/online-storage-certification.txt \
+            --output "$GITHUB_OUTPUT"
   certify:
+    needs: resolve-request
+    permissions:
+      actions: read
+      contents: read
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -39,37 +94,61 @@ jobs:
       - run: >-
           python -m pytest -q tests/test_event_blocks.py tests/test_hybrid_direct.py
           tests/test_prepared_seal.py tests/test_online_storage_certification.py
+          tests/test_online_storage_certification_request.py
           tests/test_v11_online.py tests/test_v15_run_slot.py
           tests/test_v16_single_run_locator.py tests/test_hybrid_recovery.py
       - name: Certify online storage candidates and codec
         env:
-          PAIRS: ${{ github.event_name == 'push' && '500000' || format('{0}', inputs.pairs) }}
+          PAIRS: ${{ needs.resolve-request.outputs.pairs }}
+          CERTIFICATION_MODE: ${{ needs.resolve-request.outputs.certification_mode }}
+          WORKLOAD: ${{ needs.resolve-request.outputs.workload }}
+          SCREEN_RUN_ID: ${{ needs.resolve-request.outputs.screen_run_id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IDENTIFIERS: ${{ matrix.identifiers }}
           RANGE_CODEC: ${{ matrix.codec }}
-        run: >-
-          python -u -m marketworld.benchmarks.online_storage_certification
-          --workdir "$RUNNER_TEMP/online-storage-certification/${{ matrix.codec }}"
-          --pairs "$PAIRS" --identifiers "$IDENTIFIERS" --range-codec "$RANGE_CODEC"
+        run: |
+          args=(
+            --workdir "$RUNNER_TEMP/online-storage-certification/$WORKLOAD/$RANGE_CODEC"
+            --pairs "$PAIRS"
+            --identifiers "$IDENTIFIERS"
+            --workload "$WORKLOAD"
+            --range-codec "$RANGE_CODEC"
+            --screen-run-id "$SCREEN_RUN_ID"
+          )
+          if [ "$CERTIFICATION_MODE" = "finalist-pair" ]; then
+            args+=(--finalist-pair)
+          elif [ "$CERTIFICATION_MODE" != "all-arms" ]; then
+            echo "unknown certification mode: $CERTIFICATION_MODE" >&2
+            exit 2
+          fi
+          python -u -m marketworld.benchmarks.online_storage_certification "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: online-storage-certification-${{ matrix.os }}-${{ matrix.identifiers }}-${{ matrix.codec }}
-          path: ${{ runner.temp }}/online-storage-certification/${{ matrix.codec }}/*.json
+          name: online-storage-certification-${{ matrix.os }}-${{ matrix.identifiers }}-${{ matrix.codec }}-${{ needs.resolve-request.outputs.workload }}-${{ needs.resolve-request.outputs.certification_mode }}
+          path: ${{ runner.temp }}/online-storage-certification/${{ needs.resolve-request.outputs.workload }}/${{ matrix.codec }}/*.json
           if-no-files-found: warn
           retention-days: 7
   compare-platform-results:
-    if: always()
-    needs: certify
+    if: always() && needs.resolve-request.result == 'success'
+    needs: [resolve-request, certify]
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: online-storage-certification-*
           path: reports
       - name: Compare deterministic evidence and acceptance gates
+        env:
+          EXPECTED_SCREEN_RUN_ID: ${{ needs.resolve-request.outputs.screen_run_id }}
+          EXPECTED_SCREEN_COMMIT_SHA: ${{ needs.resolve-request.outputs.screen_commit_sha }}
+          EXPECTED_WORKLOAD: ${{ needs.resolve-request.outputs.workload }}
+          EXPECTED_MODE: ${{ needs.resolve-request.outputs.certification_mode }}
         run: |
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
 
           reports = [
@@ -77,8 +156,51 @@ jobs:
               for path in Path("reports").rglob("online-storage-certification.json")
           ]
           expected_codecs = {"zstd-19", "zstd-5"}
+          certification_modes = {report["certification_mode"] for report in reports}
+          workloads = {report["workload"]["scenario"] for report in reports}
+          if len(certification_modes) != 1 or len(workloads) != 1:
+              raise SystemExit("reports mix certification modes or workloads")
+          certification_mode = next(iter(certification_modes))
+          expected_workload = next(iter(workloads))
+          if certification_mode not in {
+              "all-storage-arms", "million-action-v14-v16-finalists",
+          }:
+              raise SystemExit(f"unexpected certification mode: {certification_mode}")
+          if expected_workload not in {"matched", "resting", "cancel", "multi", "mixed"}:
+              raise SystemExit(f"unexpected workload: {expected_workload}")
+          expected_arms = (
+              {"v14", "v16"}
+              if certification_mode == "million-action-v14-v16-finalists"
+              else {"v10", "v11", "v13", "v14", "v15", "v16"}
+          )
+          expected_report_mode = (
+              "million-action-v14-v16-finalists"
+              if certification_mode == "million-action-v14-v16-finalists"
+              else "all-storage-arms"
+          )
           if len(reports) != 8:
               raise SystemExit(f"expected 8 platform/codec reports, found {len(reports)}")
+          if any(
+              report.get("prerequisite_100k_screen_run_id")
+              != os.environ["EXPECTED_SCREEN_RUN_ID"]
+              for report in reports
+          ):
+              raise SystemExit("million reports do not cite the validated 100k screen run")
+          if any(
+              report.get("prerequisite_100k_screen_commit_sha")
+              != os.environ["EXPECTED_SCREEN_COMMIT_SHA"]
+              for report in reports
+          ):
+              raise SystemExit("million reports do not cite the validated 100k screen commit")
+          requested_report_mode = (
+              "million-action-v14-v16-finalists"
+              if os.environ["EXPECTED_MODE"] == "finalist-pair"
+              else "all-storage-arms"
+          )
+          if expected_report_mode != requested_report_mode:
+              raise SystemExit("requested certification mode differs from the report mode")
+          if expected_workload != os.environ["EXPECTED_WORKLOAD"]:
+              raise SystemExit("requested workload differs from the reports")
           fields = (
               "durable_actions", "fills", "head_sequence", "identifiers",
               "order_identifiers",
@@ -108,37 +230,78 @@ jobs:
                   baseline = paired[0]["workload"]
                   for report in paired:
                       workload = report["workload"]
+                      if workload["scenario"] != expected_workload:
+                          raise SystemExit(f"{codec}/{profile} workload differs from request")
                       if any(workload.get(field) != baseline.get(field) for field in fields):
                           raise SystemExit(
                               f"{codec}/{profile} source evidence differs across platforms"
                           )
                       if report["range_block_version"] != 6:
                           raise SystemExit(f"{codec}/{profile} did not use the run-id-elided range format")
-                      reference_key = (
-                          "range_block_version_5_count" if profile == "long"
-                          else "range_block_version_4_count"
-                      )
-                      if any(report["arms"][name][reference_key] <= 0
-                             for name in ("v10", "v11", "v13")):
-                          raise SystemExit(
-                              f"{codec}/{profile} missed expected ID references"
+                      if (set(report["arms"]) != expected_arms
+                              or set(report["selected_arms"]) != expected_arms):
+                          raise SystemExit(f"{codec}/{profile} selected unexpected storage arms")
+                      if report["certification_mode"] != expected_report_mode:
+                          raise SystemExit(f"{codec}/{profile} certification mode differs")
+                      if report.get("million_action_scale") is not True:
+                          raise SystemExit(f"{codec}/{profile} is not a million-action report")
+                      v8_bytes = report.get("v8_source_file_family_bytes")
+                      if type(v8_bytes) is not int or v8_bytes <= 0:
+                          raise SystemExit(f"{codec}/{profile} has invalid V8 file-family bytes")
+                      workspace_bytes = report.get("sampled_workspace_peak_bytes")
+                      if (type(workspace_bytes) is not int or workspace_bytes < 0
+                              or workspace_bytes > 1_000_000_000):
+                          raise SystemExit(f"{codec}/{profile} exceeded the 1 GB workspace gate")
+                      if certification_mode == "all-arms":
+                          reference_key = (
+                              "range_block_version_5_count" if profile == "long"
+                              else "range_block_version_4_count"
                           )
-                      if report["arms"]["v15"].get("range_block_version_6_count", 0) <= 0:
-                          raise SystemExit(f"{codec}/{profile} V15 omitted run-id-elided blocks")
-                      if report["arms"]["v16"].get("range_block_version_6_count", 0) <= 0:
-                          raise SystemExit(f"{codec}/{profile} V16 omitted run-id-elided blocks")
-                      if report["arms"]["v16"].get("single_run_row_locator") is not True:
-                          raise SystemExit(f"{codec}/{profile} did not build the V16 runless-row layout")
-                      if report["arms"]["v13"].get("locator_fingerprint_bits") != 32:
-                          raise SystemExit(f"{codec}/{profile} V13 locator width differs")
-                      for arm in ("v11", "v15", "v16"):
-                          if (report["arms"][arm]["exact_independent_v8_state_match"] is not True
-                                  or report["arms"][arm]["source_bytes_unchanged"] is not True):
+                          if any(report["arms"][name][reference_key] <= 0
+                                 for name in ("v10", "v11", "v13")):
+                              raise SystemExit(
+                                  f"{codec}/{profile} missed expected ID references"
+                              )
+                          if report["arms"]["v15"].get("range_block_version_6_count", 0) <= 0:
+                              raise SystemExit(f"{codec}/{profile} V15 omitted run-id-elided blocks")
+                          if report["arms"]["v16"].get("range_block_version_6_count", 0) <= 0:
+                              raise SystemExit(f"{codec}/{profile} V16 omitted run-id-elided blocks")
+                          if report["arms"]["v16"].get("single_run_row_locator") is not True:
+                              raise SystemExit(f"{codec}/{profile} did not build the V16 runless-row layout")
+                          if report["arms"]["v13"].get("locator_fingerprint_bits") != 32:
+                              raise SystemExit(f"{codec}/{profile} V13 locator width differs")
+                      else:
+                          if report["arms"]["v14"].get("kway_locator_fanout") != 8:
+                              raise SystemExit(f"{codec}/{profile} V14 did not use 8-way Locator")
+                          if report["arms"]["v16"].get("range_block_version_6_count", 0) <= 0:
+                              raise SystemExit(f"{codec}/{profile} V16 omitted run-id-elided blocks")
+                          if report["arms"]["v16"].get("single_run_row_locator") is not True:
+                              raise SystemExit(f"{codec}/{profile} did not build the V16 runless-row layout")
+                      for arm in expected_arms:
+                          arm_report = report["arms"][arm]
+                          retained_bytes = arm_report.get("retained_file_family_bytes")
+                          if (type(retained_bytes) is not int or retained_bytes < 0
+                                  or retained_bytes * 5 > v8_bytes):
+                              raise SystemExit(
+                                  f"{codec}/{profile} {arm} did not reduce the complete "
+                                  "file family by at least 80%"
+                              )
+                          if (arm_report["exact_independent_v8_state_match"] is not True
+                                  or arm_report["source_bytes_unchanged"] is not True):
                               raise SystemExit(
                                   f"{codec}/{profile} failed exact {arm.upper()} recovery"
                               )
+                      if report["exact_raw_evidence_match"] is not True:
+                          raise SystemExit(f"{codec}/{profile} failed raw evidence comparison")
+                      if report["source_bytes_unchanged"] is not True:
+                          raise SystemExit(f"{codec}/{profile} changed its V8 source")
                       if report["million_action_scale"] and not all(report["gates"].values()):
                           raise SystemExit(f"{codec}/{profile} failed million-action gates")
+                      if report["million_action_scale"]:
+                          for arm in expected_arms:
+                              gate = f"{arm}_online_file_family_le_20pct_of_v8"
+                              if report["gates"].get(gate) is not True:
+                                  raise SystemExit(f"{codec}/{profile} failed {gate}")
           for profile in ("short", "long"):
               codec_pairs = [
                   report for report in reports

@@ -20,13 +20,13 @@
 | `quality`，runs [47282395606](https://github.com/111ignore6/marketworld/actions/runs/47282395606) / [47282403033](https://github.com/111ignore6/marketworld/actions/runs/47282403033)，commit `c93e8cf` | Ubuntu、Windows 均失败 | 新汇总模块的数值字段被 mypy 判定为返回 `Any`，未进入后续测试。`6686b76` 修正了类型收窄；其后的 `a7dbd4c` push/PR 质量作业已双平台通过。 |
 | `online-storage-workload-screen`，run [47232879933](https://github.com/111ignore6/marketworld/actions/runs/47232879933)，commit `5ae2c8e` | 20 个矩阵任务完成；汇总任务失败 | 矩阵任务上传了全部 80 份报告，逐项 exact evidence 与 independent recovery 均通过。汇总器访问不存在的 `peak_rss_bytes`，实际报告字段为 `max_stage_peak_rss_bytes`，因此末尾出现 `KeyError`。没有证据表明矩阵恢复或输入一致性检查失败。对应字段修复与严格本地回放测试已完成；当前全矩阵改为同源 V14/V16 对照。 |
 | `online-storage-workload-screen`，run [47282893130](https://github.com/111ignore6/marketworld/actions/runs/47282893130)，commit `6686b76` | 已取消 | 这是单测 V14 的过渡重跑；3 个 Ubuntu short 样本先完成，随后为切换到 V14/V16 同源对照而取消。汇总因其余样本缺失而失败，不属于候选恢复失败或完整矩阵结论。 |
-| `online-storage-workload-screen`，run [47285505453](https://github.com/111ignore6/marketworld/actions/runs/47285505453)，commit `a7dbd4c` | 运行中 | 新矩阵覆盖两平台、五类 workload、两类 ID、Zstd 5/19 和两轮交替顺序；每份报告对 V14 fanout=8 与 V16 runless-row 同源写入、封存、独立恢复。审计时 2 个 Ubuntu short 工作负载正在运行，其余排队；汇总未完成。 |
+| `online-storage-workload-screen`，run [47285505453](https://github.com/111ignore6/marketworld/actions/runs/47285505453)，commit `a7dbd4c` | 运行中 | 新矩阵覆盖两平台、五类 workload、两类 ID、Zstd 5/19 和两轮交替顺序；每份报告对 V14 fanout=8 与 V16 runless-row 同源写入、封存、独立恢复。GitHub Actions API 最新返回 11/20 成功、2 个 Windows short workload 运行、7 个排队，尚无失败；汇总未完成。 |
 | `zstd-lifecycle-screen`，run [47232303995](https://github.com/111ignore6/marketworld/actions/runs/47232303995)，commit `5ae2c8e` | Linux/Windows × short/long 四个任务成功 | Zstd 3/5/9/19 共 16 个配置、每个三次交替重复；100k durable actions，独立状态恢复、原始证据比对和输入不可变检查通过。完整指标已保存至 [Zstd 生命周期结果](zstd-lifecycle-screen-2026-12-04.json)。 |
 | `online-storage-certification`，run [47232304017](https://github.com/111ignore6/marketworld/actions/runs/47232304017)，commit `5ae2c8e` | 已完成，整体失败 | 这是 1,000,000 actions 的 matched 矩阵，仅覆盖 OS × short/long × Zstd 5/19 八格，并非五类 workload。4/8 格产出完整证书，另 4 格达到 120 分钟上限后取消；跨平台汇总因缺少四份报告失败。4 份证书中的六个候选均通过 exact evidence/state 检查，但 V10 都未达到 80% 完整文件族缩减；long-ID/Zstd19 中 V11/V15 也未达线，Ubuntu 该格工作区超过 1 GB。 |
 | 百万级 V11/V12 migration，run [46997582132](https://github.com/111ignore6/marketworld/actions/runs/46997582132) | Windows、Ubuntu 成功 | 离线迁移达到短 ID 文件族门槛；它不认证百万级在线写入。 |
 | 百万级外部锚定，run [47009247063](https://github.com/111ignore6/marketworld/actions/runs/47009247063) | Windows、Ubuntu 成功 | V11/V12 完整锚定审计通过；不证明增量运行期的旧前缀不可变，也不覆盖在线写入、强杀及 V12 追加恢复。 |
 
-汇总器修复要求读取实际发布的 `max_stage_peak_rss_bytes`，将其标成最大阶段 RSS，并对缺字段或非数字指标直接失败；它不填零、不跳过样本、不降低 80 份报告完整性要求。当前汇总器 schema v3 会并列保存 V14/V16 的完整阶段 Profile、单候选 RSS/工作区和对照数据。Ruff、全包 Mypy、6 个汇总器测试通过；`a7dbd4c` push/PR 的 Linux/Windows 质量 CI 均通过。新的 80 份对照尚未结束。
+汇总器修复要求读取实际发布的 `max_stage_peak_rss_bytes`，将其标成最大阶段 RSS，并对缺字段或非数字指标直接失败；它不填零、不跳过样本、不降低 80 份报告完整性要求。当前汇总器 schema v3 会并列保存 V14/V16 的完整阶段 Profile、单候选 RSS/工作区和对照数据。`a7dbd4c` push/PR 的 Linux/Windows 质量 CI 均通过。新的 80 份对照尚未结束。
 
 ## 3. 100k 五类 workload 筛选
 
@@ -138,3 +138,13 @@ Level 19 对 short ID 文件族减少约 8.3%，但完整周期慢约 26–30%�
 ## 10. 隐私与证据范围
 
 本次纳入 Git 的新增基准数据均来自仓库内生成的合成市场；机器报告记录哈希和资源数字，没有提交本地 SQLite 数据库、人工交易记录、API 凭证、外部 HMAC 密钥或 token。远端 workflow 上传的 artifact 仅用于报告分析，密钥/令牌不在其中。远端仓库操作只提交到 `work/storage-next`，没有合并 PR #6 或 `main`。
+
+## 11. V14/V16 百万级 finalist runner 更新（本地验收通过，远端待验收）
+
+为避免在 100k 筛选后仍重复运行不再参与选择的历史 arm，百万级认证器保留原六候选默认模式，并增加显式 `--finalist-pair` 模式，恰好对 V14/V16 使用同一份 V8 输入。每个入选候选仍须独立满足完整文件族不高于 V8 的 20%、exact independent state/evidence recovery、V8 源字节不变及采样工作区不超过 1,000,000,000 B；模式只改变认证范围，不放宽单候选门槛。
+
+`online-storage-certification` 工作流新增 finalist/all-arms 与五种 workload 的手动参数，并要求用户提供 screen run ID。预检模块校验 GitHub run 的 workflow path/id、分支、完成状态和成功结论，确认 screen commit 是当前代码的祖先，并拒绝完整 `src/marketworld`、`native`、两份认证 workflow 或依赖配置变化。旧 screen 若早于预检模块则直接拒绝，要求在当前代码上重新跑完整 100k 矩阵；这样候选选择、测量、门槛、汇总和前置校验都由同一源码提交固定。百万级 CLI 也会自行校验 screen run，并把内存中的验证证明传入认证 API；GitHub token 在 worker 启动前从环境移除。跨平台汇总器从每份报告重新计算完整文件族 80% 和 workspace 1,000,000,000 B 门槛，不只依赖报告内的 gate 布尔值。run ID 写入每份报告，汇总时再逐份核对。
+
+本地验收：认证 runner 与 request resolver 目标测试为 **45 passed**；全套为 **743 passed、44 skipped（115.78 秒）**，跳过项因可选 `marketworld_block_kernel`、LMDB 和 Rocksdict 未安装。全仓 Ruff、Mypy、两份 workflow 的 YAML/Bash 与内嵌 Python 静态检查、`git diff --check` 均通过。GitHub quality run [47287341661](https://github.com/111ignore6/marketworld/actions/runs/47287341661) 在父提交 `a814f4e` 上通过；它不覆盖本节描述的本地改动。本节改动推送后仍须看新提交 CI。
+
+100k 全矩阵 run `47285505453`（[GitHub Actions](https://github.com/111ignore6/marketworld/actions/runs/47285505453)）的 Actions API 当前显示 20 个 job 中 11 项成功、2 项运行、7 项排队，尚无失败；该提交为 `a7dbd4c`，早于当前 preflight 模块，因此即使其测量成功，也只能用于探索性筛选，不能作为后续百万级 preflight 依据。提交当前代码并通过 quality CI 后，需从该提交重新跑完整 100k 矩阵并核对 80 份重复测量报告及汇总，再启动任何百万认证。先前单独检查的 Ubuntu / short ID / resting / Zstd19 / 第 1 轮样本中，同源 V8 文件族为 27,955,200 B，V14 为 5,251,072 B（减少 81.22%、9,615 actions/s、恢复 9.85 s），V16 为 6,082,560 B（减少 78.24%、13,184 actions/s、恢复 9.13 s）。该样本显示 V16 未过 80% 门槛，不能代表当前 100k 全矩阵，也不能作为架构定型结论。此 runner 变更本身不是百万认证结论，不改变 V8/V10/V14/V16 的正式发布定位。
