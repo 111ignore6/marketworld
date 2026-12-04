@@ -1151,6 +1151,17 @@ the same state. This establishes equality of the pre-checkpoint evidence for
 this sample, not equality of the two full chains or certification for other
 workloads and crash boundaries.
 
+For the same 100k resting checkpoint, an isolated reservation representation
+retained each reservation's cash value in order-ID-sorted order and rebuilt
+its remaining fields from the corresponding resting order. All 100,000
+reservation dictionaries reconstructed exactly in this sample. With both the
+live index and redundant reservation fields removed, a single recompressed
+JSON envelope was 4,092,770 B versus 8,078,971 B baseline, a 3,986,201 B
+component saving before framing. This is a diagnostic, not an implementation:
+partially filled buy orders, fees, mixed IDs, ordering and independent ledger
+reconciliation need explicit validation. Even applying this observed saving
+to two snapshots alone does not prove the full file reaches 80% reduction.
+
 The million-action online matrix has produced its first Ubuntu short-ID cells
 ([workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304017),
 commit `5ae2c8e`). With DELETE/FULL, all six arms passed exact raw evidence,
