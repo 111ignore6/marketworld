@@ -1066,6 +1066,21 @@ with exact recovery in both repetitions. These are one-platform screens;
 the resting candidate needs page and checkpoint-state attribution before
 choosing an optimization. It is not covered by the cancel-hash estimate.
 
+The corresponding local Windows 100k long-ID resting run reproduced the
+28,831,744 B candidate, with exact independent state, raw evidence and source
+immutability checks. A separately rebuilt candidate attributed 16,224,256 B
+to checkpoints, 11,976,704 B to sealed blocks and 544,768 B to Locator segments;
+freelist pages were zero. Two checkpoint blobs totalled 16,204,211 B. Each
+decoded snapshot contained 100,000 seen order IDs, 100,000 resting orders and
+100,000 live-order mappings. Compact JSON sizes before compression were about
+20.26 MB for books, 18.50 MB for ledger, 4.50 MB for live-order mappings and
+3.50 MB for seen IDs per snapshot. These component sizes overlap only through
+compression, and their sum is not a file-size prediction. A compact, versioned
+snapshot representation should preserve book priority, reservations, duplicate
+order-ID rejection and fallback to prior valid checkpoints; any deduplication
+must also preserve crash recovery. This single-run attribution does not yet
+establish a safe encoding or a lifecycle performance gain.
+
 The million-action online matrix has produced its first Ubuntu short-ID cells
 ([workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304017),
 commit `5ae2c8e`). With DELETE/FULL, all six arms passed exact raw evidence,
