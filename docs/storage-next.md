@@ -1056,6 +1056,16 @@ and compressed to 800,030 B versus 892,331 B for their JSON array at Zstd 3;
 this is a 92,301 B component saving per checkpoint, excluding new framing and
 mixed-ID handling. No checkpoint format or retention policy changed.
 
+Two further Ubuntu 100k long-ID workload cells at commit `5ae2c8e` expose a
+larger gap for resting orders. Zstd 19 retained 28,831,744 B (60.10% below V8)
+and Zstd 5 retained 30,097,408 B (58.35% below V8), identically in two
+alternating repetitions. Independent recovery was 9.57–9.76 s and exact raw
+evidence and state checks passed. The multi-instrument matched cell retained
+12,623,872 B / 12,795,904 B (81.14% / 80.89% reduction) at levels 19 / 5,
+with exact recovery in both repetitions. These are one-platform screens;
+the resting candidate needs page and checkpoint-state attribution before
+choosing an optimization. It is not covered by the cancel-hash estimate.
+
 The external-prefix path already reuses the existing HMAC/MMR implementation:
 it begins with a full source/candidate audit, verifies only newly appended
 source and hot-row suffixes on later sync/seal calls, and returns the next
