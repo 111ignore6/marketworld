@@ -172,3 +172,44 @@ Level 19 对 short ID 文件族减少约 8.3%，但完整周期慢约 26–30%�
 - `work/storage-next` 当前远端 HEAD 为 `04124ead04d8db4b42a97374f9d9ac3be9d79b1d`，相对 `main` ahead 901、behind 0。该分支关系不构成合并建议。
 - PR #6 仍为 open/draft、未合并；head 为 `work/storage-next@04124ea`，base 为 `work/timeline-layout-lab@89a63bd54e951221b07eb6823caa2fd181ab5434`。GitHub 显示 543 commits、367 files、127,681 additions、703 deletions 和 mergeable。它跨越多个阶段；mergeable 只表示 GitHub 当前未检测到合并冲突，本轮没有合并 PR 或改动 `main`。
 - 当前 head 的质量 push/PR runs [47327729477](https://github.com/111ignore6/marketworld/actions/runs/47327729477) / [47327737783](https://github.com/111ignore6/marketworld/actions/runs/47327737783) 已在 Linux、Windows 均通过，分别为 741 passed、46 skipped、1 warning。修复版 100k run [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899) 仍 pending；旧 run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 尚未完成。百万认证仍未启动。
+
+## 13. 当前状态复核（`70a1fae`，2026-12-04 14:08 UTC）
+
+本节是本次重新核查后的最新状态；前面各节保留当时的证据快照。远端分支、运行状态和 PR 统计均于本时段从 GitHub 实际读取。当前提交只增加检查点历史轮换、损坏回退和异常退出测试；它没有改变候选实现或测量代码。
+
+### 仓库与 PR #6
+
+- `work/storage-next` 本地与远端 HEAD 为 `70a1fae738e90207568bda8fef0090da0cfe261c`，工作区在核查起点干净。最近提交为 `70a1fae`、`54009be`、`c702f9f`。
+- PR #6 仍是 Open/Draft，base `work/timeline-layout-lab@89a63bd54e951221b07eb6823caa2fd181ab5434`，head `work/storage-next@70a1fae738e90207568bda8fef0090da0cfe261c`。GitHub 当前显示 **548 commits、368 files、+128,569/-703 行**；开发分支相对 `main` ahead 906、behind 0。提交历史和文件范围仍过宽，未合并、未改写或改动 main。
+
+### 真实 CI 状态
+
+- 当前 head 的 Linux 质量 run [47345804600](https://github.com/111ignore6/marketworld/actions/runs/47345804600) 与 Windows run [47345797048](https://github.com/111ignore6/marketworld/actions/runs/47345797048) 均成功；本地完整 suite 为 748 passed、44 optional skipped。质量 CI 不构成百万存储认证。
+- 默认 focused 100k 基准 run [47342604178](https://github.com/111ignore6/marketworld/actions/runs/47342604178) 与首轮检查点候选 [47344175272](https://github.com/111ignore6/marketworld/actions/runs/47344175272) 成功。第二轮候选 [47346416571](https://github.com/111ignore6/marketworld/actions/runs/47346416571) 也在 Linux/Windows 完成且 summary job 成功。
+- 反向配对的第二轮默认布局 run [47348473576](https://github.com/111ignore6/marketworld/actions/runs/47348473576) 已在 Linux/Windows 完成，结论 success，包含默认 V14/V16 文件诊断和独立恢复结果。
+- 旧全矩阵 run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 正在运行旧汇总逻辑；修复汇总环境的 [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899) 仍排队。两者均未取消。它们均不能验证 2026-12-04 当前 `70a1fae` 的完整 100k 矩阵。
+- 百万 finalist 旧 run [47232304017](https://github.com/111ignore6/marketworld/actions/runs/47232304017) 只有 matched 的 4/8 单元完成，另有超时和 long-ID Linux workspace 超 1 GB；当前没有五类 workload 的完整百万候选认证。
+
+### 100k 检查点候选复测
+
+比较固定为 100k durable actions、`resting / long identifiers / Zstd 5 / DELETE-FULL`、同一 V8 source head hash `2aa9d04d090dab095838b237cc94b3f9526ba70e8712f7e0967823f52f8055d0`。两轮候选 V14 在 Linux 与 Windows 的文件族均为 **18,550,784 B**；默认 V14 为 **30,097,408 B**，V8 为 **72,265,728 B**。因此候选比默认 V14 小 **38.36%**，相对 V8 只减少 **74.33%**，比 80% 目标上限 **14,453,145 B** 多 **4,097,639 B**。V16 保持 **30,957,568 B / 57.16%**。
+
+Linux `dbstat` 中候选 V14 的 checkpoints 为 **4,689,920 B**、sealed_blocks 为 **13,242,368 B**、8-way Locator segments 为 **544,768 B**；相同负载默认 V14 checkpoints 为 **16,224,256 B**。候选的文件减少来自历史 `seen_order_ids` 从检查点中移除并由认证历史重建；Locator 和事件块大小没有变化。Windows SQLite 构建没有 `dbstat`，保留 null。
+
+候选两轮的顶层 exact semantic evidence、候选完整链验证、独立 V8 状态匹配及源字节不变均通过。V14 的 `exact_raw_evidence_match=false` 是该实验格式改变 checkpoint marker/链哈希后的预期；V16 原始证据匹配为 true。候选仍是隔离格式，不得晋升为正式 schema。
+
+单次运行计时没有表现出稳定的恢复或吞吐收益：首轮候选 Linux/Windows 的 V14 写入为 18.12/29.64 s、封存 25.70/31.43 s、恢复 13.03/15.30 s；第二轮为 17.84/22.69 s、25.59/27.64 s、13.05/14.95 s。相同平台的首轮默认 V14 写入为 16.48/16.36 s、封存 20.19/21.08 s、恢复 9.59/10.61 s；反向配对默认布局为 Linux 10.02/13.92/6.77 s、Windows 26.78/27.77/13.51 s。V16 的 Linux 写入从首轮 16.79 s 到第二轮 7.77 s，Windows 从 14.28 s 到 21.62 s，尽管其布局不变，进一步显示托管运行器和平台波动。计时差异也不能单独归咎于候选布局；尚需更严格的隔离重复，当前不据此判定架构速度排序。
+
+候选全阶段最大 RSS 包含 V8 源生成，Linux 约 535 MB、Windows 约 2.07 GB，不能归因给候选。候选采样工作区约 142 MB / 124–128 MB，低于 1 GB 门槛；这是采样文件工作区，不等同进程 RSS。四次 focused run 的逐平台、逐候选数值与证据门状态保存在[机器可读报告](checkpoint-history-focused-2026-12-04.json)。
+
+此前“V10 文件约小 11.9%”是 100k 长 ID 隔离 run-slot 布局候选与其 V10 对照的差异，不是相对 V8 完整文件族缩小 80% 的结果。所有存储缩减率均以同源 V8 完整文件族计算。
+
+### 100k Zstandard 重复筛选
+
+本地文件 [zstd-lifecycle-long-100k-2026-12-04.json](zstd-lifecycle-long-100k-2026-12-04.json) 保留了另一组相同 V8 source 的五轮交替数据：100k durable actions、50k fills、长 ID、V14 8-way、RangeBlock V5、Windows 10 / Python 3.12、DELETE/FULL。V14 的 Zstd 3/5/9/19 文件中位数分别为 12,988,416 / 12,800,000 / 12,673,024 / 12,673,024 B；完整封存与恢复墙钟分别为 21.38 / 21.39 / 21.83 / 29.06 s，恢复为 10.22 / 10.21 / 10.21 / 10.32 s。Zstd 5 在该 matched 样本下接近 Zstd 19 的空间，完整成本约快 26%；该结果只覆盖单平台 matched workload，不能代表 resting 或跨平台默认选择。
+
+### 架构与交付状态
+
+- V8 为正确性/兼容参考；V10 为 `work/storage-next` CLI/HTTP 开发路由，尚无 release/migration 认证；V14/V16 和 checkpoint-history 均为候选。PR #6 保持 Draft。
+- dictionary checkpoint 已通过若干轮换、损坏、基准清理/重建和强制退出回归，但缺少正式格式的跨平台全生命周期、百万规模和快速恢复验收；完整历史重放回退正确性不能当作快速恢复通过。
+- Stage A 仍未通过：完整 100k clean aggregate 未在当前 head 验收，80% 失败单元未收敛，百万候选矩阵不完整。Stage B 的认证检查点研究不得跳过完整审计；Stage C 仍需受信任 entrant 原型之外的 Windows/Linux OS 隔离、稳定 SDK、可恢复批量实验和可复现排行榜。

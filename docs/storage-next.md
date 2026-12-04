@@ -1,21 +1,19 @@
-> **Current operating policy (2026-12-04 13:14 UTC):** V8 is the compatibility
+> **Current operating policy (2026-12-04 14:08 UTC):** V8 is the compatibility
 > and correctness reference; V10 is the normal CLI/HTTP backend on
 > `work/storage-next`, with no release or migration certification. PR #6 remains
-> Draft and is not merged to `main`. V14/V16 and dictionary checkpoints remain
-> candidates. The latest full 100k matrix has 80 exact-recovery reports; local
-> aggregation found 14/40 V14 and 24/40 V16 cells below the 80% file-family goal.
-> The summary runner fix in `7ff706f` remains unverified because full rerun
-> [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899)
-> is pending behind older run
-> [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705),
-> which is still queued. Cross-platform 100k attribution
-> [47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245)
-> succeeded for resting/long-ID/Zstd5: V14/V16 reduce the full file family by
-> 58.35%/57.16%; Linux pages are dominated by checkpoints and sealed blocks.
-> A local 10k checkpoint-history lab saves 20.37% of V14's family size in one
-> sample, but is not 100k or lifecycle certified. The earlier million matched
-> matrix produced four of eight reports and exceeded the 1 GB workspace limit
-> in one long-ID Linux cell. See the [current state audit](marketworld-state-audit-2026-12-04.md)
+> Draft and is not merged to `main`. V14/V16 and dictionary/checkpoint-history
+> layouts remain candidates. The repeated 100k weak-cell `lab-reservation-history-v1`
+> run produces 18,550,784 B on each OS, reducing the full V8 family by 74.33%
+> and default V14 by 38.36%; it still exceeds the 80% ceiling by about 4.10 MB.
+> Candidate semantic evidence, complete candidate-chain validation and exact
+> independent state recovery pass. The current default repeat
+> [47348473576](https://github.com/111ignore6/marketworld/actions/runs/47348473576)
+> passed on both platforms. The prior 100k full-screen aggregate
+> fix remains unverified: [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705)
+> is running and [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899)
+> is queued. The previous million finalist run remains incomplete with 4/8
+> matched-only reports and one long-ID workspace above 1 GB. Quality CI success
+> does not satisfy storage certification. See the [current state audit](marketworld-state-audit-2026-12-04.md)
 > and [focused attribution report](storage-attribution-focus-2026-12-04.md).
 > Older dated decisions below are historical snapshots.
 

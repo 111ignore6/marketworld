@@ -1,10 +1,10 @@
 # Engineering roadmap
 
-**Current primary development line: `work/storage-next` (reviewed 2026-12-04).** V8 is the compatibility/correctness reference baseline. V10 is the normal CLI/HTTP backend on this development branch; release certification is incomplete. V14/V16 remain experimental candidates and require full workload and million-action acceptance. See the [current state audit](marketworld-state-audit-2026-12-04.md) for live CI evidence and the [architecture contract](storage-next.md) for format invariants.
+**Current primary development line: `work/storage-next` (reviewed 2026-12-04 14:08 UTC).** V8 is the compatibility/correctness reference baseline. V10 is the normal CLI/HTTP backend on this development branch; release certification is incomplete. V14/V16 and checkpoint-history layouts remain candidates. The repeated weak-cell checkpoint candidate is smaller than default V14 but still misses the 80% V8 file-family gate; its default repeat passed on both OSes. See the [current state audit](marketworld-state-audit-2026-12-04.md) for live CI evidence and the [architecture contract](storage-next.md) for format invariants.
 
 The dated milestones below retain their original acceptance snapshots. Use the current priorities below when older entries conflict.
 
-## Current delivery priorities (2026-12-04)
+## Current delivery priorities (2026-12-04 14:08 UTC)
 
 1. **Finish Stage A storage certification.** Preserve the strict size, durability,
    exact recovery and resource gates. The V14/V16 100k run [47285505453](https://github.com/111ignore6/marketworld/actions/runs/47285505453)
@@ -15,15 +15,16 @@ The dated milestones below retain their original acceptance snapshots. Use the c
    still uses the old summary job, so it cannot qualify. Fixed full run
    [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899)
    is pending behind it; require all 20 matrix jobs and the aggregate to pass.
-   Focused cross-platform object attribution [47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245)
-   completed successfully for the weakest resting/long-ID/Zstd5 cell. Both
-   candidates reduce the full family by only 58.35%/57.16%; checkpoints and
-   sealed blocks dominate. A 10k local checkpoint-history candidate saves 20.37%
-   of V14's family size but is a single sample and has not passed lifecycle or
-   100k certification. See the [attribution report](storage-attribution-focus-2026-12-04.md).
-   The fixed complete 100k run [47326695899](https://github.com/111ignore6/marketworld/actions/runs/47326695899)
-   is still pending behind an older queued run. Do not start finalist million
-   certification until the fixed full screen and checkpoint lifecycle gates pass.
+   Focused cross-platform runs [47342604178](https://github.com/111ignore6/marketworld/actions/runs/47342604178),
+   [47344175272](https://github.com/111ignore6/marketworld/actions/runs/47344175272),
+   and [47346416571](https://github.com/111ignore6/marketworld/actions/runs/47346416571)
+   now repeat default and checkpoint-history layouts on Linux/Windows. The
+   candidate V14 file family is stable at 18,550,784 B (74.33% below V8), or
+   38.36% below default V14, but misses the 80% ceiling by 4.10 MB. Its full
+   candidate chain, semantic evidence and independent state match pass. The
+   reverse-order default run [47348473576](https://github.com/111ignore6/marketworld/actions/runs/47348473576)
+   passed on Linux and Windows. The fixed complete 100k matrix
+   has not passed its aggregate, so do not start finalist million certification.
    The earlier matched-only million run completed 4/8 cells and exceeded 1 GB
    workspace on long-ID Linux.
 2. **Close recovery and architecture evidence.** Keep full independent audit;

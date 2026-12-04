@@ -1,5 +1,7 @@
 # MarketWorld 存储空间归因与检查点候选（2026-12-04）
 
+> 当前进度（2026-12-04 14:08 UTC）：隔离检查点历史布局和反向默认布局的第二轮 Linux/Windows 100k focused 认证均已通过。两轮 ABBA 顺序中，V14 文件大小跨平台稳定；计时则受运行器/平台波动影响，不能支撑稳定速度排名，V14 仍未达到相对 V8 的 80% 文件族缩减门槛。逐平台、逐候选的原始数值已筛除数据库与事件内容，保存在[JSON 对照报告](checkpoint-history-focused-2026-12-04.json)。下列早期样本和计时均保留为历史记录；最新差异、资源口径和 CI 队列见[状态审计第 13 节](marketworld-state-audit-2026-12-04.md#13-当前状态复核-70a1fae-2026-12-04-1408-utc)。
+
 ## 当前结论
 
 100k `resting / long-ID / Zstd 5` 的 Linux/Windows 定点认证已完成，运行 [47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245) 使用 `c702f9f`。V14/V16 完整文件族分别为约 30.10/30.96 MB，仅比 V8 小 58.35%/57.16%，远未达到 80% 缩减门槛。Linux `dbstat` 显示 V14 的 checkpoints 为 16.22 MB、sealed_blocks 为 13.24 MB、k-way Locator 为 0.54 MB；V16 另有 1.40 MB 的 single-run fingerprint 表。主要空间缺口来自检查点和事件块，不在 Locator。

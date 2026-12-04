@@ -1885,3 +1885,24 @@ independent restore was 0.6% slower in this single pair. No 100k or million
 conclusion, cross-platform lifecycle result or format promotion follows from
 this sample. The default codec remains unchanged; see the
 [attribution report](storage-attribution-focus-2026-12-04.md).
+
+### Repeated checkpoint-history candidate and Zstandard levels (2026-12-04)
+
+Two focused cross-platform 100k runs, [47344175272](https://github.com/111ignore6/marketworld/actions/runs/47344175272) and [47346416571](https://github.com/111ignore6/marketworld/actions/runs/47346416571), compared default V14/V16 with the isolated `lab-reservation-history-v1` V14 checkpoint layout on `resting / long-ID / Zstd5 / DELETE-FULL`. The same V8 source head and state fingerprint were used. Candidate V14 retained **18,550,784 B** on both platforms versus **30,097,408 B** for default V14, a 38.36% reduction within V14 but only 74.33% versus the **72,265,728 B** V8 family. It remains **4,097,639 B** above the 80% ceiling. The candidate's two runs passed full candidate-chain checks, semantic evidence comparison, exact independent V8 state recovery, and source immutability. Raw evidence hash equality is expected to be false for the V14 candidate because its checkpoint marker and derived chain hashes change; it is not reported as raw-equal. V16 remains 30,957,568 B and unchanged.
+
+All four cross-platform focused reports and their metric/evidence fields are retained in [checkpoint-history-focused-2026-12-04.json](checkpoint-history-focused-2026-12-04.json); it contains synthetic-workload hashes and aggregates only, without source database, event payload or credentials.
+
+On Linux, candidate V14 checkpoint pages fell from 16,224,256 B to 4,689,920 B; `sealed_blocks` stayed 13,242,368 B and 8-way Locator segments stayed 544,768 B. Thus most remaining bytes now sit in event blocks. Windows `dbstat` is unavailable and reported null rather than inferred. Candidate workspace stayed around 142 MB on Linux and 124–128 MB on Windows; maximum process RSS for the whole run, which includes V8 source generation, was about 535 MB and 2.07 GB. That top-level RSS cannot be attributed to the checkpoint candidate.
+
+The reverse-order default comparison [47348473576](https://github.com/111ignore6/marketworld/actions/runs/47348473576) completed successfully on both platforms. Linux second-run V14 write/seal/recovery was 10.02/13.92/6.77 s and Windows was 26.78/27.77/13.51 s, compared with 16.48/20.19/9.59 s and 16.36/21.08/10.61 s in the first default sample. Unchanged V16 also varied materially between runs (Linux write 16.79 to 7.77 s; Windows 14.28 to 21.62 s). Candidate V14 timings varied between repeats and platforms. The spread shows hosted-runner noise; do not infer a stable performance regression or improvement from these four cells.
+
+A separate local, five-repeat Zstandard lifecycle comparison is recorded in [the raw summary](zstd-lifecycle-long-100k-2026-12-04.json). It uses 100k durable matched actions (50k fills), long IDs, V14 8-way, RangeBlock V5, Windows 10, Python 3.12, DELETE/FULL, and the same V8 source for all levels. Median file family / full seal-and-recovery / seal / recovery values were:
+
+| Level | File family | Seal + recovery | Seal | Recovery | Process peak RSS | Experiment workspace |
+|---|---:|---:|---:|---:|---:|---:|
+| Zstd 3 | 12,988,416 B | 21.38 s | 11.12 s | 10.22 s | 107,315,200 B | 79,929,548 B |
+| Zstd 5 | 12,800,000 B | 21.39 s | 11.17 s | 10.21 s | 107,151,360 B | 79,741,132 B |
+| Zstd 9 | 12,673,024 B | 21.83 s | 11.62 s | 10.21 s | 106,655,744 B | 79,614,156 B |
+| Zstd 19 | 12,673,024 B | 29.06 s | 18.74 s | 10.32 s | 107,421,696 B | 79,614,156 B |
+
+In this one-platform matched workload, Zstd 5 yields a 1.0% larger family than Zstd 19 with roughly 26% lower full seal-and-recovery wall time; it also clears 80% reduction against that run's 66,940,928 B V8 family. The data supports Zstd 5 as a promising online level for this measured workload, not as a universal choice: it does not cover resting, cancel, multi, mixed, Linux or Windows, and does not replace the full candidate matrix.
