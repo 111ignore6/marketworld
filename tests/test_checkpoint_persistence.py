@@ -166,7 +166,9 @@ def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
     manager.start_run("checkpoint-durable")
     principal = manager.authenticate("checkpoint-durable", token)
     manager.submit_order(principal, "action", "order", "ACME", Side.SELL, 100, 2)
-    manager.checkpoint_run("checkpoint-durable")
+    first = manager.checkpoint_run("checkpoint-durable")
+    manager.cancel_order(principal, "cancel", "order")
+    latest = manager.checkpoint_run("checkpoint-durable")
     expected = manager.get_run("checkpoint-durable").export_state()
     checkpoint = store.latest_checkpoint("checkpoint-durable")
     assert checkpoint is not None and checkpoint["valid"] is True
@@ -177,9 +179,19 @@ def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
     assert RunManager(store).get_run("checkpoint-durable").export_state() == expected
     store.close()
     with sqlite3.connect(path) as db:
-        db.execute("UPDATE checkpoints SET state_blob = ?", (b"corrupt",))
+        db.execute("UPDATE checkpoints SET state_blob = ? WHERE sequence = ?", (b"corrupt", latest))
+    replayed: list[str] = []
+    original_action = RunManager._execute_action
+
+    def track(self, run, principal, action_id, payload):
+        replayed.append(action_id)
+        return original_action(self, run, principal, action_id, payload)
+
+    monkeypatch.setattr(RunManager, "_execute_action", track)
     store = SQLiteStore(path)
     assert RunManager(store).get_run("checkpoint-durable").export_state() == expected
+    assert store.checkpoint_record("checkpoint-durable", first)["valid"] is True
+    assert replayed == ["cancel"]
     store.close()
 
 
