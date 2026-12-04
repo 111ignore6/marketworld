@@ -137,6 +137,52 @@ def test_restart_uses_checkpoint_and_replays_only_the_suffix(
         store.close()
 
 
+def test_lab_codec_checkpoint_marker_restart_and_corrupt_fallback(
+    tmp_path: Path, monkeypatch
+) -> None:
+    pytest.importorskip("zstandard")
+    import marketworld.participants.service as service
+    from marketworld.runs.checkpoint_index_lab import (
+        decode_compact_checkpoint,
+        encode_compact_checkpoint,
+    )
+
+    lab_codec = "lab-live-index-v1"
+    original_decode = service.decode_checkpoint
+    monkeypatch.setattr(service, "checkpoint_compression", lambda: lab_codec)
+    monkeypatch.setattr(
+        service, "encode_checkpoint", lambda state, _: encode_compact_checkpoint(state)
+    )
+    monkeypatch.setattr(service, "SUPPORTED_CHECKPOINT_COMPRESSIONS",
+                        service.SUPPORTED_CHECKPOINT_COMPRESSIONS | {lab_codec})
+    monkeypatch.setattr(service, "decode_checkpoint", lambda blob, codec=None: (
+        decode_compact_checkpoint(blob) if codec == lab_codec else original_decode(blob, codec)
+    ))
+    path = tmp_path / "lab.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    token = manager.register_participant("checkpoint-durable", "seller", positions={"ACME": 3})
+    manager.start_run("checkpoint-durable")
+    principal = manager.authenticate("checkpoint-durable", token)
+    manager.submit_order(principal, "action", "order", "ACME", Side.SELL, 100, 2)
+    manager.checkpoint_run("checkpoint-durable")
+    expected = manager.get_run("checkpoint-durable").export_state()
+    checkpoint = store.latest_checkpoint("checkpoint-durable")
+    assert checkpoint is not None and checkpoint["valid"] is True
+    marker = store.timeline_record("checkpoint-durable", checkpoint["sequence"])
+    assert marker is not None and marker["payload"]["compression"] == lab_codec
+    store.close()
+    store = SQLiteStore(path)
+    assert RunManager(store).get_run("checkpoint-durable").export_state() == expected
+    store.close()
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE checkpoints SET state_blob = ?", (b"corrupt",))
+    store = SQLiteStore(path)
+    assert RunManager(store).get_run("checkpoint-durable").export_state() == expected
+    store.close()
+
+
 def test_corrupt_checkpoint_falls_back_to_verified_full_replay(tmp_path: Path) -> None:
     path = tmp_path / "checkpoint-corrupt.sqlite3"
     _, expected = prepare_checkpointed_run(path)
