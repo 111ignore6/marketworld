@@ -382,6 +382,54 @@ os._exit(91)
         replayed.clear()
         assert RunManager(store).get_run("checkpoint-durable").export_state() == expected
         assert replayed == ["action", "cancel"]
+
+        # Rebuild a full checkpoint after the dictionary base was rotated out.
+        # A new dictionary checkpoint can then use this retained base safely.
+        service.checkpoint_compression = lambda: base_codec
+        store.close()
+        store = SQLiteStore(path)
+        replayed.clear()
+        rebuilt_manager = RunManager(store)
+        rebuilt_base = rebuilt_manager.checkpoint_run("checkpoint-durable")
+        rebuilt_marker = store.timeline_record("checkpoint-durable", rebuilt_base)
+        assert rebuilt_marker is not None
+        assert rebuilt_marker["payload"]["compression"] == base_codec
+        store.close()
+
+        store = SQLiteStore(path)
+        replayed.clear()
+        rebuilt_manager = RunManager(store)
+        assert rebuilt_manager.get_run("checkpoint-durable").export_state() == expected
+        assert replayed == []
+
+        service.checkpoint_compression = lambda: lab_codec
+        dictionary_after_rebuild = rebuilt_manager.checkpoint_run("checkpoint-durable")
+        dictionary_marker = store.timeline_record(
+            "checkpoint-durable", dictionary_after_rebuild
+        )
+        assert dictionary_marker is not None
+        assert dictionary_marker["payload"]["compression"] == lab_codec
+        assert store.checkpoint_record("checkpoint-durable", rebuilt_base) is not None
+        store.close()
+
+        # A retained, re-created base permits dictionary restore without replay.
+        store = SQLiteStore(path)
+        replayed.clear()
+        assert RunManager(store).get_run("checkpoint-durable").export_state() == expected
+        assert replayed == []
+        store.close()
+
+        # Damage the newest dictionary blob; the valid rebuilt base remains a
+        # safe fallback and reconstructs exactly the same state.
+        with sqlite3.connect(path) as db:
+            db.execute(
+                "UPDATE checkpoints SET state_blob = ? WHERE run_id = ? AND sequence = ?",
+                (b"corrupt-newest-dictionary", "checkpoint-durable", dictionary_after_rebuild),
+            )
+        store = SQLiteStore(path)
+        replayed.clear()
+        assert RunManager(store).get_run("checkpoint-durable").export_state() == expected
+        assert replayed == []
     store.close()
 
 

@@ -114,8 +114,8 @@ Level 19 对 short ID 文件族减少约 8.3%，但完整周期慢约 26–30%�
 ## 6. 检查点生命周期与认证边界
 
 - Zstandard dictionary checkpoint 位于 `checkpoint_dictionary_lab.py`，仍是隔离 codec 候选；没有接入 SQLite 正式 checkpoint schema/恢复器。当前 codec 测试覆盖往返、错误 base 序号/哈希/内容、截断/多余 frame、非法 sequence 和缺失可选依赖。
-- SQLite 正式 checkpoint 生命周期另有最近两份 blob 轮换、永久 timeline marker、latest → previous → full replay 回退逻辑。实验报告记录了基准缺失、latest 损坏、提交前后进程退出等情况，但不能把这些基础 checkpoint 测试等同于 dictionary 格式自身的三份以上轮换和损坏矩阵认证。
-- 在字典候选实现接入生命周期前，尚未认证“连续创建三份以上字典检查点、基准 blob 清理、最新/中间字典 checkpoint 损坏、异常退出、重建和恢复路径”全套情景。当前候选丢失基准时只能拒绝字典解码，由完整历史恢复路径兜底；它没有证明快速恢复。
+- SQLite 正式 checkpoint 生命周期保留最近两份 blob、永久 timeline marker，并按 latest → previous → full replay 回退。当前本地测试扩展覆盖五个字典相关检查点：提交后进程退出、损坏最新、完整基准轮换、损坏的中间检查点、最新字典基准丢失后的完整重放、显式重建完整基准、以新基准恢复新字典检查点及最新损坏时退回新基准。Windows 本地 `tests/test_checkpoint_persistence.py` 为 13 passed，Ruff 通过；该扩展尚未提交和经过双平台 CI。
+- 测试中的基准重建由隔离测试显式触发，尚未实现成自动、事务安全的正式字典轮换策略。丢失基准的旧字典 checkpoint 仍必须拒绝解码并由完整时间线兜底；这验证正确性，不代表恢复加速。
 - 当前 100k dictionary 实验文件族为 17,076,224 B，对同源 V8 的减少为 76.37%，仍未达到 80%；候选恢复约慢 4.5%，RSS 低约 26%。不升级格式或默认恢复路径。
 
 ## 7. 代码、架构与文档定位
