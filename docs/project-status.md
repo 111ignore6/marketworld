@@ -1,6 +1,6 @@
 # MarketWorld — integrated engineering status
 
-**Current audit (2026-12-04):** [verified repository, CI, storage and product status](marketworld-state-audit-2026-12-04.md). V8 is the compatibility/correctness reference; V10 is the normal CLI/HTTP backend on `work/storage-next`. This branch has not merged to `main`, and V10 has not completed release certification. V14/V16 remain candidates. The 100k cross-platform workload matrix has complete exact-recovery artifacts, but 14/40 cells miss the 80% file-family goal. The one-million online matrix remains incomplete; early cells show workspace and V10 size gates still fail.
+**Current audit (2026-12-04):** [verified repository, CI, storage and product status](marketworld-state-audit-2026-12-04.md). V8 is the compatibility/correctness reference; V10 is the normal CLI/HTTP backend on `work/storage-next`, without release certification. The latest completed 100k V14/V16 run has 80 exact-recovery reports, but its GitHub summary failed because the summary job lacked source checkout/PYTHONPATH. Re-aggregating the artifacts locally with the published schema found 14/40 V14 and 24/40 V16 cells below the 80% file-family goal. A follow-up screen on preflight-enabled code is running, but it uses the same unfixed summary-job environment and cannot qualify as a million prerequisite. The earlier million matched-only candidate run produced 4/8 reports; long-ID workspace exceeded 1 GB. No complete finalist million certification exists. V14/V16 remain candidates, and no merge to `main` has occurred.
 
 Historical entries below retain their original dates and measurements. Read the audit above for current status; older descriptions of V8 as the active branch default do not override the current `work/storage-next` route.
 
@@ -13,7 +13,7 @@ Scope: work/storage-next; no automatic main merge or production migration. This 
 | V8 evidence/checkpoints/recovery | Compatibility and correctness reference; million-action state equality validated | Keep exact independent restore as a candidate acceptance gate |
 | Cold archive and terminal reclaim | Validated, 1m cold archive 71.276 MB | Further cost and temporary disk reductions |
 | V10 operator backend | Normal CLI/HTTP route on `work/storage-next`; no release promotion | Complete current multi-workload million matrix; V10 misses the 80% storage goal in completed cells |
-| V14/V16 online candidates | 100k repeated cross-platform screen and partial million matched workload evidence | Long-ID workspace reduction, all five workloads, full Linux/Windows, repeat stability and recovery comparison |
+| V14/V16 online candidates | 100k repeated cross-platform screen with 80 exact-recovery reports; 14/40 V14 and 24/40 V16 cells miss 80% goal; partial million matched evidence | A successful summary run on fixed workflow, then full finalist million coverage across workloads/platforms/IDs and resource gates |
 | External HMAC/MMR and dictionary checkpoints | Isolated anchors and codecs; dictionary checkpoint remains a research-only candidate | Authenticate checkpoint lifecycle, token custody/interruption, full audit and independent restore before promotion |
 | Scenario world | Versioned synthetic reference and quote windows | Information channels, richer shocks and calibrated behavior |
 | External AI integration | HTTP and JSONL, process deadline | Private execution in JSONL, process-tree isolation, external state restrictions |
@@ -36,7 +36,7 @@ Advanced cross-platform [46636101653](https://github.com/111ignore6/marketworld/
 4. Build formal independent-metric leaderboard, controlled scenario suite, paired seed comparisons and explicit failure accounting.
 5. Certify end-to-end operator experience, real model/Harness integration, Windows million scale and actual target machine storage/latency.
 
-No restriction on how contestants choose internally (model/Harness/tools/subagents); evaluation uses the common participant protocol. No Model vs Agent track. Keep independent metrics; optional composite only if explicitly documented. V8 remains authoritative. Neither process transport nor synthetic scenarios are formal fairness/security certification.
+No restriction on how contestants choose internally (model/Harness/tools/subagents); evaluation uses the common participant protocol. No Model vs Agent track. Keep independent metrics; optional composite only if explicitly documented. V8 is the compatibility/correctness reference; V10 is the normal development-branch CLI/HTTP backend, and its release/migration certification remains open. Neither process transport nor synthetic scenarios are formal fairness/security certification.
 
 ## Follow-up: externally anchored evidence candidate (2026-12-02)
 

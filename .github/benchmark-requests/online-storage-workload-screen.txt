@@ -1,1 +1,2 @@
 P4 workload matrix: matched/resting/cancel/multi/mixed at 100k durable actions for short/long IDs, V14 8-way, Zstd 5/19, two alternating repetitions on Windows/Linux. Candidate only; JSON artifacts.
+P5 summary-environment verification: rerun the same 100k matrix after adding checkout, Python 3.12, and PYTHONPATH=src to the clean summary job; require all 80 reports and the schema-v3 aggregate to validate.

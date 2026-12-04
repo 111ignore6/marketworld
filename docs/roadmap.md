@@ -7,10 +7,15 @@ The dated milestones below retain their original acceptance snapshots. Use the c
 ## Current delivery priorities (2026-12-04)
 
 1. **Finish Stage A storage certification.** Preserve the strict size, durability,
-   exact recovery and resource gates. The 100k matrix has 80 reports;
-   its summary job failed on the RSS schema mismatch. The summarizer fix is in
-   the local branch and awaits CI. Four of eight current million matched cells have complete
-   artifacts; continue the matrix and resolve the >1 GB long-ID workspace case.
+   exact recovery and resource gates. The V14/V16 100k run [47285505453](https://github.com/111ignore6/marketworld/actions/runs/47285505453)
+   produced 80 exact-recovery reports, but its summary job failed because the
+   clean runner lacked a source checkout and `PYTHONPATH`. Re-aggregating those
+   artifacts locally found 14/40 V14 and 24/40 V16 cells below the 80% file-family
+   goal. Follow-up run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705)
+   is running on preflight-enabled code but still uses the old summary job; it
+   cannot serve as the million prerequisite. Fix the job, complete a clean 100k
+   run, then run the finalist million matrix. The earlier matched-only million
+   run completed 4/8 cells and exceeded 1 GB workspace on long-ID Linux.
 2. **Close recovery and architecture evidence.** Keep full independent audit;
    test checkpoint rotation/corruption/fallback; compare V14/V16 with the same
    workload source and report recovery, memory and file-family costs together.

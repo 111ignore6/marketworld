@@ -1,19 +1,21 @@
 > **Current operating policy (2026-12-04):** V8 is the compatibility and
-> correctness reference; V10 is the only normal CLI/HTTP backend on
+> correctness reference; V10 is the normal CLI/HTTP backend on
 > `work/storage-next`. This development-branch route is not release-certified
-> and has not been merged to `main`. V14/V16 and dictionary checkpoints are
-> candidates only. The 100k five-workload matrix contains 80 exact-recovery
-> reports, with 14/40 platform/workload/ID/codec cells below the 80% file-family
-> goal. Its GitHub summary job failed on a field-name mismatch; the summary code
-> is fixed locally and requires a fresh CI run. The million-action online matrix
-> is still in progress and its first long-ID result exceeds the 1 GB workspace
-> gate. See the [current state audit](marketworld-state-audit-2026-12-04.md) and
-> its linked machine-readable reports. Older dated decisions below are historical
+> and has not been merged to `main`. V14/V16 and dictionary checkpoints remain
+> candidates. The latest completed V14/V16 100k matrix has 80 exact-recovery
+> reports; local aggregation found 14/40 V14 and 24/40 V16 cells below the 80%
+> file-family goal. GitHub's summary job failed because its clean runner did not
+> check out the package source or set `PYTHONPATH`; a follow-up run is in progress
+> on the preflight-enabled commit, and a successful post-fix run is still required
+> before million certification. The earlier million matched-only run produced
+> four of eight reports; the available long-ID Linux report exceeded the 1 GB
+> workspace gate. See the [current state audit](marketworld-state-audit-2026-12-04.md)
+> for current run IDs and measurements. Older dated decisions below are historical
 > snapshots and do not describe the current development-branch default.
 
 # Storage Next — 正式架构决策与交付契约
 
-状态：**主开发路线，尚未生产切换**。决策日期 2026-12-01；用户明确批准。主开发分支 `work/storage-next`，PR #6 保持 Draft；不自动合并 main。V8 是现行事务存储及兼容、回归基线。本文是当前规范；迭代报告保留历史测量，不能将候选目标写成已实现。
+状态：**主开发路线，尚未生产发布认证**。截至 2026-12-04，`work/storage-next` 的正常 CLI/HTTP 路由为 V10；V8 是兼容、正确性和回归基线。V10 的开发分支默认不等于发布或迁移认证。PR #6 仍为 Draft，不合并 `main`。V14/V16 和字典检查点均为候选。本文的历史段落保留原验收快照，当前状态以本节与[状态审计](marketworld-state-audit-2026-12-04.md)为准。
 
 ## 1. 产品目标
 
@@ -23,7 +25,7 @@ MarketWorld 面向完整 AI 系统的公平、可复现模拟市场评测；参�
 
 | 层 | 正式方向 | 当前实现状态 |
 |---|---|---|
-| 事务与活跃状态 | SQLite 权威事务、幂等、身份、head fencing、运行目录 | V8 已实现，过渡期保留 |
+| 事务与活跃状态 | SQLite 权威事务、幂等、身份、head fencing、运行目录 | V10 是 `work/storage-next` 正常 CLI/HTTP 路由；V8 保留为兼容、正确性与回归基线；发布认证未完成 |
 | 不可变历史事件 | 有版本的分块列式编码，原始类型、顺序和哈希不变 | SN0 投影；SN1 六表完整逻辑档案 |
 | 冷归档 | Zstd 为初始首选；完整独立恢复、证据清单和校验 | SN1 archive-next / restore-next 已实现；规模与兼容验收未完 |
 | 分析 | 历史列式只读数据源；Parquet/Vortex 与自研块同源比较，DuckDB 候选 | 未接入 |
