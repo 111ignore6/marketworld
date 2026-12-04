@@ -1,0 +1,58 @@
+{
+  "actions": 10000,
+  "fills": 5000,
+  "timeline_events": 10007,
+  "results": [
+    {
+      "engine": "rocksdb",
+      "typed_evidence_match": true,
+      "rollback_verified": true,
+      "keys": 25015,
+      "group_size": 128,
+      "event_import_seconds": 0.4748058000000128,
+      "events_per_second": 21075.98517119995,
+      "p50_group_seconds": 0.00516579999998612,
+      "p95_group_seconds": 0.006442300000003343,
+      "full_verify_seconds": 0.4309610000000248,
+      "point_query_seconds": 0.011015499998961786,
+      "point_query_count": 544,
+      "size": {
+        "file_bytes": 1647790,
+        "allocated_bytes": null,
+        "map_limit_bytes": null
+      },
+      "size_finalize_seconds": 0.004205200000001241,
+      "manual_compaction": {
+        "before_bytes": {
+          "sst": 1572183,
+          "wal": 0,
+          "other": 75607
+        },
+        "after_bytes": {
+          "sst": 1524111,
+          "wal": 0,
+          "other": 83783
+        },
+        "before_sst_files": 10,
+        "after_sst_files": 1,
+        "sampled_peak_bytes": 1648672,
+        "interval_samples": 1,
+        "sample_interval_ms": 10,
+        "wall_seconds": 0.02447699999993347,
+        "process_cpu_seconds": 0.015625
+      },
+      "forced_flush_seconds": 0.036003300000061245,
+      "forced_flush_every_groups": 8
+    }
+  ],
+  "source_state_fingerprint": "b0d53c796717d472025da9ba4e9c48127796379b80801c2f3e363ee0e1029589",
+  "notes": [
+    "Same bytes, primary keys, action/token indexes and atomic head update.",
+    "SQLite WAL/FULL; LMDB sync/metasync; RocksDB raw WriteBatch with WAL and sync.",
+    "RocksDB manual compaction follows import/flush timing; reported separately.",
+    "Static six-table import; no live writer or semantic recovery adapter.",
+    "Point lookup includes row decode. No independent crash or power-loss certificate.",
+    "File length and allocated bytes reported separately; LMDB map limit is not RAM.",
+    "One fixed-order sample; no final ranking or comparison to normalized SQL throughput."
+  ]
+}

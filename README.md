@@ -4,11 +4,21 @@ MarketWorld is a reproducible benchmark for complete AI systems operating inside
 
 Participants may use any internal architecture, tools, Harnesses, or sub-agents. MarketWorld standardizes the external protocol, permissions, market rules, experiment conditions, evidence, and scoring—not how a participant thinks or computes.
 
+## Current engineering status (updated 2026-12-05 00:48 +08:00)
+
+**Latest verified state:** see the [phase audit](docs/marketworld-phase-audit-2026-12-04.md). V8 remains the correctness/performance reference; V10 is the normal CLI/HTTP backend on `work/storage-next`, without release certification. The 100k long-ID/resting/Zstd5 focused cell shows V14 lab-reservation-history at 13,778,944 B (80.93% below V8) and V16 on its default checkpoint layout at 26,181,632 B (63.77%); this does not promote either format. The older full 100k workflow [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) failed only in final aggregation because its clean runner could not import the package; all 80 reports passed strict reaggregation and are retained with per-cell results. That data still shows 14/40 V14 and 24/40 V16 cells missing the 80% file-family target. Fixed full workflows have not produced an aggregate. The previous million finalist run has only 4/8 matched reports and exceeded the 1 GB workspace limit in one cell. Commit `743ae67` passed Linux/Windows quality CI [47377481347](https://github.com/111ignore6/marketworld/actions/runs/47377481347) and [47377500908](https://github.com/111ignore6/marketworld/actions/runs/47377500908). Commit `d58d0d6` reduces per-transaction profiler overhead; its quality and Zstd lifecycle workflows are queued. The full 100k archive predates that profiler fix, so its storage and correctness evidence remain useful while its timings need a new run. No PR merge or production migration follows from these measurements.
+
+## Historical engineering status snapshot (earlier 2026-12-04; superseded)
+
+**V8 is the correctness and performance reference baseline. V10 is the only normal CLI/HTTP backend on `work/storage-next`.** V10 is the active development-branch route; it is not a release certification or a merge to `main`. V14 and V16 are measured storage candidates, not promoted formats. Legacy V8 tools and V9 comparison code remain isolated for migration/export and regression work. There is no automatic conversion, deletion, dual write or implicit V8 fallback.
+
+On the 100k `resting / long-ID / Zstd 5` weak cell, the isolated `lab-reservation-history-v1` V14 checkpoint candidate repeated on Linux and Windows: it produces an 18,550,784 B file family (74.33% smaller than V8), 38.36% smaller than default V14, but remains 4.10 MB over the 80% reduction ceiling. Its full candidate chain, semantic business evidence and independent recovered state pass; the changed checkpoint marker explains why raw evidence equality is false. The reverse-order default repeat [47348473576](https://github.com/111ignore6/marketworld/actions/runs/47348473576) passed on both platforms. Run-to-run and cross-platform timing variance is too large for a stable speed ranking. Current-head full matrix [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) is queued behind earlier full-screen runs; the prior million finalist matrix remains incomplete (4/8 matched-only reports, one long-ID workspace over 1 GB). Quality CI for commit `70a1fae` passed on Linux/Windows; runs for current documentation/trigger commit `1e27b91` are in progress. Quality CI does not constitute storage certification. See the [current state audit](docs/marketworld-state-audit-2026-12-04.md), [storage attribution report](docs/storage-attribution-focus-2026-12-04.md), and [performance baseline](docs/performance-baseline.md).
+
 ## Current implementation
 
 This is a clean implementation. No source code, database, archive, or generated artifact from the previous implementation has been imported.
 
-**Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. Development is on `work/clean-foundation`.
+**Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. The active development line is `work/storage-next`; the stacked foundation branches are compatibility and regression baselines, not the current feature target. See [Storage Next architecture and delivery gates](docs/storage-next.md).
 
 Implemented backend foundations:
 
@@ -27,7 +37,7 @@ Implemented backend foundations:
 - Semantic replay verification of full action receipts and transition results.
 - Record-before-apply lifecycle commands and last-committed-prefix recovery on unexpected execution failure.
 
-The operator UI, full scenario library, certified scoring policy, independent archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
+The operator UI, full scenario library, certified scoring policy, large-scale archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
 
 ## Quick start
 
@@ -37,42 +47,46 @@ Requires Python 3.12.
 python -m pip install -e ".[dev]"
 ```
 
-Create an experiment:
+Save this experiment manifest as `run.json`:
 
-```bash
-marketworld create-run --run-id demo --seed 42 --duration-ticks 100000 --instrument "ACME|Acme Corporation|100"
+```json
+{
+  "run_id": "demo",
+  "seed": 42,
+  "duration_ticks": 30,
+  "equity_sample_interval_ticks": 1,
+  "instruments": [
+    {"instrument_id": "ACME", "name": "Acme", "initial_price_ticks": 100}
+  ],
+  "participants": [
+    {"participant_id": "buyer", "cash_minor": 10000},
+    {"participant_id": "seller", "positions": {"ACME": 10}}
+  ]
+}
 ```
 
-Register two participants. Save each returned token; only its hash is stored:
-
-```bash
-marketworld register-participant --run-id demo --participant-id buyer --cash-minor 100000
-marketworld register-participant --run-id demo --participant-id seller --position ACME=100
-marketworld start-run --run-id demo
+```powershell
+marketworld init --manifest run.json --output runtime/run.db
+$env:MARKETWORLD_OPERATOR_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(32))"
+marketworld serve --database runtime/run.db
 ```
 
-Start the API:
+Save the participant tokens returned at initialization; only their hashes are
+stored in the database. Keep the independent operator token secure. The
+server listens on loopback, one process and one worker. Ordinary participant
+requests use the existing v1 HTTP protocol; operator requests use the separate
+token for status, advance, pause/resume, checkpoint, seal and evaluation.
+Operator routes are disabled without an operator token.
 
-```bash
-uvicorn marketworld.api.app:app --host 127.0.0.1 --port 8000
-```
-
-The API uses the same SQLite database as the CLI. Set `MARKETWORLD_DATABASE_PATH` to change its location; the default is `runtime/marketworld.sqlite3`. Set `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS` to configure automatic checkpoint cadence; the default is `1000`, and `0` disables it.
-
-**Single-writer operation:** stop the API before running an offline CLI command that modifies the database. Do not start multiple Uvicorn workers against one database. Restart the API afterwards so its in-memory state is restored. A stale writer is fenced, not automatically synchronized. HTTP 503 indicates unavailable run storage; retain the original idempotency key until the operator resolves the outcome.
-
-Checkpoints preserve open orders, account reservations, the accounting journal, scenario queue, random streams and equity samples. Recovery verifies the full timeline hash chain, tries the two newest retained snapshots and replays the suffix; if both are unusable, it falls back to full replay. Runs with pending opaque in-process callbacks cannot be checkpointed.
-
-Automatic checkpointing defaults to every 1,000 durable timeline records, measured from the latest checkpoint marker. It runs only after an operator clock-advance command has committed; participant order and cancellation requests never wait for snapshot serialization. Configure it with `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS`; set the value to `0` to disable. The CLI `status` command reports checkpoint progress.
-
-A manual checkpoint remains available at a stable run boundary:
-
-```bash
-marketworld checkpoint-run --run-id demo
-```
-
-The branch includes a `long-cycle-stress` workflow for the 100,000-action recovery profile. It runs automatically for relevant storage/checkpoint changes and can also be started manually. Its workload compares checkpoint recovery with full replay on identical evidence.
-
+Normal CLI commands: `init`, `serve`, `inspect`, `verify`, `checkpoint`,
+`seal`, `build` (explicit V8 import) and `export-v8`. Offline modifying
+commands require the server to be stopped. Online `POST /api/v1/operator/seal`
+seals the committed head in the live session without copying the database.
+SQLite free pages are reusable; sealing is not a guarantee of immediate
+physical file shrinkage. See [V10 usage and boundaries](docs/storage-next.md).
+No parallel V8 service, automatic migration, multi-worker or automatic
+maintenance scheduler. Legacy V8 commands, when explicitly needed, are
+available through `python -m marketworld.legacy_cli`.
 
 The general performance profiler supports four deterministic market shapes:
 
@@ -94,13 +108,27 @@ Each shape is measured through the in-memory engine and SQLite gateway, then has
 python -m marketworld.benchmarks.checkpoints --pairs 50000
 ```
 
+### Full Storage Next archive scale certification
+
+Install the optional codecs, then create a new synthetic workspace (never point at a real run):
+
+```bash
+python -m pip install -e ".[dev,storage-next]"
+python -m marketworld.benchmarks.archive_scale --workdir runtime/scale-100k --pairs 50000 --codec zstd
+python -m marketworld.benchmarks.archive_scale --workdir runtime/scale-1m --pairs 500000 --codec zstd
+```
+
+Use `--workload multi`, `resting` or `cancel` for the other supported shapes. Matched/multi/cancel produce two actions per pair; resting produces one. The harness creates and retains the source DB, full .mwn, restored DB and JSON reports. Four fresh subprocesses isolate generation, archive creation (including its verification restore), standalone restore and independent state-fingerprint comparison. Stage reports include RSS where supported and sampled logical workspace file sizes including staging and sidecars. Sampled peaks are lower bounds, not hard quotas or filesystem allocated size. See [Storage Next](docs/storage-next.md) for gates; no production reclaim, migration or million-action success is implied.
+
+The `storage-next-scale` CI workflow schedules 100k matched, 100k multi, 20k resting and 20k cancellation actions. The 1m run stays explicit (local or manual dispatch when available).
+
 The one-million-action stress workflow is intentionally manual-only because it is a long-running certification gate. GitHub exposes `workflow_dispatch` after the workflow is present on the repository's default branch; until then, run the local command below.
 
 ```bash
 python -m marketworld.benchmarks.checkpoints --pairs 500000
 ```
 
-The current uncompressed checkpoint budget is 64 MiB. Profile v8 completed one million durable actions on product baseline 272fade: 500,000 fills, approximately 369.64 MB of database bytes reported by recovery, and a 6.28 MB uncompressed checkpoint. Both recovery paths matched exactly. Schema v7 is a later candidate and has not yet been certified at that scale. That workload uses one instrument and two participants, so it does not certify more complex market shapes. Do not weaken the size limit without measuring restore memory.
+The current uncompressed checkpoint budget is 64 MiB. Profile v8 completed one million durable actions on product baseline 272fade: 500,000 fills, approximately 369.64 MB of database bytes reported by recovery, and a 6.28 MB uncompressed checkpoint. Both recovery paths matched exactly. This paragraph is the historical V6 baseline; later V8/V9/V10 million-scale results are documented in performance-baseline.md. That workload uses one instrument and two participants, so it does not certify more complex market shapes. Do not weaken the size limit without measuring restore memory.
 
 For local evaluation, enable `--equity-sample-interval-ticks` when creating a run (it must divide the duration), complete the run with `advance-run`, then use `marketworld evaluate-run --run-id demo --participant-id buyer --include-curve`. See [evaluation contract](docs/evaluation.md).
 
@@ -177,3 +205,262 @@ python -m marketworld.benchmarks.storage_layout --database runtime/experiment-00
 ```
 
 Stop writers first. Three repeated, rotated-order physical layouts compare TEXT, dictionary IDs, and dictionary IDs plus timestamp dictionary. Includes normalized trades, original idempotency unique index, symbol table and its index. All rows must decode identically, indexed receipts must match, and duplicate action IDs must fail. Bulk-load and scan timings are not production gateway throughput. Production schema stays v8.
+
+### Storage Next — primary storage development line
+
+Storage Next is the approved storage development direction. Its first delivered component compares adaptive column encoding and typed row encoding with Deflate, Zstandard and LZ4 on the same SQLite timeline/trade evidence. SN1 adds full logical database archives and standalone verified restoration; that archive format remains a candidate for production reclamation. On `work/storage-next`, V10 is the normal CLI/HTTP backend, while V8 remains the compatibility and correctness reference. V10 release certification and migration promotion remain incomplete; V14/V16 are not promoted. Zstandard is the initial preferred cold codec, with other codecs retained as measured comparisons. See [docs/storage-next.md](docs/storage-next.md) for the current gates.
+
+```bash
+python -m pip install -e ".[storage-next]"
+python -m marketworld.benchmarks.event_blocks --database runtime/marketworld.sqlite3 --json-output blocks.json
+```
+
+Stop writers before running. Use a disposable test database or a verified standalone archive restore. See [the iteration handoff](docs/iteration-storage-next-2026-12-01.md) for limitations, validation and next gates. The default installation does not require either optional codec.
+
+### Storage Next full logical archive (SN1)
+
+Stop all writers. Use a schema-v8 database and a local filesystem supporting hard links.
+
+```bash
+marketworld archive-next --output archives/full.mwn
+marketworld restore-next --archive archives/full.mwn --output runtime/restored-next.sqlite3
+```
+
+The default codec is Zstd (install the storage-next extra); `--codec deflate` requires no optional dependency. `archive-next` reads MARKETWORLD_DATABASE_PATH. The versioned .mwn container preserves all six logical V8 tables, checks every raw field against a fresh reconstructed database, and retains the source. The archive directory entries reference external old archives; their contents are not bundled. The new format can be selected explicitly for terminal-run reclamation via `reclaim-run --format next`; the candidate requires Linux/Windows and scale acceptance before production use. Legacy ZIP remains the default. Restore always publishes to a new filename. Default input block budget 8 MiB and 4096 rows; adjust --block-bytes (up to 64 MiB) and --block-rows. The default --max-bytes 2 GiB caps the stored stream and conservative decoded scalar bytes, not physical SQLite/WAL or total process RAM. Staging requires a restored database and its temporary files. Treat archives as private trusted evidence, not signed proof. See [wire format](docs/storage-next-format-v1.md) and [SN1 handoff](docs/iteration-storage-next-sn1-2026-12-01.md).
+
+
+### Optional native block kernel
+
+The Python reference remains the default. For developers measuring the Rust candidate:
+```bash
+python -m pip install maturin
+maturin build --manifest-path native/block-kernel/Cargo.toml --release --out dist
+```
+Install the resulting wheel with pip. Set MARKETWORLD_BLOCK_KERNEL=rust explicitly to select it (missing/incompatible native module fails closed). No native compiler or wheel is required for the default installation. Kernel 0.2 supports whole-column block encoding/decoding; MARKETWORLD_BLOCK_KERNEL=rust-bit selects the earlier bit-only comparison. Python owns archive orchestration, constraints and verification. Install the matching 0.2 wheel for the rust backend. Build artifacts and Rust target directories are not product data. Compare using python -m marketworld.benchmarks.native_blocks --database runtime/marketworld.sqlite3 --json-output native.json. See the current iteration report for actual CI results.
+
+Storage Next restore results now report `restore_stage_seconds` for manifest, verified decode/insertion/commit, pre-recovery evidence, integrity/recovery and post-recovery evidence. The compressed stream is hashed during decoding and checked before the staging transaction commits; no second compressed-stream read. Insertion uses bounded batches, preserves timeline trigger order and does not bypass constraints. Restore refuses existing SQLite sidecars. Continue stopping all writers; stage/disk and peak memory are not hard-capped by batch limits.
+
+Archive restore additionally reports `recovery_detail_seconds` (SQLite integrity/FK, hash chain, other recovery). The recovery comparison workflow pins the prior code SHA and checks full exported state across fresh processes on the same offline synthetic source; timing excludes database open and state hashing.
+
+The matching engine now stages touched ledger state and balanced journal entries once per order, applies the prepared result under the exchange lock and retains all existing validations. This does not change durable SQLite semantics. See the latest iteration handoff for verification status and limitations.
+
+
+### Storage Next terminal-run archive and reclaim (candidate)
+
+Stop all writers before archiving or reclaiming. Create a new isolated terminal-run archive:
+
+```bash
+marketworld archive-next --run-id experiment-001 --output archives/experiment-001.mwn
+```
+
+Copy it to a distinct trusted backup file (preferably another device). Preview:
+
+```bash
+marketworld reclaim-run --format next --run-id experiment-001 --archive archives/experiment-001.mwn --backup backups/experiment-001.mwn
+```
+
+Only after acceptance and independent backup retention, append `--apply --confirm-run-id experiment-001` to the same command to delete that run's hot rows. Use `marketworld optimize-db` separately to reclaim physical pages. Existing archives remain untouched. Restore either .mwn copy to a new database with `restore-next`. File equality is not a guarantee against later deletion, device failure or filesystem crash; never use hard links as the two copies.
+
+Synthetic end-to-end measurement (new workspace only):
+
+```bash
+python -m marketworld.benchmarks.reclaim_next --workdir runtime/reclaim-lab --pairs 5000 --codec zstd
+```
+
+This reports hot database/WAL/SHM sizes before reclaim and after physical optimization, both cold copies' sizes, and recovery equivalence from the backup. It intentionally retains the restored verification database and reports; the reported steady-state hot+cold total excludes those artifacts. No automatic production cleanup.
+
+### Storage Next online-sealing development candidate
+
+The first SN3 component is a bounded, versioned, single-run sealed range and a transactional shadow catalog. It is **not** the authoritative online store. Existing V8 writes, reads, checkpoints and idempotency are unchanged. Measure the candidate with a new synthetic directory:
+
+```bash
+python -m marketworld.benchmarks.seal_profile --workdir runtime/seal-lab --pairs 5000 --workload multi --codec zstd
+```
+
+The report compares the complete shadow SQLite file (including block metadata) with source timeline/trade/index pages where SQLite dbstat is available. It verifies every original typed row and contiguous range boundaries. Source evidence remains intact. The result is a projection, not actual online space reclaimed: the sealed idempotency index, checkpoint anchors and unified read path are not yet implemented. See [SN3 design](docs/storage-next.md).
+
+### Isolated V9 hybrid storage candidate (SN3.1)
+
+```bash
+python -m marketworld.benchmarks.hybrid_profile --workdir runtime/hybrid-lab --pairs 5000 --workload multi --codec zstd --seal-percent 90
+```
+
+This creates a new synthetic V8 source, a physically compacted V9 candidate and a reconstructed V8 verification database. The candidate transaction retains compressed timeline/trade blocks and exact action locators, removes duplicate historical rows only from the copy, and retains the hot tail and checkpoints. The raw reader spans both ranges. A separate reconstruction restores all V8 evidence and invokes normal semantic recovery; the benchmark requires matching six-table digests, journal-inclusive state fingerprints and unchanged source bytes. The file-size comparison includes the locator and physical VACUUM, but excludes temporary peak disk and the retained verification copies.
+
+Do not point the existing API or SQLiteStore at V9: current V8 production code rejects it. No in-place migration, live V9 writer, direct V9 replay or automatic sealing has been enabled. New tests and CI are configured, acceptance pending.
+
+### Reference market and scenario pack v1
+
+Run an isolated scripted reference market (not an AI competition):
+
+```bash
+python -m marketworld.scenarios.reference --manifest scenarios/reference-liquidity-halt-v1.json --workdir runtime/reference-demo
+```
+
+The strict versioned manifest declares instruments, logical duration, fees, equity sampling, seed, typed trading-halt events and the quoted-noise-v1 policy. The reference provider and taker use the normal participant gateway and ordinary durable submit/cancel receipts. A seeded bounded integer midpoint walk and independent side stream generate trades. The completed world is verified on restart and reports independent equity metrics, market summaries, action/fill counts, elapsed time and database size. It retains canonical manifest and evidence; plaintext credentials are not exported. Use a new workspace. This is an initial reference workload, not a calibrated market, externally paced participant runner or certified leaderboard.
+
+### Information-theoretic storage diagnostics
+
+```bash
+python -m marketworld.benchmarks.entropy_profile --database runtime/reference-demo/market.sqlite3 --run-id reference --codec zstd --json-output runtime/reference-entropy.json
+```
+
+Use the storage-next extra for Zstd. This reads a bounded ordered sample of each event table and reports per-field empirical value entropy, first-order conditional entropy, integer-delta entropy, byte entropy, cardinality and measured independent scalar/column compression costs. No raw values are exported. Sample entropy is biased for high-cardinality fields and excludes model/format/index overhead; it is not a guarantee of compression ratios. Existing v1 wire format is unchanged.
+
+### Interactive entrant decision windows v1
+
+The first external integration uses synchronous JSONL over stdin/stdout. Run the example client:
+
+For HTTP participants, the standard-library [`MarketWorldClient` reference SDK](docs/entrant-sdk.md) covers observation, order submit/cancel, private fills, live orders, and durable receipts. The SDK uses HTTPS off loopback and requires callers to reuse the same idempotency key after an uncertain write outcome.
+
+```bash
+python examples/decision_client.py --manifest scenarios/reference-liquidity-halt-v1.json --workdir runtime/interactive-demo
+```
+
+Replace the example's decision policy with any AI/Harness or tools. The market process can also be started directly with `python -m marketworld.scenarios.windows --manifest ... --workdir ...`. Each request provides a protocol version, round, logical tick, action budget, participant observation and prior own receipts; reply with matching round/revision and a list of submit/cancel commands (empty means hold). Up to 16 actions per window; replies are bounded to 65,536 characters. The operator controls the process and private workspace, not the entrant's model architecture. The isolated quote provider is not a realistic calibrated market or a multi-entrant market. No hard wall-clock deadline, restartable window controller, external sandbox or formal leaderboard acceptance yet. A malformed reply aborts before executing its entrant actions; already committed background evidence remains. Do not expose the operator manifest or DB to contestants. See [decision protocol](docs/scenario-events.md).
+
+### Hybrid single-pass read comparison
+
+```bash
+python -m marketworld.benchmarks.hybrid_read_compare --database runtime/hybrid-lab/hybrid.sqlite3 --run-id profile-persisted --json-output runtime/hybrid-lab/read-compare.json
+```
+
+The isolated V9 evidence reader now streams events and associated fills in a single traversal. The offline V8 reconstruction uses FK-safe insert batches with combined row/byte budgets; it still verifies original recovery and table digests. The paired profiler alternates separate scans and merged scans on the same read snapshot, reports actual decode counts and median time, and checks exact typed stream digests. It does not measure direct V9 market replay, and new measurements are pending.
+
+### Independent batch experiments
+
+Activate the installed Python environment, then run the included two-policy/two-seed example:
+
+```bash
+python -m marketworld.scenarios.batch --plan examples/batch-plan.json --workdir runtime/batch-demo
+```
+
+A batch plan declares cases, explicit seeds and arbitrary operator-supplied argv arrays. Replace the reference-agent commands with your Harness adapters; use an absolute interpreter path if the installed Python is not on PATH. Each trial launches one fresh process in its own agent working directory, uses a fresh independent market, applies an equal per-window wall-clock deadline, and saves its own world evidence. By default, the child receives a minimal launch environment and private HOME/temp paths; it does not inherit operator credentials. To pass a contestant's own provider key, add only its variable name to that entrant's `environment_allowlist` (for example `OPENAI_API_KEY`) and keep the value in the operator environment or secret store. Set a safe `environment_revision` label (for example `v1`) whenever the allowlist is nonempty, and bump it after rotating credentials or changing provider configuration. The runner fingerprints and reports this operator-supplied label, but cannot detect a secret/configuration change if the operator leaves the label unchanged; use an immutable secret-store version or other controlled revision and update the label on every change. Secret values are never hashed or written. Never put a key value in the plan. The allowlist cannot pass `MARKETWORLD_*` or reserved launch variables. This reduces accidental environment leakage; it does not restrict file access, create an OS sandbox, or contain child processes. The operator must enforce actual OS isolation and private manifest/DB access before using untrusted entrants. Commands are never taken from contestant replies, never passed through a shell, and not copied to the report. No implicit retry. The batch report and incremental trials.jsonl retain all statuses and independent metric summaries. Undefined/failed/timed-out trials receive no fabricated score; CLI returns nonzero if any is unscored. No leaderboard rank, calibrated fairness or production process-tree resource limit yet.
+
+### Direct hybrid recovery and exact compact locator comparison
+
+```bash
+python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-short --pairs 5000 --identifiers short
+python -m marketworld.benchmarks.hybrid_advanced --workdir runtime/advanced-long --pairs 5000 --identifiers long
+```
+
+The V9 read-only semantic adapter reuses the current RunManager, checkpoint restoration and original event hash rules without creating a V8 DB. The V10 fingerprint-locator research variant stores eight-byte BLAKE2b fingerprints plus sequence numbers, always verifies complete original IDs, and independently certifies collision buckets. It is explicitly version-fenced and not a replacement for V8 or a default V9 index. Both layouts can be rehydrated to V8. See performance-baseline.md for actual results: V10 is substantially smaller for long IDs, but the initial random point path and direct hybrid recovery were slower than the V8/text-index comparators. A duplicate-read fix was submitted after measurement; its benefit requires same-scope retest. No production migration.
+
+### Million-action single-source certification
+
+```bash
+python -m marketworld.benchmarks.million_certification --workdir runtime/million-lab --pairs 500000 --codec zstd
+```
+
+One million durable actions means 500,000 matched pairs/fills over four instruments. Generate once; archive and independently restore V8, build V9 and V10, recover each representation in a fresh subprocess, and compare every recovered state with the live source fingerprint including journal digest. Report stage wall time, sampled gateway latency and throughput without tracemalloc, process RSS, exact table digests, retained file lengths, sampled workspace peaks, and independent correctness/performance gates. Fresh exclusive workspace only; synthetic source and all candidate/verification files retained. Workspace peak includes multiple representations and staging, not normal retained experiment cost. CI uploads JSON only. The initial one-million-action run is [46614923134](https://github.com/111ignore6/marketworld/actions/runs/46614923134), pinned to e8a51855; quality completed successfully, scale job in progress at handoff. No million-scale result is claimed before the final report exists.
+
+### Private live-order lookup
+
+`GET /api/v1/runs/{run_id}/orders/{order_id}` uses the existing observation scope and bearer authentication. Returns only the authenticated participant's live reservation: instrument, side, limit price, remaining quantity, reserved cash, logical tick and market revision. A filled/cancelled/missing or other participant's order returns the same 404. Historical action receipts remain available through the existing receipt endpoint. Exact lookup reuses the existing reservation dictionary; no new persistent index, full-book scan or per-order duplication. Existing JSONL decision protocol is unchanged.
+
+First million-action run passed correctness; actual capacity and timing in [performance-baseline.md](docs/performance-baseline.md#first-completed-one-million-action-certification). Storage passed core targets, throughput/recovery/lab peak did not. Direct single-run V9 build candidate and same-source comparison:
+
+```bash
+python -m marketworld.benchmarks.direct_build_compare --workdir runtime/direct-build --pairs 50000
+```
+
+No original file deletion or production migration. Direct build does not create a full source clone and does not VACUUM; current comparison is experimental. Private restore staging uses rollback journal with full sync, not production WAL.
+
+### Optimized million-action retest
+
+```bash
+python -m marketworld.benchmarks.million_certification --workdir runtime/million-direct-lab --pairs 500000 --codec zstd --construction direct
+```
+
+The direct mode constructs V9 and V10 independently from the original V8 source, retains the same archive/restore and fingerprint checks, and avoids clone/conversion VACUUM stages. Original clone mode is still the CLI default for comparison. All synthetic representations retained in the fresh workspace. Second pinned run [46636191125](https://github.com/111ignore6/marketworld/actions/runs/46636191125) completed; its V10 query-plan regression was fixed and the third million run verified recovery in 47.10s. First 100k direct build comparison saved ~79% additional sampled build disk, but final file ~6% larger. See performance-baseline.md.
+
+### Private execution feed (HTTP v1)
+
+`GET /api/v1/runs/{run_id}/fills?sequence=1&trade_index=0&limit=128` returns only the authenticated participant's own fills (including passive resting-order execution), with own order ID, side, instrument, price, quantity, execution tick and durable event/trade coordinates. Requires persistent V8 storage and the observation scope. No counterparty IDs or counterparty order IDs in this feed. Use the returned next_sequence and next_trade_index together for the next request; a page can be empty while has_more is true because each request scans at most 2048 timeline sequences. At the current head, retain the returned cursor and poll later. Limit 1..256, one additional matching row used to detect pagination. No new stored notifications, secondary index, or per-participant history copy. This is polling, not server push; the existing JSONL decision protocol is unchanged.
+
+### Information-aware external experiments (opt-in JSONL v2)
+
+```bash
+python -m marketworld.scenarios.batch --plan examples/information-batch-plan.json --workdir runtime/information-batch-demo
+```
+
+An optional case information file selects `marketworld-decision-window-v2` instead of v1. The operator-only information plan separates scheduled release time from quote-midpoint effect time, including public or entrant-tagged synthetic messages. A window receives only due messages, plus private own-side execution updates from the existing durable fill cursor (up to 256 per window, with backlog cursor and has_more). Reply with the exact protocol, round and observed revision. The original v1 request shape stays unchanged. No future schedule, numeric effect or full information file is sent over the protocol. The private information sidecar and its hash in the report support inspection; the market hash chain certifies market actions, not independently the exact news delivery transcript. The isolated single-entrant synthetic quote world is not a calibrated market, multi-entrant information-asymmetry test or security sandbox.
+
+### Operate, inspect and resume an independent batch
+
+Run from the installed Python environment in the repository:
+
+```bash
+python -m marketworld.scenarios.batch --plan examples/information-batch-plan.json --workdir runtime/operator-demo
+python -m marketworld.scenarios.batch_status --workdir runtime/operator-demo
+python -m marketworld.scenarios.batch --plan examples/information-batch-plan.json --workdir runtime/operator-demo --resume
+```
+
+New workspaces contain an operator-only batch-identity.json, one atomic result.json per attempted trial, a derived trials.jsonl and final batch-report.json. Resume requires the identical plan and canonical seeded manifest/information fingerprints. Completed/failed/timed-out trials are retained; an existing trial directory without a terminal result becomes interrupted (unknown elapsed time, no metrics), and only unstarted trials execute. Completed result records are cross-checked against the saved world report and DB existence, not a new full semantic verification. No recovery of a running agent's internal state or automatic retry. Legacy workspaces without this catalog cannot resume. A leftover .operator-lock requires operator confirmation that prior controller and descendants have exited before manual removal; never remove it to start competing controllers. The directory must be private and operator-trusted.
+
+The final report adds case_comparisons: five independent metric rankings by mean over the same seeds only when the entire case cohort is scored; ties share competition rank. Incomplete cohorts retain coverage and descriptive jointly scored paired differences/wins/ties/losses but receive no ranking. No composite or cross-case rank, inference, or official competition certification. status is a read-only best-effort snapshot and can be used while a batch runs.
+
+### Incremental sealing (offline candidate only)
+
+The existing isolated V9/V10 candidate can advance its sealed prefix against the exact same committed single-run V8 source using `marketworld.storage.hybrid_incremental.extend_sealed_prefix`. This is an explicit research API, not a production writer: a single rollback-safe transaction preserves the old compressed blocks, builds only newly sealed ranges, compares original hot evidence before deletion, validates all raw evidence, exact locator mappings, metadata, catalog coverage and FK/integrity before committing. No V8 mutation, clone, VACUUM or automatic migration. Freed pages remain reusable inside SQLite; file length need not decrease. Compare against a fresh direct build:
+
+```bash
+python -m marketworld.benchmarks.incremental_seal_compare --workdir runtime/incremental-v10 --pairs 50000 --compact
+```
+
+Use only offline operator-owned candidate files. Full verification remains O(history); live append and delta-only certification are future work.
+
+### Committed-source hybrid replica sync
+
+An offline single-run V9/V10 candidate can now follow new committed V8 evidence via `marketworld.storage.hybrid_sync.sync_hybrid_suffix`, then extend its sealed prefix. Source and candidate must be different files; participant/archive metadata fixed, historical checkpoint overlap exact, old head must be an ancestor. Full source-snapshot equality and rollback checks before candidate commit. Existing sealed blocks retained. This is a research replica path, not an online hybrid writer. Incremental extension defaults to per-block hot page reclamation within one transaction. Second million revealed and reproduced V10 locator query-plan regression; fixed join order, third full run [46703524748](https://github.com/111ignore6/marketworld/actions/runs/46703524748) completed with exact state and evidence equality. See performance-baseline.md for actual measurements and limitations.
+
+### Experimental independent hybrid writer
+
+After explicitly building a V9/V10 candidate for one existing run, use the operator-only context-managed API. Do not use a production file or allow another writer to open the same candidate.
+
+```python
+from pathlib import Path
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+
+with open_hybrid_manager(Path("candidate.sqlite3")) as manager:
+    # Authenticate with the existing participant token, then use RunManager.
+    # New orders and checkpoints no longer require the original V8 source.
+    head = manager.checkpoint_run("your-run-id")
+
+seal_hybrid_hot(Path("candidate.sqlite3"), "your-run-id", through_sequence=head)
+```
+
+The separate seal operation uses full verification and rollback, not concurrent live compaction. Experimental DELETE/FULL durability; V8 remains the production default. No automatic migration, no new run creation in the hybrid session. Cooperative lock does not protect against other raw SQLite/maintenance tools. To compare three independent write/restart/seal cycles:
+
+```bash
+python -m marketworld.benchmarks.hybrid_writer_compare --workdir runtime/writer-lab --pairs 2000 --cycles 3
+```
+
+Third million-action full run recovered V10 in 47.10s (previous 1233.61s); all evidence/state gates passed. See performance-baseline.md for still-unmet performance gates and the new candidate limitations.
+
+### Experimental explicit atomic action groups
+
+```python
+from pathlib import Path
+from marketworld.market.models import Side
+from marketworld.storage.group_commit import Submit, open_group_writer
+
+with open_group_writer(Path("candidate.sqlite3"), "your-run-id") as writer:
+    receipts = writer.commit((
+        Submit("participant-token", "action-1", "order-1", "ACME", Side.BUY, 100, 1),
+    ))
+    head = writer.checkpoint()
+```
+
+Group 1..256 ordered actions, one FULL-sync rollback-journal transaction. Receipts returned only after successful commit. After failed/uncertain group close and recover; retry original action IDs, not a new identity. Ordinary rejected orders are durable receipts. This is an operator-controlled explicit group, not automatic HTTP batching, and requires an existing isolated candidate and cooperative exclusive writer session. No production migration. Benchmark:
+
+```bash
+python -m marketworld.benchmarks.group_commit_compare --workdir runtime/group-lab --pairs 2000 --repeats 3
+```
+
+
+### Optional StorageLab research
+
+`python -m marketworld.benchmarks.storage_lab --workdir runtime/lab-local --pairs 5000` compares a fresh SQLite lab import against the verified source. Optional `.[storage-lab,storage-next]` enables PostgreSQL, MySQL and DuckDB; the server engines require dedicated empty mwlab_* databases, never production. CI starts disposable server containers for S0/S1. Default installation and portable distribution policy remain server-free. See [StorageLab contract](docs/storage-lab.md). No results claimed before complete verification.
+
+See [Storage Next locator range and historical authentication results](docs/iteration-storage-depth-2026-12-02.md) for the opt-in index, block proofs and external anchor publication.

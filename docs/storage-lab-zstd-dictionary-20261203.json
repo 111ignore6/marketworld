@@ -1,0 +1,97 @@
+{
+  "schema": "marketworld-storage-lab-zstd-dictionary-v1",
+  "date": "2026-12-03",
+  "source": "synthetic V13 long-ID online storage screen",
+  "source_file_bytes": 1351680,
+  "codec": "zstd-19",
+  "zstandard_version": "0.25.0",
+  "sealed_block_count": 11,
+  "compressed_payload_count": 21,
+  "original_payload_bytes": 822311,
+  "plain_recompressed_bytes": 822311,
+  "train_blocks": 7,
+  "holdout_blocks": 4,
+  "training_raw_bytes": 705421,
+  "holdout_raw_bytes": 472504,
+  "training_plain_bytes": 495087,
+  "holdout_plain_bytes": 327224,
+  "candidates": [
+    {
+      "dictionary_target_bytes": 512,
+      "dictionary_bytes": 512,
+      "training_compressed_bytes": 493803,
+      "holdout_compressed_bytes": 326281,
+      "total_payload_plus_one_dictionary_bytes": 820596,
+      "total_delta_vs_plain_pct": -0.2086,
+      "holdout_savings_pct": 0.2882,
+      "exact_roundtrip": true,
+      "elapsed_seconds": 0.162
+    },
+    {
+      "dictionary_target_bytes": 1024,
+      "dictionary_bytes": 1024,
+      "training_compressed_bytes": 494044,
+      "holdout_compressed_bytes": 326663,
+      "total_payload_plus_one_dictionary_bytes": 821731,
+      "total_delta_vs_plain_pct": -0.0705,
+      "holdout_savings_pct": 0.1714,
+      "exact_roundtrip": true,
+      "elapsed_seconds": 0.168
+    },
+    {
+      "dictionary_target_bytes": 2048,
+      "dictionary_bytes": 2048,
+      "training_compressed_bytes": 493197,
+      "holdout_compressed_bytes": 325892,
+      "total_payload_plus_one_dictionary_bytes": 821137,
+      "total_delta_vs_plain_pct": -0.1428,
+      "holdout_savings_pct": 0.4071,
+      "exact_roundtrip": true,
+      "elapsed_seconds": 0.188
+    },
+    {
+      "dictionary_target_bytes": 4096,
+      "dictionary_bytes": 4096,
+      "training_compressed_bytes": 493132,
+      "holdout_compressed_bytes": 326982,
+      "total_payload_plus_one_dictionary_bytes": 824210,
+      "total_delta_vs_plain_pct": 0.2309,
+      "holdout_savings_pct": 0.074,
+      "exact_roundtrip": true,
+      "elapsed_seconds": 0.213
+    },
+    {
+      "dictionary_target_bytes": 8192,
+      "dictionary_bytes": 8192,
+      "training_compressed_bytes": 488763,
+      "holdout_compressed_bytes": 325641,
+      "total_payload_plus_one_dictionary_bytes": 822596,
+      "total_delta_vs_plain_pct": 0.0347,
+      "holdout_savings_pct": 0.4838,
+      "exact_roundtrip": true,
+      "elapsed_seconds": 0.197
+    },
+    {
+      "dictionary_target_bytes": 16384,
+      "dictionary_bytes": 16384,
+      "training_compressed_bytes": 484399,
+      "holdout_compressed_bytes": 326857,
+      "total_payload_plus_one_dictionary_bytes": 827640,
+      "total_delta_vs_plain_pct": 0.6481,
+      "holdout_savings_pct": 0.1122,
+      "exact_roundtrip": true,
+      "elapsed_seconds": 0.172
+    },
+    {
+      "dictionary_target_bytes": 32768,
+      "dictionary_bytes": 32768,
+      "training_compressed_bytes": 471876,
+      "holdout_compressed_bytes": 326738,
+      "total_payload_plus_one_dictionary_bytes": 831382,
+      "total_delta_vs_plain_pct": 1.1031,
+      "holdout_savings_pct": 0.1485,
+      "exact_roundtrip": true,
+      "elapsed_seconds": 0.178
+    }
+  ]
+}

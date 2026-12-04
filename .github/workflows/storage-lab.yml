@@ -1,0 +1,97 @@
+name: storage-lab
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/storage-lab.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        pairs: [5000, 50000]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: mwlab_compare
+          POSTGRES_USER: mwlab
+          POSTGRES_PASSWORD: lab-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mwlab -d mwlab_compare"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: lab-root-ci-only
+          MYSQL_DATABASE: mwlab_compare
+          MYSQL_USER: mwlab
+          MYSQL_PASSWORD: lab-ci-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      MWLAB_POSTGRES_DSN: postgresql://mwlab:lab-ci-only@127.0.0.1:5432/mwlab_compare
+      MWLAB_MYSQL_HOST: 127.0.0.1
+      MWLAB_MYSQL_USER: mwlab
+      MWLAB_MYSQL_PASSWORD: lab-ci-only
+      MWLAB_MYSQL_DATABASE: mwlab_compare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next,storage-lab]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - name: Service footprint before
+        run: |
+          mkdir -p runtime
+          docker exec ${{ job.services.postgres.id }} du -sb /var/lib/postgresql/data > runtime/server-before.txt
+          docker exec ${{ job.services.mysql.id }} du -sb /var/lib/mysql >> runtime/server-before.txt
+          docker exec ${{ job.services.mysql.id }} du -sb /var/lib/mysql/mwlab_compare >> runtime/server-before.txt
+          docker exec ${{ job.services.mysql.id }} du -s -B1 /var/lib/mysql/mwlab_compare >> runtime/server-before.txt
+          docker stats --no-stream ${{ job.services.postgres.id }} ${{ job.services.mysql.id }} >> runtime/server-before.txt
+          cat runtime/server-before.txt
+      - name: Same-source evidence comparison
+        run: >-
+          python -m marketworld.benchmarks.storage_lab
+          --workdir runtime/storage-lab --pairs ${{ matrix.pairs }}
+          --group 128 --engines sqlite postgresql mysql duckdb --include-hybrid
+      - name: Service footprint after
+        if: always()
+        run: |
+          mkdir -p runtime
+          docker exec ${{ job.services.postgres.id }} du -sb /var/lib/postgresql/data > runtime/server-after.txt
+          docker exec ${{ job.services.mysql.id }} du -sb /var/lib/mysql >> runtime/server-after.txt
+          docker exec ${{ job.services.mysql.id }} du -sb /var/lib/mysql/mwlab_compare >> runtime/server-after.txt
+          docker exec ${{ job.services.mysql.id }} du -s -B1 /var/lib/mysql/mwlab_compare >> runtime/server-after.txt
+          docker stats --no-stream ${{ job.services.postgres.id }} ${{ job.services.mysql.id }} >> runtime/server-after.txt
+          cat runtime/server-after.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          retention-days: 7
+          name: storage-lab-${{ matrix.pairs }}
+          path: |
+            runtime/storage-lab/*.json
+            runtime/server-*.txt
+          if-no-files-found: warn

@@ -3,6 +3,10 @@ name: million-action-stress
 on:
   # This workload is intentionally manual: one million durable actions is a
   # long-running certification gate, not a per-commit regression test.
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/million-action-stress.txt"
   workflow_dispatch:
     inputs:
       pairs:
@@ -13,6 +17,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   million-action-checkpoint:
@@ -54,4 +62,4 @@ jobs:
           name: marketworld-million-action-stress-${{ github.run_id }}
           path: artifacts/million-action-checkpoint-profile.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7

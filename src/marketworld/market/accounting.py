@@ -1,10 +1,12 @@
 """Integer accounting, order reservations, and balanced journal entries."""
 
+from __future__ import annotations
+
 from array import array
 from collections.abc import Iterator
-from copy import deepcopy
 from dataclasses import dataclass, field
 
+from marketworld.market.journal_digest import JournalDigest
 from marketworld.market.models import Order, Side, Trade
 
 
@@ -31,6 +33,13 @@ class AccountState:
     positions: dict[str, int] = field(default_factory=dict)
     reserved_cash_minor: int = 0
     reserved_positions: dict[str, int] = field(default_factory=dict)
+
+    def detached_copy(self) -> AccountState:
+        """Copy mutable balance maps; scalar account fields are immutable."""
+        return AccountState(
+            self.account_id, self.cash_minor, self.positions.copy(),
+            self.reserved_cash_minor, self.reserved_positions.copy(),
+        )
 
     @property
     def available_cash_minor(self) -> int:
@@ -67,6 +76,13 @@ class OrderReservation:
     remaining_quantity: int
     cash_reserved_minor: int
 
+    def detached_copy(self) -> OrderReservation:
+        """All reservation fields are immutable scalar values."""
+        return OrderReservation(
+            self.order_id, self.participant_id, self.side, self.instrument_id,
+            self.limit_price_ticks, self.remaining_quantity, self.cash_reserved_minor,
+        )
+
 
 class _CompactJournal:
     """Columnar append-only journal storage with lazy public record materialization.
@@ -88,6 +104,7 @@ class _CompactJournal:
         "_posting_assets",
         "_posting_deltas",
         "_overflow_deltas",
+        "_digest",
     )
 
     def __init__(self) -> None:
@@ -102,6 +119,7 @@ class _CompactJournal:
         self._posting_assets = array("I")
         self._posting_deltas = array("q")
         self._overflow_deltas: dict[int, int] = {}
+        self._digest: JournalDigest | None = None
 
     @staticmethod
     def _intern(value: str, values: list[str], indexes: dict[str, int]) -> int:
@@ -139,7 +157,11 @@ class _CompactJournal:
         return len(self._reasons)
 
     def __iter__(self) -> Iterator[JournalEntry]:
-        for index, reason in enumerate(self._reasons):
+        yield from self._iter_from(0)
+
+    def _iter_from(self, first: int) -> Iterator[JournalEntry]:
+        for index in range(first, len(self)):
+            reason = self._reasons[index]
             start = self._posting_offsets[index]
             end = self._posting_offsets[index + 1]
             postings = tuple(
@@ -155,6 +177,39 @@ class _CompactJournal:
             yield JournalEntry(
                 f"J{index + 1:012d}", reason, self._reference_ids[index], postings
             )
+
+
+    def fingerprint(self) -> str:
+        """Extend a private hash prefix over newly appended immutable entries only.
+
+        The owning ledger serializes append/export. Failed digest computation
+        leaves the previous prefix intact. Closing the canonical JSON array
+        for a checkpoint never finalizes the cached appendable hash state.
+        """
+        if self._digest is None or self._digest.count != len(self):
+            candidate = self._digest.copy() if self._digest is not None else JournalDigest()
+            for entry in self._iter_from(candidate.count):
+                candidate.append(entry)
+            self._digest = candidate
+        return self._digest.hexdigest()
+
+    def _adopt_verified_digest(self, digest: JournalDigest) -> None:
+        """Internal restore path only, after reconstructing and verifying every entry."""
+        if digest.count != len(self):
+            raise LedgerInvariantError("verified journal digest count differs")
+        self._digest = digest.copy()
+
+
+@dataclass(slots=True)
+class _PreparedOrder:
+    """Private, single-use plan tied to one ledger mutation epoch."""
+
+    owner: PortfolioLedger
+    epoch: int
+    accounts: dict[str, AccountState]
+    reservation_ids: set[str]
+    reservations: dict[str, OrderReservation]
+    entries: list[JournalEntry]
 
 
 class PortfolioLedger:
@@ -176,6 +231,8 @@ class PortfolioLedger:
         self._reservations: dict[str, OrderReservation] = {}
         self._journal = _CompactJournal()
         self._entry_sequence = 0
+        self._mutation_epoch = 0
+        self._staged_entries: list[JournalEntry] | None = None
 
     def register_account(
         self,
@@ -223,10 +280,11 @@ class PortfolioLedger:
             )
         if postings:
             self._append_entry("account_opening", account_id, postings)
+        self._mutation_epoch += 1
 
     def account(self, account_id: str) -> AccountState:
         try:
-            return deepcopy(self._accounts[account_id])
+            return self._accounts[account_id].detached_copy()
         except KeyError as exc:
             raise LedgerError(f"unknown account: {account_id}") from exc
 
@@ -262,6 +320,7 @@ class PortfolioLedger:
             remaining_quantity=order.quantity,
             cash_reserved_minor=reserve_amount,
         )
+        self._mutation_epoch += 1
 
     def validate_order_and_trades(self, order: Order, trades: tuple[Trade, ...]) -> None:
         """Preflight one order and all resulting fills using only touched state.
@@ -269,6 +328,10 @@ class PortfolioLedger:
         The candidate ledger contains only accounts and reservations involved in
         this action, not the full journal or every participant in the experiment.
         """
+        self._prepare_order(order, trades)
+
+    def _prepare_order(self, order: Order, trades: tuple[Trade, ...]) -> _PreparedOrder:
+        """Calculate a detached post-state and validated journal entries once."""
         account_ids = {order.participant_id}
         reservation_ids = {order.order_id}
         for trade in trades:
@@ -276,11 +339,11 @@ class PortfolioLedger:
             reservation_ids.update((trade.buy_order_id, trade.sell_order_id))
         try:
             candidate_accounts = {
-                account_id: deepcopy(self._accounts[account_id])
+                account_id: self._accounts[account_id].detached_copy()
                 for account_id in account_ids
             }
             candidate_reservations = {
-                order_id: deepcopy(self._reservations[order_id])
+                order_id: self._reservations[order_id].detached_copy()
                 for order_id in reservation_ids
                 if order_id in self._reservations
             }
@@ -288,11 +351,40 @@ class PortfolioLedger:
             raise LedgerInvariantError(f"preflight found missing state: {exc}") from exc
         candidate = PortfolioLedger(self.fee_bps)
         candidate._accounts = candidate_accounts
-        candidate._accounts["SYSTEM:FEES"] = deepcopy(self._accounts["SYSTEM:FEES"])
+        candidate._accounts["SYSTEM:FEES"] = self._accounts["SYSTEM:FEES"].detached_copy()
         candidate._reservations = candidate_reservations
+        candidate._entry_sequence = self._entry_sequence
+        entries: list[JournalEntry] = []
+        candidate._staged_entries = entries
         candidate.reserve_order(order)
         for trade in trades:
             candidate.settle_trade(trade)
+        return _PreparedOrder(
+            self, self._mutation_epoch, candidate_accounts, reservation_ids,
+            candidate_reservations, entries,
+        )
+
+    def _check_prepared(self, plan: _PreparedOrder) -> None:
+        if plan.owner is not self or plan.epoch != self._mutation_epoch:
+            raise LedgerInvariantError("stale or foreign prepared order")
+
+    def _commit_prepared(self, plan: _PreparedOrder) -> None:
+        """Apply a private plan under the owning exchange lock, without recalculation.
+
+        The book validates its preview before calling this method. Unexpected
+        internal failures are not ordinary rejections; the run must fail closed.
+        """
+        self._check_prepared(plan)
+        for entry in plan.entries:
+            self._journal.append(entry)
+            self._entry_sequence += 1
+        self._accounts.update(plan.accounts)
+        for order_id in plan.reservation_ids:
+            if order_id in plan.reservations:
+                self._reservations[order_id] = plan.reservations[order_id]
+            else:
+                self._reservations.pop(order_id, None)
+        self._mutation_epoch += 1
 
     def validate_release_order(self, order_id: str) -> None:
         reservation = self._reservations.get(order_id)
@@ -323,6 +415,7 @@ class PortfolioLedger:
                 account.reserved_positions[reservation.instrument_id] = new_value
             else:
                 account.reserved_positions.pop(reservation.instrument_id, None)
+        self._mutation_epoch += 1
         return released_cash
 
     def settle_trade(self, trade: Trade) -> None:
@@ -406,6 +499,7 @@ class PortfolioLedger:
             del self._reservations[seller_reservation.order_id]
 
         self._append_entry("trade_settlement", trade.trade_id, postings)
+        self._mutation_epoch += 1
 
     def fee_for(self, notional_minor: int) -> int:
         if notional_minor < 0:
@@ -422,7 +516,7 @@ class PortfolioLedger:
 
     def reservation(self, order_id: str) -> OrderReservation | None:
         reservation = self._reservations.get(order_id)
-        return None if reservation is None else deepcopy(reservation)
+        return None if reservation is None else reservation.detached_copy()
 
     def _participant_account(self, account_id: str) -> AccountState:
         if account_id.startswith("SYSTEM:"):
@@ -460,11 +554,13 @@ class PortfolioLedger:
     ) -> None:
         self._validate_balanced(postings)
         self._entry_sequence += 1
-        self._journal.append(
-            JournalEntry(
-                entry_id=f"J{self._entry_sequence:012d}",
-                reason=reason,
-                reference_id=reference_id,
-                postings=tuple(postings),
-            )
+        entry = JournalEntry(
+            entry_id=f"J{self._entry_sequence:012d}",
+            reason=reason,
+            reference_id=reference_id,
+            postings=tuple(postings),
         )
+        if self._staged_entries is not None:
+            self._staged_entries.append(entry)
+        else:
+            self._journal.append(entry)

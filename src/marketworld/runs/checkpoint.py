@@ -7,7 +7,9 @@ opaque callback events that cannot be reconstructed deterministically.
 
 from __future__ import annotations
 
+import importlib
 import json
+import struct
 import zlib
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
@@ -27,6 +29,8 @@ from marketworld.market.accounting import (
     _CompactJournal,
 )
 from marketworld.market.exchange import Exchange
+from marketworld.market.journal_digest import JournalDigest as _JournalDigest
+from marketworld.market.journal_digest import journal_entry_record as _journal_entry_record
 from marketworld.market.market import Market, _InstrumentState
 from marketworld.market.models import Order, Side
 from marketworld.market.order_book import OrderBook, _RestingOrder
@@ -44,6 +48,14 @@ from marketworld.simulation.kernel import ScheduledEvent, SimulationKernel
 CHECKPOINT_SCHEMA_VERSION = 1
 DEFAULT_CHECKPOINT_INTERVAL_EVENTS = 1_000
 CHECKPOINT_COMPRESSION = "zlib-json-v1"
+ZSTD_CHECKPOINT_COMPRESSION = "zstd-json-v1"
+DEFAULT_ZSTD_CHECKPOINT_LEVEL = 3
+SUPPORTED_CHECKPOINT_COMPRESSIONS = frozenset({
+    CHECKPOINT_COMPRESSION,
+    ZSTD_CHECKPOINT_COMPRESSION,
+})
+_ZSTD_CHECKPOINT_MAGIC = b"MWCPZ1\x00\x00"
+_ZSTD_CHECKPOINT_HEADER = struct.Struct(">8sI")
 MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024
 
 
@@ -152,38 +164,13 @@ def _account_record(account: AccountState) -> dict[str, object]:
     }
 
 
-def _journal_entry_record(entry: JournalEntry) -> dict[str, object]:
-    return {
-        "entry_id": entry.entry_id,
-        "reason": entry.reason,
-        "reference_id": entry.reference_id,
-        "postings": [
-            {
-                "account_id": posting.account_id,
-                "asset": posting.asset,
-                "delta": posting.delta,
-            }
-            for posting in entry.postings
-        ],
-    }
-
-
 def _journal_fingerprint(journal: Iterable[JournalEntry]) -> str:
-    """Hash canonical journal JSON incrementally without retaining a second copy."""
-    encoder = json.JSONEncoder(
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
-    digest = sha256(b"marketworld-ledger-journal-v1\x00")
-    digest.update(b"[")
-    for index, entry in enumerate(journal):
-        if index:
-            digest.update(b",")
-        for chunk in encoder.iterencode(_journal_entry_record(entry)):
-            digest.update(chunk.encode("utf-8"))
-    digest.update(b"]")
+    """Hash canonical journal JSON without retaining a second journal."""
+    if isinstance(journal, _CompactJournal):
+        return journal.fingerprint()
+    digest = _JournalDigest()
+    for entry in journal:
+        digest.append(entry)
     return digest.hexdigest()
 
 
@@ -375,6 +362,7 @@ def _restore_ledger(
         expected_journal_digest = _text(
             data.get("journal_digest"), "ledger.journal_digest"
         )
+        journal_digest = _JournalDigest()
         for offset, entry in enumerate(journal_source):
             entry_index = offset + 1
             if not isinstance(entry, JournalEntry):
@@ -406,8 +394,10 @@ def _restore_ledger(
             except RuntimeError as exc:
                 raise CheckpointError("journal contains an unbalanced entry") from exc
             journal.append(entry)
-        if _journal_fingerprint(journal) != expected_journal_digest:
+            journal_digest.append(entry)
+        if journal_digest.hexdigest() != expected_journal_digest:
             raise CheckpointError("reconstructed journal fingerprint does not match checkpoint")
+        journal._adopt_verified_digest(journal_digest)
         if consume:
             data.pop("journal_externalized", None)
             data.pop("journal_digest", None)
@@ -459,20 +449,19 @@ def _restore_ledger(
     if entry_sequence != len(journal):
         raise CheckpointError("ledger journal cursor does not match its entries")
 
-    # Reconcile settled balances from the append-only accounting journal.
+    # Index only the positions actually present in the reconstructed journal.
+    # Avoid scanning every account/asset pair once per participant.
+    journal_positions: dict[str, set[str]] = defaultdict(set)
+    for owner, asset in journal_balances:
+        if asset.startswith("POSITION:"):
+            journal_positions[owner].add(asset.removeprefix("POSITION:"))
     for account_id, account in accounts.items():
-        expected_cash = journal_balances[(account_id, "CASH")]
-        if account.cash_minor != expected_cash:
+        if account.cash_minor != journal_balances.get((account_id, "CASH"), 0):
             raise CheckpointError(f"cash balance does not reconcile for {account_id}")
-        position_assets = {
-            asset.removeprefix("POSITION:")
-            for owner, asset in journal_balances
-            if owner == account_id and asset.startswith("POSITION:")
-        }
-        for instrument_id in set(account.positions).union(position_assets):
-            if account.positions.get(instrument_id, 0) != journal_balances[
-                (account_id, f"POSITION:{instrument_id}")
-            ]:
+        for instrument_id in set(account.positions).union(journal_positions.get(account_id, set())):
+            if account.positions.get(instrument_id, 0) != journal_balances.get(
+                (account_id, f"POSITION:{instrument_id}"), 0
+            ):
                 raise CheckpointError(
                     f"position balance does not reconcile for {account_id}/{instrument_id}"
                 )
@@ -486,13 +475,19 @@ def _restore_ledger(
             reserved_positions[
                 (reservation.participant_id, reservation.instrument_id)
             ] += reservation.remaining_quantity
+    reserved_instruments: dict[str, set[str]] = defaultdict(set)
+    for owner, instrument_id in reserved_positions:
+        reserved_instruments[owner].add(instrument_id)
     for account_id, account in accounts.items():
         if account.reserved_cash_minor != reserved_cash[account_id]:
             raise CheckpointError(f"cash reservations do not reconcile for {account_id}")
-        for instrument_id in instrument_ids:
-            if account.reserved_positions.get(instrument_id, 0) != reserved_positions[
-                (account_id, instrument_id)
-            ]:
+        # Both sources were already validated against known instruments.
+        for instrument_id in set(account.reserved_positions).union(
+            reserved_instruments.get(account_id, set())
+        ):
+            if account.reserved_positions.get(instrument_id, 0) != reserved_positions.get(
+                (account_id, instrument_id), 0
+            ):
                 raise CheckpointError(
                     f"position reservations do not reconcile for {account_id}/{instrument_id}"
                 )
@@ -1073,36 +1068,164 @@ def restore_run_state(
     return run
 
 
-def encode_checkpoint(state: dict[str, object]) -> bytes:
-    """Encode bounded canonical JSON incrementally to avoid a full raw-byte copy."""
-    encoder = json.JSONEncoder(
+def checkpoint_compression() -> str:
+    """Prefer Zstandard when the optional Storage Next runtime dependency exists."""
+    try:
+        importlib.import_module("zstandard")
+    except ImportError:
+        return CHECKPOINT_COMPRESSION
+    return ZSTD_CHECKPOINT_COMPRESSION
+
+
+def _checkpoint_json_encoder() -> json.JSONEncoder:
+    return json.JSONEncoder(
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
         allow_nan=False,
     )
-    compressor = zlib.compressobj(level=6)
-    output = BytesIO()
-    uncompressed_size = 0
+
+
+def _checkpoint_json_size(state: dict[str, object]) -> int:
+    size = 0
     try:
-        for chunk in encoder.iterencode(state):
-            raw_chunk = chunk.encode("utf-8")
-            uncompressed_size += len(raw_chunk)
-            if uncompressed_size > MAX_CHECKPOINT_BYTES:
-                raise CheckpointError("checkpoint exceeds the uncompressed size budget")
-            output.write(compressor.compress(raw_chunk))
-        output.write(compressor.flush())
+        for chunk in _checkpoint_json_encoder().iterencode(state):
+            size += len(chunk.encode("utf-8"))
+            if size > MAX_CHECKPOINT_BYTES:
+                raise CheckpointError(
+                    "checkpoint exceeds the uncompressed size budget"
+                )
     except (TypeError, ValueError) as exc:
         if isinstance(exc, CheckpointError):
             raise
         raise CheckpointError("checkpoint state is not finite JSON") from exc
-    return output.getvalue()
+    return size
 
 
-def decode_checkpoint(blob: bytes) -> dict[str, object]:
+def checkpoint_uncompressed_size(
+    blob: bytes, compression: str | None = None,
+) -> int:
+    """Validate a stored snapshot and count its canonical JSON payload bytes."""
+    return _checkpoint_json_size(decode_checkpoint(blob, compression))
+
+
+def encode_checkpoint(
+    state: dict[str, object], compression: str = CHECKPOINT_COMPRESSION, *,
+    zstd_level: int = DEFAULT_ZSTD_CHECKPOINT_LEVEL,
+) -> bytes:
+    """Encode bounded canonical JSON incrementally using a versioned codec."""
+    if (not isinstance(compression, str)
+            or compression not in SUPPORTED_CHECKPOINT_COMPRESSIONS):
+        raise CheckpointError("unsupported checkpoint compression")
+    if type(zstd_level) is not int or not 1 <= zstd_level <= 22:
+        raise CheckpointError("invalid Zstandard checkpoint level")
+    encoder = _checkpoint_json_encoder()
+    output = BytesIO()
+    if compression == CHECKPOINT_COMPRESSION:
+        compressor: Any = zlib.compressobj(level=6)
+        zstd_module: Any = None
+        expected_size: int | None = None
+    else:
+        try:
+            zstd_module = importlib.import_module("zstandard")
+        except ImportError as exc:
+            raise CheckpointError("Zstandard support is unavailable") from exc
+        compressor = None
+        expected_size = _checkpoint_json_size(state)
+        output.write(_ZSTD_CHECKPOINT_HEADER.pack(_ZSTD_CHECKPOINT_MAGIC, 0))
+    uncompressed_size = 0
+    try:
+        if compression == CHECKPOINT_COMPRESSION:
+            for chunk in encoder.iterencode(state):
+                raw_chunk = chunk.encode("utf-8")
+                uncompressed_size += len(raw_chunk)
+                if uncompressed_size > MAX_CHECKPOINT_BYTES:
+                    raise CheckpointError("checkpoint exceeds the uncompressed size budget")
+                output.write(compressor.compress(raw_chunk))
+            output.write(compressor.flush())
+        else:
+            with zstd_module.ZstdCompressor(
+                level=zstd_level, write_checksum=True,
+            ).stream_writer(
+                output, size=expected_size, closefd=False,
+            ) as writer:
+                for chunk in encoder.iterencode(state):
+                    raw_chunk = chunk.encode("utf-8")
+                    uncompressed_size += len(raw_chunk)
+                    if uncompressed_size > MAX_CHECKPOINT_BYTES:
+                        raise CheckpointError("checkpoint exceeds the uncompressed size budget")
+                    writer.write(raw_chunk)
+            if uncompressed_size != expected_size:
+                raise CheckpointError("checkpoint state changed while encoding")
+            end = output.tell()
+            output.seek(0)
+            output.write(_ZSTD_CHECKPOINT_HEADER.pack(
+                _ZSTD_CHECKPOINT_MAGIC, expected_size,
+            ))
+            output.seek(end)
+    except (TypeError, ValueError) as exc:
+        if isinstance(exc, CheckpointError):
+            raise
+        raise CheckpointError("checkpoint state is not finite JSON") from exc
+    except Exception as exc:
+        if compression == ZSTD_CHECKPOINT_COMPRESSION:
+            raise CheckpointError("Zstandard checkpoint compression failed") from exc
+        raise
+    result = output.getvalue()
+    if len(result) > MAX_CHECKPOINT_BYTES:
+        raise CheckpointError("compressed checkpoint exceeds the size budget")
+    return result
+
+
+def decode_checkpoint(
+    blob: bytes, compression: str | None = None,
+) -> dict[str, object]:
     """Decode a checkpoint without permitting unbounded decompression."""
     if not isinstance(blob, bytes) or len(blob) > MAX_CHECKPOINT_BYTES:
         raise CheckpointError("checkpoint blob is invalid or exceeds the size budget")
+    selected = compression or (
+        ZSTD_CHECKPOINT_COMPRESSION
+        if blob.startswith(_ZSTD_CHECKPOINT_MAGIC)
+        else CHECKPOINT_COMPRESSION
+    )
+    if (not isinstance(selected, str)
+            or selected not in SUPPORTED_CHECKPOINT_COMPRESSIONS):
+        raise CheckpointError("unsupported checkpoint compression")
+    if selected == ZSTD_CHECKPOINT_COMPRESSION:
+        if len(blob) < _ZSTD_CHECKPOINT_HEADER.size:
+            raise CheckpointError("Zstandard checkpoint header is truncated")
+        magic, expected = _ZSTD_CHECKPOINT_HEADER.unpack_from(blob)
+        frame = blob[_ZSTD_CHECKPOINT_HEADER.size:]
+        if (
+            magic != _ZSTD_CHECKPOINT_MAGIC
+            or not 0 < expected <= MAX_CHECKPOINT_BYTES
+        ):
+            raise CheckpointError("invalid Zstandard checkpoint header")
+        try:
+            module = importlib.import_module("zstandard")
+            frame_parameters = module.get_frame_parameters(frame)
+            if frame_parameters.window_size > MAX_CHECKPOINT_BYTES:
+                raise CheckpointError(
+                    "Zstandard checkpoint exceeds the decompression window budget"
+                )
+            raw = bytes(module.ZstdDecompressor(
+                max_window_size=MAX_CHECKPOINT_BYTES // 1024,
+            ).decompress(
+                frame, max_output_size=expected, allow_extra_data=False,
+            ))
+        except ImportError as exc:
+            raise CheckpointError("Zstandard support is unavailable") from exc
+        except CheckpointError:
+            raise
+        except Exception as exc:
+            raise CheckpointError("Zstandard checkpoint payload is corrupt") from exc
+        if len(raw) != expected:
+            raise CheckpointError("Zstandard checkpoint size mismatch")
+        try:
+            value = json.loads(raw)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise CheckpointError("Zstandard checkpoint JSON is corrupt") from exc
+        return _mapping(value, "checkpoint")
     decoder = zlib.decompressobj()
     try:
         raw = decoder.decompress(blob, MAX_CHECKPOINT_BYTES + 1)

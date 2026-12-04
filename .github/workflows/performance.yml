@@ -2,16 +2,17 @@ name: performance-baseline
 
 on:
   push:
-    branches: ["work/**"]
+    branches: ["work/storage-next"]
     paths:
-      - "src/marketworld/**"
-      - "tests/**"
-      - "pyproject.toml"
-      - ".github/workflows/performance.yml"
+      - ".github/benchmark-requests/performance.txt"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   profile:
@@ -58,4 +59,4 @@ jobs:
           name: marketworld-performance-profile
           path: artifacts/*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7

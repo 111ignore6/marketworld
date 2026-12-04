@@ -1,0 +1,40 @@
+name: journal-recovery
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/journal-recovery.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: >-
+          python -m pytest -q tests/test_journal_digest.py tests/test_incremental_journal.py
+          tests/test_checkpoints.py tests/test_checkpoint_persistence.py
+          tests/test_v10_operator.py tests/test_hybrid_recovery.py
+      - run: >-
+          python -m marketworld.benchmarks.journal_recovery_compare
+          --workdir runtime/journal-recovery --pairs 4000 --repeats 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journal-recovery-${{ matrix.os }}
+          path: runtime/journal-recovery/journal-recovery.json
+          retention-days: 7
+          if-no-files-found: warn

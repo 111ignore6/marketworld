@@ -1,6 +1,6 @@
 import json
 
-from marketworld.cli import main
+from marketworld.legacy_cli import main
 
 
 def test_cli_creates_run_registers_participant_and_verifies(tmp_path, monkeypatch, capsys) -> None:
@@ -100,7 +100,7 @@ def test_cli_database_maintenance_does_not_recover_experiment_runs(
     def unexpected_recovery(*args, **kwargs):
         raise AssertionError("database maintenance must not reconstruct experiment runs")
 
-    monkeypatch.setattr("marketworld.cli.RunManager.__init__", unexpected_recovery)
+    monkeypatch.setattr("marketworld.legacy_cli.RunManager.__init__", unexpected_recovery)
     main(["optimize-db"])
     result = json.loads(capsys.readouterr().out)
     assert result["database_maintenance"] == "completed"

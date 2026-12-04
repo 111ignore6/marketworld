@@ -1,3 +1,5 @@
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -17,18 +19,26 @@ def test_checkpoint_profile_compares_identical_recovery_states(tmp_path: Path) -
     assert isinstance(recovery, dict)
     assert isinstance(equivalence, dict)
 
-    assert report["profile_version"] == 9
+    assert report["profile_version"] == 10
     assert workload["actions"] == 12
     assert checkpoint["prefix_actions"] == 6
     assert checkpoint["suffix_actions"] == 6
     assert checkpoint["compressed_bytes"] > 0
     assert checkpoint["uncompressed_bytes"] >= checkpoint["compressed_bytes"]
+    assert checkpoint["compression"] in {"zlib-json-v1", "zstd-json-v1"}
     assert isinstance(checkpoint["database_file_bytes_added"], int)
     assert isinstance(checkpoint["allocated_page_bytes_added"], int)
     storage_object_bytes = checkpoint["storage_object_bytes"]
     assert isinstance(storage_object_bytes, dict)
-    assert "timeline" in storage_object_bytes
-    assert "action_trades" in storage_object_bytes
+    with closing(sqlite3.connect(":memory:")) as db:
+        dbstat = bool(db.execute(
+            "SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')"
+        ).fetchone()[0])
+    if dbstat:
+        assert "timeline" in storage_object_bytes
+        assert "action_trades" in storage_object_bytes
+    else:
+        assert storage_object_bytes == {}
     assert "timeline_by_tick" not in storage_object_bytes
     assert "trades_by_instrument" not in storage_object_bytes
     assert equivalence["exact_exported_state_match"] is True

@@ -1,0 +1,43 @@
+name: bit-chunk-compare
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/bit-chunk-compare.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.bit_chunk_compare
+      - run: python -m marketworld.benchmarks.codec_fallback_compare --workdir runtime/codec-fallback
+      - run: python -m marketworld.benchmarks.column_selection_compare
+      - run: python -m marketworld.benchmarks.codec_fallback_compare --mode column --workdir runtime/column-selection
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: codec-fallback-${{ matrix.os }}
+          retention-days: 7
+          path: |
+            runtime/codec-fallback/codec-fallback.json
+            runtime/column-selection/codec-fallback.json
+          if-no-files-found: warn

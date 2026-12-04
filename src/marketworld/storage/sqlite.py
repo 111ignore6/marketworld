@@ -2,14 +2,29 @@
 
 import json
 import sqlite3
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from hashlib import sha256
+from json.encoder import encode_basestring
 from pathlib import Path
 from threading import RLock
+from typing import Any, cast
+
+from marketworld.storage.stage_profile import (
+    profile_stage,
+    sql_transaction_bytes,
+    sql_transaction_profile,
+    stage_profile_active,
+)
 
 DEFAULT_CHECKPOINT_RETENTION = 2
+
+# JSONEncoder.encode creates its traversal state per call. Keep configuration
+# fixed and share the encoder instead of allocating a new one for every event.
+_CANONICAL_ENCODER = json.JSONEncoder(
+    sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+)
 
 
 class StorageError(RuntimeError):
@@ -44,8 +59,20 @@ class SQLiteStore:
             self.path, timeout=5.0, isolation_level=None, check_same_thread=False
         )
         self._connection.row_factory = sqlite3.Row
-        self._configure()
-        self._migrate()
+        try:
+            # Refuse future schemas before changing persistent journal settings.
+            version = int(self._connection.execute("PRAGMA user_version").fetchone()[0])
+            if version > self.SCHEMA_VERSION:
+                raise StorageError(
+                    f"database schema {version} is newer than supported "
+                    f"schema {self.SCHEMA_VERSION}"
+                )
+            self._configure()
+            self._migrate()
+        except BaseException:
+            self._connection.close()
+            self._closed = True
+            raise
 
     def _configure(self) -> None:
         connection = self._connection
@@ -275,14 +302,21 @@ class SQLiteStore:
     def transaction(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
             self._ensure_open()
-            self._connection.execute("BEGIN IMMEDIATE")
-            try:
-                yield self._connection
-                self._connection.commit()
-            except BaseException:
-                if self._connection.in_transaction:
-                    self._connection.rollback()
-                raise
+            with sql_transaction_profile():
+                self._connection.execute("BEGIN IMMEDIATE")
+                try:
+                    yield self._connection
+                    with profile_stage("sqlite_commit_sync") as sample:
+                        written_bytes = sql_transaction_bytes()
+                        if sample is not None:
+                            sample.input_bytes = written_bytes
+                        self._connection.commit()
+                        if sample is not None:
+                            sample.output_bytes = written_bytes
+                except BaseException:
+                    if self._connection.in_transaction:
+                        self._connection.rollback()
+                    raise
 
     def create_run(self, run_id: str, config: Mapping[str, object]) -> None:
         now = self._now()
@@ -420,6 +454,16 @@ class SQLiteStore:
             for row in rows
         )
 
+    def _existing_action(
+        self, connection: sqlite3.Connection, run_id: str, participant_id: str, action_id: str,
+    ) -> tuple[int, object] | None:
+        row = connection.execute(
+            "SELECT sequence,request_hash FROM timeline "
+            "WHERE run_id=? AND participant_id=? AND action_id=?",
+            (run_id, participant_id, action_id),
+        ).fetchone()
+        return (int(row[0]), row[1]) if row is not None else None
+
     def record_action(
         self,
         run_id: str,
@@ -435,25 +479,30 @@ class SQLiteStore:
         run_status: str | None = None,
         *,
         expected_head: int | None = None,
+        known_absent: bool = False,
     ) -> int:
+        """Persist an action; the gateway may skip a redundant identity probe.
+
+        known_absent is an internal fast path after the gateway has checked
+        action_record under its lock. A committed-head fence and SQLite's
+        existing UNIQUE constraint still reject conflicting concurrent writes.
+        Ordinary callers retain the full idempotent lookup contract.
+        """
+        if known_absent and expected_head is None:
+            raise ValueError("known-absent action requires an expected head")
         with self.transaction() as connection:
             position = (
                 self._next_timeline_position(connection, run_id, expected_head)
                 if expected_head is not None else None
             )
-            existing = connection.execute(
-                """
-                SELECT sequence, request_hash FROM timeline
-                WHERE run_id = ? AND participant_id = ? AND action_id = ?
-                """,
-                (run_id, participant_id, action_id),
-            ).fetchone()
-            if existing is not None:
-                if self._decode_request_hash(existing["request_hash"]) != request_hash:
-                    raise StorageConflictError(
-                        "Idempotency-Key was already used with a different request"
-                    )
-                return int(existing["sequence"])
+            if not known_absent:
+                existing = self._existing_action(connection, run_id, participant_id, action_id)
+                if existing is not None:
+                    if self._decode_request_hash(existing[1]) != request_hash:
+                        raise StorageConflictError(
+                            "Idempotency-Key was already used with a different request"
+                        )
+                    return existing[0]
 
             sequence, previous_hash = (
                 position if position is not None
@@ -461,8 +510,15 @@ class SQLiteStore:
             )
             payload_blob = self._encode_action_payload(action_type, payload)
             request_hash_blob = self._encode_request_hash(request_hash)
-            response_json = self._canonical_json(response)
-            trades_json = self._canonical_json(list(trades))
+            # Preserve byte-for-byte hash JSON while avoiding the generic
+            # encoder on the overwhelmingly common revision-only receipt.
+            stored_response = self._encode_action_response(response, "")
+            if isinstance(stored_response, bytes):
+                response_json = self._decode_response_json(stored_response)
+            else:
+                response_json = self._canonical_json(response)
+                stored_response = response_json
+            trades_json = self._canonical_json(list(trades)) if trades else "[]"
             event_hash = self._action_hash_v4(
                 self._event_hash_compact_v4(
                     previous_hash, sequence, tick, action_type, payload_blob,
@@ -470,23 +526,30 @@ class SQLiteStore:
                 ),
                 run_id, participant_id, action_id, request_hash_blob,
             )
-            connection.execute(
-                """
-                INSERT INTO timeline(
-                    run_id, sequence, tick, event_type, participant_id, action_id,
-                    request_hash, payload_json, payload_blob, accepted, response_json,
-                    event_hash, hash_version, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    run_id, sequence, tick, action_type, participant_id, action_id,
-                    request_hash_blob, "", payload_blob,
-                    int(accepted), self._encode_action_response(response, response_json),
-                    event_hash, 4, self._timeline_now()
-                ),
+            timeline_values = (
+                run_id, sequence, tick, action_type, participant_id, action_id,
+                request_hash_blob, "", payload_blob,
+                int(accepted), stored_response, event_hash, 4, self._timeline_now(),
             )
-            for index, trade in enumerate(trades):
+            staged = bool(
+                getattr(self, "_group_active", False)
+                and self._stage_group_action(timeline_values, trades)
+            )
+            if not staged:
                 connection.execute(
+                    """
+                    INSERT INTO timeline(
+                        run_id, sequence, tick, event_type, participant_id, action_id,
+                        request_hash, payload_json, payload_blob, accepted, response_json,
+                        event_hash, hash_version, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    timeline_values,
+                )
+            if getattr(self, "_group_active", False):
+                self._timeline_event_inserted(run_id, sequence, event_hash)
+            if trades and not staged:
+                connection.executemany(
                     """
                     INSERT INTO action_trades(
                         run_id, sequence, trade_index, trade_id, instrument_id,
@@ -495,10 +558,13 @@ class SQLiteStore:
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        run_id, sequence, index, trade["trade_id"], trade["instrument_id"],
-                        trade["buyer_id"], trade["seller_id"], trade["price_ticks"],
-                        trade["quantity"], trade["buy_order_id"], trade["sell_order_id"],
-                        trade["executed_at"]
+                        (
+                            run_id, sequence, index, trade["trade_id"], trade["instrument_id"],
+                            trade["buyer_id"], trade["seller_id"], trade["price_ticks"],
+                            trade["quantity"], trade["buy_order_id"], trade["sell_order_id"],
+                            trade["executed_at"]
+                        )
+                        for index, trade in enumerate(trades)
                     ),
                 )
             if run_status is not None:
@@ -546,6 +612,8 @@ class SQLiteStore:
                     event_hash, 2, self._timeline_now()
                 ),
             )
+            if getattr(self, "_group_active", False):
+                self._timeline_event_inserted(run_id, sequence, event_hash)
             if run_status is not None:
                 cursor = connection.execute(
                     """
@@ -765,11 +833,7 @@ class SQLiteStore:
                         "accepted": (
                             None if row["accepted"] is None else bool(row["accepted"])
                         ),
-                        "response": (
-                            None
-                            if row["response_json"] is None
-                            else json.loads(self._decode_response_json(row["response_json"]))
-                        ),
+                        "response": self._decode_response_value(row["response_json"]),
                         "previous_hash": previous_hash,
                         "event_hash": bytes(row["event_hash"]),
                         "hash_version": row["hash_version"],
@@ -805,6 +869,37 @@ class SQLiteStore:
                     raise StorageError("participant registration is missing its participant ID")
                 yield participant_id
 
+    def participant_fill_rows(
+        self, run_id: str, participant_id: str, first: int, trade_index: int,
+        through: int, limit: int,
+    ) -> list[dict[str, object]]:
+        """Read a bounded timeline range using the existing trade primary key."""
+        if (
+            type(first) is not int or type(trade_index) is not int
+            or type(through) is not int or type(limit) is not int
+            or not 1 <= first <= through + 1 or not 0 <= trade_index <= 2**63 - 1
+            or through > 2**63 - 2 or through - first >= 2048
+            or not 1 <= limit <= 257
+        ):
+            raise ValueError("invalid fill range")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT sequence, trade_index, trade_id, instrument_id,
+                       buyer_id, seller_id, price_ticks, quantity,
+                       buy_order_id, sell_order_id, executed_at
+                FROM action_trades
+                WHERE run_id=? AND sequence>=? AND sequence<=?
+                  AND (sequence>? OR trade_index>=?)
+                  AND (buyer_id=? OR seller_id=?)
+                ORDER BY sequence, trade_index LIMIT ?
+                """,
+                (run_id, first, through, first, trade_index,
+                 participant_id, participant_id, limit),
+            )
+            return [dict(row) for row in rows]
+
     def iter_trade_records(
         self, run_id: str, through_sequence: int
     ) -> Iterator[dict[str, object]]:
@@ -831,7 +926,7 @@ class SQLiteStore:
         return tuple(self.iter_timeline(run_id))
 
     @staticmethod
-    def _trade_record(row: sqlite3.Row) -> dict[str, object]:
+    def _trade_record(row: sqlite3.Row | dict[str, Any]) -> dict[str, object]:
         return {
             "trade_id": row["trade_id"],
             "instrument_id": row["instrument_id"],
@@ -930,6 +1025,8 @@ class SQLiteStore:
                     event_hash, self._timeline_now()
                 ),
             )
+            if getattr(self, "_group_active", False):
+                self._timeline_event_inserted(run_id, sequence, event_hash)
             connection.execute(
                 """
                 INSERT INTO checkpoints(
@@ -1040,7 +1137,154 @@ class SQLiteStore:
         """Return recent checkpoint blobs newest-first for bounded operator use."""
         return tuple(self.iter_recent_checkpoints(run_id, limit=limit))
 
+    def _legacy_compact_hash_matches(
+        self, row: sqlite3.Row | dict[str, Any], run_id: str, previous_hash: bytes | None,
+        trades: list[dict[str, object]], actual: bytes,
+    ) -> bool:
+        try:
+            participant_id, action_id = row["participant_id"], row["action_id"]
+            if (
+                row["event_type"] not in {"submit_order", "cancel_order"}
+                or not isinstance(participant_id, str) or not participant_id
+                or not isinstance(action_id, str) or not action_id
+                or not isinstance(row["response_json"], str)
+                or row["payload_json"] != ""
+            ):
+                return False
+            event_type = str(row["event_type"])
+            payload = self._decode_action_payload(event_type, row["payload_blob"])
+            request_hash = self._decode_request_hash(row["request_hash"])
+            if (
+                not request_hash
+                or self._encode_action_payload(event_type, payload) != row["payload_blob"]
+                or self._encode_request_hash(request_hash) != row["request_hash"]
+            ):
+                return False
+            digest = self._event_hash_v2(
+                previous_hash, int(row["sequence"]), int(row["tick"]), event_type,
+                self._canonical_json(payload), row["accepted"], row["response_json"],
+                self._canonical_json(trades),
+            )
+            return self._action_hash_v3(
+                digest, run_id, participant_id, action_id, request_hash
+            ) == actual
+        except (StorageError, TypeError, ValueError, OverflowError):
+            return False
+
+    def _matches_event_hash(
+        self, row: sqlite3.Row | dict[str, Any], run_id: str, previous_hash: bytes | None,
+        trades: list[dict[str, object]],
+    ) -> bool:
+        """Shared exact legacy/compact event-hash contract for V8 and V9 readers."""
+        sequence = int(row["sequence"])
+        # Older schema-v2/v3 rows stored this redundant value. Verify it
+        # when present; new rows omit it and derive it from the prior hash.
+        stored_previous = (
+            None if row["previous_hash"] is None else bytes(row["previous_hash"])
+        )
+        if stored_previous is not None and stored_previous != previous_hash:
+            return False
+
+        event_type = str(row["event_type"])
+        accepted = None if row["accepted"] is None else int(row["accepted"])
+        is_action = event_type in {"submit_order", "cancel_order"}
+        if not is_action and trades:
+            return False
+
+        if int(row["hash_version"]) == 1:
+            expected = self._event_hash(
+                previous_hash,
+                sequence,
+                int(row["tick"]),
+                event_type,
+                str(row["payload_json"]),
+                accepted,
+                row["response_json"],
+            )
+        elif int(row["hash_version"]) in (2, 3, 4):
+            trades_json = (self._canonical_json(trades) if trades else "[]") if is_action else None
+            hash_version = int(row["hash_version"])
+            if hash_version == 4:
+                payload_blob = row["payload_blob"]
+                request_hash_blob = row["request_hash"]
+                if (
+                    not is_action
+                    or row["payload_json"] != ""
+                    or not isinstance(payload_blob, bytes)
+                    or not payload_blob
+                    or not isinstance(request_hash_blob, bytes)
+                ):
+                    return False
+                try:
+                    response_json = self._decode_response_json(row["response_json"])
+                except (StorageError, TypeError, ValueError):
+                    return False
+                expected = self._action_hash_v4(
+                    self._event_hash_compact_v4(
+                        previous_hash, sequence, int(row["tick"]), event_type,
+                        payload_blob, accepted, response_json, trades_json
+                    ),
+                    run_id, row["participant_id"], row["action_id"],
+                    request_hash_blob,
+                )
+            else:
+                payload_json = str(row["payload_json"])
+                expected = self._event_hash_v2(
+                    previous_hash,
+                    sequence,
+                    int(row["tick"]),
+                    event_type,
+                    payload_json,
+                    accepted,
+                    row["response_json"],
+                    trades_json,
+                )
+                if hash_version == 3:
+                    request_hash_value = self._decode_request_hash(row["request_hash"])
+                    if (
+                        not is_action
+                        or not isinstance(row["participant_id"], str)
+                        or not row["participant_id"]
+                        or not isinstance(row["action_id"], str)
+                        or not row["action_id"]
+                        or not isinstance(request_hash_value, str)
+                        or not request_hash_value
+                    ):
+                        return False
+                    expected = self._action_hash_v3(
+                        expected, run_id, row["participant_id"],
+                        row["action_id"], request_hash_value,
+                    )
+        else:
+            return False
+
+        actual = bytes(row["event_hash"])
+        if expected != actual:
+            # Early schema-v6 builds used hash_version=4 with the
+            # v3 logical JSON hash, before compact byte hashing.
+            # Only the original canonical representation qualifies.
+            if int(row["hash_version"]) != 4 or not self._legacy_compact_hash_matches(
+                row, run_id, previous_hash, trades, actual
+            ):
+                return False
+        return True
+
     def verify_hash_chain(self, run_id: str) -> bool:
+        input_bytes = 0
+        if stage_profile_active() and self.path != ":memory:":
+            try:
+                input_bytes = Path(self.path).stat().st_size
+            except OSError:
+                pass
+        with profile_stage("hash_verification") as sample:
+            if sample is not None:
+                sample.input_bytes = input_bytes
+            valid = self._verify_hash_chain(run_id)
+            if sample is not None:
+                sample.output_bytes = 0
+            return valid
+
+    def _verify_hash_chain(self, run_id: str) -> bool:
         """Verify the timeline, normalized fills, and local committed head."""
         with self._lock:
             self._ensure_open()
@@ -1084,91 +1328,9 @@ class SQLiteStore:
                     trades.append(self._trade_record(next_trade))
                     next_trade = trade_cursor.fetchone()
 
-                # Older schema-v2/v3 rows stored this redundant value. Verify it
-                # when present; new rows omit it and derive it from the prior hash.
-                stored_previous = (
-                    None if row["previous_hash"] is None else bytes(row["previous_hash"])
-                )
-                if stored_previous is not None and stored_previous != previous_hash:
+                if not self._matches_event_hash(row, run_id, previous_hash, trades):
                     return False
-
-                event_type = str(row["event_type"])
-                accepted = None if row["accepted"] is None else int(row["accepted"])
-                is_action = event_type in {"submit_order", "cancel_order"}
-                if not is_action and trades:
-                    return False
-
-                if int(row["hash_version"]) == 1:
-                    expected = self._event_hash(
-                        previous_hash,
-                        sequence,
-                        int(row["tick"]),
-                        event_type,
-                        str(row["payload_json"]),
-                        accepted,
-                        row["response_json"],
-                    )
-                elif int(row["hash_version"]) in (2, 3, 4):
-                    trades_json = self._canonical_json(trades) if is_action else None
-                    hash_version = int(row["hash_version"])
-                    if hash_version == 4:
-                        payload_blob = row["payload_blob"]
-                        request_hash_blob = row["request_hash"]
-                        if (
-                            not is_action
-                            or row["payload_json"] != ""
-                            or not isinstance(payload_blob, bytes)
-                            or not payload_blob
-                            or not isinstance(request_hash_blob, bytes)
-                        ):
-                            return False
-                        try:
-                            response_json = self._decode_response_json(row["response_json"])
-                        except (StorageError, TypeError, ValueError):
-                            return False
-                        expected = self._action_hash_v4(
-                            self._event_hash_compact_v4(
-                                previous_hash, sequence, int(row["tick"]), event_type,
-                                payload_blob, accepted, response_json, trades_json
-                            ),
-                            run_id, row["participant_id"], row["action_id"],
-                            request_hash_blob,
-                        )
-                    else:
-                        payload_json = str(row["payload_json"])
-                        expected = self._event_hash_v2(
-                            previous_hash,
-                            sequence,
-                            int(row["tick"]),
-                            event_type,
-                            payload_json,
-                            accepted,
-                            row["response_json"],
-                            trades_json,
-                        )
-                        if hash_version == 3:
-                            request_hash_value = self._decode_request_hash(row["request_hash"])
-                            if (
-                                not is_action
-                                or not isinstance(row["participant_id"], str)
-                                or not row["participant_id"]
-                                or not isinstance(row["action_id"], str)
-                                or not row["action_id"]
-                                or not isinstance(request_hash_value, str)
-                                or not request_hash_value
-                            ):
-                                return False
-                            expected = self._action_hash_v3(
-                                expected, run_id, row["participant_id"],
-                                row["action_id"], request_hash_value,
-                            )
-                else:
-                    return False
-
-                actual = bytes(row["event_hash"])
-                if expected != actual:
-                    return False
-                previous_hash = actual
+                previous_hash = bytes(row["event_hash"])
 
             return (
                 next_trade is None
@@ -1176,6 +1338,36 @@ class SQLiteStore:
                 and int(anchor["head_sequence"]) == expected_sequence - 1
                 and anchor["head_hash"] == previous_hash
             )
+
+    def verify_hash_chain_with_events(
+        self,
+        run_id: str,
+        event_visitor: Callable[[dict[str, object]], None],
+        *,
+        through_sequence: int | None = None,
+    ) -> bool:
+        """Verify evidence, then visit a bounded prefix while holding the store lock.
+
+        Storage adapters with a fused verifier can override this to reuse the
+        verified scan. The base SQLite implementation preserves the same
+        snapshot boundary by holding its lock across verification and iteration.
+        """
+        if through_sequence is not None and (
+            type(through_sequence) is not int or through_sequence < 0
+        ):
+            raise ValueError("verified event prefix must be a non-negative sequence")
+        with self._lock:
+            self._ensure_open()
+            if not self.verify_hash_chain(run_id):
+                return False
+            for event in self.iter_timeline(run_id):
+                if (
+                    through_sequence is not None
+                    and cast(int, event["sequence"]) > through_sequence
+                ):
+                    break
+                event_visitor(event)
+            return True
 
     def database_stats(self) -> dict[str, int | str]:
         with self._lock:
@@ -1294,9 +1486,7 @@ class SQLiteStore:
 
     @staticmethod
     def _canonical_json(value: Mapping[str, object] | Sequence[object]) -> str:
-        return json.dumps(
-            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
-        )
+        return _CANONICAL_ENCODER.encode(value)
 
     @staticmethod
     def _now() -> str:
@@ -1305,7 +1495,11 @@ class SQLiteStore:
     @staticmethod
     def _timeline_now() -> str:
         """Compact ISO-8601 basic UTC timestamp for append-only timeline rows."""
-        return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        now = datetime.now(UTC)
+        return (
+            f"{now.year:04d}{now.month:02d}{now.day:02d}T"
+            f"{now.hour:02d}{now.minute:02d}{now.second:02d}Z"
+        )
 
     @staticmethod
     def _encode_request_hash(value: str) -> bytes:
@@ -1397,7 +1591,7 @@ class SQLiteStore:
         for key, flag in (("price_ticks", 0x10), ("quantity", 0x20)):
             if key in payload:
                 value = payload[key]
-                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**63:
                     return b"\x00" + cls._canonical_json(payload).encode("utf-8")
                 flags |= flag
                 body.extend(cls._encode_uvarint(value))
@@ -1495,20 +1689,44 @@ class SQLiteStore:
         return canonical
 
     @classmethod
-    def _decode_response_json(cls, stored: object) -> str:
-        """Rebuild the exact canonical JSON used by the existing v4 hash."""
-        if isinstance(stored, str):
-            return stored
+    def _decode_compact_revision(cls, stored: object) -> int:
         if not isinstance(stored, bytes) or stored[:1] != b"\x01":
             raise StorageError("unsupported compact receipt encoding")
         revision, end = cls._decode_uvarint(memoryview(stored), 1)
         if end != len(stored) or (end > 2 and stored[-1] == 0):
             raise StorageError("noncanonical compact receipt encoding")
-        return f'{{"market_revision":{revision}}}'
+        return revision
 
-    @staticmethod
+    @classmethod
+    def _decode_response_value(cls, stored: object) -> object:
+        if stored is None:
+            return None
+        if isinstance(stored, bytes):
+            return {"market_revision": cls._decode_compact_revision(stored)}
+        return json.loads(cls._decode_response_json(stored))
+
+    @classmethod
+    def _decode_response_json(cls, stored: object) -> str:
+        """Rebuild the exact canonical JSON used by the existing v4 hash."""
+        if isinstance(stored, str):
+            return stored
+        return f'{{"market_revision":{cls._decode_compact_revision(stored)}}}'
+
+    def _timeline_event_inserted(
+        self, run_id: str, sequence: int, event_hash: bytes,
+    ) -> None:
+        """Hook for transaction-scoped writers that track their own appends."""
+        del run_id, sequence, event_hash
+
+    def _stage_group_action(
+        self, timeline_values: tuple[object, ...], trades: Sequence[Mapping[str, object]],
+    ) -> bool:
+        """Optional hook for a transaction-scoped action buffer."""
+        del timeline_values, trades
+        return False
+
     def _next_timeline_position(
-        connection: sqlite3.Connection, run_id: str, expected_head: int | None = None
+        self, connection: sqlite3.Connection, run_id: str, expected_head: int | None = None
     ) -> tuple[int, bytes | None]:
         """Read the next sequence and previous hash with one primary-key lookup."""
         row = connection.execute(
@@ -1608,9 +1826,19 @@ class SQLiteStore:
         request_hash_blob: bytes,
     ) -> bytes:
         """Bind action identity and the compact request fingerprint bytes."""
-        identity = SQLiteStore._canonical_json(
-            [run_id, participant_id, action_id]
-        ).encode("utf-8")
+        # The hot path is a fixed JSON array of three strings. Reuse the
+        # standard C string escaper (same Unicode/control escaping) rather
+        # than instantiate a general JSON traversal. Retain the old path for
+        # non-string legacy values and malformed evidence.
+        if type(run_id) is str and type(participant_id) is str and type(action_id) is str:
+            identity = (
+                "[" + encode_basestring(run_id) + "," + encode_basestring(participant_id)
+                + "," + encode_basestring(action_id) + "]"
+            ).encode("utf-8")
+        else:
+            identity = SQLiteStore._canonical_json(
+                [run_id, participant_id, action_id]
+            ).encode("utf-8")
         return sha256(
             b"marketworld-action-v4\x00" + event_digest + identity
             + b"\x00" + request_hash_blob

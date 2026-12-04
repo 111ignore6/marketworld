@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from threading import RLock
 from typing import Literal
 
-from marketworld.market.accounting import AccountState, JournalEntry
+from marketworld.market.accounting import AccountState, JournalEntry, OrderReservation
 from marketworld.market.exchange import Cancellation, Exchange
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Order, Trade
@@ -174,6 +174,10 @@ class Market:
     def account(self, participant_id: str) -> AccountState:
         with self._lock:
             return self._exchange.account(participant_id)
+
+    def own_order(self, participant_id: str, order_id: str) -> OrderReservation | None:
+        with self._lock:
+            return self._exchange.own_order(participant_id, order_id)
 
     def value_portfolio(self, participant_id: str) -> PortfolioValuation:
         """Value settled resources atomically at the current market revision.

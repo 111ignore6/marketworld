@@ -1,0 +1,60 @@
+{
+  "schema": "marketworld-sealed-codec-screen-v1",
+  "source": "caller-specified synthetic V13 research database",
+  "source_sha256": "7681580c61adcdee7aae464269d1abbf0df95a2ac3d6b1ad217453a6f349b493",
+  "source_database_bytes": 1351680,
+  "source_block_codec": "zstd-19",
+  "sealed_blocks": 11,
+  "compressed_payloads": 21,
+  "raw_payload_bytes": 1177925,
+  "raw_payload_memory_budget_bytes": 268435456,
+  "source_compressed_payload_bytes": 822311,
+  "zstd19_recompressed_payload_bytes": 822311,
+  "repeats": 3,
+  "software_versions": {
+    "zstandard": "0.25.0"
+  },
+  "methods": {
+    "zstd19": {
+      "payload_bytes": 822311,
+      "repeat_payload_bytes": [
+        822311,
+        822311,
+        822311
+      ],
+      "median_encode_seconds": 0.13962410000385717,
+      "median_decode_seconds": 0.0006195000023581088,
+      "exact_round_trip": true,
+      "payload_saving_vs_zstd19": 0.0,
+      "projected_database_bytes_at_fixed_overhead": 1351680
+    },
+    "zstd22": {
+      "payload_bytes": 818057,
+      "repeat_payload_bytes": [
+        818057,
+        818057,
+        818057
+      ],
+      "median_encode_seconds": 0.16275730001507327,
+      "median_decode_seconds": 0.000597400008700788,
+      "exact_round_trip": true,
+      "payload_saving_vs_zstd19": 0.005173225215277431,
+      "projected_database_bytes_at_fixed_overhead": 1347426
+    },
+    "xz9_extreme": {
+      "payload_bytes": 830764,
+      "repeat_payload_bytes": [
+        830764,
+        830764,
+        830764
+      ],
+      "median_encode_seconds": 0.5402901999768801,
+      "median_decode_seconds": 0.01644889998715371,
+      "exact_round_trip": true,
+      "payload_saving_vs_zstd19": -0.010279565760399654,
+      "projected_database_bytes_at_fixed_overhead": 1360133
+    }
+  },
+  "source_unchanged": true,
+  "scope": "Bounded lossless codec screen over validated V13 sealed payloads; not a persisted database rebuild or end-to-end recovery benchmark."
+}

@@ -1,0 +1,37 @@
+name: batch-lookup-compare
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/batch-lookup-compare.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.batch_lookup_compare --workdir runtime/batch-lookup
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: batch-lookup-${{ matrix.os }}
+          retention-days: 7
+          path: runtime/batch-lookup/batch-lookup.json

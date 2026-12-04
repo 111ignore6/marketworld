@@ -1,0 +1,515 @@
+{
+  "schema": "marketworld-checkpoint-history-focused-v1",
+  "generated_at_utc": "2026-12-04T14:08:00Z",
+  "workload": "100k durable actions / resting / long identifiers / Zstd 5",
+  "durability": "SQLite DELETE journal / FULL synchronous",
+  "order": "default (54009), candidate (54009), candidate (70a1fae), default (70a1fae)",
+  "source_head_hash": "2aa9d04d090dab095838b237cc94b3f9526ba70e8712f7e0967823f52f8055d0",
+  "reports": [
+    {
+      "run_id": "47342604178",
+      "code_commit": "54009bed365877aa948d6da7e89ed12686eb0751",
+      "checkpoint_layout": "default",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+      "source_head_hash": "2aa9d04d090dab095838b237cc94b3f9526ba70e8712f7e0967823f52f8055d0",
+      "v8_file_family_bytes": 72265728,
+      "peak_rss_bytes": 535617536,
+      "sampled_workspace_peak_bytes": 158355450,
+      "source_bytes_unchanged": true,
+      "exact_semantic_evidence_match": true,
+      "arms": {
+        "v14": {
+          "file_family_bytes": 30097408,
+          "reduction_percent_vs_v8": 58.3518,
+          "write_seconds": 16.482157728999937,
+          "write_actions_per_second": 6067.166789943561,
+          "online_seal_seconds": 20.19147544100008,
+          "independent_recovery_seconds": 9.586570484000049,
+          "group_commit_latency_ms": {
+            "p50": 36.93351099997244,
+            "p95": 85.99225100005015,
+            "p99": 141.7904040000053,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": {
+            "index:sqlite_autoindex_participants_1": 4096,
+            "index:sqlite_autoindex_timeline_2": 4096,
+            "table:action_trades": 4096,
+            "table:archived_runs": 4096,
+            "table:checkpoints": 16224256,
+            "table:participants": 4096,
+            "table:runs": 4096,
+            "table:sealed_blocks": 13242368,
+            "table:sealed_locator_kway_config": 4096,
+            "table:sealed_locator_kway_segments": 544768,
+            "table:sealed_prefix": 4096,
+            "table:timeline": 4096
+          }
+        },
+        "v16": {
+          "file_family_bytes": 30957568,
+          "reduction_percent_vs_v8": 57.1615,
+          "write_seconds": 16.78905087599992,
+          "write_actions_per_second": 5956.262848839822,
+          "online_seal_seconds": 14.507486250000056,
+          "independent_recovery_seconds": 8.912324098999989,
+          "group_commit_latency_ms": {
+            "p50": 31.114566999974613,
+            "p95": 110.90332899999567,
+            "p99": 212.08855500003665,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": {
+            "index:sqlite_autoindex_participants_1": 4096,
+            "index:sqlite_autoindex_timeline_2": 4096,
+            "table:action_trades": 4096,
+            "table:archived_runs": 4096,
+            "table:checkpoints": 16224256,
+            "table:participants": 4096,
+            "table:runs": 4096,
+            "table:sealed_action_fingerprint_single": 1404928,
+            "table:sealed_blocks": 13242368,
+            "table:sealed_prefix": 4096,
+            "table:timeline": 4096
+          }
+        }
+      }
+    },
+    {
+      "run_id": "47342604178",
+      "code_commit": "54009bed365877aa948d6da7e89ed12686eb0751",
+      "checkpoint_layout": "default",
+      "platform": "Windows-2025Server-10.0.26100-SP0",
+      "source_head_hash": "2aa9d04d090dab095838b237cc94b3f9526ba70e8712f7e0967823f52f8055d0",
+      "v8_file_family_bytes": 72265728,
+      "peak_rss_bytes": 2062581760,
+      "sampled_workspace_peak_bytes": 127388111,
+      "source_bytes_unchanged": true,
+      "exact_semantic_evidence_match": true,
+      "arms": {
+        "v14": {
+          "file_family_bytes": 30097408,
+          "reduction_percent_vs_v8": 58.3518,
+          "write_seconds": 16.363174500000014,
+          "write_actions_per_second": 6111.283602090775,
+          "online_seal_seconds": 21.081731599999955,
+          "independent_recovery_seconds": 10.61200100000002,
+          "group_commit_latency_ms": {
+            "p50": 39.80250000000751,
+            "p95": 50.87709999997969,
+            "p99": 123.11590000001615,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": null
+        },
+        "v16": {
+          "file_family_bytes": 30957568,
+          "reduction_percent_vs_v8": 57.1615,
+          "write_seconds": 14.278794999999946,
+          "write_actions_per_second": 7003.392092960252,
+          "online_seal_seconds": 16.193611900000008,
+          "independent_recovery_seconds": 9.845668299999943,
+          "group_commit_latency_ms": {
+            "p50": 34.8313999999732,
+            "p95": 41.07829999998103,
+            "p99": 129.54880000000912,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": null
+        }
+      }
+    },
+    {
+      "run_id": "47344175272",
+      "code_commit": "54009bed365877aa948d6da7e89ed12686eb0751",
+      "checkpoint_layout": "lab-reservation-history-v1",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+      "source_head_hash": "2aa9d04d090dab095838b237cc94b3f9526ba70e8712f7e0967823f52f8055d0",
+      "v8_file_family_bytes": 72265728,
+      "peak_rss_bytes": 534515712,
+      "sampled_workspace_peak_bytes": 141665387,
+      "source_bytes_unchanged": true,
+      "exact_semantic_evidence_match": true,
+      "arms": {
+        "v14": {
+          "file_family_bytes": 18550784,
+          "reduction_percent_vs_v8": 74.3298,
+          "write_seconds": 18.116477318999955,
+          "write_actions_per_second": 5519.8368998107235,
+          "online_seal_seconds": 25.69790149100004,
+          "independent_recovery_seconds": 13.032379520000006,
+          "group_commit_latency_ms": {
+            "p50": 44.14065800000344,
+            "p95": 55.35363500001722,
+            "p99": 119.14360000002944,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": false,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": {
+            "index:sqlite_autoindex_participants_1": 4096,
+            "index:sqlite_autoindex_timeline_2": 4096,
+            "table:action_trades": 4096,
+            "table:archived_runs": 4096,
+            "table:checkpoints": 4689920,
+            "table:participants": 4096,
+            "table:runs": 4096,
+            "table:sealed_blocks": 13242368,
+            "table:sealed_locator_kway_config": 4096,
+            "table:sealed_locator_kway_segments": 544768,
+            "table:sealed_prefix": 4096,
+            "table:timeline": 4096
+          }
+        },
+        "v16": {
+          "file_family_bytes": 30957568,
+          "reduction_percent_vs_v8": 57.1615,
+          "write_seconds": 14.351324548000036,
+          "write_actions_per_second": 6967.997947892255,
+          "online_seal_seconds": 17.647288024999966,
+          "independent_recovery_seconds": 11.784568004999983,
+          "group_commit_latency_ms": {
+            "p50": 34.550993999999946,
+            "p95": 37.28288599998564,
+            "p99": 108.15652599998771,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": {
+            "index:sqlite_autoindex_participants_1": 4096,
+            "index:sqlite_autoindex_timeline_2": 4096,
+            "table:action_trades": 4096,
+            "table:archived_runs": 4096,
+            "table:checkpoints": 16224256,
+            "table:participants": 4096,
+            "table:runs": 4096,
+            "table:sealed_action_fingerprint_single": 1404928,
+            "table:sealed_blocks": 13242368,
+            "table:sealed_prefix": 4096,
+            "table:timeline": 4096
+          }
+        }
+      }
+    },
+    {
+      "run_id": "47344175272",
+      "code_commit": "54009bed365877aa948d6da7e89ed12686eb0751",
+      "checkpoint_layout": "lab-reservation-history-v1",
+      "platform": "Windows-2025Server-10.0.26100-SP0",
+      "source_head_hash": "2aa9d04d090dab095838b237cc94b3f9526ba70e8712f7e0967823f52f8055d0",
+      "v8_file_family_bytes": 72265728,
+      "peak_rss_bytes": 2071678976,
+      "sampled_workspace_peak_bytes": 124055776,
+      "source_bytes_unchanged": true,
+      "exact_semantic_evidence_match": true,
+      "arms": {
+        "v14": {
+          "file_family_bytes": 18550784,
+          "reduction_percent_vs_v8": 74.3298,
+          "write_seconds": 29.635396800000194,
+          "write_actions_per_second": 3374.343211088685,
+          "online_seal_seconds": 31.43126189999998,
+          "independent_recovery_seconds": 15.296881999999982,
+          "group_commit_latency_ms": {
+            "p50": 71.41199999989567,
+            "p95": 99.13300000005165,
+            "p99": 155.90029999998478,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": false,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": null
+        },
+        "v16": {
+          "file_family_bytes": 30957568,
+          "reduction_percent_vs_v8": 57.1615,
+          "write_seconds": 24.196376600000008,
+          "write_actions_per_second": 4132.850205348514,
+          "online_seal_seconds": 22.218278199999872,
+          "independent_recovery_seconds": 13.671404399999915,
+          "group_commit_latency_ms": {
+            "p50": 61.10439999997652,
+            "p95": 72.69959999996445,
+            "p99": 167.98310000001493,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": null
+        }
+      }
+    },
+    {
+      "run_id": "47346416571",
+      "code_commit": "70a1fae738e90207568bda8fef0090da0cfe261c",
+      "checkpoint_layout": "lab-reservation-history-v1",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+      "source_head_hash": "2aa9d04d090dab095838b237cc94b3f9526ba70e8712f7e0967823f52f8055d0",
+      "v8_file_family_bytes": 72265728,
+      "peak_rss_bytes": 534511616,
+      "sampled_workspace_peak_bytes": 141665399,
+      "source_bytes_unchanged": true,
+      "exact_semantic_evidence_match": true,
+      "arms": {
+        "v14": {
+          "file_family_bytes": 18550784,
+          "reduction_percent_vs_v8": 74.3298,
+          "write_seconds": 17.83782184000006,
+          "write_actions_per_second": 5606.065633852057,
+          "online_seal_seconds": 25.590042360999973,
+          "independent_recovery_seconds": 13.045085469000014,
+          "group_commit_latency_ms": {
+            "p50": 43.23268799998914,
+            "p95": 53.37714700004881,
+            "p99": 111.44574999997303,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": false,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": {
+            "index:sqlite_autoindex_participants_1": 4096,
+            "index:sqlite_autoindex_timeline_2": 4096,
+            "table:action_trades": 4096,
+            "table:archived_runs": 4096,
+            "table:checkpoints": 4689920,
+            "table:participants": 4096,
+            "table:runs": 4096,
+            "table:sealed_blocks": 13242368,
+            "table:sealed_locator_kway_config": 4096,
+            "table:sealed_locator_kway_segments": 544768,
+            "table:sealed_prefix": 4096,
+            "table:timeline": 4096
+          }
+        },
+        "v16": {
+          "file_family_bytes": 30957568,
+          "reduction_percent_vs_v8": 57.1615,
+          "write_seconds": 14.420990205000123,
+          "write_actions_per_second": 6934.336587048472,
+          "online_seal_seconds": 17.890508147999924,
+          "independent_recovery_seconds": 11.67738073999999,
+          "group_commit_latency_ms": {
+            "p50": 34.5569290000185,
+            "p95": 38.44124599999077,
+            "p99": 98.18795500001443,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": {
+            "index:sqlite_autoindex_participants_1": 4096,
+            "index:sqlite_autoindex_timeline_2": 4096,
+            "table:action_trades": 4096,
+            "table:archived_runs": 4096,
+            "table:checkpoints": 16224256,
+            "table:participants": 4096,
+            "table:runs": 4096,
+            "table:sealed_action_fingerprint_single": 1404928,
+            "table:sealed_blocks": 13242368,
+            "table:sealed_prefix": 4096,
+            "table:timeline": 4096
+          }
+        }
+      }
+    },
+    {
+      "run_id": "47346416571",
+      "code_commit": "70a1fae738e90207568bda8fef0090da0cfe261c",
+      "checkpoint_layout": "lab-reservation-history-v1",
+      "platform": "Windows-2025Server-10.0.26100-SP0",
+      "source_head_hash": "2aa9d04d090dab095838b237cc94b3f9526ba70e8712f7e0967823f52f8055d0",
+      "v8_file_family_bytes": 72265728,
+      "peak_rss_bytes": 2068385792,
+      "sampled_workspace_peak_bytes": 128098955,
+      "source_bytes_unchanged": true,
+      "exact_semantic_evidence_match": true,
+      "arms": {
+        "v14": {
+          "file_family_bytes": 18550784,
+          "reduction_percent_vs_v8": 74.3298,
+          "write_seconds": 22.68750640000019,
+          "write_actions_per_second": 4407.712255234854,
+          "online_seal_seconds": 27.637351599999874,
+          "independent_recovery_seconds": 14.95083539999996,
+          "group_commit_latency_ms": {
+            "p50": 55.77370000003157,
+            "p95": 70.446899999979,
+            "p99": 118.77149999997982,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": false,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": null
+        },
+        "v16": {
+          "file_family_bytes": 30957568,
+          "reduction_percent_vs_v8": 57.1615,
+          "write_seconds": 20.978662700000086,
+          "write_actions_per_second": 4766.748073031346,
+          "online_seal_seconds": 21.311002799999983,
+          "independent_recovery_seconds": 12.876576399999976,
+          "group_commit_latency_ms": {
+            "p50": 51.78360000002158,
+            "p95": 68.5711999999512,
+            "p99": 141.64959999993698,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": null
+        }
+      }
+    },
+    {
+      "run_id": "47348473576",
+      "code_commit": "70a1fae738e90207568bda8fef0090da0cfe261c",
+      "checkpoint_layout": "default",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+      "source_head_hash": "2aa9d04d090dab095838b237cc94b3f9526ba70e8712f7e0967823f52f8055d0",
+      "v8_file_family_bytes": 72265728,
+      "peak_rss_bytes": 535777280,
+      "sampled_workspace_peak_bytes": 158355444,
+      "source_bytes_unchanged": true,
+      "exact_semantic_evidence_match": true,
+      "arms": {
+        "v14": {
+          "file_family_bytes": 30097408,
+          "reduction_percent_vs_v8": 58.3518,
+          "write_seconds": 10.017829452999962,
+          "write_actions_per_second": 9982.2022793624,
+          "online_seal_seconds": 13.920250948999978,
+          "independent_recovery_seconds": 6.770050738999998,
+          "group_commit_latency_ms": {
+            "p50": 22.339716000004728,
+            "p95": 30.40820499998631,
+            "p99": 86.1378509999895,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": {
+            "index:sqlite_autoindex_participants_1": 4096,
+            "index:sqlite_autoindex_timeline_2": 4096,
+            "table:action_trades": 4096,
+            "table:archived_runs": 4096,
+            "table:checkpoints": 16224256,
+            "table:participants": 4096,
+            "table:runs": 4096,
+            "table:sealed_blocks": 13242368,
+            "table:sealed_locator_kway_config": 4096,
+            "table:sealed_locator_kway_segments": 544768,
+            "table:sealed_prefix": 4096,
+            "table:timeline": 4096
+          }
+        },
+        "v16": {
+          "file_family_bytes": 30957568,
+          "reduction_percent_vs_v8": 57.1615,
+          "write_seconds": 7.766139874999993,
+          "write_actions_per_second": 12876.409852198301,
+          "online_seal_seconds": 9.747135641000028,
+          "independent_recovery_seconds": 6.2186238520000074,
+          "group_commit_latency_ms": {
+            "p50": 17.505983999996033,
+            "p95": 21.268305999996073,
+            "p99": 90.95856400000457,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": {
+            "index:sqlite_autoindex_participants_1": 4096,
+            "index:sqlite_autoindex_timeline_2": 4096,
+            "table:action_trades": 4096,
+            "table:archived_runs": 4096,
+            "table:checkpoints": 16224256,
+            "table:participants": 4096,
+            "table:runs": 4096,
+            "table:sealed_action_fingerprint_single": 1404928,
+            "table:sealed_blocks": 13242368,
+            "table:sealed_prefix": 4096,
+            "table:timeline": 4096
+          }
+        }
+      }
+    },
+    {
+      "run_id": "47348473576",
+      "code_commit": "70a1fae738e90207568bda8fef0090da0cfe261c",
+      "checkpoint_layout": "default",
+      "platform": "Windows-2025Server-10.0.26100-SP0",
+      "source_head_hash": "2aa9d04d090dab095838b237cc94b3f9526ba70e8712f7e0967823f52f8055d0",
+      "v8_file_family_bytes": 72265728,
+      "peak_rss_bytes": 2069155840,
+      "sampled_workspace_peak_bytes": 128098966,
+      "source_bytes_unchanged": true,
+      "exact_semantic_evidence_match": true,
+      "arms": {
+        "v14": {
+          "file_family_bytes": 30097408,
+          "reduction_percent_vs_v8": 58.3518,
+          "write_seconds": 26.776486199999795,
+          "write_actions_per_second": 3734.6199666781063,
+          "online_seal_seconds": 27.766216899999904,
+          "independent_recovery_seconds": 13.508761499999991,
+          "group_commit_latency_ms": {
+            "p50": 65.07460000000265,
+            "p95": 88.4988999999905,
+            "p99": 170.18610000002354,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": null
+        },
+        "v16": {
+          "file_family_bytes": 30957568,
+          "reduction_percent_vs_v8": 57.1615,
+          "write_seconds": 21.624431899999877,
+          "write_actions_per_second": 4624.3989420133885,
+          "online_seal_seconds": 21.51586080000004,
+          "independent_recovery_seconds": 12.563348399999995,
+          "group_commit_latency_ms": {
+            "p50": 54.17880000004516,
+            "p95": 66.7899000000034,
+            "p99": 117.37119999997958,
+            "samples": 395
+          },
+          "exact_raw_evidence_match": true,
+          "exact_semantic_evidence_match": true,
+          "exact_independent_v8_state_match": true,
+          "sqlite_object_page_bytes": null
+        }
+      }
+    }
+  ],
+  "notes": [
+    "Synthetic workload only.",
+    "V14 candidate checkpoint marker changes make raw evidence equality false by design; semantic evidence, candidate-chain verification, independent state and source immutability remain strict requirements.",
+    "Top-level peak RSS includes source generation and is not candidate-specific. Windows SQLite dbstat is unavailable and remains null."
+  ]
+}

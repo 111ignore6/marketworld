@@ -432,8 +432,14 @@ def test_v7_schema_omits_unused_secondary_indexes_and_reports_page_usage(tmp_pat
     assert "timeline_by_tick" not in timeline_indexes
     assert "trades_by_instrument" not in trade_indexes
     object_bytes = store.storage_object_bytes()
-    assert "timeline" in object_bytes
-    assert "action_trades" in object_bytes
+    dbstat = bool(store._connection.execute(
+        "SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')"
+    ).fetchone()[0])
+    if dbstat:
+        assert "timeline" in object_bytes
+        assert "action_trades" in object_bytes
+    else:
+        assert object_bytes == {}
     assert "timeline_by_tick" not in object_bytes
     assert "trades_by_instrument" not in object_bytes
     store.close()
@@ -612,3 +618,98 @@ def test_invalid_compact_receipt_fails_closed(tmp_path, bad: bytes) -> None:
         connection.execute("UPDATE timeline SET response_json = ? WHERE sequence = 2", (bad,))
     assert not store.verify_hash_chain("run-1")
     store.close()
+
+
+def test_legacy_semantic_v4_and_current_compact_chain(tmp_path) -> None:
+    store = make_store(tmp_path)
+    payload = {"order_id": "legacy-订单"}
+    response = {"market_revision": 1}
+    sequence = store.record_action(
+        "run-1", "buyer", "legacy", "submit_order", 0,
+        "fingerprint", payload, True, response,
+    )
+    previous = store._connection.execute(
+        "SELECT event_hash FROM timeline WHERE sequence=1"
+    ).fetchone()[0]
+    # Formula verified against historical writer 20590925.
+    canonical = store._canonical_json(response)
+    digest = store._action_hash_v3(
+        store._event_hash_v2(
+            previous, sequence, 0, "submit_order", store._canonical_json(payload),
+            1, canonical, "[]",
+        ),
+        "run-1", "buyer", "legacy", "fingerprint",
+    )
+    with store.transaction() as db:
+        db.execute("UPDATE timeline SET response_json=?, event_hash=? WHERE sequence=?",
+                   (canonical, digest, sequence))
+        db.execute("UPDATE runs SET head_hash=? WHERE run_id='run-1'", (digest,))
+    assert store.verify_hash_chain("run-1")
+    store.record_action(
+        "run-1", "buyer", "current", "cancel_order", 0,
+        "new-fingerprint", {"order_id": "legacy-订单"}, True, {"market_revision": 2},
+    )
+    assert store.verify_hash_chain("run-1")
+    assert store.action_record("run-1", "buyer", "legacy")["payload"] == payload
+    with store.transaction() as db:
+        db.execute("UPDATE timeline SET payload_blob=? WHERE sequence=?",
+                   (store._encode_action_payload("submit_order", {"order_id": "changed"}),
+                    sequence))
+    assert not store.verify_hash_chain("run-1")
+    store.close()
+
+
+def test_large_integer_payload_falls_back_to_json() -> None:
+    payload = {"price_ticks": 2**63, "quantity": 2**64}
+    encoded = SQLiteStore._encode_action_payload("submit_order", payload)
+    assert encoded[:1] == b"\x00"
+    assert SQLiteStore._decode_action_payload("submit_order", encoded) == payload
+
+
+@pytest.mark.parametrize("stored", [b"\x01", b"\x01\x80\x00", b"\x02\x01"])
+def test_compact_receipt_decoder_rejects_invalid_bytes(stored: bytes) -> None:
+    from marketworld.storage.sqlite import StorageError
+
+    with pytest.raises(StorageError):
+        SQLiteStore._decode_response_value(stored)
+    with pytest.raises(StorageError):
+        SQLiteStore._decode_response_json(stored)
+
+def test_known_absent_append_preserves_unique_and_head_fences(tmp_path) -> None:
+    from marketworld.storage.sqlite import StaleRunError
+
+    store = make_store(tmp_path)
+    try:
+        args = (
+            "run-1", "buyer", "action-1", "submit_order", 0,
+            "hash-a", {"order_id": "a"}, True, {"market_revision": 1},
+        )
+        head = store.timeline_head_sequence("run-1")
+        with pytest.raises(ValueError, match="expected head"):
+            store.record_action(*args, known_absent=True)
+        sequence = store.record_action(*args, expected_head=head, known_absent=True)
+        assert sequence == head + 1
+        before = store.timeline("run-1")
+        with pytest.raises(StaleRunError):
+            store.record_action(*args, expected_head=head, known_absent=True)
+        with pytest.raises(sqlite3.IntegrityError):
+            store.record_action(*args, expected_head=sequence, known_absent=True)
+        assert store.timeline("run-1") == before
+        assert store.record_action(*args) == sequence
+        assert store.verify_hash_chain("run-1")
+    finally:
+        store.close()
+
+
+def test_revision_receipt_hash_matches_canonical_json(tmp_path) -> None:
+    store = make_store(tmp_path)
+    try:
+        for revision in (0, 127, 128, 2**31, 2**63 - 1):
+            response = {"market_revision": revision}
+            encoded = store._encode_action_response(response, "")
+            assert isinstance(encoded, bytes)
+            assert store._decode_response_json(encoded) == store._canonical_json(response)
+        for revision in (True, -1, 2**63, "1"):
+            assert store._encode_action_response({"market_revision": revision}, "") == ""
+    finally:
+        store.close()

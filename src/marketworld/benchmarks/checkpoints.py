@@ -24,7 +24,6 @@ import sys
 import tempfile
 import time
 import tracemalloc
-import zlib
 from collections.abc import Mapping, Sequence
 from hashlib import sha256
 from pathlib import Path
@@ -38,13 +37,14 @@ from marketworld.participants.service import (
     RunManager,
 )
 from marketworld.runs.experiment import ExperimentConfig, ExperimentRun
+from marketworld.runs.checkpoint import checkpoint_uncompressed_size
 from marketworld.storage.sqlite import SQLiteStore
 
 
 RUN_ID = "checkpoint-profile"
 INSTRUMENT_ID = "MW-CHECKPOINT"
 PRICE_TICKS = 10_000
-PROFILE_VERSION = 9
+PROFILE_VERSION = 10
 
 
 class _TimedSQLiteStore(SQLiteStore):
@@ -96,6 +96,8 @@ def _state_fingerprint(state: dict[str, object]) -> str:
 
 def _peak_rss_bytes() -> int | None:
     """Return this process' peak RSS where the platform exposes it."""
+    if sys.platform == "win32":
+        return None
     try:
         import resource
     except ImportError:
@@ -223,7 +225,10 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
         blob = checkpoint["state_blob"]
         if not isinstance(blob, bytes):
             raise RuntimeError("checkpoint storage did not return a byte blob")
-        uncompressed_bytes = len(zlib.decompress(blob))
+        compression = checkpoint["compression"]
+        if not isinstance(compression, str):
+            raise RuntimeError("checkpoint storage returned an invalid codec label")
+        uncompressed_bytes = checkpoint_uncompressed_size(blob, compression)
 
         suffix_trades = _execute_pairs(
             manager, range(prefix_pairs, pairs), buyer, seller
@@ -248,6 +253,7 @@ def _prepare_database(database_path: Path, pairs: int) -> dict[str, object]:
             "python_traced_peak_bytes": checkpoint_peak_bytes,
             "compressed_bytes": len(blob),
             "uncompressed_bytes": uncompressed_bytes,
+            "compression": compression,
             "compression_ratio": (
                 uncompressed_bytes / len(blob) if blob else None
             ),

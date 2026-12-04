@@ -1,0 +1,184 @@
+{
+  "workload": "matched-source-growth",
+  "actions": 25000,
+  "rounds": 3,
+  "block_rows": 1024,
+  "locator_range_index": {
+    "enabled": true,
+    "build_wall_seconds": 0.005495499994140118,
+    "build_cpu_seconds": 0.015625
+  },
+  "initial_head_sequence": 12505,
+  "initial_sealed_prefix": 6252,
+  "timeline_head_sequence": 25011,
+  "source_generation": {
+    "initial_wall_seconds": 2.0284293000004254,
+    "initial_cpu_seconds": 1.921875,
+    "appended_rounds_wall_seconds": 2.8483998000156134,
+    "appended_rounds_cpu_seconds": 2.734375
+  },
+  "full_verification": {
+    "rounds": [
+      {
+        "through_sequence": 16675,
+        "sync_wall_seconds": 0.2535888999700546,
+        "sync_cpu_seconds": 0.25,
+        "seal_wall_seconds": 0.730528799991589,
+        "seal_cpu_seconds": 0.71875,
+        "sync_appended_rows": 4170
+      },
+      {
+        "through_sequence": 20843,
+        "sync_wall_seconds": 0.37314359995070845,
+        "sync_cpu_seconds": 0.375,
+        "seal_wall_seconds": 0.8671632999903522,
+        "seal_cpu_seconds": 0.84375,
+        "sync_appended_rows": 4168
+      },
+      {
+        "through_sequence": 25011,
+        "sync_wall_seconds": 0.7324041000101715,
+        "sync_cpu_seconds": 0.71875,
+        "seal_wall_seconds": 0.9472986999899149,
+        "seal_cpu_seconds": 0.953125,
+        "sync_appended_rows": 4168
+      }
+    ],
+    "total_sync_and_seal_wall_seconds": 3.904127399902791,
+    "total_sync_and_seal_cpu_seconds": 3.859375
+  },
+  "anchored_verification": {
+    "anchor_bootstrap_wall_seconds": 0.8496156000182964,
+    "anchor_bootstrap_cpu_seconds": 0.84375,
+    "rounds": [
+      {
+        "through_sequence": 16675,
+        "sync_wall_seconds": 0.13446619996102527,
+        "sync_cpu_seconds": 0.125,
+        "seal_wall_seconds": 0.6148753000306897,
+        "seal_cpu_seconds": 0.609375,
+        "sync_appended_rows": 4170,
+        "sync_verified_suffix_rows": 4170,
+        "seal_verified_suffix_rows": 10423
+      },
+      {
+        "through_sequence": 20843,
+        "sync_wall_seconds": 0.1422125999815762,
+        "sync_cpu_seconds": 0.125,
+        "seal_wall_seconds": 0.26370290003251284,
+        "seal_cpu_seconds": 0.25,
+        "sync_appended_rows": 4168,
+        "sync_verified_suffix_rows": 4168,
+        "seal_verified_suffix_rows": 4168
+      },
+      {
+        "through_sequence": 25011,
+        "sync_wall_seconds": 0.2889263999531977,
+        "sync_cpu_seconds": 0.28125,
+        "seal_wall_seconds": 0.4554433000157587,
+        "seal_cpu_seconds": 0.4375,
+        "sync_appended_rows": 4168,
+        "sync_verified_suffix_rows": 4168,
+        "seal_verified_suffix_rows": 4168
+      }
+    ],
+    "total_sync_and_seal_wall_seconds": 1.8996266999747604,
+    "total_sync_and_seal_cpu_seconds": 1.828125,
+    "total_with_bootstrap_wall_seconds": 2.749242299993057,
+    "total_with_bootstrap_cpu_seconds": 2.671875,
+    "final_full_audit_wall_seconds": 4.065630699973553,
+    "final_full_audit_cpu_seconds": 4.078125,
+    "total_with_bootstrap_and_audit_wall_seconds": 6.81487299996661,
+    "full_rounds_vs_anchored_rounds_speedup": 2.0552076889394444,
+    "full_rounds_vs_anchored_with_bootstrap_and_audit_speedup": 0.5728833684680432
+  },
+  "exact_recovered_state_match": true,
+  "equal_final_database_bytes": false,
+  "database_bytes": {
+    "full": 3969024,
+    "anchored": 4730880
+  },
+  "rounds_detail": [
+    {
+      "round": 1,
+      "new_pairs": 2084,
+      "through_sequence": 16675,
+      "full": {
+        "through_sequence": 16675,
+        "sync_wall_seconds": 0.2535888999700546,
+        "sync_cpu_seconds": 0.25,
+        "seal_wall_seconds": 0.730528799991589,
+        "seal_cpu_seconds": 0.71875,
+        "sync_appended_rows": 4170
+      },
+      "anchored": {
+        "through_sequence": 16675,
+        "sync_wall_seconds": 0.13446619996102527,
+        "sync_cpu_seconds": 0.125,
+        "seal_wall_seconds": 0.6148753000306897,
+        "seal_cpu_seconds": 0.609375,
+        "sync_appended_rows": 4170,
+        "sync_verified_suffix_rows": 4170,
+        "seal_verified_suffix_rows": 10423
+      }
+    },
+    {
+      "round": 2,
+      "new_pairs": 2083,
+      "through_sequence": 20843,
+      "anchored": {
+        "through_sequence": 20843,
+        "sync_wall_seconds": 0.1422125999815762,
+        "sync_cpu_seconds": 0.125,
+        "seal_wall_seconds": 0.26370290003251284,
+        "seal_cpu_seconds": 0.25,
+        "sync_appended_rows": 4168,
+        "sync_verified_suffix_rows": 4168,
+        "seal_verified_suffix_rows": 4168
+      },
+      "full": {
+        "through_sequence": 20843,
+        "sync_wall_seconds": 0.37314359995070845,
+        "sync_cpu_seconds": 0.375,
+        "seal_wall_seconds": 0.8671632999903522,
+        "seal_cpu_seconds": 0.84375,
+        "sync_appended_rows": 4168
+      }
+    },
+    {
+      "round": 3,
+      "new_pairs": 2083,
+      "through_sequence": 25011,
+      "full": {
+        "through_sequence": 25011,
+        "sync_wall_seconds": 0.7324041000101715,
+        "sync_cpu_seconds": 0.71875,
+        "seal_wall_seconds": 0.9472986999899149,
+        "seal_cpu_seconds": 0.953125,
+        "sync_appended_rows": 4168
+      },
+      "anchored": {
+        "through_sequence": 25011,
+        "sync_wall_seconds": 0.2889263999531977,
+        "sync_cpu_seconds": 0.28125,
+        "seal_wall_seconds": 0.4554433000157587,
+        "seal_cpu_seconds": 0.4375,
+        "sync_appended_rows": 4168,
+        "sync_verified_suffix_rows": 4168,
+        "seal_verified_suffix_rows": 4168
+      }
+    }
+  ],
+  "notes": [
+    "A live V8 source grows after each paired sync/seal round.",
+    "Full arm runs full suffix sync and full-prefix verification each round.",
+    "Anchored arm checks new source hash suffixes and seals new rows.",
+    "Bootstrap and final audit are separately reported and included in the total.",
+    "Candidate databases are temporary and removed after reporting.",
+    "Wall/CPU timings only; no process RSS or allocated-disk claim."
+  ],
+  "baseline_commit": "d37503e",
+  "candidate_commit": "3a49545",
+  "cpu": "Intel Core i5-13500H",
+  "memory_gib": 16
+}

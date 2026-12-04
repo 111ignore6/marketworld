@@ -5,6 +5,8 @@ import logging
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+from json.encoder import encode_basestring_ascii
+from pathlib import Path
 from secrets import token_urlsafe
 from threading import RLock
 from typing import Any, cast
@@ -15,9 +17,10 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
 from marketworld.runs.checkpoint import (
-    CHECKPOINT_COMPRESSION,
     DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
+    SUPPORTED_CHECKPOINT_COMPRESSIONS,
     CheckpointError,
+    checkpoint_compression,
     decode_checkpoint,
     encode_checkpoint,
     restore_run_state,
@@ -40,8 +43,19 @@ from marketworld.storage.sqlite import (
     StaleRunError,
     StorageError,
 )
+from marketworld.storage.stage_profile import profile_stage
 
 logger = logging.getLogger(__name__)
+
+
+def _canonical_json_scalar(value: object) -> str | None:
+    if value is None:
+        return "null"
+    if type(value) is bool:
+        return "true" if value else "false"
+    if type(value) is int:
+        return str(value)
+    return None
 
 
 class GatewayError(Exception):
@@ -62,6 +76,14 @@ class RunNotFoundError(GatewayError):
 
 class ReceiptNotFoundError(GatewayError):
     """No action receipt exists for the requested action identifier."""
+
+
+class FillFeedUnavailableError(GatewayError):
+    """The durable fill feed requires persistent evidence storage."""
+
+
+class OpenOrderNotFoundError(GatewayError):
+    """No live order belongs to the requesting participant."""
 
 
 class IdempotencyConflictError(GatewayError):
@@ -99,6 +121,41 @@ class ParticipantObservation:
     market_revision: int
     instruments: tuple[MarketSnapshot, ...]
     account: AccountObservation
+
+
+@dataclass(frozen=True, slots=True)
+class OwnOrderObservation:
+    order_id: str
+    instrument_id: str
+    side: Side
+    limit_price_ticks: int
+    remaining_quantity: int
+    reserved_cash_minor: int
+    current_tick: int
+    market_revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class PrivateFill:
+    sequence: int
+    trade_index: int
+    trade_id: str
+    instrument_id: str
+    side: Side
+    order_id: str
+    price_ticks: int
+    quantity: int
+    executed_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class FillPage:
+    fills: tuple[PrivateFill, ...]
+    next_sequence: int
+    next_trade_index: int
+    head_sequence: int
+    has_more: bool
+    market_revision: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,7 +219,13 @@ class RunManager:
         self._checkpoint_errors: dict[str, str] = {}
         self._lock = RLock()
         if self._store is not None and recover:
-            self._restore_from_store()
+            with profile_stage("state_replay") as sample:
+                if sample is not None:
+                    try:
+                        sample.input_bytes = Path(self._store.path).stat().st_size
+                    except (AttributeError, OSError, TypeError, ValueError):
+                        pass
+                self._restore_from_store()
 
     def create_run(self, config: ExperimentConfig) -> ExperimentRun:
         with self._lock:
@@ -349,13 +412,14 @@ class RunManager:
                 "base_hash": base_hash,
                 "run_state": run.export_state(include_journal=False),
             }
-            state_blob = encode_checkpoint(envelope)
+            compression = checkpoint_compression()
+            state_blob = encode_checkpoint(envelope, compression)
             try:
                 sequence = self._store.record_checkpoint(
                     run_id,
                     run.current_tick,
                     run.status.value,
-                    CHECKPOINT_COMPRESSION,
+                    compression,
                     state_blob,
                     expected_head=base_sequence,
                 )
@@ -590,6 +654,77 @@ class RunManager:
                 type(exc).__name__.lower(), str(exc)
             )
 
+    def own_order(
+        self, principal: ParticipantPrincipal, order_id: str,
+    ) -> OwnOrderObservation:
+        """Exact private live-order lookup under the ordinary observation scope."""
+        with self._lock:
+            self._require_scope(principal, self.OBSERVATION_SCOPE)
+            run = self._run_for(principal.run_id)
+            self._check_fresh(run)
+            reservation = run.own_order(principal.participant_id, order_id)
+            if reservation is None:
+                raise OpenOrderNotFoundError("live order not found")
+            return OwnOrderObservation(
+                order_id=reservation.order_id,
+                instrument_id=reservation.instrument_id,
+                side=reservation.side,
+                limit_price_ticks=reservation.limit_price_ticks,
+                remaining_quantity=reservation.remaining_quantity,
+                reserved_cash_minor=reservation.cash_reserved_minor,
+                current_tick=run.current_tick,
+                market_revision=run.market_revision,
+            )
+
+    def fills(
+        self, principal: ParticipantPrincipal, sequence: int = 1,
+        trade_index: int = 0, limit: int = 128,
+    ) -> FillPage:
+        """Cursor-based private fill polling, including passive execution."""
+        if (
+            type(sequence) is not int or type(trade_index) is not int
+            or type(limit) is not int or not 1 <= sequence <= 2**63 - 1
+            or not 0 <= trade_index <= 2**63 - 1 or not 1 <= limit <= 256
+        ):
+            raise ValueError("invalid fill cursor or page size")
+        with self._lock:
+            self._require_scope(principal, self.OBSERVATION_SCOPE)
+            run = self._run_for(principal.run_id)
+            if self._store is None:
+                raise FillFeedUnavailableError("durable fill feed requires persistent storage")
+            self._check_fresh(run)
+            head = self._heads[principal.run_id]
+            if sequence > head + 1 or (sequence == head + 1 and trade_index != 0):
+                raise ValueError("fill cursor exceeds committed head")
+            through = min(head, sequence + 2047)
+            rows = self._store.participant_fill_rows(
+                principal.run_id, principal.participant_id,
+                sequence, trade_index, through, limit + 1,
+            )
+            fills = []
+            for row in rows[:limit]:
+                buy = row["buyer_id"] == principal.participant_id
+                fills.append(PrivateFill(
+                    sequence=cast(int, row["sequence"]),
+                    trade_index=cast(int, row["trade_index"]),
+                    trade_id=cast(str, row["trade_id"]),
+                    instrument_id=cast(str, row["instrument_id"]),
+                    side=Side.BUY if buy else Side.SELL,
+                    order_id=cast(str, row["buy_order_id"] if buy else row["sell_order_id"]),
+                    price_ticks=cast(int, row["price_ticks"]),
+                    quantity=cast(int, row["quantity"]),
+                    executed_at=cast(int, row["executed_at"]),
+                ))
+            if len(rows) > limit:
+                next_sequence = cast(int, rows[limit]["sequence"])
+                next_index = cast(int, rows[limit]["trade_index"])
+            else:
+                next_sequence, next_index = through + 1, 0
+            return FillPage(
+                tuple(fills), next_sequence, next_index, head,
+                next_sequence <= head, run.market_revision,
+            )
+
     def receipt(
         self, principal: ParticipantPrincipal, action_id: str
     ) -> ActionReceipt:
@@ -607,6 +742,53 @@ class RunManager:
 
     @staticmethod
     def _request_fingerprint(payload: Mapping[str, object]) -> str:
+        action_type = payload.get("action_type")
+        if (
+            type(action_type) is str and action_type == "submit_order"
+            and len(payload) == 7 and all(key in payload for key in (
+                "order_id", "instrument_id", "side", "price_ticks", "quantity",
+                "expected_revision",
+            ))
+        ):
+            order_id = payload["order_id"]
+            instrument_id = payload["instrument_id"]
+            side = payload["side"]
+            price = payload["price_ticks"]
+            quantity = payload["quantity"]
+            revision = payload["expected_revision"]
+            encoded_revision = _canonical_json_scalar(revision)
+            encoded_price = _canonical_json_scalar(price)
+            encoded_quantity = _canonical_json_scalar(quantity)
+            if (
+                isinstance(order_id, str) and isinstance(instrument_id, str)
+                and isinstance(side, str)
+                and type(price) in (int, bool) and type(quantity) in (int, bool)
+                and encoded_revision is not None and encoded_price is not None
+                and encoded_quantity is not None
+            ):
+                canonical = (
+                    '{"action_type":"submit_order","expected_revision":'
+                    f"{encoded_revision},\"instrument_id\":{encode_basestring_ascii(instrument_id)},"
+                    f"\"order_id\":{encode_basestring_ascii(order_id)},"
+                    f'"price_ticks":{encoded_price},"quantity":{encoded_quantity},'
+                    f'"side":{encode_basestring_ascii(side)}' + "}"
+                )
+                return sha256(canonical.encode("utf-8")).hexdigest()
+        elif (
+            type(action_type) is str and action_type == "cancel_order"
+            and len(payload) == 3
+            and all(key in payload for key in ("order_id", "expected_revision"))
+        ):
+            order_id = payload["order_id"]
+            revision = payload["expected_revision"]
+            encoded_revision = _canonical_json_scalar(revision)
+            if isinstance(order_id, str) and encoded_revision is not None:
+                canonical = (
+                    '{"action_type":"cancel_order","expected_revision":'
+                    f"{encoded_revision},\"order_id\":{encode_basestring_ascii(order_id)}"
+                    "}"
+                )
+                return sha256(canonical.encode("utf-8")).hexdigest()
         return sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
@@ -694,6 +876,7 @@ class RunManager:
                         trades,
                         run_status=run.status.value,
                         expected_head=self._heads[principal.run_id],
+                        known_absent=True,
                     )
                 except Exception as exc:
                     self._quarantine(run, exc)
@@ -708,9 +891,13 @@ class RunManager:
         run_id: str,
         config: ExperimentConfig,
         participant_records: dict[str, dict[str, Any]],
-    ) -> tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None:
+    ) -> tuple[
+        tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None,
+        bool,
+    ]:
         """Try the newest retained checkpoint first, then older valid snapshots."""
         assert self._store is not None
+        chain_verified = [False]
         for sequence in self._store.recent_checkpoint_sequences(
             run_id, limit=DEFAULT_CHECKPOINT_RETENTION
         ):
@@ -720,12 +907,17 @@ class RunManager:
             if checkpoint["valid"] is not True:
                 continue
             restored = self._restore_checkpoint_candidate(
-                run_id, config, participant_records, checkpoint
+                run_id,
+                config,
+                participant_records,
+                checkpoint,
+                verify_chain=not chain_verified[0],
+                chain_verified=chain_verified,
             )
             del checkpoint
             if restored is not None:
-                return restored
-        return None
+                return restored, chain_verified[0]
+        return None, chain_verified[0]
 
     def _checkpoint_journal_source(
         self,
@@ -841,6 +1033,9 @@ class RunManager:
         config: ExperimentConfig,
         participant_records: dict[str, dict[str, Any]],
         checkpoint: dict[str, object],
+        *,
+        verify_chain: bool,
+        chain_verified: list[bool],
     ) -> tuple[ExperimentRun, int, set[str], dict[bytes, ParticipantPrincipal]] | None:
         """Validate one checkpoint blob against its marker and preceding evidence."""
         assert self._store is not None
@@ -860,7 +1055,7 @@ class RunManager:
             blob = cast(bytes, checkpoint["state_blob"])
             state_hash = cast(bytes, checkpoint["state_hash"])
             compression = str(checkpoint["compression"])
-            if sequence <= 1 or compression != CHECKPOINT_COMPRESSION:
+            if sequence <= 1 or compression not in SUPPORTED_CHECKPOINT_COMPRESSIONS:
                 return None
             marker = self._store.timeline_record(run_id, sequence, include_trades=False)
             base_record = self._store.timeline_record(
@@ -892,7 +1087,7 @@ class RunManager:
             ):
                 return None
 
-            envelope = decode_checkpoint(blob)
+            envelope = decode_checkpoint(blob, compression)
             if (
                 envelope.get("format") != "marketworld-run-checkpoint-v1"
                 or envelope.get("base_sequence") != base_sequence
@@ -902,6 +1097,27 @@ class RunManager:
             run_state = envelope.get("run_state")
             if not isinstance(run_state, dict):
                 return None
+            market_state = run_state.get("market")
+            exchange_state = (
+                market_state.get("exchange")
+                if isinstance(market_state, dict)
+                else None
+            )
+            externalized_seen_order_ids = False
+            if isinstance(exchange_state, dict):
+                externalized_marker = exchange_state.get(
+                    "seen_order_ids_externalized"
+                )
+                if externalized_marker is not None:
+                    if (
+                        externalized_marker is not True
+                        or compression != "lab-reservation-history-v1"
+                    ):
+                        return None
+                    externalized_seen_order_ids = True
+            reconstructed_seen_order_ids: set[str] | None = (
+                set() if externalized_seen_order_ids else None
+            )
             journal_source = self._checkpoint_journal_source(
                 run_id, base_sequence, participant_records, config.fee_bps
             )
@@ -929,11 +1145,14 @@ class RunManager:
             expected_status = RunStatus.CREATED
             expected_tick = 0
             has_created = False
-            for event_raw in self._store.iter_timeline(run_id, include_trades=False):
+            prefix_valid = True
+
+            def check_prefix_event(event_raw: dict[str, object]) -> bool:
+                nonlocal expected_status, expected_tick, has_created
                 event = cast(dict[str, Any], event_raw)
                 event_sequence = int(event["sequence"])
                 if event_sequence > base_sequence:
-                    break
+                    return True
                 event_type = str(event["event_type"])
                 payload = cast(dict[str, Any], event["payload"])
                 event_tick = int(event["tick"])
@@ -945,20 +1164,20 @@ class RunManager:
                         or event_tick != 0
                         or payload != self._config_payload(config)
                     ):
-                        return None
+                        return False
                     has_created = True
                 elif not has_created:
-                    return None
+                    return False
                 elif event_type == "participant_registered":
                     if expected_status is not RunStatus.CREATED or event_tick != expected_tick:
-                        return None
+                        return False
                     participant_id = payload.get("participant_id")
                     if (
                         not isinstance(participant_id, str)
                         or participant_id in registered
                         or participant_id not in participant_records
                     ):
-                        return None
+                        return False
                     participant = participant_records[participant_id]
                     expected_payload = {
                         "participant_id": participant_id,
@@ -968,7 +1187,7 @@ class RunManager:
                         "initial_positions": participant["initial_positions"],
                     }
                     if payload != expected_payload:
-                        return None
+                        return False
                     scopes = frozenset(cast(list[str], participant["scopes"]))
                     digest = bytes(participant["token_hash"])
                     principals[digest] = ParticipantPrincipal(run_id, participant_id, scopes)
@@ -978,10 +1197,10 @@ class RunManager:
                         expected_status not in (RunStatus.CREATED, RunStatus.RUNNING)
                         or event_tick != expected_tick
                     ):
-                        return None
+                        return False
                     scenario_event = ScenarioEvent.from_record(payload)
                     if scenario_event.event_id in scenario_ids:
-                        return None
+                        return False
                     self._scenario_registry.validate(run, scenario_event)
                     scenario_ids.add(scenario_event.event_id)
                 elif event_type == "start":
@@ -991,18 +1210,18 @@ class RunManager:
                         or registered != set(participant_records)
                         or response != {"status": RunStatus.RUNNING.value}
                     ):
-                        return None
+                        return False
                     expected_status = RunStatus.RUNNING
                 elif event_type == "advance":
                     if expected_status is not RunStatus.RUNNING or event_tick < expected_tick:
-                        return None
+                        return False
                     if (
                         not isinstance(response, dict)
                         or response.get("current_tick") != event_tick
                         or response.get("status")
                         not in (RunStatus.RUNNING.value, RunStatus.COMPLETED.value)
                     ):
-                        return None
+                        return False
                     expected_status = RunStatus(str(response["status"]))
                     expected_tick = event_tick
                 elif event_type == "pause":
@@ -1011,7 +1230,7 @@ class RunManager:
                         or event_tick != expected_tick
                         or response != {"status": RunStatus.PAUSED.value}
                     ):
-                        return None
+                        return False
                     expected_status = RunStatus.PAUSED
                 elif event_type == "resume":
                     if (
@@ -1019,7 +1238,7 @@ class RunManager:
                         or event_tick != expected_tick
                         or response != {"status": RunStatus.RUNNING.value}
                     ):
-                        return None
+                        return False
                     expected_status = RunStatus.RUNNING
                 elif event_type == "failure":
                     if (
@@ -1028,7 +1247,7 @@ class RunManager:
                         or payload.get("failure_policy")
                         not in (None, "last-committed-prefix-v1")
                     ):
-                        return None
+                        return False
                     expected_status = RunStatus.FAILED
                 elif event_type in {"submit_order", "cancel_order"}:
                     participant_id = event["participant_id"]
@@ -1044,12 +1263,28 @@ class RunManager:
                         or payload.get("action_type") != event_type
                         or event["request_hash"] != self._request_fingerprint(payload)
                     ):
-                        return None
+                        return False
                     action_scopes = frozenset(
                         cast(list[str], participant_records[participant_id]["scopes"])
                     )
                     if self.TRADING_SCOPE not in action_scopes:
-                        return None
+                        return False
+                    if (
+                        reconstructed_seen_order_ids is not None
+                        and event_type == "submit_order"
+                    ):
+                        accepted = event["accepted"]
+                        order_id = payload.get("order_id")
+                        if (
+                            type(accepted) is not bool
+                            or not isinstance(order_id, str)
+                            or not order_id
+                        ):
+                            return False
+                        if accepted:
+                            if order_id in reconstructed_seen_order_ids:
+                                return False
+                            reconstructed_seen_order_ids.add(order_id)
                 elif event_type == "checkpoint_created":
                     previous_hash = event["previous_hash"]
                     expected_previous = (
@@ -1068,25 +1303,66 @@ class RunManager:
                             "state_hash": payload.get("state_hash"),
                         }
                     ):
-                        return None
+                        return False
                 else:
-                    return None
+                    return False
 
                 if event_type not in {"run_created", "advance"} and event_tick != expected_tick:
-                    return None
+                    return False
                 if event_type == "run_created" and event_tick != 0:
-                    return None
+                    return False
+                return True
+
+            def visit_prefix_event(event_raw: dict[str, object]) -> None:
+                nonlocal prefix_valid
+                if not prefix_valid:
+                    return
+                try:
+                    prefix_valid = check_prefix_event(event_raw)
+                except (CheckpointError, KeyError, TypeError, ValueError):
+                    prefix_valid = False
+
+            if verify_chain:
+                if not self._store.verify_hash_chain_with_events(
+                    run_id,
+                    visit_prefix_event,
+                    through_sequence=base_sequence,
+                ):
+                    chain_verified[0] = True
+                    raise StorageError(f"timeline hash chain is invalid for run {run_id}")
+                chain_verified[0] = True
+            else:
+                for event_raw in self._store.iter_timeline(run_id, include_trades=False):
+                    event = event_raw
+                    if cast(int, event["sequence"]) > base_sequence:
+                        break
+                    visit_prefix_event(event)
+                    if not prefix_valid:
+                        break
 
             if (
-                not has_created
+                not prefix_valid
+                or not has_created
                 or scenario_ids != run._scenario_event_ids
                 or registered != run._participant_ids
                 or expected_status is not run.status
                 or expected_tick != run.current_tick
             ):
                 return None
+            if reconstructed_seen_order_ids is not None:
+                exchange = run._market._exchange
+                if not exchange._seen_order_ids.issubset(
+                    reconstructed_seen_order_ids
+                ):
+                    return None
+                exchange._seen_order_ids.clear()
+                exchange._seen_order_ids.update(reconstructed_seen_order_ids)
             return run, sequence, registered, principals
-        except (CheckpointError, KeyError, TypeError, ValueError, StorageError):
+        except StorageError:
+            if verify_chain and chain_verified[0]:
+                raise
+            return None
+        except (CheckpointError, KeyError, TypeError, ValueError):
             return None
 
     def _restore_from_store(self) -> None:
@@ -1095,8 +1371,6 @@ class RunManager:
             stored_run = cast(dict[str, Any], stored_run_raw)
             run_id = str(stored_run["run_id"])
             expected_head = int(stored_run["head_sequence"])
-            if not self._store.verify_hash_chain(run_id):
-                raise StorageError(f"timeline hash chain is invalid for run {run_id}")
             config_data = cast(dict[str, Any], stored_run["config"])
             instrument_data = cast(list[dict[str, Any]], config_data["instruments"])
             instruments = tuple(self._instrument_from_record(item) for item in instrument_data)
@@ -1119,9 +1393,24 @@ class RunManager:
                 participant_id = str(participant["participant_id"])
                 participant_records[participant_id] = participant
 
-            checkpoint = self._restore_checkpoint_prefix(
-                run_id, config, participant_records
-            )
+            replay_principals = {
+                participant_id: ParticipantPrincipal(
+                    run_id, participant_id, frozenset(cast(list[str], record["scopes"]))
+                )
+                for participant_id, record in participant_records.items()
+            }
+            with profile_stage("checkpoint_prefix_restore") as sample:
+                try:
+                    checkpoint_bytes = Path(self._store.path).stat().st_size
+                except (AttributeError, OSError, TypeError, ValueError):
+                    checkpoint_bytes = 0
+                if sample is not None:
+                    sample.input_bytes = checkpoint_bytes
+                checkpoint, chain_verified = self._restore_checkpoint_prefix(
+                    run_id, config, participant_records
+                )
+            if not chain_verified and not self._store.verify_hash_chain(run_id):
+                raise StorageError(f"timeline hash chain is invalid for run {run_id}")
             if checkpoint is None:
                 run = ExperimentRun(config)
                 replay_after = 0
@@ -1254,12 +1543,9 @@ class RunManager:
                     fingerprint = self._request_fingerprint(payload)
                     if event["request_hash"] != fingerprint:
                         raise StorageError(f"request fingerprint mismatch for {action_id}")
-                    action_scopes = frozenset(
-                        cast(list[str], participant_records[participant_id]["scopes"])
-                    )
-                    if self.TRADING_SCOPE not in action_scopes:
+                    principal = replay_principals[participant_id]
+                    if self.TRADING_SCOPE not in principal.scopes:
                         raise StorageError(f"action scope mismatch for {action_id}")
-                    principal = ParticipantPrincipal(run_id, participant_id, action_scopes)
                     recorded = self._receipt_from_record({**event, "run_id": run_id})
                     try:
                         actual = self._execute_action(run, principal, action_id, payload)

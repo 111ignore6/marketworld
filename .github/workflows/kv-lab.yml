@@ -1,0 +1,43 @@
+name: kv-lab
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/kv-lab.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lab:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next,storage-lab]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.kv_lab --workdir runtime/kv-10k --pairs 5000
+      - run: python -m marketworld.benchmarks.kv_lab --workdir runtime/kv-10k-reverse --pairs 5000 --engines rocksdb lmdb sqlite
+      - run: python -m marketworld.benchmarks.kv_lab --workdir runtime/kv-100k --pairs 50000
+      - run: >-
+          python -m marketworld.benchmarks.kv_lab --workdir runtime/kv-10k-rocks-compaction
+          --pairs 5000 --engines rocksdb --rocks-flush-every 8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          retention-days: 7
+          name: kv-lab-${{ matrix.os }}
+          path: runtime/kv-*/kv-report.json
+          if-no-files-found: warn

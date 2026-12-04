@@ -1,0 +1,41 @@
+name: storage-next-experiment
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/storage-next.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check . && mypy && pytest -q
+      - name: Measure identical real evidence projections
+        run: |
+          mkdir -p artifacts
+          python -m marketworld.benchmarks.profile --pairs 5000 --workload matched --database "$RUNNER_TEMP/next-matched.sqlite3" --json-output artifacts/source-matched.json
+          python -m marketworld.benchmarks.profile --pairs 10000 --workload multi --database "$RUNNER_TEMP/next-multi.sqlite3" --json-output artifacts/source-multi.json
+          python -m marketworld.benchmarks.event_blocks --database "$RUNNER_TEMP/next-matched.sqlite3" --json-output artifacts/blocks-matched.json
+          python -m marketworld.benchmarks.event_blocks --database "$RUNNER_TEMP/next-multi.sqlite3" --json-output artifacts/blocks-multi.json
+          MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/next-matched.sqlite3" python -m marketworld.cli archive-db --output "$RUNNER_TEMP/next-legacy.zip" > artifacts/archive-legacy.json
+          MARKETWORLD_DATABASE_PATH="$RUNNER_TEMP/next-matched.sqlite3" python -m marketworld.cli archive-next --output "$RUNNER_TEMP/next-full.mwn" > artifacts/archive-next.json
+          python -m marketworld.cli restore-next --archive "$RUNNER_TEMP/next-full.mwn" --output "$RUNNER_TEMP/next-restored.sqlite3" > artifacts/restore-next.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storage-next-results
+          path: artifacts/*.json
+          if-no-files-found: error
+          retention-days: 7

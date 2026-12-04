@@ -1,4 +1,6 @@
-# Architecture baseline
+# Architecture — current implementation and Storage Next target
+
+**Current branch state (2026-12-04):** `work/storage-next` uses V10 as its normal CLI/HTTP backend. V8 remains the compatibility and correctness reference. SQLite is the sole authoritative transaction store. V14/V16 and dictionary checkpoint formats remain candidates; V10 release certification and any merge to `main` remain incomplete. This file keeps dated design notes, so read the [current state audit](marketworld-state-audit-2026-12-04.md) and [Storage Next gates](storage-next.md) for current status.
 
 MarketWorld is a modular monolith. Package boundaries are domain boundaries, not deployment boundaries.
 
@@ -21,11 +23,11 @@ The current market core uses a heap-backed price-time order book with lazy cance
 
 ## Persistence and recovery
 
-SQLite is the initial single-node authoritative store. WAL mode, foreign keys, bounded cache settings, and incremental vacuum are configured centrally. Participant actions and their receipts are committed in one database transaction with normalized trade rows and a SHA-256 hash-chained timeline. A repeated idempotency key is resolved from the durable timeline before the action is executed again.
+SQLite remains the single-node authoritative transaction store on the active V10 branch. WAL mode, foreign keys, bounded cache settings, and incremental vacuum are configured centrally. Participant actions and their receipts are committed in one database transaction with normalized trade rows and a SHA-256 hash-chained timeline. A repeated idempotency key is resolved from the durable timeline before the action is executed again. V8 is retained as the reference and migration baseline, not as the active branch default.
 
 On restart, the run manager verifies the timeline hash chain, rebuilds the run from its immutable configuration and initial participant allocations, then restores registrations in original timeline order and replays state transitions and both accepted and rejected actions in sequence. Live action execution and replay share the same executor. Recovery recomputes request fingerprints, verifies participant registration and trade scope, compares complete action receipts (including ordered fills, cancellation quantities, released cash and rejection details), and checks advance results and logical ticks. This is deterministic replay, not a full-state snapshot per action.
 
-Persistent scenario events use a typed envelope (event ID, event type, schema version, logical tick, canonical JSON payload) and an explicit handler registry. Scheduling is appended to the hash-chained timeline before the event is enqueued. Recovery rebuilds the event queue from those schedule records and deterministically dispatches handlers when the replay reaches the corresponding logical tick. The first built-in event is an instrument-level trading halt; it is visible in market snapshots, blocks new orders, and leaves cancellation available. Opaque callback closures remain non-durable and are retained only for isolated in-process tests. Handler semantics must remain deterministic and schema changes must increment the event schema version. Checkpoint acceleration is implemented; independent archive restore remains future work.
+Persistent scenario events use a typed envelope (event ID, event type, schema version, logical tick, canonical JSON payload) and an explicit handler registry. Scheduling is appended to the hash-chained timeline before the event is enqueued. Recovery rebuilds the event queue from those schedule records and deterministically dispatches handlers when the replay reaches the corresponding logical tick. The first built-in event is an instrument-level trading halt; it is visible in market snapshots, blocks new orders, and leaves cancellation available. Opaque callback closures remain non-durable and are retained only for isolated in-process tests. Handler semantics must remain deterministic and schema changes must increment the event schema version. Checkpoint acceleration and offline SQLite archive/restore are implemented; Storage Next full logical V8 archive and standalone restore are implemented; scale certification and online sealing remain future work.
 
 ## Lifecycle command boundary and failed-command recovery
 
@@ -53,12 +55,33 @@ Replay is semantic verification of the local evidence, not proof of an
 externally anchored archive. The current recovery path fails closed on
 inconsistent receipts or transition results.
 
+### Isolated V16 storage experiment
+
+Schema 16 is an opt-in single-run online Locator candidate. Its derived
+`sealed_action_fingerprint_single` table stores only fingerprint and sequence
+under a composite `WITHOUT ROWID` key; the single Run and sealed prefix in
+database metadata define ownership. It has no per-row owner, compatibility
+view, or locator trigger, and rejects multi-run databases. It remains a
+benchmark candidate: V10 stays the only normal storage route until the same
+durability, exact-evidence, full-recovery, 80% file-family, and Windows/Linux
+scale gates pass. See [Storage Next](storage-next.md#isolated-schema-16-single-run-row-locator)
+for the format and API contract.
+
 ## Versioned state checkpoints
 
 `ExperimentRun.export_state()` and `ExperimentRun.from_state()` implement
-checkpoint schema v1 using canonical JSON and zlib (`zlib-json-v1`); pickle is
-not used. The in-memory public export remains self-contained and includes the
-balanced accounting journal. Durable SQLite checkpoints use a compact variant:
+checkpoint schema v1 using canonical JSON; pickle is not used. Historical
+SQLite checkpoints retain the zlib codec (`zlib-json-v1`). When the optional
+Storage Next Zstandard package is available, new durable checkpoints use
+`zstd-json-v1` at level 3. The Zstandard frame has a checksum and a bounded
+versioned header; the writer declares the exact JSON input size so Zstandard
+can select a matching frame window, and readers enforce the 64 MiB
+expansion/window limit and reject trailing data.
+Both codecs remain readable. If Zstandard is absent, new
+checkpoints use zlib and older Zstandard snapshots can be skipped in favor of
+an earlier usable snapshot or verified full replay. The in-memory public
+export remains self-contained and includes the balanced accounting journal.
+Durable SQLite checkpoints use a compact variant:
 they persist instrument marks and halts, order-book state, historical order-ID
 deduplication, current ledger accounts and reservations, market revision,
 logical clock and pending typed scenario events, Python RNG stream states,
@@ -146,8 +169,8 @@ ownership remain future work.
 
 - Runtime: active run configuration, participant credential digests, action/receipt timeline, and normalized fills.
 - Checkpoints: periodic compressed state images, introduced after state export/import is certified.
-- Archive: immutable closed-run evidence and manifests.
-- Maintenance: run `marketworld optimize-db` during an offline maintenance window to refresh planner statistics and incrementally reclaim up to 2,000 free pages per invocation. Do not run maintenance concurrently with another writer.
+- Archive: existing verified whole-database and terminal single-run ZIP archives. Explicit offline reclamation requires two matching copies, full row equality, confirmation, and a retained archived-run catalog entry. No automatic deletion.
+- Maintenance: run `marketworld optimize-db` during an offline maintenance window to refresh planner statistics, drain incremental vacuum in bounded 2,000-page batches until exhausted or no progress, and truncate WAL. Do not run maintenance concurrently with another writer.
 - Scratch: disposable derived data and test workspaces.
 
 ## Write fencing and process boundaries
@@ -185,3 +208,54 @@ against the database while an API process owns it. Stop the API before
 offline CLI administration and restart it afterwards. The head check is a
 safety net, not a lease, scheduler, automatic takeover mechanism, or full
 plan-record-apply command protocol. Those remain explicit roadmap items.
+
+## Target: Storage Next
+
+Retain SQLite for active authoritative transactions, identity, idempotency, expected-head fencing and catalogs during migration. Move immutable committed history into versioned lossless blocks after independent restoration is certified. Use adaptive column encoding and Zstandard as the initial cold-storage candidate, with row/Deflate/LZ4 and mature columnar formats as comparative baselines. A block is not authoritative just because its file exists. Sealing must commit a verified reference and logical range atomically with the hot-store transition, with crash-safe recovery and no gap/overlap. The first online design to evaluate is SQLite-owned sealed blobs plus a transactional range catalog, avoiding cross-file dual-write consistency; external immutable files are a subsequent candidate, not an implemented protocol. Analytics are derived and read-only with respect to authoritative evidence. See storage-next.md for acceptance gates, versioning and migration boundaries.
+
+### SN1 implemented archive
+
+The archive-next/restore-next path is offline; the existing reclaim command now has an explicit Storage Next candidate format, retaining the legacy ZIP default. A stored ZIP container carries a frozen versioned column stream and per-table logical digests/counts; restore reconstructs the six V8 tables, rebuilds constraints and indexes, checks original timeline heads and checkpoint digests, validates normal recovery, and publishes only a verified new file. Archive creation also compares every original row and storage class against the independent restore. Archived-run catalog rows are references, not recursively bundled files. Input block budgets and total decoded scalar budgets are not hard RSS/disk ceilings. See storage-next-format-v1.md. No online storage switch.
+
+### Optional native computation boundary
+
+The default reference remains Python. Storage Next now includes an independently built Rust/PyO3 candidate for v1 integer bit packing and unpacking only. Explicit MARKETWORLD_BLOCK_KERNEL=rust selects it; failure does not silently switch algorithms. The Python encoder computes exact candidate lengths before building the chosen representation, with unchanged tie order and v1 bytes. Native compilation is not required in default deployments. Cross-language equivalence and paired performance certification precede promotion; the online SQLite gateway and recovery semantics remain unchanged.
+
+Native computation boundary extension: an optional Rust whole-column block encoder/decoder (kernel ABI 2) replaces per-scalar Python encoding loops for explicit rust mode. The original rust-bit mode remains a measurement control. The format, manifest, database transaction, compression codec, hash verification and market engine contracts are unchanged. Python remains default.
+
+Full logical restore now reads and verifies the compressed stream once while constructing a disposable transaction, batches insertions under row/byte thresholds, keeps independent pre/post recovery logical evidence digests, and exposes stage timing. The latest Linux single-sample measurements locate the dominant cost in combined integrity/recovery; subsequent work must preserve deterministic replay and original chain validation. No production-format switch.
+
+Recovery reuses immutable per-participant principals and decodes compact revision receipts directly. Historical semantic-v4 hash compatibility does not rewrite existing hashes. Detailed timings distinguish integrity/FK, chain and other recovery. Controlled comparisons pin the previous code and compare exported states including journal; independent profiling samples are excluded from timed medians.
+
+Accounting snapshots and touched-state preflight now use explicit detached copies of typed records (copy both mutable position maps, copy scalar reservation fields). The preflight still executes the identical reservation/settlement/journal logic on isolated state; no speculative live mutations are introduced. Full-state differential and late multi-fill rejection tests are required.
+
+The exchange uses a private prepared ledger post-state (only touched accounts/reservations, ordered balanced journal entries). The book preview is validated and committed before publishing prepared ledger changes under the existing lock. A runtime-only mutation epoch fences stale or foreign plans; this is not a persisted version or an independent ACID transaction. The full settlement executes once, while all preflight validation remains. No change to event storage, checkpoints or market rules.
+
+
+Terminal-run Storage Next archive creation reuses the isolated V8 snapshot and full six-table encoder; the source schema is checked in the snapshot transaction. Explicit next-format reclaim restores a separate archive database, verifies both distinct archive files have identical bytes, compares every original field and SQLite value type under the live transaction and rejects nonterminal runs or foreign archive catalog records. Catalog insertion and run deletion share one SQLite transaction. Preview is read-only; actual deletion requires explicit confirmation; physical compaction is separate. No new authoritative hot schema, no automatic cleanup. Candidate awaits Linux/Windows and scale acceptance.
+
+### SN3.0 candidate: sealed prefix shadow catalog
+
+`sealed_range` losslessly encodes bounded contiguous timeline/trade ranges with original typed rows and predecessor/head anchors; `sealed_catalog` atomically inserts each verified block and advances its contiguous prefix cursor. Build against a read snapshot, independently compare every row and publish a fresh scratch database only after verification. The scratch file is never authoritative and no original rows are removed. It is not a distributed two-file transaction. Existing V8 readers, idempotency and checkpoint foreign keys remain unchanged. SN3.1 must first define an evidence-reader abstraction and exact idempotency locator with version fencing before any hot-row removal; test cross-boundary reads and crash recovery. See storage-next.md for scope and gates.
+
+### SN3.1 candidate: single-file hybrid storage
+
+Offline build_hybrid copies one consistent V8 snapshot and atomically installs a sealed-prefix directory, compressed blocks and exact historical action locators, removes duplicate prefix timeline/trade rows, retains checkpoints and run head, and fences the result with version 9. VACUUM and exact source evidence checks precede publication. Original V8 is retained. EvidenceReader exposes raw typed ranges and point/receipt/registration/trade lookup; not yet the production semantic storage interface. Offline rehydrate_hybrid reconstructs a separate V8 database and runs existing recovery. Direct hybrid replay, repeated online sealing, live append/idempotency arbitration and migration are still gated. Legacy V8 remains authoritative.
+
+### Reference-world runner and ongoing optimization
+
+The private strict ScenarioManifest v1 and standalone quoted-noise-v1 reference runner produce a deterministic multi-tick market via RunManager, ordinary participant identities, submit/cancel commands and scheduled typed events; initial reference funding is bounded and no external model is called. The completed run is replay-certified by the existing engine and exported as a private manifest plus independent metrics and public market summaries. This is a synthetic reference environment, not an interactive competition runner. Entropy diagnostics inspect bounded V8 column samples without raw data export. Isolated V9 point reads cache at most one bounded verified range and compare the full block identity; no production authority change.
+
+### External participant windows and merged evidence reads
+
+The isolated stdio JSONL controller drives one seeded quote-provider market and one arbitrary entrant, validates the complete reply schema/round/revision before ordered participant gateway actions, and retains all committed evidence. No private operator data is included in decision requests. The host process and private file access must be isolated by the operator; no built-in security sandbox, hard deadline or session resume yet. Market semantics and original V8 persistence remain authoritative. Merged hybrid evidence iteration reads timeline and fills together per sealed block and the offline restoration bridge uses FK-safe bounded batches; direct V9 recovery remains pending.
+
+### Read-only hybrid semantic recovery and batch experiments
+
+Internal _HybridReadStore adapts raw typed V9/V10 evidence to the original SQLiteStore read contract, sharing event hash verification with V8 and feeding unmodified RunManager semantic replay/checkpoints. All reads occur in a read-only snapshot. The production writer remains V8. Compact V10 uses a collision-checked fingerprint-to-sequence locator; original identity remains in block payload, with full locator validation on recovery. Both layouts are explicitly fenced and rehydratable. Initial measurements show real space gains with slower direct recovery/lookup, so no automatic promotion.
+
+ProcessDecider launches operator-specified argv without a shell, bounded request/reply and per-window timeout; no model restrictions or process sandbox. Batch runner creates independent markets and child processes for each case/seed/entrant, equal time budgets, retains all trial outcomes and independent metrics. Child-process isolation, private workspace security, automated resume and actual fairness certification remain necessary before competition use.
+
+### Private execution read path
+
+HTTP V1 durable fill polling uses the original normalized action_trades primary key, a fixed 2048-sequence search window and bounded result count; the gateway fixes its known committed head under the existing lock and freshness check. Return only own order-side projection and next inclusive (sequence,trade_index) cursor. No duplicated journal, new index, or writer path change. This provides passive execution visibility to HTTP clients, not asynchronous delivery or a JSONL protocol extension.

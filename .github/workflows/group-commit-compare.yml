@@ -1,0 +1,49 @@
+name: group-commit-compare
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/group-commit-compare.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.group_commit_compare --workdir runtime/group-commit --pairs 2000 --repeats 3
+      - run: >-
+          python -m marketworld.benchmarks.persistent_writer_compare
+          --workdir runtime/persistent-writer --pairs 500 --cycles 8 --repeats 2
+          --include-hot
+      - run: >-
+          python -m marketworld.benchmarks.persistent_writer_compare
+          --workdir runtime/persistent-fixed --initial-pairs 8000 --pairs 500
+          --cycles 2 --repeats 2 --include-hot
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          retention-days: 7
+          name: group-commit-${{ matrix.os }}
+          path: |
+            runtime/group-commit/group-report.json
+            runtime/persistent-writer/persistent-writer.json
+            runtime/persistent-fixed/persistent-writer.json
+          if-no-files-found: warn

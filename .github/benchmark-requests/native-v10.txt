@@ -1,0 +1,12 @@
+2026-12-03: native complete V10 recovery and exact random evidence, 128/256/1024 rows, 12000 actions, three repeats.
+2026-12-03: adaptive native wide-word unpack, exact all widths and tail tests, V10 differential.
+2026-12-03: matched V8 versus Rust V10 256-row engine gate, FULL durability and lifecycle cost.
+2026-12-03: single-statement reader admission, phased infrastructure profile and bounded seal cadence.
+2026-12-03: bind diagnostic trace phase to sample lifetime.
+2026-12-03: canonical encoder C-string path and source identity reuse, matched compound experiment.
+2026-12-03: fixed-shape canonical request fingerprint versus reference JSON, mixed 10000 actions, five alternating FULL/DELETE samples on Windows and Ubuntu.
+2026-12-03: one-byte compact uvarint fast path versus original loop, mixed 10000 actions, five alternating FULL/DELETE samples on Windows and Ubuntu.
+2026-12-03: compact UTC timeline timestamp field formatter versus strftime, mixed 10000 actions, five alternating FULL/DELETE samples on Windows and Ubuntu.
+2026-12-03: online V10 hashless seal versus stored-chain seal, same 10000-action matched source, exact independent recovery, three alternating repeats on Windows and Ubuntu.
+2026-12-03: online V10/V11 run-id versus runless locator seal, same 10000-action matched source, exact typed evidence and independent recovery, three alternating repeats on Windows and Ubuntu.
+2026-12-03: run migration source-retention and failure-publication tests on Windows and Ubuntu after adding the V10-to-V11 migration operator.

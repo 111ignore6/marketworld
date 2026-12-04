@@ -1,0 +1,3 @@
+2026-12-03: semantic summary cache versus fresh full audit; 12000 actions, 6 seals, 3 repeats, Python kernel.
+2026-12-03: scale to 80000 actions, 10 seals, 3 repeats; cross the 65536-row summary cache budget, preserve exact independent recovery.
+2026-12-03: rerun cross-budget comparison with per-cycle seal timings, compressed-byte hash accounting and admission rejection counters.

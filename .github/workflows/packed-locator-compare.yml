@@ -1,0 +1,52 @@
+name: packed-locator-compare
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/packed-locator-compare.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: >-
+          python -m pytest -q tests/test_packed_locator.py tests/test_segmented_locator.py
+          tests/test_locator_snapshot.py tests/test_verified_locator.py
+          tests/test_locator_acceleration.py
+      - run: >-
+          python -m marketworld.benchmarks.packed_locator_compare
+          --workdir runtime/packed-synthetic --synthetic-rows 1000000 --repeats 7
+      - run: >-
+          python -m marketworld.benchmarks.packed_locator_compare
+          --workdir runtime/packed-real --pairs 10000 --repeats 5
+      - run: >-
+          python -m marketworld.benchmarks.segmented_locator_compare
+          --workdir runtime/segmented-locator --rounds 64 --batch 2000
+      - run: >-
+          python -m marketworld.benchmarks.locator_acceleration_compare
+          --workdir runtime/locator-acceleration --rounds 31 --batch 4000 --repeats 9
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: packed-locator-${{ matrix.os }}
+          retention-days: 7
+          path: |
+            runtime/packed-*/packed-locator.json
+            runtime/segmented-locator/segmented-locator.json
+            runtime/locator-acceleration/locator-acceleration.json
+          if-no-files-found: warn

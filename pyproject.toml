@@ -20,6 +20,18 @@ marketworld-benchmark = "marketworld.benchmarks.profile:main"
 marketworld-checkpoint-benchmark = "marketworld.benchmarks.checkpoints:main"
 
 [project.optional-dependencies]
+storage-next = [
+    "zstandard>=0.23,<1",
+    "lz4>=4.3,<5",
+]
+
+storage-lab = [
+    "lmdb>=1.6,<4",
+    "rocksdict>=0.3.29,<0.4",
+    "duckdb>=1.2,<2",
+    "psycopg[binary]>=3.2,<4",
+    "pymysql[rsa]>=1.1,<2",
+]
 dev = [
     "pytest>=8.3,<9",
     "ruff>=0.6,<1",

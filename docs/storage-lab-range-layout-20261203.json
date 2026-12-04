@@ -1,0 +1,87 @@
+{
+  "schema": "marketworld-range-layout-screen-v1",
+  "date": "2026-12-03",
+  "code_sha": "576c7b0d424959f3974cde5276eef22c10817cff",
+  "workload": {
+    "source": "synthetic V8 long-ID workload",
+    "actions": 10000,
+    "fills": 5000,
+    "head_sequence": 10007,
+    "codec": "zstd-19",
+    "repeats": 3,
+    "execution_order": "rotated by repeat",
+    "byte_budget": 67108864
+  },
+  "source_v8": {
+    "bytes": 6782976,
+    "sha256": "d005d50618b44f9fd79b95f1da46af66cf328a4e2091b8cf28bb79cdbfe1b729"
+  },
+  "reference_v13": {
+    "bytes": 1351680,
+    "compressed_range_payload_bytes": 822311,
+    "sha256": "7681580c61adcdee7aae464269d1abbf0df95a2ac3d6b1ad217453a6f349b493"
+  },
+  "range_block_rows": {
+    "256": {
+      "blocks": 40,
+      "compressed_payload_bytes": 840131,
+      "raw_payload_bytes": 1126021,
+      "median_build_and_exact_typed_verify_seconds": 1.2073941,
+      "saving_vs_1024_payload_fraction": -0.0226667965
+    },
+    "512": {
+      "blocks": 20,
+      "compressed_payload_bytes": 832496,
+      "raw_payload_bytes": 1182615,
+      "median_build_and_exact_typed_verify_seconds": 1.2883094,
+      "saving_vs_1024_payload_fraction": -0.0133729352
+    },
+    "1024": {
+      "blocks": 10,
+      "compressed_payload_bytes": 821510,
+      "raw_payload_bytes": 1122973,
+      "median_build_and_exact_typed_verify_seconds": 1.2957469,
+      "saving_vs_1024_payload_fraction": 0.0
+    },
+    "2048": {
+      "blocks": 5,
+      "compressed_payload_bytes": 816475,
+      "raw_payload_bytes": 1171855,
+      "median_build_and_exact_typed_verify_seconds": 1.1728592,
+      "saving_vs_1024_payload_fraction": 0.0061289577
+    },
+    "4096": {
+      "blocks": 3,
+      "compressed_payload_bytes": 816499,
+      "raw_payload_bytes": 1173265,
+      "median_build_and_exact_typed_verify_seconds": 1.2453942,
+      "saving_vs_1024_payload_fraction": 0.0060997432
+    },
+    "8192": {
+      "blocks": 2,
+      "compressed_payload_bytes": 817723,
+      "raw_payload_bytes": 1177426,
+      "median_build_and_exact_typed_verify_seconds": 1.2730764,
+      "saving_vs_1024_payload_fraction": 0.0046098039
+    },
+    "16384": {
+      "blocks": 1,
+      "compressed_payload_bytes": 817384,
+      "raw_payload_bytes": 1192429,
+      "median_build_and_exact_typed_verify_seconds": 1.348256,
+      "saving_vs_1024_payload_fraction": 0.0050224586
+    }
+  },
+  "compact_hex_column_dictionary": {
+    "encoder": "existing V5 compact-hex scalar encoding plus existing generic dictionary tag",
+    "source_validation": "build_range exact SQLite storage-class comparison",
+    "direct_encoding_payload_bytes": 822311,
+    "dictionary_only_payload_bytes": 844952,
+    "dictionary_only_change_fraction": 0.0275333785,
+    "choose_smaller_raw_column_payload_bytes": 822313,
+    "choose_smaller_raw_change_fraction": -0.0000024322
+  },
+  "source_unchanged": true,
+  "conclusion": "2048 rows is a promising scale-screen candidate, but its 0.61% payload saving is too small to change the default without million-scale latency and RSS evidence. Neither tested hex dictionary variant is worth adopting.",
+  "scope": "Read-only V8 source ranges; compression payload comparison plus build_range exact typed round-trip. Not a persisted SQLite rebuild or million-action certification."
+}

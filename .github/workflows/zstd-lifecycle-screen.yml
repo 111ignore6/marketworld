@@ -1,0 +1,48 @@
+name: zstd-lifecycle-screen
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/zstd-lifecycle-screen.txt"
+      - ".github/workflows/zstd-lifecycle-screen.yml"
+      - "src/marketworld/benchmarks/zstd_lifecycle_compare.py"
+      - "src/marketworld/storage/event_blocks.py"
+      - "src/marketworld/storage/hybrid_direct.py"
+      - "src/marketworld/storage/stage_profile.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: zstd-lifecycle-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        identifiers: [short, long]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[storage-next]"
+      - name: Run same-source durable Zstandard lifecycle comparison
+        run: >-
+          python -m marketworld.benchmarks.zstd_lifecycle_compare
+          --workdir "$RUNNER_TEMP/mw-zstd/${{ matrix.identifiers }}"
+          --pairs 50000 --identifiers ${{ matrix.identifiers }} --repeats 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zstd-lifecycle-${{ matrix.os }}-${{ matrix.identifiers }}
+          path: ${{ runner.temp }}/mw-zstd/*/zstd-lifecycle-compare.json
+          if-no-files-found: warn
+          retention-days: 7

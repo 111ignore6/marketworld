@@ -1,0 +1,1 @@
+2026-12-02: explicit canonical journal cache and sparse checkpoint reconciliation acceptance; bounded 8k-action paired experiment, both standard hosted OSes.

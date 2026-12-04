@@ -2,19 +2,9 @@ name: long-cycle-stress
 
 on:
   push:
-    branches: ["work/**"]
+    branches: ["work/storage-next"]
     paths:
-      - ".github/workflows/long-cycle-stress.yml"
-      - "src/marketworld/market/accounting.py"
-      - "src/marketworld/benchmarks/checkpoints.py"
-      - "src/marketworld/benchmarks/profile.py"
-      - "src/marketworld/participants/service.py"
-      - "src/marketworld/runs/checkpoint.py"
-      - "src/marketworld/runs/experiment.py"
-      - "src/marketworld/storage/sqlite.py"
-      - "tests/test_benchmark_profile.py"
-      - "tests/test_checkpoint_persistence.py"
-      - "tests/test_checkpoints.py"
+      - ".github/benchmark-requests/long-cycle-stress.txt"
   workflow_dispatch:
     inputs:
       pairs:
@@ -25,6 +15,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   checkpoint-stress:
@@ -74,4 +68,4 @@ jobs:
           name: marketworld-long-cycle-stress-${{ github.run_id }}
           path: artifacts/*.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7

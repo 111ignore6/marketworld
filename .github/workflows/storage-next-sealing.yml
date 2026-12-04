@@ -1,0 +1,39 @@
+name: storage-next-sealing
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/storage-next-sealing.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.seal_profile --workdir runtime/seal-multi --pairs 5000 --workload multi --codec zstd
+      - run: python -m marketworld.benchmarks.seal_profile --workdir runtime/seal-cancel --pairs 5000 --workload cancel --codec zstd
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sealed-range-${{ matrix.os }}
+          path: runtime/seal-*/seal-report.json
+          if-no-files-found: warn
+          retention-days: 7

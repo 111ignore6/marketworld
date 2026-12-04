@@ -1,0 +1,44 @@
+name: direct-hybrid-build
+on:
+  push:
+    branches: ["work/storage-next"]
+    paths:
+      - ".github/benchmark-requests/direct-hybrid-build.txt"
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: "Pairs (50000 = 100k actions)"
+        type: number
+        default: 50000
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest -q
+      - run: python -m marketworld.benchmarks.direct_build_compare --workdir runtime/direct-build --pairs ${{ inputs.pairs || 50000 }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-build-${{ matrix.os }}
+          retention-days: 7
+          path: runtime/direct-build/*.json
+          if-no-files-found: warn

@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.8,<2"]
+build-backend = "maturin"
+
+[project]
+name = "marketworld-block-kernel"
+version = "0.4.0"
+requires-python = ">=3.12"
+description = "Optional native column and packed locator kernels for MarketWorld"
+
+[tool.maturin]
+module-name = "marketworld_block_kernel"

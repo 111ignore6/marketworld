@@ -3,19 +3,45 @@ name: quality
 on:
   push:
     branches: ["main", "work/**"]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
   pull_request:
-    branches: ["main"]
+    branches: ["main", "work/timeline-layout-lab"]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  statuses: write
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   python:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - run: python -m pip install -e ".[dev]"
+      - run: python -m pip install -e ".[dev,storage-next]"
       - run: ruff check .
       - run: mypy
       - run: pytest -q
+      - name: Publish diagnostic run pointer
+        if: always() && github.event_name == 'push'
+        env:
+          MW_CI_STATUS: ${{ job.status }}
+          MW_CI_CONTEXT: quality/${{ matrix.os }}
+          MW_CI_TOKEN: ${{ github.token }}
+        run: python .github/scripts/publish_ci_status.py

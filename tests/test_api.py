@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from marketworld.api.app import create_app
+from marketworld.api.app import app, create_app
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import ExperimentConfig
@@ -30,6 +30,10 @@ def make_client(
 
 def auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+def test_imported_app_does_not_open_a_database() -> None:
+    assert app.state.run_manager is None
 
 
 def test_observation_is_scoped_to_authenticated_participant() -> None:
@@ -229,3 +233,53 @@ def test_participant_cannot_cancel_another_participants_order() -> None:
         json={},
     )
     assert allowed.json()["accepted"] is True
+
+def test_private_live_order_tracks_partial_fill_and_completion() -> None:
+    client, _, buyer, seller = make_client()
+    url = "/api/v1/runs/run-api/orders"
+    placed = client.post(url, headers={**auth(seller), "Idempotency-Key": "ask"}, json={
+        "order_id": "private-ask", "instrument_id": "ACME",
+        "side": "sell", "price_ticks": 105, "quantity": 2,
+    })
+    assert placed.json()["accepted"] is True
+    point = url + "/private-ask"
+    own = client.get(point, headers=auth(seller))
+    assert own.status_code == 200
+    assert own.json()["remaining_quantity"] == 2
+    assert own.json()["side"] == "sell"
+    assert own.json()["reserved_cash_minor"] == 0
+    assert client.get(point, headers=auth(buyer)).json() == client.get(
+        url + "/missing", headers=auth(buyer),
+    ).json()
+    assert client.get(point, headers=auth(buyer)).status_code == 404
+    assert client.get(point).status_code == 401
+    for index in range(2):
+        receipt = client.post(url, headers={
+            **auth(buyer), "Idempotency-Key": f"buy-{index}",
+        }, json={
+            "order_id": f"bid-{index}", "instrument_id": "ACME",
+            "side": "buy", "price_ticks": 105, "quantity": 1,
+        }).json()
+        assert receipt["accepted"] is True
+        response = client.get(point, headers=auth(seller))
+        if index == 0:
+            assert response.json()["remaining_quantity"] == 1
+            assert response.json()["market_revision"] == receipt["market_revision"]
+        else:
+            assert response.status_code == 404
+
+
+def test_private_order_cancel_removes_live_reservation() -> None:
+    client, _, buyer, _ = make_client()
+    url = "/api/v1/runs/run-api/orders"
+    assert client.post(url, headers={
+        **auth(buyer), "Idempotency-Key": "place",
+    }, json={
+        "order_id": "bid", "instrument_id": "ACME",
+        "side": "buy", "price_ticks": 100, "quantity": 2,
+    }).json()["accepted"]
+    assert client.get(url + "/bid", headers=auth(buyer)).json()["reserved_cash_minor"] == 200
+    assert client.post(url + "/bid/cancel", headers={
+        **auth(buyer), "Idempotency-Key": "cancel",
+    }, json={}).json()["accepted"]
+    assert client.get(url + "/bid", headers=auth(buyer)).status_code == 404
