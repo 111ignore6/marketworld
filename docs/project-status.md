@@ -1,6 +1,8 @@
-# MarketWorld — integrated engineering status (historical series)
+# MarketWorld — integrated engineering status
 
-**Latest consolidated review (2026-12-02):** [engineering status, public-release safety gates and next priorities](engineering-review-2026-12-02.md). The table and first resource baseline below describe an earlier point in the development history; follow-up sections preserve later evidence. V8 remains authoritative; V9/V10 have isolated write/seal, group-commit, and externally anchored incremental sync/seal candidates, not production promotion. The third million test has completed. The local anchored-evidence follow-up passed 416 tests (18 optional skips, 1 warning); this does not certify production or power-loss behavior.
+**Current audit (2026-12-04):** [verified repository, CI, storage and product status](marketworld-state-audit-2026-12-04.md). V8 is the compatibility/correctness reference; V10 is the normal CLI/HTTP backend on `work/storage-next`. This branch has not merged to `main`, and V10 has not completed release certification. V14/V16 remain candidates. The 100k cross-platform workload matrix has complete exact-recovery artifacts, but 14/40 cells miss the 80% file-family goal. The one-million online matrix remains incomplete; early cells show workspace and V10 size gates still fail.
+
+Historical entries below retain their original dates and measurements. Read the audit above for current status; older descriptions of V8 as the active branch default do not override the current `work/storage-next` route.
 
 Scope: work/storage-next; no automatic main merge or production migration. This is an engineering readiness assessment, not a percentage-complete estimate. "Implemented" does not mean production certification.
 
@@ -8,16 +10,17 @@ Scope: work/storage-next; no automatic main merge or production migration. This 
 |---|---|---|
 | Multi-instrument matching/accounting | Core implemented and regression tested | More heterogeneous workloads, realistic market behavior |
 | Durable gateway, idempotency, identity | Core implemented | Operational hardening |
-| V8 evidence/checkpoints/recovery | Validated, million-action state equality | Gateway throughput and recovery latency |
+| V8 evidence/checkpoints/recovery | Compatibility and correctness reference; million-action state equality validated | Keep exact independent restore as a candidate acceptance gate |
 | Cold archive and terminal reclaim | Validated, 1m cold archive 71.276 MB | Further cost and temporary disk reductions |
-| V9/V10 hybrid | Isolated offline candidates; anchored V8 suffix sync and incremental seal implemented and measured at 100k | Hard-process interruption, external key/token lifecycle, historical proof API, larger-scale and migration gates |
-| Direct V9/V10 construction | Direct V9 100k measured; V10 regression tested | Second 1m comparative run |
+| V10 operator backend | Normal CLI/HTTP route on `work/storage-next`; no release promotion | Complete current multi-workload million matrix; V10 misses the 80% storage goal in completed cells |
+| V14/V16 online candidates | 100k repeated cross-platform screen and partial million matched workload evidence | Long-ID workspace reduction, all five workloads, full Linux/Windows, repeat stability and recovery comparison |
+| External HMAC/MMR and dictionary checkpoints | Isolated anchors and codecs; dictionary checkpoint remains a research-only candidate | Authenticate checkpoint lifecycle, token custody/interruption, full audit and independent restore before promotion |
 | Scenario world | Versioned synthetic reference and quote windows | Information channels, richer shocks and calibrated behavior |
 | External AI integration | HTTP and JSONL, process deadline | Private execution in JSONL, process-tree isolation, external state restrictions |
 | Private order/fill visibility | HTTP exact order and cursor fill polling | JSONL integration; optional push |
 | Batch experiments | Independent seeds/entrants, explicit failures and metric summaries | Resume, resource quotas, provenance, order balancing |
 | Evaluation | Independent metric definitions and batch summaries | Official reproducibility and multi-dimensional leaderboard |
-| Usability | CLI/examples/API | Operator workflow and end-to-end product validation |
+| Usability | CLI/examples/API | Download-and-run demo, reproducible experiments, SDK contract and end-to-end product validation |
 
 ## Verified resource baseline
 

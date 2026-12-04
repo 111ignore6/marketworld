@@ -1,28 +1,39 @@
 # Engineering roadmap
 
-**Current primary development line: Storage Next (`work/storage-next`).** Adopted 2026-12-01. The milestones below remain valid domain and correctness obligations; Storage Next delivery gates at the top of this roadmap take precedence for storage implementation. V8 remains the migration and regression baseline.
+**Current primary development line: `work/storage-next` (reviewed 2026-12-04).** V8 is the compatibility/correctness reference baseline. V10 is the normal CLI/HTTP backend on this development branch; release certification is incomplete. V14/V16 remain experimental candidates and require full workload and million-action acceptance. See the [current state audit](marketworld-state-audit-2026-12-04.md) for live CI evidence and the [architecture contract](storage-next.md) for format invariants.
 
-## Backend convergence (2026-12-02; current decision)
+The dated milestones below retain their original acceptance snapshots. Use the current priorities below when older entries conflict.
 
-V10 is the sole normal CLI/HTTP backend in the active development branch.
-No V11 split; no second live storage selector; V8/V9 are isolated offline
-migration and regression tools only. Initialization stages one file, seals
-genesis in place, verifies, then publishes one V10 database. Service-owned
-seal reuses the existing transaction and retains full evidence checks.
-No user data migration or deletion occurs implicitly. Promotion does not
-claim release certification; current Linux/Windows acceptance is pending.
+## Current delivery priorities (2026-12-04)
+
+1. **Finish Stage A storage certification.** Preserve the strict size, durability,
+   exact recovery and resource gates. The 100k matrix has 80 reports;
+   its summary job failed on the RSS schema mismatch. The summarizer fix is in
+   the local branch and awaits CI. Four of eight current million matched cells have complete
+   artifacts; continue the matrix and resolve the >1 GB long-ID workspace case.
+2. **Close recovery and architecture evidence.** Keep full independent audit;
+   test checkpoint rotation/corruption/fallback; compare V14/V16 with the same
+   workload source and report recovery, memory and file-family costs together.
+   Do not promote dictionary checkpoints or candidate formats from isolated
+   experiments.
+3. **Move engineering capacity to the Benchmark product after storage gates.**
+   Stabilize deterministic market/scenario and agent protocol contracts, then
+   deliver isolated experiments, multi-dimensional evaluation and a runnable
+   demo. Avoid adding UI before the backend and API contracts are stable.
+
+`work/storage-next` is not `main`. PR #6 is a draft against `work/timeline-layout-lab`,
+not a direct release pull request. Do not merge it or retarget it as a shortcut;
+use the PR integration review and state-audit report to plan controlled delivery.
 
 Priority order:
-- [ ] Fix any V10 integration/CI regressions; certify single-authority init,
-  live seal, fault/rollback, restart and independent sustained scale.
-- [ ] Measure request throughput and implement bounded scheduling/group
-  admission and automatic maintenance based on actual workload cost.
-- [ ] Deliver experiment catalog, declarative scenario packs, information
-  reliability and deterministic multi-participant action arbitration.
-- [ ] Complete SDK, reference agents, independent metric/scoring contracts,
-  leaderboard and reproducible experiment reporting.
-- [ ] Package the local download-and-run service; simplify implementation
-  and remove redundant experimental paths after evidence-based selection.
+- [ ] Complete the Windows/Linux one-million matrix for short/long IDs, all
+  five workload shapes and selected finalists; report failed size/resource gates.
+- [ ] Resolve the 1 GB workspace and high peak-RSS findings without reducing
+  durability, omitting evidence or weakening independent recovery.
+- [ ] Finish checkpoint lifecycle and full-audit/anchored recovery comparison;
+  retain SQLite as the authority unless experiments justify a change.
+- [ ] After storage acceptance, consolidate to the smallest set of justified
+  formats, then build the reproducible benchmark runner, agent SDK and scoring.
 
 ## Current delivery sequence
 - [x] SN0: same-evidence row/column and codec comparison; 204 tests with optional codecs; 10k/20k action projections verified.

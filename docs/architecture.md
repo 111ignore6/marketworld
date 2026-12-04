@@ -1,6 +1,6 @@
 # Architecture — current implementation and Storage Next target
 
-**Decision 2026-12-01:** Storage Next is the primary development direction; [its architecture contract and promotion gates](storage-next.md) govern new storage work. The implementation below describes the existing V8 authority unless explicitly marked target. No live database format has been switched by this decision.
+**Current branch state (2026-12-04):** `work/storage-next` uses V10 as its normal CLI/HTTP backend. V8 remains the compatibility and correctness reference. SQLite is the sole authoritative transaction store. V14/V16 and dictionary checkpoint formats remain candidates; V10 release certification and any merge to `main` remain incomplete. This file keeps dated design notes, so read the [current state audit](marketworld-state-audit-2026-12-04.md) and [Storage Next gates](storage-next.md) for current status.
 
 MarketWorld is a modular monolith. Package boundaries are domain boundaries, not deployment boundaries.
 
@@ -23,7 +23,7 @@ The current market core uses a heap-backed price-time order book with lazy cance
 
 ## Persistence and recovery
 
-SQLite is the initial single-node authoritative store. WAL mode, foreign keys, bounded cache settings, and incremental vacuum are configured centrally. Participant actions and their receipts are committed in one database transaction with normalized trade rows and a SHA-256 hash-chained timeline. A repeated idempotency key is resolved from the durable timeline before the action is executed again.
+SQLite remains the single-node authoritative transaction store on the active V10 branch. WAL mode, foreign keys, bounded cache settings, and incremental vacuum are configured centrally. Participant actions and their receipts are committed in one database transaction with normalized trade rows and a SHA-256 hash-chained timeline. A repeated idempotency key is resolved from the durable timeline before the action is executed again. V8 is retained as the reference and migration baseline, not as the active branch default.
 
 On restart, the run manager verifies the timeline hash chain, rebuilds the run from its immutable configuration and initial participant allocations, then restores registrations in original timeline order and replays state transitions and both accepted and rejected actions in sequence. Live action execution and replay share the same executor. Recovery recomputes request fingerprints, verifies participant registration and trade scope, compares complete action receipts (including ordered fills, cancellation quantities, released cash and rejection details), and checks advance results and logical ticks. This is deterministic replay, not a full-state snapshot per action.
 

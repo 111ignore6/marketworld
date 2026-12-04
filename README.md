@@ -4,11 +4,11 @@ MarketWorld is a reproducible benchmark for complete AI systems operating inside
 
 Participants may use any internal architecture, tools, Harnesses, or sub-agents. MarketWorld standardizes the external protocol, permissions, market rules, experiment conditions, evidence, and scoring—not how a participant thinks or computes.
 
-## Current engineering status (2026-12-02)
+## Current engineering status (2026-12-04)
 
-**V10 is now the sole normal operating backend on `work/storage-next`.** This is a development-branch promotion, not a certified release or main merge. Create, serve, verify, checkpoint and seal a single experiment without a retained V8 source. Legacy V8 tools and V9 comparison code are isolated for migration/export and reproducible regression work; they are not alternative live backends. There is no automatic conversion, deletion, dual write or implicit V8 fallback.
+**V8 is the correctness and performance reference baseline. V10 is the only normal CLI/HTTP backend on `work/storage-next`.** V10 is the active development-branch route; it is not a release certification or a merge to `main`. V14 and V16 are measured storage candidates, not promoted formats. Legacy V8 tools and V9 comparison code remain isolated for migration/export and regression work. There is no automatic conversion, deletion, dual write or implicit V8 fallback.
 
-The historical million-action comparison measured V10 at 139.293 MB and 47.10 s full recovery. See [performance baseline](docs/performance-baseline.md) for exact conditions. Latest V10 startup, live seal, HTTP recovery and cross-platform acceptance still require confirmed CI; do not interpret promotion as certification. Read the [current roadmap](docs/roadmap.md) and [developer rules](AGENTS.md) before development.
+The latest 100k cross-platform workload screen independently recovered all 80 reports, but 14 of 40 platform/workload/ID/codec cells miss the 80% file-family reduction threshold. Its GitHub summary step failed on an RSS field-name mismatch; the complete artifact set was re-aggregated using the published schema. The current one-million online matrix is incomplete, and completed cells show V10 misses the 80% target while some long-ID candidates exceed the 1 GB workspace limit. See the [current state audit](docs/marketworld-state-audit-2026-12-04.md) and [performance baseline](docs/performance-baseline.md) for evidence and boundaries.
 
 ## Current implementation
 

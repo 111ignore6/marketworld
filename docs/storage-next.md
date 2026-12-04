@@ -1,8 +1,15 @@
-> **Current operating policy (2026-12-02):** V10 is the only normal CLI and
-> HTTP backend on the active development branch. Older default-V8 statements,
-> nested `marketworld v10` commands and two-file bootstrap instructions below
-> are historical; use the latest section at the end of this document and the
-> README quick start. Release acceptance is still pending.
+> **Current operating policy (2026-12-04):** V8 is the compatibility and
+> correctness reference; V10 is the only normal CLI/HTTP backend on
+> `work/storage-next`. This development-branch route is not release-certified
+> and has not been merged to `main`. V14/V16 and dictionary checkpoints are
+> candidates only. The 100k five-workload matrix contains 80 exact-recovery
+> reports, with 14/40 platform/workload/ID/codec cells below the 80% file-family
+> goal. Its GitHub summary job failed on a field-name mismatch; the summary code
+> is fixed locally and requires a fresh CI run. The million-action online matrix
+> is still in progress and its first long-ID result exceeds the 1 GB workspace
+> gate. See the [current state audit](marketworld-state-audit-2026-12-04.md) and
+> its linked machine-readable reports. Older dated decisions below are historical
+> snapshots and do not describe the current development-branch default.
 
 # Storage Next — 正式架构决策与交付契约
 

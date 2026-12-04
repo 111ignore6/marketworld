@@ -7,7 +7,7 @@ on:
       - "**/*.md"
       - "docs/**"
   pull_request:
-    branches: ["main"]
+    branches: ["main", "work/timeline-layout-lab"]
     paths-ignore:
       - "**/*.md"
       - "docs/**"
