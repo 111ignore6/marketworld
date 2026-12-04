@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from marketworld.scenarios.batch import BatchPlan, run_batch
-from marketworld.scenarios.batch_state import canonical
+from marketworld.scenarios.batch_state import canonical, request_batch_cancel
 from marketworld.scenarios.process_decider import (
     DecisionProcessError,
     DecisionTimeout,
@@ -87,13 +87,20 @@ def test_independent_batch_same_seeds_and_no_composite(tmp_path: Path) -> None:
     ], [11, 12])
     result = run_batch(plan, tmp_path, tmp_path / "batch")
     assert result["trial_count"] == 4
+    assert result["planned_trial_count"] == 4
+    assert result["pending_trial_count"] == 0
+    assert result["status"] == "completed"
     assert result["scored_trials"] == 4
     assert result["failed_trials"] == result["timeout_trials"] == 0
+    assert result["resource_usage"]["measured_trials"] == 4
+    assert result["resource_usage"]["agent_child_process_included"] is False
+    assert result["resource_usage"]["sampled_peak_workspace_bytes"] > 0
     for seed in (11, 12):
         rows = [row for row in result["trials"] if row["seed"] == seed]
         assert len(rows) == 2
         assert rows[0]["manifest_sha256"] == rows[1]["manifest_sha256"]
         assert all(row["recovery_verified"] is True for row in rows)
+        assert all(row["resource_usage"]["sample_count"] >= 1 for row in rows)
         assert rows[0]["entrant_actions"] == 0
         assert rows[1]["entrant_actions"] == 1
     for summary in result["summaries"]:
@@ -268,6 +275,145 @@ def test_resume_retains_completed_and_interrupted_trials(tmp_path: Path, monkeyp
     scenario.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="fingerprint differs"):
         run_batch(plan, tmp_path, root, resume=True)
+
+
+def test_batch_cancel_waits_for_trial_boundary_and_resume_archives_signal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from marketworld.scenarios import batch
+    from marketworld.scenarios.batch_status import inspect_batch
+
+    plan = _plan(tmp_path, [
+        {"entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 5.0},
+    ], [21, 22, 23])
+    root = tmp_path / "batch-cancel"
+    original = batch.run_windows
+    executed: list[int] = []
+
+    def cancel_during_trial(manifest, *args, **kwargs):
+        if not executed:
+            assert request_batch_cancel(root) == {
+                "cancel_requested": True, "already_requested": False,
+            }
+        report = original(manifest, *args, **kwargs)
+        executed.append(manifest.seed)
+        return report
+
+    monkeypatch.setattr(batch, "run_windows", cancel_during_trial)
+    partial = run_batch(plan, tmp_path, root)
+    assert partial["status"] == "cancelled"
+    assert partial["planned_trial_count"] == 3
+    assert partial["trial_count"] == 1
+    assert partial["pending_trial_count"] == 2
+    assert [row["seed"] for row in partial["trials"]] == [21]
+    assert executed == [21]
+    assert (root / ".cancel-request").is_file()
+    status = inspect_batch(root)
+    assert status["status"] == "cancelled"
+    assert status["cancel_requested"] is True
+    assert status["counts"]["pending"] == 2
+
+    batch.main(["--cancel", "--workdir", str(root)])
+    assert json.loads(capsys.readouterr().out) == {
+        "already_requested": True, "cancel_requested": True,
+    }
+
+    monkeypatch.setattr(batch, "run_windows", original)
+    complete = run_batch(plan, tmp_path, root, resume=True)
+    assert complete["status"] == "completed"
+    assert complete["trial_count"] == complete["planned_trial_count"] == 3
+    assert complete["pending_trial_count"] == 0
+    assert [row["seed"] for row in complete["trials"]] == [21, 22, 23]
+    assert not (root / ".cancel-request").exists()
+    archived = list((root / ".control-history").glob("cancel-request-*.signal"))
+    assert len(archived) == 1
+    assert inspect_batch(root)["status"] == "completed"
+    with pytest.raises(RuntimeError, match="already completed"):
+        request_batch_cancel(root)
+
+
+def test_cancel_during_partial_resume_keeps_saved_results_and_exact_pending_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.scenarios import batch
+    from marketworld.scenarios.batch_status import inspect_batch
+
+    plan = _plan(tmp_path, [
+        {"entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 5.0},
+    ], [31, 32, 33])
+    root = tmp_path / "batch-partial-resume"
+    original = batch.run_windows
+
+    def cancel_first_trial(manifest, *args, **kwargs):
+        report = original(manifest, *args, **kwargs)
+        if manifest.seed == 31:
+            assert request_batch_cancel(root)["cancel_requested"] is True
+        return report
+
+    monkeypatch.setattr(batch, "run_windows", cancel_first_trial)
+    initial = run_batch(plan, tmp_path, root)
+    assert initial["status"] == "cancelled"
+    assert initial["trial_count"] == 1 and initial["pending_trial_count"] == 2
+    saved_result = (root / "trial-0001" / "result.json").read_bytes()
+
+    requested = False
+    original_check = batch.cancellation_requested
+
+    def cancel_as_resume_reaches_pending(root_arg: Path) -> bool:
+        nonlocal requested
+        if not requested:
+            requested = True
+            assert request_batch_cancel(root_arg) == {
+                "cancel_requested": True, "already_requested": False,
+            }
+        return original_check(root_arg)
+
+    def unexpected_trial(*args, **kwargs):
+        raise AssertionError("new trial must not start after cancellation")
+
+    monkeypatch.setattr(batch, "cancellation_requested", cancel_as_resume_reaches_pending)
+    monkeypatch.setattr(batch, "run_windows", unexpected_trial)
+    partial = run_batch(plan, tmp_path, root, resume=True)
+    assert requested is True
+    assert partial["status"] == "cancelled"
+    assert partial["trial_count"] == 1
+    assert partial["planned_trial_count"] == 3
+    assert partial["pending_trial_count"] == 2
+    assert [row["seed"] for row in partial["trials"]] == [31]
+    assert (root / "trial-0001" / "result.json").read_bytes() == saved_result
+    status = inspect_batch(root)
+    assert status["status"] == "cancelled"
+    assert status["counts"]["scored"] == 1
+    assert status["counts"]["pending"] == 2
+
+
+def test_cancel_after_last_trial_result_is_rejected_before_report_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.scenarios import batch
+
+    plan = _plan(tmp_path, [
+        {"entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 5.0},
+    ], [41])
+    root = tmp_path / "batch-final-cancel-race"
+    original_atomic_json = batch.atomic_json
+    attempted = False
+
+    def cancel_before_report(path: Path, value: object) -> None:
+        nonlocal attempted
+        if path.name == "batch-report.json":
+            attempted = True
+            with pytest.raises(RuntimeError, match="already completed"):
+                request_batch_cancel(root)
+        original_atomic_json(path, value)
+
+    monkeypatch.setattr(batch, "atomic_json", cancel_before_report)
+    completed = run_batch(plan, tmp_path, root)
+    assert attempted is True
+    assert completed["status"] == "completed"
+    assert completed["trial_count"] == completed["planned_trial_count"] == 1
+    assert completed["pending_trial_count"] == 0
+    assert not (root / ".cancel-request").exists()
 
 
 def test_resume_rejects_mismatched_saved_report(tmp_path: Path) -> None:

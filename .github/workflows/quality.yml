@@ -34,10 +34,18 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: python -m pip install -e ".[dev,storage-next]"
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Verify wheel import and packaged default scenario
+        run: >-
+          python -c "from importlib import resources; from pathlib import Path; import marketworld; package=Path(marketworld.__file__).resolve(); assert not package.is_relative_to(Path.cwd().resolve()); assert resources.files('marketworld.scenarios').joinpath('reference-liquidity-halt-v1.json').is_file()"
       - run: ruff check .
       - run: mypy
       - run: pytest -q
+      - name: Run installed Backend Preview demo over loopback HTTP
+        run: marketworld demo --output "${{ runner.temp }}/marketworld-demo"
+      - name: Verify Backend Preview demo artifacts and recovery
+        run: >-
+          python -c "import json, os; from pathlib import Path; root=Path(os.environ['RUNNER_TEMP'])/'marketworld-demo'; report=json.loads((root/'report.json').read_text(encoding='utf-8')); assert (root/'manifest.json').is_file(); assert (root/'market.sqlite3').is_file(); assert report['fills'] > 0; assert report['recovery_verified'] is True"
       - name: Publish diagnostic run pointer
         if: always() && github.event_name == 'push'
         env:

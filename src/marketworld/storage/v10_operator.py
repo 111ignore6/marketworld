@@ -34,6 +34,12 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     serve = commands.add_parser("serve", help="serve a verified V10 experiment on loopback")
     serve.add_argument("--database", type=Path, required=True)
     serve.add_argument("--port", type=int, default=8000, metavar="PORT")
+    demo = commands.add_parser(
+        "demo", help="run two reference Agents through a local V10 HTTP service",
+    )
+    demo.add_argument("--output", type=Path, required=True)
+    demo.add_argument("--scenario", type=Path, help="optional deterministic scenario JSON")
+    demo.add_argument("--run-id", default="demo")
     init = commands.add_parser("init", help="initialize one V10 experiment without retaining V8")
     init.add_argument("--manifest", type=Path, required=True)
     init.add_argument("--output", type=Path, required=True)
@@ -150,6 +156,10 @@ def inspect_v10(path: Path) -> dict[str, object]:
 
 def execute_v10(args: argparse.Namespace) -> dict[str, object]:
     command = args.v10_command
+    if command == "demo":
+        from marketworld.demo import run_demo
+
+        return run_demo(args.output, scenario_path=args.scenario, run_id=args.run_id)
     if command == "init":
         return initialize_v10(args.output, read_manifest(args.manifest), codec=args.codec)
     if command == "migrate-v11":

@@ -107,7 +107,7 @@ def test_reference_sdk_runs_participant_http_lifecycle(
     buyer = MarketWorldClient("http://localhost", "run-api", buyer_token, timeout=3.0)
     seller = MarketWorldClient("http://localhost", "run-api", seller_token)
 
-    assert buyer.protocol()["protocol_version"] == "1.0"
+    assert buyer.protocol()["protocol_version"] == "1.1"
     assert buyer.observation()["run_id"] == "run-api"
     assert calls[0][0].get_header("Authorization") is None
     ask = seller.submit_order(
@@ -141,6 +141,43 @@ def test_reference_sdk_runs_participant_http_lifecycle(
     assert observation_request.full_url.endswith("/api/v1/runs/run-api/observation")
     assert observation_request.get_header("Authorization") == f"Bearer {buyer_token}"
     assert timeout == 3.0
+
+
+def test_sdk_receipt_hides_internal_rejection_details(
+    monkeypatch: pytest.MonkeyPatch,
+    sdk_api: tuple[TestClient, str, str],
+) -> None:
+    api, buyer_token, seller_token = sdk_api
+    monkeypatch.setattr(
+        "marketworld.sdk._open_without_redirect", _bridge_to_test_client(api, []),
+    )
+    buyer = MarketWorldClient("http://localhost", "run-api", buyer_token)
+    seller = MarketWorldClient("http://localhost", "run-api", seller_token)
+    private_order_id = "seller-private-order"
+
+    assert seller.submit_order(
+        order_id=private_order_id,
+        instrument_id="ACME",
+        side="sell",
+        price_ticks=105,
+        quantity=1,
+        idempotency_key="seller-private-order-action",
+    )["accepted"]
+    rejected = buyer.submit_order(
+        order_id=private_order_id,
+        instrument_id="ACME",
+        side="buy",
+        price_ticks=90,
+        quantity=1,
+        idempotency_key="buyer-collision-action",
+    )
+    replayed = buyer.receipt("buyer-collision-action")
+
+    assert rejected["accepted"] is False
+    assert rejected["error_message"] == "Action was rejected"
+    assert private_order_id not in repr(rejected)
+    assert replayed == rejected
+    assert private_order_id not in repr(replayed)
 
 
 def test_sdk_surfaces_http_status_without_echoing_credentials(

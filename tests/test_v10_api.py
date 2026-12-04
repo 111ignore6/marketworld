@@ -121,6 +121,36 @@ def test_v10_http_disabled_operator_and_validation(
         assert order(client, buyer, "valid", "buy").status_code == 200
 
 
+def test_v10_invalid_action_errors_do_not_echo_value_error_details(tmp_path: Path) -> None:
+    path, buyer, _ = candidate(tmp_path)
+    long_order_id = "private-order-" + "x" * 4096
+    with TestClient(create_app(v10_path=path)) as client:
+        submit = client.post(
+            BASE + "/orders",
+            headers={**auth(buyer), "Idempotency-Key": "invalid-submit"},
+            json={
+                "order_id": long_order_id,
+                "instrument_id": "ACME",
+                "side": "buy",
+                "price_ticks": 100,
+                "quantity": 1,
+            },
+        )
+        cancel = client.post(
+            BASE + f"/orders/{long_order_id}/cancel",
+            headers={**auth(buyer), "Idempotency-Key": "invalid-cancel"},
+            json={},
+        )
+
+    for response in (submit, cancel):
+        assert response.status_code == 422
+        payload = response.json()
+        assert payload["code"] == "invalid_action"
+        assert payload["detail"] == "Invalid action"
+        assert "action identifier exceeds bounds" not in response.text
+        assert long_order_id not in response.text
+
+
 @pytest.mark.parametrize("version", [8, 9])
 def test_v10_http_refuses_other_versions(tmp_path: Path, version: int) -> None:
     path, _, _ = candidate(tmp_path, compact=False)

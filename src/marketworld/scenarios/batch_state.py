@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
+from uuid import uuid4
 
 MAX_CONTROL_BYTES = 16 * 1024 * 1024
 
@@ -74,3 +75,83 @@ def batch_lock(root: Path, *, resume: bool) -> Iterator[None]:
 
 def rebuild_journal(root: Path, trials: list[dict[str, Any]]) -> None:
     atomic_text(root / "trials.jsonl", "".join(canonical(row) + "\n" for row in trials))
+
+
+def cancellation_requested(root: Path) -> bool:
+    """Return whether an operator has requested a boundary-safe batch stop."""
+    marker = root / ".cancel-request"
+    return marker.exists() or marker.is_symlink()
+
+
+def request_batch_cancel(root: Path) -> dict[str, bool]:
+    """Publish a cooperative cancel signal without racing the batch lock.
+
+    The runner checks this marker between trials. It does not interrupt or
+    discard an in-flight market/entrant process. A later explicit ``--resume``
+    archives and acknowledges the current marker before continuing.
+    """
+    root = root.expanduser().resolve(strict=True)
+    if not (root / "batch-identity.json").is_file():
+        raise FileNotFoundError("batch workspace has no identity catalog")
+    report_path = root / "batch-report.json"
+    if report_path.is_file():
+        report = read_control(report_path)
+        if (
+            report.get("status", "completed") == "completed"
+            and report.get("pending_trial_count", 0) == 0
+        ):
+            raise RuntimeError("batch is already completed")
+    identity = read_control(root / "batch-identity.json")
+    descriptors = identity.get("trials")
+    if not isinstance(descriptors, list):
+        raise ValueError("batch identity has no trial catalog")
+
+    def results_are_complete() -> bool:
+        return all(
+            (root / f"trial-{number:04d}" / "result.json").is_file()
+            for number in range(1, len(descriptors) + 1)
+        )
+
+    if results_are_complete():
+        raise RuntimeError("batch is already completed")
+
+    marker = root / ".cancel-request"
+    try:
+        descriptor = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return {"cancel_requested": True, "already_requested": True}
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    # Close the race with final report publication: the runner either sees the
+    # marker before completing, or this caller sees the completed report here.
+    if report_path.is_file():
+        report = read_control(report_path)
+        if (
+            report.get("status", "completed") == "completed"
+            and report.get("pending_trial_count", 0) == 0
+        ):
+            marker.unlink(missing_ok=True)
+            raise RuntimeError("batch is already completed")
+    if results_are_complete():
+        marker.unlink(missing_ok=True)
+        raise RuntimeError("batch is already completed")
+    return {"cancel_requested": True, "already_requested": False}
+
+
+def acknowledge_batch_cancel(root: Path) -> bool:
+    """Archive the current cancellation marker before an explicit resume.
+
+    Renaming is atomic on the workspace volume. A new cancel request racing
+    after the rename creates a fresh marker and will still stop the resumed
+    runner at its next trial boundary.
+    """
+    marker = root / ".cancel-request"
+    if not cancellation_requested(root):
+        return False
+    history = root / ".control-history"
+    history.mkdir(exist_ok=True)
+    archived = history / f"cancel-request-{uuid4().hex}.signal"
+    os.replace(marker, archived)
+    return True

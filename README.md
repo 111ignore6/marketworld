@@ -4,9 +4,13 @@ MarketWorld is a reproducible benchmark for complete AI systems operating inside
 
 Participants may use any internal architecture, tools, Harnesses, or sub-agents. MarketWorld standardizes the external protocol, permissions, market rules, experiment conditions, evidence, and scoring—not how a participant thinks or computes.
 
-## Current engineering status (updated 2026-12-05 00:48 +08:00)
+## Current engineering status (updated 2026-12-05)
 
-**Latest verified state:** see the [phase audit](docs/marketworld-phase-audit-2026-12-04.md). V8 remains the correctness/performance reference; V10 is the normal CLI/HTTP backend on `work/storage-next`, without release certification. The 100k long-ID/resting/Zstd5 focused cell shows V14 lab-reservation-history at 13,778,944 B (80.93% below V8) and V16 on its default checkpoint layout at 26,181,632 B (63.77%); this does not promote either format. The older full 100k workflow [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) failed only in final aggregation because its clean runner could not import the package; all 80 reports passed strict reaggregation and are retained with per-cell results. That data still shows 14/40 V14 and 24/40 V16 cells missing the 80% file-family target. Fixed full workflows have not produced an aggregate. The previous million finalist run has only 4/8 matched reports and exceeded the 1 GB workspace limit in one cell. Commit `743ae67` passed Linux/Windows quality CI [47377481347](https://github.com/111ignore6/marketworld/actions/runs/47377481347) and [47377500908](https://github.com/111ignore6/marketworld/actions/runs/47377500908). Commit `d58d0d6` reduces per-transaction profiler overhead; its quality and Zstd lifecycle workflows are queued. The full 100k archive predates that profiler fix, so its storage and correctness evidence remain useful while its timings need a new run. No PR merge or production migration follows from these measurements.
+**Active development branch:** `work/backend-preview`, based on the current `work/storage-next` head plus the frontend-contract foundation commit. This branch is not merged to `main`; PR #6 remains outside this work. It turns the current V10 single-run backend into a runnable local Preview with a typed HTTP contract, two independent SDK clients, durable evidence, restart recovery, local batch controls, and a wheel-install CI smoke. See [Frontend Integration Contract](docs/frontend-integration.md) and the [scenario guide](docs/scenario-events.md).
+
+**Storage certification remains separate and incomplete.** V8 remains the correctness/performance reference; V10 is the active Preview backend, not a release-certified format. V14 and V16 remain candidates. The latest audited 100k evidence still contains cells that miss the 80% file-family target, and the earlier million finalist run is incomplete with one workspace above 1 GB. The [phase audit](docs/marketworld-phase-audit-2026-12-04.md) records the last storage-certification snapshot; this Preview work does not change those results or promote a storage format.
+
+The Preview's one-command demo runs the full logical scenario through the public loopback HTTP service, while selecting a small deterministic set of Agent decision rounds for responsiveness. It records the sampling policy. It then stops the service, independently verifies and recovers the SQLite evidence, restarts the service, and compares the recovered participant-visible results. Tokens are generated in memory and are not written to the output bundle. Batch runs remain trusted local processes; sampled resource figures are observations, not quotas. This is a development Preview, not a hosted competition or a security sandbox. See [Preview setup](docs/backend-preview.md) for scope and acceptance status.
 
 ## Historical engineering status snapshot (earlier 2026-12-04; superseded)
 
@@ -18,7 +22,7 @@ On the 100k `resting / long-ID / Zstd 5` weak cell, the isolated `lab-reservatio
 
 This is a clean implementation. No source code, database, archive, or generated artifact from the previous implementation has been imported.
 
-**Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. The active development line is `work/storage-next`; the stacked foundation branches are compatibility and regression baselines, not the current feature target. See [Storage Next architecture and delivery gates](docs/storage-next.md).
+**Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. The current feature target is `work/backend-preview`; it builds on `work/storage-next`, which remains the storage architecture and certification context. See [Storage Next architecture and delivery gates](docs/storage-next.md) and [Backend Preview](docs/backend-preview.md).
 
 Implemented backend foundations:
 
@@ -39,7 +43,20 @@ Implemented backend foundations:
 
 The operator UI, full scenario library, certified scoring policy, large-scale archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
 
-## Quick start
+## Quick start: local Backend Preview
+
+Requires Python 3.12. Install the project and run the self-contained demo:
+
+```bash
+python -m pip install ".[dev,storage-next]"
+marketworld demo --output runtime/backend-preview
+```
+
+The output directory must not already exist. The command starts one local V10 HTTP service on an ephemeral loopback port and connects two separate `MarketWorldClient` instances through the participant API. The runner retains the scenario manifest, per-Agent JSONL transcripts, lifecycle and metric reports, and the SQLite database. It performs an independent recovery and SQLite integrity check before restarting the service and comparing the recovered results. Review `manifest.json`, `report.json`, and `agents/` under the output directory. On failure, the command retains diagnostic artifacts in the new output directory. The demo is deterministic and local; it does not launch untrusted Agent code or expose a remote service.
+
+The current reference scenario has a longer logical horizon than the number of HTTP decision rounds used by the demo. The runner advances the full logical clock and dispatches all scheduled events, but selects decision rounds around the beginning, halt/resume transitions, and end. The output records the selected rounds so the reduced interaction count is visible.
+
+## Manual single-run service setup
 
 Requires Python 3.12.
 

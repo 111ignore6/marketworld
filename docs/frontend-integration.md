@@ -1,120 +1,117 @@
-# Frontend Integration Contract and Extension Plan
+# Frontend Integration Contract
 
-**Status:** architecture note; this document records the current API surface and the proposed extension boundary. Proposed endpoints below are not implemented and must not be treated as available routes.
+**Status:** implementation contract for the current single-run HTTP service. The paths below are implemented; the future multi-run control plane and read/report plane are explicitly not implemented.
 
-## 1. Current position
+## 1. Deployment and ownership
 
-MarketWorld is a modular monolith. The frontend should be a separate client of the backend, not embedded into the market engine or allowed to mutate domain objects directly.
+MarketWorld is a modular monolith with a separate frontend client. The frontend must not execute matching, accounting, valuation, scenario scheduling or scoring logic, and it must never write the SQLite database directly.
 
-The current development branch is `work/storage-next`; the isolated backend-preview branch is based on the same commit. No frontend application currently exists in the repository root.
+The Preview work is isolated on `work/backend-preview`, based on the current `work/storage-next` head plus this branch's integration contract. V10 is the normal CLI/HTTP backend; V8 remains a correctness reference. The service opens one V10 database, recovers one run, and owns one writer process. The `marketworld serve` command binds to `127.0.0.1` and uses one worker. Do not start a second writer or use multiple Uvicorn workers against the same database.
 
-The current FastAPI service exposes a versioned participant API and a small single-run operator API. FastAPI publishes its OpenAPI schema at `/openapi.json`. The protocol descriptor is `GET /api/v1/protocol`.
+FastAPI serves the runtime-generated OpenAPI schema at `GET /openapi.json`. `GET /api/v1/protocol` returns participant protocol version `1.1`. OpenAPI response schemas are the source for generated client types; the prose here documents operational rules and limits.
 
-The current service is intentionally single-run, loopback-bound, one process/one worker. It is not yet a multi-user control plane or a remote experiment-management service.
-
-## 2. Implemented HTTP surface
+## 2. Implemented API planes
 
 ### System
 
-- `GET /health`
-- `GET /openapi.json` (FastAPI-generated schema)
+| Method and path | Authentication | Success response |
+|---|---|---|
+| `GET /health` | none | `HealthResponse` |
+| `GET /openapi.json` | none | FastAPI OpenAPI document |
+| `GET /api/v1/protocol` | none | `ProtocolResponse` |
 
-### Participant API — version 1.0
+### Participant API — protocol 1.1
 
-- `GET /api/v1/protocol`
-- `GET /api/v1/runs/{run_id}/observation`
-- `GET /api/v1/runs/{run_id}/fills`
-- `POST /api/v1/runs/{run_id}/orders`
-- `GET /api/v1/runs/{run_id}/orders/{order_id}`
-- `POST /api/v1/runs/{run_id}/orders/{order_id}/cancel`
-- `GET /api/v1/runs/{run_id}/receipts/{action_id}`
+All participant paths are scoped to the exact `run_id` in the URL. They require a run-scoped Bearer token except for the public protocol descriptor.
 
-Participant operations use run-scoped bearer credentials. Mutating actions require an `Idempotency-Key`. The Python reference SDK is documented in [entrant-sdk.md](entrant-sdk.md). These routes are intended for participant systems and should remain stable within protocol v1.
+| Method and path | Request | Success response |
+|---|---|---|
+| `GET /api/v1/runs/{run_id}/observation` | none | `ParticipantObservation`: run status/tick/revision, public instrument snapshots, caller's account |
+| `GET /api/v1/runs/{run_id}/fills` | query: `sequence` (default 1), `trade_index` (default 0), `limit` (default 128, range 1–256) | `FillPage`: caller-only fills and inclusive next cursor |
+| `POST /api/v1/runs/{run_id}/orders` | `SubmitOrderBody` and required `Idempotency-Key` header | participant-scoped `ActionReceiptResponse` |
+| `GET /api/v1/runs/{run_id}/orders/{order_id}` | none | caller-owned `OwnOrderObservation` |
+| `POST /api/v1/runs/{run_id}/orders/{order_id}/cancel` | optional `expected_revision` body and required `Idempotency-Key` header | participant-scoped `ActionReceiptResponse` |
+| `GET /api/v1/runs/{run_id}/receipts/{action_id}` | none | participant-scoped `ActionReceiptResponse` for that participant's action |
 
-### Operator API — implemented but limited to one active service/run
+`SubmitOrderBody` requires `order_id`, `instrument_id`, `side` (`buy` or `sell`), positive integer `price_ticks` and `quantity`; `expected_revision` is optional. Unknown body fields are rejected. Cancel requests use `{}` when no revision precondition is supplied.
 
-- `GET /api/v1/operator/run`
-- `POST /api/v1/operator/advance`
-- `POST /api/v1/operator/pause`
-- `POST /api/v1/operator/resume`
-- `GET /api/v1/operator/evaluation/{participant_id}`
-- `POST /api/v1/operator/seal`
-- `POST /api/v1/operator/checkpoint`
+An action receipt's `trades` list is a participant view. Each item contains `trade_id`, `instrument_id`, the caller's `side`, the caller's `order_id`, `price_ticks`, `quantity`, and `executed_at`. It omits `buyer_id`, `seller_id`, `buy_order_id`, and `sell_order_id`. The durable SQLite timeline and hash chain continue to store and verify the complete internal trade. `fills()` returns the same caller-side fields with the timeline cursor. A later fill of a resting order appears in `fills()` even when the original resting-order action receipt had no trade.
 
-Operator routes require a separate operator bearer token. They are disabled when the operator token is not configured. The current service does not provide browser login, user/role management, or multi-tenant authorization.
+`trade_id` is currently a global increasing ordinal per instrument. Fill cursors `(sequence, trade_index)` are coordinates in the run-wide durable timeline. Neither is a participant-private counter; gaps may reveal approximate all-market activity. The API preserves them so a participant can correlate stable trade records across action receipts and fill pages. Do not describe these identifiers or cursors as hiding market-wide activity metadata.
 
-## 3. What the frontend can build today
+Rejected action receipts return the stable `error_code` and the fixed public message `Action was rejected`; they do not expose the internal rejection text. The complete internal receipt remains in durable evidence. Request-level `422 invalid_action` errors use the fixed detail `Invalid action`, without returning the underlying `ValueError` text.
 
-A first local operator console can be built against the existing routes for a single initialized run:
+Participant writes are durable before an HTTP success receipt is returned. Repeating the same payload with the same idempotency key returns the original receipt. Reusing a key with a different payload returns HTTP 409 (`idempotency_conflict`). The server never automatically retries a write after a timeout. A client that cannot tell whether a write committed must retry the identical action with the same key.
 
-- service health and protocol version;
-- run status, logical tick and pending events;
-- pause/resume and bounded time advancement;
-- participant evaluation after completion;
-- checkpoint and seal actions;
-- participant-facing observation, own orders, fills and receipts where a participant token is explicitly supplied.
+### Single-run Operator API
 
-The UI must treat the backend as the source of truth. It must not reproduce matching, accounting, valuation, scenario scheduling, or scoring logic in TypeScript.
+| Method and path | Request | Success response |
+|---|---|---|
+| `GET /api/v1/operator/run` | none | `OperatorStatusResponse` with lifecycle state, tick, checkpoint and admission diagnostics |
+| `POST /api/v1/operator/advance` | `AdvanceBody`: `until_tick`, optional `max_events` (default 1000, max 10000) | `AdvanceResult` |
+| `POST /api/v1/operator/pause` | none | `{ "status": "paused" }` |
+| `POST /api/v1/operator/resume` | none | `{ "status": "running" }` |
+| `GET /api/v1/operator/evaluation/{participant_id}` | none | `EvaluationResponse` with independent metrics |
+| `POST /api/v1/operator/checkpoint` | none | checkpoint sequence |
+| `POST /api/v1/operator/seal` | none | verified seal/catalog summary |
 
-The current API has no WebSocket or Server-Sent Events stream. A first console should use bounded polling with backoff and stop polling on terminal/error states. Do not build a fake real-time stream in the frontend.
+Every operator operation uses a separate operator Bearer token. Set `MARKETWORLD_OPERATOR_TOKEN` for `marketworld serve`; it must be 32–512 characters. Operator paths remain present in OpenAPI when disabled, so generated types do not depend on a secret-bearing process environment. If no token is configured, requests return HTTP 404 with `operator_api_disabled`; if configured, a missing or invalid token returns HTTP 401 with `operator_authentication_required`. Do not put this long-lived token in JavaScript, source maps, browser local storage, or a frontend build artifact.
 
-## 4. Missing capabilities before a full product frontend
+The current lifecycle is single-run: V10 initialization creates and starts the run (`running`); the operator can move `running → paused → running`; advancing through the configured duration moves `running → completed`. A run can also end in `failed` after a durable failure record. There is no create/start/cancel/resume-after-process-failure control-plane endpoint. Restarting the service reconstructs the same run from durable evidence before serving requests.
 
-The following are not currently implemented as frontend-facing backend capabilities:
+Writes go through one in-process V10 gateway and a bounded FIFO admission worker; operator transitions are serialized with gateway writes. A stale writer, storage uncertainty or failed recovery returns 503 and requires an operator restart/recovery. The service does not provide a multi-run registry, remote scheduling or cross-process lease.
 
-1. Create, list, inspect and archive multiple runs through one service.
-2. Manage scenario manifests and validate them before run creation.
-3. Create/revoke participant credentials and inspect participant registrations.
-4. Submit, monitor, cancel and resume batch experiment plans through an API.
-5. Retrieve structured run events, logs, progress and artifact metadata.
-6. Browse historical experiment results and compare runs.
-7. User accounts, roles, sessions, remote access policy and audit log.
-8. Push updates (SSE/WebSocket); the current service only supports request/response.
-9. Public leaderboard, cohort normalization policy and certified report export.
+## 3. Error envelope
 
-The CLI and existing batch modules provide some underlying capabilities, but that does not mean the capabilities are exposed through a stable service API.
+Documented HTTP errors have a JSON envelope:
 
-## 5. Recommended extension boundary
+```json
+{"detail":"human-readable explanation","code":"stable_machine_code"}
+```
 
-Keep three API domains separate:
+Request-schema errors use `code: "request_validation_error"` and a `detail` array of `{loc, message, type}`. The response does not echo request bodies or bearer credentials. Unexpected server errors use HTTP 500 / `internal_error` with generic detail; storage failures use HTTP 503 / `run_storage_unavailable`. Common domain codes include `participant_authentication_required`, `participant_authentication_failed`, `participant_scope_denied`, `run_not_found`, `receipt_not_found`, `live_order_not_found`, `idempotency_conflict`, `run_state_conflict`, `operator_api_disabled`, `operator_authentication_required`, `action_queue_full`, and `evaluation_unavailable`.
 
-- **Participant plane:** existing `/api/v1/runs/{run_id}/...`; participant-scoped permissions and idempotent writes.
-- **Control plane:** future run, scenario, participant, batch and artifact management. This is an operator-facing API, not a widening of participant permissions.
-- **Read/report plane:** future paginated event summaries, metrics, comparisons and downloadable artifacts. Large evidence payloads should not be embedded in frequent status responses.
+OpenAPI documents the success response model and the common `ApiError` schema for each route. Clients should branch on HTTP status and `code`, not parse English `detail` strings.
 
-A provisional control-plane route family could be `/api/v1/control/...`, but route names and schemas must be finalized only after the multi-run lifecycle and authorization model are designed. Do not add endpoints that merely wrap internal Python objects.
+## 4. Frontend behavior and type generation
 
-### Proposed minimum control-plane capabilities
+Use the generated FastAPI OpenAPI document as the only source of TypeScript request/response types. The backend schema can generate types with [`@hey-api/openapi-ts`](https://heyapi.dev/docs/openapi/typescript/get-started). Pin an exact generator version in the frontend project's package manifest; its maintainers currently describe the package as being in initial development. A types-only configuration can look like this:
 
-- capability/version discovery;
-- create and validate a run from an immutable manifest;
-- list/get run summaries with stable pagination;
-- start, pause, resume and cancel with explicit state-transition rules;
-- retrieve run progress and a cursor-based event feed;
-- list participants and issue/revoke scoped credentials;
-- launch and inspect batch plans;
-- list reports/artifacts and retrieve their metadata.
+```ts
+// openapi-ts.config.ts
+import { defineConfig } from '@hey-api/openapi-ts';
 
-Every mutating operation needs an idempotency and concurrency policy. Every response should have a documented Pydantic schema and stable machine-readable error code. Run state transitions must remain owned by the backend orchestrator.
+export default defineConfig({
+  input: 'http://127.0.0.1:8000/openapi.json',
+  output: 'src/generated/marketworld-api',
+  plugins: ['@hey-api/typescript'],
+});
+```
 
-## 6. Frontend integration rules
+Install the pinned generator version as a frontend development dependency, then run `npx openapi-ts` from that workspace. The [`@hey-api/typescript` plugin](https://heyapi.dev/docs/openapi/typescript/plugins/typescript) emits request, response, and reusable schema types. Regenerate types when the backend OpenAPI changes; do not hand-maintain duplicate interfaces. Put HTTP/auth handling in one typed client layer, not in UI components.
 
-1. Generate TypeScript types from the backend OpenAPI schema (for example, with `openapi-typescript`). Do not hand-maintain duplicate API interfaces.
-2. Keep API calls in a typed client layer; components should not construct URLs or auth headers independently.
-3. Keep participant and operator credentials separate. Never embed server-side secrets in the frontend bundle, source maps, repository, or report artifacts.
-4. For local development, bind the service to loopback. For remote deployment, add an explicit session/authentication boundary and origin/CSRF policy before exposing operator actions.
-5. Use stable run IDs, event cursors and pagination. Avoid loading full timelines or archives into the browser.
-6. Treat reports as immutable artifacts tied to a run manifest, engine version, metric version and evidence digest.
-7. The frontend may display provisional progress, but only backend-committed state can be presented as durable.
+There is no SSE or WebSocket endpoint. Poll `GET /api/v1/operator/run` for operator status and the participant observation/fill cursor for entrant views. Keep one request in flight per view, use a bounded interval with backoff on transient errors, and stop polling when the run is terminal or the API returns a non-retryable authorization/not-found error. Use the fills cursor instead of repeatedly downloading trade history. Large timelines, database files and archives are not exposed through a read/report API.
 
-## 7. Recommended delivery order
+The API has no browser login, session cookies, role management, CSRF policy or remote-origin allowlist. The supported CLI service binds to loopback. A frontend must not obtain the operator secret by embedding it in browser code. A local same-origin backend-for-frontend or explicit short-lived local session flow can be designed later; neither is implemented now. Remote deployment must add authentication/session handling, origin validation, TLS termination and operator authorization before exposing operator routes.
 
-1. Finish the single-run backend demo and document its exact API contract.
-2. Add a thin local operator console against the existing operator routes only.
-3. Implement the multi-run control plane and durable run registry.
-4. Add batch lifecycle APIs, progress/event cursors and artifact metadata.
-5. Add authentication/session management and remote deployment controls.
-6. Add SSE only when polling is demonstrably insufficient.
-7. Add historical comparison and leaderboard APIs after scenario and scoring policies are calibrated.
+## 5. Not implemented
 
-This order lets a frontend developer start useful work early without forcing the backend to pretend that multi-run scheduling, remote identity, sandboxing or leaderboard services already exist.
+The following are future capabilities, not hidden behind placeholder endpoints:
+
+- multi-run creation, listing, inspection, archival and durable Run Registry;
+- scenario CRUD/validation through an API;
+- participant registration and credential issue/revocation through an API;
+- batch-plan submission, progress, cancellation or recovery through an API;
+- paginated run-event history, report/artifact catalog and downloads;
+- user accounts, browser sessions, remote access policy and audit log;
+- SSE/WebSocket events, public leaderboard or certified cross-run ranking.
+
+Existing CLI and batch modules do not imply these service APIs exist. Batch trials are isolated local workspaces and remain trusted local processes; they are not an OS security sandbox for untrusted entrants.
+
+## 6. Frontend boundary
+
+- Keep the existing `/api/v1/runs/{run_id}/...` participant contract separate from operator routes.
+- Do not use participant credentials for operator actions or expose either credential to unrelated participants.
+- The frontend may display backend-committed state only; matching, ledger settlement, scenario execution and metrics remain backend-owned.
+- Treat the manifest, engine version, metric version and evidence digest as the identity of an immutable experiment result.
+- Use bounded pagination/cursors for history when a read/report API is added; never return an entire database on each status poll.

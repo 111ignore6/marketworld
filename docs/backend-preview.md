@@ -1,0 +1,67 @@
+# Backend Preview
+
+## Purpose and boundary
+
+Backend Preview is the first runnable product slice for the AI Agent benchmark. It demonstrates that a deterministic experiment can be initialized, accessed by separate participant clients over the published HTTP API, persisted in SQLite, independently recovered, and compared after a service restart.
+
+The implementation is on `work/backend-preview`, based on the active `work/storage-next` head. V10 SQLite remains the single authoritative transaction store. V8 is still the correctness/performance reference; V14 and V16 remain unpromoted storage candidates. This branch does not merge PR #6, change `main`, certify storage at million-action scale, or claim a public competition service.
+
+## One-command demo
+
+```bash
+python -m pip install ".[dev,storage-next]"
+marketworld demo --output runtime/backend-preview
+```
+
+Python 3.12 or newer is required. The target directory must not already exist. The command creates a new directory and retains it on failure for diagnosis; inspect or move that directory before retrying.
+
+The runner starts a single-process V10 service bound to an ephemeral `127.0.0.1` port. Two independent `MarketWorldClient` instances use their participant credentials through HTTP. The demo submits and cancels ordinary orders, produces real trades, reads participant-private fills and receipts, advances through all logical scenario events, and completes the configured horizon. To keep the Preview responsive, it chooses a deterministic subset of Agent decision rounds around the beginning, halt/resume transitions, and end; the report records both the complete scenario horizon and selected rounds.
+
+The runner then stops the service, performs independent `recover_hybrid` verification and SQLite `integrity_check`, starts the service again, and compares participant observations, fills, action receipts, and evaluation results. It also checks that the two participants' private fill pages reconcile to every trade receipt. A success report is written only after these checks pass.
+
+Expected artifacts include:
+
+- `market.sqlite3`: standalone experiment database;
+- `manifest.json` and `scenario.json`: initialization and canonical scenario inputs;
+- `agents/*.jsonl`: each participant's HTTP observations, submitted actions, and own receipts;
+- `metrics.json` and `report.json`: independent metric results and deterministic run summary;
+- `evidence-summary.json`: chain head, integrity result, recovery fingerprint, and fill reconciliation;
+- `lifecycle.json`: last completed or failed phase, updated atomically.
+
+Participant and operator tokens exist only in process memory and are not written to the output bundle. Agent transcripts are participant-scoped; they do not include the other participant's order identifiers or credentials. Treat the database and run evidence as private experiment data.
+
+## HTTP and SDK contract
+
+`GET /api/v1/protocol` reports participant protocol `1.1`. FastAPI publishes the runtime OpenAPI schema at `/openapi.json`; generated frontend types should use that schema. Participant receipts and fill pages expose only the caller's own side and order ID. Internal SQLite records and the hash-chained timeline retain full trade evidence.
+
+Participant authentication and operator authentication are separate. Operator paths remain documented in OpenAPI, but return `404 operator_api_disabled` if no operator token is configured. Do not place operator credentials in browser code. The supported service binds to loopback, uses one process and one worker, and serves one run.
+
+The single-run API does not provide a Run Registry, batch-plan endpoints, browser login, SSE/WebSocket updates, remote session management, public results, or leaderboard. These remain product work, not Preview features hidden behind placeholder endpoints.
+
+## Local batch controls
+
+The independent batch runner keeps each trial in its own workspace and records trial results at trial boundaries. It supports read-only status inspection, cooperative cancellation after the current trial, and explicit resume of pending trials. Resume verifies the plan and saved result records; it does not rerun completed trials. A started trial with no terminal result is recorded as interrupted and is not silently retried.
+
+```bash
+python -m marketworld.scenarios.batch --plan examples/batch-plan.json --workdir runtime/batch-preview
+python -m marketworld.scenarios.batch_status --workdir runtime/batch-preview
+python -m marketworld.scenarios.batch --cancel --workdir runtime/batch-preview
+python -m marketworld.scenarios.batch --plan examples/batch-plan.json --workdir runtime/batch-preview --resume
+```
+
+Cancellation is cooperative: the active trial and its Agent subprocess are allowed to finish. A later explicit `--resume` acknowledges and archives the cancel signal before continuing. A stale operator lock after a hard termination requires manual inspection; do not remove it until the prior operator and any descendants have stopped.
+
+The batch resource fields are sampled approximately every 500 ms from the coordinator process and workspace file sizes. They exclude Agent child-process memory, can miss brief peaks, and are not hard memory/disk quotas. Process trees, filesystem access and network access remain unrestricted. The runner is for trusted local experiments, not untrusted entrant isolation.
+
+## Acceptance record
+
+The acceptance gate for this Preview is:
+
+1. Build and install a wheel, then verify that the packaged default scenario can be loaded without reading from the source checkout.
+2. Run the one-command demo through the real loopback HTTP API with two independent clients and at least one actual trade.
+3. Reconcile private fills against trade receipts, verify chain and SQLite integrity, recover independently, restart the service, and compare visible state.
+4. Verify deterministic result digests across repeated runs and refuse to overwrite an existing output directory.
+5. Exercise API schema, authentication, error envelope, privacy, SDK behavior, batch cancellation and partial-resume behavior.
+6. Pass the repository's quality workflow on both Windows and Linux after the branch is pushed.
+
+Local Windows checks cover the Demo, API, SDK, and batch slices. The cross-platform CI result is pending until this branch is committed and pushed; a green workflow would validate these gates only. It would not complete storage certification, validate large-scale performance, provide OS sandboxing, or make the benchmark competition-ready.

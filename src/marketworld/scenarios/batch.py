@@ -18,11 +18,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from marketworld.evaluation.comparison import compare_trials
 from marketworld.evaluation.metrics import METRIC_DEFINITIONS
 from marketworld.scenarios.batch_state import (
+    acknowledge_batch_cancel,
     atomic_json,
     batch_lock,
+    cancellation_requested,
     canonical,
     read_control,
     rebuild_journal,
+    request_batch_cancel,
 )
 from marketworld.scenarios.information import InformationPlan, load_information
 from marketworld.scenarios.manifest import (
@@ -33,6 +36,7 @@ from marketworld.scenarios.manifest import (
 from marketworld.scenarios.process_decider import DecisionTimeout, ProcessDecider
 from marketworld.scenarios.reference import load_manifest
 from marketworld.scenarios.windows import MAX_ACTIONS, run_windows
+from marketworld.storage.stage_profile import StageProfiler
 
 MAX_TRIALS = 128
 ID = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
@@ -260,6 +264,33 @@ def _validate_saved_trial(
                 raise ValueError("invalid saved metric")
     elif metrics is not None:
         raise ValueError("unscored trial cannot have metrics")
+    resources = row.get("resource_usage")
+    if resources is not None:
+        if not isinstance(resources, dict):
+            raise ValueError("invalid saved trial resource usage")
+        interval = resources.get("sampling_interval_seconds")
+        sample_count = resources.get("sample_count")
+        peak_rss = resources.get("sampled_peak_process_rss_bytes")
+        peak_workspace = resources.get("sampled_peak_workspace_bytes")
+        if (
+            resources.get("resource_version") != 1
+            or resources.get("agent_child_process_included") is not False
+            or resources.get("workspace_scope") != "all files under the batch root"
+            or not isinstance(interval, (int, float)) or isinstance(interval, bool)
+            or not math.isfinite(interval) or interval <= 0
+            or not isinstance(sample_count, int) or isinstance(sample_count, bool)
+            or sample_count < 1
+            or (
+                peak_rss is not None
+                and (
+                    not isinstance(peak_rss, int) or isinstance(peak_rss, bool)
+                    or peak_rss < 0
+                )
+            )
+            or not isinstance(peak_workspace, int) or isinstance(peak_workspace, bool)
+            or peak_workspace < 0
+        ):
+            raise ValueError("invalid saved trial resource usage")
 
 
 def run_batch(
@@ -331,10 +362,16 @@ def run_batch(
         if resume:
             if read_control(catalog) != identity:
                 raise ValueError("batch plan or scenario fingerprint differs")
+            # Continuing after cancellation is an explicit operator choice.
+            # Keep the old signal in history instead of deleting it.
+            acknowledge_batch_cancel(root)
         else:
             atomic_json(catalog, identity)
+        cancelled = False
         number = 0
         for _case, _seed, manifest, information in prepared:
+            if cancelled:
+                break
             for entrant in plan.entrants:
                 number += 1
                 descriptor = descriptors[number - 1]
@@ -376,50 +413,101 @@ def run_batch(
                     trials.append(row)
                     rebuild_journal(root, trials)
                     continue
+                # Reconcile every already-published result and interrupted
+                # trial before honoring cancellation, so the partial report
+                # always includes known terminal state.
+                if cancellation_requested(root):
+                    cancelled = True
+                    break
                 trial_root.mkdir()
                 agent_root = trial_root / "agent"
                 agent_root.mkdir()
                 trial_started = time.perf_counter()
-                try:
-                    with ProcessDecider(
-                        entrant.command,
-                        agent_root,
-                        entrant.timeout_seconds,
-                        env=_agent_environment(
-                            agent_root, entrant_environments[entrant.entrant_id],
+                profiler = StageProfiler(root, sample_interval_seconds=0.5)
+                with profiler:
+                    with profiler.measure("trial"):
+                        try:
+                            with ProcessDecider(
+                                entrant.command,
+                                agent_root,
+                                entrant.timeout_seconds,
+                                env=_agent_environment(
+                                    agent_root, entrant_environments[entrant.entrant_id],
+                                ),
+                            ) as decide:
+                                report = run_windows(
+                                    manifest, trial_root / "world", decide,
+                                    information=information,
+                                )
+                            row.update({
+                                "status": (
+                                    "scored" if report["independent_metrics"] else "unscored"
+                                ),
+                                "metrics": report["independent_metrics"],
+                                "evaluation_error": report["evaluation_error"],
+                                "manifest_sha256": report["manifest_sha256"],
+                                "decision_protocol": report["protocol"],
+                                "information_sha256": report.get("information_sha256"),
+                                "state_fingerprint": report["state_fingerprint"],
+                                "recovery_verified": report["recovery_verified"],
+                                "entrant_actions": report["entrant_actions"],
+                                "entrant_accepted": report["entrant_accepted"],
+                                "database_bytes": report["database_bytes"],
+                            })
+                        except DecisionTimeout:
+                            row.update({
+                                "status": "timeout", "error_type": "DecisionTimeout",
+                            })
+                        except Exception as exc:
+                            # Never publish arbitrary exception messages from external code.
+                            # Failed trials stay in the denominator and receive no score.
+                            row.update({"status": "failed", "error_type": type(exc).__name__})
+                profiled_trial = profiler.report().get("trial")
+                if profiled_trial is not None:
+                    row["resource_usage"] = {
+                        "resource_version": 1,
+                        "sampling_interval_seconds": 0.5,
+                        "sample_count": profiled_trial["resource_samples"],
+                        "sampled_peak_process_rss_bytes": (
+                            profiled_trial["sampled_peak_rss_bytes"]
                         ),
-                    ) as decide:
-                        report = run_windows(
-                            manifest, trial_root / "world", decide, information=information,
-                        )
-                    row.update({
-                        "status": "scored" if report["independent_metrics"] else "unscored",
-                        "metrics": report["independent_metrics"],
-                        "evaluation_error": report["evaluation_error"],
-                        "manifest_sha256": report["manifest_sha256"],
-                        "decision_protocol": report["protocol"],
-                        "information_sha256": report.get("information_sha256"),
-                        "state_fingerprint": report["state_fingerprint"],
-                        "recovery_verified": report["recovery_verified"],
-                        "entrant_actions": report["entrant_actions"],
-                        "entrant_accepted": report["entrant_accepted"],
-                        "database_bytes": report["database_bytes"],
-                    })
-                except DecisionTimeout:
-                    row.update({"status": "timeout", "error_type": "DecisionTimeout"})
-                except Exception as exc:
-                    # Never publish arbitrary exception messages from external code.
-                    # Failed trials stay in the denominator and receive no score.
-                    row.update({"status": "failed", "error_type": type(exc).__name__})
+                        "sampled_peak_workspace_bytes": (
+                            profiled_trial["sampled_peak_workspace_bytes"]
+                        ),
+                        "agent_child_process_included": False,
+                        "workspace_scope": "all files under the batch root",
+                    }
                 row["wall_seconds"] = time.perf_counter() - trial_started
                 _validate_saved_trial(row, descriptor, row["world_directory"])
                 atomic_json(result_path, row)
                 trials.append(row)
                 rebuild_journal(root, trials)
+                if cancellation_requested(root):
+                    cancelled = True
+                    break
         rebuild_journal(root, trials)
+        pending_trial_count = len(descriptors) - len(trials)
+        if pending_trial_count == 0:
+            # A request arriving after the final trial cannot undo completion.
+            cancelled = False
+        resource_rows = [
+            row["resource_usage"] for row in trials
+            if isinstance(row.get("resource_usage"), dict)
+        ]
+        rss_values = [
+            row["sampled_peak_process_rss_bytes"] for row in resource_rows
+            if isinstance(row.get("sampled_peak_process_rss_bytes"), int)
+            and not isinstance(row.get("sampled_peak_process_rss_bytes"), bool)
+        ]
+        workspace_values = [
+            row["sampled_peak_workspace_bytes"] for row in resource_rows
+        ]
         result = {
             "report_version": 1, "protocol": "marketworld-independent-batch-v1",
+            "status": "cancelled" if cancelled else "completed",
+            "planned_trial_count": len(descriptors),
             "trial_count": len(trials),
+            "pending_trial_count": pending_trial_count,
             "scored_trials": sum(row["status"] == "scored" for row in trials),
             "timeout_trials": sum(row["status"] == "timeout" for row in trials),
             "failed_trials": sum(row["status"] in ("failed", "interrupted") for row in trials),
@@ -438,6 +526,17 @@ def run_batch(
                 for entrant in plan.entrants
                 if entrant.environment_revision is not None
             },
+            "resource_usage": {
+                "measured_trials": len(resource_rows),
+                "sample_interval_seconds": 0.5,
+                "sampled_peak_process_rss_bytes": max(rss_values) if rss_values else None,
+                "sampled_peak_workspace_bytes": (
+                    max(workspace_values) if workspace_values else None
+                ),
+                "process_metric": "OS-reported process RSS/working set; semantics vary by OS",
+                "workspace_metric": "sampled sum of file lengths under the batch root",
+                "agent_child_process_included": False,
+            },
             "trials": trials, "summaries": summarize_trials(trials),
             "case_comparisons": compare_trials(trials),
             "notes": [
@@ -451,26 +550,50 @@ def run_batch(
                 "Per-window deadline covers process pipe exchange, not a total experiment quota.",
                 "Child processes receive a minimal OS environment and only explicitly "
                 "allowlisted host variables; values are not written to reports.",
+                "Cancellation is cooperative at trial boundaries; an in-flight trial is "
+                "allowed to finish. Explicit --resume acknowledges and archives the current "
+                "cancel signal.",
+                "Resource samples cover the batch coordinator process and all workspace "
+                "files; entrant child-process RSS is excluded. Process RSS/working-set "
+                "semantics vary by OS, samples are taken every 500 ms, and values are not "
+                "hard peaks or resource quotas.",
                 "Filesystem/network isolation, process-tree and resource quotas, and privacy "
                 "of seed/config/evidence remain operator responsibilities; subprocess is "
                 "not a sandbox.",
             ],
         }
         atomic_json(root / "batch-report.json", result)
+        if pending_trial_count == 0:
+            # Publish completion first so a concurrent canceller can distinguish
+            # an already-finished batch from an active one. Preserve the signal.
+            acknowledge_batch_cancel(root)
         return result
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--plan", type=Path, required=True)
+    parser.add_argument("--plan", type=Path)
     parser.add_argument("--workdir", type=Path, required=True)
-    parser.add_argument("--resume", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resume", action="store_true")
+    mode.add_argument(
+        "--cancel", action="store_true",
+        help="request a cooperative stop after the current trial boundary",
+    )
     args = parser.parse_args(argv)
+    if args.cancel:
+        cancel_result = request_batch_cancel(args.workdir)
+        print(json.dumps(cancel_result, indent=2, sort_keys=True))
+        return
+    if args.plan is None:
+        parser.error("--plan is required unless --cancel is used")
     plan_path = args.plan.resolve(strict=True)
     result = run_batch(
         load_batch(plan_path), plan_path.parent, args.workdir, resume=args.resume,
     )
     print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
+    if result["status"] == "cancelled":
+        raise SystemExit(130)
     if result["failed_trials"] or result["timeout_trials"] or result["unscored_trials"]:
         raise SystemExit(1)
 
