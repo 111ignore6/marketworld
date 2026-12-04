@@ -1039,10 +1039,34 @@ and boundary tests distinguish true BLAKE2b collision handling from the
 synthetic all-colliding load. Full measurements are in the
 [`collision-budget report`](storage-lab-locator-collision-budget-2026-12-04.json).
 
-The Windows local 10k/100k five-repeat screens, Rust formatting and nine Rust
-tests pass. The Windows/Linux 10k/100k/1m CI matrix is pending after push; the
-million screen is required before drawing a scale conclusion. The measurements
-and full candidate report are in
+The Windows/Linux 10k/100k/1m CI matrix passed on commit
+`cabf72962418ea6781607a5b221a98fd11db763d`, with five repeats per cell and zero
+false negatives or exact false accepts. At one million synthetic keys, the
+complete FMPHGO Locator was 3,270,092 B, 37.86% below the 5,262,170 B packed
+V13 reference. That saving covers only the Locator. Its crafted-miss query
+returned a slot for 999,957 of 1,000,000 adversarial nonmembers, requiring
+almost one million exact identity checks. PHast filters limited crafted-miss
+identity checks to about 3,900 per million, with smaller miss-tail windows;
+PtrHash Default/Compact reached the exact-key guard for all one million
+crafted misses. All paths still rejected every nonmember exactly.
+
+| Candidate | Complete Locator | Locator reduction | Positive query-window P99 Linux/Windows | Crafted-miss P99 Linux/Windows | Exact checks per million crafted misses Linux/Windows |
+|---|---:|---:|---:|---:|---:|
+| PH FMPHGO | 3,270,092 B | 37.86% | 211 / 242 ns | 284 / 321 ns | 999,957 / 999,957 |
+| PHast Xor8 | 4,472,619 B | 15.00% | 210 / 222 ns | 67 / 74 ns | 3,859 / 3,859 |
+| PHast BinaryFuse8 | 4,373,089 B | 16.90% | 199 / 214 ns | 63 / 66 ns | 3,916 / 3,950 |
+| PHast Pleated Ribbon8 | 4,289,525 B | 18.48% | 224 / 255 ns | 125 / 150 ns | 3,977 / 3,977 |
+| PtrHash Default + BinaryFuse8 | 4,504,734 B | 14.39% | 170 / 183 ns | 206 / 239 ns | 1,000,000 / 1,000,000 |
+| PtrHash Compact + BinaryFuse8 | 4,427,818 B | 15.86% | 174 / 200 ns | 202 / 264 ns | 1,000,000 / 1,000,000 |
+
+These are in-memory query windows, not SQLite request latency. The report
+includes full function/filter, slot-to-sequence mapping, serialization and
+validation costs, but it excludes SQLite evidence I/O, updates, segment merges,
+and complete database-family savings. MPHF remains an isolated research path
+and is not promoted. Full 10k/100k/1m results are in the
+[P5 CI summary](storage-lab-p5-succinct-ci-2026-12-04.json) and
+[workflow run](https://github.com/111ignore6/marketworld/actions/runs/47212305349).
+The 100k Windows detail and index-design notes remain in
 [`storage-mphf-research-2026-12-03.md`](storage-mphf-research-2026-12-03.md)
 and [`storage-lab-succinct-adversarial-100k-windows-20261204.json`](storage-lab-succinct-adversarial-100k-windows-20261204.json).
 
@@ -1057,8 +1081,9 @@ remained smallest at 327,052 B; its positive median/P99 was 56.9/91.0 ns and
 crafted-miss median/P99 was 74.6/148.6 ns, with 99,957 exact identity checks per
 repeat. PtrHash Default/Compact triggered 100,000 exact checks on every crafted
 miss repeat. These are local in-memory index timings; SQLite evidence I/O and
-full file-family savings remain unmeasured, and the Windows/Linux CI run is
-pending.
+full file-family savings remain unmeasured. The subsequent Windows/Linux
+10k/100k/1m matrix passed and is summarized in the
+[P5 CI report](storage-lab-p5-succinct-ci-2026-12-04.json).
 
 ### Isolated schema 16: single-run row locator
 

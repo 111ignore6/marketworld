@@ -256,17 +256,17 @@ Windows/i5-13500H 本机 Release 版 100k 合成键、5 轮结果如下，压缩
 
 32-bit BLAKE2b 精确碰撞另以真实合成 ID 对覆盖，Locator 仍按原始身份分别返回序号；极端桶和预算边界则以强制碰撞构造。旧 4,096 项预算在 4,096 候选下对 25 次负查询各读 4,096 条原始证据，p50 124.625 ms。将在线候选预算降为 64 后，64 项负查询 p50 0.473 ms；4,096 项直接拒绝、0 条证据读取，p50 0.028 ms。越界在 locator 层转为 `SealError`，测试确认不进行后续证据 I/O。详细结果见 [`locator collision budget JSON`](storage-lab-locator-collision-budget-2026-12-04.json)。
 
-本机 10k、100k screen、`cargo fmt --check` 和 Rust 9 项单测通过。Linux/Windows 的 10k/100k/1m 矩阵尚待推送后 CI 运行。此前“V10 再减少 11.87%”只表示隔离 `run_slot` 候选相对 V10 的差值；它相对 V8 仍为 79.28%，低于 80% 门槛。P4 Zstd 5 + V14 8-way 的同一 100k 长 ID 样本为 80.88% 减量，但它是不同封存候选，不证明 V10 本身达标，也不证明恢复算法已经稳定提速。
+本机 10k、100k screen、`cargo fmt --check` 和 Rust 9 项单测通过。随后 Windows/Linux 的 10k/100k/1m 五轮矩阵也已通过，1m 结果及精确缺失键检查见[`P5 CI 汇总`](storage-lab-p5-succinct-ci-2026-12-04.json)。PH FMPHGO 的完整 1m Locator 为 3,270,092 B，比 V13 packed Locator 少 37.86%，但构造碰撞缺失键仍触发 999,957 次精确身份检查；PHast BinaryFuse8 的 Locator 为 4,373,089 B、少 16.90%，碰撞缺失键 P99 为 Linux/Windows 63/66 ns、约 3,916/3,950 次精确检查。报告不包括 SQLite 原始证据 I/O、分段更新/合并和完整文件族，因此仍不晋升 MPHF。此前“V10 再减少 11.87%”只表示隔离 `run_slot` 候选相对 V10 的差值；它相对 V8 仍为 79.28%，低于 80% 门槛。P4 Zstd 5 + V14 8-way 的同一 100k 长 ID 样本为 80.88% 减量，但它是不同封存候选，不证明 V10 本身达标，也不证明恢复算法已经稳定提速。
 
 ### 恢复性能状态
 
-最新五轮完整生命周期对照中，Zstd 5 对 Zstd 19 将封存加独立恢复总时长中位数从 29.060 s 降至 21.389 s，主要收益来自压缩阶段 CPU；独立恢复分别为 10.213 s 与 10.316 s，未显示恢复算法提速。分阶段采样指出 `state_replay` 约 10.14 s、`hash_verification` 约 4.27 s，完整性与外键检查在毫秒级；多路 Locator merge 本身低于 0.4 s。V14 8-way 多路 Compaction 修复后的独立恢复中位数 17.97 s，V13 为 17.44 s，差异仍接近。当前已降低 Locator 重写量和 seal 压缩成本，并把恢复内存/临时空间归因到每个子阶段；恢复算法仍没有可重复的显著提速证据。还需 Windows/Linux、短/长 ID 和百万行认证；完整独立恢复及完整审计继续作为验收门槛。
+最新五轮完整生命周期对照中，Zstd 5 对 Zstd 19 将封存加独立恢复总时长中位数从 29.060 s 降至 21.389 s，主要收益来自压缩阶段 CPU；独立恢复分别为 10.213 s 与 10.316 s，未显示恢复算法提速。新增 Windows/Linux × 短/长 ID 四级 Zstd 100k 屏幕中，独立恢复为 Linux 12.3–12.5 s、Windows 13.1–13.8 s；`state_replay` 约 12–14 s，嵌套哈希验证约 5–6.6 s，解压低于 50 ms，SQLite 完整性及外键检查为毫秒级。V14 8-way 多路 Compaction 修复后的本机独立恢复中位数 17.97 s，V13 为 17.44 s，差异仍接近。当前已降低 Locator 重写量和 seal 压缩成本，并把恢复内存/临时空间归因到每个子阶段；恢复算法仍没有可重复的显著提速证据。百万行候选认证仍在 Windows/Linux 队列中；完整独立恢复及完整审计继续作为验收门槛。
 
 ### 五类 workload 在线筛选已加入（2026-12-04）
 
 在线认证器现在生成 `matched`、`resting`、`cancel`、`multi` 和确定性 `mixed` 序列。混合序列按四步循环：单标的成交、未成交挂单、提交后撤单、四标的成交。million-action 门槛按 durable actions 实际数量判断；达到 1,000,000 时必须包含 V10/V11/V13/V14/V15 全部候选。
 
-新增 [online-storage-workload-screen.yml](../.github/workflows/online-storage-workload-screen.yml)，覆盖 Windows/Linux、Short/Long ID 和五种 workload。每个场景至少生成 100,000 个 durable actions，仅筛 V14 8-way，并按 Zstd 5→19、19→5 做两轮交替。摘要记录 actions/s、trades/s、group commit P50/P95/P99、封存与独立恢复时间、文件族字节、累计 Locator 编码量、峰值 RSS 和采样工作区。本机五种场景的小规模集成测试全部通过，独立 V8 状态和原始证据匹配；100k 跨平台报告尚待推送后的 CI。现有百万级全格式认证仍只覆盖 matched，不能外推为所有场景都已完成百万级验收。
+新增 [online-storage-workload-screen.yml](../.github/workflows/online-storage-workload-screen.yml)，覆盖 Windows/Linux、Short/Long ID 和五种 workload。每个场景至少生成 100,000 个 durable actions，仅筛 V14 8-way，并按 Zstd 5→19、19→5 做两轮交替。摘要记录 actions/s、trades/s、group commit P50/P95/P99、封存与独立恢复时间、文件族字节、累计 Locator 编码量、峰值 RSS 和采样工作区。本机五种场景的小规模集成测试全部通过，独立 V8 状态和原始证据匹配。跨平台 CI 已先完成 Ubuntu 短 ID 的 matched/resting 两个单元：matched 下 Zstd 5/19 分别减少 85.28%/86.49%；resting 下分别减少 79.81%/81.22%，Zstd 5 高出 80% 上限约 53 KB。resting 峰值 RSS 约 497 MB，matched 约 286 MB。Windows、长 ID 和其余场景仍在队列中；现有百万级全格式认证仍只覆盖 matched，不能外推为所有场景都已完成百万级验收。
 
 外部锚定增量 seal 已有可复用实现和 100k 增长实测，详见[增量证据报告](iteration-incremental-evidence-2026-12-02.md)：Windows 上 16 轮完整路径 45.135 s；锚定路径含初始全审计及最终完整审计共 17.908 s，最终独立状态和原始证据一致。短历史三轮时建锚与最终审计成本会高于节省的增量时间。周期性审计调度、强制终止恢复和跨文件令牌发布仍未认证，外部锚定候选不替代完整审计或独立恢复。
 
@@ -276,11 +276,11 @@ Windows/i5-13500H 本机 Release 版 100k 合成键、5 轮结果如下，压缩
 - Ruff 全仓与 Mypy 148 个源文件通过；`git diff --check` 通过。
 - Windows Rust 验证：`block-kernel` release 构建通过（该 crate 0 个 Rust 单元测试），`succinct-locator-lab` release 测试 9 passed；两个 crate 的 `cargo fmt --check` 通过。
 - 本轮仅加入确定性合成负载的汇总 JSON；不提交数据库、token、密钥或候选 Locator 数据。阶段 RSS/工作区为 100 ms 采样下界。
-- Windows/Linux 100k 五场景 screen、Zstd lifecycle screen、Rust 10k/100k/1m screen、百万级 V10–V16 短/长 ID × Zstd 5/19 认证均已配置。当前 GitHub 在线认证队列仍在旧 SHA `cabf729`；该版本不包含 V16 32-bit 布局和最终热尾部 codec 修复，不能作为纯 Zstd 5/9 对照或 V16 最终验收。推送修正后需重跑 Windows/Linux 百万级矩阵；新作业完成前不宣称跨平台或百万级验收。
+- P5 Rust MPHF/过滤器 Windows/Linux 10k/100k/1m 五轮矩阵已在 [47212305349](https://github.com/111ignore6/marketworld/actions/runs/47212305349) 通过，逐个 Locator 的构建、序列化/校验、随机与构造碰撞负查询、P95/P99 和精确身份验证均留有摘要。四级 Zstd lifecycle screen 与 Rust Locator/compaction cross-platform CI 已通过并记录在[`P3/P4 CI 汇总`](storage-lab-p3-p4-ci-2026-12-04.json)。百万级 V10–V16 短/长 ID × Zstd 5/19 在线认证和 100k 五场景 Windows/Linux screen 已在修正代码 SHA `5ae2c8e` 上运行；仍待结果，不能用旧 SHA 替代。当前两轮 Ubuntu 短 ID matched/resting screen 已通过，Windows、长 ID 和其余 workload 仍未齐全。
 
 ## P5：代码固定版本的索引对抗筛选（2026-12-04）
 
-Rust 100k 索引筛选已在代码提交 `cabf72962418ea6781607a5b221a98fd11db763d` 上重跑五轮；本地 Windows / Intel i5-13500H / rustc 1.100.1，精确源码 tree SHA 与测量范围写入[机器报告](storage-lab-succinct-adversarial-100k-windows-20261204-cabf729.json)。PH FMPHGO 327,052 B 仍是最小 Locator；其正键 P50/P99 56.9/91.0 ns，构造碰撞负键 P50/P99 74.6/148.6 ns。所有候选无精确误接收；PtrHash 构造碰撞负载触发每键一次精确比较。它不读取 SQLite 原始证据；Windows/Linux CI 仍待验证。
+Rust 100k 索引筛选已在代码提交 `cabf72962418ea6781607a5b221a98fd11db763d` 上重跑五轮；本地 Windows / Intel i5-13500H / rustc 1.100.1，精确源码 tree SHA 与测量范围写入[机器报告](storage-lab-succinct-adversarial-100k-windows-20261204-cabf729.json)。PH FMPHGO 327,052 B 仍是最小 100k Locator；其正键 P50/P99 56.9/91.0 ns，构造碰撞负键 P50/P99 74.6/148.6 ns。随后 Windows/Linux 10k/100k/1m CI 通过，完整摘要见[`P5 CI 汇总`](storage-lab-p5-succinct-ci-2026-12-04.json)。1m PH FMPHGO 为 3,270,092 B，但几乎每个构造碰撞负查询都触发精确比较；PHast BinaryFuse8 约 3,900 次/百万。所有候选无精确误接收。它不读取 SQLite 原始证据，也没有更新/归并或整库收益数据，故保持隔离实验，不进入正式格式。
 
 ## V16：修正压缩级别后的 100k 交替在线对照（2026-12-04）
 
