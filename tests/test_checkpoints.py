@@ -98,6 +98,25 @@ def test_checkpoint_round_trip_preserves_state_and_future_behavior() -> None:
     restored_cancel = restored.cancel_order("ask-1", participant_id="seller")
     assert restored_cancel == original_cancel
     assert restored.advance(10) == original.advance(10)
+
+
+def test_compact_index_lab_restores_market_and_future_behavior() -> None:
+    pytest.importorskip("zstandard")
+    from marketworld.runs.checkpoint_index_lab import (
+        decode_compact_checkpoint,
+        encode_compact_checkpoint,
+    )
+
+    original, registry = make_running_run()
+    state = original.export_state()
+    envelope = {"run_state": state}
+    decoded = decode_compact_checkpoint(encode_compact_checkpoint(envelope))
+    restored = type(original).from_state(original.config, decoded["run_state"], registry)
+    assert restored.export_state() == state
+    assert restored.cancel_order("ask-1", participant_id="seller") == original.cancel_order(
+        "ask-1", participant_id="seller"
+    )
+    assert restored.advance(10) == original.advance(10)
     assert restored.snapshot("ACME") == original.snapshot("ACME")
     assert restored.account("buyer") == original.account("buyer")
     assert restored.account("seller") == original.account("seller")
