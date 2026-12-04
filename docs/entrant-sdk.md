@@ -4,6 +4,7 @@
 
 ```python
 import os
+import uuid
 
 from marketworld.sdk import MarketWorldClient
 
@@ -15,8 +16,9 @@ client = MarketWorldClient(
 )
 
 observation = client.observation()
+order_id = f"agent-17:tick-42:bid:{uuid.uuid4().hex}"
 receipt = client.submit_order(
-    order_id="agent-17:tick-42:bid-0",
+    order_id=order_id,
     instrument_id="ACME",
     side="buy",
     price_ticks=101,
@@ -30,6 +32,10 @@ print(receipt["accepted"], receipt["action_id"])
 `MarketWorldClient` exposes `protocol`, `observation`, `fills`, `submit_order`, `own_order`, `cancel_order`, and `receipt`. The protocol descriptor is available without participant authentication. All run-scoped methods use the configured participant bearer token and exact run ID.
 
 Protocol descriptor version `1.1` keeps the existing `/api/v1` paths and idempotency behavior, while returning participant-scoped trade views in action receipts. Each receipt trade identifies only the caller's `side` and `order_id`, along with `trade_id`, `instrument_id`, `price_ticks`, `quantity`, and `executed_at`. It does not expose the other participant's identity or order ID. The durable internal trade and hash-chained evidence retain the full accounting record. The `/fills` feed uses the same caller-side fields plus its sequence cursor.
+
+Version 1.1 is a breaking participant-response change from the previous 1.0 payload: it removes buyer/seller identities and both order IDs from trade views and generalizes rejected receipt messages. The URL still says `/api/v1`, so clients must inspect `GET /api/v1/protocol` and verify `protocol_version` before trading. Update clients that depended on the removed fields or exact rejection text; this branch does not provide a 1.0 response mode.
+
+Successfully accepted order IDs are unique run-wide and remain reserved after cancellation or fill. A duplicate submission returns a distinguishable rejected receipt (`accepted` and `error_code`) even though its public message is generic. A participant can therefore test a guessed accepted ID for prior use. The current API does not prevent that existence probe. Use UUIDv4 or another opaque identifier with at least 128 bits of randomness, keep it stable for the logical order and its retries, and avoid sequential IDs.
 
 `trade_id` is a global increasing ordinal per instrument. The fill cursor `(sequence, trade_index)` uses run-wide durable timeline coordinates. These values are not participant-private counters; gaps can reveal approximate all-market activity. MarketWorld keeps them stable so an entrant can correlate its own action receipts and fill pages. Do not treat this metadata as hidden from participants.
 
@@ -51,6 +57,6 @@ Order submission and cancellation require a caller-generated idempotency key. Cr
 
 The token is held in the client process and sent only in the `Authorization` header; callers should load it from their own secret store or environment and must not include it in experiment reports. This SDK does not create a contestant sandbox or manage API-key access for external model providers.
 
-The API contract is versioned as `1.1` at `GET /api/v1/protocol`; the service OpenAPI document remains available at `/openapi.json`. This SDK is a reference implementation for the development branch. Public leaderboard readiness still depends on cross-platform process isolation, fair experiment scheduling, and full storage/service certification.
+The API contract is versioned as `1.1` at `GET /api/v1/protocol`; the service OpenAPI document remains available at `/openapi.json`. Demo reports and database/evidence bundles are operator-private and include complete scenario inputs and market evidence; do not distribute them to entrants. This SDK is a reference implementation for the development branch. Public leaderboard readiness still depends on cross-platform process isolation, fair experiment scheduling, and full storage/service certification.
 
 Install from a repository checkout with `python -m pip install .`. The JSONL process interface remains separately documented in the [scenario guide](scenario-events.md) and `examples/decision_client.py`.

@@ -28,11 +28,17 @@ Expected artifacts include:
 - `evidence-summary.json`: chain head, integrity result, recovery fingerprint, and fill reconciliation;
 - `lifecycle.json`: last completed or failed phase, updated atomically.
 
-Participant and operator tokens exist only in process memory and are not written to the output bundle. Agent transcripts are participant-scoped; they do not include the other participant's order identifiers or credentials. Treat the database and run evidence as private experiment data.
+Participant and operator tokens exist only in process memory and are not written to the output bundle. Agent transcripts are participant-scoped; they do not include the other participant's order identifiers or credentials. The bundle still contains the complete scenario/manifest, metrics, global trade identifiers and evidence fingerprints. Treat the database and all run artifacts as operator-private evidence; do not send them to competing Agents or publish them as participant data.
 
 ## HTTP and SDK contract
 
 `GET /api/v1/protocol` reports participant protocol `1.1`. FastAPI publishes the runtime OpenAPI schema at `/openapi.json`; generated frontend types should use that schema. Participant receipts and fill pages expose only the caller's own side and order ID. Internal SQLite records and the hash-chained timeline retain full trade evidence.
+
+Protocol 1.1 keeps the `/api/v1` paths but changes participant response payloads from the earlier 1.0 shape: trade views omit buyer/seller identities and both order IDs, and rejected receipt messages are generalized. This is a breaking response change for clients that read those fields or exact rejection text. Clients must check `protocol_version` before trading and update their response handling; there is no 1.0 compatibility projection on this branch.
+
+Successfully accepted order IDs are unique across the whole run and remain reserved after cancellation or fill. A duplicate-ID submission is observably rejected through `accepted` and `error_code`, so a participant who guesses an accepted ID can test whether it has been used. This Preview does not hide that existence signal. Generate stable, unpredictable order IDs using UUIDv4 or another opaque identifier with at least 128 bits of randomness; retain each ID with its logical action for idempotent retries, and avoid sequential or otherwise guessable IDs.
+
+The participant views also retain global `trade_id` ordinals and run-wide timeline cursors. Their gaps can reveal approximate market-wide activity; omitting counterpart IDs does not make all trading metadata private. See the [SDK contract](entrant-sdk.md) and [frontend integration contract](frontend-integration.md) for the exact fields and limitations.
 
 Participant authentication and operator authentication are separate. Operator paths remain documented in OpenAPI, but return `404 operator_api_disabled` if no operator token is configured. Do not place operator credentials in browser code. The supported service binds to loopback, uses one process and one worker, and serves one run.
 
