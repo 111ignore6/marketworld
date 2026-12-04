@@ -117,6 +117,30 @@ def test_compact_index_lab_restores_market_and_future_behavior() -> None:
         "ask-1", participant_id="seller"
     )
     assert restored.advance(10) == original.advance(10)
+
+
+def test_compact_reservation_lab_preserves_partial_orders_and_settlement() -> None:
+    pytest.importorskip("zstandard")
+    from marketworld.runs.checkpoint_reservation_lab import (
+        decode_compact_reservation_checkpoint,
+        encode_compact_reservation_checkpoint,
+    )
+
+    original, registry = make_running_run()
+    original.submit_order(Order("bid-open", "buyer", "ACME", Side.BUY, 90, 2, 4))
+    state = original.export_state()
+    decoded = decode_compact_reservation_checkpoint(
+        encode_compact_reservation_checkpoint({"run_state": state})
+    )
+    restored = type(original).from_state(original.config, decoded["run_state"], registry)
+    assert restored.export_state() == state
+    assert restored.cancel_order("bid-open", participant_id="buyer") == original.cancel_order(
+        "bid-open", participant_id="buyer"
+    )
+    assert restored.cancel_order("ask-1", participant_id="seller") == original.cancel_order(
+        "ask-1", participant_id="seller"
+    )
+    assert restored.export_state() == original.export_state()
     assert restored.snapshot("ACME") == original.snapshot("ACME")
     assert restored.account("buyer") == original.account("buyer")
     assert restored.account("seller") == original.account("seller")
