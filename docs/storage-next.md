@@ -1121,6 +1121,14 @@ re-encoding and is not a recovery-speed comparison. The database and its
 checkpoint marker were not modified, so this does not certify an on-disk codec,
 marker/hash migration, fallback or crash behavior.
 
+On the same Windows 100k resting checkpoint, four alternating codec-only
+comparisons at commit `a2b4a8e` recovered identical envelopes. The original
+Zstd 3 blob was 8,102,104 B, with median encode/decode 4.844 / 0.249 s; the
+lab blob was 6,169,851 B, with median 4.645 / 0.237 s. Encoding includes JSON
+serialization and compression; decoding includes rebuilding the live index.
+These are one-machine component samples without process RSS or actual SQLite
+transactions, and do not establish a service recovery speedup.
+
 The million-action online matrix has produced its first Ubuntu short-ID cells
 ([workflow](https://github.com/111ignore6/marketworld/actions/runs/47232304017),
 commit `5ae2c8e`). With DELETE/FULL, all six arms passed exact raw evidence,
