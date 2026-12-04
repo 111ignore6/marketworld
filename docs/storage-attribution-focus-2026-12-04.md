@@ -1,6 +1,6 @@
 # MarketWorld 存储空间归因与检查点候选（2026-12-04）
 
-> 当前进度（2026-12-04 14:12 UTC）：隔离检查点历史布局和反向默认布局的第二轮 Linux/Windows 100k focused 认证均已通过。两轮 ABBA 顺序中，V14 文件大小跨平台稳定；计时则受运行器/平台波动影响，不能支撑稳定速度排名，V14 仍未达到相对 V8 的 80% 文件族缩减门槛。逐平台、逐候选的指标保存在[JSON 对照报告](checkpoint-history-focused-2026-12-04.json)。当前 head 的完整 100k matrix run [47351570020](https://github.com/111ignore6/marketworld/actions/runs/47351570020) 正排队执行；最新差异和 CI 队列见[状态审计第 14 节](marketworld-state-audit-2026-12-04.md#14-当前分支提交与完整筛选队列-2026-12-04-1412-utc)。
+> 当前进度（2026-12-04 14:31 UTC）：隔离检查点历史布局和反向默认布局的第二轮 Linux/Windows 100k focused 认证均已通过。V14 仍未达到相对 V8 的 80% 文件族缩减门槛。新增的无成交 V5/V6 compact-action 编码在本地 10k resting 筛选中减少了 RangeBlock 字节，但带来明显构建耗时；当前代码提交 `874067f` 的全矩阵运行 [47354746628](https://github.com/111ignore6/marketworld/actions/runs/47354746628) 仍为 pending，质量 CI [47354746591](https://github.com/111ignore6/marketworld/actions/runs/47354746591) 正在执行。逐平台、逐候选的上一轮报告见[JSON 对照报告](checkpoint-history-focused-2026-12-04.json)，队列与分支详情见[状态审计第 15 节](marketworld-state-audit-2026-12-04.md#15-无成交-rangeblock-编码修复与当前-head-认证-2026-12-04-1431-utc)。
 
 ## 当前结论
 
