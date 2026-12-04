@@ -1005,6 +1005,20 @@ The uploaded summaries do not contain the candidate database or SQLite page
 ownership, so the cause of the remaining bytes needs a same-workload layout
 measurement. Other workload cells and the million-action run remain pending.
 
+On Windows/i5-13500H, the same 100k long-ID cancel workload reproduced the
+14,069,760 B V14 file and 77.33% reduction, with exact evidence and independent
+recovery. A separately rebuilt candidate on the same source had zero freelist
+pages. SQLite `dbstat` attributed 11,657,216 B to `sealed_blocks`, 1,798,144 B
+to `checkpoints`, and 544,768 B to Locator segments. The blocks held 11,310,647 B
+of compressed timeline payload; two checkpoint blobs held 1,787,432 B. The
+80% threshold is 12,412,518.4 B for the 62,062,592 B V8 file, leaving a gap
+of about 1.66 MB. Even eliminating every Locator page alone would not close
+that gap. Prioritize a typed breakdown of cancel-event payloads and checkpoint
+state, while preserving evidence and recovery semantics. This is one local
+sample, not a repeat-based performance comparison. The first standard-library
+SQLite build lacked `dbstat`; a second local Python SQLite build provided the
+page attribution on the closed candidate.
+
 The external-prefix path already reuses the existing HMAC/MMR implementation:
 it begins with a full source/candidate audit, verifies only newly appended
 source and hot-row suffixes on later sync/seal calls, and returns the next
