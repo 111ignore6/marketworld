@@ -1,4 +1,6 @@
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -224,6 +226,40 @@ def test_checkpoint_insert_failure_rolls_back_marker(
     assert store.recent_checkpoint_sequences("checkpoint-durable") == ()
     assert store.verify_hash_chain("checkpoint-durable")
     store.close()
+
+
+def test_checkpoint_process_exit_before_insert_rolls_back(tmp_path: Path) -> None:
+    pytest.importorskip("zstandard")
+    path = tmp_path / "checkpoint-exit.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(store)
+    manager.create_run(make_config())
+    head = store.timeline_head_sequence("checkpoint-durable")
+    store.close()
+    script = """
+import os, sys
+import marketworld.participants.service as service
+from marketworld.runs.checkpoint_index_lab import encode_compact_checkpoint
+from marketworld.storage.sqlite import SQLiteStore
+service.checkpoint_compression = lambda: 'lab-live-index-v1'
+service.encode_checkpoint = lambda state, codec: encode_compact_checkpoint(state)
+store = SQLiteStore(sys.argv[1])
+manager = service.RunManager(store)
+store._connection.create_function('terminate_checkpoint', 0, lambda: os._exit(73))
+store._connection.execute('CREATE TEMP TRIGGER terminate_checkpoint_insert BEFORE INSERT ON '
+                          'checkpoints BEGIN SELECT terminate_checkpoint(); END')
+manager.checkpoint_run('checkpoint-durable')
+"""
+    child = subprocess.run([sys.executable, "-c", script, str(path)], check=False, timeout=30)
+    assert child.returncode == 73
+    store = SQLiteStore(path)
+    try:
+        assert store.timeline_head_sequence("checkpoint-durable") == head
+        assert store.recent_checkpoint_sequences("checkpoint-durable") == ()
+        assert store.verify_hash_chain("checkpoint-durable")
+        assert RunManager(store).get_run("checkpoint-durable").config.run_id == "checkpoint-durable"
+    finally:
+        store.close()
 
 
 def test_corrupt_checkpoint_falls_back_to_verified_full_replay(tmp_path: Path) -> None:
