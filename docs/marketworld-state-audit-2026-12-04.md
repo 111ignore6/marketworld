@@ -149,8 +149,8 @@ Level 19 对 short ID 文件族减少约 8.3%，但完整周期慢约 26–30%�
 
 100k 全矩阵旧 run `47285505453`（[GitHub Actions](https://github.com/111ignore6/marketworld/actions/runs/47285505453)）的 Actions API 当前显示 20 个 job 中 13 项成功、2 项运行、5 项排队，尚无失败；该提交 `a7dbd4c` 早于当前 preflight 模块，不能作为百万级前置。新代码提交 `7d8bab7` 的完整 100k 筛选 run [47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705) 已启动但仍在排队，受旧 run 的同分支 workflow concurrency 限制，尚无 job 开始。只有新 run 的 20 个 workload job 和跨平台汇总全部成功，才可用作后续百万级 preflight；目前没有启动新的百万认证。先前单独检查的 Ubuntu / short ID / resting / Zstd19 / 第 1 轮样本中，同源 V8 文件族为 27,955,200 B，V14 为 5,251,072 B（减少 81.22%、9,615 actions/s、恢复 9.85 s），V16 为 6,082,560 B（减少 78.24%、13,184 actions/s、恢复 9.13 s）。该样本显示 V16 未过 80% 门槛，不能代表当前 100k 全矩阵，也不能作为架构定型结论。此 runner 变更本身不是百万认证结论，不改变 V8/V10/V14/V16 的正式发布定位。
 
-## 12. 远端仓库快照（提交 `7d8bab7`）
+## 12. 远端仓库快照（认证代码提交 `7d8bab7`）
 
-- GitHub `work/storage-next` 当前指向 `7d8bab702321e2399867d719c304f5f064174698`；相对 `main@acad050ddfd65d9fbcec99abf5507799b5edf3ec` 为 897 commits ahead、0 behind。该提交关系不表示应直接合并。
+- Actions 状态与 PR 元数据是在认证代码提交 `7d8bab702321e2399867d719c304f5f064174698` 推送后读取的；随后文档-only 提交 `0d8ba92` 更新了本报告，没有改动测量源码、工作流或依赖。读取时该分支相对 `main@acad050ddfd65d9fbcec99abf5507799b5edf3ec` 为 897 commits ahead、0 behind。该提交关系不表示应直接合并。
 - PR #6 当前仍为 open/draft、未合并；head 是 `work/storage-next@7d8bab7`，base 是 `work/timeline-layout-lab@89a63bd54e951221b07eb6823caa2fd181ab5434`。GitHub 显示 539 commits、367 files、106,554 additions、703 deletions 和 mergeable。它跨越多个阶段，mergeable 只表示 GitHub 当前未检测到合并冲突，不构成整合建议；本轮没有合并 PR 或改动 `main`。
 - `quality` run [47304931338](https://github.com/111ignore6/marketworld/actions/runs/47304931338) 已在 Linux、Windows 均通过。100k run 的排队状态和它与旧 run 的先后关系见第 11 节；百万认证仍未启动。
