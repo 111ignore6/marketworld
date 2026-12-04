@@ -4,8 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from marketworld.runs.checkpoint import CheckpointError
-from marketworld.runs.checkpoint_index_lab import _derive_live_index
+from marketworld.runs.checkpoint import (
+    MAX_CHECKPOINT_BYTES,
+    ZSTD_CHECKPOINT_COMPRESSION,
+    CheckpointError,
+    decode_checkpoint,
+    encode_checkpoint,
+)
+from marketworld.runs.checkpoint_index_lab import _derive_live_index, _exchange, expand_live_index
+
+_MAGIC = b"MWIDX02\x00"
 
 
 def _orders(exchange: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -59,3 +67,41 @@ def expand_reservations(exchange: dict[str, Any], cash: list[int]) -> list[dict[
         _reservation(orders[key], value)
         for key, value in zip(sorted(orders), cash, strict=True)
     ]
+
+
+def encode_compact_reservation_checkpoint(envelope: dict[str, Any]) -> bytes:
+    """Encode an isolated candidate after validating both derived structures."""
+    exchange = _exchange(envelope)
+    if exchange.get("live_order_instrument") != _derive_live_index(exchange):
+        raise CheckpointError("live-order index does not match resting orders")
+    cash = compact_reservations(exchange)
+    compact_exchange = dict(exchange)
+    del compact_exchange["live_order_instrument"]
+    ledger = dict(exchange["ledger"])
+    ledger["reservations"] = cash
+    compact_exchange["ledger"] = ledger
+    compact = dict(envelope)
+    state = dict(envelope["run_state"])
+    market = dict(state["market"])
+    market["exchange"] = compact_exchange
+    state["market"] = market
+    compact["run_state"] = state
+    blob = _MAGIC + encode_checkpoint(compact, ZSTD_CHECKPOINT_COMPRESSION)
+    if len(blob) > MAX_CHECKPOINT_BYTES:
+        raise CheckpointError("compact checkpoint exceeds the size budget")
+    return blob
+
+
+def decode_compact_reservation_checkpoint(blob: bytes) -> dict[str, Any]:
+    """Decode the bounded lab candidate and reconstruct its derived fields."""
+    if (not isinstance(blob, bytes) or len(blob) > MAX_CHECKPOINT_BYTES
+            or not blob.startswith(_MAGIC)):
+        raise CheckpointError("invalid reservation checkpoint lab header")
+    envelope = decode_checkpoint(blob[len(_MAGIC):], ZSTD_CHECKPOINT_COMPRESSION)
+    exchange = _exchange(envelope)
+    try:
+        ledger = exchange["ledger"]
+        ledger["reservations"] = expand_reservations(exchange, ledger["reservations"])
+    except (KeyError, TypeError) as exc:
+        raise CheckpointError("invalid reservation checkpoint ledger") from exc
+    return expand_live_index(envelope, consume=True)
