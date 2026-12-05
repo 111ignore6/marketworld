@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import copy
+import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 import marketworld.benchmarks.v14_checkpoint_layout_compare as paired
+from marketworld.benchmarks.storage_metrics import storage_diagnostics
 
 BASE_SHA = "1" * 40
 WORKFLOW_SHA = "2" * 40
@@ -17,7 +19,11 @@ SOURCE_HEAD = "b" * 64
 
 
 def _certification(
-    layout: str, *, repetition: int, platform_name: str = PLATFORM_LINUX
+    layout: str,
+    *,
+    repetition: int,
+    platform_name: str = PLATFORM_LINUX,
+    dbstat_available: bool = True,
 ) -> dict[str, Any]:
     retained = 1_600 if layout == "default" else 1_500
     reduction = 100.0 * (2_000 - retained) / 2_000
@@ -29,7 +35,12 @@ def _certification(
         "sqlite_page_count": 4,
         "sqlite_page_size": 4096,
         "sqlite_freelist_pages": 0,
-        "sqlite_object_page_bytes": {"table:timeline": retained - 100},
+        "sqlite_compile_options": ["ENABLE_DBSTAT_VTAB"] if dbstat_available else [],
+        "sqlite_dbstat_available": dbstat_available,
+        "sqlite_dbstat_unavailable_reason": None if dbstat_available else "no such table: dbstat",
+        "sqlite_object_page_bytes": {"table:timeline": retained - 100}
+        if dbstat_available
+        else None,
     }
     arm = {
         "kway_locator_fanout": 8,
@@ -80,11 +91,26 @@ def _certification(
     }
 
 
-def _comparison(repetition: int, platform_name: str = PLATFORM_LINUX) -> dict[str, Any]:
+def _comparison(
+    repetition: int,
+    platform_name: str = PLATFORM_LINUX,
+    *,
+    dbstat_available: bool = True,
+) -> dict[str, Any]:
     order = ("default", paired.LAB_LAYOUT) if repetition == 1 else (paired.LAB_LAYOUT, "default")
     return paired.compare_layout_reports(
-        _certification("default", repetition=repetition, platform_name=platform_name),
-        _certification(paired.LAB_LAYOUT, repetition=repetition, platform_name=platform_name),
+        _certification(
+            "default",
+            repetition=repetition,
+            platform_name=platform_name,
+            dbstat_available=dbstat_available,
+        ),
+        _certification(
+            paired.LAB_LAYOUT,
+            repetition=repetition,
+            platform_name=platform_name,
+            dbstat_available=dbstat_available,
+        ),
         repetition=repetition,
         layout_order=order,
         benchmark_source_sha=BASE_SHA,
@@ -118,7 +144,20 @@ def test_pair_summary_rejects_tampered_derived_or_source_fields(mutation: str) -
         )
 
 
-@pytest.mark.parametrize("mutation", ["fanout", "semantic", "recovery", "source", "diagnostics"])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "fanout",
+        "semantic",
+        "recovery",
+        "source",
+        "diagnostics",
+        "reason",
+        "compile_options",
+        "family",
+        "freelist",
+    ],
+)
 def test_compare_layout_reports_fails_closed(mutation: str) -> None:
     default = _certification("default", repetition=1)
     lab = _certification(paired.LAB_LAYOUT, repetition=1)
@@ -131,8 +170,21 @@ def test_compare_layout_reports_fails_closed(mutation: str) -> None:
         lab["arms"]["v14"]["exact_independent_v8_state_match"] = False
     elif mutation == "source":
         lab["source_bytes_unchanged"] = False
-    else:
+    elif mutation == "diagnostics":
+        lab["arms"]["v14"]["sqlite_storage_diagnostics"]["sqlite_dbstat_available"] = True
         lab["arms"]["v14"]["sqlite_storage_diagnostics"]["sqlite_object_page_bytes"] = None
+    elif mutation == "reason":
+        diag = lab["arms"]["v14"]["sqlite_storage_diagnostics"]
+        diag["sqlite_dbstat_available"] = False
+        diag["sqlite_object_page_bytes"] = None
+        diag["sqlite_compile_options"] = []
+        diag["sqlite_dbstat_unavailable_reason"] = "prefix; no such table: dbstat"
+    elif mutation == "compile_options":
+        lab["arms"]["v14"]["sqlite_storage_diagnostics"]["sqlite_compile_options"] = [1]
+    elif mutation == "freelist":
+        lab["arms"]["v14"]["sqlite_storage_diagnostics"]["sqlite_freelist_pages"] = 5
+    else:
+        lab["arms"]["v14"]["sqlite_storage_diagnostics"]["file_family_bytes"] = {}
 
     with pytest.raises(ValueError):
         paired.compare_layout_reports(
@@ -144,6 +196,119 @@ def test_compare_layout_reports_fails_closed(mutation: str) -> None:
             workflow_commit_sha=WORKFLOW_SHA,
             request_id=REQUEST_ID,
         )
+
+
+def test_pair_accepts_explicitly_unavailable_dbstat_without_fake_object_bytes() -> None:
+    default = _certification("default", repetition=1, dbstat_available=False)
+    lab = _certification(paired.LAB_LAYOUT, repetition=1, dbstat_available=False)
+    comparison = paired.compare_layout_reports(
+        default,
+        lab,
+        repetition=1,
+        layout_order=("default", paired.LAB_LAYOUT),
+        benchmark_source_sha=BASE_SHA,
+        workflow_commit_sha=WORKFLOW_SHA,
+        request_id=REQUEST_ID,
+    )
+    delta = comparison["delta_lab_minus_default"]
+    assert delta["sqlite_object_page_bytes"] is None
+    assert delta["sqlite_object_page_total_bytes"] is None
+    assert delta["sqlite_dbstat_attribution_complete"] is False
+
+
+def test_repeat_summary_rejects_dbstat_capability_drift() -> None:
+    with pytest.raises(ValueError, match="input config"):
+        paired.summarize_repetitions(
+            [
+                _comparison(1, dbstat_available=True),
+                _comparison(2, dbstat_available=False),
+            ],
+            platform_name=PLATFORM_LINUX,
+            benchmark_source_sha=BASE_SHA,
+            workflow_commit_sha=WORKFLOW_SHA,
+            request_id=REQUEST_ID,
+        )
+
+
+def test_platform_aggregate_allows_different_dbstat_capability_by_os() -> None:
+    linux = paired.summarize_repetitions(
+        [_comparison(1, "Linux hosted", dbstat_available=True), _comparison(2, "Linux hosted")],
+        platform_name="Linux hosted",
+        benchmark_source_sha=BASE_SHA,
+        workflow_commit_sha=WORKFLOW_SHA,
+        request_id=REQUEST_ID,
+    )
+    windows = paired.summarize_repetitions(
+        [
+            _comparison(1, "Windows hosted", dbstat_available=False),
+            _comparison(2, "Windows hosted", dbstat_available=False),
+        ],
+        platform_name="Windows hosted",
+        benchmark_source_sha=BASE_SHA,
+        workflow_commit_sha=WORKFLOW_SHA,
+        request_id=REQUEST_ID,
+    )
+    aggregate = paired.aggregate_platform_reports([linux, windows])
+    linux_summary, windows_summary = aggregate["platforms"]
+    assert linux_summary["comparisons"][0]["delta_lab_minus_default"][
+        "sqlite_dbstat_attribution_complete"
+    ] is True
+    assert windows_summary["comparisons"][0]["delta_lab_minus_default"][
+        "sqlite_dbstat_attribution_complete"
+    ] is False
+
+
+def test_storage_diagnostics_reports_dbstat_capability_and_reason(tmp_path: Path) -> None:
+    database = tmp_path / "diagnostics.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE sample (value INTEGER)")
+        connection.execute("INSERT INTO sample VALUES (1)")
+    diagnostics = storage_diagnostics(database)
+    assert isinstance(diagnostics["sqlite_compile_options"], list)
+    assert isinstance(diagnostics["sqlite_dbstat_available"], bool)
+    if diagnostics["sqlite_dbstat_available"]:
+        assert isinstance(diagnostics["sqlite_object_page_bytes"], dict)
+        assert diagnostics["sqlite_dbstat_unavailable_reason"] is None
+    else:
+        assert diagnostics["sqlite_object_page_bytes"] is None
+        assert isinstance(diagnostics["sqlite_dbstat_unavailable_reason"], str)
+        assert diagnostics["sqlite_dbstat_unavailable_reason"]
+
+
+def test_storage_diagnostics_reraises_unrelated_sqlite_operational_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Cursor:
+        def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+            self.rows = rows
+
+        def fetchone(self) -> tuple[Any, ...]:
+            return self.rows[0]
+
+        def __iter__(self):  # type: ignore[no-untyped-def]
+            return iter(self.rows)
+
+    class Database:
+        def execute(self, statement: str) -> Cursor:
+            if statement == "PRAGMA page_count":
+                return Cursor([(4,)])
+            if statement == "PRAGMA page_size":
+                return Cursor([(4096,)])
+            if statement == "PRAGMA freelist_count":
+                return Cursor([(0,)])
+            if statement == "PRAGMA compile_options":
+                return Cursor([("THREADSAFE=1",)])
+            raise sqlite3.OperationalError("database disk image is malformed")
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        "marketworld.benchmarks.storage_metrics.sqlite3.connect",
+        lambda *_args, **_kwargs: Database(),
+    )
+    with pytest.raises(sqlite3.OperationalError, match="malformed"):
+        storage_diagnostics(tmp_path / "unused.sqlite3")
 
 
 def test_pair_rejects_wrong_workflow_commit_provenance() -> None:

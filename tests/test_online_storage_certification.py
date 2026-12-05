@@ -365,7 +365,16 @@ def test_small_scale_v14_only_lab_layout_preserves_recovery_and_semantics(
     assert arm["exact_semantic_evidence_match"] is True
     assert arm["source_bytes_unchanged"] is True
     assert arm["candidate_bytes_unchanged"] is True
-    assert isinstance(arm["sqlite_storage_diagnostics"]["sqlite_object_page_bytes"], dict)
+    diagnostics = arm["sqlite_storage_diagnostics"]
+    assert diagnostics["sqlite_page_count"] > 0
+    assert diagnostics["file_family_bytes"] == arm["file_family"]
+    assert isinstance(diagnostics["sqlite_compile_options"], list)
+    if diagnostics["sqlite_dbstat_available"]:
+        assert isinstance(diagnostics["sqlite_object_page_bytes"], dict)
+        assert diagnostics["sqlite_dbstat_unavailable_reason"] is None
+    else:
+        assert diagnostics["sqlite_object_page_bytes"] is None
+        assert diagnostics["sqlite_dbstat_unavailable_reason"]
 
 
 def test_v14_only_lab_layout_rejects_million_scale_before_workdir_creation(

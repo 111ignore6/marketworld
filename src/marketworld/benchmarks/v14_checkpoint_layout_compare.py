@@ -87,10 +87,42 @@ def _layout_arm(report: dict[str, Any], layout: str) -> dict[str, Any]:
         raise ValueError("unsupported checkpoint layout")
 
     diagnostics = _dict(arm.get("sqlite_storage_diagnostics"), "V14 SQLite diagnostics")
-    objects = _dict(diagnostics.get("sqlite_object_page_bytes"), "SQLite dbstat objects")
-    if not objects:
-        raise ValueError("SQLite dbstat object diagnostics are empty")
-    _integer(diagnostics.get("sqlite_page_count"), "sqlite_page_count", minimum=1)
+    dbstat_available = diagnostics.get("sqlite_dbstat_available")
+    if type(dbstat_available) is not bool:
+        raise ValueError("SQLite dbstat availability must be explicit")
+    compile_options = diagnostics.get("sqlite_compile_options")
+    if not isinstance(compile_options, list) or not all(
+        isinstance(option, str) for option in compile_options
+    ):
+        raise ValueError("SQLite diagnostics require compile options as a string list")
+    objects_raw = diagnostics.get("sqlite_object_page_bytes")
+    if dbstat_available:
+        objects = _dict(objects_raw, "SQLite dbstat objects")
+        if not objects:
+            raise ValueError("SQLite dbstat object diagnostics are empty")
+        if diagnostics.get("sqlite_dbstat_unavailable_reason") is not None:
+            raise ValueError("available SQLite dbstat must not have an unavailable reason")
+    else:
+        if objects_raw is not None:
+            raise ValueError("unavailable SQLite dbstat must not contain fabricated object bytes")
+        reason = diagnostics.get("sqlite_dbstat_unavailable_reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("unavailable SQLite dbstat requires an explicit reason")
+        normalized_reason = reason.strip().casefold()
+        if normalized_reason not in (
+            "no such table: dbstat",
+            "no such module: dbstat",
+        ):
+            raise ValueError(
+                "SQLite dbstat unavailable reason is not a recognized capability error"
+            )
+        objects = None
+    page_count = _integer(diagnostics.get("sqlite_page_count"), "sqlite_page_count", minimum=1)
+    freelist_pages = _integer(
+        diagnostics.get("sqlite_freelist_pages"), "sqlite_freelist_pages"
+    )
+    if freelist_pages > page_count:
+        raise ValueError("SQLite freelist page count exceeds the database page count")
     retained = _integer(
         arm.get("retained_file_family_bytes"), "retained_file_family_bytes", minimum=1
     )
@@ -100,11 +132,11 @@ def _layout_arm(report: dict[str, Any], layout: str) -> dict[str, Any]:
     diagnostic_family = _dict(diagnostics.get("file_family_bytes"), "diagnostic file family")
     if diagnostic_family != family:
         raise ValueError("SQLite diagnostics and V14 file-family bytes differ")
-    object_bytes = sum(_integer(v, "SQLite object page bytes") for v in objects.values())
-    page_count = int(diagnostics["sqlite_page_count"])
     page_size = _integer(diagnostics.get("sqlite_page_size"), "sqlite_page_size", minimum=1)
-    if object_bytes > page_count * page_size:
-        raise ValueError("SQLite dbstat object pages exceed the database page count")
+    if objects is not None:
+        object_bytes = sum(_integer(v, "SQLite object page bytes") for v in objects.values())
+        if object_bytes > page_count * page_size:
+            raise ValueError("SQLite dbstat object pages exceed the database page count")
     v8_bytes = _integer(
         report.get("v8_source_file_family_bytes"), "V8 source file family", minimum=1
     )
@@ -132,6 +164,8 @@ def _layout_arm(report: dict[str, Any], layout: str) -> dict[str, Any]:
 
 def _paired_identity(report: dict[str, Any]) -> dict[str, Any]:
     workload = _dict(report.get("workload"), "workload")
+    arm = _dict(report.get("arms"), "arms")["v14"]
+    diagnostics = _dict(arm.get("sqlite_storage_diagnostics"), "V14 SQLite diagnostics")
     return {
         "source_head_hash": workload.get("source_head_hash"),
         "live_state_fingerprint": workload.get("live_state_fingerprint"),
@@ -147,6 +181,9 @@ def _paired_identity(report: dict[str, Any]) -> dict[str, Any]:
         "platform": report.get("platform"),
         "python": report.get("python"),
         "sqlite": report.get("sqlite"),
+        "sqlite_dbstat_available": diagnostics.get("sqlite_dbstat_available"),
+        "sqlite_compile_options": diagnostics.get("sqlite_compile_options"),
+        "sqlite_dbstat_unavailable_reason": diagnostics.get("sqlite_dbstat_unavailable_reason"),
         "v8_source_file_family_bytes": report.get("v8_source_file_family_bytes"),
         "kway_locator_fanout": _dict(report.get("arms"), "arms")["v14"].get("kway_locator_fanout"),
     }
@@ -194,12 +231,24 @@ def compare_layout_reports(
     lab_bytes = int(lab_arm["retained_file_family_bytes"])
     default_diag = _dict(baseline_arm["sqlite_storage_diagnostics"], "default diagnostics")
     lab_diag = _dict(lab_arm["sqlite_storage_diagnostics"], "lab diagnostics")
-    default_objects = _dict(default_diag["sqlite_object_page_bytes"], "default dbstat")
-    lab_objects = _dict(lab_diag["sqlite_object_page_bytes"], "lab dbstat")
-    object_deltas = {
-        key: int(lab_objects.get(key, 0)) - int(default_objects.get(key, 0))
-        for key in sorted(set(default_objects) | set(lab_objects))
-    }
+    default_objects_raw = default_diag["sqlite_object_page_bytes"]
+    lab_objects_raw = lab_diag["sqlite_object_page_bytes"]
+    if default_diag["sqlite_dbstat_available"] != lab_diag["sqlite_dbstat_available"]:
+        raise ValueError("paired layouts differ in SQLite dbstat availability")
+    if default_diag["sqlite_dbstat_available"]:
+        default_objects = _dict(default_objects_raw, "default dbstat")
+        lab_objects = _dict(lab_objects_raw, "lab dbstat")
+        object_delta_values = {
+            key: int(lab_objects.get(key, 0)) - int(default_objects.get(key, 0))
+            for key in sorted(set(default_objects) | set(lab_objects))
+        }
+        object_deltas: dict[str, int] | None = object_delta_values
+        object_delta_total: int | None = sum(object_delta_values.values())
+    else:
+        if default_objects_raw is not None or lab_objects_raw is not None:
+            raise ValueError("unavailable SQLite dbstat cannot contain fabricated object bytes")
+        object_deltas = None
+        object_delta_total = None
     reduction = default_report["file_family_reduction_percent_vs_v8"]["v14"]
     lab_reduction = lab_report["file_family_reduction_percent_vs_v8"]["v14"]
     raw_hashes = {
@@ -252,7 +301,8 @@ def compare_layout_reports(
             / default_bytes,
             "file_family_reduction_percentage_points_vs_v8": lab_reduction - reduction,
             "sqlite_object_page_bytes": object_deltas,
-            "sqlite_object_page_total_bytes": sum(object_deltas.values()),
+            "sqlite_object_page_total_bytes": object_delta_total,
+            "sqlite_dbstat_attribution_complete": default_diag["sqlite_dbstat_available"],
             "initial_build_seconds": float(lab_arm["initial_build_seconds"])
             - float(baseline_arm["initial_build_seconds"]),
             "online_seal_seconds": float(lab_arm["online_seal_seconds"])
@@ -424,7 +474,14 @@ def aggregate_platform_reports(reports: Sequence[dict[str, Any]]) -> dict[str, A
         right = windows["comparisons"][index]
         left_identity = dict(left["input_identity"])
         right_identity = dict(right["input_identity"])
-        for runtime_field in ("platform", "python", "sqlite"):
+        for runtime_field in (
+            "platform",
+            "python",
+            "sqlite",
+            "sqlite_dbstat_available",
+            "sqlite_compile_options",
+            "sqlite_dbstat_unavailable_reason",
+        ):
             left_identity.pop(runtime_field, None)
             right_identity.pop(runtime_field, None)
         if left_identity != right_identity:
