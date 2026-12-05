@@ -17,14 +17,49 @@ from typing import Any
 
 from marketworld.benchmarks.online_storage_certification import certify
 
-SCHEMA = "marketworld-v14-checkpoint-layout-pair-v1"
+SCHEMA = "marketworld-v14-checkpoint-layout-case-v2"
+SUMMARY_SCHEMA = "marketworld-v14-checkpoint-layout-cases-summary-v1"
 LAYOUTS = ("default", "lab-reservation-history-v1")
 LAB_LAYOUT = LAYOUTS[1]
-TARGET_PAIRS = 100_000
-TARGET_WORKLOAD = "resting"
-TARGET_IDENTIFIERS = "long"
-TARGET_CODEC = "zstd-5"
+FOCUSED_CASES = (
+    {
+        "case_id": "long-cancel",
+        "pairs": 50_000,
+        "identifiers": "long",
+        "workload": "cancel",
+        "range_codec": "zstd-5",
+        "durable_actions": 100_000,
+        "fills": 0,
+    },
+    {
+        "case_id": "long-mixed",
+        "pairs": 57_143,
+        "identifiers": "long",
+        "workload": "mixed",
+        "range_codec": "zstd-5",
+        "durable_actions": 100_000,
+        "fills": 28_571,
+    },
+    {
+        "case_id": "short-resting",
+        "pairs": 100_000,
+        "identifiers": "short",
+        "workload": "resting",
+        "range_codec": "zstd-5",
+        "durable_actions": 100_000,
+        "fills": 0,
+    },
+)
+CASE_BY_ID = {case["case_id"]: case for case in FOCUSED_CASES}
+REQUEST_SCHEMA = "marketworld-v14-checkpoint-layout-cases-request-v2"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _case(case_id: str) -> dict[str, Any]:
+    try:
+        return CASE_BY_ID[case_id]
+    except KeyError as exc:
+        raise ValueError(f"unsupported focused case: {case_id}") from exc
 
 
 def _integer(value: object, field: str, *, minimum: int = 0) -> int:
@@ -48,23 +83,24 @@ def _dict(value: object, field: str) -> dict[str, Any]:
     return value
 
 
-def _layout_arm(report: dict[str, Any], layout: str) -> dict[str, Any]:
+def _layout_arm(report: dict[str, Any], layout: str, case_id: str) -> dict[str, Any]:
     if report.get("selected_arms") != ["v14"]:
         raise ValueError("each layout report must select exactly V14")
     if report.get("checkpoint_layouts") != {"v14": layout}:
         raise ValueError("V14 checkpoint layout does not match the requested arm")
+    case = _case(case_id)
     workload = _dict(report.get("workload"), "workload")
     expected = {
-        "pairs": TARGET_PAIRS,
-        "durable_actions": TARGET_PAIRS,
-        "fills": 0,
-        "scenario": TARGET_WORKLOAD,
-        "identifiers": TARGET_IDENTIFIERS,
+        "pairs": case["pairs"],
+        "durable_actions": case["durable_actions"],
+        "fills": case["fills"],
+        "scenario": case["workload"],
+        "identifiers": case["identifiers"],
         "order_identifiers": "sha256-128bit-hex",
     }
     if any(workload.get(key) != value for key, value in expected.items()):
-        raise ValueError("report workload differs from the fixed 100k long-ID resting request")
-    if report.get("range_codec") != TARGET_CODEC:
+        raise ValueError(f"report workload differs from focused case {case_id}")
+    if report.get("range_codec") != case["range_codec"]:
         raise ValueError("report must use Zstd 5")
     if report.get("source_bytes_unchanged") is not True:
         raise ValueError("V8 source bytes changed during certification")
@@ -208,6 +244,7 @@ def compare_layout_reports(
     benchmark_source_sha: str,
     request_id: str,
     workflow_commit_sha: str,
+    case_id: str = "long-cancel",
 ) -> dict[str, Any]:
     """Validate and compare one V14 default/lab matched-input pair."""
     if repetition not in (1, 2):
@@ -221,8 +258,8 @@ def compare_layout_reports(
     if not request_id or len(request_id) > 96 or not re.fullmatch(r"[A-Za-z0-9_-]+", request_id):
         raise ValueError("request_id is invalid")
 
-    baseline_arm = _layout_arm(default_report, "default")
-    lab_arm = _layout_arm(lab_report, LAB_LAYOUT)
+    baseline_arm = _layout_arm(default_report, "default", case_id)
+    lab_arm = _layout_arm(lab_report, LAB_LAYOUT, case_id)
     if (
         default_report.get("github_sha") != workflow_commit_sha
         or lab_report.get("github_sha") != workflow_commit_sha
@@ -278,6 +315,7 @@ def compare_layout_reports(
         for layout, report in (("default", default_report), (LAB_LAYOUT, lab_report))
     }
     return {
+        "case_id": case_id,
         "repetition": repetition,
         "layout_order": list(layout_order),
         "input_identity": default_identity,
@@ -357,12 +395,12 @@ def compare_layout_reports(
         },
         "certifications": {
             "default": {
-                "comparison_run_id": f"{request_id}-r{repetition}-default",
+                "comparison_run_id": f"{request_id}-{case_id}-r{repetition}-default",
                 "report_sha256": raw_hashes["default"],
                 "report": default_report,
             },
             "lab": {
-                "comparison_run_id": f"{request_id}-r{repetition}-lab",
+                "comparison_run_id": f"{request_id}-{case_id}-r{repetition}-lab",
                 "report_sha256": raw_hashes[LAB_LAYOUT],
                 "report": lab_report,
             },
@@ -377,9 +415,13 @@ def summarize_repetitions(
     benchmark_source_sha: str,
     request_id: str,
     workflow_commit_sha: str,
+    case_id: str = "long-cancel",
 ) -> dict[str, Any]:
+    case = _case(case_id)
     if len(comparisons) != 2 or {item.get("repetition") for item in comparisons} != {1, 2}:
         raise ValueError("exactly two unique paired repetitions are required")
+    if any(item.get("case_id") != case_id for item in comparisons):
+        raise ValueError("paired comparisons do not belong to the requested case")
     by_repeat = {int(item["repetition"]): item for item in comparisons}
     first, second = by_repeat[1], by_repeat[2]
     if first.get("layout_order") == second.get("layout_order"):
@@ -430,6 +472,7 @@ def summarize_repetitions(
             benchmark_source_sha=benchmark_source_sha,
             request_id=request_id,
             workflow_commit_sha=workflow_commit_sha,
+            case_id=case_id,
         )
         if json.dumps(
             rebuilt, sort_keys=True, separators=(",", ":"), allow_nan=False
@@ -459,14 +502,15 @@ def summarize_repetitions(
         "platform": platform_name,
         "benchmark_source_sha": benchmark_source_sha,
         "workflow_commit_sha": workflow_commit_sha,
+        "case_id": case_id,
         "request_id": request_id,
         "workload": {
-            "pairs": TARGET_PAIRS,
-            "durable_actions": TARGET_PAIRS,
-            "fills": 0,
-            "scenario": TARGET_WORKLOAD,
-            "identifiers": TARGET_IDENTIFIERS,
-            "range_codec": TARGET_CODEC,
+            "pairs": case["pairs"],
+            "durable_actions": case["durable_actions"],
+            "fills": case["fills"],
+            "scenario": case["workload"],
+            "identifiers": case["identifiers"],
+            "range_codec": case["range_codec"],
         },
         "repeat_count": 2,
         "comparisons": [first, second],
@@ -474,12 +518,22 @@ def summarize_repetitions(
 
 
 def aggregate_platform_reports(reports: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    if len(reports) != 2:
-        raise ValueError("both Linux and Windows paired reports are required")
-    by_platform: dict[str, dict[str, Any]] = {}
+    expected_keys = {
+        (case["case_id"], platform_key)
+        for case in FOCUSED_CASES
+        for platform_key in ("linux", "windows")
+    }
+    if len(reports) != len(expected_keys):
+        raise ValueError("exactly six platform/case reports are required")
+    grouped: dict[str, dict[str, dict[str, Any]]] = {}
+    request_id: str | None = None
+    benchmark_source_sha: str | None = None
+    workflow_commit_sha: str | None = None
     for report in reports:
         if report.get("schema") != SCHEMA:
             raise ValueError("unsupported paired report schema")
+        case_id = str(report.get("case_id", ""))
+        case = _case(case_id)
         try:
             validated = summarize_repetitions(
                 report.get("comparisons", []),
@@ -487,72 +541,101 @@ def aggregate_platform_reports(reports: Sequence[dict[str, Any]]) -> dict[str, A
                 benchmark_source_sha=str(report.get("benchmark_source_sha", "")),
                 request_id=str(report.get("request_id", "")),
                 workflow_commit_sha=str(report.get("workflow_commit_sha", "")),
+                case_id=case_id,
             )
         except (TypeError, KeyError) as exc:
             raise ValueError("platform report is missing paired repetition evidence") from exc
         if validated != report:
             raise ValueError("platform report summary does not match its repeated comparisons")
+        for field_name, current in (
+            ("request_id", request_id),
+            ("benchmark_source_sha", benchmark_source_sha),
+            ("workflow_commit_sha", workflow_commit_sha),
+        ):
+            value = str(report.get(field_name, ""))
+            if current is not None and current != value:
+                raise ValueError(f"platform reports differ in {field_name}")
+            if field_name == "request_id":
+                request_id = value
+            elif field_name == "benchmark_source_sha":
+                benchmark_source_sha = value
+            else:
+                workflow_commit_sha = value
         platform_name = str(report.get("platform", ""))
         normalized = platform_name.casefold()
-        key = "windows" if "windows" in normalized else "linux" if "linux" in normalized else ""
-        if not key or key in by_platform:
-            raise ValueError("reports must contain one Linux and one Windows result")
-        by_platform[key] = report
-    if set(by_platform) != {"linux", "windows"}:
-        raise ValueError("reports must contain both Linux and Windows")
-    linux, windows = by_platform["linux"], by_platform["windows"]
-    for field in (
-        "benchmark_source_sha",
-        "workflow_commit_sha",
-        "request_id",
-        "workload",
-        "repeat_count",
-    ):
-        if linux.get(field) != windows.get(field):
-            raise ValueError(f"platform reports differ in {field}")
-    for index in range(2):
-        left = linux["comparisons"][index]
-        right = windows["comparisons"][index]
-        left_identity = dict(left["input_identity"])
-        right_identity = dict(right["input_identity"])
-        for runtime_field in (
-            "platform",
-            "python",
-            "sqlite",
-            "sqlite_dbstat_available",
-            "sqlite_compile_options",
-            "sqlite_dbstat_unavailable_reason",
-        ):
-            left_identity.pop(runtime_field, None)
-            right_identity.pop(runtime_field, None)
-        if left_identity != right_identity:
-            raise ValueError("cross-platform report source fingerprint or input config differs")
-        for platform_report in (linux, windows):
-            comparison = platform_report["comparisons"][index]
-            if comparison.get("workflow_commit_sha") != platform_report["workflow_commit_sha"]:
+        platform_key = (
+            "windows" if "windows" in normalized else "linux" if "linux" in normalized else ""
+        )
+        if not platform_key:
+            raise ValueError("reports must identify a Linux or Windows platform")
+        case_reports = grouped.setdefault(case_id, {})
+        if platform_key in case_reports:
+            raise ValueError(f"duplicate {platform_key} report for {case_id}")
+        expected_workload = {
+            "pairs": case["pairs"],
+            "durable_actions": case["durable_actions"],
+            "fills": case["fills"],
+            "scenario": case["workload"],
+            "identifiers": case["identifiers"],
+            "range_codec": case["range_codec"],
+        }
+        if report.get("workload") != expected_workload:
+            raise ValueError(f"platform report workload differs from case {case_id}")
+        case_reports[platform_key] = report
+
+    actual_keys = {
+        (case_id, platform_key)
+        for case_id, case_reports in grouped.items()
+        for platform_key in case_reports
+    }
+    if actual_keys != expected_keys or set(grouped) != set(CASE_BY_ID):
+        raise ValueError("all three cases require exactly one Linux and one Windows report")
+
+    case_summaries: list[dict[str, Any]] = []
+    for case in FOCUSED_CASES:
+        case_id = str(case["case_id"])
+        linux = grouped[case_id]["linux"]
+        windows = grouped[case_id]["windows"]
+        if linux.get("workload") != windows.get("workload"):
+            raise ValueError(f"platform reports differ in workload for {case_id}")
+        for index in range(2):
+            left = linux["comparisons"][index]
+            right = windows["comparisons"][index]
+            if left.get("repetition") != right.get("repetition"):
+                raise ValueError(f"platform repetition mismatch for {case_id}")
+            left_identity = dict(left["input_identity"])
+            right_identity = dict(right["input_identity"])
+            for runtime_field in (
+                "platform",
+                "python",
+                "sqlite",
+                "sqlite_dbstat_available",
+                "sqlite_compile_options",
+                "sqlite_dbstat_unavailable_reason",
+            ):
+                left_identity.pop(runtime_field, None)
+                right_identity.pop(runtime_field, None)
+            if left_identity != right_identity:
                 raise ValueError(
-                    "certification report workflow SHA does not match its platform summary"
+                    f"cross-platform source fingerprint or input config differs for {case_id}"
                 )
-            for layout in ("default", "lab"):
-                certification = comparison["certifications"][layout]
-                raw = certification["report"]
-                digest = hashlib.sha256(
-                    json.dumps(raw, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-                ).hexdigest()
-                if digest != certification.get("report_sha256"):
-                    raise ValueError("certification report hash does not match embedded evidence")
-                if raw.get("github_sha") != platform_report["workflow_commit_sha"]:
-                    raise ValueError(
-                        "embedded certification SHA does not match the workflow commit"
-                    )
+        case_summaries.append(
+            {
+                "case_id": case_id,
+                "workload": dict(case),
+                "platforms": [linux, windows],
+                "repeat_count_per_platform": 2,
+                "sample_count": 4,
+            }
+        )
     return {
-        "schema": "marketworld-v14-checkpoint-layout-pair-summary-v1",
-        "benchmark_source_sha": linux["benchmark_source_sha"],
-        "workflow_commit_sha": linux["workflow_commit_sha"],
-        "request_id": linux["request_id"],
-        "platforms": [linux, windows],
-        "repeat_count_per_platform": 2,
-        "sample_count": 4,
+        "schema": SUMMARY_SCHEMA,
+        "benchmark_source_sha": benchmark_source_sha,
+        "workflow_commit_sha": workflow_commit_sha,
+        "request_id": request_id,
+        "case_count": len(FOCUSED_CASES),
+        "cases": case_summaries,
+        "sample_count": 4 * len(FOCUSED_CASES),
     }
 
 
@@ -562,7 +645,9 @@ def run_comparison(
     first_layout_order: str,
     benchmark_source_sha: str,
     request_id: str,
+    case_id: str = "long-cancel",
 ) -> dict[str, Any]:
+    case = _case(case_id)
     if first_layout_order not in ("default-first", "lab-first"):
         raise ValueError("first_layout_order must be default-first or lab-first")
     if not _SHA_RE.fullmatch(benchmark_source_sha):
@@ -620,10 +705,10 @@ def run_comparison(
             run_root = root / f"repeat-{repetition}-{layout}"
             report = certify(
                 run_root,
-                pairs=TARGET_PAIRS,
-                identifiers=TARGET_IDENTIFIERS,
-                range_codec=TARGET_CODEC,
-                workload=TARGET_WORKLOAD,
+                pairs=case["pairs"],
+                identifiers=case["identifiers"],
+                range_codec=case["range_codec"],
+                workload=case["workload"],
                 arm_names=("v14",),
                 checkpoint_layout=layout,
                 finalist_pair=False,
@@ -639,6 +724,7 @@ def run_comparison(
                 benchmark_source_sha=benchmark_source_sha,
                 request_id=request_id,
                 workflow_commit_sha=workflow_commit_sha,
+                case_id=case_id,
             )
         )
     result = summarize_repetitions(
@@ -647,6 +733,7 @@ def run_comparison(
         benchmark_source_sha=benchmark_source_sha,
         request_id=request_id,
         workflow_commit_sha=workflow_commit_sha,
+        case_id=case_id,
     )
     output = root / "v14-checkpoint-layout-pair.json"
     output.write_text(
@@ -663,6 +750,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     parser.add_argument("--benchmark-source-sha", required=True)
     parser.add_argument("--request-id", required=True)
+    parser.add_argument("--case-id", choices=tuple(CASE_BY_ID))
     parser.add_argument("--input", type=Path, help="directory of Linux/Windows JSON summaries")
     parser.add_argument("--output", type=Path, help="aggregate JSON output path")
     args = parser.parse_args(argv)
@@ -688,6 +776,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         first_layout_order=args.first_layout_order,
         benchmark_source_sha=args.benchmark_source_sha,
         request_id=args.request_id,
+        case_id=args.case_id or "",
     )
     print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -8,14 +9,13 @@ from typing import Any
 import pytest
 
 import marketworld.benchmarks.v14_checkpoint_layout_compare as paired
+from marketworld.benchmarks.online_storage_certification import _workload_totals
 from marketworld.benchmarks.storage_metrics import storage_diagnostics
 
 BASE_SHA = "1" * 40
 WORKFLOW_SHA = "2" * 40
 REQUEST_ID = "MW-V14-LAYOUT-PAIR-TEST"
 PLATFORM_LINUX = "Linux-test"
-FINGERPRINT = "a" * 64
-SOURCE_HEAD = "b" * 64
 
 
 def _certification(
@@ -24,7 +24,10 @@ def _certification(
     repetition: int,
     platform_name: str = PLATFORM_LINUX,
     dbstat_available: bool = True,
+    case_id: str = "long-cancel",
 ) -> dict[str, Any]:
+    case = paired.CASE_BY_ID[case_id]
+    case_fingerprint = hashlib.sha256(case_id.encode()).hexdigest()
     retained = 1_600 if layout == "default" else 1_500
     reduction = 100.0 * (2_000 - retained) / 2_000
     raw_match = layout == "default"
@@ -70,14 +73,14 @@ def _certification(
         "python": "3.12.test",
         "sqlite": "3.test",
         "workload": {
-            "pairs": 100_000,
-            "durable_actions": 100_000,
-            "fills": 0,
-            "scenario": "resting",
-            "identifiers": "long",
+            "pairs": case["pairs"],
+            "durable_actions": case["durable_actions"],
+            "fills": case["fills"],
+            "scenario": case["workload"],
+            "identifiers": case["identifiers"],
             "order_identifiers": "sha256-128bit-hex",
-            "source_head_hash": SOURCE_HEAD,
-            "live_state_fingerprint": FINGERPRINT,
+            "source_head_hash": case_fingerprint,
+            "live_state_fingerprint": case_fingerprint,
             "head_sequence": 100_010,
         },
         "source_bytes_unchanged": True,
@@ -101,6 +104,7 @@ def _comparison(
     platform_name: str = PLATFORM_LINUX,
     *,
     dbstat_available: bool = True,
+    case_id: str = "long-cancel",
 ) -> dict[str, Any]:
     order = ("default", paired.LAB_LAYOUT) if repetition == 1 else (paired.LAB_LAYOUT, "default")
     return paired.compare_layout_reports(
@@ -109,18 +113,50 @@ def _comparison(
             repetition=repetition,
             platform_name=platform_name,
             dbstat_available=dbstat_available,
+            case_id=case_id,
         ),
         _certification(
             paired.LAB_LAYOUT,
             repetition=repetition,
             platform_name=platform_name,
             dbstat_available=dbstat_available,
+            case_id=case_id,
         ),
         repetition=repetition,
         layout_order=order,
         benchmark_source_sha=BASE_SHA,
         workflow_commit_sha=WORKFLOW_SHA,
         request_id=REQUEST_ID,
+        case_id=case_id,
+    )
+
+
+def _platform_summary(
+    case_id: str,
+    platform_name: str,
+    *,
+    dbstat_available: bool,
+) -> dict[str, Any]:
+    return paired.summarize_repetitions(
+        [
+            _comparison(
+                1,
+                platform_name,
+                dbstat_available=dbstat_available,
+                case_id=case_id,
+            ),
+            _comparison(
+                2,
+                platform_name,
+                dbstat_available=dbstat_available,
+                case_id=case_id,
+            ),
+        ],
+        platform_name=platform_name,
+        benchmark_source_sha=BASE_SHA,
+        workflow_commit_sha=WORKFLOW_SHA,
+        request_id=REQUEST_ID,
+        case_id=case_id,
     )
 
 
@@ -279,25 +315,19 @@ def test_repeat_summary_rejects_dbstat_capability_drift() -> None:
 
 
 def test_platform_aggregate_allows_different_dbstat_capability_by_os() -> None:
-    linux = paired.summarize_repetitions(
-        [_comparison(1, "Linux hosted", dbstat_available=True), _comparison(2, "Linux hosted")],
-        platform_name="Linux hosted",
-        benchmark_source_sha=BASE_SHA,
-        workflow_commit_sha=WORKFLOW_SHA,
-        request_id=REQUEST_ID,
-    )
-    windows = paired.summarize_repetitions(
-        [
-            _comparison(1, "Windows hosted", dbstat_available=False),
-            _comparison(2, "Windows hosted", dbstat_available=False),
-        ],
-        platform_name="Windows hosted",
-        benchmark_source_sha=BASE_SHA,
-        workflow_commit_sha=WORKFLOW_SHA,
-        request_id=REQUEST_ID,
-    )
-    aggregate = paired.aggregate_platform_reports([linux, windows])
-    linux_summary, windows_summary = aggregate["platforms"]
+    reports = [
+        _platform_summary(case["case_id"], "Linux hosted", dbstat_available=True)
+        for case in paired.FOCUSED_CASES
+    ] + [
+        _platform_summary(case["case_id"], "Windows hosted", dbstat_available=False)
+        for case in paired.FOCUSED_CASES
+    ]
+    aggregate = paired.aggregate_platform_reports(reports)
+    assert aggregate["sample_count"] == 12
+    assert [case["case_id"] for case in aggregate["cases"]] == [
+        case["case_id"] for case in paired.FOCUSED_CASES
+    ]
+    linux_summary, windows_summary = aggregate["cases"][0]["platforms"]
     assert linux_summary["comparisons"][0]["delta_lab_minus_default"][
         "sqlite_dbstat_attribution_complete"
     ] is True
@@ -415,25 +445,116 @@ def test_repeat_summary_requires_two_unique_reversed_runs() -> None:
 
 
 def test_platform_aggregate_rebuilds_each_comparison_projection() -> None:
-    def platform_summary(name: str) -> dict[str, Any]:
-        return paired.summarize_repetitions(
-            [_comparison(1, name), _comparison(2, name)],
-            platform_name=name,
-            benchmark_source_sha=BASE_SHA,
-            workflow_commit_sha=WORKFLOW_SHA,
-            request_id=REQUEST_ID,
-        )
-
-    valid = paired.aggregate_platform_reports(
-        [platform_summary("Linux test"), platform_summary("Windows test")]
-    )
-    assert valid["sample_count"] == 4
+    reports = [
+        _platform_summary(case["case_id"], "Linux test", dbstat_available=True)
+        for case in paired.FOCUSED_CASES
+    ] + [
+        _platform_summary(case["case_id"], "Windows test", dbstat_available=False)
+        for case in paired.FOCUSED_CASES
+    ]
+    valid = paired.aggregate_platform_reports(reports)
+    assert valid["sample_count"] == 12
     assert valid["workflow_commit_sha"] == WORKFLOW_SHA
 
-    tampered = platform_summary("Windows test")
-    tampered["comparisons"][1]["delta_lab_minus_default"]["online_seal_seconds"] += 1
+    tampered = copy.deepcopy(reports)
+    target = next(
+        report
+        for report in tampered
+        if report["case_id"] == "long-mixed" and report["platform"] == "Windows test"
+    )
+    target["comparisons"][1]["delta_lab_minus_default"]["online_seal_seconds"] += 1
     with pytest.raises(ValueError, match="projection"):
-        paired.aggregate_platform_reports([platform_summary("Linux test"), tampered])
+        paired.aggregate_platform_reports(tampered)
+
+
+@pytest.mark.parametrize("problem", ["missing_case", "duplicate_case", "cross_case_data"])
+def test_multi_case_aggregate_rejects_missing_duplicate_or_mixed_case_reports(
+    problem: str,
+) -> None:
+    reports = [
+        _platform_summary(case["case_id"], platform_name, dbstat_available=dbstat)
+        for case in paired.FOCUSED_CASES
+        for platform_name, dbstat in (("Linux test", True), ("Windows test", False))
+    ]
+    if problem == "missing_case":
+        reports.pop()
+    elif problem == "duplicate_case":
+        duplicate = next(
+            report
+            for report in reports
+            if report["case_id"] == "long-cancel" and report["platform"] == "Linux test"
+        )
+        reports[-1] = copy.deepcopy(duplicate)
+    else:
+        report = next(
+            report
+            for report in reports
+            if report["case_id"] == "long-cancel" and report["platform"] == "Windows test"
+        )
+        report["case_id"] = "short-resting"
+
+    with pytest.raises(ValueError):
+        paired.aggregate_platform_reports(reports)
+
+
+def test_focused_cases_exactly_match_100k_actions_and_expected_fills() -> None:
+    assert [case["case_id"] for case in paired.FOCUSED_CASES] == [
+        "long-cancel",
+        "long-mixed",
+        "short-resting",
+    ]
+    for case in paired.FOCUSED_CASES:
+        actions, fills = _workload_totals(case["pairs"], case["workload"])
+        assert actions == case["durable_actions"] == 100_000
+        assert fills == case["fills"]
+    assert paired.CASE_BY_ID["long-cancel"]["pairs"] == 50_000
+    assert paired.CASE_BY_ID["long-mixed"]["pairs"] == 57_143
+    assert paired.CASE_BY_ID["short-resting"]["pairs"] == 100_000
+
+
+def test_workflow_router_maps_empty_and_six_entry_case_matrices() -> None:
+    workflow = Path(".github/workflows/online-storage-workload-screen.yml").read_text(
+        encoding="utf-8"
+    )
+    output_mapping = (
+        "cases_json: ${{ steps.push-route.outputs.cases_json || steps.route.outputs.cases_json "
+        "|| '{\"include\":[]}' }}"
+    )
+    assert output_mapping in workflow
+    assert "echo 'cases_json={\"include\":[]}' >> \"$GITHUB_OUTPUT\"" in workflow
+    assert "matrix: ${{ fromJSON(needs.route-request.outputs.cases_json) }}" in workflow
+    assert "mode == 'focused-cases'" in workflow
+    assert "for case in expected[\"cases\"]" in workflow
+    assert 'for os_name in ("ubuntu-latest", "windows-latest")' in workflow
+    assert "max-parallel: 2" in workflow
+    assert 'request["base_code_sha"] != before' in workflow
+    assert 'event_ref != "refs/heads/work/next-stage-observatory"' in workflow
+    assert 'if set(request) != set(expected) | {"request_id", "base_code_sha"}' in workflow
+    full_matrix_condition = (
+        "needs.route-request.outputs.mode == 'full' || "
+        "needs.route-request.outputs.mode == 'dispatch-focused'"
+    )
+    assert full_matrix_condition in workflow
+    assert "marketworld-v14-checkpoint-layout-cases-request-v2" in workflow
+    expected_matrix = [
+        {"os": os_name, **case}
+        for case in paired.FOCUSED_CASES
+        for os_name in ("ubuntu-latest", "windows-latest")
+    ]
+    assert len(expected_matrix) == 6
+    for case in paired.FOCUSED_CASES:
+        marker_case = (
+            f'{{"case_id": "{case["case_id"]}", "pairs": {case["pairs"]}, '
+            f'"identifiers": "{case["identifiers"]}", "workload": "{case["workload"]}", '
+            f'"range_codec": "{case["range_codec"]}", '
+            f'"durable_actions": {case["durable_actions"]}, "fills": {case["fills"]}}}'
+        )
+        assert marker_case in workflow
+    assert {(item["case_id"], item["os"]) for item in expected_matrix} == {
+        (case["case_id"], os_name)
+        for case in paired.FOCUSED_CASES
+        for os_name in ("ubuntu-latest", "windows-latest")
+    }
 
 
 def test_runner_binds_base_parent_and_rejects_dirty_tracked_checkout(
