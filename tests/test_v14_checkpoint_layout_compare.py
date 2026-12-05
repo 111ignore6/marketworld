@@ -78,7 +78,9 @@ def _certification(
             "fills": case["fills"],
             "scenario": case["workload"],
             "identifiers": case["identifiers"],
-            "order_identifiers": "sha256-128bit-hex",
+            "order_identifiers": (
+                "sha256-128bit-hex" if case["identifiers"] == "long" else "short"
+            ),
             "source_head_hash": case_fingerprint,
             "live_state_fingerprint": case_fingerprint,
             "head_sequence": 100_010,
@@ -510,6 +512,38 @@ def test_focused_cases_exactly_match_100k_actions_and_expected_fills() -> None:
     assert paired.CASE_BY_ID["long-cancel"]["pairs"] == 50_000
     assert paired.CASE_BY_ID["long-mixed"]["pairs"] == 57_143
     assert paired.CASE_BY_ID["short-resting"]["pairs"] == 100_000
+
+
+def test_short_resting_pair_matches_certifier_short_identifier_schema() -> None:
+    default_report = _certification("default", repetition=1, case_id="short-resting")
+    lab_report = _certification(paired.LAB_LAYOUT, repetition=1, case_id="short-resting")
+    assert default_report["workload"]["order_identifiers"] == "short"
+
+    comparison = paired.compare_layout_reports(
+        default_report,
+        lab_report,
+        repetition=1,
+        layout_order=("default", paired.LAB_LAYOUT),
+        benchmark_source_sha=BASE_SHA,
+        request_id=REQUEST_ID,
+        workflow_commit_sha=WORKFLOW_SHA,
+        case_id="short-resting",
+    )
+    assert comparison["case_id"] == "short-resting"
+
+    mismatched_lab_report = copy.deepcopy(lab_report)
+    mismatched_lab_report["workload"]["order_identifiers"] = "sha256-128bit-hex"
+    with pytest.raises(ValueError, match="report workload differs from focused case"):
+        paired.compare_layout_reports(
+            default_report,
+            mismatched_lab_report,
+            repetition=1,
+            layout_order=("default", paired.LAB_LAYOUT),
+            benchmark_source_sha=BASE_SHA,
+            request_id=REQUEST_ID,
+            workflow_commit_sha=WORKFLOW_SHA,
+            case_id="short-resting",
+        )
 
 
 def test_workflow_router_maps_empty_and_six_entry_case_matrices() -> None:

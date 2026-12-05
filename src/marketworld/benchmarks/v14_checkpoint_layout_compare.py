@@ -96,7 +96,9 @@ def _layout_arm(report: dict[str, Any], layout: str, case_id: str) -> dict[str, 
         "fills": case["fills"],
         "scenario": case["workload"],
         "identifiers": case["identifiers"],
-        "order_identifiers": "sha256-128bit-hex",
+        "order_identifiers": (
+            "sha256-128bit-hex" if case["identifiers"] == "long" else "short"
+        ),
     }
     if any(workload.get(key) != value for key, value in expected.items()):
         raise ValueError(f"report workload differs from focused case {case_id}")
