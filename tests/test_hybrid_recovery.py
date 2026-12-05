@@ -9,6 +9,7 @@ import pytest
 from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.benchmarks.profile import run_profile
 from marketworld.participants.service import RunManager
+from marketworld.storage.event_blocks import Row
 from marketworld.storage.hybrid_candidate import build_hybrid
 from marketworld.storage.hybrid_recovery import _HybridReadStore, recover_hybrid
 from marketworld.storage.sqlite import SQLiteStore, StorageError
@@ -117,5 +118,82 @@ def test_verified_hybrid_scan_visits_only_requested_prefix(tmp_path: Path) -> No
         )
         expected = list(reader.iter_timeline(RUN_ID))[:12]
         assert observed == expected
+    finally:
+        reader.close()
+
+
+def test_hash_visitor_reuses_event_projection_without_changing_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "source.sqlite3"
+    candidate = tmp_path / "hybrid.sqlite3"
+    run_profile(source, pairs=24, workload="matched")
+    original = SQLiteStore(source)
+    try:
+        expected_events = list(original.iter_timeline(RUN_ID, include_trades=True))
+        head = original.timeline_head_sequence(RUN_ID)
+    finally:
+        original.close()
+    build_hybrid(source, candidate, RUN_ID, through_sequence=head, block_rows=7)
+
+    reader = _HybridReadStore(candidate)
+    try:
+        raw_events = list(reader._reader(RUN_ID).events())
+        previous: bytes | None = None
+        compared_fill_paths: set[bool] = set()
+        for raw, fills in raw_events:
+            has_trades = bool(fills)
+            if has_trades not in compared_fill_paths:
+                default_record = reader._record(raw, fills, previous, True)
+                fields = reader._event_fields(raw)
+
+                def unexpected_projection(_raw: Row) -> dict[str, object]:
+                    pytest.fail("_record rebuilt fields supplied by the hash visitor")
+
+                with monkeypatch.context() as scoped_patch:
+                    scoped_patch.setattr(reader, "_event_fields", unexpected_projection)
+                    reused_record = reader._record(
+                        raw, fills, previous, True, event_fields=fields,
+                    )
+
+                expected_record = expected_events[int(raw[1]) - 1]
+                assert default_record == reused_record == expected_record
+                assert reused_record["event_hash"] == bytes(raw[12])
+                compared_fill_paths.add(has_trades)
+            previous = bytes(raw[12])
+        assert compared_fill_paths == {False, True}
+
+        projection_count = 0
+        empty_fill_projection_count = 0
+        nonempty_fill_projection_count = 0
+        original_event_fields = reader._event_fields
+        original_fill_fields = reader._fill_fields
+
+        def count_event_fields(raw: Row) -> dict[str, object]:
+            nonlocal projection_count
+            projection_count += 1
+            return original_event_fields(raw)
+
+        def count_fill_fields(fills: tuple[Row, ...]) -> list[dict[str, object]]:
+            nonlocal empty_fill_projection_count, nonempty_fill_projection_count
+            if fills:
+                nonempty_fill_projection_count += 1
+            else:
+                empty_fill_projection_count += 1
+            return original_fill_fields(fills)
+
+        monkeypatch.setattr(reader, "_event_fields", count_event_fields)
+        monkeypatch.setattr(reader, "_fill_fields", count_fill_fields)
+        visited: list[dict[str, object]] = []
+        assert reader.verify_hash_chain_with_events(RUN_ID, visited.append)
+
+        expected_visitor_events = [
+            {key: value for key, value in event.items() if key != "trades"}
+            for event in expected_events
+        ]
+        assert visited == expected_visitor_events
+        assert projection_count == head
+        assert empty_fill_projection_count == 0
+        assert nonempty_fill_projection_count > 0
     finally:
         reader.close()

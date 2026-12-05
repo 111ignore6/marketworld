@@ -28,6 +28,8 @@ from marketworld.storage.wire_schema import TIMELINE
 
 _TIMELINE_NAMES = tuple(name for name, _ in TIMELINE)
 MAX_CACHED_REGISTRATIONS = 4096
+# Hash validation reads this sequence only; keep the hot-path empty value immutable.
+_EMPTY_TRADE_FIELDS: tuple[dict[str, object], ...] = ()
 
 
 def _project_trade(row: Row) -> dict[str, object]:
@@ -130,8 +132,9 @@ class _HybridReadStore(SQLiteStore):
 
     def _record(
         self, raw: Row, fills: tuple[Row, ...], previous: bytes | None, include_trades: bool,
+        *, event_fields: dict[str, Any] | None = None,
     ) -> dict[str, object]:
-        row = self._event_fields(raw)
+        row = self._event_fields(raw) if event_fields is None else event_fields
         result: dict[str, object] = {
             "sequence": row["sequence"],
             "tick": row["tick"],
@@ -231,8 +234,12 @@ class _HybridReadStore(SQLiteStore):
                 hot_keys: list[tuple[str, str, int]] = []
                 if cache is not None:
                     def check(raw: Row, fills: tuple[Row, ...], anchor: bytes | None) -> bool:
+                        trades = (
+                            self._fill_fields(fills) if fills else _EMPTY_TRADE_FIELDS
+                        )
                         return self._matches_event_hash(
-                            self._event_fields(raw), run_id, anchor, self._fill_fields(fills),
+                            self._event_fields(raw), run_id, anchor,
+                            cast(list[dict[str, object]], trades),
                         )
 
                     for summary in cache.summaries(reader, check):
@@ -258,10 +265,12 @@ class _HybridReadStore(SQLiteStore):
                                 sealed_keys.clear()
                 for raw, fills in reader.events(expected):
                     row = self._event_fields(raw)
+                    trades = self._fill_fields(fills) if fills else _EMPTY_TRADE_FIELDS
                     if row["sequence"] != expected or (
                         not (hashless_prefix_verified and expected <= reader.prefix)
                         and not self._matches_event_hash(
-                            row, run_id, previous, self._fill_fields(fills),
+                            row, run_id, previous,
+                            cast(list[dict[str, object]], trades),
                         )
                     ):
                         return False
@@ -288,7 +297,9 @@ class _HybridReadStore(SQLiteStore):
                     if event_visitor is not None and (
                         through_sequence is None or expected <= through_sequence
                     ):
-                        event_visitor(self._record(raw, fills, previous, False))
+                        event_visitor(self._record(
+                            raw, fills, previous, False, event_fields=row,
+                        ))
                     previous = bytes(row["event_hash"])
                     expected += 1
                 if not reader.verify_locator_batch(sealed_keys, sealed=True):

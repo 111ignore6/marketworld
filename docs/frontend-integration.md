@@ -1,6 +1,6 @@
 # Frontend Integration Contract
 
-**Status:** implementation contract for the current single-run HTTP service. The paths below are implemented; the future multi-run control plane and read/report plane are explicitly not implemented.
+**Status:** implementation contract for the current single-run HTTP service. The participant and operator paths below are implemented for a run initialized by a trusted operator. The frontend cannot create or start an experiment through HTTP; the multi-run control plane and full historical read/report plane are also not implemented.
 
 ## 1. Deployment and ownership
 
@@ -63,7 +63,7 @@ Participant writes are durable before an HTTP success receipt is returned. Repea
 
 Every operator operation uses a separate operator Bearer token. Set `MARKETWORLD_OPERATOR_TOKEN` for `marketworld serve`; it must be 32–512 characters. Operator paths remain present in OpenAPI when disabled, so generated types do not depend on a secret-bearing process environment. If no token is configured, requests return HTTP 404 with `operator_api_disabled`; if configured, a missing or invalid token returns HTTP 401 with `operator_authentication_required`. Do not put this long-lived token in JavaScript, source maps, browser local storage, or a frontend build artifact.
 
-The current lifecycle is single-run: V10 initialization creates and starts the run (`running`); the operator can move `running → paused → running`; advancing through the configured duration moves `running → completed`. A run can also end in `failed` after a durable failure record. There is no create/start/cancel/resume-after-process-failure control-plane endpoint. Restarting the service reconstructs the same run from durable evidence before serving requests.
+The current lifecycle is single-run: a trusted operator runs `marketworld init`, which creates and starts the run (`running`), then starts `marketworld serve` against that database. The operator can move `running → paused → running`; advancing through the configured duration moves `running → completed`. A run can also end in `failed` after a durable failure record. There is no HTTP create/start/cancel/resume-after-process-failure control-plane endpoint. Restarting the service reconstructs the same run from durable evidence before serving requests. Initialization returns participant tokens once; a browser-facing creator would need an explicit credential handoff and retry design before this boundary changes.
 
 Writes go through one in-process V10 gateway and a bounded FIFO admission worker; operator transitions are serialized with gateway writes. A stale writer, storage uncertainty or failed recovery returns 503 and requires an operator restart/recovery. The service does not provide a multi-run registry, remote scheduling or cross-process lease.
 

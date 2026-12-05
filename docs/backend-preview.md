@@ -4,7 +4,21 @@
 
 Backend Preview is the first runnable product slice for the AI Agent benchmark. It demonstrates that a deterministic experiment can be initialized, accessed by separate participant clients over the published HTTP API, persisted in SQLite, independently recovered, and compared after a service restart.
 
-The implementation is on `work/backend-preview`, based on the active `work/storage-next` head. V10 SQLite remains the single authoritative transaction store. V8 is still the correctness/performance reference; V14 and V16 remain unpromoted storage candidates. This branch does not merge PR #6, change `main`, certify storage at million-action scale, or claim a public competition service.
+The Preview implementation originated on `work/backend-preview`, based on the active `work/storage-next` head; the current next-stage work continues it on `work/next-stage-observatory`. V10 SQLite remains the single authoritative transaction store. V8 is still the correctness/performance reference; V14 and V16 remain unpromoted storage candidates. This work does not merge PR #6, change `main`, certify storage at million-action scale, or claim a public competition service.
+
+## Release readiness snapshot (2026-12-05)
+
+| Gate | Status | Evidence / boundary |
+|---|---|---|
+| Installable package and packaged default scenario | Passed on the audited Preview code | Quality workflow [#1150](https://github.com/111ignore6/marketworld/actions/runs/47432273770) checked wheel loading without the source checkout on Ubuntu and Windows. |
+| Real HTTP Demo, two participant clients, trades, restart, independent recovery | Passed on the audited Preview code | The same workflow runs the full default Demo and recovery checks; the workflow's code SHA is `3d3d147`. The branch head `3856006` adds documentation only after that code check. |
+| Protocol, SDK, OpenAPI, participant-scoped receipts/fills and completed-run evaluation | Implemented for one initialized run | Contract details and compatibility warning are below and in [Frontend Integration](frontend-integration.md). |
+| Frontend creates and starts a run | Not implemented | `marketworld init` initializes and starts a run before `marketworld serve` opens it. The HTTP service cannot provision a run or participant credentials. |
+| Multiple concurrent or queued runs | Not implemented | One process, one writer, one database and one run per service. |
+| Public or untrusted entrant isolation | Not implemented | Loopback and trusted local processes only; there is no OS sandbox or hard process/disk quota. |
+| Million-action storage/recovery certification | Not passed | See the [next-stage baseline audit](NEXT_STAGE_BASELINE.md); 100k screening and old million-scale reports do not certify the current storage branch. |
+
+The Preview is suitable for trusted local evaluation of a pre-initialized single run. It is not a complete frontend-managed Benchmark release: run creation/start from the frontend, public session security, multi-run management, full historical reports and contestant isolation remain release blockers for that broader product claim. A create route cannot safely be bolted onto the current app: startup already holds the run's exclusive SQLite writer, while `marketworld init` returns participant tokens once and stores only token digests. A local browser control surface needs a serialized lifecycle manager, idempotent credential handoff, and same-origin/CSRF protections before it can own creation and startup.
 
 ## One-command demo
 
