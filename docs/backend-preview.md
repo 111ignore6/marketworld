@@ -10,8 +10,8 @@ The Preview implementation originated on `work/backend-preview`, based on the ac
 
 | Gate | Status | Evidence / boundary |
 |---|---|---|
-| Installable package and packaged default scenario | Passed on the audited Preview code | Quality workflow [#1150](https://github.com/111ignore6/marketworld/actions/runs/47432273770) checked wheel loading without the source checkout on Ubuntu and Windows. |
-| Real HTTP Demo, two participant clients, trades, restart, independent recovery | Passed on the audited Preview code | The same workflow runs the full default Demo and recovery checks; the workflow's code SHA is `3d3d147`. The branch head `3856006` adds documentation only after that code check. |
+| Installable package and packaged default scenario | Passed on the Preview code and next-stage SHA `0f94260` | Quality workflows [#1150](https://github.com/111ignore6/marketworld/actions/runs/47432273770) and [#475090](https://github.com/111ignore6/marketworld/actions/runs/47509017926) checked wheel loading without the source checkout on Ubuntu and Windows. |
+| Real HTTP Demo, two participant clients, trades, restart, independent recovery | Passed on the Preview code and next-stage SHA `0f94260` | Workflow #1150 ran the full default Demo; #475090 re-ran the Demo and recovery checks after this branch's changes. |
 | Protocol, SDK, OpenAPI, participant-scoped receipts/fills and completed-run evaluation | Implemented for one initialized run | Contract details and compatibility warning are below and in [Frontend Integration](frontend-integration.md). |
 | Frontend creates and starts a run | Not implemented | `marketworld init` initializes and starts a run before `marketworld serve` opens it. The HTTP service cannot provision a run or participant credentials. |
 | Multiple concurrent or queued runs | Not implemented | One process, one writer, one database and one run per service. |

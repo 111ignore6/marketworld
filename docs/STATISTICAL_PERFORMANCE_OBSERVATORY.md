@@ -4,6 +4,7 @@
 
 ## 当前实现状态（2026-12-05）
 
+- 当前分支代码 SHA `0f94260` 已通过 Windows/Linux 质量 CI [#475090](https://github.com/111ignore6/marketworld/actions/runs/47509017926)，各平台 853 passed、46 skipped、2 warnings，包含 wheel 导入、mypy、完整 pytest 和 Backend Preview 恢复 Demo。这是代码质量/正确性门，不是新的性能基准或存储认证。
 - `marketworld.benchmarks.statistical_observatory` 提供纯标准库描述统计、CV 边界、mean/median/P95/P99 percentile bootstrap 区间和配对差值区间。CV 只在有限、非负、均值远离零时返回，并明确说明还需调用方确认比率尺度。
 - `marketworld-observatory --input <JSON-or-ZIP>` 当前读取 `marketworld-online-workload-screen-v3` 汇总，按平台、负载、ID 类型、codec 和规模分组；它检查完整 commit 的格式、workflow run ID 与 HTTPS URL 路径一致性、每格 source hash，以及同一 workload/ID/action/fill 组合跨平台和 codec 的同源性，再验证 arm repeat ID 配对并输出 JSON。它不会访问 GitHub 来认证 commit 与 run 的真实关联；repeat ID 本身也不足以证明可比性。v3 artifact 的耐久性只写在全局 `sample_protocol`，没有逐格结构化字段；报告只把它记录为 artifact-level protocol declaration。每个指标的观测单位是完整 benchmark run；同一个 run 的请求样本不会被当作独立运行。
 - `marketworld.benchmarks.resource_growth.analyze_resource_growth` 支持每个 `(workload, metric)` 组拟合 OLS 线性模型；可选的连续 hinge 模型只接受调用方指定的阈值，不搜索断点。输出系数、标准误、正态近似区间、R²、残差 MAD/RMSE、按规模与显式运行顺序的残差诊断，以及 observed-range-only 的适用范围。诊断提示是启发式，不执行晋级判断。
