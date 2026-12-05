@@ -52,9 +52,14 @@ def _certification(
         "retained_file_family_bytes": retained,
         "file_family": family,
         "sqlite_storage_diagnostics": diag,
-        "initial_build_seconds": 1.0 + repetition / 100,
-        "online_seal_seconds": 2.0 + repetition / 100,
-        "independent_recovery_seconds": 3.0 + repetition / 100,
+        "initial_build_seconds": None,
+        "write_seconds": 4.0 + repetition / 100 + (0.25 if layout != "default" else 0),
+        "online_seal_seconds": 2.0 + repetition / 100 + (0.2 if layout != "default" else 0),
+        "first_online_seal_seconds": 0.5 + repetition / 100 + (0.1 if layout != "default" else 0),
+        "final_online_seal_seconds": 1.0 + repetition / 100 + (0.15 if layout != "default" else 0),
+        "independent_recovery_seconds": (
+            3.0 + repetition / 100 + (0.5 if layout != "default" else 0)
+        ),
     }
     return {
         "selected_arms": ["v14"],
@@ -211,9 +216,35 @@ def test_pair_accepts_explicitly_unavailable_dbstat_without_fake_object_bytes() 
         request_id=REQUEST_ID,
     )
     delta = comparison["delta_lab_minus_default"]
+    assert comparison["default"]["initial_build_seconds"] is None
+    assert comparison["default"]["initial_build_timing_unavailable_reason"] == (
+        "certify/build_hybrid_direct未提供build_seconds"
+    )
+    assert delta["initial_build_seconds"] is None
+    assert delta["write_seconds"] == pytest.approx(0.25)
+    assert delta["online_seal_seconds"] == pytest.approx(0.2)
+    assert delta["first_online_seal_seconds"] == pytest.approx(0.1)
+    assert delta["final_online_seal_seconds"] == pytest.approx(0.15)
+    assert delta["independent_recovery_seconds"] == pytest.approx(0.5)
     assert delta["sqlite_object_page_bytes"] is None
     assert delta["sqlite_object_page_total_bytes"] is None
     assert delta["sqlite_dbstat_attribution_complete"] is False
+
+
+def test_pair_rejects_one_sided_initial_build_timing() -> None:
+    default = _certification("default", repetition=1)
+    lab = _certification(paired.LAB_LAYOUT, repetition=1)
+    default["arms"]["v14"]["initial_build_seconds"] = 1.2
+    with pytest.raises(ValueError, match="initial-build timing availability"):
+        paired.compare_layout_reports(
+            default,
+            lab,
+            repetition=1,
+            layout_order=("default", paired.LAB_LAYOUT),
+            benchmark_source_sha=BASE_SHA,
+            workflow_commit_sha=WORKFLOW_SHA,
+            request_id=REQUEST_ID,
+        )
 
 
 def test_repeat_summary_rejects_dbstat_capability_drift() -> None:

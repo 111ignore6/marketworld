@@ -365,6 +365,15 @@ def test_small_scale_v14_only_lab_layout_preserves_recovery_and_semantics(
     assert arm["exact_semantic_evidence_match"] is True
     assert arm["source_bytes_unchanged"] is True
     assert arm["candidate_bytes_unchanged"] is True
+    assert arm["initial_build_seconds"] is None
+    for field in (
+        "write_seconds",
+        "online_seal_seconds",
+        "first_online_seal_seconds",
+        "final_online_seal_seconds",
+        "independent_recovery_seconds",
+    ):
+        assert arm[field] > 0
     diagnostics = arm["sqlite_storage_diagnostics"]
     assert diagnostics["sqlite_page_count"] > 0
     assert diagnostics["file_family_bytes"] == arm["file_family"]

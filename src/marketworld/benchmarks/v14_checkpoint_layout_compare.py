@@ -156,9 +156,17 @@ def _layout_arm(report: dict[str, Any], layout: str) -> dict[str, Any]:
         stage = _dict(stage_raw, f"stage {stage_name}")
         _integer(stage.get("peak_rss_bytes"), f"{stage_name}.peak_rss_bytes", minimum=1)
 
-    _finite(arm.get("initial_build_seconds"), "initial_build_seconds", positive=True)
-    _finite(arm.get("online_seal_seconds"), "online_seal_seconds", positive=True)
-    _finite(arm.get("independent_recovery_seconds"), "independent_recovery_seconds", positive=True)
+    initial_build_seconds = arm.get("initial_build_seconds")
+    if initial_build_seconds is not None:
+        _finite(initial_build_seconds, "initial_build_seconds", positive=True)
+    for field in (
+        "write_seconds",
+        "online_seal_seconds",
+        "first_online_seal_seconds",
+        "final_online_seal_seconds",
+        "independent_recovery_seconds",
+    ):
+        _finite(arm.get(field), field, positive=True)
     return arm
 
 
@@ -229,6 +237,16 @@ def compare_layout_reports(
 
     default_bytes = int(baseline_arm["retained_file_family_bytes"])
     lab_bytes = int(lab_arm["retained_file_family_bytes"])
+    default_initial_build = baseline_arm.get("initial_build_seconds")
+    lab_initial_build = lab_arm.get("initial_build_seconds")
+    if (default_initial_build is None) != (lab_initial_build is None):
+        raise ValueError("paired layouts differ in initial-build timing availability")
+    initial_build_delta = (
+        None
+        if default_initial_build is None or lab_initial_build is None
+        else _finite(lab_initial_build, "lab initial build seconds")
+        - _finite(default_initial_build, "default initial build seconds")
+    )
     default_diag = _dict(baseline_arm["sqlite_storage_diagnostics"], "default diagnostics")
     lab_diag = _dict(lab_arm["sqlite_storage_diagnostics"], "lab diagnostics")
     default_objects_raw = default_diag["sqlite_object_page_bytes"]
@@ -270,8 +288,16 @@ def compare_layout_reports(
             "sqlite_storage_diagnostics": default_diag,
             "file_family_reduction_percent_vs_v8": reduction,
             "meets_80pct_file_family_screen": float(reduction) >= 80.0,
-            "initial_build_seconds": baseline_arm["initial_build_seconds"],
+            "initial_build_seconds": default_initial_build,
+            "initial_build_timing_unavailable_reason": (
+                "certify/build_hybrid_direct未提供build_seconds"
+                if default_initial_build is None
+                else None
+            ),
+            "write_seconds": baseline_arm["write_seconds"],
             "online_seal_seconds": baseline_arm["online_seal_seconds"],
+            "first_online_seal_seconds": baseline_arm["first_online_seal_seconds"],
+            "final_online_seal_seconds": baseline_arm["final_online_seal_seconds"],
             "independent_recovery_seconds": baseline_arm["independent_recovery_seconds"],
             "peak_rss_bytes": default_report["max_stage_peak_rss_bytes"],
             "sampled_workspace_peak_bytes": default_report["sampled_workspace_peak_bytes"],
@@ -285,8 +311,16 @@ def compare_layout_reports(
             "sqlite_storage_diagnostics": lab_diag,
             "file_family_reduction_percent_vs_v8": lab_reduction,
             "meets_80pct_file_family_screen": float(lab_reduction) >= 80.0,
-            "initial_build_seconds": lab_arm["initial_build_seconds"],
+            "initial_build_seconds": lab_initial_build,
+            "initial_build_timing_unavailable_reason": (
+                "certify/build_hybrid_direct未提供build_seconds"
+                if lab_initial_build is None
+                else None
+            ),
+            "write_seconds": lab_arm["write_seconds"],
             "online_seal_seconds": lab_arm["online_seal_seconds"],
+            "first_online_seal_seconds": lab_arm["first_online_seal_seconds"],
+            "final_online_seal_seconds": lab_arm["final_online_seal_seconds"],
             "independent_recovery_seconds": lab_arm["independent_recovery_seconds"],
             "peak_rss_bytes": lab_report["max_stage_peak_rss_bytes"],
             "sampled_workspace_peak_bytes": lab_report["sampled_workspace_peak_bytes"],
@@ -303,10 +337,15 @@ def compare_layout_reports(
             "sqlite_object_page_bytes": object_deltas,
             "sqlite_object_page_total_bytes": object_delta_total,
             "sqlite_dbstat_attribution_complete": default_diag["sqlite_dbstat_available"],
-            "initial_build_seconds": float(lab_arm["initial_build_seconds"])
-            - float(baseline_arm["initial_build_seconds"]),
+            "initial_build_seconds": initial_build_delta,
+            "write_seconds": float(lab_arm["write_seconds"])
+            - float(baseline_arm["write_seconds"]),
             "online_seal_seconds": float(lab_arm["online_seal_seconds"])
             - float(baseline_arm["online_seal_seconds"]),
+            "first_online_seal_seconds": float(lab_arm["first_online_seal_seconds"])
+            - float(baseline_arm["first_online_seal_seconds"]),
+            "final_online_seal_seconds": float(lab_arm["final_online_seal_seconds"])
+            - float(baseline_arm["final_online_seal_seconds"]),
             "independent_recovery_seconds": float(lab_arm["independent_recovery_seconds"])
             - float(baseline_arm["independent_recovery_seconds"]),
             "peak_rss_bytes": int(lab_report["max_stage_peak_rss_bytes"])
