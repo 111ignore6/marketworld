@@ -1,0 +1,14 @@
+{
+  "schema": "marketworld-v14-checkpoint-layout-pair-request-v1",
+  "request_id": "V14-LAYOUT-100K-20261205-01",
+  "base_code_sha": "2034b1ccc38cc7a864ff1bd90f41ab0b177658e6",
+  "pairs": 100000,
+  "identifiers": "long",
+  "workload": "resting",
+  "range_codec": "zstd-5",
+  "repeats": 2,
+  "checkpoint_layouts": [
+    "default",
+    "lab-reservation-history-v1"
+  ]
+}
