@@ -143,7 +143,7 @@ PR [#6](https://github.com/111ignore6/marketworld/pull/6) 是 draft/open，head=
 
 ### Run #18：当前 SHA 完整 100k V14/V16 screen
 
-[Run #18](https://github.com/111ignore6/marketworld/actions/runs/47534931917) 在分支 `work/next-stage-observatory`、SHA `c64f3b9f28d217947433fab80fd22fb5769dd967` 由 `push` 触发，20 个矩阵 job 与 `compare-platform-results` 均成功。矩阵为 2 OS × 2 ID 长度 × 5 workloads × 2 codec × 2 重复，共 **80 份认证报告**；汇总 artifact 有 40 个平台/ID/workload/codec 配置组，每组汇总两个重复。每份原始报告同时包含 V14/V16 两臂，因此得到 80 个候选配置组（每臂 40 组），各有两次重复，共 160 条 arm-repetition 观测。每格 100,000 durable actions，V14 fanout=8，V16 runless rows，SQLite `DELETE/FULL`，包括候选独立恢复。摘要 artifact `online-storage-workload-summary` 已用于本报告；20 份原始 workload ZIP 未下载到本机。
+[Run #18](https://github.com/111ignore6/marketworld/actions/runs/47534931917) 在分支 `work/next-stage-observatory`、SHA `c64f3b9f28d217947433fab80fd22fb5769dd967` 由 `push` 触发，20 个矩阵 job 与 `compare-platform-results` 均成功。矩阵为 2 OS × 2 ID 长度 × 5 workloads × 2 codec × 2 重复，共 **80 份原始报告**；汇总 artifact 有 40 个平台/ID/workload/codec 配置组，每组汇总两个重复。每份原始报告同时包含 V14/V16 两臂，因此得到 80 个候选配置组（每臂 40 组），各有两次重复，共 160 条 arm-repetition 观测。每格 100,000 durable actions，V14 fanout=8，V16 runless rows，SQLite `DELETE/FULL`，包括候选独立恢复。摘要 artifact `online-storage-workload-summary` 已用于本报告；20 份原始 workload ZIP 未下载到本机。
 
 候选文件族 80% 筛选线按每组两次重复的缩减率中位数判定。该标志由汇总器报告，但不会使 workflow 失败，因此绿色 workflow 不等于候选通过 80% 目标：
 
