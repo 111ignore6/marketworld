@@ -29,12 +29,12 @@
 
 ## 代码版本与分支关系
 
-| 位置 | HEAD | 与其它分支的关系 | 状态 |
+| 位置 | 审计基线 | 与其它分支的关系 | 状态 |
 |---|---|---|---|
 | GitHub `main` | `acad050ddfd65d9fbcec99abf5507799b5edf3ec` | Storage Next 的祖先 | 远端稳定基线；本阶段不修改 |
 | GitHub `work/storage-next` | `c2c383bb41b2d9b6cee244936c131b3f99af8267` | 比远端 `main` ahead 917 / behind 0 | 当前存储开发线；PR #6 仍开放 |
 | GitHub `work/backend-preview` | `38560066e0cf46d3c8d0961abe7e5b6c10a93076` | 比 `work/storage-next` ahead 7 / behind 0 | Preview 基于 Storage Next 的交付分支 |
-| GitHub `work/next-stage-observatory` | `723ee7b0d978cd64b639c6d887f68214d713b830` | 从 Preview 分支 `38560066` 延续；ahead 10 / behind 0 | 最新提交仅更新本报告；代码基线 `9e08c8f` 的 #1157 双平台质量 CI 通过；没有新存储性能认证 |
+| GitHub `work/next-stage-observatory` | 代码 SHA `9e08c8f29ca2f299dc2928958a0a63f94ca7f707` | 从 Preview 分支 `38560066` 延续；之后仅增加本报告文档提交 | #1157 双平台质量 CI 通过；没有新存储性能认证 |
 | 指定本地 `MarketWorld` | `200c3b44e17d51517536ce579458b702bb29b36d` | GitHub API 查不到本地 HEAD 或父提交；没有 remote | 有用户未提交修改，原样保留，禁止盲目提交或移植 |
 
 PR [#6](https://github.com/111ignore6/marketworld/pull/6) 是 draft/open，head=`work/storage-next`，base=`work/timeline-layout-lab`（`89a63bd`），559 commits / 379 changed files。它不是直接指向 `main` 的普通小型功能 PR。不得为缩小改动而盲目 cherry-pick，也不得未经授权合并。
