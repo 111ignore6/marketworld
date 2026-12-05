@@ -1022,9 +1022,11 @@ actions for each scenario with both short and long IDs, V14 fanout 8, and two
 alternating Zstandard 5/19 repetitions. Its JSON summary retains actions/s,
 trades/s, group-commit P50/P95/P99, seal and independent-recovery times, complete
 file-family bytes, cumulative Locator bytes encoded, RSS, and sampled workspace.
-The screen uses only V14 to shortlist scenarios and codecs; its hosted results
-are pending. The full five-format million-action certification remains a
-matched-pair matrix. It does not certify every workload at million scale.
+That earlier hosted screen used V14 to shortlist scenarios and codecs; its
+results were pending when this paragraph was written. Run #18 later compared
+V14 and V16 across the full 100k matrix (reported below). The full five-format
+million-action certification remains a matched-pair matrix. It does not certify
+every workload at million scale.
 
 Partial hosted results for commit `5ae2c8efacfd093e638f8d96be73ce69a467f939`
 show that the 80% gate is workload-dependent. On Ubuntu with 100,000 durable
@@ -1036,7 +1038,8 @@ and 15.54–15.57 s respectively; independent recovery was 4.83–4.85 s. These
 are two repetitions on one hosted platform, not a cross-platform conclusion.
 The uploaded summaries do not contain the candidate database or SQLite page
 ownership, so the cause of the remaining bytes needs a same-workload layout
-measurement. Other workload cells and the million-action run remain pending.
+measurement. This was the status of that partial run; the full cross-platform
+100k matrix is now recorded below. The million-action run remains pending.
 
 On Windows/i5-13500H, the same 100k long-ID cancel workload reproduced the
 14,069,760 B V14 file and 77.33% reduction, with exact evidence and independent
@@ -1102,9 +1105,11 @@ choosing an optimization. It is not covered by the cancel-hash estimate.
 The Ubuntu 100k long-ID mixed cell also missed 80% in both repetitions:
 Zstd 19 retained 14,372,864 B (77.80% reduction), and Zstd 5 retained
 14,393,344 B (77.77%). Independent recovery took 15.27–15.37 s; exact raw
-evidence, state and source immutability checks passed. The 100k Ubuntu long-ID
-screen now covers all five shapes; Windows remains pending. This result further
-limits conclusions based on matched workloads alone.
+evidence, state and source immutability checks passed. At the time of this
+focused older screen, the Ubuntu long-ID runs covered all five shapes and
+Windows remained pending. Run #18 below later completed the cross-platform
+100k matrix. This result further limits conclusions based on matched workloads
+alone.
 
 The corresponding local Windows 100k long-ID resting run reproduced the
 28,831,744 B candidate, with exact independent state, raw evidence and source
@@ -1402,8 +1407,10 @@ constructed validation proof. The CLI removes the token from its environment,
 and worker subprocess creation filters it again. The cross-platform summarizer independently recomputes the 80%
 file-family and 1,000,000,000 B workspace thresholds from report measurements.
 Each report records both the prerequisite screen run ID and source commit SHA
-for traceability. A screen commit that predates this resolver is rejected, so
-the currently running earlier matrix cannot be used as the million prerequisite.
+for traceability. A screen commit that predates this resolver is rejected. The
+complete Run #18 screen below uses the current resolver-capable source tree; it
+has not been used to launch million certification and is not itself a million
+result.
 On the
 current development branch, a marker-triggered run can request these values
 with `MW_ONLINE_STORAGE_MODE`, `MW_ONLINE_STORAGE_WORKLOAD`,
@@ -1429,3 +1436,87 @@ validation, balance accumulation, and compact journal/digest append. Final
 journal digest acceptance and account reconciliation occur outside that
 profile; it is not a full journal restore measurement or complete per-stage
 memory attribution.
+
+### Run #18: complete 100k cross-platform V14/V16 screen (2026-12-06)
+
+[GitHub Actions run #18](https://github.com/111ignore6/marketworld/actions/runs/47534931917)
+completed successfully on `work/next-stage-observatory`, SHA
+`c64f3b9f28d217947433fab80fd22fb5769dd967` (`push`). Its 20 Windows/Linux
+matrix jobs ran 2 ID lengths × 5 workloads × 2 codecs × 2 repetitions. The
+aggregator downloaded 20 workload artifacts, validated exactly 80 source
+reports and uploaded the summary artifact. The summary has 40 OS/ID/workload/
+codec groups, each combining two repetitions. Each source report contains both
+V14 and V16, so there are 80 candidate cells (40 per arm), each measured twice:
+160 candidate/repetition observations. This was a 100,000 durable-action
+screen per cell using V14 fanout 8, V16 runless rows, SQLite `DELETE/FULL`, and
+independent recovery. The million-certification marker was not changed and no
+million run was started.
+
+Workflow success records complete matrix and evidence validation; it does not
+mean the candidates passed the file-family target. The per-group 80% flag is a
+screening result and does not fail the workflow. V14 reached at least 80%
+file-family reduction in 26/40 groups; V16 did so in 16/40. Across both arms,
+42/80 candidate groups passed and 38/80 missed. V14 misses all long-ID cancel,
+resting and mixed groups, plus short-ID/resting at Zstd 5 on both platforms.
+V16 misses all long-ID matched, cancel, resting, multi and mixed groups, plus
+short-ID/resting at both codecs on both platforms. Resting long-ID is the
+largest gap: file-family reduction was about 64.95–64.97% for V14 and
+63.77–63.79% for V16.
+
+The following paired deltas compare each same OS/ID/workload/codec group; the
+V14/V16 medians summarize the 40 groups overall or the eight groups within a
+workload. Reduction deltas are percentage points; time, latency, RSS and
+workspace deltas are relative to V14. They describe two-repeat screening data,
+not confidence intervals.
+
+| Workload | File-family reduction V14/V16; paired Δ | Actions/s paired Δ | Write time paired Δ | Seal time paired Δ | Independent restore paired Δ | Group-commit P95 / P99 paired Δ | Online RSS / workspace paired Δ |
+|---|---|---:|---:|---:|---:|---:|---:|
+| All 40 groups | 81.14% / 79.85%; −1.97 pp | +23.12% | −18.47% | −19.63% | −7.13% | −24.55% / −12.32% | −0.22% / −3.75% |
+| matched | 83.21% / 81.23%; −1.98 pp | +21.80% | −17.92% | −15.66% | −6.18% | −28.27% / −12.64% | +0.15% / −3.18% |
+| resting | 72.39% / 70.31%; −2.08 pp | +27.57% | −21.60% | −22.21% | −6.98% | −29.10% / −2.59% | −0.15% / −5.79% |
+| cancel | 82.06% / 80.09%; −1.97 pp | +25.71% | −19.48% | −22.10% | −10.31% | −16.66% / −5.86% | −0.45% / −3.42% |
+| multi | 83.18% / 81.20%; −1.98 pp | +22.45% | −18.34% | −17.12% | −6.57% | −24.69% / −16.53% | −0.82% / −3.19% |
+| mixed | 80.71% / 78.71%; −2.00 pp | +22.02% | −18.08% | −19.93% | −7.61% | −24.33% / −11.86% | −0.04% / −3.90% |
+
+For interpretation, the 40-group candidate medians were 6,369/8,046 actions/s,
+15.72/12.45 s online write, 33.19/26.06 s seal, 10.79/9.98 s independent restore, 51.77/37.33 ms P95,
+85.14/71.32 ms P99, and 200.8/200.4 MiB online-stage RSS for V14/V16. Median
+file-family size was 8.71/9.52 MiB, so V16 was larger in all 40 pairs (+10.76%
+paired median). V16 had higher throughput and faster seal in all pairs; restore
+was faster in 39/40. P95 was lower in all pairs and P99 in 30/40.
+
+V14 is retained only as the current space-reference candidate and V16 as the
+throughput comparison; both remain experimental. Because many configurations
+miss 80%, neither advances to million certification or a formal format. The
+24 trade-bearing matched/multi/mixed pairs measured median V14/V16 throughput
+of 2,678/3,181 trades/s (+22.12% paired), with V16 higher in all 24; resting
+and cancel had no trades. The per-workload V14/V16 absolute medians, miss counts, and paired percentage
+calculations are recorded in
+[`NEXT_STAGE_BASELINE.md`](NEXT_STAGE_BASELINE.md).
+
+Candidate online-stage RSS medians ranged about 149.8–513.3 MiB for V14 and
+148.6–512.7 MiB for V16; corresponding workspace medians were 44.2–130.3 MiB
+and 43.0–116.5 MiB. Across all measured certification stages the observed
+maximum was about 513.4 MiB RSS and 142.8 MiB workspace; no 100k cell reported
+workspace above 1 GiB. RSS is the subprocess stage peak. Workspace is sampled
+every 100 ms and is a logical file-size lower bound, not process memory or
+allocated disk blocks. Two repetitions and precomputed percentile summaries
+do not provide a stable tail-latency estimate; in particular, this does not
+certify P99. It is also not a million-scale, full-audit, or long-running
+certification. Run #18 results are screening evidence only; V14 and V16 remain
+candidates, and the 80% file-family objective remains unmet across many cells.
+
+An older focused candidate should be kept separate from that full screen:
+[run #47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245),
+SHA `c702f9f`, measured the isolated `lab-reservation-history-v1` checkpoint
+layout on Linux long-resting data. It reached about 80.93% file-family
+reduction, with only about 674 KB of headroom below the 80% size ceiling; page
+attribution was approximately 16.22 MB checkpoints, 13.24 MB sealed blocks and
+0.545 MB Locator. The lab layout omits `seen_order_ids`, derives
+`live_order_instrument`, compresses reservations to cash amounts, and rebuilds
+the seen set from the authenticated prefix during recovery while retaining
+live orders and reserved cash. It was not exercised by Run #18; the complete
+screen requires the default checkpoint layout and its aggregator rejects this
+lab format. Treat it as a possible isolated 100k long-resting follow-up, with
+cross-platform exact recovery, restore cost, RSS and workspace to verify before
+considering wider comparison.
