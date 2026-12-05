@@ -2,6 +2,14 @@
 
 审计日期：2026-12-05（Asia/Shanghai）
 
+## 指定 HEAD 的增量状态（2026-12-05）
+
+本次文档增量以实际 HEAD `6d1ba8a7f31141e34c61b71ff02ecbef1ad3cb25` 为准。`e4c057b` 增加了 100k screen 前置校验：百万认证只接受完整、成功的 push-triggered screen，focused `workflow_dispatch` 不能作为规模认证前置。`6d1ba8a` 为百万报告增加 all-worker-RSS gate，要求每个 worker stage 的 `peak_rss_bytes` 是正整数；这是报告完整性检查，不是 RSS 上限。1,000,000,000 B sampled-workspace gate 独立保留。
+
+同一 HEAD 中新增的 `journal_source_apply` profile 只覆盖 lazy source iteration、entry/posting validation、balance accumulation 与 compact journal/digest append。最终摘要匹配和 account reconcile 在 profile 之外；该 profile 不等于完整 journal restore，也不提供完整阶段内存归因。
+
+普通 quality CI [#1159](https://github.com/111ignore6/marketworld/actions/runs/47529836068) 的 Ubuntu 与 Windows jobs 均成功：各 `917 passed, 46 skipped, 1 warning`（分别 64.62 s、396.90 s）。Skip 属于 block-kernel、lmdb、rocksdict、duckdb 等可选依赖；唯一 pytest warning 是 Starlette/httpx TestClient 弃用提示。Preview demo 记录 `fills=53`、`agent_count=2`、`receipt_count_verified=212`、`recovery_verified=true`，artifact guard 也检查了 manifest 与 `market.sqlite3`。这是两个独立 HTTP 客户端运行 deterministic local reference demo 的证据，不代表隔离参赛沙箱或公平性认证。本 SHA 仍没有同 SHA 的完整 100k screen，也没有百万认证；质量 CI 成功不替代规模验收。旧汇总有两次不同失败：[run 47232879933](https://github.com/111ignore6/marketworld/actions/runs/47232879933)，SHA `5ae2c8e`，因 `peak_rss_bytes` 与报告实际字段/schema 不匹配而失败；[run 47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705)，SHA `7d8bab7`，因 clean runner 未 checkout 源码且未设置 `PYTHONPATH` 而使汇总 job 无法导入 `marketworld`。`marketworld-state-audit-2026-12-04.md` 的 13:14 UTC 记录是第二个 run 仍在运行时的中间快照；`marketworld-phase-audit-2026-12-04.md` 后续记录了该 run 的最终失败。当前 `6d1ba8a` 没有修改旧汇总 schema；它新增的是百万报告中要求每个 worker stage 提供正整数 `peak_rss_bytes` 的 RSS 完整性门槛。
+
 目标仓库：[`111ignore6/marketworld`](https://github.com/111ignore6/marketworld)
 本报告用途：为 Backend Preview 交付复核、统计性能观测和定向存储优化建立可追溯基线。报告记录的是审计时的代码、工作流与实验产物，不构成存储格式晋级或生产认证。
 

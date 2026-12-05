@@ -1,4 +1,4 @@
-> **Current operating policy (updated 2026-12-05):** V8 remains the correctness/performance reference; V10 is the normal CLI/HTTP route on `work/storage-next`, without release certification. The 100k workload screen #14 (`874067fa`) completed and has been reaggregated: 14/40 V14 cells and 24/40 V16 cells miss the 80% file-family goal. Each cell has only two repeats, so neither candidate is ready for promotion. Run #17 (`ed054af9`) adds one focused long-resting checkpoint profile; it is not a repeated full-matrix certification. The pushed `work/next-stage-observatory` code SHA `0f94260` passes dual-platform quality CI [#475090](https://github.com/111ignore6/marketworld/actions/runs/47509017926), but has no same-SHA performance run yet. Current-code million certification remains incomplete. Keep SQLite authoritative and candidates experimental. See the [next-stage baseline](NEXT_STAGE_BASELINE.md) and [current phase audit](marketworld-phase-audit-2026-12-04.md).
+> **Current operating policy (updated 2026-12-05; code HEAD `6d1ba8a7`):** V8 remains the correctness/performance reference; V10 is the normal CLI/HTTP route on `work/storage-next`, without release certification. The 100k workload screen #14 (`874067fa`) completed and has been reaggregated: 14/40 V14 cells and 24/40 V16 cells miss the 80% file-family goal. Each cell has only two repeats, so neither candidate is ready for promotion. Run #17 (`ed054af9`) adds one focused long-resting checkpoint profile; it is not a repeated full-matrix certification. The latest code adds a million-scale report-completeness gate requiring every worker stage to report a positive integer `peak_rss_bytes`; this checks that RSS measurements are present and valid, not that RSS is below a cap. The separate sampled-workspace limit remains 1,000,000,000 B. There is no complete 100k screen or million certification on this SHA. Keep SQLite authoritative and candidates experimental. See the [next-stage baseline](NEXT_STAGE_BASELINE.md) and [current phase audit](marketworld-phase-audit-2026-12-04.md).
 
 > **Historical operating snapshot (2026-12-04 14:12 UTC; superseded):** V8 is the compatibility
 > and correctness reference; V10 is the normal CLI/HTTP backend on
@@ -1418,3 +1418,14 @@ building a source database. The 100k V14/V16 screening matrix must finish before
 launching finalist certification. The new mode is a runner capability only;
 no new million-action result is implied until its Windows/Linux reports and
 cross-platform comparison complete.
+
+The `6d1ba8a7` report gate additionally requires a positive integer
+`peak_rss_bytes` for every worker stage in a million-scale report. This is a
+measurement-completeness requirement only; it does not impose an RSS ceiling or
+establish that a stage stayed below a memory limit. The independently measured
+sampled-workspace gate remains at 1,000,000,000 B. The `journal_source_apply`
+profile added at this head covers lazy source iteration, journal entry/posting
+validation, balance accumulation, and compact journal/digest append. Final
+journal digest acceptance and account reconciliation occur outside that
+profile; it is not a full journal restore measurement or complete per-stage
+memory attribution.
