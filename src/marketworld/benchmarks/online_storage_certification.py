@@ -1146,11 +1146,19 @@ def certify(
         raise ValueError("range codec must be a supported explicit Zstandard level")
     if checkpoint_layout not in CHECKPOINT_LAYOUTS:
         raise ValueError("unsupported checkpoint layout")
-    if checkpoint_layout != "default" and (
-        not finalist_pair or set(arm_names) != set(FINALIST_ARM_NAMES)
-    ):
-        raise ValueError("checkpoint lab layout requires the V14/V16 finalist pair")
     expected_actions, _ = _workload_totals(pairs, workload)
+    if checkpoint_layout != "default":
+        valid_lab_selection = (
+            finalist_pair and set(arm_names) == set(FINALIST_ARM_NAMES)
+        ) or (
+            not finalist_pair and tuple(arm_names) == ("v14",)
+            and expected_actions < 1_000_000
+        )
+        if not valid_lab_selection:
+            raise ValueError(
+                "checkpoint lab layout requires the V14/V16 finalist pair, or "
+                "a small-scale V14-only run"
+            )
     _validate_arm_selection(
         arm_names, expected_actions=expected_actions, finalist_pair=finalist_pair,
     )

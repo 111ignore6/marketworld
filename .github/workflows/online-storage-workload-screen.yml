@@ -4,6 +4,7 @@ on:
     branches: ["work/storage-next", "work/next-stage-observatory"]
     paths:
       - ".github/benchmark-requests/online-storage-workload-screen.txt"
+      - ".github/benchmark-requests/v14-checkpoint-layout-pair.json"
   workflow_dispatch:
     inputs:
       checkpoint_layout:
@@ -30,7 +31,84 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'diagnostics' || 'screen' }}
   cancel-in-progress: false
 jobs:
+  route-request:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.route.outputs.mode || steps.push-route.outputs.mode }}
+      benchmark_source_sha: ${{ steps.push-route.outputs.benchmark_source_sha }}
+      request_id: ${{ steps.push-route.outputs.request_id }}
+    steps:
+      - uses: actions/checkout@v4
+        if: ${{ github.event_name == 'push' }}
+        with:
+          fetch-depth: 2
+      - name: Route dispatch request
+        id: route
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: echo "mode=dispatch-focused" >> "$GITHUB_OUTPUT"
+      - name: Validate push marker and select route
+        id: push-route
+        if: ${{ github.event_name == 'push' }}
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          output = Path(os.environ["GITHUB_OUTPUT"])
+          before = os.environ["BEFORE_SHA"]
+          event_sha = os.environ["EVENT_SHA"]
+          event_ref = os.environ["EVENT_REF"]
+          if not re.fullmatch(r"[0-9a-f]{40}", before) or not re.fullmatch(r"[0-9a-f]{40}", event_sha):
+              output.write_text("mode=none\n", encoding="utf-8")
+              raise SystemExit(0)
+          changed = set(subprocess.check_output(
+              ["git", "diff", "--name-only", before, event_sha], text=True,
+          ).splitlines())
+          full_marker = ".github/benchmark-requests/online-storage-workload-screen.txt"
+          pair_marker = ".github/benchmark-requests/v14-checkpoint-layout-pair.json"
+          if changed == {full_marker}:
+              output.write_text("mode=full\n", encoding="utf-8")
+              raise SystemExit(0)
+          if pair_marker not in changed:
+              output.write_text("mode=none\n", encoding="utf-8")
+              raise SystemExit(0)
+          if event_ref != "refs/heads/work/next-stage-observatory" or changed != {pair_marker}:
+              raise SystemExit("focused request must change only its marker on the exact safe branch")
+          request = json.loads(Path(pair_marker).read_text(encoding="utf-8"))
+          expected = {
+              "schema": "marketworld-v14-checkpoint-layout-pair-request-v1",
+              "pairs": 100000,
+              "identifiers": "long",
+              "workload": "resting",
+              "range_codec": "zstd-5",
+              "repeats": 2,
+              "checkpoint_layouts": ["default", "lab-reservation-history-v1"],
+          }
+          if set(request) != set(expected) | {"request_id", "base_code_sha"}:
+              raise SystemExit("focused request marker has missing or unknown fields")
+          if any(request.get(key) != value for key, value in expected.items()):
+              raise SystemExit("focused request marker differs from the fixed benchmark contract")
+          if not re.fullmatch(r"[A-Za-z0-9_-]{8,96}", request["request_id"]):
+              raise SystemExit("focused request ID is invalid")
+          if request["base_code_sha"] != before:
+              raise SystemExit("focused request base_code_sha must equal the marker commit parent")
+          output.write_text(
+              "mode=focused-pair\n"
+              f"benchmark_source_sha={request['base_code_sha']}\n"
+              f"request_id={request['request_id']}\n",
+              encoding="utf-8",
+          )
+          PY
   screen:
+    needs: route-request
+    if: ${{ needs.route-request.outputs.mode == 'full' || needs.route-request.outputs.mode == 'dispatch-focused' }}
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -245,9 +323,91 @@ jobs:
           path: ${{ runner.temp }}/marketworld-workload/${{ matrix.workload }}/${{ matrix.identifiers }}/**/online-storage-certification.json
           if-no-files-found: warn
           retention-days: 7
+  focused-v14-layout-pair:
+    needs: route-request
+    if: ${{ needs.route-request.outputs.mode == 'focused-pair' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - name: Run focused validation tests
+        env:
+          PYTHONPATH: src
+        run: >-
+          python -m pytest -q
+          tests/test_v14_checkpoint_layout_compare.py
+          tests/test_online_storage_certification.py
+          -k "v14_only_lab or pair_summary or compare_layout_reports or pair_rejects or repeat_summary or platform_aggregate or runner_binds or runner_rejects_wrong_commit_parent"
+      - name: Run paired V14 layout comparison
+        env:
+          PYTHONPATH: src
+          BENCHMARK_SOURCE_SHA: ${{ needs.route-request.outputs.benchmark_source_sha }}
+          REQUEST_ID: ${{ needs.route-request.outputs.request_id }}
+          FIRST_LAYOUT_ORDER: ${{ matrix.os == 'windows-latest' && 'lab-first' || 'default-first' }}
+        run: >-
+          python -m marketworld.benchmarks.v14_checkpoint_layout_compare
+          --workdir "$RUNNER_TEMP/marketworld-v14-layout-pair"
+          --first-layout-order "$FIRST_LAYOUT_ORDER"
+          --benchmark-source-sha "$BENCHMARK_SOURCE_SHA"
+          --request-id "$REQUEST_ID"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v14-checkpoint-layout-${{ matrix.os }}
+          path: ${{ runner.temp }}/marketworld-v14-layout-pair/v14-checkpoint-layout-pair.json
+          if-no-files-found: error
+          retention-days: 7
+  summarize-v14-layout-pair:
+    needs: [route-request, focused-v14-layout-pair]
+    if: ${{ always() && needs.route-request.outputs.mode == 'focused-pair' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,storage-next]"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: v14-checkpoint-layout-*
+          path: reports
+      - name: Validate both platform reports and aggregate JSON
+        env:
+          PYTHONPATH: src
+          BENCHMARK_SOURCE_SHA: ${{ needs.route-request.outputs.benchmark_source_sha }}
+          REQUEST_ID: ${{ needs.route-request.outputs.request_id }}
+        run: >-
+          python -m marketworld.benchmarks.v14_checkpoint_layout_compare
+          --workdir "$RUNNER_TEMP/marketworld-v14-layout-summary"
+          --input reports
+          --first-layout-order default-first
+          --benchmark-source-sha "$BENCHMARK_SOURCE_SHA"
+          --request-id "$REQUEST_ID"
+          --output "$RUNNER_TEMP/marketworld-v14-layout-summary.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v14-checkpoint-layout-summary
+          path: ${{ runner.temp }}/marketworld-v14-layout-summary.json
+          if-no-files-found: error
+          retention-days: 7
   compare-platform-results:
-    if: ${{ always() && github.event_name != 'workflow_dispatch' }}
-    needs: screen
+    if: ${{ always() && needs.route-request.outputs.mode == 'full' }}
+    needs: [route-request, screen]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -272,8 +432,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   summarize-storage-attribution:
-    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
-    needs: screen
+    if: ${{ always() && needs.route-request.outputs.mode == 'dispatch-focused' }}
+    needs: [route-request, screen]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

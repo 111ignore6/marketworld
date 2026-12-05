@@ -343,6 +343,47 @@ def test_finalist_pair_runs_as_an_isolated_small_scale_certification(
     }
 
 
+def test_small_scale_v14_only_lab_layout_preserves_recovery_and_semantics(
+    tmp_path: Path,
+) -> None:
+    report = certify(
+        tmp_path / "v14-lab-only",
+        pairs=1,
+        identifiers="long",
+        range_codec="zstd-5",
+        workload="resting",
+        arm_names=("v14",),
+        checkpoint_layout="lab-reservation-history-v1",
+    )
+
+    arm = report["arms"]["v14"]
+    assert report["selected_arms"] == ["v14"]
+    assert report["checkpoint_layouts"] == {
+        "v14": "lab-reservation-history-v1",
+    }
+    assert arm["exact_independent_v8_state_match"] is True
+    assert arm["exact_semantic_evidence_match"] is True
+    assert arm["source_bytes_unchanged"] is True
+    assert arm["candidate_bytes_unchanged"] is True
+    assert isinstance(arm["sqlite_storage_diagnostics"]["sqlite_object_page_bytes"], dict)
+
+
+def test_v14_only_lab_layout_rejects_million_scale_before_workdir_creation(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "v14-lab-million"
+    with pytest.raises(ValueError, match="small-scale V14-only"):
+        certify(
+            workdir,
+            pairs=1_000_000,
+            identifiers="long",
+            workload="resting",
+            arm_names=("v14",),
+            checkpoint_layout="lab-reservation-history-v1",
+        )
+    assert not workdir.exists()
+
+
 def test_finalist_pair_cli_selects_both_candidates_by_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
