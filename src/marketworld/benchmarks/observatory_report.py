@@ -59,7 +59,7 @@ def _nonempty_string(value: Any, location: str) -> str:
     return value
 
 
-def _integer(value: Any, location: str, *, minimum: int = 0) -> int:
+def _integer(value: object, location: str, *, minimum: int = 0) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         raise ValueError(f"{location} must be an integer >= {minimum}")
     return value
