@@ -145,15 +145,17 @@ def initialize_v10(
             manager = RunManager(store, checkpoint_interval_events=None)
             manager.create_run(config)
             for item in manifest.participants:
-                supplied_token = (
-                    None if participant_tokens is None
-                    else participant_tokens[item.participant_id]
-                )
-                tokens[item.participant_id] = manager.register_participant(
-                    config.run_id, item.participant_id, item.cash_minor,
-                    item.positions, tuple(item.scopes),
-                    participant_token=supplied_token,
-                )
+                if participant_tokens is None:
+                    tokens[item.participant_id] = manager.register_participant(
+                        config.run_id, item.participant_id, item.cash_minor,
+                        item.positions, tuple(item.scopes),
+                    )
+                else:
+                    tokens[item.participant_id] = manager._register_participant_with_token(
+                        config.run_id, item.participant_id, item.cash_minor,
+                        item.positions, tuple(item.scopes),
+                        token=participant_tokens[item.participant_id],
+                    )
             for event in manifest.events:
                 manager.schedule_scenario_event(config.run_id, ScenarioEvent(
                     event.event_id, event.event_type, event.schema_version,

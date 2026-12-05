@@ -107,6 +107,20 @@ def _local_error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     return responses
 
 
+def _local_html_error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
+    """Describe JSON errors for the HTML page route without inheriting text/html."""
+    responses = _local_error_responses(*statuses)
+    for status, response in responses.items():
+        schema_name = "ApiError" if status == 500 else "LocalApiError"
+        response.pop("model", None)
+        response["content"] = {
+            "application/json": {
+                "schema": {"$ref": f"#/components/schemas/{schema_name}"},
+            },
+        }
+    return responses
+
+
 class LocalControlBackend(Protocol):
     """Synchronous backend boundary; implementations own lifecycle locking."""
 
@@ -656,7 +670,7 @@ def create_local_control_router(
     @router.get(
         "/local",
         response_class=HTMLResponse,
-        responses=_local_error_responses(400, 403, 421),
+        responses=_local_html_error_responses(400, 403, 421),
     )
     async def local_page(request: Request) -> Response:
         query_error = _reject_query(request)

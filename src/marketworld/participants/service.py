@@ -46,7 +46,6 @@ from marketworld.storage.sqlite import (
 )
 from marketworld.storage.stage_profile import profile_stage
 from marketworld.storage.wire_schema import TRADES
-from marketworld.tokens import is_base64url_token
 
 logger = logging.getLogger(__name__)
 
@@ -255,8 +254,38 @@ class RunManager:
         cash_minor: int = 0,
         positions: dict[str, int] | None = None,
         scopes: tuple[str, ...] = (OBSERVATION_SCOPE, TRADING_SCOPE),
+    ) -> str:
+        """Register a participant with a newly generated random token."""
+        return self._register_participant(
+            run_id, participant_id, cash_minor, positions, scopes,
+            participant_token=None,
+        )
+
+    def _register_participant_with_token(
+        self,
+        run_id: str,
+        participant_id: str,
+        cash_minor: int = 0,
+        positions: dict[str, int] | None = None,
+        scopes: tuple[str, ...] = (OBSERVATION_SCOPE, TRADING_SCOPE),
         *,
-        participant_token: str | None = None,
+        token: str,
+    ) -> str:
+        """Register with a caller-supplied token for trusted V10 initialization."""
+        return self._register_participant(
+            run_id, participant_id, cash_minor, positions, scopes,
+            participant_token=token,
+        )
+
+    def _register_participant(
+        self,
+        run_id: str,
+        participant_id: str,
+        cash_minor: int,
+        positions: dict[str, int] | None,
+        scopes: tuple[str, ...],
+        *,
+        participant_token: str | None,
     ) -> str:
         with self._lock:
             run = self._run_for(run_id)
@@ -264,8 +293,6 @@ class RunManager:
             if not scopes or not set(scopes).issubset(allowed):
                 raise ValueError("participant scopes are invalid")
             token = token_urlsafe(32) if participant_token is None else participant_token
-            if not is_base64url_token(token):
-                raise ValueError("participant token must be a base64url random token")
             run.register_participant(participant_id, cash_minor, positions)
             digest = sha256(token.encode("utf-8")).digest()
             if self._store is not None:
