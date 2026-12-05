@@ -156,7 +156,9 @@ def _layout_arm(report: dict[str, Any], layout: str) -> dict[str, Any]:
         stage = _dict(stage_raw, f"stage {stage_name}")
         _integer(stage.get("peak_rss_bytes"), f"{stage_name}.peak_rss_bytes", minimum=1)
 
-    initial_build_seconds = arm.get("initial_build_seconds")
+    if "initial_build_seconds" not in arm:
+        raise ValueError("certification report must explicitly provide initial_build_seconds")
+    initial_build_seconds = arm["initial_build_seconds"]
     if initial_build_seconds is not None:
         _finite(initial_build_seconds, "initial_build_seconds", positive=True)
     for field in (

@@ -247,6 +247,23 @@ def test_pair_rejects_one_sided_initial_build_timing() -> None:
         )
 
 
+def test_pair_rejects_missing_initial_build_timing_keys() -> None:
+    default = _certification("default", repetition=1)
+    lab = _certification(paired.LAB_LAYOUT, repetition=1)
+    del default["arms"]["v14"]["initial_build_seconds"]
+    del lab["arms"]["v14"]["initial_build_seconds"]
+    with pytest.raises(ValueError, match="explicitly provide"):
+        paired.compare_layout_reports(
+            default,
+            lab,
+            repetition=1,
+            layout_order=("default", paired.LAB_LAYOUT),
+            benchmark_source_sha=BASE_SHA,
+            workflow_commit_sha=WORKFLOW_SHA,
+            request_id=REQUEST_ID,
+        )
+
+
 def test_repeat_summary_rejects_dbstat_capability_drift() -> None:
     with pytest.raises(ValueError, match="input config"):
         paired.summarize_repetitions(
