@@ -182,7 +182,7 @@ def validate_screen_run(
     request: CertificationRequest, *, repository: str, token: str,
     current_sha: str, repository_root: Path,
 ) -> ValidatedScreenRun:
-    """Require a complete successful screen using the same benchmark code."""
+    """Require a complete successful push screen using the same benchmark code."""
     api = f"https://api.github.com/repos/{repository}"
     run = _github_json(f"{api}/actions/runs/{request.screen_run_id}", token)
     workflow = _github_json(
@@ -192,11 +192,18 @@ def validate_screen_run(
         workflow.get("path") != SCREEN_WORKFLOW_PATH
         or run.get("workflow_id") != workflow.get("id")
         or run.get("name") != "online-storage-workload-screen"
+        # workflow_dispatch intentionally runs only the focused long/resting
+        # attribution slice. Only the push path runs all 80 report cells and
+        # the summary job whose validator rejects an incomplete matrix.
+        or run.get("event") != "push"
         or run.get("head_branch") != "work/storage-next"
         or run.get("status") != "completed"
         or run.get("conclusion") != "success"
     ):
-        raise ValueError("referenced 100k run is not the successful workload-screen workflow")
+        raise ValueError(
+            "referenced 100k run is not the successful full push-triggered "
+            "workload-screen workflow"
+        )
     screen_sha = run.get("head_sha")
     if not isinstance(screen_sha, str) or not screen_sha:
         raise ValueError("the 100k screen has no source commit")

@@ -238,6 +238,7 @@ def test_validate_screen_run_checks_workflow_identity_and_source_ancestry(
             {
                 "workflow_id": 7,
                 "name": "online-storage-workload-screen",
+                "event": "push",
                 "head_branch": "work/storage-next",
                 "status": "completed",
                 "conclusion": "success",
@@ -304,6 +305,7 @@ def test_validate_screen_run_rejects_wrong_workflow(
     valid_run = {
         "workflow_id": 7,
         "name": "online-storage-workload-screen",
+        "event": "push",
         "head_branch": "work/storage-next",
         "status": "completed",
         "conclusion": "success",
@@ -322,7 +324,46 @@ def test_validate_screen_run_rejects_wrong_workflow(
         lambda **_kwargs: pytest.fail("wrong workflow must be rejected first"),
     )
 
-    with pytest.raises(ValueError, match="successful workload-screen workflow"):
+    with pytest.raises(ValueError, match="successful full push-triggered"):
+        validate_screen_run(
+            request,
+            repository="111ignore6/marketworld",
+            token="test-token",
+            current_sha="current-sha",
+            repository_root=tmp_path,
+        )
+
+
+def test_validate_screen_run_rejects_focused_dispatch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    request = CertificationRequest(500000, "finalist-pair", "matched", "12345")
+    responses = iter(
+        [
+            {
+                "workflow_id": 7,
+                "name": "online-storage-workload-screen",
+                "event": "workflow_dispatch",
+                "head_branch": "work/storage-next",
+                "status": "completed",
+                "conclusion": "success",
+                "head_sha": "screen-sha",
+            },
+            {"id": 7, "path": request_module.SCREEN_WORKFLOW_PATH},
+        ]
+    )
+    monkeypatch.setattr(
+        request_module,
+        "_github_json",
+        lambda *_args: next(responses),
+    )
+    monkeypatch.setattr(
+        request_module,
+        "_assert_screen_code_unchanged",
+        lambda **_kwargs: pytest.fail("focused dispatch must be rejected first"),
+    )
+
+    with pytest.raises(ValueError, match="successful full push-triggered"):
         validate_screen_run(
             request,
             repository="111ignore6/marketworld",
