@@ -37,6 +37,7 @@ from marketworld.scenarios.events import (
     ScenarioEventRegistry,
     default_scenario_event_registry,
 )
+from marketworld.storage.event_blocks import Row
 from marketworld.storage.sqlite import (
     DEFAULT_CHECKPOINT_RETENTION,
     SQLiteStore,
@@ -44,14 +45,15 @@ from marketworld.storage.sqlite import (
     StorageError,
 )
 from marketworld.storage.stage_profile import profile_stage
+from marketworld.storage.wire_schema import TRADES
 
 logger = logging.getLogger(__name__)
 
 
-class _CheckpointJournalTradeFieldStore(Protocol):
-    def iter_checkpoint_journal_trade_fields(
+class _CheckpointJournalTradeRowStore(Protocol):
+    def iter_checkpoint_journal_trade_rows(
         self, run_id: str, through_sequence: int,
-    ) -> Iterator[tuple[object, ...]]: ...
+    ) -> Iterator[Row]: ...
 
 
 def _canonical_json_scalar(value: object) -> str | None:
@@ -990,14 +992,14 @@ class RunManager:
                     tuple(postings),
                 )
 
-        def trade_rows() -> Iterator[Mapping[str, object] | tuple[object, ...]]:
+        def trade_rows() -> Iterator[Mapping[str, object] | Row]:
             assert self._store is not None
             compact_source = getattr(
-                self._store, "iter_checkpoint_journal_trade_fields", None,
+                self._store, "iter_checkpoint_journal_trade_rows", None,
             )
             if callable(compact_source):
-                store = cast(_CheckpointJournalTradeFieldStore, self._store)
-                yield from store.iter_checkpoint_journal_trade_fields(
+                store = cast(_CheckpointJournalTradeRowStore, self._store)
+                yield from store.iter_checkpoint_journal_trade_rows(
                     run_id, through_sequence,
                 )
                 return
@@ -1012,13 +1014,17 @@ class RunManager:
                 price_ticks = trade_row.get("price_ticks")
                 quantity = trade_row.get("quantity")
             else:
-                if len(trade_row) != 6:
+                if len(trade_row) != len(TRADES):
                     raise CheckpointError(
                         "normalized trade row is invalid for journal reconstruction"
                     )
-                trade_id, instrument_id, buyer_id, seller_id, price_ticks, quantity = (
-                    trade_row
-                )
+                # EvidenceReader normalizes all versions to the frozen TRADES row.
+                trade_id = trade_row[3]
+                instrument_id = trade_row[4]
+                buyer_id = trade_row[5]
+                seller_id = trade_row[6]
+                price_ticks = trade_row[7]
+                quantity = trade_row[8]
             if (
                 not isinstance(trade_id, str)
                 or not trade_id

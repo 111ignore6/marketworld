@@ -3,6 +3,7 @@
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
@@ -157,11 +158,14 @@ def test_segmented_locator_cache_reuses_snapshot_and_detects_external_commit(
         assert loads == 2
 
 
-def test_checkpoint_journal_trade_fields_reader_uses_writer_snapshot(
-    tmp_path: Path,
+def test_checkpoint_journal_trade_rows_reader_uses_writer_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from marketworld.benchmarks.profile import run_profile
     from marketworld.storage import hybrid_writer
+    from marketworld.storage.event_blocks import Row
+    from marketworld.storage.evidence_reader import EvidenceReader
+    from marketworld.storage.wire_schema import TRADES
 
     source, candidate = tmp_path / "source.sqlite3", tmp_path / "candidate.sqlite3"
     run_profile(source, pairs=8, workload="matched")
@@ -172,15 +176,28 @@ def test_checkpoint_journal_trade_fields_reader_uses_writer_snapshot(
         source_store.close()
     build_hybrid_direct(source, candidate, "profile-persisted", through_sequence=head)
 
+    original_trades = EvidenceReader.trades
+    yielded_rows: list[Row] = []
+
+    def capture_trade_rows(
+        self: EvidenceReader, first: int = 1, last: int | None = None,
+    ) -> Iterator[Row]:
+        for raw_row in original_trades(self, first, last):
+            yielded_rows.append(raw_row)
+            yield raw_row
+
     with hybrid_writer._operator_store(candidate) as store:
         observed = 0
-        for fields in store.iter_checkpoint_journal_trade_fields(
-            "profile-persisted", head,
-        ):
-            observed += 1
-            assert len(fields) == 6
-            assert store._connection.in_transaction
-            assert store._connection.execute("PRAGMA query_only").fetchone()[0] == 1
+        with monkeypatch.context() as scoped_patch:
+            scoped_patch.setattr(EvidenceReader, "trades", capture_trade_rows)
+            for row in store.iter_checkpoint_journal_trade_rows(
+                "profile-persisted", head,
+            ):
+                assert row is yielded_rows[observed]
+                observed += 1
+                assert len(row) == len(TRADES)
+                assert store._connection.in_transaction
+                assert store._connection.execute("PRAGMA query_only").fetchone()[0] == 1
         assert observed == 8
         assert not store._connection.in_transaction
         assert store._connection.execute("PRAGMA query_only").fetchone()[0] == 0

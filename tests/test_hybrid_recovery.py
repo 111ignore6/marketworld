@@ -14,9 +14,11 @@ from marketworld.market.journal_digest import JournalDigest
 from marketworld.participants.service import RunManager
 from marketworld.runs.checkpoint import CheckpointError
 from marketworld.storage.event_blocks import Row
+from marketworld.storage.evidence_reader import EvidenceReader
 from marketworld.storage.hybrid_candidate import build_hybrid
 from marketworld.storage.hybrid_recovery import _HybridReadStore, recover_hybrid
 from marketworld.storage.sqlite import SQLiteStore, StorageError
+from marketworld.storage.wire_schema import TRADES
 
 RUN_ID = "profile-persisted"
 
@@ -233,9 +235,27 @@ def test_checkpoint_journal_compact_trade_rows_match_sqlite_recovery(
     build_hybrid(source, candidate, RUN_ID, through_sequence=head, block_rows=7)
     reader = _HybridReadStore(candidate)
     try:
-        assert list(reader.iter_checkpoint_journal_trade_fields(RUN_ID, head)) == (
-            expected_fields
+        original_trades = EvidenceReader.trades
+        yielded_rows: list[Row] = []
+
+        def capture_trade_rows(
+            self: EvidenceReader, first: int = 1, last: int | None = None,
+        ) -> Iterator[Row]:
+            for raw_row in original_trades(self, first, last):
+                yielded_rows.append(raw_row)
+                yield raw_row
+
+        with monkeypatch.context() as scoped_patch:
+            scoped_patch.setattr(EvidenceReader, "trades", capture_trade_rows)
+            compact_rows = list(
+                reader.iter_checkpoint_journal_trade_rows(RUN_ID, head)
+            )
+        assert compact_rows
+        assert all(
+            actual is original
+            for actual, original in zip(compact_rows, yielded_rows, strict=True)
         )
+        assert [tuple(row[3:9]) for row in compact_rows] == expected_fields
 
         def unexpected_mapping_projection(
             _run_id: str, _through_sequence: int,
@@ -280,22 +300,45 @@ def test_checkpoint_journal_compact_trade_rows_reject_invalid_fields(
     reader = _HybridReadStore(candidate)
     manager = RunManager.__new__(RunManager)
     manager._store = reader
-    valid = ("trade-1", "ACME", "buyer", "seller", 100, 1)
+    valid_row_values: dict[str, object] = {
+        "run_id": RUN_ID,
+        "sequence": 1,
+        "trade_index": 0,
+        "trade_id": "trade-1",
+        "instrument_id": "ACME",
+        "buyer_id": "buyer",
+        "seller_id": "seller",
+        "price_ticks": 100,
+        "quantity": 1,
+        "buy_order_id": "buy-1",
+        "sell_order_id": "sell-1",
+        "executed_at": 0,
+    }
+    valid_row = tuple(valid_row_values[name] for name, _ in TRADES)
+    assert len(valid_row) == len(TRADES)
+    trade_columns = tuple(name for name, _ in TRADES)
+
+    def with_field(name: str, value: object) -> tuple[object, ...]:
+        values = list(valid_row)
+        values[trade_columns.index(name)] = value
+        return tuple(values)
+
     invalid_rows: tuple[tuple[object, ...], ...] = (
-        (None, *valid[1:]),
-        (123, *valid[1:]),
-        (valid[0], "", *valid[2:]),
-        (valid[0], 123, *valid[2:]),
-        (valid[0], valid[1], "", *valid[3:]),
-        (valid[0], valid[1], 123, *valid[3:]),
-        (valid[0], valid[1], valid[2], "", *valid[4:]),
-        (valid[0], valid[1], valid[2], 123, *valid[4:]),
-        (valid[0], valid[1], valid[2], valid[3], True, valid[5]),
-        (valid[0], valid[1], valid[2], valid[3], 0, valid[5]),
-        (valid[0], valid[1], valid[2], valid[3], 100, False),
-        (valid[0], valid[1], valid[2], valid[3], 100, 0),
-        (valid[0], valid[1], "buyer", "buyer", 100, 1),
-        valid[:-1],
+        with_field("trade_id", None),
+        with_field("trade_id", 123),
+        with_field("instrument_id", ""),
+        with_field("instrument_id", 123),
+        with_field("buyer_id", ""),
+        with_field("buyer_id", 123),
+        with_field("seller_id", ""),
+        with_field("seller_id", 123),
+        with_field("price_ticks", True),
+        with_field("price_ticks", 0),
+        with_field("quantity", False),
+        with_field("quantity", 0),
+        with_field("seller_id", "buyer"),
+        valid_row[:-1],
+        valid_row + ("extra",),
     )
     try:
         for invalid_row in invalid_rows:
@@ -308,7 +351,7 @@ def test_checkpoint_journal_compact_trade_rows_reject_invalid_fields(
 
             with monkeypatch.context() as scoped_patch:
                 scoped_patch.setattr(
-                    reader, "iter_checkpoint_journal_trade_fields", invalid_fields,
+                    reader, "iter_checkpoint_journal_trade_rows", invalid_fields,
                 )
                 with pytest.raises(
                     CheckpointError,

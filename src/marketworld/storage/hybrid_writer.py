@@ -12,7 +12,7 @@ from typing import cast
 
 from marketworld.participants.service import RunManager
 from marketworld.storage import action_locator
-from marketworld.storage.event_blocks import row_input_bytes
+from marketworld.storage.event_blocks import Row, row_input_bytes
 from marketworld.storage.evidence_reader import (
     LOCATOR_BATCH_ROWS,
     VERSION,
@@ -543,11 +543,11 @@ class _HybridWriteStore(_HybridReadStore):
         with self.snapshot():
             yield from super().iter_trade_records(run_id, through_sequence)
 
-    def iter_checkpoint_journal_trade_fields(
+    def iter_checkpoint_journal_trade_rows(
         self, run_id: str, through_sequence: int,
-    ) -> Iterator[tuple[object, ...]]:
+    ) -> Iterator[Row]:
         with self.snapshot():
-            yield from super().iter_checkpoint_journal_trade_fields(
+            yield from super().iter_checkpoint_journal_trade_rows(
                 run_id, through_sequence,
             )
 
