@@ -1,7 +1,7 @@
 name: online-storage-workload-screen
 on:
   push:
-    branches: ["work/storage-next"]
+    branches: ["work/storage-next", "work/next-stage-observatory"]
     paths:
       - ".github/benchmark-requests/online-storage-workload-screen.txt"
   workflow_dispatch:

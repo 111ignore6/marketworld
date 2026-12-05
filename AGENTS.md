@@ -350,7 +350,11 @@ operator selection; they no longer start merely because storage code changes.
 Use `workflow_dispatch` when registered on the default branch. Until main is
 integrated, edit only the corresponding
 `.github/benchmark-requests/<workflow-file-stem>.txt` on work/storage-next to
-request that workflow with its existing push/default configuration. A request is
+request that workflow with its existing push/default configuration. The isolated
+`work/next-stage-observatory` branch has a narrow exception for only
+`online-storage-workload-screen` and `online-storage-certification`; use their
+separate marker files only when deliberately requesting those workflows. This
+does not authorize changes to other workflow markers on that branch. A request is
 a deliberate benchmark launch, not a file to update on every commit. Never store
 keys or private data there. A marker change for a million-action workflow can
 launch a million-action job; check its default before requesting it. Standard

@@ -102,6 +102,7 @@ def test_preflight_cli_exports_validated_screen_id_and_commit(
     monkeypatch.setenv("GITHUB_REPOSITORY", "111ignore6/marketworld")
     monkeypatch.setenv("GITHUB_TOKEN", "test-token")
     monkeypatch.setenv("GITHUB_SHA", "current-sha")
+    monkeypatch.setenv("GITHUB_REF_NAME", "work/next-stage-observatory")
     monkeypatch.setattr(
         request_module,
         "validate_screen_run",
@@ -239,7 +240,7 @@ def test_validate_screen_run_checks_workflow_identity_and_source_ancestry(
                 "workflow_id": 7,
                 "name": "online-storage-workload-screen",
                 "event": "push",
-                "head_branch": "work/storage-next",
+                "head_branch": "work/next-stage-observatory",
                 "status": "completed",
                 "conclusion": "success",
                 "head_sha": "screen-sha",
@@ -270,6 +271,7 @@ def test_validate_screen_run_checks_workflow_identity_and_source_ancestry(
         repository="111ignore6/marketworld",
         token="test-token",
         current_sha="current-sha",
+        current_branch="work/next-stage-observatory",
         repository_root=tmp_path,
     )
 
@@ -285,6 +287,42 @@ def test_validate_screen_run_checks_workflow_identity_and_source_ancestry(
     assert proof.run_id == request.screen_run_id
     assert proof.screen_sha == "screen-sha"
     assert proof.current_sha == "current-sha"
+
+
+def test_validate_screen_run_rejects_screen_from_another_branch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    request = CertificationRequest(500000, "finalist-pair", "matched", "12345")
+    responses = iter(
+        [
+            {
+                "workflow_id": 7,
+                "name": "online-storage-workload-screen",
+                "event": "push",
+                "head_branch": "work/storage-next",
+                "status": "completed",
+                "conclusion": "success",
+                "head_sha": "screen-sha",
+            },
+            {"id": 7, "path": request_module.SCREEN_WORKFLOW_PATH},
+        ]
+    )
+    monkeypatch.setattr(request_module, "_github_json", lambda *_args: next(responses))
+    monkeypatch.setattr(
+        request_module,
+        "_assert_screen_code_unchanged",
+        lambda **_kwargs: pytest.fail("cross-branch screen must be rejected first"),
+    )
+
+    with pytest.raises(ValueError, match="successful full push-triggered"):
+        validate_screen_run(
+            request,
+            repository="111ignore6/marketworld",
+            token="test-token",
+            current_sha="current-sha",
+            current_branch="work/next-stage-observatory",
+            repository_root=tmp_path,
+        )
 
 
 @pytest.mark.parametrize(
@@ -330,6 +368,7 @@ def test_validate_screen_run_rejects_wrong_workflow(
             repository="111ignore6/marketworld",
             token="test-token",
             current_sha="current-sha",
+            current_branch="work/next-stage-observatory",
             repository_root=tmp_path,
         )
 
@@ -344,7 +383,7 @@ def test_validate_screen_run_rejects_focused_dispatch(
                 "workflow_id": 7,
                 "name": "online-storage-workload-screen",
                 "event": "workflow_dispatch",
-                "head_branch": "work/storage-next",
+                "head_branch": "work/next-stage-observatory",
                 "status": "completed",
                 "conclusion": "success",
                 "head_sha": "screen-sha",
@@ -369,5 +408,6 @@ def test_validate_screen_run_rejects_focused_dispatch(
             repository="111ignore6/marketworld",
             token="test-token",
             current_sha="current-sha",
+            current_branch="work/next-stage-observatory",
             repository_root=tmp_path,
         )

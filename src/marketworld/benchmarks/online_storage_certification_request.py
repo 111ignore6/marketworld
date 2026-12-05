@@ -180,9 +180,11 @@ def _assert_screen_code_unchanged(
 
 def validate_screen_run(
     request: CertificationRequest, *, repository: str, token: str,
-    current_sha: str, repository_root: Path,
+    current_sha: str, current_branch: str, repository_root: Path,
 ) -> ValidatedScreenRun:
     """Require a complete successful push screen using the same benchmark code."""
+    if not current_branch:
+        raise ValueError("certification source branch is unavailable")
     api = f"https://api.github.com/repos/{repository}"
     run = _github_json(f"{api}/actions/runs/{request.screen_run_id}", token)
     workflow = _github_json(
@@ -196,7 +198,7 @@ def validate_screen_run(
         # attribution slice. Only the push path runs all 80 report cells and
         # the summary job whose validator rejects an incomplete matrix.
         or run.get("event") != "push"
-        or run.get("head_branch") != "work/storage-next"
+        or run.get("head_branch") != current_branch
         or run.get("status") != "completed"
         or run.get("conclusion") != "success"
     ):
@@ -246,6 +248,7 @@ def main() -> None:
         repository=os.environ["GITHUB_REPOSITORY"],
         token=os.environ["GITHUB_TOKEN"],
         current_sha=os.environ["GITHUB_SHA"],
+        current_branch=os.environ["GITHUB_REF_NAME"],
         repository_root=Path.cwd(),
     )
     with args.output.open("a", encoding="utf-8") as output:
