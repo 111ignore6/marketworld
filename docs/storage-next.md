@@ -1520,3 +1520,68 @@ screen requires the default checkpoint layout and its aggregator rejects this
 lab format. Treat it as a possible isolated 100k long-resting follow-up, with
 cross-platform exact recovery, restore cost, RSS and workspace to verify before
 considering wider comparison.
+
+### Focused V14 default vs. lab checkpoint comparison
+
+[Workflow run #47569583178](https://github.com/111ignore6/marketworld/actions/runs/47569583178)
+had workflow commit SHA `4535432f60fda24e4e4637fa281a4ba9f5055a9a` and
+benchmark source / parent base SHA `16e3f0aafb31f739da95b3efa702399d50f3a731`.
+It covered only 100k long-ID/resting with Zstd 5. The Windows and Ubuntu jobs
+succeeded and each produced one JSON report. Each JSON contains two paired
+comparisons, with two raw certification reports per comparison (one default,
+one lab): four paired comparisons and eight raw certification reports total,
+or two repetitions per OS. The report artifacts are [Windows
+`15953893872`](https://github.com/111ignore6/marketworld/actions/runs/47569583178/artifacts/15953893872)
+and [Ubuntu `15954641526`](https://github.com/111ignore6/marketworld/actions/runs/47569583178/artifacts/15954641526).
+Here `sample_count=4` means paired comparisons, not raw certification reports.
+The workflow summary job failed because its original summary lacked
+`workflow_commit_sha`. The subsequent offline reprocessing used the same
+aggregation fix code in its then-uncommitted working-tree state; that same
+code was subsequently committed as [fix commit `b7b3ed0`](https://github.com/111ignore6/marketworld/commit/b7b3ed040bd8e7b7472b22ec87f36c8cd0b69d08).
+That offline check validates the comparison report, but does not change the
+original workflow conclusion or make this a full screen.
+
+The values below are the independent `matrix_decision_audit` recomputation;
+arrows show default → lab:
+
+| Metric | V14 default | V14 lab | Paired change |
+|---|---:|---:|---:|
+| File-family reduction vs V8 | 64.95494% (0/4 at 80%) | 80.93295% (4/4 at 80%) | 11,546,624 B less per cell (45.59275%) |
+| Actions/s | 4,637 | 4,613.71 | −0.50% |
+| Write time | 22.610 s | 22.716 s | +0.106 s |
+| Online seal | 35.080 s | 35.109 s | +0.029 s |
+| Independent restore | 16.303 s | 16.664 s | +0.361 s (about +2.2%) |
+| Group-commit P95 | 70.894 ms | 71.847 ms | +0.953 ms |
+| Group-commit P99 | 132.161 ms | 127.194 ms | −4.967 ms |
+| Max-stage worker RSS | 508.9 MiB | 401.6 MiB | −21.1% |
+| Sampled workspace | 116.3 MiB | 101.9 MiB | −12.4% |
+
+Actions/s, write/seal/restore, P95/P99, RSS and workspace values are arithmetic
+means of the four paired observations (two repetitions per OS). P95/P99 are
+calculated within each observation and then averaged; they are not pooled
+quantiles. Max-stage worker RSS is the maximum high-water RSS across the
+`generate-v8`, `online-v14` and `verify-v14` worker stages per observation,
+then averaged over four observations. Sampled workspace is the 100 ms sampled
+maximum logical file length lower bound for the entire workdir, including the
+V8 reference and sidecars, then averaged over four observations. RSS/workspace
+are reported in MiB (1 MiB = 1,048,576 B).
+
+The lab layout clears the 80% line in all four observations, with about 0.93
+percentage points or 674 KB of file-family headroom. Performance direction is
+not stable with only two repeats per OS: RSS/workspace fell, while throughput
+slightly decreased and write, seal, restore and P95 increased; P99 decreased.
+Windows did not have `dbstat`; Linux did. Linux object-page attribution for the
+two repetitions was:
+
+| Linux V14 object | Default | Lab |
+|---|---:|---:|
+| `checkpoints` | 16,224,256 B | 4,689,920 B |
+| `sealed_blocks` | 8,474,624 B | 8,474,624 B |
+| Locator | 548,864 B | 548,864 B |
+
+These are current-run Linux measurements; no SQLite page-size figures from
+older SHA `c702f9f` / run #47332151245 are reused.
+
+Treat lab as an isolated experimental layout. The complete screen requires the
+default checkpoint layout, so this focused result is not a full-screen pass,
+million certification or formal-format approval.

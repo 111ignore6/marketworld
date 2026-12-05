@@ -174,6 +174,38 @@ V14 仅作为当前空间参考候选，V16 保留为吞吐对照；两者都仍
 一个可继续验证的 long-resting 候选来自更早的 focused run
 [#47332151245](https://github.com/111ignore6/marketworld/actions/runs/47332151245)，SHA `c702f9f`，不属于 Run #18。该实验的 `lab-reservation-history-v1` V14 Linux 文件族缩减约 80.93%，只比 80% 文件族上限低约 674 KB。旧 run 的 SQLite 归因约为 checkpoints 16.22 MB、sealed blocks 13.24 MB、Locator 0.545 MB。该布局在 checkpoint 中省略 `seen_order_ids`、派生 `live_order_instrument`，并将 reservation dict 缩为现金金额；恢复依赖经认证的前缀重建 seen set，同时保留实际 live orders 与预约金额。当前完整 screen 要求 default checkpoint layout，汇总器会拒绝该 lab 布局；Run #18 没有测量它。若继续，应先以隔离的 100k long-resting focused 实验确认双平台语义、精确独立恢复、恢复时间、RSS/workspace 与文件族大小，再考虑是否纳入后续矩阵。不得把旧 SHA 的约 80.93% 结果当成当前认证或格式晋级证据。
 
+### Focused V14 default vs lab checkpoint（run #47569583178）
+
+[Workflow run #47569583178](https://github.com/111ignore6/marketworld/actions/runs/47569583178) 的 workflow commit SHA 为 `4535432f60fda24e4e4637fa281a4ba9f5055a9a`，benchmark source / parent base SHA 为 `16e3f0aafb31f739da95b3efa702399d50f3a731`。任务仅覆盖 100k long-ID/resting、Zstd 5。Windows 与 Ubuntu 两个平台 job 成功，各产出一份 JSON；每份 JSON 包含 2 个 paired comparisons，每个 comparison 包含 2 份原始认证报告（default 和 lab 各一份），因此共有 4 个 paired comparisons、8 份原始认证报告（每 OS 两次重复）。对应 artifact 为 [Windows `15953893872`](https://github.com/111ignore6/marketworld/actions/runs/47569583178/artifacts/15953893872) 和 [Ubuntu `15954641526`](https://github.com/111ignore6/marketworld/actions/runs/47569583178/artifacts/15954641526)。`sample_count=4` 表示 paired comparisons，不是原始认证报告数。workflow 总结 job 因原 summary 缺少 `workflow_commit_sha` 而失败。之后对两份 artifact 离线重算时，使用的是当时尚未提交的同一份聚合修复代码；该代码随后以修复提交 [`b7b3ed0`](https://github.com/111ignore6/marketworld/commit/b7b3ed040bd8e7b7472b22ec87f36c8cd0b69d08) 提交。离线重算确认可比较报告，但不改变原 workflow 的失败结论，也不等同于完整 screen。
+
+以下只记录该轮 `matrix_decision_audit` 重算值，比较顺序为 **default → lab**：
+
+| 指标 | V14 default | V14 lab | 配对变化 |
+|---|---:|---:|---:|
+| 相对 V8 文件族缩减 | 64.95494%（0/4 达到 80%） | 80.93295%（4/4 达到 80%） | 每格少 11,546,624 B（45.59275%） |
+| Actions/s | 4,637 | 4,613.71 | −0.50% |
+| Write 时间 | 22.610 s | 22.716 s | +0.106 s |
+| Online seal | 35.080 s | 35.109 s | +0.029 s |
+| 独立恢复 | 16.303 s | 16.664 s | +0.361 s（约 +2.2%） |
+| Group-commit P95 | 70.894 ms | 71.847 ms | +0.953 ms |
+| Group-commit P99 | 132.161 ms | 127.194 ms | −4.967 ms |
+| Max-stage worker RSS | 508.9 MiB | 401.6 MiB | −21.1% |
+| Sampled workspace | 116.3 MiB | 101.9 MiB | −12.4% |
+
+Actions/s、write/seal/restore、P95/P99、RSS 和 workspace 数值均为 4 个 paired observations（每个 OS 两次重复）的算术均值。P95/P99 先按每次观测计算分位数，再对 4 个分位数取均值；它们不是合并请求样本后重算的 pooled quantile。Max-stage worker RSS 是每次观测中 `generate-v8`、`online-v14`、`verify-v14` 三个 worker stage high-water RSS 的最大值，再对四次观测取均值。Sampled workspace 是整个 workdir 每 100 ms 采样的最大逻辑文件长度下界，包含 V8 reference 与 sidecar，再对四次观测取均值。RSS 与 workspace 使用 MiB（1 MiB = 1,048,576 B）。
+
+Lab 文件族仅比 80% 筛选上限多省约 0.93 个百分点，约 674 KB。两次重复/平台的性能方向不稳定：lab 的 RSS 与 workspace 较低，但吞吐略低、write/seal/恢复时间略高，P95 变差而 P99 变好；不能据此宣称稳定性能提升。Windows 环境没有可用的 `dbstat`，Linux 有该能力。本次 Linux 两次重复的对象页归因如下；不把它外推到 Windows：
+
+| Linux V14 对象 | default | lab |
+|---|---:|---:|
+| `checkpoints` | 16,224,256 B | 4,689,920 B |
+| `sealed_blocks` | 8,474,624 B | 8,474,624 B |
+| Locator | 548,864 B | 548,864 B |
+
+以上为本次 SHA 的 Linux dbstat 分项；没有借用旧 SHA run #47332151245 的 SQLite 对象体积数值。
+
+这是隔离的 100k long-ID/resting focused 对照。lab 格式仍不符合完整 screen 的 default checkpoint layout 要求；该数据不代表全 workload screen、百万认证或正式格式验收。只有在更多重复、双平台完整语义/恢复验证和资源观察后，才考虑是否进入候选矩阵；不得将 4 个观测外推到其它负载。
+
 ### Run #17：long-resting 检查点归因候选
 
 run #17 在 SHA=`ed054af987fdafdd71119e9d56866ab5e575b04f` 上调度 20 个矩阵 job，其中 18 个跳过测试和基准步骤；对象级归因摘要只含实际运行的两个平台各一个 `100k resting / long identifiers / Zstd 5` 样本。V14 使用 `lab-reservation-history-v1` 检查点布局，必须作为隔离实验候选看待。
