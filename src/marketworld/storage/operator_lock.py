@@ -15,7 +15,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from marketworld.storage.sqlite import StorageError
 
@@ -23,6 +23,15 @@ if os.name == "nt":
     import msvcrt
 else:
     import fcntl
+
+
+class _MsvcrtLockingApi(Protocol):
+    """The small portion of ``msvcrt`` used by the Windows lock path."""
+
+    LK_NBLCK: int
+    LK_UNLCK: int
+
+    def locking(self, file_descriptor: int, mode: int, byte_count: int) -> None: ...
 
 
 class OperatorLockError(StorageError):
@@ -89,9 +98,10 @@ def _cross_process_lock(lock_path: Path, *, busy_detail: str) -> Iterator[None]:
             raise OperatorLockError("operator lock file is not a regular file")
         try:
             if os.name == "nt":
+                msvcrt_api = cast(_MsvcrtLockingApi, msvcrt)
                 os.lseek(descriptor, 0, os.SEEK_SET)
                 try:
-                    msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+                    msvcrt_api.locking(descriptor, msvcrt_api.LK_NBLCK, 1)
                 except OSError as exc:
                     raise OperatorLockError(busy_detail) from exc
             else:
@@ -107,8 +117,9 @@ def _cross_process_lock(lock_path: Path, *, busy_detail: str) -> Iterator[None]:
         finally:
             if locked:
                 if os.name == "nt":
+                    msvcrt_api = cast(_MsvcrtLockingApi, msvcrt)
                     os.lseek(descriptor, 0, os.SEEK_SET)
-                    msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+                    msvcrt_api.locking(descriptor, msvcrt_api.LK_UNLCK, 1)
                 else:
                     fcntl_api = cast(Any, fcntl)
                     fcntl_api.flock(descriptor, fcntl_api.LOCK_UN)

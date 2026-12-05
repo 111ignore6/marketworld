@@ -91,9 +91,9 @@ _LOCAL_ERROR_DESCRIPTIONS = {
 }
 
 
-def _local_error_responses(*statuses: int) -> dict[int, dict[str, object]]:
+def _local_error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     """Describe route-local errors plus the application's generic 500 error."""
-    responses: dict[int, dict[str, object]] = {
+    responses: dict[int | str, dict[str, Any]] = {
         status: {
             "model": LocalApiError,
             "description": _LOCAL_ERROR_DESCRIPTIONS[status],
