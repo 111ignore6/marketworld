@@ -1,0 +1,39 @@
+{
+  "schema": "marketworld-v14-checkpoint-layout-cases-request-v2",
+  "request_id": "V14-LAYOUT-100K-CASES-20261206-01",
+  "base_code_sha": "b9ae935149d8758c48cbeb6ae2f64be440884e75",
+  "cases": [
+    {
+      "case_id": "long-cancel",
+      "pairs": 50000,
+      "identifiers": "long",
+      "workload": "cancel",
+      "range_codec": "zstd-5",
+      "durable_actions": 100000,
+      "fills": 0
+    },
+    {
+      "case_id": "long-mixed",
+      "pairs": 57143,
+      "identifiers": "long",
+      "workload": "mixed",
+      "range_codec": "zstd-5",
+      "durable_actions": 100000,
+      "fills": 28571
+    },
+    {
+      "case_id": "short-resting",
+      "pairs": 100000,
+      "identifiers": "short",
+      "workload": "resting",
+      "range_codec": "zstd-5",
+      "durable_actions": 100000,
+      "fills": 0
+    }
+  ],
+  "repeats": 2,
+  "checkpoint_layouts": [
+    "default",
+    "lab-reservation-history-v1"
+  ]
+}
