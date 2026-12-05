@@ -157,6 +157,35 @@ def test_segmented_locator_cache_reuses_snapshot_and_detects_external_commit(
         assert loads == 2
 
 
+def test_checkpoint_journal_trade_fields_reader_uses_writer_snapshot(
+    tmp_path: Path,
+) -> None:
+    from marketworld.benchmarks.profile import run_profile
+    from marketworld.storage import hybrid_writer
+
+    source, candidate = tmp_path / "source.sqlite3", tmp_path / "candidate.sqlite3"
+    run_profile(source, pairs=8, workload="matched")
+    source_store = SQLiteStore(source)
+    try:
+        head = source_store.timeline_head_sequence("profile-persisted")
+    finally:
+        source_store.close()
+    build_hybrid_direct(source, candidate, "profile-persisted", through_sequence=head)
+
+    with hybrid_writer._operator_store(candidate) as store:
+        observed = 0
+        for fields in store.iter_checkpoint_journal_trade_fields(
+            "profile-persisted", head,
+        ):
+            observed += 1
+            assert len(fields) == 6
+            assert store._connection.in_transaction
+            assert store._connection.execute("PRAGMA query_only").fetchone()[0] == 1
+        assert observed == 8
+        assert not store._connection.in_transaction
+        assert store._connection.execute("PRAGMA query_only").fetchone()[0] == 0
+
+
 def test_standalone_seal_rolls_back_after_deleting_first_range(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -10,6 +10,7 @@ import pytest
 from marketworld.benchmarks.observatory_report import (
     SCHEMA,
     build_observatory_report,
+    build_online_storage_certification_report,
     load_screen_input,
     main,
 )
@@ -72,6 +73,109 @@ def _payload() -> dict[str, Any]:
                 },
             }
         ],
+    }
+
+
+def _v9_profile(run: int) -> dict[str, Any]:
+    source_hash = "c" * 64
+    live_fingerprint = "d" * 64
+
+    def profiled_stage(*, wall: float, cpu: float) -> dict[str, Any]:
+        return {
+            "calls": 1,
+            "wall_seconds": wall,
+            "cpu_seconds": cpu,
+            "input_bytes": 1000 * run,
+            "output_bytes": 500 * run,
+            "sampled_peak_rss_bytes": 20_000_000 + run,
+            "sampled_peak_workspace_bytes": 3_000_000 + run,
+            "sampled_peak_sqlite_sidecar_bytes": 0,
+            "resource_samples": 4,
+        }
+
+    arm = {
+        "independent_recovery_seconds": 1.0 + run / 10,
+        "write_seconds": 2.0 + run / 10,
+        "write_actions_per_second": 5000.0 + run,
+        "write_trades_per_second": 2500.0 + run,
+        "retained_file_family_bytes": 1200 + run,
+        "file_family": {"online-v14.sqlite3": 1200 + run},
+        "source_head_hash": source_hash,
+        "live_state_fingerprint": live_fingerprint,
+        "online_write_verified": True,
+        "online_seal_verified": True,
+        "exact_raw_evidence_match": True,
+        "exact_semantic_evidence_match": True,
+        "exact_metadata_match": True,
+        "exact_independent_v8_state_match": None,
+        "candidate_bytes_unchanged": True,
+        "source_bytes_unchanged": True,
+    }
+
+    def stage(name: str, *, result: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "stage": name,
+            "worker_seconds": 3.0 + run / 10,
+            "subprocess_wall_seconds": 3.5 + run / 10,
+            "peak_rss_bytes": 25_000_000 + run,
+            "sampled_workspace_peak_bytes": 4_000_000 + run,
+            "profile_stages": profile,
+            "result": result,
+        }
+
+    workload = {
+        "durable_actions": 10000,
+        "fills": 5000,
+        "head_sequence": 10007,
+        "identifiers": "long",
+        "live_state_fingerprint": live_fingerprint,
+        "order_identifiers": "sha256-128bit-hex",
+        "pairs": 5000,
+        "scenario": "matched",
+        "source_head_hash": source_hash,
+    }
+    return {
+        "report_version": 9,
+        "platform": "Windows-10-test",
+        "python": "3.13.0",
+        "sqlite": "3.51.1",
+        "range_codec": "zstd-5",
+        "range_block_version": 5,
+        "selected_arms": ["v14"],
+        "checkpoint_layouts": {"v14": "default"},
+        "github_sha": None,
+        "certification_mode": "online_storage_certification",
+        "stage_profile": {
+            "schema_version": 1,
+            "timing_semantics": "nested stages overlap; CPU is current-thread time",
+            "resource_peak_semantics": "sampled lower bound",
+            "resource_sample_interval_seconds": 0.1,
+        },
+        "workload": workload,
+        "arms": {"v14": arm},
+        "stages": {
+            "online-v14": stage(
+                "online-v14",
+                result={"file_family": {"online-v14.sqlite3": 1200 + run}},
+                profile={
+                    "sqlite_write": profiled_stage(wall=1.0 + run / 10, cpu=0.8 + run / 10)
+                },
+            ),
+            "verify-v14": stage(
+                "verify-v14",
+                result={},
+                profile={
+                    "independent_recovery": profiled_stage(
+                        wall=1.2 + run / 10, cpu=0.9 + run / 10
+                    ),
+                    "hash_verification": profiled_stage(
+                        wall=0.3 + run / 10, cpu=0.2 + run / 10
+                    ),
+                },
+            ),
+        },
+        "max_stage_peak_rss_bytes": 30_000_000 + run,
+        "sampled_workspace_peak_bytes": 5_000_000 + run,
     }
 
 
@@ -285,3 +389,140 @@ def test_invalid_schema_and_arm_names_are_rejected() -> None:
 
     with pytest.raises(ValueError, match="arms.missing"):
         build_observatory_report(_payload(), candidate_arm="missing")
+
+
+def test_v9_profiles_summarize_recovery_stages_resources_and_files() -> None:
+    profiles = [_v9_profile(1), _v9_profile(2), _v9_profile(3)]
+    profiles[0]["notes"] = ["SQLite DELETE/FULL"]
+    profiles[1]["arms"]["v14"]["exact_raw_evidence_match"] = False
+    result = build_online_storage_certification_report(profiles, seed=17)
+
+    assert result["schema"] == "marketworld-online-storage-certification-observatory-v1"
+    assert result["source"]["report_count"] == 3
+    assert result["analysis"]["source_code_sha_status"] == "missing_structured_sha"
+    assert "cannot authenticate the code revision" in result["analysis"]["source_code_sha_note"]
+    assert result["analysis"]["durability_status"] == "not_structured_in_v9"
+    assert "Free-text notes are not parsed" in result["analysis"]["durability_note"]
+    assert "DELETE/FULL" not in result["analysis"]["durability_note"]
+    assert "Only 3 independent reports" in result["analysis"]["small_sample_warning"]
+    assert "do not sum" in result["analysis"]["timing_note"]
+    arm = result["arms"]["v14"]
+    metrics = arm["metrics"]
+    assert metrics["independent_recovery_seconds"]["description"]["n"] == 3
+    assert metrics["recovery_profile_cpu_seconds"]["observations_by_report"] == {
+        "1": 1.0,
+        "2": 1.1,
+        "3": 1.2,
+    }
+    assert metrics["online_worker_seconds"]["description"]["mean"] == pytest.approx(3.2)
+    assert metrics["verify_peak_rss_bytes"]["description"]["max"] == 25_000_003
+    assert metrics["write_actions_per_second"]["description"]["mean"] == pytest.approx(5002)
+    hash_wall = arm["profile_stages"]["verify"]["hash_verification"]["wall_seconds"]
+    assert hash_wall["description"]["n"] == 3
+    assert arm["file_family"]["members"]["online-v14.sqlite3"]["description"]["mean"] == 1202
+    assert arm["verification_observations"][0]["exact_independent_v8_state_match"] is None
+    assert arm["verification_observations"][1]["exact_raw_evidence_match"] is False
+    assert result["observations"]["v14"][1]["report_index"] == 2
+    json.dumps(result, allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "expected"),
+    [
+        (lambda report: report.update(platform="Linux"), "platform"),
+        (lambda report: report.update(python="3.12.0"), "python"),
+        (lambda report: report.update(sqlite="3.50.0"), "sqlite"),
+        (lambda report: report.update(range_codec="zstd-19"), "range_codec"),
+        (
+            lambda report: (
+                report.update(selected_arms=["v16"]),
+                report.update(checkpoint_layouts={"v16": "default"}),
+            ),
+            "selected_arms",
+        ),
+        (
+            lambda report: report["workload"].update(identifiers="short"),
+            "workload",
+        ),
+        (
+            lambda report: report["workload"].update(source_head_hash="e" * 64),
+            "workload",
+        ),
+    ],
+)
+def test_v9_profiles_reject_mixed_samples(mutate: Any, expected: str) -> None:
+    first = _v9_profile(1)
+    second = _v9_profile(2)
+    mutate(second)
+
+    with pytest.raises(ValueError, match=expected):
+        build_online_storage_certification_report([first, second])
+
+
+def test_v9_profiles_reject_missing_fields_and_incomplete_stage_profiles() -> None:
+    missing_environment = _v9_profile(1)
+    del missing_environment["sqlite"]
+    with pytest.raises(ValueError, match="profiles\\[0\\].sqlite is required"):
+        build_online_storage_certification_report(
+            [missing_environment, _v9_profile(2)]
+        )
+
+    missing_measurement = _v9_profile(1)
+    del missing_measurement["stages"]["verify-v14"]["profile_stages"][
+        "independent_recovery"
+    ]["cpu_seconds"]
+    with pytest.raises(ValueError, match="cpu_seconds is required"):
+        build_online_storage_certification_report(
+            [missing_measurement, _v9_profile(2)]
+        )
+
+
+def test_v9_input_mapping_rejects_paths_and_only_accepts_basenames() -> None:
+    profiles = [_v9_profile(1), _v9_profile(2)]
+
+    with pytest.raises(ValueError, match="basename without a directory path"):
+        build_online_storage_certification_report(
+            profiles,
+            input_basenames=[r"C:\\private\\baseline-1.json", "baseline-2.json"],
+        )
+
+    result = build_online_storage_certification_report(
+        profiles,
+        input_basenames=["baseline-1.json", "baseline-2.json"],
+    )
+    assert result["source"]["input_reports"] == [
+        {"report_index": 1, "basename": "baseline-1.json"},
+        {"report_index": 2, "basename": "baseline-2.json"},
+    ]
+
+
+def test_v9_cli_reads_multiple_raw_profiles(tmp_path: Path) -> None:
+    profile_paths = [tmp_path / f"profile-{run}.json" for run in (1, 2)]
+    for run, path in enumerate(profile_paths, start=1):
+        path.write_text(json.dumps(_v9_profile(run)), encoding="utf-8")
+    output_path = tmp_path / "aggregate.json"
+
+    status = main(
+        [
+            "--profiles",
+            str(profile_paths[0]),
+            str(profile_paths[1]),
+            "--output",
+            str(output_path),
+            "--seed",
+            "23",
+        ]
+    )
+
+    assert status == 0
+    result = json.loads(output_path.read_text(encoding="utf-8"))
+    assert result["analysis"]["seed"] == 23
+    assert result["source"]["report_count"] == 2
+    assert result["source"]["input_reports"] == [
+        {"report_index": 1, "basename": "profile-1.json"},
+        {"report_index": 2, "basename": "profile-2.json"},
+    ]
+    assert all(
+        Path(item["basename"]).name == item["basename"]
+        for item in result["source"]["input_reports"]
+    )

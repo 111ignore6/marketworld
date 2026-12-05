@@ -1,14 +1,18 @@
 """Direct V9 semantic recovery differential tests against authoritative V8."""
 
 import sqlite3
+from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.benchmarks.profile import run_profile
+from marketworld.market.journal_digest import JournalDigest
 from marketworld.participants.service import RunManager
+from marketworld.runs.checkpoint import CheckpointError
 from marketworld.storage.event_blocks import Row
 from marketworld.storage.hybrid_candidate import build_hybrid
 from marketworld.storage.hybrid_recovery import _HybridReadStore, recover_hybrid
@@ -156,11 +160,11 @@ def test_hash_visitor_reuses_event_projection_without_changing_records(
                         raw, fills, previous, True, event_fields=fields,
                     )
 
-                expected_record = expected_events[int(raw[1]) - 1]
+                expected_record = expected_events[cast(int, raw[1]) - 1]
                 assert default_record == reused_record == expected_record
-                assert reused_record["event_hash"] == bytes(raw[12])
+                assert reused_record["event_hash"] == cast(bytes, raw[12])
                 compared_fill_paths.add(has_trades)
-            previous = bytes(raw[12])
+            previous = cast(bytes, raw[12])
         assert compared_fill_paths == {False, True}
 
         projection_count = 0
@@ -195,5 +199,123 @@ def test_hash_visitor_reuses_event_projection_without_changing_records(
         assert projection_count == head
         assert empty_fill_projection_count == 0
         assert nonempty_fill_projection_count > 0
+    finally:
+        reader.close()
+
+
+def test_checkpoint_journal_compact_trade_rows_match_sqlite_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "checkpoint-source.sqlite3"
+    candidate = tmp_path / "checkpoint-hybrid.sqlite3"
+    run_profile(source, pairs=24, workload="multi")
+
+    original = SQLiteStore(source)
+    try:
+        source_manager = RunManager(original)
+        head = source_manager.checkpoint_run(RUN_ID)
+        expected_run = source_manager.get_run(RUN_ID)
+        expected_state = expected_run.export_state()
+        expected_journal = tuple(expected_run._market.journal)
+        expected_fields = [
+            tuple(
+                trade[name]
+                for name in (
+                    "trade_id", "instrument_id", "buyer_id", "seller_id",
+                    "price_ticks", "quantity",
+                )
+            )
+            for trade in original.iter_trade_records(RUN_ID, head)
+        ]
+    finally:
+        original.close()
+
+    build_hybrid(source, candidate, RUN_ID, through_sequence=head, block_rows=7)
+    reader = _HybridReadStore(candidate)
+    try:
+        assert list(reader.iter_checkpoint_journal_trade_fields(RUN_ID, head)) == (
+            expected_fields
+        )
+
+        def unexpected_mapping_projection(
+            _run_id: str, _through_sequence: int,
+        ) -> object:
+            pytest.fail("checkpoint recovery used the per-trade mapping projection")
+
+        monkeypatch.setattr(reader, "iter_trade_records", unexpected_mapping_projection)
+        recovered_run = RunManager(reader).get_run(RUN_ID)
+        assert recovered_run.export_state() == expected_state
+        assert tuple(recovered_run._market.journal) == expected_journal
+
+        expected_digest = JournalDigest()
+        actual_digest = JournalDigest()
+        for entry in expected_journal:
+            expected_digest.append(entry)
+        for entry in recovered_run._market.journal:
+            actual_digest.append(entry)
+        assert actual_digest.count == expected_digest.count
+        assert actual_digest.hexdigest() == expected_digest.hexdigest()
+    finally:
+        reader.close()
+
+
+def test_checkpoint_journal_compact_trade_rows_reject_invalid_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "invalid-checkpoint-source.sqlite3"
+    candidate = tmp_path / "invalid-checkpoint-hybrid.sqlite3"
+    run_profile(source, pairs=4, workload="matched")
+    original = SQLiteStore(source)
+    try:
+        head = RunManager(original).checkpoint_run(RUN_ID)
+        participant_records: dict[str, dict[str, Any]] = {}
+        for record in original.participants_for_run(RUN_ID):
+            participant_records[str(record["participant_id"])] = cast(
+                dict[str, Any], record,
+            )
+    finally:
+        original.close()
+    build_hybrid(source, candidate, RUN_ID, through_sequence=head, block_rows=5)
+
+    reader = _HybridReadStore(candidate)
+    manager = RunManager.__new__(RunManager)
+    manager._store = reader
+    valid = ("trade-1", "ACME", "buyer", "seller", 100, 1)
+    invalid_rows: tuple[tuple[object, ...], ...] = (
+        (None, *valid[1:]),
+        (123, *valid[1:]),
+        (valid[0], "", *valid[2:]),
+        (valid[0], 123, *valid[2:]),
+        (valid[0], valid[1], "", *valid[3:]),
+        (valid[0], valid[1], 123, *valid[3:]),
+        (valid[0], valid[1], valid[2], "", *valid[4:]),
+        (valid[0], valid[1], valid[2], 123, *valid[4:]),
+        (valid[0], valid[1], valid[2], valid[3], True, valid[5]),
+        (valid[0], valid[1], valid[2], valid[3], 0, valid[5]),
+        (valid[0], valid[1], valid[2], valid[3], 100, False),
+        (valid[0], valid[1], valid[2], valid[3], 100, 0),
+        (valid[0], valid[1], "buyer", "buyer", 100, 1),
+        valid[:-1],
+    )
+    try:
+        for invalid_row in invalid_rows:
+            def invalid_fields(
+                _run_id: str,
+                _through_sequence: int,
+                row: tuple[object, ...] = invalid_row,
+            ) -> Iterator[tuple[object, ...]]:
+                yield row
+
+            with monkeypatch.context() as scoped_patch:
+                scoped_patch.setattr(
+                    reader, "iter_checkpoint_journal_trade_fields", invalid_fields,
+                )
+                with pytest.raises(
+                    CheckpointError,
+                    match="normalized trade row is invalid for journal reconstruction",
+                ):
+                    list(manager._checkpoint_journal_source(
+                        RUN_ID, head, participant_records, 0,
+                    ))
     finally:
         reader.close()

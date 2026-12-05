@@ -543,6 +543,14 @@ class _HybridWriteStore(_HybridReadStore):
         with self.snapshot():
             yield from super().iter_trade_records(run_id, through_sequence)
 
+    def iter_checkpoint_journal_trade_fields(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[tuple[object, ...]]:
+        with self.snapshot():
+            yield from super().iter_checkpoint_journal_trade_fields(
+                run_id, through_sequence,
+            )
+
     def latest_checkpoint_marker_sequence(self, run_id: str) -> int | None:
         with self.snapshot():
             return super().latest_checkpoint_marker_sequence(run_id)

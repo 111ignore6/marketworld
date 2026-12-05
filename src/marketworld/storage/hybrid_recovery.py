@@ -417,6 +417,16 @@ class _HybridReadStore(SQLiteStore):
             for row in self._reader(run_id).trades(1, through_sequence):
                 yield _project_trade(row)
 
+    def iter_checkpoint_journal_trade_fields(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[tuple[object, ...]]:
+        """Yield only journal fields from already-normalized trade rows."""
+        with self._lock:
+            for row in self._reader(run_id).trades(1, through_sequence):
+                yield (
+                    row[3], row[4], row[5], row[6], row[7], row[8],
+                )
+
     def latest_checkpoint_marker_sequence(self, run_id: str) -> int | None:
         with self._lock:
             if run_id not in self._markers and not self.verify_hash_chain(run_id):

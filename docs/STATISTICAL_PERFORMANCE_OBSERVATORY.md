@@ -7,6 +7,7 @@
 - 当前分支代码 SHA `0f94260` 已通过 Windows/Linux 质量 CI [#475090](https://github.com/111ignore6/marketworld/actions/runs/47509017926)，各平台 853 passed、46 skipped、2 warnings，包含 wheel 导入、mypy、完整 pytest 和 Backend Preview 恢复 Demo。这是代码质量/正确性门，不是新的性能基准或存储认证。
 - `marketworld.benchmarks.statistical_observatory` 提供纯标准库描述统计、CV 边界、mean/median/P95/P99 percentile bootstrap 区间和配对差值区间。CV 只在有限、非负、均值远离零时返回，并明确说明还需调用方确认比率尺度。
 - `marketworld-observatory --input <JSON-or-ZIP>` 当前读取 `marketworld-online-workload-screen-v3` 汇总，按平台、负载、ID 类型、codec 和规模分组；它检查完整 commit 的格式、workflow run ID 与 HTTPS URL 路径一致性、每格 source hash，以及同一 workload/ID/action/fill 组合跨平台和 codec 的同源性，再验证 arm repeat ID 配对并输出 JSON。它不会访问 GitHub 来认证 commit 与 run 的真实关联；repeat ID 本身也不足以证明可比性。v3 artifact 的耐久性只写在全局 `sample_protocol`，没有逐格结构化字段；报告只把它记录为 artifact-level protocol declaration。每个指标的观测单位是完整 benchmark run；同一个 run 的请求样本不会被当作独立运行。
+- `marketworld-observatory --profiles <v9.json> [<v9.json> ...]` 提供独立的 `online_storage_certification` `report_version=9` 离线汇总入口；它要求至少两份报告，并校验 workload/标识、codec、arm、Python、SQLite、平台、source hash 和阶段 profile 一致。输出保留每次报告的 basename 与 report_index、观测及验证布尔值，覆盖恢复、profile 阶段、RSS/workspace、文件族和写入吞吐。v9 的 `github_sha=null` 表示缺少结构化代码 SHA，不能据此认证代码修订；workload source hash 不替代代码 SHA。v9 没有结构化逐报告 durability 字段，分析器不会从自由文本 notes 推断 durability。三份报告只形成小样本探索性统计，不能视为性能认证；阶段 wall/CPU 计时嵌套且可能重叠，不能相加。该入口不改变 v3 `--input` 路径，也不代表已建成统一在线采集管线。
 - `marketworld.benchmarks.resource_growth.analyze_resource_growth` 支持每个 `(workload, metric)` 组拟合 OLS 线性模型；可选的连续 hinge 模型只接受调用方指定的阈值，不搜索断点。输出系数、标准误、正态近似区间、R²、残差 MAD/RMSE、按规模与显式运行顺序的残差诊断，以及 observed-range-only 的适用范围。诊断提示是启发式，不执行晋级判断。
 - `marketworld-resource-growth --input <JSON> [--output <JSON>]` 读取 `marketworld-resource-observations-v1` 并输出探索性报告。输入 `source` 应记录 commit、平台、负载数据指纹、durability 和测量设置；工具目前会保留这些元数据，但不强制字段存在，也不会阻止调用方混合不同条件。调用方必须按环境、负载和 durability 分组，不能把模型结果当成项目认证。
 - run #14 的真实离线回算已产生 40 个配置格的描述统计与配对区间；每格只有 2 个独立 repeat，所有区间因此标为小样本探索性证据。它只能验证报告入口和解释口径，不能用于格式晋级。
@@ -19,6 +20,16 @@ marketworld-observatory \
   --input artifacts/online-workload-screen-summary.zip \
   --output runtime/online-workload-statistics.json \
   --reference-arm v14 --candidate-arm v16 --seed 20261205
+```
+
+原始 v9 certification profile 使用独立的 `--profiles` 参数，输入需要来自同一 workload 和环境。报告会在 `source.input_reports` 中以 report_index 记录输入文件 basename，不输出绝对路径：
+
+```bash
+marketworld-observatory \
+  --profiles artifacts/performance/recovery-row-projection/baseline-1.json \
+             artifacts/performance/recovery-row-projection/baseline-2.json \
+             artifacts/performance/recovery-row-projection/baseline-3.json \
+  --output runtime/online-storage-certification-statistics.json
 ```
 
 资源增长分析使用独立输入契约：顶层包含 `schema`、`source` 和 `groups`；每组提供 `workload`、`metric` 及 `{ "scale_n": ..., "value": ..., "run_order": ... }` 观测数组。示例：

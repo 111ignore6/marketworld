@@ -12,7 +12,8 @@
 3. Backend Preview 的可运行垂直切片和 Windows/Linux 质量门已在远端分支验证。验收工作流 #1150 对代码提交 `3d3d147` 双平台通过；当前 `work/backend-preview` 的 `38560066` 只在该验证提交后增加了文档，未改变代码。Preview 仍是单实验服务，不能据此宣称已有多实验控制面或正式参赛环境。
 4. 当前最有用的 100k 矩阵筛选是 run #14，代码 SHA `874067fa`，共 40 个配置单元、每单元每候选两次重复。V14 8-way 在 26/40 个单元达到相对 V8 文件族缩减 80% 的筛选线，V16 runless-row 为 16/40；V16 吞吐更高但文件族整体较大。两次重复不足以可靠估计运行间波动或作尾部性能认证。
 5. 更新的 run #17 在 `ed054af9` 上调度了 20 个 Ubuntu/Windows 矩阵 job，但其中 18 个因矩阵条件跳过测试和基准步骤；只有 Linux、Windows 的 long-ID/resting 专项实际运行，并产生检查点归因摘要。该实验中 V14 的 `lab-reservation-history-v1` 检查点候选把文件族压到 13,778,944 B（比 V8 少 80.93%）。V14 的候选 head hash 与 V8 不同，但语义比较和候选独立恢复通过；这仍不足以晋级格式。Windows 全流程最大 RSS 2.07 GB 来自 `generate-v8`，候选在线阶段的 V14/V16 峰值约为 436/565 MB；Linux 全流程最大 RSS 534 MB 来自 `online-v16`。
-6. 第一优先级应从 Locator 转向 long-resting 检查点表示和测量开销。本阶段已实现离线统计报告 CLI 与资源增长模型 CLI，并对 #14 做了旧 SHA 的回算；当前代码 SHA `0f94260` 已通过 Windows/Linux 质量 CI，但尚无同一配置至少三次的受控性能筛选、Profiler 开/关开销对照，或有边界的 10k→1M 逐级容量认证。
+6. 第一优先级应从 Locator 转向检查点恢复与真实资源归因。本阶段已实现离线统计报告 CLI 与资源增长模型 CLI，并对 #14 做了旧 SHA 的回算；当前代码基线 `0f94260` 已通过 Windows/Linux 质量 CI。新增的本地 10k actions / 5k fills V14-long/matched/Zstd 5 基线有三轮相同 source hash，语义与原始证据校验均通过；V14 文件族减少 80.06%，独立恢复中位数 1.391 s。该结果仅适用于一个 Windows 小规模格，尚无优化前后对照、100k 当前代码复测、Profiler 开关税测量或 10k→1M 容量认证。
+7. 当前 `online-storage-workload-screen.yml` 不在默认分支 `main`，且 `main` 没有工作流文件；因此 GitHub `workflow_dispatch` 暂无可用入口。为触发它而修改 `main` 或合并 PR #6 不在本轮授权范围内。
 
 ## 证据口径
 
@@ -23,7 +24,7 @@
 | C：代码/文档审查 | 远端分支源码、README、API 和架构文档 | 已实现的行为与已声明限制；单独不证明实际运行 |
 | D：未提交本地内容 | `D:\aiuser\DeepSeekharness\benchmark\MarketWorld` 的工作区差异 | 只说明存在未提交工作；不能代表 GitHub 当前代码或已通过测试 |
 
-本轮未在低可用内存的 Windows 主机运行存储基准或全量测试。性能结果来自对应 GitHub Actions runner；没有把不同提交或不同数据规模的数值合并成一个“当前认证”结果。
+本轮没有在低可用内存的 Windows 主机运行 100k/百万级基准或完整测试套件。另进行了三轮受控的 10k actions / 5k fills 本地筛选，原始 profile 存于 `artifacts/performance/recovery-row-projection/`；这是单一 Windows 配置，不等同于跨平台或大规模认证。性能结果均保留对应代码基线、输入哈希和测量口径；没有把不同提交、数据规模或检查点布局的数值合并为同一个认证结论。
 
 ## 代码版本与分支关系
 
@@ -32,7 +33,7 @@
 | GitHub `main` | `acad050ddfd65d9fbcec99abf5507799b5edf3ec` | Storage Next 的祖先 | 远端稳定基线；本阶段不修改 |
 | GitHub `work/storage-next` | `c2c383bb41b2d9b6cee244936c131b3f99af8267` | 比远端 `main` ahead 917 / behind 0 | 当前存储开发线；PR #6 仍开放 |
 | GitHub `work/backend-preview` | `38560066e0cf46d3c8d0961abe7e5b6c10a93076` | 比 `work/storage-next` ahead 7 / behind 0 | Preview 基于 Storage Next 的交付分支 |
-| GitHub `work/next-stage-observatory` | `0f942603e3297d0f4f75f80ea6457999b636ce4b` | 从 Preview 分支 `38560066` 延续；新增两个提交 | 已推送隔离开发线；质量 CI 通过，尚无新性能认证 |
+| GitHub `work/next-stage-observatory` | `d2e83d0a41348f34e713b648ac6f647b137d9f3a` | 从 Preview 分支 `38560066` 延续；ahead 3 / behind 0 | `git ls-remote` 确认远端 SHA 与本地一致；本地未配置 upstream；代码 SHA `0f94260` 的质量 CI 通过，`d2e83d0` 仅更新文档；尚无新性能认证 |
 | 指定本地 `MarketWorld` | `200c3b44e17d51517536ce579458b702bb29b36d` | GitHub API 查不到本地 HEAD 或父提交；没有 remote | 有用户未提交修改，原样保留，禁止盲目提交或移植 |
 
 PR [#6](https://github.com/111ignore6/marketworld/pull/6) 是 draft/open，head=`work/storage-next`，base=`work/timeline-layout-lab`（`89a63bd`），559 commits / 379 changed files。它不是直接指向 `main` 的普通小型功能 PR。不得为缩小改动而盲目 cherry-pick，也不得未经授权合并。

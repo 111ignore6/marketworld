@@ -13,6 +13,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from marketworld.benchmarks.online_storage_profile_report import (
+    build_online_storage_certification_report,
+    load_online_certification_profile,
+)
 from marketworld.benchmarks.statistical_observatory import (
     Statistic,
     bootstrap_ci,
@@ -510,6 +514,7 @@ def build_observatory_report(
     }
 
 
+
 def load_screen_input(path: Path) -> dict[str, Any]:
     """Load a JSON summary directly or select the sole v3 JSON in a ZIP archive."""
     try:
@@ -550,9 +555,14 @@ def load_screen_input(path: Path) -> dict[str, Any]:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="marketworld-observatory",
-        description="Build an offline statistical report from workload-screen v3 JSON/ZIP.",
+        description=(
+            "Build an offline statistical report from workload-screen v3 JSON/ZIP "
+            "or compatible online-storage-certification v9 profiles."
+        ),
     )
-    parser.add_argument("--input", required=True, type=Path)
+    input_group = parser.add_mutually_exclusive_group(required=True)
+    input_group.add_argument("--input", type=Path)
+    input_group.add_argument("--profiles", nargs="+", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--reference-arm", default="v14")
     parser.add_argument("--candidate-arm", default="v16")
@@ -563,13 +573,22 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        payload = load_screen_input(args.input)
-        result = build_observatory_report(
-            payload,
-            reference_arm=args.reference_arm,
-            candidate_arm=args.candidate_arm,
-            seed=args.seed,
-        )
+        if args.profiles is not None:
+            payloads = [load_online_certification_profile(path) for path in args.profiles]
+            result = build_online_storage_certification_report(
+                payloads,
+                seed=args.seed,
+                input_basenames=[path.name for path in args.profiles],
+            )
+        else:
+            assert args.input is not None
+            payload = load_screen_input(args.input)
+            result = build_observatory_report(
+                payload,
+                reference_arm=args.reference_arm,
+                candidate_arm=args.candidate_arm,
+                seed=args.seed,
+            )
         rendered = json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n"
         if args.output is None:
             sys.stdout.write(rendered)

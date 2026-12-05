@@ -9,7 +9,7 @@ from json.encoder import encode_basestring_ascii
 from pathlib import Path
 from secrets import token_urlsafe
 from threading import RLock
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from marketworld.market.accounting import JournalEntry, JournalPosting, LedgerError
 from marketworld.market.exchange import Cancellation
@@ -46,6 +46,12 @@ from marketworld.storage.sqlite import (
 from marketworld.storage.stage_profile import profile_stage
 
 logger = logging.getLogger(__name__)
+
+
+class _CheckpointJournalTradeFieldStore(Protocol):
+    def iter_checkpoint_journal_trade_fields(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[tuple[object, ...]]: ...
 
 
 def _canonical_json_scalar(value: object) -> str | None:
@@ -984,13 +990,35 @@ class RunManager:
                     tuple(postings),
                 )
 
-        for trade in self._store.iter_trade_records(run_id, through_sequence):
-            trade_id = trade.get("trade_id")
-            instrument_id = trade.get("instrument_id")
-            buyer_id = trade.get("buyer_id")
-            seller_id = trade.get("seller_id")
-            price_ticks = trade.get("price_ticks")
-            quantity = trade.get("quantity")
+        def trade_rows() -> Iterator[Mapping[str, object] | tuple[object, ...]]:
+            assert self._store is not None
+            compact_source = getattr(
+                self._store, "iter_checkpoint_journal_trade_fields", None,
+            )
+            if callable(compact_source):
+                store = cast(_CheckpointJournalTradeFieldStore, self._store)
+                yield from store.iter_checkpoint_journal_trade_fields(
+                    run_id, through_sequence,
+                )
+                return
+            yield from self._store.iter_trade_records(run_id, through_sequence)
+
+        for trade_row in trade_rows():
+            if isinstance(trade_row, Mapping):
+                trade_id = trade_row.get("trade_id")
+                instrument_id = trade_row.get("instrument_id")
+                buyer_id = trade_row.get("buyer_id")
+                seller_id = trade_row.get("seller_id")
+                price_ticks = trade_row.get("price_ticks")
+                quantity = trade_row.get("quantity")
+            else:
+                if len(trade_row) != 6:
+                    raise CheckpointError(
+                        "normalized trade row is invalid for journal reconstruction"
+                    )
+                trade_id, instrument_id, buyer_id, seller_id, price_ticks, quantity = (
+                    trade_row
+                )
             if (
                 not isinstance(trade_id, str)
                 or not trade_id

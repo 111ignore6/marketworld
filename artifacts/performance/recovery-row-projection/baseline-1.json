@@ -1,0 +1,665 @@
+{
+  "arms": {
+    "v14": {
+      "advance_seconds": 1.2590857000323012,
+      "batch_absence_prefetch": true,
+      "candidate_bytes_unchanged": true,
+      "candidate_database": "online-v14.sqlite3",
+      "checkpoint_seconds": 0.019811199977993965,
+      "durable_actions": 10000,
+      "exact_independent_v8_state_match": true,
+      "exact_metadata_match": true,
+      "exact_raw_evidence_match": true,
+      "exact_semantic_evidence_match": true,
+      "file_family": {
+        "online-v14.sqlite3": 1347584
+      },
+      "fills": 5000,
+      "final_incremental_vacuum": {
+        "bytes_after": 1347584,
+        "bytes_before": 2527232,
+        "bytes_reclaimed": 1179648,
+        "free_pages_after": 0,
+        "free_pages_before": 288,
+        "passes": 1,
+        "seconds": 0.005648700054734945
+      },
+      "final_online_seal_seconds": 1.0420527999522164,
+      "first_incremental_vacuum": {
+        "bytes_after": 253952,
+        "bytes_before": 1417216,
+        "bytes_reclaimed": 1163264,
+        "free_pages_after": 0,
+        "free_pages_before": 284,
+        "passes": 1,
+        "seconds": 0.004500199924223125
+      },
+      "first_online_seal_seconds": 0.3473970000632107,
+      "first_seal_through_sequence": 2004,
+      "group_commit_latency_ms": {
+        "p50": 30.91629990376532,
+        "p95": 37.67099999822676,
+        "p99": 41.803000029176474,
+        "samples": 40
+      },
+      "group_max_actions": 256,
+      "head_sequence": 10007,
+      "independent_recovery_seconds": 1.3847220999887213,
+      "initial_build_seconds": null,
+      "kway_locator_fanout": 8,
+      "live_state_fingerprint": "77cfb734b8946624e3a97df665ffa56ec6b13e4641f2be3d3457c6058fd484c0",
+      "locator_fingerprint_bits": 32,
+      "locator_payload_bytes": 54112,
+      "locator_segment_bytes_written": 96450,
+      "locator_segment_count": 4,
+      "online_seal_phases": [
+        {
+          "new_blocks": 2,
+          "seal_seconds": 0.3473970000632107,
+          "through_sequence": 2004,
+          "vacuum_bytes_reclaimed": 1163264,
+          "vacuum_seconds": 0.004500199924223125,
+          "verified": true
+        },
+        {
+          "new_blocks": 2,
+          "seal_seconds": 0.4403942000353709,
+          "through_sequence": 4004,
+          "vacuum_bytes_reclaimed": 1175552,
+          "vacuum_seconds": 0.006603399990126491,
+          "verified": true
+        },
+        {
+          "new_blocks": 2,
+          "seal_seconds": 0.6951772000174969,
+          "through_sequence": 6004,
+          "vacuum_bytes_reclaimed": 1163264,
+          "vacuum_seconds": 0.0034235999919474125,
+          "verified": true
+        },
+        {
+          "new_blocks": 2,
+          "seal_seconds": 0.9155751999933273,
+          "through_sequence": 8004,
+          "vacuum_bytes_reclaimed": 1196032,
+          "vacuum_seconds": 0.003544999985024333,
+          "verified": true
+        },
+        {
+          "new_blocks": 2,
+          "seal_seconds": 1.0420527999522164,
+          "through_sequence": 10007,
+          "vacuum_bytes_reclaimed": 1179648,
+          "vacuum_seconds": 0.005648700054734945,
+          "verified": true
+        }
+      ],
+      "online_seal_seconds": 3.4405964000616223,
+      "online_seal_verified": true,
+      "online_write_verified": true,
+      "pre_seal_live_state_fingerprint": "77cfb734b8946624e3a97df665ffa56ec6b13e4641f2be3d3457c6058fd484c0",
+      "range_block_version": 5,
+      "range_block_version_4_count": 0,
+      "range_block_version_5_count": 10,
+      "range_block_version_6_count": 0,
+      "range_codec": "zstd-5",
+      "retained_file_family_bytes": 1347584,
+      "schema_version": 14,
+      "seal_chunk_pairs": 1000,
+      "seal_chunk_target_percent": 20,
+      "seal_phase_count": 5,
+      "seal_schedule": "write-and-seal-bounded-prefixes-with-final-hot-suffix",
+      "sealed_blocks": 10,
+      "single_run_row_locator": false,
+      "source_bytes_unchanged": true,
+      "source_head_hash": "ecd73a8622ddff5d788052ab1958d4b97b92072c6593d192b2ceb7d29769e5ae",
+      "sqlite_storage_diagnostics": {
+        "file_family_bytes": {
+          "online-v14.sqlite3": 1347584
+        },
+        "sqlite_freelist_pages": 0,
+        "sqlite_object_page_bytes": {
+          "index:sqlite_autoindex_participants_1": 4096,
+          "index:sqlite_autoindex_timeline_2": 4096,
+          "table:action_trades": 4096,
+          "table:archived_runs": 4096,
+          "table:checkpoints": 364544,
+          "table:participants": 4096,
+          "table:runs": 4096,
+          "table:sealed_blocks": 864256,
+          "table:sealed_locator_kway_config": 4096,
+          "table:sealed_locator_kway_segments": 65536,
+          "table:sealed_prefix": 4096,
+          "table:timeline": 4096
+        },
+        "sqlite_page_count": 329,
+        "sqlite_page_size": 4096
+      },
+      "workload_scenario": "matched",
+      "write_actions_per_second": 7600.151759534879,
+      "write_seconds": 1.3157632000511512,
+      "write_trades_per_second": 3800.0758797674393
+    }
+  },
+  "certification_mode": "selected-subset",
+  "checkpoint_layouts": {
+    "v14": "default"
+  },
+  "exact_raw_evidence_match": true,
+  "exact_semantic_evidence_match": true,
+  "file_family_reduction_percent_vs_v8": {
+    "v14": 80.06060606060606
+  },
+  "gates": {},
+  "github_sha": null,
+  "max_stage_peak_rss_bytes": 67059712,
+  "million_action_scale": false,
+  "notes": [
+    "Each worker includes opt-in stage profiles with wall time, current-thread CPU, logical input/output bytes and sampled RSS/workspace/SQLite sidecar peaks. Nested stage durations overlap and must not be summed. Row byte counts use bounded SQLite values; compression buffers use exact lengths. SQLite write and commit bytes are logical payload, not physical device writes. Samples run every 100 ms and may miss shorter resource peaks.",
+    "All candidates are independently initialized from the same deterministic synthetic market state and write the complete workload through GroupWriter.",
+    "The long identifier profile uses SHA-512 action IDs and 128-bit SHA-256-derived order IDs; the short profile uses readable synthetic IDs. Candidates use identical ordered actions, fixed synthetic timestamps, zstd-5, same-range trade references with compact submit-order payloads, and FULL/DELETE durability.",
+    "Each prefix is sealed in bounded audited chunks targeted at 20% of the pair workload. Incremental vacuum after each intermediate chunk bounds rollback-journal and retained-space peaks.",
+    "The independent V8 source is generated first. Each candidate is then built, independently recovered and cleaned before the next candidate; V15 and V16 are retained for direct run-slot versus runless-row inspection.",
+    "The deterministic matched scenario certifies online writing/sealing and storage; a scenario matrix is required before general performance conclusions.",
+    "Workspace bytes are sampled every 100 ms and are a lower bound. Reports and uploaded artifacts contain JSON only; auth tokens are synthetic and omitted.",
+    "Million-action gates are generated for exactly the selected arms. Every selected candidate must reduce the complete V8 file family by at least 80%, recover independently to the exact state, preserve source bytes, and keep sampled workspace <=1,000,000,000 bytes. The default mode selects all six historical arms; explicit finalist-pair mode selects exactly V14 and V16 for same-source certification.",
+    "V13 stores appendable binary-carry locator segments in the same SQLite transaction as each newly sealed event range.",
+    "V14 stores appendable fixed-fanout 4/8/16 k-way locator segments in the same SQLite transaction as each newly sealed event range.",
+    "V16 stores a single-run locator without per-row owner fields, compatibility views, or locator triggers; its owner is the one-run database metadata."
+  ],
+  "platform": "Windows-10-10.0.19045-SP0",
+  "prerequisite_100k_screen_commit_sha": null,
+  "prerequisite_100k_screen_run_id": null,
+  "python": "3.13.0",
+  "range_block_version": 5,
+  "range_codec": "zstd-5",
+  "report_version": 9,
+  "sampled_workspace_peak_bytes": 10498184,
+  "selected_arms": [
+    "v14"
+  ],
+  "source_bytes_unchanged": true,
+  "sqlite": "3.51.1",
+  "stage_profile": {
+    "byte_semantics": "logical payload bytes at instrumented software boundaries; SQLite write and commit byte counts are not physical device writes",
+    "resource_peak_semantics": "sampled lower bound; short-lived peaks may fall between samples",
+    "resource_sample_interval_seconds": 0.1,
+    "schema_version": 1,
+    "timing_semantics": "nested stage durations overlap; CPU is current-thread time"
+  },
+  "stages": {
+    "generate-v8": {
+      "disk_samples": 307,
+      "peak_rss_bytes": 67059712,
+      "profile_stages": {
+        "sqlite_commit_sync": {
+          "calls": 10007,
+          "cpu_seconds": 4.078125,
+          "input_bytes": 0,
+          "output_bytes": 0,
+          "resource_samples": 247,
+          "sampled_peak_rss_bytes": 64323584,
+          "sampled_peak_sqlite_sidecar_bytes": 62072,
+          "sampled_peak_workspace_bytes": 6419008,
+          "wall_seconds": 24.02295439352747
+        },
+        "state_replay": {
+          "calls": 1,
+          "cpu_seconds": 0.0,
+          "input_bytes": 49152,
+          "output_bytes": 0,
+          "resource_samples": 1,
+          "sampled_peak_rss_bytes": 34099200,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 49152,
+          "wall_seconds": 0.0002989999484270811
+        }
+      },
+      "result": {
+        "advance_seconds": 0.08574979996774346,
+        "checkpoint_seconds": 0.020239399978891015,
+        "durable_actions": 10000,
+        "file_family": {
+          "v8.sqlite3": 6758400
+        },
+        "file_family_bytes": 6758400,
+        "fills": 5000,
+        "head_sequence": 10007,
+        "live_state_fingerprint": "77cfb734b8946624e3a97df665ffa56ec6b13e4641f2be3d3457c6058fd484c0",
+        "source_head_hash": "ecd73a8622ddff5d788052ab1958d4b97b92072c6593d192b2ceb7d29769e5ae",
+        "workload_scenario": "matched",
+        "write_actions_per_second": 312.01080410968615,
+        "write_seconds": 32.05017220007721
+      },
+      "sampled_workspace_peak_bytes": 6759592,
+      "stage": "generate-v8",
+      "subprocess_wall_seconds": 32.76934700005222,
+      "worker_seconds": 32.205579299945384
+    },
+    "online-v14": {
+      "disk_samples": 77,
+      "peak_rss_bytes": 66183168,
+      "profile_stages": {
+        "checkpoint_prefix_restore": {
+          "calls": 3,
+          "cpu_seconds": 1.125,
+          "input_bytes": 4587520,
+          "output_bytes": 0,
+          "resource_samples": 9,
+          "sampled_peak_rss_bytes": 64434176,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 9200808,
+          "wall_seconds": 1.1461559999734163
+        },
+        "compression.zstd-5": {
+          "calls": 81,
+          "cpu_seconds": 0.078125,
+          "input_bytes": 6136727,
+          "output_bytes": 4455051,
+          "resource_samples": 3,
+          "sampled_peak_rss_bytes": 65032192,
+          "sampled_peak_sqlite_sidecar_bytes": 886976,
+          "sampled_peak_workspace_bytes": 10087784,
+          "wall_seconds": 0.046202800585888326
+        },
+        "decompression.zstd-5": {
+          "calls": 206,
+          "cpu_seconds": 0.0,
+          "input_bytes": 8099155,
+          "output_bytes": 11368945,
+          "resource_samples": 3,
+          "sampled_peak_rss_bytes": 62812160,
+          "sampled_peak_sqlite_sidecar_bytes": 1334312,
+          "sampled_peak_workspace_bytes": 9998544,
+          "wall_seconds": 0.009951100801117718
+        },
+        "event_block_encoding": {
+          "calls": 61,
+          "cpu_seconds": 0.140625,
+          "input_bytes": 21915154,
+          "output_bytes": 3395686,
+          "resource_samples": 3,
+          "sampled_peak_rss_bytes": 54263808,
+          "sampled_peak_sqlite_sidecar_bytes": 874664,
+          "sampled_peak_workspace_bytes": 9342288,
+          "wall_seconds": 0.14687809953466058
+        },
+        "foreign_key_check": {
+          "calls": 13,
+          "cpu_seconds": 0.0,
+          "input_bytes": 16982016,
+          "output_bytes": 0,
+          "resource_samples": 2,
+          "sampled_peak_rss_bytes": 44863488,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 7013544,
+          "wall_seconds": 0.0037585999816656113
+        },
+        "hash_verification": {
+          "calls": 13,
+          "cpu_seconds": 3.21875,
+          "input_bytes": 22421504,
+          "output_bytes": 0,
+          "resource_samples": 26,
+          "sampled_peak_rss_bytes": 64692224,
+          "sampled_peak_sqlite_sidecar_bytes": 1334312,
+          "sampled_peak_workspace_bytes": 10498184,
+          "wall_seconds": 3.2362072002142668
+        },
+        "incremental_vacuum": {
+          "calls": 5,
+          "cpu_seconds": 0.015625,
+          "input_bytes": 9355264,
+          "output_bytes": 5877760,
+          "resource_samples": 1,
+          "sampled_peak_rss_bytes": 45830144,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 8176808,
+          "wall_seconds": 0.017445999896153808
+        },
+        "integrity_check": {
+          "calls": 13,
+          "cpu_seconds": 0.03125,
+          "input_bytes": 16982016,
+          "output_bytes": 0,
+          "resource_samples": 2,
+          "sampled_peak_rss_bytes": 36159488,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 6825128,
+          "wall_seconds": 0.011601899983361363
+        },
+        "locator_build": {
+          "calls": 11,
+          "cpu_seconds": 0.015625,
+          "input_bytes": 120000,
+          "output_bytes": 60310,
+          "resource_samples": 1,
+          "sampled_peak_rss_bytes": 35950592,
+          "sampled_peak_sqlite_sidecar_bytes": 29240,
+          "sampled_peak_workspace_bytes": 6887136,
+          "wall_seconds": 0.009531899821013212
+        },
+        "locator_key_build": {
+          "calls": 10,
+          "cpu_seconds": 0.046875,
+          "input_bytes": 6180000,
+          "output_bytes": 120000,
+          "resource_samples": 1,
+          "sampled_peak_rss_bytes": 45670400,
+          "sampled_peak_sqlite_sidecar_bytes": 12824,
+          "sampled_peak_workspace_bytes": 8103616,
+          "wall_seconds": 0.02158140018582344
+        },
+        "locator_merge": {
+          "calls": 1,
+          "cpu_seconds": 0.015625,
+          "input_bytes": 42368,
+          "output_bytes": 36170,
+          "resource_samples": 1,
+          "sampled_peak_rss_bytes": 55746560,
+          "sampled_peak_sqlite_sidecar_bytes": 12824,
+          "sampled_peak_workspace_bytes": 8677056,
+          "wall_seconds": 0.014314400032162666
+        },
+        "raw_row_read": {
+          "calls": 22,
+          "cpu_seconds": 0.03125,
+          "input_bytes": 11665298,
+          "output_bytes": 11665298,
+          "resource_samples": 1,
+          "sampled_peak_rss_bytes": 35590144,
+          "sampled_peak_sqlite_sidecar_bytes": 29240,
+          "sampled_peak_workspace_bytes": 6887136,
+          "wall_seconds": 0.062063599936664104
+        },
+        "sqlite_commit_sync": {
+          "calls": 53,
+          "cpu_seconds": 0.09375,
+          "input_bytes": 12659507,
+          "output_bytes": 12659507,
+          "resource_samples": 2,
+          "sampled_peak_rss_bytes": 51269632,
+          "sampled_peak_sqlite_sidecar_bytes": 345248,
+          "sampled_peak_workspace_bytes": 8681800,
+          "wall_seconds": 0.22687929996754974
+        },
+        "sqlite_write": {
+          "calls": 57,
+          "cpu_seconds": 0.359375,
+          "input_bytes": 12659507,
+          "output_bytes": 12659507,
+          "resource_samples": 10,
+          "sampled_peak_rss_bytes": 55955456,
+          "sampled_peak_sqlite_sidecar_bytes": 172880,
+          "sampled_peak_workspace_bytes": 8677056,
+          "wall_seconds": 0.29129160032607615
+        },
+        "state_replay": {
+          "calls": 4,
+          "cpu_seconds": 2.3125,
+          "input_bytes": 4636672,
+          "output_bytes": 0,
+          "resource_samples": 20,
+          "sampled_peak_rss_bytes": 64434176,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 9200808,
+          "wall_seconds": 2.3291630998719484
+        }
+      },
+      "result": {
+        "advance_seconds": 1.2590857000323012,
+        "batch_absence_prefetch": true,
+        "candidate_database": "online-v14.sqlite3",
+        "checkpoint_seconds": 0.019811199977993965,
+        "durable_actions": 10000,
+        "exact_independent_v8_state_match": null,
+        "exact_metadata_match": true,
+        "exact_raw_evidence_match": null,
+        "file_family": {
+          "online-v14.sqlite3": 1347584
+        },
+        "fills": 5000,
+        "final_incremental_vacuum": {
+          "bytes_after": 1347584,
+          "bytes_before": 2527232,
+          "bytes_reclaimed": 1179648,
+          "free_pages_after": 0,
+          "free_pages_before": 288,
+          "passes": 1,
+          "seconds": 0.005648700054734945
+        },
+        "final_online_seal_seconds": 1.0420527999522164,
+        "first_incremental_vacuum": {
+          "bytes_after": 253952,
+          "bytes_before": 1417216,
+          "bytes_reclaimed": 1163264,
+          "free_pages_after": 0,
+          "free_pages_before": 284,
+          "passes": 1,
+          "seconds": 0.004500199924223125
+        },
+        "first_online_seal_seconds": 0.3473970000632107,
+        "first_seal_through_sequence": 2004,
+        "group_commit_latency_ms": {
+          "p50": 30.91629990376532,
+          "p95": 37.67099999822676,
+          "p99": 41.803000029176474,
+          "samples": 40
+        },
+        "group_max_actions": 256,
+        "head_sequence": 10007,
+        "initial_build_seconds": null,
+        "kway_locator_fanout": 8,
+        "locator_fingerprint_bits": 32,
+        "locator_payload_bytes": 54112,
+        "locator_segment_bytes_written": 96450,
+        "locator_segment_count": 4,
+        "online_seal_phases": [
+          {
+            "new_blocks": 2,
+            "seal_seconds": 0.3473970000632107,
+            "through_sequence": 2004,
+            "vacuum_bytes_reclaimed": 1163264,
+            "vacuum_seconds": 0.004500199924223125,
+            "verified": true
+          },
+          {
+            "new_blocks": 2,
+            "seal_seconds": 0.4403942000353709,
+            "through_sequence": 4004,
+            "vacuum_bytes_reclaimed": 1175552,
+            "vacuum_seconds": 0.006603399990126491,
+            "verified": true
+          },
+          {
+            "new_blocks": 2,
+            "seal_seconds": 0.6951772000174969,
+            "through_sequence": 6004,
+            "vacuum_bytes_reclaimed": 1163264,
+            "vacuum_seconds": 0.0034235999919474125,
+            "verified": true
+          },
+          {
+            "new_blocks": 2,
+            "seal_seconds": 0.9155751999933273,
+            "through_sequence": 8004,
+            "vacuum_bytes_reclaimed": 1196032,
+            "vacuum_seconds": 0.003544999985024333,
+            "verified": true
+          },
+          {
+            "new_blocks": 2,
+            "seal_seconds": 1.0420527999522164,
+            "through_sequence": 10007,
+            "vacuum_bytes_reclaimed": 1179648,
+            "vacuum_seconds": 0.005648700054734945,
+            "verified": true
+          }
+        ],
+        "online_seal_seconds": 3.4405964000616223,
+        "online_seal_verified": true,
+        "online_write_verified": true,
+        "pre_seal_live_state_fingerprint": "77cfb734b8946624e3a97df665ffa56ec6b13e4641f2be3d3457c6058fd484c0",
+        "range_block_version": 5,
+        "range_block_version_4_count": 0,
+        "range_block_version_5_count": 10,
+        "range_block_version_6_count": 0,
+        "range_codec": "zstd-5",
+        "retained_file_family_bytes": 1347584,
+        "schema_version": 14,
+        "seal_chunk_pairs": 1000,
+        "seal_chunk_target_percent": 20,
+        "seal_phase_count": 5,
+        "seal_schedule": "write-and-seal-bounded-prefixes-with-final-hot-suffix",
+        "sealed_blocks": 10,
+        "single_run_row_locator": false,
+        "source_bytes_unchanged": null,
+        "source_head_hash": "ecd73a8622ddff5d788052ab1958d4b97b92072c6593d192b2ceb7d29769e5ae",
+        "workload_scenario": "matched",
+        "write_actions_per_second": 7600.151759534879,
+        "write_seconds": 1.3157632000511512,
+        "write_trades_per_second": 3800.0758797674393
+      },
+      "sampled_workspace_peak_bytes": 10498184,
+      "stage": "online-v14",
+      "subprocess_wall_seconds": 7.805935200070962,
+      "worker_seconds": 7.325573900016025
+    },
+    "verify-v14": {
+      "disk_samples": 22,
+      "peak_rss_bytes": 42688512,
+      "profile_stages": {
+        "checkpoint_prefix_restore": {
+          "calls": 2,
+          "cpu_seconds": 1.734375,
+          "input_bytes": 8105984,
+          "output_bytes": 0,
+          "resource_samples": 18,
+          "sampled_peak_rss_bytes": 42680320,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 8114670,
+          "wall_seconds": 1.7422915000934154
+        },
+        "decompression.zstd-5": {
+          "calls": 67,
+          "cpu_seconds": 0.015625,
+          "input_bytes": 2691028,
+          "output_bytes": 3792353,
+          "resource_samples": 2,
+          "sampled_peak_rss_bytes": 42606592,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 8114670,
+          "wall_seconds": 0.0033448999747633934
+        },
+        "foreign_key_check": {
+          "calls": 1,
+          "cpu_seconds": 0.0,
+          "input_bytes": 1347584,
+          "output_bytes": 0,
+          "resource_samples": 1,
+          "sampled_peak_rss_bytes": 36929536,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 8114670,
+          "wall_seconds": 0.0001813999842852354
+        },
+        "hash_verification": {
+          "calls": 2,
+          "cpu_seconds": 0.65625,
+          "input_bytes": 8105984,
+          "output_bytes": 0,
+          "resource_samples": 7,
+          "sampled_peak_rss_bytes": 42680320,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 8114670,
+          "wall_seconds": 0.6682037999853492
+        },
+        "independent_recovery": {
+          "calls": 1,
+          "cpu_seconds": 1.375,
+          "input_bytes": 1347584,
+          "output_bytes": 0,
+          "resource_samples": 16,
+          "sampled_peak_rss_bytes": 42680320,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 8114670,
+          "wall_seconds": 1.3839018000289798
+        },
+        "integrity_check": {
+          "calls": 1,
+          "cpu_seconds": 0.0,
+          "input_bytes": 1347584,
+          "output_bytes": 0,
+          "resource_samples": 1,
+          "sampled_peak_rss_bytes": 36950016,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 8114670,
+          "wall_seconds": 0.0013413999695330858
+        },
+        "state_replay": {
+          "calls": 2,
+          "cpu_seconds": 1.734375,
+          "input_bytes": 8105984,
+          "output_bytes": 0,
+          "resource_samples": 21,
+          "sampled_peak_rss_bytes": 42680320,
+          "sampled_peak_sqlite_sidecar_bytes": 0,
+          "sampled_peak_workspace_bytes": 8114670,
+          "wall_seconds": 1.7458784999325871
+        }
+      },
+      "result": {
+        "arms": {
+          "v14": {
+            "candidate_bytes_unchanged": true,
+            "exact_independent_v8_state_match": true,
+            "exact_raw_evidence_match": true,
+            "exact_semantic_evidence_match": true,
+            "independent_recovery_seconds": 1.3847220999887213,
+            "live_state_fingerprint": "77cfb734b8946624e3a97df665ffa56ec6b13e4641f2be3d3457c6058fd484c0",
+            "source_head_hash": "ecd73a8622ddff5d788052ab1958d4b97b92072c6593d192b2ceb7d29769e5ae"
+          }
+        },
+        "exact_raw_evidence_match": true,
+        "exact_semantic_evidence_match": true,
+        "live_state_fingerprint": "77cfb734b8946624e3a97df665ffa56ec6b13e4641f2be3d3457c6058fd484c0",
+        "source_bytes_unchanged": true,
+        "source_head_hash": "ecd73a8622ddff5d788052ab1958d4b97b92072c6593d192b2ceb7d29769e5ae",
+        "verified": true
+      },
+      "sampled_workspace_peak_bytes": 8117466,
+      "stage": "verify-v14",
+      "subprocess_wall_seconds": 2.243264199933037,
+      "worker_seconds": 1.8129644999280572
+    }
+  },
+  "v8_source_file_family_bytes": 6758400,
+  "v8_sqlite_storage_diagnostics": {
+    "file_family_bytes": {
+      "v8.sqlite3": 6758400
+    },
+    "sqlite_freelist_pages": 0,
+    "sqlite_object_page_bytes": {
+      "index:sqlite_autoindex_participants_1": 4096,
+      "index:sqlite_autoindex_timeline_2": 1892352,
+      "table:action_trades": 733184,
+      "table:archived_runs": 4096,
+      "table:checkpoints": 364544,
+      "table:participants": 4096,
+      "table:runs": 4096,
+      "table:timeline": 3727360
+    },
+    "sqlite_page_count": 1650,
+    "sqlite_page_size": 4096
+  },
+  "workload": {
+    "durable_actions": 10000,
+    "fills": 5000,
+    "head_sequence": 10007,
+    "identifiers": "long",
+    "live_state_fingerprint": "77cfb734b8946624e3a97df665ffa56ec6b13e4641f2be3d3457c6058fd484c0",
+    "order_identifiers": "sha256-128bit-hex",
+    "pairs": 5000,
+    "scenario": "matched",
+    "source_head_hash": "ecd73a8622ddff5d788052ab1958d4b97b92072c6593d192b2ceb7d29769e5ae"
+  }
+}
