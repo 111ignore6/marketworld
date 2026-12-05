@@ -203,6 +203,40 @@ def test_checkpoint_journal_trade_rows_reader_uses_writer_snapshot(
         assert store._connection.execute("PRAGMA query_only").fetchone()[0] == 0
 
 
+def test_operator_store_closes_sqlite_and_releases_lock_after_body_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.benchmarks.profile import run_profile
+    from marketworld.storage import hybrid_writer
+
+    source, candidate = tmp_path / "source.sqlite3", tmp_path / "candidate.sqlite3"
+    run_profile(source, pairs=4, workload="matched")
+    store = SQLiteStore(source)
+    try:
+        head = store.timeline_head_sequence("profile-persisted")
+    finally:
+        store.close()
+    build_hybrid_direct(source, candidate, "profile-persisted", through_sequence=head)
+
+    closed: list[hybrid_writer._HybridWriteStore] = []
+    original_close = hybrid_writer._HybridWriteStore.close
+
+    def observe_close(selected: hybrid_writer._HybridWriteStore) -> None:
+        closed.append(selected)
+        original_close(selected)
+
+    monkeypatch.setattr(hybrid_writer._HybridWriteStore, "close", observe_close)
+    selected: hybrid_writer._HybridWriteStore | None = None
+    with pytest.raises(RuntimeError, match="body failed"):
+        with hybrid_writer._operator_store(candidate) as active:
+            selected = active
+            raise RuntimeError("body failed")
+    assert closed == [selected]
+    assert selected is not None and selected._closed
+    with hybrid_writer._operator_store(candidate):
+        pass
+
+
 def test_standalone_seal_rolls_back_after_deleting_first_range(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -335,10 +369,12 @@ anchor_state.publish_anchor(state, report["anchor_token"], expected=old, key=key
         )
         assert result.returncode == 73
         if phase == "candidate_before":
-            with pytest.raises(StorageError, match="writer lock"):
-                seal_hybrid_hot(candidate, run_id, through_sequence=20)
-            # The child has exited and this test owns the isolated candidate.
-            candidate.with_name(candidate.name + ".writer-lock").rmdir()
+            # SQLite rolls back the interrupted transaction and the OS releases
+            # the process-owned lock, so a fresh operator can recover normally.
+            from marketworld.storage.hybrid_writer import _operator_store
+
+            with _operator_store(candidate):
+                pass
         with closing(sqlite3.connect(candidate)) as db:
             assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert db.execute("SELECT last_sequence FROM sealed_prefix").fetchone() == (prefix,)

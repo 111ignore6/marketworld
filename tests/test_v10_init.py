@@ -86,6 +86,21 @@ def test_init_refuses_existing_and_invalid(tmp_path: Path) -> None:
     assert set(tmp_path.iterdir()) == {output}
 
 
+def test_init_rejects_invalid_supplied_participant_token_before_publication(
+    tmp_path: Path,
+) -> None:
+    output = tmp_path / "invalid-token.db"
+    config = InitManifest.model_validate(manifest())
+    with pytest.raises(ValueError, match="base64url"):
+        initialize_v10(
+            output,
+            config,
+            participant_tokens={"buyer": "invalid", "seller": "a" * 43},
+        )
+    assert not output.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_init_failed_recovery_never_publishes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     def fail(path: Path):
         raise ValueError("injected recovery failure")

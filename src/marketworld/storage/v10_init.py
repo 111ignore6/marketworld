@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,6 +20,7 @@ from marketworld.storage.archive import _destination, _publish
 from marketworld.storage.hybrid_candidate import _seal
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.sqlite import SQLiteStore, StorageError
+from marketworld.tokens import is_base64url_token
 
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
 Amount = Annotated[int, Field(ge=0, le=2**63 - 1)]
@@ -82,6 +84,8 @@ def read_manifest(path: Path) -> InitManifest:
 
 def initialize_v10(
     output: Path, manifest: InitManifest, *, codec: str = "deflate",
+    participant_tokens: Mapping[str, str] | None = None,
+    local_control_request: tuple[bytes, bytes] | None = None,
 ) -> dict[str, object]:
     """Create, start and verify one run, then publish only its V10 file.
 
@@ -107,6 +111,23 @@ def initialize_v10(
             raise ValueError("unknown initial position instrument")
         if len(set(item.scopes)) != len(item.scopes):
             raise ValueError("duplicate participant scope")
+    if participant_tokens is not None:
+        if set(participant_tokens) != participant_ids:
+            raise ValueError("participant token IDs must exactly match the manifest")
+        values = tuple(participant_tokens.values())
+        if (
+            any(not is_base64url_token(value) for value in values)
+            or len(set(values)) != len(values)
+        ):
+            raise ValueError("participant tokens must be unique base64url random tokens")
+    if local_control_request is not None and (
+        not isinstance(local_control_request, tuple)
+        or len(local_control_request) != 2
+        or any(type(digest) is not bytes or len(digest) != 32
+               for digest in local_control_request)
+        or participant_tokens is None
+    ):
+        raise ValueError("invalid local control request metadata")
     output = _destination(output)
 
     def check_sidecars() -> None:
@@ -124,9 +145,14 @@ def initialize_v10(
             manager = RunManager(store, checkpoint_interval_events=None)
             manager.create_run(config)
             for item in manifest.participants:
+                supplied_token = (
+                    None if participant_tokens is None
+                    else participant_tokens[item.participant_id]
+                )
                 tokens[item.participant_id] = manager.register_participant(
                     config.run_id, item.participant_id, item.cash_minor,
                     item.positions, tuple(item.scopes),
+                    participant_token=supplied_token,
                 )
             for event in manifest.events:
                 manager.schedule_scenario_event(config.run_id, ScenarioEvent(
@@ -148,6 +174,29 @@ def initialize_v10(
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA synchronous=FULL")
             _seal(db, config.run_id, head, 1024, codec, compact=True)
+            if local_control_request is not None:
+                key_digest, request_digest = local_control_request
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    db.execute("""
+                        CREATE TABLE marketworld_local_control_request (
+                            schema_version INTEGER PRIMARY KEY CHECK (schema_version = 1),
+                            run_id TEXT NOT NULL,
+                            idempotency_key_digest BLOB NOT NULL
+                                CHECK (length(idempotency_key_digest) = 32),
+                            request_digest BLOB NOT NULL
+                                CHECK (length(request_digest) = 32)
+                        ) WITHOUT ROWID
+                    """)
+                    db.execute(
+                        "INSERT INTO marketworld_local_control_request VALUES (1, ?, ?, ?)",
+                        (config.run_id, key_digest, request_digest),
+                    )
+                    db.commit()
+                except BaseException:
+                    if db.in_transaction:
+                        db.rollback()
+                    raise
         report = recover_hybrid(staged)
         recovered = report["runs"][config.run_id]
         if (

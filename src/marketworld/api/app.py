@@ -21,6 +21,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from marketworld import __version__
 from marketworld.api.admission import AdmissionFull
+from marketworld.api.local_control import (
+    LocalControlAuthority,
+    create_local_control_router,
+)
+from marketworld.api.local_run_backend import LocalRunBackend
 from marketworld.api.schemas import (
     ActionReceiptResponse,
     ApiError,
@@ -57,6 +62,7 @@ from marketworld.participants.service import (
     RunNotFoundError,
 )
 from marketworld.runs.experiment import AdvanceResult
+from marketworld.storage.operator_lock import local_preview_lock
 from marketworld.storage.sqlite import StorageError
 
 
@@ -183,13 +189,23 @@ def _participant_receipt(receipt: ActionReceipt) -> ActionReceiptResponse:
 def create_app(
     manager: RunManager | None = None, *, v10_path: Path | None = None,
     operator_token: str | None = None,
+    local_control_backend: LocalRunBackend | None = None,
+    local_bootstrap_capability: str | None = None,
+    local_control_authority: LocalControlAuthority | None = None,
     action_group_size: int = 32, action_wait_seconds: float = 0.0,
     async_action_wait: bool = True, experimental_wal: bool = False,
 ) -> FastAPI:
     """V10 is the sole deployed backend; manager injection is a test seam."""
-    if manager is not None and v10_path is not None:
-        raise ValueError("manager injection and V10 path are mutually exclusive")
-    if manager is None and v10_path is None:
+    if sum((manager is not None, v10_path is not None, local_control_backend is not None)) > 1:
+        raise ValueError("manager, V10 path, and local control backend are mutually exclusive")
+    if local_control_backend is None:
+        if local_bootstrap_capability is not None or local_control_authority is not None:
+            raise ValueError("local control capability and authority require a backend")
+    elif local_bootstrap_capability is None or local_control_authority is None:
+        raise ValueError("local control backend requires capability and authority")
+    if local_control_backend is not None and operator_token is not None:
+        raise ValueError("local preview does not accept an operator bearer token")
+    if manager is None and v10_path is None and local_control_backend is None:
         v10_path = Path(os.getenv("MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"))
 
     if v10_path is not None and operator_token is None:
@@ -202,7 +218,16 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        if v10_path is not None:
+        if local_control_backend is not None:
+            with local_preview_lock(local_control_backend.output_path):
+                local_control_backend.start()
+                application.state.run_manager = local_control_backend.gateway
+                try:
+                    yield
+                finally:
+                    local_control_backend.close()
+                    application.state.run_manager = None
+        elif v10_path is not None:
             with open_v10_gateway(
                 v10_path, group_size=action_group_size, wait_seconds=action_wait_seconds,
                 experimental_wal=experimental_wal,
@@ -223,9 +248,19 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.run_manager = manager
+    app.state.local_control_backend = local_control_backend
+
+    if local_control_backend is not None:
+        assert local_bootstrap_capability is not None
+        assert local_control_authority is not None
+        app.include_router(create_local_control_router(
+            local_control_backend, local_bootstrap_capability, local_control_authority,
+        ))
 
     def gateway() -> RunManager | V10Gateway:
         selected = app.state.run_manager
+        if selected is None and local_control_backend is not None:
+            selected = local_control_backend.gateway
         if selected is None:
             raise StorageError("service is not ready")
         return cast(RunManager | V10Gateway, selected)
@@ -359,6 +394,10 @@ def create_app(
         responses=_error_responses(503),
     )
     def health() -> HealthResponse:
+        if local_control_backend is not None and local_control_backend.gateway is None:
+            # The loopback server is ready to receive its first create request;
+            # run-scoped Participant operations remain unavailable until then.
+            return HealthResponse(status="ok", version=__version__)
         selected = gateway()
         if isinstance(selected, V10Gateway):
             selected.ready()

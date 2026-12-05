@@ -2,7 +2,7 @@
 
 ## Purpose and boundary
 
-Backend Preview is the first runnable product slice for the AI Agent benchmark. It demonstrates that a deterministic experiment can be initialized, accessed by separate participant clients over the published HTTP API, persisted in SQLite, independently recovered, and compared after a service restart.
+Backend Preview is the first runnable product slice for the AI Agent benchmark. It demonstrates that a deterministic experiment can be initialized either by a trusted CLI or by the local browser Preview, accessed by separate participant clients over the published HTTP API, persisted in SQLite, independently recovered, and compared after a service restart.
 
 The Preview implementation originated on `work/backend-preview`, based on the active `work/storage-next` head; the current next-stage work continues it on `work/next-stage-observatory`. V10 SQLite remains the single authoritative transaction store. V8 is still the correctness/performance reference; V14 and V16 remain unpromoted storage candidates. This work does not merge PR #6, change `main`, certify storage at million-action scale, or claim a public competition service.
 
@@ -13,12 +13,18 @@ The Preview implementation originated on `work/backend-preview`, based on the ac
 | Installable package and packaged default scenario | Passed on the Preview code and next-stage SHA `0f94260` | Quality workflows [#1150](https://github.com/111ignore6/marketworld/actions/runs/47432273770) and [#475090](https://github.com/111ignore6/marketworld/actions/runs/47509017926) checked wheel loading without the source checkout on Ubuntu and Windows. |
 | Real HTTP Demo, two participant clients, trades, restart, independent recovery | Passed on the Preview code and next-stage SHA `0f94260` | Workflow #1150 ran the full default Demo; #475090 re-ran the Demo and recovery checks after this branch's changes. |
 | Protocol, SDK, OpenAPI, participant-scoped receipts/fills and completed-run evaluation | Implemented for one initialized run | Contract details and compatibility warning are below and in [Frontend Integration](frontend-integration.md). |
-| Frontend creates and starts a run | Not implemented | `marketworld init` initializes and starts a run before `marketworld serve` opens it. The HTTP service cannot provision a run or participant credentials. |
+| Local browser creates and starts one run | Implemented in the current worktree; not part of the cited CI snapshot | `marketworld preview --output PATH` provides same-origin single-run creation, simulation advance, and status/results. This is trusted-local functionality, not a hosted or multi-run control plane. |
 | Multiple concurrent or queued runs | Not implemented | One process, one writer, one database and one run per service. |
 | Public or untrusted entrant isolation | Not implemented | Loopback and trusted local processes only; there is no OS sandbox or hard process/disk quota. |
 | Million-action storage/recovery certification | Not passed | See the [next-stage baseline audit](NEXT_STAGE_BASELINE.md); 100k screening and old million-scale reports do not certify the current storage branch. |
 
-The Preview is suitable for trusted local evaluation of a pre-initialized single run. It is not a complete frontend-managed Benchmark release: run creation/start from the frontend, public session security, multi-run management, full historical reports and contestant isolation remain release blockers for that broader product claim. A create route cannot safely be bolted onto the current app: startup already holds the run's exclusive SQLite writer, while `marketworld init` returns participant tokens once and stores only token digests. A local browser control surface needs a serialized lifecycle manager, idempotent credential handoff, and same-origin/CSRF protections before it can own creation and startup.
+The Preview is suitable for trusted local evaluation of one run. `marketworld serve --database PATH` opens a pre-initialized run with its optional Bearer-protected operator API; `marketworld preview --output PATH` can create one run through the local browser UI. The Preview implementation holds a per-target service lock, uses the existing V10 gateway/SQLite writer, and provides a short-lived same-origin session with CSRF checks. This remains a development slice, not a complete frontend-managed Benchmark release: multi-run management, remote user/session security, full historical reports and contestant isolation remain outside its scope. The cited CI snapshot above predates the browser-created run path; it does not certify this newer implementation.
+
+```bash
+marketworld preview --output runtime/local-preview.sqlite3
+```
+
+The command prints the loopback page address and a separate one-time capability, binds to `127.0.0.1` with one worker, disables Uvicorn access logging, and holds its path lock for the service lifetime. It accepts an empty output path or a database created through Preview; it refuses to adopt an ordinary V10 database without the Preview request marker. The browser exchanges the pasted capability for a two-hour HttpOnly/SameSite Strict session; after refresh it recovers that session and rotates CSRF. Participant tokens are generated in the browser, returned from the create request, and stored in SQLite only as hashes. The page can advance to a target tick and fetch completed metrics. See the [frontend integration contract](frontend-integration.md#local-browser-preview) for exact routes and limits.
 
 ## One-command demo
 
@@ -42,7 +48,7 @@ Expected artifacts include:
 - `evidence-summary.json`: chain head, integrity result, recovery fingerprint, and fill reconciliation;
 - `lifecycle.json`: last completed or failed phase, updated atomically.
 
-Participant and operator tokens exist only in process memory and are not written to the output bundle. Agent transcripts are participant-scoped; they do not include the other participant's order identifiers or credentials. The bundle still contains the complete scenario/manifest, metrics, global trade identifiers and evidence fingerprints. Treat the database and all run artifacts as operator-private evidence; do not send them to competing Agents or publish them as participant data.
+For the one-command Demo, participant and operator tokens exist only in process memory and are not written to the output bundle. The separate browser Preview prints its one-time bootstrap capability to the trusted CLI and keeps participant token strings only in page memory for manual copying; reloading the page clears them. Its SQLite file stores token hashes, not token strings. Agent transcripts are participant-scoped; they do not include the other participant's order identifiers or credentials. The Demo bundle still contains the complete scenario/manifest, metrics, global trade identifiers and evidence fingerprints. Treat the database and all run artifacts as operator-private evidence; do not send them to competing Agents or publish them as participant data.
 
 ## HTTP and SDK contract
 
@@ -54,9 +60,9 @@ Successfully accepted order IDs are unique across the whole run and remain reser
 
 The participant views also retain global `trade_id` ordinals and run-wide timeline cursors. Their gaps can reveal approximate market-wide activity; omitting counterpart IDs does not make all trading metadata private. See the [SDK contract](entrant-sdk.md) and [frontend integration contract](frontend-integration.md) for the exact fields and limitations.
 
-Participant authentication and operator authentication are separate. Operator paths remain documented in OpenAPI, but return `404 operator_api_disabled` if no operator token is configured. Do not place operator credentials in browser code. The supported service binds to loopback, uses one process and one worker, and serves one run.
+Participant authentication and local-operator authentication are separate. `marketworld serve` keeps its optional operator Bearer token for existing-run controls; the Preview browser does not receive that credential and uses its same-origin local session instead. Operator paths remain documented in OpenAPI, but return `404 operator_api_disabled` if no operator token is configured. The supported CLI service binds to loopback, uses one process and one worker, and serves one run.
 
-The single-run API does not provide a Run Registry, batch-plan endpoints, browser login, SSE/WebSocket updates, remote session management, public results, or leaderboard. These remain product work, not Preview features hidden behind placeholder endpoints.
+The single-run API does not provide a Run Registry, batch-plan endpoints, user accounts or role management, remote browser sessions, SSE/WebSocket updates, public results, or leaderboard. The Preview session controls one trusted local run only; it is not an OS sandbox or a remote-access policy. These remain product work, not features hidden behind placeholder endpoints.
 
 ## Local batch controls
 

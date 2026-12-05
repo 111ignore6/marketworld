@@ -46,6 +46,7 @@ from marketworld.storage.sqlite import (
 )
 from marketworld.storage.stage_profile import profile_stage
 from marketworld.storage.wire_schema import TRADES
+from marketworld.tokens import is_base64url_token
 
 logger = logging.getLogger(__name__)
 
@@ -254,14 +255,18 @@ class RunManager:
         cash_minor: int = 0,
         positions: dict[str, int] | None = None,
         scopes: tuple[str, ...] = (OBSERVATION_SCOPE, TRADING_SCOPE),
+        *,
+        participant_token: str | None = None,
     ) -> str:
         with self._lock:
             run = self._run_for(run_id)
             allowed = {self.OBSERVATION_SCOPE, self.TRADING_SCOPE}
             if not scopes or not set(scopes).issubset(allowed):
                 raise ValueError("participant scopes are invalid")
+            token = token_urlsafe(32) if participant_token is None else participant_token
+            if not is_base64url_token(token):
+                raise ValueError("participant token must be a base64url random token")
             run.register_participant(participant_id, cash_minor, positions)
-            token = token_urlsafe(32)
             digest = sha256(token.encode("utf-8")).digest()
             if self._store is not None:
                 try:

@@ -215,7 +215,7 @@ Incremental sealing now supports block-local reclaim (reuse_pages=True default) 
 
 ### Independent experimental hybrid append authority
 
-`storage/hybrid_writer.open_hybrid_manager(path)` is a context-managed operator-only single-existing-run candidate session. Recover using the original RunManager in one query-only snapshot, clear snapshot caches on transaction exit, then reuse canonical SQLiteStore append/receipt/checkpoint logic. The committed head is read from runs and checked against the latest hot row or sealed prefix anchor, so fully sealed history can be followed by fresh writes. Storage idempotency probe is now overridable; writer repeats exact cross-tier identity lookup inside BEGIN IMMEDIATE even when the gateway already checked it (hot UNIQUE alone cannot enforce sealed uniqueness). Existing V8 fast path stays unchanged. Private fill feed projects sealed and hot fills with the original cursor bounds. DELETE journal/FULL sync deliberately conservative, no writer throughput promotion. Existing run only; create V8 seed and build candidate explicitly. A cooperative .writer-lock directory is not an OS-wide exclusive write lock: exclude external raw SQLite, replica sync, incremental sealing and all other mutators; do not break stale lock until prior process is stopped. No untrusted-file or power-loss certification.
+`storage/hybrid_writer.open_hybrid_manager(path)` is a context-managed operator-only single-existing-run candidate session. Recover using the original RunManager in one query-only snapshot, clear snapshot caches on transaction exit, then reuse canonical SQLiteStore append/receipt/checkpoint logic. The committed head is read from runs and checked against the latest hot row or sealed prefix anchor, so fully sealed history can be followed by fresh writes. Storage idempotency probe is now overridable; writer repeats exact cross-tier identity lookup inside BEGIN IMMEDIATE even when the gateway already checked it (hot UNIQUE alone cannot enforce sealed uniqueness). Existing V8 fast path stays unchanged. Private fill feed projects sealed and hot fills with the original cursor bounds. DELETE journal/FULL sync deliberately conservative, no writer throughput promotion. Existing run only; create V8 seed and build candidate explicitly. The current `operator_lock` uses OS-backed `flock`/`msvcrt.locking` on stable per-user temporary lock files; process exit releases ownership, but the coordination files intentionally remain. These locks exclude cooperating V10/Hybrid writers, not raw SQLite, replica sync, incremental sealing or other tools that bypass the lock protocol. Do not unlink or replace a lock file while any process may hold it open. No untrusted-file or power-loss certification.
 
 `seal_hybrid_hot(path, run_id, through_sequence=..., block_rows=..., codec=...)` independently seals candidate hot history without original source: separate offline session, full semantic recovery, BEGIN IMMEDIATE, original full chain/locator verification, encode next hot block anchored to sealed prefix with bounded byte/row checks and exact codec roundtrip, add locators, delete only certified rows, update prefix, final full chain/locator/integrity/FK and unchanged head verification before commit. Reuse released pages block-by-block. Any exception rolls back. No VACUUM or copy; no concurrent in-session sealing or delta-only validation. Test moves original source aside, writes/cancels/polls/checkpoints/restarts, seals and repeats, rehydrates; separate injected fault after hot deletion verifies rollback. 375 default tests passed. Experimental API not production default.
 
@@ -650,15 +650,25 @@ are used instead of auto-checkpointing in this first service integration.
 
 Operate one process, one worker, no reload, on loopback; this is not a
 publicly hardened multi-tenant service. Exclude external writers and file
-replacement. Cooperating lock directories can survive abrupt process death;
-operator must confirm no live writer and recover before removing a stale
-lock. Stop the service before offline seal/export. Direct V10 creation,
-service-owned sealing/anchor publication, multi-run orchestration, background
-maintenance, HTTP batching, admission scheduling, TLS, rate limits, request
-size limits and operator token rotation are not implemented here. Neither
-new compact sidecars nor Rust are required or made authoritative by the HTTP
-adapter. To resume a V8 service, explicitly set MARKETWORLD_BACKEND=v8 and
-point MARKETWORLD_DATABASE_PATH at the correct V8 file.
+replacement. The V10 writer uses OS-managed locks on stable files in a private
+per-user temporary directory; lock files remain after shutdown, while the OS
+releases ownership when the process exits. Do not remove or replace these
+files while a process may hold or wait on them. Stop the service before
+offline seal/export. `marketworld serve --database PATH` still opens an
+existing run and does not expose HTTP creation. The separate
+`marketworld preview --output PATH` local path can create and start one run;
+it holds a second path-level OS lock for the Preview lifetime, including
+before its database exists, then owns the ordinary V10 writer lock after
+creation. This single-run local control path uses the existing V10 gateway
+and SQLite store; it does not add multi-run orchestration, remote sessions,
+or a public service. Service-owned sealing/anchor publication, background
+maintenance, TLS, general rate limits, a global HTTP request quota and
+operator-token rotation remain outside this adapter. Preview's local control
+JSON bodies have their own bounded-size validation; that is not a quota for
+the participant API. Neither new compact sidecars nor Rust are required or
+made authoritative by the HTTP adapter. To resume a V8 service, explicitly
+set MARKETWORLD_BACKEND=v8 and point MARKETWORLD_DATABASE_PATH at the correct
+V8 file.
 
 The real-candidate regressions cover authorization separation, matching,
 idempotent retry/conflict, private order/fills/receipts, pause/resume/advance,

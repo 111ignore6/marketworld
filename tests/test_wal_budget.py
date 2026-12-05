@@ -78,12 +78,11 @@ with lab_writer(Path(data["path"]), data["run"], 256) as writer:
     assert result.returncode == 73, result.stderr
     assert path.with_name(path.name + "-wal").exists()
     assert recover_hybrid(path) == expected
-    # Explicit cleanup of a disposable lab file, after the only child has exited.
-    # Do not auto-remove lock directories or WAL sidecars in the normal service.
+    # The child's operator lock is released by the OS on process exit. The WAL
+    # sidecars below are cleaned through SQLite's explicit checkpoint path.
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
         assert db.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
-    path.with_name(path.name + ".writer-lock").rmdir()
     with open_group_writer(path, RUN) as writer:
         assert writer.commit((ask, bid)) == receipts
         assert writer._store.action_record(RUN, "buyer", "uncommitted") is None

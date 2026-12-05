@@ -29,6 +29,7 @@ from marketworld.storage.incremental_anchor import (
     encode_anchor,
 )
 from marketworld.storage.kway_locator_store import persist_kway_locator
+from marketworld.storage.operator_lock import operator_lock
 from marketworld.storage.prepared_seal import PreparedSeal, admit_prepared, verify_prepared_block
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
@@ -588,19 +589,12 @@ class _HybridWriteStore(_HybridReadStore):
 @contextmanager
 def _operator_store(path: Path) -> Iterator[_HybridWriteStore]:
     path = path.resolve(strict=True)
-    lock = path.with_name(path.name + ".writer-lock")
-    try:
-        lock.mkdir()
-    except FileExistsError as exc:
-        raise StorageError("hybrid candidate writer lock exists") from exc
-    try:
+    with operator_lock(path):
         store = _HybridWriteStore(path)
         try:
             yield store
         finally:
             store.close()
-    finally:
-        lock.rmdir()
 
 
 @contextmanager

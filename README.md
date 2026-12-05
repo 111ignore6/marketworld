@@ -10,7 +10,7 @@ Participants may use any internal architecture, tools, Harnesses, or sub-agents.
 
 **Storage certification remains separate and incomplete.** V8 remains the correctness/performance reference; V10 is the active Preview backend, not a release-certified format. V14 and V16 remain candidates. The 100k screen has cells that miss the 80% file-family target, and the earlier million finalist run is incomplete with one workspace above 1 GB. The [next-stage baseline](docs/NEXT_STAGE_BASELINE.md) records the latest cross-run audit; the [phase audit](docs/marketworld-phase-audit-2026-12-04.md) is an earlier snapshot. This Preview work does not change those results or promote a storage format.
 
-The Preview's one-command demo runs every Agent decision round in the full logical scenario through the public loopback HTTP service. It then stops the service, independently verifies and recovers the SQLite evidence, restarts the service, and compares the recovered participant-visible results. Tokens are generated in memory and are not written to the output bundle. A frontend cannot yet create or start a run; a trusted operator initializes it with the CLI first. Batch runs remain trusted local processes; sampled resource figures are observations, not quotas. This is a development Preview, not a hosted competition or a security sandbox. See [release readiness](docs/BACKEND_RELEASE_READINESS.md), [Preview operation](docs/backend-preview.md), and the [storage attribution report](docs/storage-attribution-focus-2026-12-04.md) for current scope and evidence.
+The one-command `marketworld demo` runs every Agent decision round in the full logical scenario through the public loopback HTTP service. It then stops the service, independently verifies and recovers the SQLite evidence, restarts the service, and compares the recovered participant-visible results. Demo tokens are generated in memory and are not written to the output bundle. Separately, `marketworld preview` provides a minimal local browser flow to create and start one run, advance its clock, and read completed metrics. Batch runs remain trusted local processes; sampled resource figures are observations, not quotas. These are development Preview tools, not a hosted competition or a security sandbox. See [release readiness](docs/BACKEND_RELEASE_READINESS.md), [Preview operation](docs/backend-preview.md), and the [storage attribution report](docs/storage-attribution-focus-2026-12-04.md) for current scope and evidence.
 
 ## Historical engineering status snapshot (earlier 2026-12-04; superseded)
 
@@ -41,9 +41,9 @@ Implemented backend foundations:
 - Semantic replay verification of full action receipts and transition results.
 - Record-before-apply lifecycle commands and last-committed-prefix recovery on unexpected execution failure.
 
-The operator UI, full scenario library, certified scoring policy, large-scale archive certification, and leaderboard are not yet complete. The 30-day/one-hour performance target remains a measured target, not a claimed result.
+The general operator UI, full scenario library, certified scoring policy, large-scale archive certification, and leaderboard are not yet complete. The local browser Preview is limited to one trusted run. The 30-day/one-hour performance target remains a measured target, not a claimed result.
 
-## Quick start: local Backend Preview
+## Quick start: deterministic local demo
 
 Requires Python 3.12. Install the project and run the self-contained demo:
 
@@ -55,6 +55,18 @@ marketworld demo --output runtime/backend-preview
 The output directory must not already exist. The command starts one local V10 HTTP service on an ephemeral loopback port and connects two separate `MarketWorldClient` instances through the participant API. The runner retains the scenario manifest, per-Agent JSONL transcripts, lifecycle and metric reports, and the SQLite database. It performs an independent recovery and SQLite integrity check before restarting the service and comparing the recovered results. Review `manifest.json`, `report.json`, and `agents/` under the output directory. On failure, the command retains diagnostic artifacts in the new output directory. The demo is deterministic and local; it does not launch untrusted Agent code or expose a remote service.
 
 The demo executes all configured HTTP decision rounds, advances the logical clock across the full duration, and dispatches every scheduled event. Its output records the complete round schedule.
+
+## Quick start: browser-managed local Preview
+
+To create and control one local run from a browser, use the separate Preview command:
+
+```bash
+marketworld preview --output runtime/local-preview.sqlite3
+```
+
+The command binds to `127.0.0.1:8000` by default, prints the page address and a separate one-time capability, disables Uvicorn access logging, and holds a per-target Preview lock for the service lifetime. Open the printed `/local` page, paste the capability, edit the manifest, and create the run. The page generates participant tokens with the browser CSPRNG, keeps them in memory, and displays them for trusted local Agents. It can refresh status, advance the logical clock, and read metrics after completion; it does not expose the long-lived `marketworld serve` operator token.
+
+Preview uses a two-hour in-memory local session in an HttpOnly, SameSite Strict cookie. A page refresh recovers that session and rotates its CSRF token; after expiry or service restart, restart Preview and paste the new capability. Preview accepts an empty output path or a database previously created by this Preview flow; it refuses to adopt an ordinary V10 database without local-control metadata. It and the existing participant API use the same V10 gateway and SQLite writer. This flow is for trusted local processes and does not sandbox Agent code. For an already initialized run with the separate Bearer-protected operator API, continue using `marketworld serve --database PATH` as described below. See the [frontend integration contract](docs/frontend-integration.md#local-browser-preview).
 
 ## Manual single-run service setup
 
@@ -95,7 +107,7 @@ requests use the existing v1 HTTP protocol; operator requests use the separate
 token for status, advance, pause/resume, checkpoint, seal and evaluation.
 Operator routes are disabled without an operator token.
 
-Normal CLI commands: `init`, `serve`, `inspect`, `verify`, `checkpoint`,
+Normal CLI commands: `init`, `serve`, `preview`, `inspect`, `verify`, `checkpoint`,
 `seal`, `build` (explicit V8 import) and `export-v8`. Offline modifying
 commands require the server to be stopped. Online `POST /api/v1/operator/seal`
 seals the committed head in the live session without copying the database.

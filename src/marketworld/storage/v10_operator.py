@@ -34,6 +34,12 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     serve = commands.add_parser("serve", help="serve a verified V10 experiment on loopback")
     serve.add_argument("--database", type=Path, required=True)
     serve.add_argument("--port", type=int, default=8000, metavar="PORT")
+    preview = commands.add_parser(
+        "preview", help="start a local browser preview with one-time bootstrap",
+    )
+    preview.add_argument("--output", type=Path, required=True, help="single-run V10 database path")
+    preview.add_argument("--port", type=int, default=8000, metavar="PORT")
+    preview.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="deflate")
     demo = commands.add_parser(
         "demo", help="run two reference Agents through a local V10 HTTP service",
     )
@@ -228,6 +234,30 @@ def main(argv: Sequence[str] | None = None) -> None:
 
             uvicorn.run(create_app(v10_path=args.database), host="127.0.0.1",
                         port=args.port, workers=1)
+            return
+        if args.v10_command == "preview":
+            if not 1 <= args.port <= 65535:
+                parser.error("port must be between 1 and 65535")
+            from secrets import token_urlsafe
+
+            import uvicorn
+
+            from marketworld.api.app import create_app
+            from marketworld.api.local_control import LocalControlAuthority
+            from marketworld.api.local_run_backend import LocalRunBackend
+
+            capability = token_urlsafe(32)
+            host = f"127.0.0.1:{args.port}"
+            app = create_app(
+                local_control_backend=LocalRunBackend(args.output, codec=args.codec),
+                local_bootstrap_capability=capability,
+                local_control_authority=LocalControlAuthority(host, f"http://{host}"),
+            )
+            print(f"MarketWorld Local Preview: http://{host}/local", flush=True)
+            print(f"One-time local capability: {capability}", flush=True)
+            uvicorn.run(
+                app, host="127.0.0.1", port=args.port, workers=1, access_log=False,
+            )
             return
         print(json.dumps(execute_v10(args), indent=2, ensure_ascii=False))
     except Exception as exc:

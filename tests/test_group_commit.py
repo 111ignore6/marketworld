@@ -167,8 +167,7 @@ with open_group_writer(Path(path), "group") as writer:
         timeout=30, check=False, capture_output=True,
     )
     assert result.returncode == (72 if after_commit else 71), result.stderr
-    # The child is known to have exited. Simulate explicit stale-lock recovery.
-    path.with_name(path.name + ".writer-lock").rmdir()
+    # The kernel releases the operator lock when the child exits abruptly.
     with open_hybrid_manager(path) as manager:
         principal = manager.authenticate(RUN, buyer)
         page = manager.fills(principal)
