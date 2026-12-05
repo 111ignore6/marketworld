@@ -67,16 +67,32 @@ def test_online_million_gates_enforce_workspace_limit() -> None:
 
     assert _certification_gates(
         v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        stage_peak_rss_bytes=(100,) * 13,
         million_scale=True,
     )["sampled_workspace_peak_le_1gb"] is True
     assert _certification_gates(
         v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        stage_peak_rss_bytes=(100,) * 13,
         million_scale=True,
     )["v10_online_file_family_le_20pct_of_v8"] is True
     assert _certification_gates(
+        v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        stage_peak_rss_bytes=(100,) * 13,
+        million_scale=True,
+    )["all_worker_stage_peak_rss_available"] is True
+    assert _certification_gates(
         v8_bytes=1000, arms=arms, peak_workspace=1_000_000_001,
+        stage_peak_rss_bytes=(100,) * 13,
         million_scale=True,
     )["sampled_workspace_peak_le_1gb"] is False
+    assert _certification_gates(
+        v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        stage_peak_rss_bytes=(100,) * 12 + (None,), million_scale=True,
+    )["all_worker_stage_peak_rss_available"] is False
+    assert _certification_gates(
+        v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        stage_peak_rss_bytes=(100,) * 12, million_scale=True,
+    )["all_worker_stage_peak_rss_available"] is False
 
 
 def test_online_million_gates_require_eighty_percent_reduction() -> None:
@@ -115,6 +131,7 @@ def test_online_million_gates_require_eighty_percent_reduction() -> None:
 
     gates = _certification_gates(
         v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        stage_peak_rss_bytes=(100,) * 13,
         million_scale=True,
     )
 
@@ -142,6 +159,7 @@ def test_online_million_finalist_pair_keeps_per_candidate_gates() -> None:
 
     gates = _certification_gates(
         v8_bytes=1000, arms=arms, peak_workspace=1_000_000_000,
+        stage_peak_rss_bytes=(100,) * 5,
         million_scale=True,
     )
 
@@ -154,7 +172,56 @@ def test_online_million_finalist_pair_keeps_per_candidate_gates() -> None:
         "v16_exact_evidence_equivalence": False,
         "v8_source_unchanged_during_audit": True,
         "sampled_workspace_peak_le_1gb": True,
+        "all_worker_stage_peak_rss_available": True,
     }
+
+
+def test_online_million_rss_gate_accepts_actual_worker_stage_counts() -> None:
+    def arm() -> dict[str, object]:
+        return {
+            "retained_file_family_bytes": 100,
+            "exact_independent_v8_state_match": True,
+            "source_bytes_unchanged": True,
+        }
+
+    full_arms = {
+        name: arm() for name in ("v10", "v11", "v13", "v14", "v15", "v16")
+    }
+    finalist_arms = {name: arm() for name in ("v14", "v16")}
+
+    for arms, worker_stage_count in ((full_arms, 13), (finalist_arms, 5)):
+        gates = _certification_gates(
+            v8_bytes=1000,
+            arms=arms,
+            peak_workspace=1_000,
+            stage_peak_rss_bytes=(100,) * worker_stage_count,
+            million_scale=True,
+        )
+        assert gates["all_worker_stage_peak_rss_available"] is True
+
+
+@pytest.mark.parametrize("invalid_peak", [None, 0, -1, 1.5, True])
+def test_online_million_rss_gate_rejects_invalid_stage_values(
+    invalid_peak: object,
+) -> None:
+    arms = {
+        "v14": {
+            "retained_file_family_bytes": 100,
+            "exact_independent_v8_state_match": True,
+            "exact_raw_evidence_match": True,
+            "source_bytes_unchanged": True,
+        }
+    }
+
+    gates = _certification_gates(
+        v8_bytes=1000,
+        arms=arms,
+        peak_workspace=1_000,
+        stage_peak_rss_bytes=(100, 100, invalid_peak),
+        million_scale=True,
+    )
+
+    assert gates["all_worker_stage_peak_rss_available"] is False
 
 
 def test_million_finalist_mode_is_explicit_and_exactly_v14_v16() -> None:
@@ -409,6 +476,7 @@ def test_online_storage_candidates_full_prefix_seal_matches_v8(
         "sqlite_write",
         "sqlite_commit_sync",
         "hash_verification",
+        "journal_source_apply",
         "integrity_check",
         "foreign_key_check",
         "independent_recovery",

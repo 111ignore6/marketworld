@@ -267,7 +267,7 @@ def _same_business_evidence_except_checkpoint_encoding(
 
 def _certification_gates(
     *, v8_bytes: int, arms: dict[str, dict[str, Any]], peak_workspace: int,
-    million_scale: bool,
+    stage_peak_rss_bytes: Sequence[object], million_scale: bool,
 ) -> dict[str, bool]:
     if not million_scale:
         return {}
@@ -295,6 +295,11 @@ def _certification_gates(
     )
     gates["sampled_workspace_peak_le_1gb"] = (
         peak_workspace <= MAX_SAMPLED_WORKSPACE_BYTES
+    )
+    # One generator stage plus an online/independent-verify pair per arm.
+    gates["all_worker_stage_peak_rss_available"] = (
+        len(stage_peak_rss_bytes) == 1 + 2 * len(arms)
+        and all(type(value) is int and value > 0 for value in stage_peak_rss_bytes)
     )
     return gates
 
@@ -1263,6 +1268,9 @@ def certify(
     )
     gates = _certification_gates(
         v8_bytes=v8_bytes, arms=arms, peak_workspace=peak_workspace,
+        stage_peak_rss_bytes=tuple(
+            stage["peak_rss_bytes"] for stage in stages.values()
+        ),
         million_scale=million_scale,
     )
     v8_storage_diagnostics = storage_diagnostics(root / "v8.sqlite3")
@@ -1305,7 +1313,9 @@ def certify(
                 "nested stage durations overlap; CPU is current-thread time"
             ),
             "resource_peak_semantics": (
-                "sampled lower bound; short-lived peaks may fall between samples"
+                "stage peak_rss_bytes is the worker process high-water mark (Windows "
+                "peak working set equivalent); nested sampled_peak_rss_bytes and "
+                "sampled_workspace_peak_bytes are interval-sampled lower bounds"
             ),
         },
         "workload": {
@@ -1363,7 +1373,11 @@ def certify(
             "Million-action gates are generated for exactly the selected arms. Every "
             "selected candidate must reduce the complete V8 file family by at least "
             "80%, recover independently to the exact state, preserve source bytes, "
-            "and keep sampled workspace <=1,000,000,000 bytes. The default mode "
+            "provide a nonzero worker-process peak RSS high-water value for every stage, "
+            "and keep sampled workspace <=1,000,000,000 bytes. RSS availability is "
+            "gated without an arbitrary memory ceiling; nested RSS/workspace samples "
+            "and workspace totals are lower bounds. "
+            "The default mode "
             "selects all six historical arms; explicit finalist-pair mode selects "
             "exactly V14 and V16 for same-source certification.",
             "V13 stores appendable binary-carry locator segments in the same SQLite "

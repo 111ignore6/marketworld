@@ -44,6 +44,7 @@ from marketworld.runs.experiment import (
 from marketworld.scenarios.events import ScenarioEvent, ScenarioEventRegistry
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.simulation.kernel import ScheduledEvent, SimulationKernel
+from marketworld.storage.stage_profile import profile_stage
 
 CHECKPOINT_SCHEMA_VERSION = 1
 DEFAULT_CHECKPOINT_INTERVAL_EVENTS = 1_000
@@ -363,38 +364,46 @@ def _restore_ledger(
             data.get("journal_digest"), "ledger.journal_digest"
         )
         journal_digest = _JournalDigest()
-        for offset, entry in enumerate(journal_source):
-            entry_index = offset + 1
-            if not isinstance(entry, JournalEntry):
-                raise CheckpointError("journal reconstruction source returned an invalid entry")
-            if entry.entry_id != f"J{entry_index:012d}":
-                raise CheckpointError("reconstructed journal sequence is not contiguous")
-            if entry.reason not in {"account_opening", "trade_settlement"}:
-                raise CheckpointError("reconstructed journal contains an unknown reason")
-            externalized_postings = list(entry.postings)
-            if not externalized_postings:
-                raise CheckpointError("reconstructed journal entry has no postings")
-            for externalized_posting in externalized_postings:
-                if externalized_posting.account_id not in accounts:
+        # This measures lazy history-source iteration plus entry/posting
+        # validation and compact-journal appends. Final digest acceptance and
+        # account reconciliation occur after this loop and are outside the stage.
+        with profile_stage("journal_source_apply"):
+            for offset, entry in enumerate(journal_source):
+                entry_index = offset + 1
+                if not isinstance(entry, JournalEntry):
                     raise CheckpointError(
-                        f"journal references unknown account {externalized_posting.account_id}"
+                        "journal reconstruction source returned an invalid entry"
                     )
-                if externalized_posting.asset != "CASH" and not (
-                    externalized_posting.asset.startswith("POSITION:")
-                    and externalized_posting.asset.removeprefix("POSITION:") in instrument_ids
-                ):
-                    raise CheckpointError(
-                        f"journal references unknown asset {externalized_posting.asset}"
-                    )
-                journal_balances[
-                    (externalized_posting.account_id, externalized_posting.asset)
-                ] += externalized_posting.delta
-            try:
-                PortfolioLedger._validate_balanced(externalized_postings)
-            except RuntimeError as exc:
-                raise CheckpointError("journal contains an unbalanced entry") from exc
-            journal.append(entry)
-            journal_digest.append(entry)
+                if entry.entry_id != f"J{entry_index:012d}":
+                    raise CheckpointError("reconstructed journal sequence is not contiguous")
+                if entry.reason not in {"account_opening", "trade_settlement"}:
+                    raise CheckpointError("reconstructed journal contains an unknown reason")
+                externalized_postings = list(entry.postings)
+                if not externalized_postings:
+                    raise CheckpointError("reconstructed journal entry has no postings")
+                for externalized_posting in externalized_postings:
+                    if externalized_posting.account_id not in accounts:
+                        raise CheckpointError(
+                            "journal references unknown account "
+                            f"{externalized_posting.account_id}"
+                        )
+                    if externalized_posting.asset != "CASH" and not (
+                        externalized_posting.asset.startswith("POSITION:")
+                        and externalized_posting.asset.removeprefix("POSITION:")
+                        in instrument_ids
+                    ):
+                        raise CheckpointError(
+                            f"journal references unknown asset {externalized_posting.asset}"
+                        )
+                    journal_balances[
+                        (externalized_posting.account_id, externalized_posting.asset)
+                    ] += externalized_posting.delta
+                try:
+                    PortfolioLedger._validate_balanced(externalized_postings)
+                except RuntimeError as exc:
+                    raise CheckpointError("journal contains an unbalanced entry") from exc
+                journal.append(entry)
+                journal_digest.append(entry)
         if journal_digest.hexdigest() != expected_journal_digest:
             raise CheckpointError("reconstructed journal fingerprint does not match checkpoint")
         journal._adopt_verified_digest(journal_digest)

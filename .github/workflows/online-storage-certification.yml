@@ -295,6 +295,12 @@ jobs:
                           raise SystemExit(f"{codec}/{profile} failed raw evidence comparison")
                       if report["source_bytes_unchanged"] is not True:
                           raise SystemExit(f"{codec}/{profile} changed its V8 source")
+                      if report["million_action_scale"] and report.get("gates", {}).get(
+                          "all_worker_stage_peak_rss_available"
+                      ) is not True:
+                          raise SystemExit(
+                              f"{codec}/{profile} lacks process peak RSS for every stage"
+                          )
                       if report["million_action_scale"] and not all(report["gates"].values()):
                           raise SystemExit(f"{codec}/{profile} failed million-action gates")
                       if report["million_action_scale"]:
