@@ -259,21 +259,49 @@ def test_million_api_requires_a_github_token_before_creating_workdir(
     assert not workdir.exists()
 
 
+def test_million_api_rejects_missing_github_branch_before_screen_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workdir = tmp_path / "million-without-branch"
+    monkeypatch.setenv("GITHUB_REPOSITORY", "111ignore6/marketworld")
+    monkeypatch.setenv("GITHUB_SHA", "current-sha")
+    monkeypatch.delenv("GITHUB_REF_NAME", raising=False)
+    monkeypatch.setattr(
+        certification_request,
+        "validate_screen_run",
+        lambda *_args, **_kwargs: pytest.fail("missing branch must fail before validation"),
+    )
+
+    with pytest.raises(ValueError, match="repository, SHA and branch"):
+        certify(
+            workdir,
+            pairs=500_000,
+            arm_names=("v14", "v16"),
+            finalist_pair=True,
+            screen_run_id="12345",
+            screen_validation_token="explicit-test-token",
+        )
+
+    assert not workdir.exists()
+
+
 def test_million_api_validates_screen_before_creating_workdir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     workdir = tmp_path / "million-with-rejected-screen"
     monkeypatch.setenv("GITHUB_REPOSITORY", "111ignore6/marketworld")
     monkeypatch.setenv("GITHUB_SHA", "current-sha")
+    monkeypatch.setenv("GITHUB_REF_NAME", "work/next-stage-observatory")
     validation_calls: list[tuple[str, str]] = []
 
     def reject_screen(
         request: certification_request.CertificationRequest, *, repository: str,
-        token: str, current_sha: str, repository_root: Path,
+        token: str, current_sha: str, current_branch: str, repository_root: Path,
     ) -> certification_request.ValidatedScreenRun:
         validation_calls.append((request.screen_run_id, token))
         assert repository == "111ignore6/marketworld"
         assert current_sha == "current-sha"
+        assert current_branch == "work/next-stage-observatory"
         assert repository_root == Path.cwd()
         assert not workdir.exists()
         raise ValueError("referenced screen run rejected")

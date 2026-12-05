@@ -1168,8 +1168,11 @@ def certify(
             )
         repository = os.environ.get("GITHUB_REPOSITORY")
         current_sha = os.environ.get("GITHUB_SHA")
-        if not repository or not current_sha:
-            raise ValueError("million-action certification requires its GitHub repository and SHA")
+        current_branch = os.environ.get("GITHUB_REF_NAME")
+        if not repository or not current_sha or not current_branch:
+            raise ValueError(
+                "million-action certification requires its GitHub repository, SHA and branch"
+            )
         request = parse_request(
             pairs=str(pairs),
             certification_mode=("finalist-pair" if finalist_pair else "all-arms"),
@@ -1181,6 +1184,7 @@ def certify(
             repository=repository,
             token=screen_validation_token,
             current_sha=current_sha,
+            current_branch=current_branch,
             repository_root=Path.cwd(),
         )
         validated_screen_run_id = screen_validation.run_id
