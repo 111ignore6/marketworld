@@ -548,6 +548,7 @@ def aggregate_platform_reports(reports: Sequence[dict[str, Any]]) -> dict[str, A
     return {
         "schema": "marketworld-v14-checkpoint-layout-pair-summary-v1",
         "benchmark_source_sha": linux["benchmark_source_sha"],
+        "workflow_commit_sha": linux["workflow_commit_sha"],
         "request_id": linux["request_id"],
         "platforms": [linux, windows],
         "repeat_count_per_platform": 2,

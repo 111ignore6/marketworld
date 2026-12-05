@@ -428,6 +428,7 @@ def test_platform_aggregate_rebuilds_each_comparison_projection() -> None:
         [platform_summary("Linux test"), platform_summary("Windows test")]
     )
     assert valid["sample_count"] == 4
+    assert valid["workflow_commit_sha"] == WORKFLOW_SHA
 
     tampered = platform_summary("Windows test")
     tampered["comparisons"][1]["delta_lab_minus_default"]["online_seal_seconds"] += 1
