@@ -94,10 +94,12 @@ def test_operator_lock_keeps_database_file_family_clean_and_refuses_legacy_marke
 
 def test_operator_lock_identity_normalizes_path_and_windows_case(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     database = tmp_path / "run.sqlite3"
     database.touch()
-    relative = Path(os.path.relpath(database, Path.cwd()))
+    monkeypatch.chdir(tmp_path)
+    relative = Path("./run.sqlite3")
     assert _lock_path(database) == _lock_path(relative)
     if os.name == "nt":
         case_variant = Path(str(database).swapcase())
