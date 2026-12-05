@@ -680,8 +680,8 @@ def run_comparison(
         ).splitlines()
     except subprocess.CalledProcessError as exc:
         raise ValueError("cannot inspect files changed by the focused request commit") from exc
-    if changed != [".github/benchmark-requests/v14-checkpoint-layout-pair.json"]:
-        raise ValueError("focused request commit contains changes outside its dedicated marker")
+    if changed != [".github/benchmark-requests/v14-checkpoint-layout-cases.json"]:
+        raise ValueError("focused request commit contains changes outside its v2 cases marker")
     dirty = subprocess.check_output(
         ["git", "status", "--porcelain", "--untracked-files=no"],
         text=True,

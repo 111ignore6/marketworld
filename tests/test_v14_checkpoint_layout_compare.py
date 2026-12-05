@@ -536,6 +536,20 @@ def test_workflow_router_maps_empty_and_six_entry_case_matrices() -> None:
     )
     assert full_matrix_condition in workflow
     assert "marketworld-v14-checkpoint-layout-cases-request-v2" in workflow
+    push_paths = workflow.split("  workflow_dispatch:", maxsplit=1)[0]
+    legacy_marker = ".github/benchmark-requests/v14-checkpoint-layout-pair.json"
+    cases_marker = ".github/benchmark-requests/v14-checkpoint-layout-cases.json"
+    assert '".github/benchmark-requests/online-storage-workload-screen.txt"' in push_paths
+    assert f'"{cases_marker}"' in push_paths
+    assert legacy_marker not in push_paths
+    assert f'legacy_pair_marker = "{legacy_marker}"' in workflow
+    assert f'cases_marker = "{cases_marker}"' in workflow
+    assert "if legacy_pair_marker in changed and cases_marker not in changed:" in workflow
+    focused_path_guard = (
+        'if event_ref != "refs/heads/work/next-stage-observatory" '
+        "or changed != {cases_marker}:"
+    )
+    assert focused_path_guard in workflow
     expected_matrix = [
         {"os": os_name, **case}
         for case in paired.FOCUSED_CASES
@@ -570,7 +584,7 @@ def test_runner_binds_base_parent_and_rejects_dirty_tracked_checkout(
             "--name-only",
             BASE_SHA,
             WORKFLOW_SHA,
-        ): ".github/benchmark-requests/v14-checkpoint-layout-pair.json\n",
+        ): ".github/benchmark-requests/v14-checkpoint-layout-cases.json\n",
         ("git", "status", "--porcelain", "--untracked-files=no"): " M tracked.py\n",
     }
 
@@ -613,5 +627,40 @@ def test_runner_rejects_wrong_commit_parent_before_benchmark(
             first_layout_order="default-first",
             benchmark_source_sha=BASE_SHA,
             request_id=REQUEST_ID,
+        )
+    assert not root.exists()
+
+
+def test_runner_rejects_legacy_v1_marker_provenance_before_benchmark(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outputs = {
+        ("git", "rev-parse", "HEAD"): WORKFLOW_SHA,
+        ("git", "rev-parse", f"{WORKFLOW_SHA}^"): BASE_SHA,
+        (
+            "git",
+            "diff",
+            "--name-only",
+            BASE_SHA,
+            WORKFLOW_SHA,
+        ): ".github/benchmark-requests/v14-checkpoint-layout-pair.json\n",
+    }
+
+    def fake_check_output(args: list[str], **_kwargs: Any) -> str:
+        if tuple(args) not in outputs:
+            pytest.fail("legacy marker must be rejected before worktree or benchmark checks")
+        return outputs[tuple(args)]
+
+    monkeypatch.setenv("GITHUB_SHA", WORKFLOW_SHA)
+    monkeypatch.setattr(paired.subprocess, "check_output", fake_check_output)
+    root = tmp_path / "legacy-marker"
+    with pytest.raises(ValueError, match="v2 cases marker"):
+        paired.run_comparison(
+            root,
+            first_layout_order="default-first",
+            benchmark_source_sha=BASE_SHA,
+            request_id=REQUEST_ID,
+            case_id="long-cancel",
         )
     assert not root.exists()

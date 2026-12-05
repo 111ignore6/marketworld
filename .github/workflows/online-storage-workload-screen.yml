@@ -4,7 +4,8 @@ on:
     branches: ["work/storage-next", "work/next-stage-observatory"]
     paths:
       - ".github/benchmark-requests/online-storage-workload-screen.txt"
-      - ".github/benchmark-requests/v14-checkpoint-layout-pair.json"
+      # The v1 pair marker remains on disk but its push trigger is retired.
+      - ".github/benchmark-requests/v14-checkpoint-layout-cases.json"
   workflow_dispatch:
     inputs:
       checkpoint_layout:
@@ -75,16 +76,22 @@ jobs:
               ["git", "diff", "--name-only", before, event_sha], text=True,
           ).splitlines())
           full_marker = ".github/benchmark-requests/online-storage-workload-screen.txt"
-          pair_marker = ".github/benchmark-requests/v14-checkpoint-layout-pair.json"
-          if changed == {full_marker}:
-              output.write_text("mode=full\n", encoding="utf-8")
+          legacy_pair_marker = ".github/benchmark-requests/v14-checkpoint-layout-pair.json"
+          cases_marker = ".github/benchmark-requests/v14-checkpoint-layout-cases.json"
+          if full_marker in changed:
+              if changed != {full_marker}:
+                  raise SystemExit("full-screen marker must be the only changed path")
+              output.write_text("mode=full\ncases_json={\"include\":[]}\n", encoding="utf-8")
               raise SystemExit(0)
-          if pair_marker not in changed:
-              output.write_text("mode=none\n", encoding="utf-8")
+          if legacy_pair_marker in changed and cases_marker not in changed:
+              output.write_text("mode=none\ncases_json={\"include\":[]}\n", encoding="utf-8")
               raise SystemExit(0)
-          if event_ref != "refs/heads/work/next-stage-observatory" or changed != {pair_marker}:
-              raise SystemExit("focused request must change only its marker on the exact safe branch")
-          request = json.loads(Path(pair_marker).read_text(encoding="utf-8"))
+          if cases_marker not in changed:
+              output.write_text("mode=none\ncases_json={\"include\":[]}\n", encoding="utf-8")
+              raise SystemExit(0)
+          if event_ref != "refs/heads/work/next-stage-observatory" or changed != {cases_marker}:
+              raise SystemExit("focused request must change only its v2 marker on the exact safe branch")
+          request = json.loads(Path(cases_marker).read_text(encoding="utf-8"))
           expected = {
               "schema": "marketworld-v14-checkpoint-layout-cases-request-v2",
               "cases": [
