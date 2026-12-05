@@ -110,7 +110,8 @@ def _layout_arm(report: dict[str, Any], layout: str) -> dict[str, Any]:
     )
     reductions = _dict(report.get("file_family_reduction_percent_vs_v8"), "file family reductions")
     expected_reduction = 100.0 * (v8_bytes - retained) / v8_bytes
-    if not math.isclose(float(reductions.get("v14")), expected_reduction, rel_tol=0, abs_tol=1e-9):
+    actual_reduction = _finite(reductions.get("v14"), "V14 file-family reduction")
+    if not math.isclose(actual_reduction, expected_reduction, rel_tol=0, abs_tol=1e-9):
         raise ValueError("V14 file-family reduction percentage does not reconcile")
     _integer(report.get("sampled_workspace_peak_bytes"), "sampled_workspace_peak_bytes")
     if report["sampled_workspace_peak_bytes"] > 1_000_000_000:
