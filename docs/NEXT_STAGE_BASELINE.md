@@ -49,7 +49,7 @@ PR [#6](https://github.com/111ignore6/marketworld/pull/6) 是 draft/open，head=
 - 新增可信本地单 run 浏览器 Preview：`marketworld preview --output <目录>` 可创建并启动本地 run、读取当前状态/结果、恢复同一 run session；复用 V10 SQLite 网关。服务绑定 loopback，采用一次性 bootstrap capability、HttpOnly/SameSite Strict session cookie、CSRF 与 Host/Origin 校验、JSON body 上限、无访问日志；token 仅持久化摘要；跨进程 operator/writer 锁使用稳定的 per-user 临时文件。该切片仍限定可信本机操作者，不能外露到 `0.0.0.0`。
 - 本机定向测试：`tests/test_statistical_observatory.py`、`tests/test_observatory_report.py`、`tests/test_resource_growth.py`、`tests/test_hybrid_recovery.py` 共 **90 passed**；`python -m ruff check .` 和 `python -m mypy`（160 个 source files）通过，TOML、两个 CLI `--help` 通过。
 - 根目录已跟踪的旧汇总 `docs/online-storage-workload-screen-2026-12-04.json` 对应 run `47285505453`、SHA `a7dbd4ce`，本机分析得到 40 格；它与本报告中单独分析的 run #14 `47354746628`、SHA `874067fa` 不是同一份数据，不能混用指标。
-- 最新 CI #1157 已在推送后完成；本机没有重跑全套测试或大规模性能实验。本轮复核时 C 盘空闲约 24.7 GiB、D 盘约 81.6 GiB、可用物理内存约 1.31 GiB（总内存约 16 GiB）。`D:\Rust\rustup`、`D:\Rust\cargo` 与可选 Python 工具合计约 651 MiB；`D:\Rust\target` 为空，MarketWorld Rust 内核未在本机编译。一次本地 Python Demo 尝试在生成最终报告前因资源余量不足而中断，观察到约 1.22 GiB Working Set（不是峰值 RSS），所以不计作成功 Demo。为控制磁盘和内存，后续如需编译 Rust，使用 `D:\Rust` 下的独立 target、单构建任务，并先复核可用内存；当前 Windows/Linux CI 的 Preview Demo 与独立恢复已经通过。
+- 最新 CI #1157 已在推送后完成；本机没有重跑全套测试或大规模性能实验。本轮复核时 C 盘空闲约 24.7 GiB、D 盘约 81.6 GiB、可用物理内存约 1.31 GiB（总内存约 16 GiB）。`D:\Rust` 整棵目录约 665 MiB：其中 rustup、cargo 和可选 Python 工具约 651 MiB，下载缓存约 12 MiB、临时目录约 2 MiB；`D:\Rust\target` 为空，MarketWorld Rust 内核未在本机编译。工作树另有两份未跟踪性能实验数据，各约 40.6 MiB，以及未跟踪的 `uv.lock`；它们均未提交或删除。一次本地 Python Demo 尝试在生成最终报告前因资源余量不足而中断，观察到约 1.22 GiB Working Set（不是峰值 RSS），所以不计作成功 Demo。为控制磁盘和内存，后续如需编译 Rust，使用 `D:\Rust` 下的独立 target、单构建任务，并先复核可用内存；当前 Windows/Linux CI 的 Preview Demo 与独立恢复已经通过。
 
 ## 最近质量 CI 与专项工作流
 
