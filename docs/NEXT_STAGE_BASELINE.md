@@ -9,11 +9,12 @@
 
 1. GitHub 上的 `work/backend-preview` 以 `work/storage-next` 为基础，多 7 个提交；Storage Next 比远端 `main` 多 917 个提交。PR #6 仍是开放草稿，559 个提交、379 个文件，目标分支是 `work/timeline-layout-lab`。本阶段不合并 PR #6，也不改 `main`。
 2. 指定本地目录 `D:\aiuser\DeepSeekharness\benchmark\MarketWorld` 是另一份无法映射到 GitHub 历史的脏工作区：当前 `main` 为 `200c3b4`，有 14 个已修改文件和大量未跟踪实现、报告及测试；未配置 remote，本地 HEAD 和父提交均不在 GitHub。它已原样保留，不能把其中内容当成远端分支提交，也不能覆盖或整体移植。
-3. Backend Preview 的可运行垂直切片和 Windows/Linux 质量门已在远端分支验证。验收工作流 #1150 对代码提交 `3d3d147` 双平台通过；当前 `work/backend-preview` 的 `38560066` 只在该验证提交后增加了文档，未改变代码。Preview 仍是单实验服务，不能据此宣称已有多实验控制面或正式参赛环境。
+3. Backend Preview 已扩展为受信任本机使用的单 run 浏览器切片：可创建/启动 run、读取当前状态与结果并恢复 session；最新提交 `9e08c8f` 的质量工作流 #1157 在 Windows/Linux 均通过。它仍不是多实验控制面或正式参赛环境。
 4. 当前最有用的 100k 矩阵筛选是 run #14，代码 SHA `874067fa`，共 40 个配置单元、每单元每候选两次重复。V14 8-way 在 26/40 个单元达到相对 V8 文件族缩减 80% 的筛选线，V16 runless-row 为 16/40；V16 吞吐更高但文件族整体较大。两次重复不足以可靠估计运行间波动或作尾部性能认证。
 5. 更新的 run #17 在 `ed054af9` 上调度了 20 个 Ubuntu/Windows 矩阵 job，但其中 18 个因矩阵条件跳过测试和基准步骤；只有 Linux、Windows 的 long-ID/resting 专项实际运行，并产生检查点归因摘要。该实验中 V14 的 `lab-reservation-history-v1` 检查点候选把文件族压到 13,778,944 B（比 V8 少 80.93%）。V14 的候选 head hash 与 V8 不同，但语义比较和候选独立恢复通过；这仍不足以晋级格式。Windows 全流程最大 RSS 2.07 GB 来自 `generate-v8`，候选在线阶段的 V14/V16 峰值约为 436/565 MB；Linux 全流程最大 RSS 534 MB 来自 `online-v16`。
-6. 第一优先级应从 Locator 转向检查点恢复与真实资源归因。本阶段已实现离线统计报告 CLI 与资源增长模型 CLI，并对 #14 做了旧 SHA 的回算；当前代码基线 `0f94260` 已通过 Windows/Linux 质量 CI。新增的本地 10k actions / 5k fills V14-long/matched/Zstd 5 基线有三轮相同 source hash，语义与原始证据校验均通过；V14 文件族减少 80.06%，独立恢复中位数 1.391 s。该结果仅适用于一个 Windows 小规模格，尚无优化前后对照、100k 当前代码复测、Profiler 开关税测量或 10k→1M 容量认证。
+6. 第一优先级应从 Locator 转向检查点恢复与真实资源归因。本阶段已实现离线统计报告 CLI 与资源增长模型 CLI，并对 #14 做了旧 SHA 的回算；最新代码基线 `9e08c8f` 已通过 Windows/Linux 质量 CI（#1157）。本地 10k actions / 5k fills V14-long/matched/Zstd 5 基线有三轮相同 source hash，语义与原始证据校验均通过；V14 文件族减少 80.06%，独立恢复中位数 1.391 s。该结果仅适用于一个 Windows 小规模格，尚无优化前后对照、100k 当前代码复测、Profiler 开关税测量或 10k→1M 容量认证。
 7. 当前 `online-storage-workload-screen.yml` 不在默认分支 `main`，且 `main` 没有工作流文件；因此 GitHub `workflow_dispatch` 暂无可用入口。为触发它而修改 `main` 或合并 PR #6 不在本轮授权范围内。
+8. 对 V10 的 100k long-ID `run_slot` 副本，文件较原 V10 小 11.87%，但相对 V8 的总减量仅 79.28%，还差 484,967 B 才达到 80% 门槛；该布局也未通过在线全生命周期认证，不能记作存储目标已达成。
 
 ## 证据口径
 
@@ -33,7 +34,7 @@
 | GitHub `main` | `acad050ddfd65d9fbcec99abf5507799b5edf3ec` | Storage Next 的祖先 | 远端稳定基线；本阶段不修改 |
 | GitHub `work/storage-next` | `c2c383bb41b2d9b6cee244936c131b3f99af8267` | 比远端 `main` ahead 917 / behind 0 | 当前存储开发线；PR #6 仍开放 |
 | GitHub `work/backend-preview` | `38560066e0cf46d3c8d0961abe7e5b6c10a93076` | 比 `work/storage-next` ahead 7 / behind 0 | Preview 基于 Storage Next 的交付分支 |
-| GitHub `work/next-stage-observatory` | `d2e83d0a41348f34e713b648ac6f647b137d9f3a` | 从 Preview 分支 `38560066` 延续；ahead 3 / behind 0 | `git ls-remote` 确认远端 SHA 与本地一致；本地未配置 upstream；代码 SHA `0f94260` 的质量 CI 通过，`d2e83d0` 仅更新文档；尚无新性能认证 |
+| GitHub `work/next-stage-observatory` | `9e08c8f29ca2f299dc2928958a0a63f94ca7f707` | 从 Preview 分支 `38560066` 延续；ahead 9 / behind 0 | 远端和本地 SHA 一致；本地未配置 upstream；#1157 双平台质量 CI 通过；没有新存储性能认证 |
 | 指定本地 `MarketWorld` | `200c3b44e17d51517536ce579458b702bb29b36d` | GitHub API 查不到本地 HEAD 或父提交；没有 remote | 有用户未提交修改，原样保留，禁止盲目提交或移植 |
 
 PR [#6](https://github.com/111ignore6/marketworld/pull/6) 是 draft/open，head=`work/storage-next`，base=`work/timeline-layout-lab`（`89a63bd`），559 commits / 379 changed files。它不是直接指向 `main` 的普通小型功能 PR。不得为缩小改动而盲目 cherry-pick，也不得未经授权合并。
@@ -45,16 +46,21 @@ PR [#6](https://github.com/111ignore6/marketworld/pull/6) 是 draft/open，head=
 - 新增 `marketworld-observatory`：读取 workload-screen v3 JSON/ZIP，验证 source/workflow 元数据、来源 hash、耐久声明和 repeat 配对，再输出分层描述统计、配对 bootstrap 区间与 P99 样本不足警告。
 - 新增 `marketworld-resource-growth`：读取独立的 `marketworld-resource-observations-v1`，输出 OLS/指定 hinge 的探索性估计和残差诊断；数值精度下的零残差会把区间标为不可估，不报告虚假的零宽置信区间。工具不执行百万级外推。
 - 恢复热路径只减少事件字段重复投影和空成交临时列表；完整 hash 验证路径不变。当前仅有语义回归测试，尚无同 SHA 性能 A/B，不能声称恢复已提速。
+- 新增可信本地单 run 浏览器 Preview：`marketworld preview --output <目录>` 可创建并启动本地 run、读取当前状态/结果、恢复同一 run session；复用 V10 SQLite 网关。服务绑定 loopback，采用一次性 bootstrap capability、HttpOnly/SameSite Strict session cookie、CSRF 与 Host/Origin 校验、JSON body 上限、无访问日志；token 仅持久化摘要；跨进程 operator/writer 锁使用稳定的 per-user 临时文件。该切片仍限定可信本机操作者，不能外露到 `0.0.0.0`。
 - 本机定向测试：`tests/test_statistical_observatory.py`、`tests/test_observatory_report.py`、`tests/test_resource_growth.py`、`tests/test_hybrid_recovery.py` 共 **90 passed**；`python -m ruff check .` 和 `python -m mypy`（160 个 source files）通过，TOML、两个 CLI `--help` 通过。
 - 根目录已跟踪的旧汇总 `docs/online-storage-workload-screen-2026-12-04.json` 对应 run `47285505453`、SHA `a7dbd4ce`，本机分析得到 40 格；它与本报告中单独分析的 run #14 `47354746628`、SHA `874067fa` 不是同一份数据，不能混用指标。
-- 以上定向验证是在首次提交/推送前完成；当时尚无 `work/next-stage-observatory` 的远端 CI，也没有运行新性能基准。主机检查时约有 1.93 GiB 可用内存，本轮未运行高规模本机实验。推送后的 CI 结果见下表；新专项性能结果仍待获取。
+- 最新 CI #1157 已在推送后完成；本机没有重跑全套测试或大规模性能实验。本轮复核时 C 盘空闲约 24.7 GiB、D 盘约 81.6 GiB、可用物理内存约 1.31 GiB（总内存约 16 GiB）。`D:\Rust\rustup`、`D:\Rust\cargo` 与可选 Python 工具合计约 651 MiB；`D:\Rust\target` 为空，MarketWorld Rust 内核未在本机编译。一次本地 Python Demo 尝试在生成最终报告前因资源余量不足而中断，观察到约 1.22 GiB Working Set（不是峰值 RSS），所以不计作成功 Demo。为控制磁盘和内存，后续如需编译 Rust，使用 `D:\Rust` 下的独立 target、单构建任务，并先复核可用内存；当前 Windows/Linux CI 的 Preview Demo 与独立恢复已经通过。
 
 ## 最近质量 CI 与专项工作流
 
-最近相关的 12 个质量工作流如下。失败和取消项保留在记录中，不以“最近有绿色 CI”替代完整状态：
+最近 12 个相关质量工作流如下。失败和取消项保留在记录中，不以“最近有绿色 CI”替代完整状态：
 
 | 运行 | 分支 / SHA | 结果 | 说明 |
 |---|---|---|---|
+| [#1157](https://github.com/111ignore6/marketworld/actions/runs/47525329526) | next-stage-observatory / `9e08c8f` | success | Ubuntu/Windows；各 910 passed、46 skipped、1 warning；Ruff、Mypy、wheel、安装后的本地 Preview Demo、212 receipts 与独立恢复检查通过 |
+| [#1156](https://github.com/111ignore6/marketworld/actions/runs/47524472920) | next-stage-observatory / `ca50104` | failure | Linux 通过；Windows 因测试在 C: 与 D: 临时目录间计算相对路径失败；修正测试路径后由 #1157 重验通过 |
+| [#1155](https://github.com/111ignore6/marketworld/actions/runs/47523934266) | next-stage-observatory / `4d4ddd5` | failure | Mypy 通过；双平台 pytest 各有 15 项失败，涉及确定性内部 token 与 OpenAPI 错误响应媒体类型；由 #1156/#1157 修正后重验 |
+| [#1154](https://github.com/111ignore6/marketworld/actions/runs/47523598955) | next-stage-observatory / `a6c4118` | failure | 双平台 Mypy 暴露 Windows `msvcrt` 类型和 OpenAPI 响应映射类型问题；#1155 验证类型修正后通过 |
 | [#475090](https://github.com/111ignore6/marketworld/actions/runs/47509017926) | next-stage-observatory / `0f94260` | success | Ubuntu/Windows；各 853 passed、46 skipped、2 warnings；mypy、全量 pytest、wheel、Backend Preview Demo 与恢复产物检查通过 |
 | [#475087](https://github.com/111ignore6/marketworld/actions/runs/47508783157) | next-stage-observatory / `e44a0ec` | failure | 双平台 mypy 发现 `_integer` 返回 Any；pytest 与 Demo 未运行。类型窄化后由 #475090 重验通过 |
 | [#1150](https://github.com/111ignore6/marketworld/actions/runs/47432273770) | backend-preview / `3d3d147` | success | Ubuntu、Windows wheel/资源、Ruff、Mypy、全量 pytest、安装后的完整 Demo 与恢复产物检查 |
@@ -62,23 +68,19 @@ PR [#6](https://github.com/111ignore6/marketworld/pull/6) 是 draft/open，head=
 | [#1148](https://github.com/111ignore6/marketworld/actions/runs/47381040292) | storage-next / `c2c383bb` | success | 质量工作流 |
 | [#1147](https://github.com/111ignore6/marketworld/actions/runs/47381031029) | storage-next / `c2c383bb` | success | 质量工作流 |
 | [#1146](https://github.com/111ignore6/marketworld/actions/runs/47380540642) | storage-next / `e7ae3141` | cancelled | Ubuntu Mypy 失败；Windows pytest 被取消 |
-| [#1145](https://github.com/111ignore6/marketworld/actions/runs/47379649384) | storage-next / `d58d0d6a` | failure | Ubuntu Mypy 失败，Windows job 通过 |
-| [#1144](https://github.com/111ignore6/marketworld/actions/runs/47379633747) | storage-next / `d58d0d6a` | failure | Ubuntu Mypy 失败，Windows job 通过 |
-| [#1143](https://github.com/111ignore6/marketworld/actions/runs/47377500908) | storage-next / `743ae67f` | success | 质量工作流 |
-| [#1142](https://github.com/111ignore6/marketworld/actions/runs/47377481347) | storage-next / `743ae67f` | success | 质量工作流 |
-| [#1141](https://github.com/111ignore6/marketworld/actions/runs/47362151857) | storage-next / `ed054af9` | success | 质量工作流 |
+| [#1145](https://github.com/111ignore6/marketworld/actions/runs/47379649384) | storage-next / `d58d0d6a` | failure | Ubuntu Mypy 失败；Windows job 通过 |
 
 专项工作流另行核对：
 
 - [Storage workload screen #17](https://github.com/111ignore6/marketworld/actions/runs/47362209824)，提交 `ed054af9`：20 个 Ubuntu/Windows 矩阵 job 状态为 success，但 18 个因条件不满足跳过了测试、基准和 artifact 步骤；只有 Ubuntu 与 Windows 的 long-ID/resting 专项实际执行。该 artifact 不覆盖其余 18 个负载/ID 组合，也不构成完整多负载归因。
 - [Storage workload screen #14](https://github.com/111ignore6/marketworld/actions/runs/47354746628)，提交 `874067fa`：完整 40 单元 V14/V16 矩阵成功，artifact 尚未过期；质量结论仅限该实验提交。
-- [Backend Preview quality #1150](https://github.com/111ignore6/marketworld/actions/runs/47432273770) 和本轮 [quality #475090](https://github.com/111ignore6/marketworld/actions/runs/47509017926) 证明各自代码 SHA 的 Preview 验收链通过，不证明存储达到百万级容量认证、沙箱安全或竞赛就绪。
+- [Backend Preview quality #1150](https://github.com/111ignore6/marketworld/actions/runs/47432273770)、早期 [quality #475090](https://github.com/111ignore6/marketworld/actions/runs/47509017926) 与最新 [quality #1157](https://github.com/111ignore6/marketworld/actions/runs/47525329526) 证明各自代码 SHA 的 Preview 验收链通过，不证明存储达到百万级容量认证、沙箱安全或竞赛就绪。
 
-## Backend Preview 能力与 P0 缺口
+## Backend Preview 能力与产品边界
 
 ### 已有且有验证证据
 
-- `work/backend-preview` 提供一键 Demo：启动单进程、loopback V10/SQLite 服务，两个独立 `MarketWorldClient` 实例经真实 HTTP 交易，执行全场景 29 个 Agent 决策轮次，停服后独立 `recover_hybrid` 和 `integrity_check`，重启并比较参与者可见状态、成交、回执和评价。
+- `work/backend-preview` 提供一键 Demo：启动单进程、loopback V10/SQLite 服务，两个独立 `MarketWorldClient` 实例经真实 HTTP 交易，执行全场景 29 个 Agent 决策轮次，停服后独立 `recover_hybrid` 和 `integrity_check`，重启并比较参与者可见状态、成交、回执和评价。当前 `work/next-stage-observatory` 增加可信本地浏览器 create/start、session 恢复及当前状态/结果读取；#1157 的 Windows/Linux 安装后 Demo 均验证 212 receipts 和独立恢复。
 - 运行时 OpenAPI、Python SDK 与前端接入文档已提供；OpenAPI TypeScript 声明生成命令已在临时 Windows 目录验证。
 - wheel 安装后脱离源码路径加载默认场景的检查已进入双平台质量工作流。
 - 单机 batch 支持 trial 边界取消、终态检查、按同一计划恢复；资源读数是约 500ms 采样观察值，不是子进程沙箱或硬配额。
@@ -86,14 +88,13 @@ PR [#6](https://github.com/111ignore6/marketworld/pull/6) 是 draft/open，head=
 
 ### 仍缺的产品接口或发布边界
 
-- 服务是一进程、一 worker、单 run 的 Preview。没有 Run Registry、多实验服务端控制面或浏览器启动流。因此当前前端文档只能接入一个已选定/已启动的 run，不能完成任务书所要求的多实验创建和完整管理。
-- 这不是少一个路由的问题：FastAPI lifespan 启动时已打开并持有单 run 的 SQLite writer；V10 初始化则在新文件发布后只返回一次 participant token，而数据库仅存 token 摘要。要增加浏览器创建/启动，需要先有串行化的生命周期管理器、固定服务端路径、原子创建/打开/失败回滚、幂等重试与凭证重新交付方案；operator secret 不能进入浏览器，还需本地控制 session、Origin/Host 与 CSRF 防护。直接在当前静态网关上挂 `POST create/start` 会违反写者和凭证边界。
+- 服务仍是一进程、一 worker、单 run 的 Preview，没有 Run Registry、多实验服务端控制面或完整实验管理。浏览器创建/启动有可信本机路径，但不支持远程 operator session、多参与者 run 隔离或服务端并行调度。
 - 没有给参赛方使用的完整历史 read/report API、公开排行榜、SSE/WebSocket、远程 session 管理或 OS 级 Agent 隔离；完整证据文件仍应作为 operator 私有数据。
 - API Protocol 1.1 沿用 `/api/v1`，但成交响应移除了 1.0 对手字段并泛化拒绝消息，属于响应兼容性变化；虽然文档已披露，但对外发布前仍要确定版本迁移/兼容策略。
 - 订单 ID 仍存在运行级使用状态侧信道；当前只通过高熵 ID 建议降低猜测风险，尚未用参与者作用域的内部身份消除 oracle。
-- 当前 Preview 的 29 轮 Demo 是可复现实验入口，不证明不同模型的公平调度、硬资源限制、排行榜可信度或 30 日一小时性能目标。
+- 当前 Preview 的 29 轮 Demo 是可复现实验入口，不证明不同模型的公平调度、硬资源限制、排行榜可信度或 30 日一小时性能目标。硬杀进程后的残留 staging 清理、完整历史/报告 API、SSE/WebSocket、OS 级 Agent 隔离及百万级负载仍未认证。
 
-因此，P0 的本地可运行 Demo 与质量门已有证据；本任务书中“前端创建/启动实验并查看完整结果”的服务端控制面、可供外部 Agent 使用的安全边界仍未完成，必须和统计工具/存储优化分开登记。
+因此，可信本机单 run Preview 的创建、启动、状态读取和恢复已有代码及 CI 证据；完整多实验控制面、对外参赛安全边界和完整历史结果 API 仍未完成，不能将该切片表述为完整 Benchmark 产品。
 
 ## 100k 存储证据
 
@@ -171,10 +172,10 @@ V14 检查点实验布局显著减少快照页，但该单格结果仅略低于 
 
 ## 下一阶段顺序与验收边界
 
-1. **P0 Preview：** 在独立切片中实现并审查单 run 本地生命周期管理器，再补齐创建/启动控制契约、幂等 token 交付、结果读取边界与前端 OpenAPI 示例；保持 loopback 默认与 trusted-local 限制。要求真实 HTTP 双客户端端到端运行，覆盖创建后响应丢失、重复请求、初始化中断和启动重开；关闭后独立恢复，并核对参与者可见结果。不能把现有单实验 Demo 误称为多 run 平台。
+1. **P0 Preview：** trusted-local 单 run 浏览器生命周期入口、token 幂等校验、状态/结果读取、会话恢复与双平台质量 CI 已完成。后续只追未验收的硬杀进程 staging 清理和完整结果 API；多 run 控制面作为 Benchmark 产品能力单独排期，不重复实现已有单 run 切片。
 2. **P1 Statistical Observatory：** 对新统计模块和两个 CLI 完成双平台质量 CI 与输入/输出边界审查；把统计 schema 接入下一版原始运行采集，保留逐请求尾延迟和失败状态；在同一 SHA、输入与 durability 下完成配对重复及 profiler 开关税测量。run #14 离线回算已完成，但每格仅两次独立运行，不能支撑晋级。CV、P99 和增长区间继续注明适用边界。
 3. **P1 Attribution：** 用 run #17 long-resting 明确划分 checkpoint、sealed block、locator/index 的占比；量化 checkpoint candidate raw/semantic 一致性差异，并进行 profiler 开/关及采样频率小样本对照。仅在确认系统空闲后运行低成本筛选。
 4. **P2 Optimization：** 优先验证检查点中的长 ID、订单预约和历史余额/账本布局是否重复存储；保留 V14/V16 为不同候选，不新建 V17 等版本。每项更改配 exact semantic + raw evidence gate、回滚点和至少三次交替重复。
-5. **P3 Scale：** 先 10k/25k/50k/100k；拟合存储/内存/恢复增长模型并做残差与上限估算。当前 Windows 主机空闲内存仅约 1 GiB，D 盘剩余约 82.5 GiB；在内存余量恢复、预测峰值和清理策略审查通过前不启动本地 100k+。250k/500k/1M 仅在上一级实测门槛通过后审批运行。
+5. **P3 Scale：** 先 10k/25k/50k/100k；拟合存储/内存/恢复增长模型并做残差与上限估算。当前 Windows 主机可用内存约 1.31 GiB，D 盘剩余约 81.6 GiB；在内存余量恢复、预测峰值和缓存/工件清理策略审查通过前不启动本地 100k+ 或 Rust 全量编译。需要编译时把 `CARGO_TARGET_DIR` 放在 D 盘并限制单 job，避免仓库内生成构建缓存。250k/500k/1M 仅在上一级实测门槛通过后运行。
 
 每个候选须附当前代码 SHA、输入 hash、durability、运行顺序、原始样本、样本统计、完整文件族、RSS、workspace 和恢复/正确性结果。质量 CI 通过、单平台 100k 成功或某个文件大小达标，都不单独构成存储格式晋级条件。
