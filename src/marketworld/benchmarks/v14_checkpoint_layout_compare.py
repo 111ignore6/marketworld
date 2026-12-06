@@ -10,17 +10,26 @@ import os
 import platform
 import re
 import shutil
+import statistics
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from marketworld.benchmarks.online_storage_certification import certify
+from marketworld.benchmarks.v14_checkpoint_layout_request import (
+    FULL_SCREEN_CASE_BY_ID,
+    FULL_SCREEN_CASES,
+    FULL_SCREEN_MARKER_PATH,
+    FULL_SCREEN_REPEATS,
+)
 
 SCHEMA = "marketworld-v14-checkpoint-layout-case-v2"
 SUMMARY_SCHEMA = "marketworld-v14-checkpoint-layout-cases-summary-v1"
+FULL_SCREEN_SUMMARY_SCHEMA = "marketworld-v14-checkpoint-layout-full-screen-summary-v1"
 LAYOUTS = ("default", "lab-reservation-history-v1")
 LAB_LAYOUT = LAYOUTS[1]
+FOCUSED_MARKER_PATH = ".github/benchmark-requests/v14-checkpoint-layout-cases.json"
 FOCUSED_CASES = (
     {
         "case_id": "long-cancel",
@@ -50,7 +59,8 @@ FOCUSED_CASES = (
         "fills": 0,
     },
 )
-CASE_BY_ID = {case["case_id"]: case for case in FOCUSED_CASES}
+FOCUSED_CASE_BY_ID = {case["case_id"]: case for case in FOCUSED_CASES}
+CASE_BY_ID = {**FOCUSED_CASE_BY_ID, **FULL_SCREEN_CASE_BY_ID}
 REQUEST_SCHEMA = "marketworld-v14-checkpoint-layout-cases-request-v2"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
@@ -59,7 +69,7 @@ def _case(case_id: str) -> dict[str, Any]:
     try:
         return CASE_BY_ID[case_id]
     except KeyError as exc:
-        raise ValueError(f"unsupported focused case: {case_id}") from exc
+        raise ValueError(f"unsupported V14 layout case: {case_id}") from exc
 
 
 def _integer(value: object, field: str, *, minimum: int = 0) -> int:
@@ -75,6 +85,46 @@ def _finite(value: object, field: str, *, positive: bool = False) -> float:
     if not math.isfinite(number) or (positive and number <= 0):
         raise ValueError(f"{field} must be a finite {'positive ' if positive else ''}number")
     return number
+
+
+def _write_metrics(arm: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
+    write_seconds = _finite(arm.get("write_seconds"), "write_seconds", positive=True)
+    actions_per_second = _finite(
+        arm.get("write_actions_per_second"), "write_actions_per_second", positive=True,
+    )
+    trades_per_second = _finite(
+        arm.get("write_trades_per_second"), "write_trades_per_second",
+    )
+    if trades_per_second < 0:
+        raise ValueError("write_trades_per_second must not be negative")
+    expected_actions_rate = int(case["durable_actions"]) / write_seconds
+    expected_trades_rate = int(case["fills"]) / write_seconds
+    if not math.isclose(actions_per_second, expected_actions_rate, rel_tol=1e-12):
+        raise ValueError("write_actions_per_second does not match actions / write_seconds")
+    if not math.isclose(trades_per_second, expected_trades_rate, rel_tol=1e-12, abs_tol=1e-12):
+        raise ValueError("write_trades_per_second does not match fills / write_seconds")
+
+    latency = _dict(arm.get("group_commit_latency_ms"), "group_commit_latency_ms")
+    percentiles = {
+        name: _finite(latency.get(name), f"group_commit_latency_ms.{name}")
+        for name in ("p50", "p95", "p99")
+    }
+    if any(value < 0 for value in percentiles.values()):
+        raise ValueError("group commit latency percentiles must not be negative")
+    if not percentiles["p50"] <= percentiles["p95"] <= percentiles["p99"]:
+        raise ValueError("group commit latency percentiles are out of order")
+    latency_samples = _integer(
+        latency.get("samples"), "group_commit_latency_ms.samples", minimum=1,
+    )
+    return {
+        "write_actions_per_second": actions_per_second,
+        "write_trades_per_second": trades_per_second,
+        "group_commit_latency_ms": {**percentiles, "samples": latency_samples},
+        "locator_segment_bytes_written": _integer(
+            arm.get("locator_segment_bytes_written"),
+            "locator_segment_bytes_written",
+        ),
+    }
 
 
 def _dict(value: object, field: str) -> dict[str, Any]:
@@ -207,6 +257,7 @@ def _layout_arm(report: dict[str, Any], layout: str, case_id: str) -> dict[str, 
         "independent_recovery_seconds",
     ):
         _finite(arm.get(field), field, positive=True)
+    _write_metrics(arm, case)
     return arm
 
 
@@ -262,6 +313,13 @@ def compare_layout_reports(
 
     baseline_arm = _layout_arm(default_report, "default", case_id)
     lab_arm = _layout_arm(lab_report, LAB_LAYOUT, case_id)
+    default_write_metrics = _write_metrics(baseline_arm, _case(case_id))
+    lab_write_metrics = _write_metrics(lab_arm, _case(case_id))
+    if (
+        default_write_metrics["group_commit_latency_ms"]["samples"]
+        != lab_write_metrics["group_commit_latency_ms"]["samples"]
+    ):
+        raise ValueError("paired layouts have different group-commit sample counts")
     if (
         default_report.get("github_sha") != workflow_commit_sha
         or lab_report.get("github_sha") != workflow_commit_sha
@@ -337,6 +395,7 @@ def compare_layout_reports(
                 else None
             ),
             "write_seconds": baseline_arm["write_seconds"],
+            **default_write_metrics,
             "online_seal_seconds": baseline_arm["online_seal_seconds"],
             "first_online_seal_seconds": baseline_arm["first_online_seal_seconds"],
             "final_online_seal_seconds": baseline_arm["final_online_seal_seconds"],
@@ -360,6 +419,7 @@ def compare_layout_reports(
                 else None
             ),
             "write_seconds": lab_arm["write_seconds"],
+            **lab_write_metrics,
             "online_seal_seconds": lab_arm["online_seal_seconds"],
             "first_online_seal_seconds": lab_arm["first_online_seal_seconds"],
             "final_online_seal_seconds": lab_arm["final_online_seal_seconds"],
@@ -382,6 +442,56 @@ def compare_layout_reports(
             "initial_build_seconds": initial_build_delta,
             "write_seconds": float(lab_arm["write_seconds"])
             - float(baseline_arm["write_seconds"]),
+            "write_actions_per_second": (
+                lab_write_metrics["write_actions_per_second"]
+                - default_write_metrics["write_actions_per_second"]
+            ),
+            "write_actions_per_second_percent_vs_default": (
+                100.0
+                * (
+                    lab_write_metrics["write_actions_per_second"]
+                    - default_write_metrics["write_actions_per_second"]
+                )
+                / default_write_metrics["write_actions_per_second"]
+            ),
+            "write_trades_per_second": (
+                lab_write_metrics["write_trades_per_second"]
+                - default_write_metrics["write_trades_per_second"]
+            ),
+            "write_trades_per_second_percent_vs_default": (
+                None
+                if default_write_metrics["write_trades_per_second"] == 0
+                else 100.0
+                * (
+                    lab_write_metrics["write_trades_per_second"]
+                    - default_write_metrics["write_trades_per_second"]
+                )
+                / default_write_metrics["write_trades_per_second"]
+            ),
+            "group_commit_latency_ms": {
+                **{
+                    percentile: (
+                        lab_write_metrics["group_commit_latency_ms"][percentile]
+                        - default_write_metrics["group_commit_latency_ms"][percentile]
+                    )
+                    for percentile in ("p50", "p95", "p99")
+                },
+                "samples": default_write_metrics["group_commit_latency_ms"]["samples"],
+            },
+            "locator_segment_bytes_written": (
+                lab_write_metrics["locator_segment_bytes_written"]
+                - default_write_metrics["locator_segment_bytes_written"]
+            ),
+            "locator_segment_bytes_written_percent_vs_default": (
+                None
+                if default_write_metrics["locator_segment_bytes_written"] == 0
+                else 100.0
+                * (
+                    lab_write_metrics["locator_segment_bytes_written"]
+                    - default_write_metrics["locator_segment_bytes_written"]
+                )
+                / default_write_metrics["locator_segment_bytes_written"]
+            ),
             "online_seal_seconds": float(lab_arm["online_seal_seconds"])
             - float(baseline_arm["online_seal_seconds"]),
             "first_online_seal_seconds": float(lab_arm["first_online_seal_seconds"])
@@ -519,14 +629,21 @@ def summarize_repetitions(
     }
 
 
-def aggregate_platform_reports(reports: Sequence[dict[str, Any]]) -> dict[str, Any]:
+def aggregate_platform_reports(
+    reports: Sequence[dict[str, Any]], *, full_screen: bool = False,
+) -> dict[str, Any]:
+    selected_cases = FULL_SCREEN_CASES if full_screen else FOCUSED_CASES
+    selected_ids = {str(case["case_id"]) for case in selected_cases}
     expected_keys = {
         (case["case_id"], platform_key)
-        for case in FOCUSED_CASES
+        for case in selected_cases
         for platform_key in ("linux", "windows")
     }
     if len(reports) != len(expected_keys):
-        raise ValueError("exactly six platform/case reports are required")
+        expected_count = len(expected_keys)
+        raise ValueError(
+            f"expected exactly {expected_count} platform/case reports, found {len(reports)}"
+        )
     grouped: dict[str, dict[str, dict[str, Any]]] = {}
     request_id: str | None = None
     benchmark_source_sha: str | None = None
@@ -590,11 +707,13 @@ def aggregate_platform_reports(reports: Sequence[dict[str, Any]]) -> dict[str, A
         for case_id, case_reports in grouped.items()
         for platform_key in case_reports
     }
-    if actual_keys != expected_keys or set(grouped) != set(CASE_BY_ID):
-        raise ValueError("all three cases require exactly one Linux and one Windows report")
+    if actual_keys != expected_keys or set(grouped) != selected_ids:
+        raise ValueError(
+            "every requested case requires exactly one Linux and one Windows report"
+        )
 
     case_summaries: list[dict[str, Any]] = []
-    for case in FOCUSED_CASES:
+    for case in selected_cases:
         case_id = str(case["case_id"])
         linux = grouped[case_id]["linux"]
         windows = grouped[case_id]["windows"]
@@ -630,15 +749,84 @@ def aggregate_platform_reports(reports: Sequence[dict[str, Any]]) -> dict[str, A
                 "sample_count": 4,
             }
         )
-    return {
-        "schema": SUMMARY_SCHEMA,
+    summary = {
+        "schema": FULL_SCREEN_SUMMARY_SCHEMA if full_screen else SUMMARY_SCHEMA,
         "benchmark_source_sha": benchmark_source_sha,
         "workflow_commit_sha": workflow_commit_sha,
         "request_id": request_id,
-        "case_count": len(FOCUSED_CASES),
+        "case_count": len(selected_cases),
         "cases": case_summaries,
-        "sample_count": 4 * len(FOCUSED_CASES),
+        "sample_count": 4 * len(selected_cases),
     }
+    if full_screen:
+        # One group is a workload × ID × codec × platform combination. Decide
+        # the 80% screen from the median of its two independent repetitions.
+        group_results: dict[tuple[str, str], dict[str, Any]] = {}
+        screen_by_group: list[dict[str, Any]] = []
+        for case_summary in case_summaries:
+            for platform_report in case_summary["platforms"]:
+                case_id = str(case_summary["case_id"])
+                platform_name = str(platform_report["platform"])
+                medians = {
+                    layout: statistics.median(
+                        float(comparison[layout]["file_family_reduction_percent_vs_v8"])
+                        for comparison in platform_report["comparisons"]
+                    )
+                    for layout in ("default", "lab")
+                }
+                group_results[(case_id, platform_name)] = {
+                    layout: reduction >= 80.0 for layout, reduction in medians.items()
+                }
+                screen_by_group.append(
+                    {
+                        "case_id": case_id,
+                        "platform": platform_name,
+                        "default_median_reduction_percent": medians["default"],
+                        "lab_median_reduction_percent": medians["lab"],
+                        "default_clears_80pct": group_results[(case_id, platform_name)][
+                            "default"
+                        ],
+                        "lab_clears_80pct": group_results[(case_id, platform_name)]["lab"],
+                    }
+                )
+        platform_group_count = len(group_results)
+        paired_count = sum(
+            len(platform_report["comparisons"])
+            for case_summary in case_summaries
+            for platform_report in case_summary["platforms"]
+        )
+        expected_paired_count = platform_group_count * FULL_SCREEN_REPEATS
+        expected_raw_count = platform_group_count * FULL_SCREEN_REPEATS * len(LAYOUTS)
+        raw_count = sum(
+            len(platform_report["comparisons"]) * len(LAYOUTS)
+            for case_summary in case_summaries
+            for platform_report in case_summary["platforms"]
+        )
+        summary.update(
+            {
+                "platform_group_count": platform_group_count,
+                "expected_platform_group_count": 40,
+                "repeat_count_per_platform_group": FULL_SCREEN_REPEATS,
+                "paired_comparison_count": paired_count,
+                "expected_paired_comparison_count": expected_paired_count,
+                "raw_certification_count": raw_count,
+                "expected_raw_certification_count": expected_raw_count,
+                "default_80pct_platform_groups": sum(
+                    result["default"] for result in group_results.values()
+                ),
+                "lab_80pct_platform_groups": sum(
+                    result["lab"] for result in group_results.values()
+                ),
+                "layout_screen_by_group": screen_by_group,
+            }
+        )
+        if (
+            platform_group_count != 40
+            or paired_count != expected_paired_count
+            or raw_count != expected_raw_count
+        ):
+            raise ValueError("full-screen summary must contain exactly 40 platform groups")
+    return summary
 
 
 def run_comparison(
@@ -648,8 +836,15 @@ def run_comparison(
     benchmark_source_sha: str,
     request_id: str,
     case_id: str = "long-cancel",
+    run_mode: str = "focused-cases",
 ) -> dict[str, Any]:
     case = _case(case_id)
+    if run_mode not in ("focused-cases", "full-screen"):
+        raise ValueError("run_mode must be focused-cases or full-screen")
+    if run_mode == "focused-cases" and case_id not in FOCUSED_CASE_BY_ID:
+        raise ValueError("focused request selected a case outside the fixed focused matrix")
+    if run_mode == "full-screen" and case_id not in FULL_SCREEN_CASE_BY_ID:
+        raise ValueError("full-screen request selected a case outside the fixed full matrix")
     if first_layout_order not in ("default-first", "lab-first"):
         raise ValueError("first_layout_order must be default-first or lab-first")
     if not _SHA_RE.fullmatch(benchmark_source_sha):
@@ -669,7 +864,7 @@ def run_comparison(
             stderr=subprocess.DEVNULL,
         ).strip()
     except subprocess.CalledProcessError as exc:
-        raise ValueError("cannot verify the focused workflow commit ancestry") from exc
+        raise ValueError("cannot verify the V14 layout workflow commit ancestry") from exc
     if checkout_sha != workflow_commit_sha or parent_sha != benchmark_source_sha:
         raise ValueError(
             "benchmark source SHA must be the workflow commit parent and checkout base"
@@ -681,9 +876,16 @@ def run_comparison(
             stderr=subprocess.DEVNULL,
         ).splitlines()
     except subprocess.CalledProcessError as exc:
-        raise ValueError("cannot inspect files changed by the focused request commit") from exc
-    if changed != [".github/benchmark-requests/v14-checkpoint-layout-cases.json"]:
-        raise ValueError("focused request commit contains changes outside its v2 cases marker")
+        raise ValueError("cannot inspect files changed by the V14 layout request commit") from exc
+    expected_marker = (
+        FOCUSED_MARKER_PATH if run_mode == "focused-cases" else FULL_SCREEN_MARKER_PATH
+    )
+    if changed != [expected_marker]:
+        if run_mode == "focused-cases":
+            raise ValueError(
+                "focused request commit contains changes outside its v2 cases marker"
+            )
+        raise ValueError("V14 layout request commit must change only its selected marker")
     dirty = subprocess.check_output(
         ["git", "status", "--porcelain", "--untracked-files=no"],
         text=True,
@@ -753,13 +955,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--benchmark-source-sha", required=True)
     parser.add_argument("--request-id", required=True)
     parser.add_argument("--case-id", choices=tuple(CASE_BY_ID))
+    parser.add_argument(
+        "--run-mode", choices=("focused-cases", "full-screen"), default="focused-cases",
+    )
+    parser.add_argument("--full-screen", action="store_true")
     parser.add_argument("--input", type=Path, help="directory of Linux/Windows JSON summaries")
     parser.add_argument("--output", type=Path, help="aggregate JSON output path")
     args = parser.parse_args(argv)
     if args.input is not None:
         paths = sorted(args.input.rglob("v14-checkpoint-layout-pair.json"))
         reports = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
-        summary = aggregate_platform_reports(reports)
+        summary = aggregate_platform_reports(reports, full_screen=args.full_screen)
         if (
             summary["benchmark_source_sha"] != args.benchmark_source_sha
             or summary["request_id"] != args.request_id
@@ -779,6 +985,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         benchmark_source_sha=args.benchmark_source_sha,
         request_id=args.request_id,
         case_id=args.case_id or "",
+        run_mode=args.run_mode,
     )
     print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
 

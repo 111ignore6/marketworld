@@ -6,6 +6,7 @@ on:
       - ".github/benchmark-requests/online-storage-workload-screen.txt"
       # The v1 pair marker remains on disk but its push trigger is retired.
       - ".github/benchmark-requests/v14-checkpoint-layout-cases.json"
+      - ".github/benchmark-requests/v14-checkpoint-layout-full-screen.json"
   workflow_dispatch:
     inputs:
       checkpoint_layout:
@@ -63,6 +64,7 @@ jobs:
           import os
           import re
           import subprocess
+          import sys
           from pathlib import Path
 
           output = Path(os.environ["GITHUB_OUTPUT"])
@@ -78,10 +80,33 @@ jobs:
           full_marker = ".github/benchmark-requests/online-storage-workload-screen.txt"
           legacy_pair_marker = ".github/benchmark-requests/v14-checkpoint-layout-pair.json"
           cases_marker = ".github/benchmark-requests/v14-checkpoint-layout-cases.json"
+          full_layout_marker = ".github/benchmark-requests/v14-checkpoint-layout-full-screen.json"
           if full_marker in changed:
               if changed != {full_marker}:
                   raise SystemExit("full-screen marker must be the only changed path")
               output.write_text("mode=full\ncases_json={\"include\":[]}\n", encoding="utf-8")
+              raise SystemExit(0)
+          if full_layout_marker in changed:
+              if event_ref != "refs/heads/work/next-stage-observatory" or changed != {full_layout_marker}:
+                  raise SystemExit("V14 layout full-screen request must change only its marker on the exact safe branch")
+              sys.path.insert(0, "src")
+              from marketworld.benchmarks.v14_checkpoint_layout_request import (
+                  full_screen_matrix,
+                  validate_full_screen_request,
+              )
+              request = validate_full_screen_request(
+                  json.loads(Path(full_layout_marker).read_text(encoding="utf-8")),
+                  parent_sha=before,
+              )
+              output.write_text(
+                  "mode=full-v14-layout\n"
+                  f"benchmark_source_sha={request['base_code_sha']}\n"
+                  f"request_id={request['request_id']}\n"
+                  "cases_json="
+                  + json.dumps({"include": full_screen_matrix()}, separators=(",", ":"))
+                  + "\n",
+                  encoding="utf-8",
+              )
               raise SystemExit(0)
           if legacy_pair_marker in changed and cases_marker not in changed:
               output.write_text("mode=none\ncases_json={\"include\":[]}\n", encoding="utf-8")
@@ -348,7 +373,7 @@ jobs:
           retention-days: 7
   focused-v14-layout-pair:
     needs: route-request
-    if: ${{ needs.route-request.outputs.mode == 'focused-cases' }}
+    if: ${{ needs.route-request.outputs.mode == 'focused-cases' || needs.route-request.outputs.mode == 'full-v14-layout' }}
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -367,19 +392,21 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,storage-next]"
       - name: Run focused validation tests
+        if: ${{ needs.route-request.outputs.mode == 'focused-cases' || (needs.route-request.outputs.mode == 'full-v14-layout' && matrix.case_id == 'short-matched-zstd-5' && matrix.os == 'ubuntu-latest') }}
         env:
           PYTHONPATH: src
         run: >-
           python -m pytest -q
           tests/test_v14_checkpoint_layout_compare.py
           tests/test_online_storage_certification.py
-          -k "v14_only_lab or pair_summary or compare_layout_reports or pair_rejects or repeat_summary or platform_aggregate or runner_binds or runner_rejects_wrong_commit_parent or focused_cases or multi_case"
+          -k "v14_only_lab or pair_summary or compare_layout_reports or pair_rejects or repeat_summary or platform_aggregate or runner_binds or runner_rejects_wrong_commit_parent or focused_cases or multi_case or full_screen"
       - name: Run paired V14 layout comparison
         env:
           PYTHONPATH: src
           BENCHMARK_SOURCE_SHA: ${{ needs.route-request.outputs.benchmark_source_sha }}
           REQUEST_ID: ${{ needs.route-request.outputs.request_id }}
           CASE_ID: ${{ matrix.case_id }}
+          RUN_MODE: ${{ needs.route-request.outputs.mode == 'full-v14-layout' && 'full-screen' || 'focused-cases' }}
           FIRST_LAYOUT_ORDER: ${{ matrix.os == 'windows-latest' && 'lab-first' || 'default-first' }}
         run: >-
           python -m marketworld.benchmarks.v14_checkpoint_layout_compare
@@ -388,6 +415,7 @@ jobs:
           --benchmark-source-sha "$BENCHMARK_SOURCE_SHA"
           --request-id "$REQUEST_ID"
           --case-id "$CASE_ID"
+          --run-mode "$RUN_MODE"
       - uses: actions/upload-artifact@v4
         with:
           name: v14-checkpoint-layout-${{ matrix.case_id }}-${{ matrix.os }}
@@ -396,7 +424,7 @@ jobs:
           retention-days: 7
   summarize-v14-layout-cases:
     needs: [route-request, focused-v14-layout-pair]
-    if: ${{ always() && needs.route-request.outputs.mode == 'focused-cases' }}
+    if: ${{ always() && (needs.route-request.outputs.mode == 'focused-cases' || needs.route-request.outputs.mode == 'full-v14-layout') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -410,7 +438,8 @@ jobs:
         with:
           pattern: v14-checkpoint-layout-*
           path: reports
-      - name: Validate both platform reports and aggregate JSON
+      - name: Validate both focused platform reports and aggregate JSON
+        if: ${{ needs.route-request.outputs.mode == 'focused-cases' }}
         env:
           PYTHONPATH: src
           BENCHMARK_SOURCE_SHA: ${{ needs.route-request.outputs.benchmark_source_sha }}
@@ -423,6 +452,21 @@ jobs:
           --benchmark-source-sha "$BENCHMARK_SOURCE_SHA"
           --request-id "$REQUEST_ID"
           --output "$RUNNER_TEMP/marketworld-v14-layout-summary.json"
+      - name: Validate complete V14 layout screen reports
+        if: ${{ needs.route-request.outputs.mode == 'full-v14-layout' }}
+        env:
+          PYTHONPATH: src
+          BENCHMARK_SOURCE_SHA: ${{ needs.route-request.outputs.benchmark_source_sha }}
+          REQUEST_ID: ${{ needs.route-request.outputs.request_id }}
+        run: >-
+          python -m marketworld.benchmarks.v14_checkpoint_layout_compare
+          --workdir "$RUNNER_TEMP/marketworld-v14-layout-summary"
+          --input reports
+          --first-layout-order default-first
+          --benchmark-source-sha "$BENCHMARK_SOURCE_SHA"
+          --request-id "$REQUEST_ID"
+          --full-screen
+          --output "$RUNNER_TEMP/marketworld-v14-layout-summary.json"
       - uses: actions/upload-artifact@v4
         with:
           name: v14-checkpoint-layout-cases-summary
@@ -430,7 +474,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   compare-platform-results:
-    if: ${{ always() && needs.route-request.outputs.mode == 'full' }}
+    if: ${{ always() && github.event_name != 'workflow_dispatch' && needs.route-request.outputs.mode == 'full' }}
     needs: [route-request, screen]
     runs-on: ubuntu-latest
     steps:

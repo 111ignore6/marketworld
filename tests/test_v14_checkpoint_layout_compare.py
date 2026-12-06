@@ -11,6 +11,15 @@ import pytest
 import marketworld.benchmarks.v14_checkpoint_layout_compare as paired
 from marketworld.benchmarks.online_storage_certification import _workload_totals
 from marketworld.benchmarks.storage_metrics import storage_diagnostics
+from marketworld.benchmarks.v14_checkpoint_layout_request import (
+    FULL_SCREEN_CASE_BY_ID,
+    FULL_SCREEN_CASES,
+    FULL_SCREEN_LAYOUTS,
+    FULL_SCREEN_MARKER_PATH,
+    FULL_SCREEN_REQUEST_SCHEMA,
+    full_screen_matrix,
+    validate_full_screen_request,
+)
 
 BASE_SHA = "1" * 40
 WORKFLOW_SHA = "2" * 40
@@ -32,6 +41,8 @@ def _certification(
     reduction = 100.0 * (2_000 - retained) / 2_000
     raw_match = layout == "default"
     semantic_match = True
+    write_seconds = 4.0 + repetition / 100 + (0.25 if layout != "default" else 0)
+    locator_bytes = 5_000 + repetition * 100 + (250 if layout != "default" else 0)
     family = {"online-v14.sqlite3": retained}
     diag = {
         "file_family_bytes": family.copy(),
@@ -56,7 +67,16 @@ def _certification(
         "file_family": family,
         "sqlite_storage_diagnostics": diag,
         "initial_build_seconds": None,
-        "write_seconds": 4.0 + repetition / 100 + (0.25 if layout != "default" else 0),
+        "write_seconds": write_seconds,
+        "write_actions_per_second": case["durable_actions"] / write_seconds,
+        "write_trades_per_second": case["fills"] / write_seconds,
+        "group_commit_latency_ms": {
+            "p50": 1.0 + repetition / 100,
+            "p95": 2.0 + repetition / 100,
+            "p99": 3.0 + repetition / 100,
+            "samples": 395,
+        },
+        "locator_segment_bytes_written": locator_bytes,
         "online_seal_seconds": 2.0 + repetition / 100 + (0.2 if layout != "default" else 0),
         "first_online_seal_seconds": 0.5 + repetition / 100 + (0.1 if layout != "default" else 0),
         "final_online_seal_seconds": 1.0 + repetition / 100 + (0.15 if layout != "default" else 0),
@@ -67,7 +87,7 @@ def _certification(
     return {
         "selected_arms": ["v14"],
         "checkpoint_layouts": {"v14": layout},
-        "range_codec": "zstd-5",
+        "range_codec": case["range_codec"],
         "github_sha": WORKFLOW_SHA,
         "platform": platform_name,
         "python": "3.12.test",
@@ -264,9 +284,77 @@ def test_pair_accepts_explicitly_unavailable_dbstat_without_fake_object_bytes() 
     assert delta["first_online_seal_seconds"] == pytest.approx(0.1)
     assert delta["final_online_seal_seconds"] == pytest.approx(0.15)
     assert delta["independent_recovery_seconds"] == pytest.approx(0.5)
+    assert comparison["default"]["write_actions_per_second"] == pytest.approx(
+        100_000 / 4.01
+    )
+    assert comparison["lab"]["write_trades_per_second"] == 0
+    assert comparison["default"]["group_commit_latency_ms"] == {
+        "p50": 1.01, "p95": 2.01, "p99": 3.01, "samples": 395,
+    }
+    assert delta["group_commit_latency_ms"] == {
+        "p50": 0, "p95": 0, "p99": 0, "samples": 395,
+    }
+    assert delta["locator_segment_bytes_written"] == 250
+    assert delta["locator_segment_bytes_written_percent_vs_default"] == pytest.approx(
+        250 / 5_100 * 100
+    )
     assert delta["sqlite_object_page_bytes"] is None
     assert delta["sqlite_object_page_total_bytes"] is None
     assert delta["sqlite_dbstat_attribution_complete"] is False
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "write_actions_per_second",
+        "write_trades_per_second",
+        "group_commit_latency_ms",
+        "locator_segment_bytes_written",
+    ],
+)
+def test_pair_rejects_missing_full_screen_performance_fields(field: str) -> None:
+    default = _certification("default", repetition=1)
+    lab = _certification(paired.LAB_LAYOUT, repetition=1)
+    del default["arms"]["v14"][field]
+    with pytest.raises(ValueError):
+        paired.compare_layout_reports(
+            default,
+            lab,
+            repetition=1,
+            layout_order=("default", paired.LAB_LAYOUT),
+            benchmark_source_sha=BASE_SHA,
+            workflow_commit_sha=WORKFLOW_SHA,
+            request_id=REQUEST_ID,
+        )
+
+
+def test_pair_rejects_inconsistent_write_rates_and_latency_order() -> None:
+    default = _certification("default", repetition=1)
+    lab = _certification(paired.LAB_LAYOUT, repetition=1)
+    default["arms"]["v14"]["write_actions_per_second"] *= 1.01
+    with pytest.raises(ValueError, match="actions / write_seconds"):
+        paired.compare_layout_reports(
+            default,
+            lab,
+            repetition=1,
+            layout_order=("default", paired.LAB_LAYOUT),
+            benchmark_source_sha=BASE_SHA,
+            workflow_commit_sha=WORKFLOW_SHA,
+            request_id=REQUEST_ID,
+        )
+
+    default = _certification("default", repetition=1)
+    default["arms"]["v14"]["group_commit_latency_ms"]["p99"] = 1
+    with pytest.raises(ValueError, match="percentiles are out of order"):
+        paired.compare_layout_reports(
+            default,
+            lab,
+            repetition=1,
+            layout_order=("default", paired.LAB_LAYOUT),
+            benchmark_source_sha=BASE_SHA,
+            workflow_commit_sha=WORKFLOW_SHA,
+            request_id=REQUEST_ID,
+        )
 
 
 def test_pair_rejects_one_sided_initial_build_timing() -> None:
@@ -574,11 +662,24 @@ def test_workflow_router_maps_empty_and_six_entry_case_matrices() -> None:
     legacy_marker = ".github/benchmark-requests/v14-checkpoint-layout-pair.json"
     cases_marker = ".github/benchmark-requests/v14-checkpoint-layout-cases.json"
     assert '".github/benchmark-requests/online-storage-workload-screen.txt"' in push_paths
+    assert f'"{FULL_SCREEN_MARKER_PATH}"' in push_paths
     assert f'"{cases_marker}"' in push_paths
     assert legacy_marker not in push_paths
     assert f'legacy_pair_marker = "{legacy_marker}"' in workflow
     assert f'cases_marker = "{cases_marker}"' in workflow
     assert "if legacy_pair_marker in changed and cases_marker not in changed:" in workflow
+    assert "if full_layout_marker in changed:" in workflow
+    assert "validate_full_screen_request(" in workflow
+    assert "full_screen_matrix()" in workflow
+    assert 'mode=full-v14-layout' in workflow
+    assert "needs.route-request.outputs.mode == 'full-v14-layout'" in workflow
+    assert "--run-mode \"$RUN_MODE\"" in workflow
+    assert "Validate complete V14 layout screen reports" in workflow
+    assert "--full-screen" in workflow
+    assert (
+        "if: ${{ always() && github.event_name != 'workflow_dispatch' "
+        "&& needs.route-request.outputs.mode == 'full' }}"
+    ) in workflow
     focused_path_guard = (
         'if event_ref != "refs/heads/work/next-stage-observatory" '
         "or changed != {cases_marker}:"
@@ -603,6 +704,185 @@ def test_workflow_router_maps_empty_and_six_entry_case_matrices() -> None:
         for case in paired.FOCUSED_CASES
         for os_name in ("ubuntu-latest", "windows-latest")
     }
+
+
+def test_full_screen_request_contract_and_complete_matrix_are_fixed() -> None:
+    cases = full_screen_matrix()
+    assert len(FULL_SCREEN_CASES) == 20
+    assert len(cases) == 40
+    assert len({(case["case_id"], case["os"]) for case in cases}) == 40
+    assert {case["os"] for case in cases} == {"ubuntu-latest", "windows-latest"}
+    assert {case["identifiers"] for case in cases} == {"short", "long"}
+    assert {case["workload"] for case in cases} == {
+        "matched", "resting", "cancel", "multi", "mixed",
+    }
+    assert {case["range_codec"] for case in cases} == {"zstd-5", "zstd-19"}
+    for case in FULL_SCREEN_CASES:
+        actions, fills = _workload_totals(case["pairs"], case["workload"])
+        assert actions == case["durable_actions"] == 100_000
+        assert fills == case["fills"]
+
+    sha = "a" * 40
+    request = {
+        "schema": FULL_SCREEN_REQUEST_SCHEMA,
+        "base_code_sha": sha,
+        "request_id": "MW-V14-LAYOUT-FULL-TEST",
+        "repeats": 2,
+        "checkpoint_layouts": list(FULL_SCREEN_LAYOUTS),
+    }
+    assert validate_full_screen_request(request, parent_sha=sha) == request
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "parent_sha", "message"),
+    [
+        ("extra", "unexpected", "a" * 40, "unknown fields"),
+        ("repeats", 3, "a" * 40, "exactly two repeats"),
+        ("checkpoint_layouts", ["default"], "a" * 40, "exactly default and lab"),
+        ("base_code_sha", "B" * 40, "B" * 40, "lowercase Git SHA"),
+        ("base_code_sha", "b" * 40, "a" * 40, "equal the marker commit parent"),
+    ],
+)
+def test_full_screen_request_rejects_changed_contract_fields(
+    field: str,
+    value: object,
+    parent_sha: str,
+    message: str,
+) -> None:
+    request: dict[str, object] = {
+        "schema": FULL_SCREEN_REQUEST_SCHEMA,
+        "base_code_sha": "a" * 40,
+        "request_id": "MW-V14-LAYOUT-FULL-TEST",
+        "repeats": 2,
+        "checkpoint_layouts": list(FULL_SCREEN_LAYOUTS),
+    }
+    request[field] = value
+    with pytest.raises(ValueError, match=message):
+        validate_full_screen_request(request, parent_sha=parent_sha)
+
+
+def test_full_screen_aggregate_requires_40_groups_and_reports_threshold_counts() -> None:
+    reports = [
+        _platform_summary(case["case_id"], platform_name, dbstat_available=dbstat)
+        for case in FULL_SCREEN_CASES
+        for platform_name, dbstat in (("Linux test", True), ("Windows test", False))
+    ]
+    summary = paired.aggregate_platform_reports(reports, full_screen=True)
+    assert summary["schema"] == paired.FULL_SCREEN_SUMMARY_SCHEMA
+    assert summary["case_count"] == 20
+    assert summary["platform_group_count"] == summary["expected_platform_group_count"] == 40
+    assert summary["sample_count"] == 80
+    assert summary["repeat_count_per_platform_group"] == 2
+    assert summary["paired_comparison_count"] == summary[
+        "expected_paired_comparison_count"
+    ] == 80
+    assert summary["raw_certification_count"] == summary["expected_raw_certification_count"] == 160
+    assert summary["default_80pct_platform_groups"] == 0
+    assert summary["lab_80pct_platform_groups"] == 0
+    assert len(summary["layout_screen_by_group"]) == 40
+
+    with pytest.raises(ValueError, match="expected exactly 40"):
+        paired.aggregate_platform_reports(reports[:-1], full_screen=True)
+
+    duplicate = copy.deepcopy(reports)
+    duplicate[-1] = copy.deepcopy(reports[0])
+    with pytest.raises(ValueError, match="duplicate linux report"):
+        paired.aggregate_platform_reports(duplicate, full_screen=True)
+
+    mixed_sha = copy.deepcopy(reports)
+    mixed_sha[-1]["workflow_commit_sha"] = "3" * 40
+    with pytest.raises(ValueError, match="workflow commit SHA"):
+        paired.aggregate_platform_reports(mixed_sha, full_screen=True)
+
+
+def test_full_screen_runner_binds_parent_marker_and_reverses_layout_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, int, str, str]] = []
+    case_id = "short-matched-zstd-19"
+    case = FULL_SCREEN_CASE_BY_ID[case_id]
+
+    def fake_certify(
+        path: Path,
+        *,
+        pairs: int,
+        identifiers: str,
+        range_codec: str,
+        workload: str,
+        arm_names: tuple[str, ...],
+        checkpoint_layout: str,
+        finalist_pair: bool,
+    ) -> dict[str, Any]:
+        path.mkdir(parents=True)
+        calls.append((checkpoint_layout, pairs, range_codec, workload))
+        repetition = (len(calls) - 1) // 2 + 1
+        report = _certification(
+            checkpoint_layout, repetition=repetition, case_id=case_id,
+        )
+        report["github_sha"] = WORKFLOW_SHA
+        assert (pairs, identifiers, range_codec, workload) == (
+            case["pairs"], case["identifiers"], case["range_codec"], case["workload"],
+        )
+        assert arm_names == ("v14",)
+        assert finalist_pair is False
+        return report
+
+    outputs = {
+        ("git", "rev-parse", "HEAD"): WORKFLOW_SHA,
+        ("git", "rev-parse", f"{WORKFLOW_SHA}^"): BASE_SHA,
+        ("git", "diff", "--name-only", BASE_SHA, WORKFLOW_SHA): (
+            f"{FULL_SCREEN_MARKER_PATH}\n"
+        ),
+        ("git", "status", "--porcelain", "--untracked-files=no"): "",
+    }
+
+    def fake_check_output(args: list[str], **_kwargs: Any) -> str:
+        return outputs[tuple(args)]
+
+    monkeypatch.setenv("GITHUB_SHA", WORKFLOW_SHA)
+    monkeypatch.setattr(paired.platform, "platform", lambda: PLATFORM_LINUX)
+    monkeypatch.setattr(paired.subprocess, "check_output", fake_check_output)
+    monkeypatch.setattr(paired, "certify", fake_certify)
+    result = paired.run_comparison(
+        tmp_path / "full-case",
+        first_layout_order="default-first",
+        benchmark_source_sha=BASE_SHA,
+        request_id=REQUEST_ID,
+        case_id=case_id,
+        run_mode="full-screen",
+    )
+    assert [call[0] for call in calls] == [
+        "default", paired.LAB_LAYOUT, paired.LAB_LAYOUT, "default",
+    ]
+    assert result["case_id"] == case_id
+    assert result["repeat_count"] == 2
+
+
+def test_focused_runner_cannot_select_full_screen_case_before_git_or_benchmark(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        paired.subprocess,
+        "check_output",
+        lambda *_args, **_kwargs: pytest.fail("must reject case scope before git checks"),
+    )
+    monkeypatch.setattr(
+        paired,
+        "certify",
+        lambda *_args, **_kwargs: pytest.fail("must reject case scope before benchmark"),
+    )
+    with pytest.raises(ValueError, match="outside the fixed focused matrix"):
+        paired.run_comparison(
+            tmp_path / "wrong-scope",
+            first_layout_order="default-first",
+            benchmark_source_sha=BASE_SHA,
+            request_id=REQUEST_ID,
+            case_id="short-matched-zstd-19",
+            run_mode="focused-cases",
+        )
+    assert not (tmp_path / "wrong-scope").exists()
 
 
 def test_runner_binds_base_parent_and_rejects_dirty_tracked_checkout(
