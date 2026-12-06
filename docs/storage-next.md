@@ -1515,11 +1515,11 @@ attribution was approximately 16.22 MB checkpoints, 13.24 MB sealed blocks and
 0.545 MB Locator. The lab layout omits `seen_order_ids`, derives
 `live_order_instrument`, compresses reservations to cash amounts, and rebuilds
 the seen set from the authenticated prefix during recovery while retaining
-live orders and reserved cash. It was not exercised by Run #18; the complete
-screen requires the default checkpoint layout and its aggregator rejects this
-lab format. Treat it as a possible isolated 100k long-resting follow-up, with
-cross-platform exact recovery, restore cost, RSS and workspace to verify before
-considering wider comparison.
+live orders and reserved cash. Run #18's complete screen still requires the
+default checkpoint layout and its aggregator rejects this lab format. A later
+focused run compares the layout on three 100k cases; see the section below.
+Neither the old single-cell result nor that focused subset promotes the layout
+or replaces full-screen and million-scale validation.
 
 ### Focused V14 default vs. lab checkpoint comparison
 
@@ -1585,3 +1585,66 @@ older SHA `c702f9f` / run #47332151245 are reused.
 Treat lab as an isolated experimental layout. The complete screen requires the
 default checkpoint layout, so this focused result is not a full-screen pass,
 million certification or formal-format approval.
+
+### Three-case V14 checkpoint comparison (2026-12-06)
+
+[Focused run #47585452210](https://github.com/111ignore6/marketworld/actions/runs/47585452210)
+used workflow/marker SHA `5c18409f875588e20ebd9b60ca0dacba8eedadeb`, benchmark
+source/base SHA `05ad03ca5c3ab4d211d56298c401e6c476d9c224`, and request ID
+`V14-LAYOUT-100K-CASES-20261206-02`. The source commit fixed workload identity
+validation in the comparison runner: expected `order_identifiers` is now
+derived from the ID profile (`short` or `sha256-128bit-hex`), while mismatched
+labels still fail closed. Its Windows/Linux quality CI
+[#47584381226](https://github.com/111ignore6/marketworld/actions/runs/47584381226)
+passed.
+
+The run compared V14 default with `lab-reservation-history-v1` using Zstd 5 and
+SQLite `DELETE/FULL` durability. Each case contained 100,000 durable actions:
+long/cancel used 50,000 pairs and 0 fills; long/mixed used 57,143 pairs and
+28,571 fills; short/resting used 100,000 pairs and 0 fills. All three cases ran
+on Ubuntu and Windows, with two alternating repetitions per layout. The six
+platform JSON reports reconstructed a canonical summary byte-for-byte equal
+to the uploaded summary artifact
+[`15962465177`](https://github.com/111ignore6/marketworld/actions/runs/47585452210/artifacts/15962465177).
+The summary contains 12 paired comparisons (3 cases × 2 OS × 2 repetitions),
+or 24 raw certification reports. Request/source/workflow provenance matched;
+all reports passed exact independent restore and source-byte immutability
+checks. The short/resting raw reports used `order_identifiers="short"`.
+
+| Case | File family default → lab | Lab size change | Reduction vs V8 default → lab | 80% passes default / lab |
+|---|---:|---:|---:|---:|
+| long/cancel | 13,676,544 → 11,886,592 B | −13.0878% | 77.9633% → 80.8474% | 0/4 / 4/4 |
+| long/mixed | 14,393,344 → 10,563,584 B | −26.6079% | 77.7665% → 83.6824% | 0/4 / 4/4 |
+| short/resting | 5,644,288 → 5,185,536 B | −8.1277% | 79.8095% → 81.4505% | 0/4 / 4/4 |
+| All three cases | — | — | — | **0/12 / 12/12** |
+
+Performance and resource numbers are arithmetic means over four paired
+observations per case (two OS × two repetitions), default → lab:
+
+| Case | Write (s) | Online seal (s) | Independent restore (s) | Actions/s | Group-commit P95 (ms) | Group-commit P99 (ms) | Peak RSS (MiB) | Sampled workspace (MiB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| long/cancel | 19.596 → 20.388 | 28.805 → 29.268 | 9.274 → 9.399 | 5,662.3 → 5,545.2 | 62.67 → 67.94 | 80.47 → 91.89 | 237.0 → 229.2 | 92.27 → 90.57 |
+| long/mixed | 19.660 → 19.699 | 43.328 → 43.179 | 12.902 → 12.869 | 6,219.4 → 6,195.7 | 60.07 → 60.55 | 83.74 → 84.26 | 272.1 → 270.6 | 91.46 → 91.46 |
+| short/resting | 8.655 → 8.524 | 14.698 → 14.524 | 7.336 → 7.309 | 11,577.3 → 11,774.4 | 27.54 → 27.20 | 96.45 → 95.10 | 472.8 → 389.5 | 41.59 → 41.14 |
+
+P95/P99 are calculated per observation and then averaged; they are not pooled
+quantiles over raw requests. RSS is the report's stage-worker peak summary,
+averaged over the four paired observations. Workspace is the 100 ms sampled
+high-water logical file length for the entire workdir, including reference,
+verify and sidecar files; it is a lower bound, not allocated disk blocks or
+just the candidate database. RSS and workspace use MiB (1 MiB = 1,048,576 B).
+
+The lab layout reached the 80% file-family screen in all 12 observations,
+while default reached it in none. Throughput, write, seal, restore and latency
+effects vary by workload; two repetitions per OS are too few to establish a
+stable performance or tail-latency improvement. The preceding failed attempt
+[#47579098284](https://github.com/111ignore6/marketworld/actions/runs/47579098284)
+failed because the comparison validator expected the long-ID SHA label for
+short IDs. Its four successful long/cancel and long/mixed reports belong to a
+different request/source provenance and were not merged into this result.
+
+This is a focused 100k comparison across three selected cases. Run #18 remains
+the latest complete full screen; this run's full-screen and million paths were
+skipped. The lab layout has not passed the complete workload matrix, million
+scale, long-running or full lifecycle certification and remains experimental;
+do not promote it to the formal format or default layout.
