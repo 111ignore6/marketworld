@@ -1,0 +1,285 @@
+name: v14-layout-million-certification
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Pilot, run one matrix batch, or aggregate 20 completed batches
+        type: choice
+        options: [pilot, batch, full-aggregate]
+        default: pilot
+        required: true
+      workload:
+        description: Workload for a batch (pilot is fixed to resting)
+        type: choice
+        options: [matched, resting, cancel, multi, mixed]
+        default: resting
+        required: true
+      identifiers:
+        description: Identifier profile for a batch (pilot is fixed to long)
+        type: choice
+        options: [short, long]
+        default: long
+        required: true
+      range_codec:
+        description: Range codec for a batch (pilot is fixed to Zstandard 5)
+        type: choice
+        options: [zstd-5, zstd-19]
+        default: zstd-5
+        required: true
+      full_aggregate_request:
+        description: JSON request containing the 20 workload/ID/codec batch run IDs (full-aggregate only)
+        type: string
+        default: ""
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.workload }}-${{ inputs.identifiers }}-${{ inputs.range_codec }}
+  cancel-in-progress: false
+
+jobs:
+  verify-pinned-screen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[storage-next]"
+      - name: Preserve the measured screen code boundary
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          SCREEN_SHA: ff9987eb5d62c19443acf3e3d80963b2045efb6a
+        run: |
+          git fetch --no-tags --depth=1 origin "$SCREEN_SHA"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from marketworld.benchmarks.v14_layout_million_certification import (
+              validate_screen_source_compatibility,
+          )
+
+          validate_screen_source_compatibility(
+              current_sha=os.environ["GITHUB_SHA"], repository_root=Path.cwd(),
+          )
+          PY
+      - name: Validate exact successful screen run provenance
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: >-
+          python -c "from marketworld.benchmarks.v14_layout_million_certification import validate_pinned_screen_run_from_github; import os; validate_pinned_screen_run_from_github(repository=os.environ['GITHUB_REPOSITORY'], token=os.environ['GITHUB_TOKEN'])"
+      - uses: actions/download-artifact@v4
+        with:
+          name: v14-checkpoint-layout-cases-summary
+          run-id: 47594940234
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/pinned-v14-layout-screen
+      - name: Verify pinned screen run and full-layout summary
+        env:
+          SUMMARY: ${{ runner.temp }}/pinned-v14-layout-screen/v14-layout-summary.json
+          EXPECTED_RUN_ID: "47594940234"
+          EXPECTED_REQUEST_ID: V14-LAYOUT-FULL-100K-20261206-01
+          EXPECTED_SCREEN_SHA: ff9987eb5d62c19443acf3e3d80963b2045efb6a
+          EXPECTED_WORKFLOW_SHA: 540f20fe6a2569883180c47ac7acabd778248c45
+          EXPECTED_SUMMARY_SHA256: 64f0eba7f6a1427487ff59448c8e36a7f12db7d2b41f1b244eb46bef27307953
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+          from marketworld.benchmarks.v14_layout_million_certification import (
+              SCREEN_PROOF, validate_screen_summary,
+          )
+
+          expected = {
+              "run_id": os.environ["EXPECTED_RUN_ID"],
+              "request_id": os.environ["EXPECTED_REQUEST_ID"],
+              "benchmark_source_sha": os.environ["EXPECTED_SCREEN_SHA"],
+              "workflow_commit_sha": os.environ["EXPECTED_WORKFLOW_SHA"],
+              "summary_sha256": os.environ["EXPECTED_SUMMARY_SHA256"],
+              "summary_schema": SCREEN_PROOF["summary_schema"],
+          }
+          if expected != SCREEN_PROOF:
+              raise SystemExit("workflow pinned proof differs from certifier constants")
+          payload = Path(os.environ["SUMMARY"]).read_bytes()
+          summary = validate_screen_summary(payload)
+          print("Verified exact pinned full-layout artifact:", hashlib.sha256(payload).hexdigest())
+          print({key: summary[key] for key in (
+              "case_count", "sample_count", "platform_group_count",
+              "paired_comparison_count", "raw_certification_count",
+              "lab_80pct_platform_groups",
+          )})
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pinned-v14-layout-screen-proof
+          path: ${{ runner.temp }}/pinned-v14-layout-screen/v14-layout-summary.json
+          if-no-files-found: error
+          retention-days: 7
+
+  certify:
+    if: inputs.mode != 'full-aggregate'
+    needs: verify-pinned-screen
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        repetition: [1, 2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[storage-next]"
+      - uses: actions/download-artifact@v4
+        with:
+          name: pinned-v14-layout-screen-proof
+          path: ${{ runner.temp }}/pinned-v14-layout-screen
+      - name: Create one-dimension certification request
+        env:
+          MODE: ${{ inputs.mode }}
+          WORKLOAD: ${{ inputs.workload }}
+          IDENTIFIERS: ${{ inputs.identifiers }}
+          RANGE_CODEC: ${{ inputs.range_codec }}
+          REPETITION: ${{ matrix.repetition }}
+          REQUEST_PATH: ${{ runner.temp }}/v14-layout-million-request.json
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from marketworld.benchmarks.v14_layout_million_certification import make_request
+
+          request = make_request(
+              mode=os.environ["MODE"], workload=os.environ["WORKLOAD"],
+              identifiers=os.environ["IDENTIFIERS"],
+              range_codec=os.environ["RANGE_CODEC"],
+              repetition=int(os.environ["REPETITION"]),
+          )
+          Path(os.environ["REQUEST_PATH"]).write_text(
+              json.dumps(request, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+          )
+          PY
+      - name: Certify V14 default and lab against one V8 source
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          python -u -m marketworld.benchmarks.v14_layout_million_certification
+          --request "$RUNNER_TEMP/v14-layout-million-request.json"
+          --screen-summary "$RUNNER_TEMP/pinned-v14-layout-screen/v14-layout-summary.json"
+          --workdir "$RUNNER_TEMP/v14-layout-million"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v14-layout-million-${{ matrix.os }}-r${{ matrix.repetition }}
+          path: ${{ runner.temp }}/v14-layout-million/v14-layout-million-report.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  summarize:
+    if: always() && inputs.mode != 'full-aggregate'
+    needs: [verify-pinned-screen, certify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[storage-next]"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: v14-layout-million-*
+          path: reports
+      - name: Require the complete pilot or selected batch
+        env:
+          MODE: ${{ inputs.mode }}
+        run: >-
+          python -m marketworld.benchmarks.v14_layout_million_certification
+          --aggregate-input reports
+          --aggregate-mode "$MODE"
+          --aggregate-output v14-layout-million-summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v14-layout-million-summary
+          path: v14-layout-million-summary.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  full-aggregate:
+    if: inputs.mode == 'full-aggregate'
+    needs: verify-pinned-screen
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[storage-next]"
+      - name: Preserve the screened code boundary for aggregation
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from marketworld.benchmarks.v14_layout_million_certification import validate_screen_source_compatibility
+          validate_screen_source_compatibility(current_sha=os.environ["GITHUB_SHA"], repository_root=Path.cwd())
+          PY
+      - name: Write aggregate request
+        env:
+          REQUEST: ${{ inputs.full_aggregate_request }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from marketworld.benchmarks.v14_layout_million_certification import validate_full_aggregate_request
+          request = json.loads(os.environ["REQUEST"])
+          validate_full_aggregate_request(request)
+          Path("v14-layout-million-full-aggregate-request.json").write_text(
+              json.dumps(request, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+          )
+          PY
+      - name: Verify and aggregate all 20 successful batch runs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: >-
+          python -m marketworld.benchmarks.v14_layout_million_certification
+          --full-aggregate-request v14-layout-million-full-aggregate-request.json
+          --github-repository "${{ github.repository }}"
+          --aggregate-output v14-layout-million-full-summary.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v14-layout-million-full-matrix-summary
+          path: v14-layout-million-full-summary.json
+          if-no-files-found: error
+          retention-days: 30
