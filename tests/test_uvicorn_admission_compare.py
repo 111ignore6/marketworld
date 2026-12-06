@@ -6,8 +6,10 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 import marketworld.benchmarks.uvicorn_admission_compare as benchmark
+from marketworld.api.app import create_app
 from marketworld.benchmarks.uvicorn_admission_compare import (
     ARM_SETTINGS,
     _arm_order,
@@ -20,6 +22,9 @@ from marketworld.benchmarks.uvicorn_admission_compare import (
     _validate_group_counters,
     compare,
 )
+from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.sqlite import StorageError
+from marketworld.storage.v10_init import InitManifest, initialize_v10
 
 
 def test_admission_arm_order_is_balanced_across_three_blocks() -> None:
@@ -219,78 +224,104 @@ def test_profile_output_rejects_private_or_unknown_fields() -> None:
         })
 
 
-def _receipt_fixture(action_id: str = "submit-000001", revision: int = 1):
-    return {
-        "action_id": action_id,
+def _real_v10_action_fixture(tmp_path: Path) -> tuple[
+    Path, dict[str, dict[str, object]],
+]:
+    path = tmp_path / "real-v10.sqlite3"
+    manifest = InitManifest.model_validate({
         "run_id": benchmark.RUN,
-        "participant_id": "buyer",
-        "action_type": "submit_order",
-        "accepted": True,
-        "accepted_tick": 0,
-        "market_revision": revision,
-        "trades": [],
-        "cancelled_order_id": None,
-        "remaining_quantity": None,
-        "released_cash_minor": None,
-        "error_code": None,
-        "error_message": None,
-    }
-
-
-def _timeline_fixture(
-    path: Path, receipt: dict[str, object],
-    stored_response: str | bytes = '{"market_revision":1}',
-) -> None:
-    connection = sqlite3.connect(path)
-    try:
-        connection.execute(
-            "CREATE TABLE timeline (run_id TEXT, action_id TEXT, participant_id TEXT, "
-            "tick INTEGER, event_type TEXT, accepted INTEGER, sequence INTEGER, "
-            "response_json TEXT, previous_hash BLOB, event_hash BLOB)"
+        "seed": 42,
+        "duration_ticks": 10,
+        "instruments": [{
+            "instrument_id": "ACME", "name": "Acme", "initial_price_ticks": 100,
+        }],
+        "participants": [{"participant_id": "buyer", "cash_minor": 10000}],
+    })
+    initialized = initialize_v10(
+        path, manifest, participant_tokens={"buyer": "A" * 43},
+    )
+    tokens = initialized["participant_tokens"]
+    assert isinstance(tokens, dict)
+    with TestClient(create_app(v10_path=path)) as client:
+        submit_response = client.post(
+            f"/api/v1/runs/{benchmark.RUN}/orders",
+            headers={
+                "Authorization": f"Bearer {tokens['buyer']}",
+                "Idempotency-Key": "v4-action",
+            },
+            json={
+                "order_id": "v4-action", "instrument_id": "ACME", "side": "buy",
+                "price_ticks": 100, "quantity": 1,
+            },
         )
-        connection.execute(
-            "CREATE TABLE action_trades (run_id TEXT, sequence INTEGER, trade_index INTEGER)"
+        submit_receipt = submit_response.json()
+        cancel_response = client.post(
+            f"/api/v1/runs/{benchmark.RUN}/orders/v4-action/cancel",
+            headers={
+                "Authorization": f"Bearer {tokens['buyer']}",
+                "Idempotency-Key": "v4-cancel",
+            },
+            json={},
         )
-        connection.execute(
-            "INSERT INTO timeline VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (benchmark.RUN, receipt["action_id"], receipt["participant_id"], 0,
-             "submit_order", 1, 7, stored_response, b"p" * 32, b"e" * 32),
-        )
-        connection.commit()
-    finally:
-        connection.close()
+    assert submit_response.status_code == cancel_response.status_code == 200
+    return path, {"v4-action": submit_receipt, "v4-cancel": cancel_response.json()}
 
 
-def test_timeline_evidence_requires_per_key_http_receipt_match(tmp_path) -> None:
-    path = tmp_path / "timeline.sqlite3"
-    receipt = _receipt_fixture()
-    _timeline_fixture(path, receipt)
+def test_timeline_evidence_matches_real_v10_action_receipts(tmp_path: Path) -> None:
+    path, receipts = _real_v10_action_fixture(tmp_path)
+    assert recover_hybrid(path)["verified"] is True
 
-    count, digest = _timeline_evidence(path, {str(receipt["action_id"]): receipt})
+    count, digest = _timeline_evidence(path, receipts)
 
-    assert count == 1
+    assert count == 2
     assert len(digest) == 64
+    with sqlite3.connect(path) as connection:
+
+        submit_row = connection.execute(
+            "SELECT response_json, previous_hash FROM timeline "
+            "WHERE run_id=? AND action_id='v4-action'", (benchmark.RUN,),
+        ).fetchone()
+        cancel_row = connection.execute(
+            "SELECT response_json FROM timeline WHERE run_id=? AND action_id='v4-cancel'",
+            (benchmark.RUN,),
+        ).fetchone()
+        assert isinstance(submit_row[0], bytes)
+        assert submit_row[1] is None
+        assert isinstance(cancel_row[0], str)
 
 
-def test_timeline_evidence_decodes_compact_v10_revision_receipt(tmp_path) -> None:
-    path = tmp_path / "compact-timeline.sqlite3"
-    receipt = _receipt_fixture()
-    _timeline_fixture(path, receipt, stored_response=b"\x01\x01")
-
-    count, digest = _timeline_evidence(path, {str(receipt["action_id"]): receipt})
-
-    assert count == 1
-    assert len(digest) == 64
-
-
-def test_timeline_evidence_rejects_mismatched_http_receipt(tmp_path) -> None:
-    path = tmp_path / "timeline.sqlite3"
-    durable_receipt = _receipt_fixture()
-    _timeline_fixture(path, durable_receipt, stored_response=b"\x01\x01")
-    http_receipt = _receipt_fixture(revision=2)
+def test_timeline_evidence_rejects_mismatched_real_v10_receipt(tmp_path: Path) -> None:
+    path, receipts = _real_v10_action_fixture(tmp_path)
+    receipts["v4-action"] = {**receipts["v4-action"], "market_revision": 99}
 
     with pytest.raises(RuntimeError, match="differs from its per-key HTTP receipt"):
-        _timeline_evidence(path, {str(http_receipt["action_id"]): http_receipt})
+        _timeline_evidence(path, receipts)
+
+
+def test_real_v10_v4_recovery_rejects_tampered_action_hash(tmp_path: Path) -> None:
+    path, receipts = _real_v10_action_fixture(tmp_path)
+    assert recover_hybrid(path)["verified"] is True
+    _timeline_evidence(path, receipts)
+    with sqlite3.connect(path) as connection:
+        action_sequence = connection.execute(
+            "SELECT sequence FROM timeline WHERE run_id=? AND action_id='v4-action'",
+            (benchmark.RUN,),
+        ).fetchone()[0]
+    timeline_store = benchmark._HybridReadStore(path)
+    try:
+        record = timeline_store.timeline_record(benchmark.RUN, action_sequence)
+        assert record is not None
+        assert isinstance(record["previous_hash"], bytes)
+    finally:
+        timeline_store.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "UPDATE timeline SET event_hash=zeroblob(32) WHERE run_id=? AND sequence=?",
+            (benchmark.RUN, action_sequence),
+        )
+        connection.commit()
+    with pytest.raises(StorageError, match="hash chain"):
+        recover_hybrid(path)
 
 
 def test_stop_server_reaps_child_after_broken_pipe() -> None:

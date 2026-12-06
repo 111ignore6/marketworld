@@ -31,8 +31,7 @@ from typing import Any
 from starlette.types import Receive, Scope, Send
 
 from marketworld.api.app import create_app
-from marketworld.storage.hybrid_recovery import recover_hybrid
-from marketworld.storage.sqlite import SQLiteStore
+from marketworld.storage.hybrid_recovery import _HybridReadStore, recover_hybrid
 from marketworld.storage.stage_profile import StageProfiler
 from marketworld.storage.v10_init import InitManifest, initialize_v10
 
@@ -435,30 +434,39 @@ def _timeline_evidence(
     import sqlite3
 
     expected_ids = set(http_receipts)
+    timeline_store = _HybridReadStore(path)
+    try:
+        by_id: dict[str, dict[str, object]] = {}
+        for record in timeline_store.iter_timeline(RUN):
+            action_id = record["action_id"]
+            if action_id is None:
+                continue
+            key = str(action_id)
+            by_id[key] = record
+        if set(by_id) != expected_ids:
+            raise RuntimeError("durable timeline action IDs do not match HTTP receipts")
+    finally:
+        timeline_store.close()
+
     connection = sqlite3.connect(path)
     try:
-        rows = connection.execute(
-            "SELECT action_id, participant_id, tick, event_type, accepted, sequence, "
-            "response_json, previous_hash, event_hash "
-            "FROM timeline WHERE run_id=? AND action_id IS NOT NULL ORDER BY sequence",
-            (RUN,),
-        ).fetchall()
         trades_by_sequence = dict(connection.execute(
             "SELECT sequence, COUNT(*) FROM action_trades WHERE run_id=? GROUP BY sequence",
             (RUN,),
         ).fetchall())
     finally:
         connection.close()
-    by_id = {str(row[0]): row for row in rows}
-    if set(by_id) != expected_ids or len(rows) != len(expected_ids):
-        raise RuntimeError("durable timeline action IDs do not match HTTP receipts")
     trace = []
     for action_id in sorted(expected_ids):
-        (_, participant_id, tick, event_type, accepted, sequence, response_json,
-         previous_hash, event_hash) = by_id[action_id]
-        if response_json is None:
+        record = by_id[action_id]
+        sequence_value = record["sequence"]
+        tick_value = record["tick"]
+        if type(sequence_value) is not int or type(tick_value) is not int:
+            raise RuntimeError("timeline action identity fields are malformed")
+        sequence = sequence_value
+        if record["response"] is None:
             raise RuntimeError("durable action receipt is missing")
-        stored = SQLiteStore._decode_response_value(response_json)
+        stored = record["response"]
         if not isinstance(stored, dict) or set(stored) - PERSISTED_RECEIPT_FIELDS:
             raise RuntimeError("durable receipt has unexpected persisted fields")
         trade_count = trades_by_sequence.get(int(sequence), 0)
@@ -467,10 +475,10 @@ def _timeline_evidence(
         durable_receipt: dict[str, Any] = {
             "action_id": str(action_id),
             "run_id": RUN,
-            "participant_id": str(participant_id),
-            "action_type": str(event_type),
-            "accepted": bool(accepted),
-            "accepted_tick": int(tick),
+            "participant_id": str(record["participant_id"]),
+            "action_type": str(record["event_type"]),
+            "accepted": bool(record["accepted"]),
+            "accepted_tick": tick_value,
             "market_revision": stored.get("market_revision"),
             "trades": [],
             "cancelled_order_id": stored.get("cancelled_order_id"),
@@ -488,13 +496,16 @@ def _timeline_evidence(
         }
         if normalized_durable != normalized_http:
             raise RuntimeError("durable receipt differs from its per-key HTTP receipt")
-        if not isinstance(previous_hash, (bytes, bytearray)) or not isinstance(
-            event_hash, (bytes, bytearray),
-        ):
+        previous_hash = record["previous_hash"]
+        event_hash = record["event_hash"]
+        if previous_hash is not None and not isinstance(previous_hash, (bytes, bytearray)):
+            raise RuntimeError("timeline predecessor hash is malformed")
+        if not isinstance(event_hash, (bytes, bytearray)):
             raise RuntimeError("timeline hash evidence is malformed")
-        trace.append((action_id, int(sequence), normalized_durable, bytes(previous_hash).hex(),
+        trace.append((action_id, sequence, normalized_durable,
+                      None if previous_hash is None else previous_hash.hex(),
                       bytes(event_hash).hex()))
-    return len(rows), _digest(trace)
+    return len(by_id), _digest(trace)
 
 
 def _run_arm(
