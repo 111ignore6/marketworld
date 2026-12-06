@@ -77,6 +77,29 @@ def _arm_drop_reason(
     return _drop_reason(expected, written, jsonl_bytes)
 
 
+def _cpu_percent_for_window(cpu_ns: int | None, wall_ns: int) -> float | None:
+    if cpu_ns is None or wall_ns <= 0:
+        return None
+    return 100 * cpu_ns / wall_ns
+
+
+def _count_jsonl_records(path: Path) -> tuple[int, int]:
+    """Count nonempty newline-terminated rows and bytes in a partial final row."""
+    complete_records = 0
+    partial_tail_bytes = 0
+    try:
+        with path.open("rb") as stream:
+            for line in stream:
+                if line.endswith(b"\n"):
+                    if line.strip():
+                        complete_records += 1
+                else:
+                    partial_tail_bytes += len(line)
+    except FileNotFoundError:
+        pass
+    return complete_records, partial_tail_bytes
+
+
 def _stop_worker_preserving_error(
     process: subprocess.Popen[bytes], original_error: BaseException,
 ) -> None:
@@ -87,6 +110,27 @@ def _stop_worker_preserving_error(
             "Uvicorn worker cleanup failed after terminate/kill escalation; "
             "inspect the preserved server log and process state."
         )
+
+
+def _wait_for_observation_lines(path: Path, expected: int, timeout: float = 5.0) -> bool:
+    """Boundedly wait for complete JSONL appends, which may follow the HTTP response."""
+    if expected <= 0:
+        return True
+    deadline = time.monotonic() + timeout
+    while True:
+        complete_lines = 0
+        try:
+            with path.open("rb") as stream:
+                for line in stream:
+                    if line.endswith(b"\n") and line.strip():
+                        complete_lines += 1
+                        if complete_lines >= expected:
+                            return True
+        except FileNotFoundError:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
 
 
 def _compare_pair(off: dict[str, Any], on: dict[str, Any]) -> tuple[str, str]:
@@ -364,14 +408,14 @@ def _start_worker(
         )
     try:
         _wait_for_server(process, "127.0.0.1", port)
+        if observations is not None:
+            if not _wait_for_observation_lines(observations, 1):
+                raise RuntimeError("readiness observation did not flush; refusing to measure")
+            # The probe is infrastructure, not workload or warm-up.
+            observations.write_bytes(b"")
     except BaseException as original_error:
         _stop_worker_preserving_error(process, original_error)
         raise
-    # The readiness probe is infrastructure, not workload or warm-up. Exclude it
-    # from sample counts and output-size accounting for both direct smoke tests
-    # and the paired runner.
-    if observations is not None and observations.exists():
-        observations.write_bytes(b"")
     return process, port, observations, log_path
 
 
@@ -409,7 +453,9 @@ def _execute_arm(
                 raise RuntimeError(f"warmup request returned HTTP {status}")
             warmup_response_bytes += len(body)
         # Warm-up is excluded from observed output and measurement.
-        if observation_file is not None and observation_file.exists():
+        if observation_file is not None:
+            if not _wait_for_observation_lines(observation_file, warmup):
+                raise RuntimeError("warmup observations did not flush; refusing to measure")
             observation_file.write_bytes(b"")
         cpu_before, rss_before = _process_stats(process.pid)
         started = time.perf_counter_ns()
@@ -424,12 +470,19 @@ def _execute_arm(
                 if status != 200 or not body:
                     invalid_responses += 1
             elapsed_ns = time.perf_counter_ns() - started
-        cpu_after, rss_after = _process_stats(process.pid)
-        sample_rss = sampler.samples
+            cpu_after, rss_after = _process_stats(process.pid)
+            cpu_window_wall_ns = time.perf_counter_ns() - started
+        sample_rss = list(sampler.samples)
         if rss_before is not None:
             sample_rss.append(rss_before)
         if rss_after is not None:
             sample_rss.append(rss_after)
+        flush_started = time.perf_counter_ns()
+        observation_flush_complete = (
+            _wait_for_observation_lines(observation_file, requests)
+            if observation_file is not None else True
+        )
+        observation_flush_tail_ns = time.perf_counter_ns() - flush_started
     except BaseException as original_error:
         connection.close()
         _stop_worker_preserving_error(process, original_error)
@@ -447,10 +500,9 @@ def _execute_arm(
         if observation_file else None
     )
     lock_bytes = lock_file.stat().st_size if lock_file and lock_file.exists() else 0
-    observed_records = 0
-    if observation_file and observation_file.exists():
-        with observation_file.open("rb") as records:
-            observed_records = sum(1 for line in records if line.strip())
+    observed_records, partial_tail_bytes = (
+        _count_jsonl_records(observation_file) if observation_file is not None else (0, 0)
+    )
     samples_dropped = max(0, requests - observed_records) if enabled else 0
     observation_file_limit_bytes = OBSERVATION_FILE_LIMIT_BYTES
     drop_reason = _arm_drop_reason(
@@ -513,28 +565,45 @@ def _execute_arm(
         },
         "resources": {
             "server_cpu_seconds": cpu_delta / 1e9 if cpu_delta is not None else None,
-            "server_cpu_percent_of_wall": (
-                100 * (cpu_delta / 1e9) / (elapsed_ns / 1e9)
-                if cpu_delta is not None and elapsed_ns else None
+            "server_cpu_percent_of_cpu_window_wall": _cpu_percent_for_window(
+                cpu_delta, cpu_window_wall_ns
+            ),
+            "cpu_window_wall_seconds": cpu_window_wall_ns / 1e9,
+            "cpu_window": (
+                "request loop through immediate post-response CPU sample; excludes flush tail"
             ),
             "peak_rss_sampled_bytes": max(sample_rss) if sample_rss else None,
             "rss_sample_count": len(sample_rss),
+            "rss_sampling_window": "request loop through immediate post-response RSS sample",
             "observation_jsonl_bytes": record_bytes,
             "observation_lock_bytes": lock_bytes,
             "observation_output_bytes": record_bytes + lock_bytes,
             "observation_samples_expected": requests if enabled else 0,
             "observation_samples_written": observed_records,
             "observation_samples_dropped": samples_dropped,
+            "observation_partial_tail_bytes": partial_tail_bytes,
             "observation_file_limit_bytes": observation_file_limit_bytes,
             "observation_drop_reason": drop_reason,
+            "observation_flush_complete": observation_flush_complete,
+            "observation_flush_tail_seconds": observation_flush_tail_ns / 1e9,
         },
         "status": (
-            "failed" if invalid_responses else "incomplete" if samples_dropped else "completed"
+            "failed" if invalid_responses else (
+                "incomplete"
+                if samples_dropped or partial_tail_bytes or not observation_flush_complete
+                else "completed"
+            )
         ),
-        "exit_code": 1 if invalid_responses or samples_dropped else 0,
+        "exit_code": (
+            1 if (
+                invalid_responses or samples_dropped or partial_tail_bytes
+                or not observation_flush_complete
+            ) else 0
+        ),
         "failure_reason": (
             "non-200 or empty response" if invalid_responses
-            else "observation samples were dropped" if samples_dropped else None
+            else "observation samples did not flush completely"
+            if samples_dropped or partial_tail_bytes or not observation_flush_complete else None
         ),
     }
     record["server_log"] = str(server_log)

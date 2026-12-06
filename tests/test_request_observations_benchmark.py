@@ -8,9 +8,12 @@ from marketworld.benchmarks.request_observations import (
     OBSERVATION_FILE_LIMIT_BYTES,
     _arm_drop_reason,
     _compare_pair,
+    _count_jsonl_records,
+    _cpu_percent_for_window,
     _drop_reason,
     _start_worker,
     _stop_worker,
+    _wait_for_observation_lines,
     balanced_orders,
     percentile,
     run_benchmark,
@@ -80,13 +83,41 @@ def test_pair_gate_requires_equal_status_sequence_and_body_hash() -> None:
     assert _compare_pair(baseline, candidate)[0] == "incomplete"
 
 
-def test_drop_reason_uses_measured_file_state_only() -> None:
+def test_drop_reason_uses_measured_file_state_only(tmp_path) -> None:
     assert _drop_reason(10, 10, 0) is None
     assert _drop_reason(10, 9, 100) == "unclassified_append_or_capacity_failure"
     assert _drop_reason(10, 9, OBSERVATION_FILE_LIMIT_BYTES - 1024) == (
         "probable_file_size_limit"
     )
     assert _arm_drop_reason(False, 10, 0, 0) is None
+    assert not _wait_for_observation_lines(
+        tmp_path / "missing.jsonl", 1, 0.01
+    )
+
+
+def test_partial_jsonl_tail_is_not_counted_as_a_written_record(tmp_path) -> None:
+    output = tmp_path / "requests.jsonl"
+    partial = b'{"incomplete":'
+    output.write_bytes(b'{"complete":true}\n' + partial)
+
+    complete, partial_bytes = _count_jsonl_records(output)
+
+    assert complete == 1
+    assert partial_bytes == len(partial)
+    assert 2 - complete == 1  # one expected sample remains dropped
+
+
+def test_cpu_percent_uses_its_recorded_window_not_flush_tail() -> None:
+    cpu_ns = 250_000_000
+    cpu_window_wall_ns = 1_250_000_000
+    response_elapsed_ns = 1_000_000_000
+    flush_tail_ns = 5_000_000_000
+
+    cpu_percent = _cpu_percent_for_window(cpu_ns, cpu_window_wall_ns)
+
+    assert cpu_percent == 20.0
+    assert cpu_percent != 100 * cpu_ns / response_elapsed_ns
+    assert cpu_percent != 100 * cpu_ns / (response_elapsed_ns + flush_tail_ns)
 
 
 def test_dirty_worktree_cannot_start_formal_measurement(tmp_path, monkeypatch) -> None:
@@ -211,6 +242,7 @@ def test_real_loopback_observation_worker_smoke(tmp_path) -> None:
         connection.request("GET", "/api/v1/protocol")
         response = connection.getresponse()
         body = response.read()
+        assert _wait_for_observation_lines(observation_file, 1)
     finally:
         connection.close()
         _stop_worker(process)

@@ -27,8 +27,8 @@ python -m marketworld.benchmarks.request_observations run `
 ## 输出指标与解释
 
 - 每 run 记录逐请求延迟、nearest-rank P50/P95/P99、顺序负载吞吐、响应状态、响应 body 字节及 SHA-256。响应 body 和状态在 arm 间必须一致，否则该次运行不能支持开关归因。
-- server CPU 通过平台接口在测量区间前后采样差值；RSS 以默认 250 ms 间隔从控制进程外部采样。RSS 峰值是抽样下界，短暂峰值可能漏掉。CPU/RSS API 不支持的平台明确输出 `null`。
-- 观察输出字节包含 JSONL 文件和锁 sidecar。丢样按 `max(0, 预期测量请求数 - 实际非空 JSONL 行数)` 计算；warmup 后先清空 JSONL，因此 warmup 行和 warmup 期间的日志不会计入请求数或 drop 分类。只有测量阶段 JSONL 接近配置上限时才标 `probable_file_size_limit`；其他缺失记录标 `unclassified_append_or_capacity_failure`。`server.log` 留作人工诊断，不用全程日志推断 drop 原因，避免把 warmup warning 错归入测量区间。
+- server CPU 差值和 CPU 百分比使用单独记录的 `cpu_window_wall_seconds`：从请求循环开始到最后响应后的 CPU 采样点，不包括 flush tail；RSS 以默认 250 ms 间隔在请求循环至最后响应后的 RSS 采样点之间外部抽样，也不包括 flush tail。`elapsed_seconds`/吞吐只计客户端请求循环。额外记录 `observation_flush_tail_seconds` 和 flush 完成状态；flush tail 不计入 CPU 百分比或 RSS 峰值。RSS 峰值是抽样下界，短暂峰值可能漏掉。CPU/RSS API 不支持的平台明确输出 `null`。
+- 观察输出字节包含 JSONL 文件和锁 sidecar。丢样按 `max(0, 预期测量请求数 - 完整换行的非空 JSONL 记录数)` 计算；无换行的 partial tail 单独记录字节数、不能算已写样本，并令 run incomplete。warmup 后先清空 JSONL，因此 warmup 行和 warmup 期间的日志不会计入请求数或 drop 分类。只有测量阶段 JSONL 接近配置上限时才标 `probable_file_size_limit`；其他缺失记录标 `unclassified_append_or_capacity_failure`。`server.log` 留作人工诊断，不用全程日志推断 drop 原因，避免把 warmup warning 错归入测量区间。
 - 计时不启用 profiler 或 `tracemalloc`。RSS 轮询在客户端控制进程内，采样间隔需原样记录；若要评估 sampler tax，应另做 RSS sampler 开/关配对，不能将本轮数据冒充无仪器基线。
 - 原始 request latency 样本可在请求层计算分位数，但同一进程内样本相关，不能当作独立运行。结果仅适用于本机顺序 loopback 路径和该只读路由。
 
