@@ -1,0 +1,306 @@
+name: sqlite-transaction-profile
+on:
+  push:
+    branches: ["work/next-stage-observatory"]
+    paths:
+      - ".github/benchmark-requests/sqlite-transaction-profile.json"
+permissions:
+  contents: read
+concurrency:
+  group: sqlite-transaction-profile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  route-marker:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.route.outputs.mode }}
+      request_id: ${{ steps.route.outputs.request_id }}
+      benchmark_source_sha: ${{ steps.route.outputs.benchmark_source_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Validate marker-only push and fixed parent SHA
+        id: route
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "src")
+          from marketworld.benchmarks.sqlite_transaction_profile_request import (
+              MARKER_PATH,
+              validate_push_request,
+          )
+
+          before = os.environ["BEFORE_SHA"]
+          event_sha = os.environ["EVENT_SHA"]
+          parent_sha = subprocess.check_output(
+              ["git", "rev-parse", f"{event_sha}^"], text=True,
+          ).strip()
+          changed = set(subprocess.check_output(
+              ["git", "diff", "--no-renames", "--name-only", before, event_sha],
+              text=True,
+          ).splitlines())
+          marker_bytes = subprocess.check_output(
+              ["git", "show", f"{event_sha}:{MARKER_PATH}"],
+          )
+          routed = validate_push_request(
+              json.loads(marker_bytes), before_sha=before, event_sha=event_sha,
+              event_parent_sha=parent_sha, event_ref=os.environ["EVENT_REF"],
+              changed_paths=changed,
+          )
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              output.write("mode=run\n")
+              output.write(f"request_id={routed['request_id']}\n")
+              output.write(f"benchmark_source_sha={routed['benchmark_source_sha']}\n")
+          PY
+
+  windows-profile:
+    needs: route-marker
+    if: ${{ needs.route-marker.outputs.mode == 'run' }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PROFILE_OUTPUT: ${{ runner.temp }}\sqlite-transaction-profile-output
+      PROFILE_ARTIFACT: ${{ runner.temp }}\sqlite-transaction-profile-artifact
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.route-marker.outputs.benchmark_source_sha }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install benchmark dependencies
+        run: python -m pip install ".[dev]"
+      - name: Check Windows memory and both filesystem budgets
+        id: resources
+        run: |
+          $gateScript = @'
+          import json
+          import os
+          import shutil
+          import tempfile
+          from pathlib import Path
+
+          from marketworld.benchmarks.request_observations import _memory_bytes
+          from marketworld.benchmarks.sqlite_transaction_profile_request import (
+              MIN_AVAILABLE_MEMORY_BYTES,
+              MIN_FREE_BYTES_PER_FILESYSTEM,
+              validate_resource_gate,
+          )
+
+          _total_memory, available_memory = _memory_bytes()
+          output_parent = Path(os.environ["RUNNER_TEMP"])
+          temp_root = Path(tempfile.gettempdir())
+          try:
+              output_free = shutil.disk_usage(output_parent).free
+          except OSError:
+              output_free = None
+          try:
+              temp_free = shutil.disk_usage(temp_root).free
+          except OSError:
+              temp_free = None
+          gate = {
+              "schema_version": "marketworld-sqlite-profile-resource-gate-v1",
+              "available_memory_bytes": available_memory,
+              "required_available_memory_bytes": MIN_AVAILABLE_MEMORY_BYTES,
+              "output_filesystem_free_bytes": output_free,
+              "temp_filesystem_free_bytes": temp_free,
+              "required_free_bytes_per_path": MIN_FREE_BYTES_PER_FILESYSTEM,
+              "output_temp_same_drive": output_parent.drive.casefold() == temp_root.drive.casefold(),
+              "status": "pass" if available_memory is not None
+                  and available_memory >= MIN_AVAILABLE_MEMORY_BYTES
+                  and output_free is not None
+                  and output_free >= MIN_FREE_BYTES_PER_FILESYSTEM
+                  and temp_free is not None
+                  and temp_free >= MIN_FREE_BYTES_PER_FILESYSTEM else "fail_closed",
+          }
+          Path(os.environ["RUNNER_TEMP"], "sqlite-profile-resource-check.json").write_text(
+              json.dumps(gate, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+          )
+          print(json.dumps(gate, sort_keys=True))
+          validate_resource_gate(gate)
+          '@
+          $gateScript | python -
+      - name: Verify real Windows V10 profile integration
+        run: |
+          python -m pytest -q tests/test_request_observations_benchmark.py -m integration `
+            --junitxml="$env:RUNNER_TEMP\sqlite-profile-integration.xml"
+          $pytestStatus = $LASTEXITCODE
+          if ($pytestStatus -ne 0) { throw "V10 profile integration pytest failed with exit code $pytestStatus" }
+          $integrationScript = @'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          root = ET.parse(Path(os.environ["RUNNER_TEMP"], "sqlite-profile-integration.xml")).getroot()
+          cases = [case for case in root.iter("testcase") if case.attrib.get("name") ==
+                   "test_real_v10_three_arm_short_trace_recovers_and_passes_gates"]
+          failed_suites = any(
+              int(suite.attrib.get("failures", "0")) > 0
+              or int(suite.attrib.get("errors", "0")) > 0
+              for suite in root.iter("testsuite")
+          )
+          failed_cases = any(
+              case.find("failure") is not None or case.find("error") is not None
+              for case in cases
+          )
+          if (len(cases) != 1 or cases[0].find("skipped") is not None
+                  or failed_suites or failed_cases):
+              raise SystemExit("real Windows V10 profile integration was missing or skipped")
+          print("real Windows V10 transaction profile integration executed without skip")
+          '@
+          $integrationScript | python -
+      - name: Run the fixed 3-block transaction profile experiment
+        id: benchmark
+        env:
+          EXPECTED_SOURCE_SHA: ${{ needs.route-marker.outputs.benchmark_source_sha }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:EXPECTED_SOURCE_SHA) { throw "checkout is not the marker parent SHA" }
+          if ((git status --porcelain)) { throw "fixed source checkout is not clean" }
+          python -m marketworld.benchmarks.request_observations profile-trading `
+            --output-dir "$env:PROFILE_OUTPUT" --cycles 100 --warmup-cycles 7 `
+            --pairs 3 --seed 20261206 --rss-sample-interval-ms 250
+          $benchmarkStatus = $LASTEXITCODE
+          "exit_code=$benchmarkStatus" >> $env:GITHUB_OUTPUT
+          if ($benchmarkStatus -ne 0) { exit $benchmarkStatus }
+      - name: Build and verify privacy-filtered artifact
+        if: ${{ always() && needs.route-marker.outputs.mode == 'run' }}
+        env:
+          EXPECTED_SOURCE_SHA: ${{ needs.route-marker.outputs.benchmark_source_sha }}
+          REQUEST_ID: ${{ needs.route-marker.outputs.request_id }}
+          BENCHMARK_EXIT_CODE: ${{ steps.benchmark.outputs.exit_code }}
+        run: |
+          $reportPath = Join-Path $env:PROFILE_OUTPUT "transaction-profile-report.json"
+          $resourcePath = Join-Path $env:RUNNER_TEMP "sqlite-profile-resource-check.json"
+          $artifactDir = $env:PROFILE_ARTIFACT
+          if (Test-Path $artifactDir) { Remove-Item -LiteralPath $artifactDir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path (Join-Path $artifactDir "runs") | Out-Null
+          $exitCode = 1
+          if ($env:BENCHMARK_EXIT_CODE -match '^\d+$') { $exitCode = [int]$env:BENCHMARK_EXIT_CODE }
+          $artifactScript = @'
+          import json
+          import os
+          from pathlib import Path
+
+          from marketworld.benchmarks.sqlite_transaction_profile_request import (
+              build_incomplete_profile_artifact,
+              build_profile_artifact,
+          )
+
+          artifact_dir = Path(os.environ["PROFILE_ARTIFACT"])
+          report_path = Path(os.environ["PROFILE_OUTPUT"], "transaction-profile-report.json")
+          request_id = os.environ["REQUEST_ID"]
+          expected_sha = os.environ["EXPECTED_SOURCE_SHA"]
+          try:
+              raw = json.loads(report_path.read_text(encoding="utf-8"))
+          except (OSError, json.JSONDecodeError):
+              raw = None
+          process_exit = int(os.environ.get("BENCHMARK_EXIT_CODE") or "1")
+          validation_error = None
+          try:
+              if process_exit != 0:
+                  raise ValueError("benchmark_process_failed")
+              artifact = build_profile_artifact(
+                  raw, request_id=request_id, expected_sha=expected_sha,
+              )
+          except Exception as exc:
+              validation_error = type(exc).__name__
+              artifact = build_incomplete_profile_artifact(
+                  raw, request_id=request_id, expected_sha=expected_sha,
+                  failure_code=("benchmark_process_failed" if process_exit != 0
+                                else "report_validation_failed"),
+              )
+          runs = artifact.pop("runs", [])
+          (artifact_dir / "profile-report.json").write_text(
+              json.dumps(artifact, indent=2, sort_keys=True, allow_nan=False) + "\n",
+              encoding="utf-8",
+          )
+          for run in runs:
+              filename = f"{run['pair_block_id']}-{run['arm']}.json"
+              (artifact_dir / "runs" / filename).write_text(
+                  json.dumps(run, indent=2, sort_keys=True, allow_nan=False) + "\n",
+                  encoding="utf-8",
+              )
+          resource_path = Path(os.environ["RUNNER_TEMP"], "sqlite-profile-resource-check.json")
+          if resource_path.is_file():
+              gate = json.loads(resource_path.read_text(encoding="utf-8"))
+              safe_gate = {key: gate.get(key) for key in (
+                  "schema_version", "available_memory_bytes", "required_available_memory_bytes",
+                  "output_filesystem_free_bytes", "temp_filesystem_free_bytes",
+                  "required_free_bytes_per_path",
+                  "output_temp_same_drive", "status",
+              )}
+              safe_gate["path_relationship_note"] = (
+                  "Output and TEMP paths are checked separately; they may share a drive or filesystem."
+              )
+              (artifact_dir / "resource-check.json").write_text(
+                  json.dumps(safe_gate, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+              )
+          if validation_error:
+              print(f"safe incomplete artifact written; validation failed: {validation_error}")
+              if process_exit == 0:
+                  raise SystemExit(1)
+          '@
+          $artifactScript | python -
+      - name: Verify required allowlisted artifact files
+        if: ${{ always() }}
+        env:
+          PROFILE_ARTIFACT: ${{ runner.temp }}\sqlite-transaction-profile-artifact
+        run: |
+          $reportPath = Join-Path $env:PROFILE_ARTIFACT "profile-report.json"
+          if (-not (Test-Path -LiteralPath $reportPath -PathType Leaf)) {
+            throw "required allowlisted profile-report.json artifact is missing"
+          }
+          $artifactGateScript = @'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["PROFILE_ARTIFACT"])
+          report = json.loads((root / "profile-report.json").read_text(encoding="utf-8"))
+          if report.get("status") == "completed":
+              required = [root / "resource-check.json"]
+              required.extend(
+                  root / "runs" / f"pair-{block:02d}-{arm}.json"
+                  for block in range(1, 4)
+                  for arm in ("profile-off", "profile-on")
+              )
+              missing = [path.name for path in required if not path.is_file()]
+              if missing:
+                  raise SystemExit("completed profile artifact is missing required allowlisted files")
+          allowed_top = {"profile-report.json", "resource-check.json", "runs"}
+          if {path.name for path in root.iterdir()} - allowed_top:
+              raise SystemExit("profile artifact directory contains non-allowlisted files")
+          runs = root / "runs"
+          if runs.exists() and any(
+              path.name not in {
+                  f"pair-{block:02d}-{arm}.json"
+                  for block in range(1, 4)
+                  for arm in ("profile-off", "profile-on")
+              }
+              for path in runs.iterdir()
+          ):
+              raise SystemExit("profile artifact run directory contains non-allowlisted files")
+          '@
+          $artifactGateScript | python -
+      - name: Upload allowlisted profile artifact only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sqlite-transaction-profile-${{ needs.route-marker.outputs.request_id }}
+          path: ${{ runner.temp }}/sqlite-transaction-profile-artifact/
+          if-no-files-found: error
+          retention-days: 7
