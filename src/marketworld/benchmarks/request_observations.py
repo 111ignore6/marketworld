@@ -935,10 +935,7 @@ def _verify_trading_database(
             "SELECT head_hash FROM runs WHERE run_id=?", (run_id,),
         ).fetchone()[0])
 
-    with sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True) as db:
-        trade_count = int(db.execute(
-            "SELECT count(*) FROM action_trades WHERE run_id=?", (run_id,),
-        ).fetchone()[0])
+    trade_count = _count_v10_trades_read_only(database_path, run_id)
     if trade_count:
         raise RuntimeError("non-crossing synthetic workload unexpectedly produced trades")
     return {
@@ -968,6 +965,17 @@ def _file_family_bytes(database_path: Path) -> int:
         )
         if path.exists() and path.is_file()
     )
+
+
+def _count_v10_trades_read_only(database_path: Path, run_id: str) -> int:
+    database_uri = database_path.resolve().as_uri() + "?mode=ro"
+    connection = sqlite3.connect(database_uri, uri=True)
+    try:
+        return int(connection.execute(
+            "SELECT count(*) FROM action_trades WHERE run_id=?", (run_id,),
+        ).fetchone()[0])
+    finally:
+        connection.close()
 
 
 def _worker_durability(connection: http.client.HTTPConnection) -> dict[str, Any]:

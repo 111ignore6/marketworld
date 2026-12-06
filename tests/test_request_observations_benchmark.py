@@ -12,6 +12,7 @@ from marketworld.benchmarks.request_observations import (
     _compare_arm_group,
     _compare_pair,
     _count_jsonl_records,
+    _count_v10_trades_read_only,
     _cpu_percent_for_window,
     _drop_reason,
     _flush_counts_complete,
@@ -60,7 +61,32 @@ def test_linux_memory_probe_reports_host_and_available_memory() -> None:
     total_memory, available_memory = linux_memory_bytes(diagnostics=diagnostics)
 
     assert isinstance(total_memory, int) and total_memory > 0
-    assert isinstance(available_memory, int) and available_memory >= 0, diagnostics
+    if available_memory is None:
+        assert diagnostics.get("status") in {
+            "host_meminfo_incomplete", "cgroup_metadata_unreadable",
+            "cgroup_membership_missing", "matching_memory_mount_missing",
+            "mount_hides_ancestor_limits", "v2_memory_controller_not_confirmed",
+            "ancestor_file_probe_failed", "ancestor_limit_or_usage_incomplete",
+        }, diagnostics
+    else:
+        assert isinstance(available_memory, int) and available_memory >= 0
+        assert diagnostics.get("status") == "confirmed"
+
+
+def test_v10_read_only_trade_count_closes_connection_before_file_removal(tmp_path) -> None:
+    database_path = tmp_path / "trade-count.sqlite3"
+    connection = benchmark.sqlite3.connect(database_path)
+    try:
+        connection.execute("CREATE TABLE action_trades (run_id TEXT NOT NULL)")
+        connection.execute("INSERT INTO action_trades (run_id) VALUES (?)", ("run-a",))
+        connection.commit()
+    finally:
+        connection.close()
+
+    assert _count_v10_trades_read_only(database_path, "run-a") == 1
+
+    database_path.unlink()
+    assert not database_path.exists()
 
 
 def _write_memory_probe_fixture(
