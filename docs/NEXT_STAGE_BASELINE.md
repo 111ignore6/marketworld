@@ -4,9 +4,9 @@
 
 ## 本阶段性能运行基线与状态（2026-12-06）
 
-本阶段最新存储代码提交为 `05ad03ca5c3ab4d211d56298c401e6c476d9c224`，修复了 V14 focused 比较器对短 ID workload 的标签校验：报告按 `identifiers` 使用 `order_identifiers="short"` 或 `"sha256-128bit-hex"`，比较器现按 case 校验并继续拒绝错误标签。该代码 SHA 的 Windows/Linux 质量 CI [#47584381226](https://github.com/111ignore6/marketworld/actions/runs/47584381226) 全部成功。随后仅修改请求 marker 的提交 `5c18409f875588e20ebd9b60ca0dacba8eedadeb` 触发 focused run [#47585452210](https://github.com/111ignore6/marketworld/actions/runs/47585452210)，其 `benchmark_source_sha` 为 `05ad03c...`，request ID 为 `V14-LAYOUT-100K-CASES-20261206-02`。
+本阶段 V14-layout 完整 100k 筛选使用代码/source SHA `ff9987eb5d62c19443acf3e3d80963b2045efb6a`，由 marker/workflow SHA `540f20fe6a2569883180c47ac7acabd778248c45` 触发，request ID 为 `V14-LAYOUT-FULL-100K-20261206-01`。Run [#47594940234](https://github.com/111ignore6/marketworld/actions/runs/47594940234) 完成独立 V14-layout schema 的 20 配置筛选：`lab-reservation-history-v1` 有 40/40 平台/配置组达到相对 V8 文件族缩减 80%，default 有 26/40 达标。此筛选通过后，lab 可进入带 default 对照的百万 finalist 实验；这不是百万认证，也不代表正式格式晋级。
 
-Run #18 仍是最新完整 100k storage screen；Run #47585452210 是只覆盖三个指定负载的 V14 default/lab focused 比较，不属于完整 screen。其 full-screen 与 million 路径均跳过，百万 marker 未改，没有触发百万认证。质量 CI、focused run 或单个负载达标均不能替代 80 份报告的完整 screen 和后续百万认证。
+Run #18 是旧 V3 V14/V16 schema 的完整 100k screen，Run #47585452210 是此前三场景 focused 对照；两者都保留为独立历史证据。本次 Run #47594940234 是新的完整 V14-layout screen，不与 Run #18 的报告合并。其旧 V3 job 被跳过，百万路径也未运行；必须在百万实验中保留 default 对照并重新验证存储、正确性、RSS、workspace 和尾延迟。
 
 `e4c057b` 增加了完整 push-screen 前置校验，focused `workflow_dispatch` 不能作为规模认证前置。`6d1ba8a` 为百万报告增加 all-worker-RSS gate，要求每个 worker stage 的 `peak_rss_bytes` 是正整数；这是报告完整性检查，不是 RSS 上限。1,000,000,000 B sampled-workspace gate 独立保留。
 
@@ -14,7 +14,7 @@ Run #18 仍是最新完整 100k storage screen；Run #47585452210 是只覆盖�
 
 普通 quality CI [run 47532074933](https://github.com/111ignore6/marketworld/actions/runs/47532074933) 最终成功。Ubuntu job attempt 1 成功；Windows attempt 1 为 `918 passed, 46 skipped, 1 failed`，失败项是 `test_demo_core_result_is_reproducible_and_does_not_overwrite`。Windows attempt 2 [job](https://github.com/111ignore6/marketworld/actions/runs/47532074933/job/145714565671) 完整重跑成功：`919 passed, 46 skipped, 1 warning`，617.36 s；失败未复现，尚无根因结论。客户端包装隐藏 socket errno，且该测试在前一次 run 通过；目前只能记为疑似间歇、原因未知，不能写成已修复或断定端口冲突。attempt 2 的 Preview demo 为 `fills=53`、`agent_count=2`、`receipts=212`、`recovery_verified=true`，artifact guard 检查 manifest 与 `market.sqlite3` 成功。该 demo 使用两个独立 HTTP 客户端运行 deterministic local reference 流程，不代表隔离参赛沙箱或公平性认证。
 
-代码 SHA `05ad03c` 的质量 CI [#47584381226](https://github.com/111ignore6/marketworld/actions/runs/47584381226) 在 Windows 与 Ubuntu 全部成功。Run #18 是同分支最近一次完整 100k screen；focused run #47585452210 另完成三格 V14 checkpoint 比较。当前仍没有百万认证。质量 CI 和 focused run 成功都不能替代百万验收。`6d1ba8a` 未修改旧汇总 schema，只新增百万报告要求每个 worker stage 提供正整数 `peak_rss_bytes` 的完整性门槛。旧汇总有两次不同失败：[run 47232879933](https://github.com/111ignore6/marketworld/actions/runs/47232879933)，SHA `5ae2c8e`，因 `peak_rss_bytes` 与报告实际字段/schema 不匹配而失败；[run 47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705)，SHA `7d8bab7`，因 clean runner 未 checkout 源码且未设置 `PYTHONPATH` 而使汇总 job 无法导入 `marketworld`。`marketworld-state-audit-2026-12-04.md` 的 13:14 UTC 记录是第二个 run 仍在运行时的中间快照；`marketworld-phase-audit-2026-12-04.md` 后续记录了该 run 的最终失败。
+代码 SHA `05ad03c` 的质量 CI [#47584381226](https://github.com/111ignore6/marketworld/actions/runs/47584381226) 在 Windows 与 Ubuntu 全部成功；本次 full V14-layout run 使用后续源码 SHA `ff9987e`，报告完整性与摘要 hash 已独立核验。当前仍没有百万认证。质量 CI 与 100k筛选都不能替代百万验收。`6d1ba8a` 未修改旧汇总 schema，只新增百万报告要求每个 worker stage 提供正整数 `peak_rss_bytes` 的完整性门槛。旧汇总有两次不同失败：[run 47232879933](https://github.com/111ignore6/marketworld/actions/runs/47232879933)，SHA `5ae2c8e`，因 `peak_rss_bytes` 与报告实际字段/schema 不匹配而失败；[run 47305697705](https://github.com/111ignore6/marketworld/actions/runs/47305697705)，SHA `7d8bab7`，因 clean runner 未 checkout 源码且未设置 `PYTHONPATH` 而使汇总 job 无法导入 `marketworld`。`marketworld-state-audit-2026-12-04.md` 的 13:14 UTC 记录是第二个 run 仍在运行时的中间快照；`marketworld-phase-audit-2026-12-04.md` 后续记录了该 run 的最终失败。
 
 目标仓库：[`111ignore6/marketworld`](https://github.com/111ignore6/marketworld)
 本报告用途：为 Backend Preview 交付复核、统计性能观测和定向存储优化建立可追溯基线。报告记录的是审计时的代码、工作流与实验产物，不构成存储格式晋级或生产认证。
@@ -24,10 +24,10 @@ Run #18 仍是最新完整 100k storage screen；Run #47585452210 是只覆盖�
 1. GitHub 上的 `work/backend-preview` 以 `work/storage-next` 为基础，多 7 个提交；Storage Next 比远端 `main` 多 917 个提交。PR #6 仍是开放草稿，559 个提交、379 个文件，目标分支是 `work/timeline-layout-lab`。本阶段不合并 PR #6，也不改 `main`。
 2. 指定本地目录 `D:\aiuser\DeepSeekharness\benchmark\MarketWorld` 是另一份无法映射到 GitHub 历史的脏工作区：当前 `main` 为 `200c3b4`，有 14 个已修改文件和大量未跟踪实现、报告及测试；未配置 remote，本地 HEAD 和父提交均不在 GitHub。它已原样保留，不能把其中内容当成远端分支提交，也不能覆盖或整体移植。
 3. Backend Preview 已扩展为受信任本机使用的单 run 浏览器切片：可创建/启动 run、读取当前状态与结果并恢复 session。质量工作流 #475320 在 SHA `1c424df` 的 Windows/Linux 检查通过；后续代码树 `2cb2fbf` 的 Run #18 通过完整 100k screen，但这不替代其 SHA 的完整 quality CI。该 Preview 仍不是多实验控制面或正式参赛环境。
-4. 最新完整 100k 矩阵仍是 run #18，SHA `c64f3b9f`；前一份完整矩阵 run #14（SHA `874067fa`）作为历史基线保留。Run #18 共收齐 80 份原始报告（40 个 OS×ID×workload×codec 组、每组两次重复）。V14 8-way 有 26/40 组达到相对 V8 文件族缩减 80%，V16 runless-row 有 16/40；合计 42/80 候选组合达标。V16 吞吐和封存速度较高，但文件族在全部 40 个配对组都大于 V14。Run #47585452210 后续完成三格 V14 checkpoint focused 对照；它不是 full screen，具体数据见下文。每格两次重复不足以估计稳定运行间波动或认证尾部性能。
+4. V3 schema 的 Run #18（SHA `c64f3b9f`）与 Run #14（SHA `874067fa`）作为历史 V14/V16 full-screen 基线保留。Run #18 的 80 份原始报告覆盖 40 个 OS×ID×workload×codec 组、每组两次重复；V14 8-way 有 26/40 组达到相对 V8 文件族缩减 80%，V16 runless-row 有 16/40，合计 42/80。新的 Run #47594940234 是独立 V14-layout schema 的完整 100k screen：lab 为 40/40，default 为 26/40 达到 80%；其结果和 Run #18 不混合。此前 Run #47585452210 的三格 focused 对照也作为独立历史数据保留。各轮每格两次重复，不足以估计稳定运行间波动或认证尾部性能。
 5. 早期 run #17 在 `ed054af9` 上调度了 20 个 Ubuntu/Windows 矩阵 job，但其中 18 个因矩阵条件跳过测试和基准步骤；只有 Linux、Windows 的 long-ID/resting 专项实际运行，并产生检查点归因摘要。该实验中 V14 的 `lab-reservation-history-v1` 检查点候选把文件族压到 13,778,944 B（比 V8 少 80.93%）。该旧数据不与后续 run 混算；V14 的候选 head hash 与 V8 不同，但语义比较和候选独立恢复通过，仍不足以晋级格式。
-6. 第一优先级应从 Locator 转向检查点恢复与真实资源归因。本阶段已实现离线统计报告 CLI 与资源增长模型 CLI，并对 #14 做了旧 SHA 的回算。既有本地 10k actions / 5k fills V14-long/matched/Zstd 5 基线有三轮相同 source hash，语义与原始证据校验均通过；V14 文件族减少 80.06%，独立恢复中位数 1.391 s。该结果是旧 SHA 的单一 Windows 配置；Run #18 现已提供当前代码树的跨平台 100k 对照。Profiler 开关税测量、百万级容量与认证仍未完成。
-7. `online-storage-workload-screen.yml` 不在默认分支 `main`，且 `main` 没有该工作流文件，因此默认分支仍无 `workflow_dispatch` 入口；`work/next-stage-observatory` 的 push 路由已完成 Run #18 完整 screen 与 focused run #47585452210。无需为这些验证修改 `main` 或合并 PR #6。
+6. 第一优先级应从 Locator 转向检查点恢复与真实资源归因。本阶段已实现离线统计报告 CLI 与资源增长模型 CLI，并对 #14 做了旧 SHA 的回算。既有本地 10k actions / 5k fills V14-long/matched/Zstd 5 基线有三轮相同 source hash，语义与原始证据校验均通过；V14 文件族减少 80.06%，独立恢复中位数 1.391 s。该结果是旧 SHA 的单一 Windows 配置；Run #47594940234 提供新的完整 100k V14-layout screen。该结论使 lab 进入带 default 对照的百万 finalist 实验阶段，但正式格式与百万验收仍未完成。
+7. `online-storage-workload-screen.yml` 不在默认分支 `main`，且 `main` 没有该工作流文件，因此默认分支仍无 `workflow_dispatch` 入口；`work/next-stage-observatory` 的 push 路由已完成 Run #18 V3 历史 screen、Run #47585452210 focused 对照和 Run #47594940234 完整 V14-layout screen。无需为这些验证修改 `main` 或合并 PR #6。
 8. 对 V10 的 100k long-ID `run_slot` 副本，文件较原 V10 小 11.87%，但相对 V8 的总减量仅 79.28%，还差 484,967 B 才达到 80% 门槛；该布局也未通过在线全生命周期认证，不能记作存储目标已达成。
 
 ## 证据口径
@@ -48,7 +48,7 @@ Run #18 仍是最新完整 100k storage screen；Run #47585452210 是只覆盖�
 | GitHub `main` | `acad050ddfd65d9fbcec99abf5507799b5edf3ec` | Storage Next 的祖先 | 远端稳定基线；本阶段不修改 |
 | GitHub `work/storage-next` | `c2c383bb41b2d9b6cee244936c131b3f99af8267` | 比远端 `main` ahead 917 / behind 0 | 当前存储开发线；PR #6 仍开放 |
 | GitHub `work/backend-preview` | `38560066e0cf46d3c8d0961abe7e5b6c10a93076` | 比 `work/storage-next` ahead 7 / behind 0 | Preview 基于 Storage Next 的交付分支 |
-| GitHub `work/next-stage-observatory` | 最新 benchmark marker SHA `5c18409f875588e20ebd9b60ca0dacba8eedadeb`；来源代码 SHA `05ad03ca5c3ab4d211d56298c401e6c476d9c224` | 从 Preview 分支延续；marker 只更新三场景 focused 请求 | 质量 CI #47584381226 在 source SHA 成功；focused run #47585452210 三场景/双平台成功；Run #18 仍是最新完整 screen，未完成百万认证 |
+| GitHub `work/next-stage-observatory` | 最新 V14-layout benchmark marker SHA `540f20fe6a2569883180c47ac7acabd778248c45`；来源代码 SHA `ff9987eb5d62c19443acf3e3d80963b2045efb6a` | 独立 V14-layout screen schema；V3 V14/V16 Run #18 保留为历史基线 | Run #47594940234 完成 40 个 OS/config 组；lab 40/40、default 26/40 达到 80%；百万认证未运行 |
 | 指定本地 `MarketWorld` | `200c3b44e17d51517536ce579458b702bb29b36d` | GitHub API 查不到本地 HEAD 或父提交；没有 remote | 有用户未提交修改，原样保留，禁止盲目提交或移植 |
 
 PR [#6](https://github.com/111ignore6/marketworld/pull/6) 是 draft/open，head=`work/storage-next`，base=`work/timeline-layout-lab`（`89a63bd`），559 commits / 379 changed files。它不是直接指向 `main` 的普通小型功能 PR。不得为缩小改动而盲目 cherry-pick，也不得未经授权合并。
@@ -143,7 +143,7 @@ PR [#6](https://github.com/111ignore6/marketworld/pull/6) 是 draft/open，head=
 
 最差 long-resting 单元中，普通筛选版 V8 文件族约 72.27 MB、V14 约 25.33 MB、V16 约 26.18 MB；分别只缩减约 64.95% 和 63.77%，均未达到 80% 门槛。V14/V16 的定向差异不能用来掩盖这些失败单元。
 
-### Run #18：当前 SHA 完整 100k V14/V16 screen
+### Run #18：历史 V3 schema 的完整 100k V14/V16 screen
 
 [Run #18](https://github.com/111ignore6/marketworld/actions/runs/47534931917) 在分支 `work/next-stage-observatory`、SHA `c64f3b9f28d217947433fab80fd22fb5769dd967` 由 `push` 触发，20 个矩阵 job 与 `compare-platform-results` 均成功。矩阵为 2 OS × 2 ID 长度 × 5 workloads × 2 codec × 2 重复，共 **80 份原始报告**；汇总 artifact 有 40 个平台/ID/workload/codec 配置组，每组汇总两个重复。每份原始报告同时包含 V14/V16 两臂，因此得到 80 个候选配置组（每臂 40 组），各有两次重复，共 160 条 arm-repetition 观测。每格 100,000 durable actions，V14 fanout=8，V16 runless rows，SQLite `DELETE/FULL`，包括候选独立恢复。摘要 artifact `online-storage-workload-summary` 已用于本报告；20 份原始 workload ZIP 未下载到本机。
 
@@ -232,7 +232,35 @@ P95/P99 先在每个 observation 内计算，再对四个 observation 的分位�
 
 本轮 lab 在三格的 12/12 配对观测中达到相对 V8 文件族缩减 80%，而 default 为 0/12；这是值得继续审查的存储收益。写入、封存、恢复、吞吐与延迟的方向随负载变化，不能从每格两次重复推断稳定性能提升或尾部表现。此前 failed attempt [#47579098284](https://github.com/111ignore6/marketworld/actions/runs/47579098284) 的根因是 case 比较器对所有 ID 长度都硬编码期待 SHA label；修复提交 `05ad03ca...` 改为按 case 验证 `order_identifiers`，并保留错标签拒绝。该旧 run 只有四份 long/cancel 与 long/mixed 报告；其 provenance 不同，未并入本轮统计。
 
-该 focused run 不是 Run #18 的 full-screen，也没有运行百万认证。完整 screen 仍强制 default checkpoint layout；lab 只覆盖上述三个 100k case，尚未通过完整 workload、百万规模、长期运行和全生命周期认证，不得晋级正式格式或替换默认布局。
+该三场景 focused run 不是 Run #18 的 V3 full-screen，也没有运行百万认证。此后独立的 V14-layout full screen #47594940234 覆盖 20 个 workload 配置；该新结果记录在下节，不能与 Run #18 或此前 focused run 混合。即使通过该 V14-layout 筛选，lab 仍未完成百万规模、长期运行和全生命周期认证，不得据此晋级正式格式或替换默认布局。
+
+### 完整 V14-layout 100k 筛选（run #47594940234）
+
+[Run #47594940234](https://github.com/111ignore6/marketworld/actions/runs/47594940234) 是与 V3 V14/V16 Run #18 分离的 V14-layout full screen。request ID 为 `V14-LAYOUT-FULL-100K-20261206-01`，benchmark source/code SHA `ff9987eb5d62c19443acf3e3d80963b2045efb6a`，marker/workflow SHA `540f20fe6a2569883180c47ac7acabd778248c45`。矩阵覆盖 2 种 ID 长度 × 5 workloads × 2 codecs，共 20 个 workload 配置；结合 Windows/Ubuntu 共 40 个 OS/config groups、80 个 default/lab paired observations、160 份原始认证报告。旧 V3 screen job 被跳过；不得把 Run #18 的 V14/V16 数据并入这组摘要。
+
+汇总 artifact 的 canonical JSON 为 8,421,595 bytes，SHA256 `64f0eba7f6a1427487ff59448c8e36a7f12db7d2b41f1b244eb46bef27307953`，可从[本次 run 的 summary artifact `15976189985`](https://github.com/111ignore6/marketworld/actions/runs/47594940234/artifacts/15976189985)下载。Artifact 内保留 20 个配置的逐格结果。160/160 认证均 exact restore 且 source bytes unchanged；default 的 80/80 raw-evidence checks 与 lab 的 80/80 semantic-evidence checks 全部通过。
+
+| 汇总指标 | V14 default | `lab-reservation-history-v1` | paired 变化 |
+|---|---:|---:|---:|
+| 相对 V8 文件族缩减 | 80.536% | 84.332% | +3.795 pp |
+| 文件族大小 | 10,267,648 B | 7,766,426 B | −2,501,222 B |
+| Actions/s | 6,716.0 | 6,642.1 | 均值差 −73.9；差值中位数 −5.1 |
+| Trades/s | 1,554.1 | 1,528.5 | 包含零 fills 观测 |
+| Write | 16.735 s | 16.882 s | — |
+| Online seal | 34.727 s | 34.702 s | — |
+| Independent restore | 11.312 s | 11.411 s | — |
+| Group-commit P50 | 40.848 ms | 40.840 ms | 均值差 −0.008 ms；差值中位数 +0.018 ms |
+| Group-commit P95 | 54.025 ms | 57.235 ms | 均值差 +3.210 ms；差值中位数 −0.051 ms |
+| Group-commit P99 | 89.993 ms | 97.915 ms | 均值差 +7.922 ms；差值中位数 +1.351 ms |
+| Peak RSS | 302.86 MiB | 284.64 MiB | — |
+| Sampled workspace | 72.03 MiB | 69.89 MiB | — |
+| 累计 Locator segment 逻辑字节 | 1,408,428 B | 1,408,428 B | 每 pair 相同，差值 0 |
+
+存储门槛在 lab 为 40/40 config groups 通过，default 为 26/40。整体吞吐均值略降，但配对差值中位数仅 −5.1 actions/s；Linux/Windows actions/s 平均配对差分别为 −94.2/−53.5。P95 平均配对差为 +6.28/+0.15 ms，P99 为 +7.96/+7.89 ms，RSS 为 −17.34/−19.12 MiB（Linux/Windows）。最差单 pair 回归：P95 +92.97 ms 与 P99 +159.32 ms，均为 Linux short/matched/Zstd 19；Write +3.612 s（Linux long/multi/Zstd 5）；Seal +2.407 s（Windows short/multi/Zstd 5）；restore +1.028 s（Windows long/matched/Zstd 5）。这些尾延迟回归需要在百万 finalist 阶段重点复核。
+
+统计口径：80 pairs 对应 20 configs × 2 OS × 2 repeats。P50/P95/P99 在每份 certification report 内按 nearest-rank 算法计算，再在 pair 层汇总；不将原始 latency 样本池化后重算分位数。Actions/s 同时报告均值差与中位数差，以揭示跨平台方向差异。RSS 为 stage-worker peak 汇总。Workspace 为整个 workdir 每 100 ms 采样的逻辑文件长度高水位；它包含 reference/verify 文件及 sidecars，是空间下界，不是物理块分配。`locator_segment_bytes_written` 表示累计逻辑 segment bytes，未测量物理 device-write bytes，因此不能将其称为真实设备写入量或 Locator 写放大 I/O。
+
+架构决策：该结果足以让 `lab-reservation-history-v1` 进入**带 V14 default 对照的百万 finalist 实验**。百万阶段仍须执行完整存储门槛、正确性与独立恢复、RSS/workspace 门槛，并额外审查本轮的尾延迟极端回归；本筛选不代表百万认证、长期运行认证或正式格式晋级。V14 lab 继续保留为实验候选，SQLite 仍为唯一权威事务存储。
 
 ### Run #17：long-resting 检查点归因候选
 

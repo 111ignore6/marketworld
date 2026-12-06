@@ -1,4 +1,4 @@
-> **Current operating policy (updated 2026-12-05; code HEAD `1c424df0`):** V8 remains the correctness/performance reference; V10 is the normal CLI/HTTP route on `work/storage-next`, without release certification. The 100k workload screen #14 (`874067fa`) completed and has been reaggregated: 14/40 V14 cells and 24/40 V16 cells miss the 80% file-family goal. Each cell has only two repeats, so neither candidate is ready for promotion. The isolated `work/next-stage-observatory` branch now has push-triggered routing for the screen and certification workflows through their existing marker path filters. Million certification accepts only a successful full push screen whose branch matches `GITHUB_REF_NAME`; missing or mismatched branch identity fails closed. The full screen still requires all 80 reports, and million requests keep a separate marker gate. No marker has been changed or triggered; this SHA has no complete 100k screen or million certification. All worker stages must report a positive integer `peak_rss_bytes` for million report completeness (not an RSS cap); the separate sampled-workspace limit remains 1,000,000,000 B. Keep SQLite authoritative and candidates experimental. See the [next-stage baseline](NEXT_STAGE_BASELINE.md) and [current phase audit](marketworld-phase-audit-2026-12-04.md).
+> **Current operating policy (updated 2026-12-06; V14-layout source `ff9987e`, marker/workflow `540f20f`):** SQLite remains authoritative; V10 remains the normal CLI/HTTP route on `work/storage-next`, without release certification. The independent V14-layout full 100k screen [#47594940234](https://github.com/111ignore6/marketworld/actions/runs/47594940234) passed the 80% file-family threshold in 40/40 lab pairs and 26/40 default pairs. This qualifies `lab-reservation-history-v1` for a controlled million finalist experiment with a default control. It does not promote the format or certify million-scale operation. The older V3 V14/V16 screen #18 and the three-case focused run remain separate SHA/schema evidence. Million certification still requires a successful complete screen with matching branch identity, all worker RSS fields, the workspace ceiling, and its independent marker. Keep candidates experimental; see the [next-stage baseline](NEXT_STAGE_BASELINE.md).
 
 > **Historical operating snapshot (2026-12-04 14:12 UTC; superseded):** V8 is the compatibility
 > and correctness reference; V10 is the normal CLI/HTTP backend on
@@ -29,7 +29,7 @@
 
 # Storage Next — 正式架构决策与交付契约
 
-状态：**主开发路线，尚未生产发布认证**。截至 2026-12-04，`work/storage-next` 的正常 CLI/HTTP 路由为 V10；V8 是兼容、正确性和回归基线。V10 的开发分支默认不等于发布或迁移认证。PR #6 仍为 Draft，不合并 `main`。V14/V16 和字典检查点均为候选。本文的历史段落保留原验收快照，当前状态以本节与[状态审计](marketworld-state-audit-2026-12-04.md)为准。
+状态：**主开发路线，尚未生产发布认证**。截至 2026-12-06，`work/storage-next` 的正常 CLI/HTTP 路由为 V10；V8 是兼容、正确性和回归基线。V10 的开发分支默认不等于发布或迁移认证。PR #6 仍为 Draft，不合并 `main`。新的独立 V14-layout 完整 100k screen 允许 `lab-reservation-history-v1` 进入带 default 对照的百万 finalist 实验；仍须完成百万认证，且不得据此宣称正式格式晋级。V14/V16 与字典检查点仍是候选。本文历史段落保留原验收快照，当前状态以本节、[下一阶段基线](NEXT_STAGE_BASELINE.md)和[状态审计](marketworld-state-audit-2026-12-04.md)为准。
 
 ## 1. 产品目标
 
@@ -1437,7 +1437,7 @@ journal digest acceptance and account reconciliation occur outside that
 profile; it is not a full journal restore measurement or complete per-stage
 memory attribution.
 
-### Run #18: complete 100k cross-platform V14/V16 screen (2026-12-06)
+### Run #18: historical V3-schema 100k cross-platform V14/V16 screen (2026-12-06)
 
 [GitHub Actions run #18](https://github.com/111ignore6/marketworld/actions/runs/47534931917)
 completed successfully on `work/next-stage-observatory`, SHA
@@ -1643,8 +1643,71 @@ failed because the comparison validator expected the long-ID SHA label for
 short IDs. Its four successful long/cancel and long/mixed reports belong to a
 different request/source provenance and were not merged into this result.
 
-This is a focused 100k comparison across three selected cases. Run #18 remains
-the latest complete full screen; this run's full-screen and million paths were
-skipped. The lab layout has not passed the complete workload matrix, million
-scale, long-running or full lifecycle certification and remains experimental;
-do not promote it to the formal format or default layout.
+This was a focused 100k comparison across three selected cases; its full-screen
+and million paths were skipped. A later independent V14-layout full screen is
+recorded below. This focused run does not count toward that screen and remains
+separate by request and source SHA.
+
+### Full V14-layout 100k screen (2026-12-06)
+
+[Run #47594940234](https://github.com/111ignore6/marketworld/actions/runs/47594940234)
+used request `V14-LAYOUT-FULL-100K-20261206-01`, source/code SHA
+`ff9987eb5d62c19443acf3e3d80963b2045efb6a`, and marker/workflow SHA
+`540f20fe6a2569883180c47ac7acabd778248c45`. This is an independent V14-layout
+screen schema, not the older V3 V14/V16 Run #18. The matrix covered 20 workload
+configurations (2 identifier lengths × 5 workloads × 2 codecs), 40
+OS/configuration groups, 80 default/lab pairs and 160 raw certifications. The
+old V3 screen job was skipped; its reports are not merged with this run.
+
+The summary canonical JSON is 8,421,595 bytes with SHA256
+`64f0eba7f6a1427487ff59448c8e36a7f12db7d2b41f1b244eb46bef27307953`. The
+[summary artifact `15976189985`](https://github.com/111ignore6/marketworld/actions/runs/47594940234/artifacts/15976189985)
+contains the per-configuration data. All 160 certifications passed exact
+restore and source-immutability checks; all 80 default raw-evidence checks and
+all 80 lab semantic-evidence checks passed.
+
+Overall paired means, default → `lab-reservation-history-v1`:
+
+| Metric | Default | Lab | Paired change |
+|---|---:|---:|---:|
+| Reduction vs V8 | 80.536% | 84.332% | +3.795 pp |
+| File-family bytes | 10,267,648 B | 7,766,426 B | −2,501,222 B |
+| Actions/s | 6,716.0 | 6,642.1 | Mean delta −73.9; median delta −5.1 |
+| Trades/s | 1,554.1 | 1,528.5 | Includes zero-fill observations |
+| Write | 16.735 s | 16.882 s | — |
+| Online seal | 34.727 s | 34.702 s | — |
+| Independent restore | 11.312 s | 11.411 s | — |
+| Group-commit P50 | 40.848 ms | 40.840 ms | Mean delta −0.008 ms; median delta +0.018 ms |
+| Group-commit P95 | 54.025 ms | 57.235 ms | Mean delta +3.210 ms; median delta −0.051 ms |
+| Group-commit P99 | 89.993 ms | 97.915 ms | Mean delta +7.922 ms; median delta +1.351 ms |
+| Peak RSS | 302.86 MiB | 284.64 MiB | — |
+| Sampled workspace | 72.03 MiB | 69.89 MiB | — |
+| Cumulative logical Locator segment bytes | 1,408,428 B | 1,408,428 B | 0 per pair |
+
+The lab layout reached the 80% file-family threshold in 40/40 groups; default
+reached it in 26/40. Mean throughput fell slightly, while the median paired
+delta was −5.1 actions/s. By OS, mean deltas for Linux/Windows were −94.2/−53.5
+actions/s, +6.28/+0.15 ms P95, +7.96/+7.89 ms P99, and −17.34/−19.12 MiB RSS.
+Worst-pair regressions were P95 +92.97 ms and P99 +159.32 ms in Linux
+short/matched/Zstd 19; write +3.612 s in Linux long/multi/Zstd 5; seal +2.407
+s in Windows short/multi/Zstd 5; and restore +1.028 s in Windows
+long/matched/Zstd 5. These tail outliers need explicit review in the million
+finalist experiment.
+
+There are 80 pairs (20 configurations × 2 OS × 2 repetitions). Each
+certification report computes P50/P95/P99 using nearest-rank; aggregation is
+performed over certificate/pair values, not by pooling raw latencies. Actions/s
+reports both mean and median paired deltas to show the platform variation. RSS
+is the stage-worker peak summary. Workspace is the 100 ms sampled logical
+file-length high-water mark for the full workdir, including reference/verify
+files and sidecars; it is not physical allocation. `locator_segment_bytes_written`
+is cumulative logical segment bytes, not physical device writes, which were
+not measured.
+
+Architecture decision: the lab layout may enter a million finalist experiment
+with the V14 default arm as a control. The million run must still pass the
+complete storage, correctness/independent-recovery, RSS and workspace gates,
+and review the tail-latency regressions above. This 100k result does not certify
+million-scale or long-running operation and does not promote the lab layout to
+the formal format or default. SQLite remains the sole authoritative
+transaction store.
