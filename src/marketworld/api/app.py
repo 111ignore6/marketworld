@@ -5,6 +5,7 @@ import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from contextvars import Context
 from hashlib import sha256
 from hmac import compare_digest
 from pathlib import Path
@@ -199,6 +200,7 @@ def create_app(
     local_control_authority: LocalControlAuthority | None = None,
     action_group_size: int = 32, action_wait_seconds: float = 0.0,
     async_action_wait: bool = True, experimental_wal: bool = False,
+    admission_context: Context | None = None,
     request_observations_path: Path | None = None,
     request_observations_mode: str = "batched",
 ) -> FastAPI:
@@ -239,7 +241,7 @@ def create_app(
         elif v10_path is not None:
             with open_v10_gateway(
                 v10_path, group_size=action_group_size, wait_seconds=action_wait_seconds,
-                experimental_wal=experimental_wal,
+                experimental_wal=experimental_wal, admission_context=admission_context,
             ) as gateway:
                 application.state.run_manager = gateway
                 try:

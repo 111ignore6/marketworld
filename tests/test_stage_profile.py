@@ -1,10 +1,12 @@
 import sqlite3
+from contextvars import copy_context
 from pathlib import Path
 from threading import Thread
 
 import pytest
 
 import marketworld.storage.stage_profile as stage_profile
+from marketworld.api.admission import ActionAdmission
 from marketworld.storage.sqlite import SQLiteStore
 from marketworld.storage.stage_profile import StageProfiler, profile_stage
 
@@ -34,6 +36,61 @@ def test_stage_profile_accumulates_time_and_byte_counts(tmp_path: Path) -> None:
 def test_stage_profile_is_a_noop_without_an_active_collector() -> None:
     with profile_stage("unprofiled") as sample:
         assert sample is None
+
+
+def test_stage_profile_reset_clears_idle_phase_and_rejects_active_stage(
+    tmp_path: Path,
+) -> None:
+    profiler = StageProfiler(tmp_path, sample_interval_seconds=60)
+    with profiler:
+        with profile_stage("warmup"):
+            pass
+        profiler.reset()
+        assert profiler.report() == {}
+        with profile_stage("measurement"):
+            with pytest.raises(RuntimeError, match="stage is active"):
+                profiler.reset()
+        assert profiler.report()["measurement"]["calls"] == 1
+
+
+def test_explicit_admission_context_profiles_only_transactions_after_reset(
+    tmp_path: Path,
+) -> None:
+    store = SQLiteStore(":memory:")
+    store._connection.execute("CREATE TABLE profile_admission (value INTEGER)")
+    profiler = StageProfiler(tmp_path, sample_interval_seconds=60)
+
+    def insert_value(value: int) -> int:
+        with store.transaction() as connection:
+            connection.execute("INSERT INTO profile_admission VALUES (?)", (value,))
+        return value
+
+    with profiler:
+        admission = ActionAdmission[int](
+            lambda operations: [operation() for operation in operations],
+            group_size=1, wait_seconds=0,
+            worker_context=copy_context(),
+        )
+        try:
+            assert admission.submit(lambda: insert_value(1)) == 1
+            profiler.reset()
+            assert admission.submit(lambda: insert_value(2)) == 2
+        finally:
+            admission.close()
+
+    report = profiler.report()
+    for name in (
+        "sqlite_store_lock_wait",
+        "sqlite_begin_immediate",
+        "sqlite_transaction_body",
+        "sqlite_commit_sync",
+    ):
+        assert report[name]["calls"] == 1
+    rows = store._connection.execute(
+        "SELECT value FROM profile_admission ORDER BY value"
+    ).fetchall()
+    assert [row[0] for row in rows] == [1, 2]
+    store.close()
 
 
 def test_short_profiled_calls_do_not_sample_rss_per_call(

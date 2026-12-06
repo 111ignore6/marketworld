@@ -1,6 +1,9 @@
+import json
+import tempfile
 from collections import Counter
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,18 +19,22 @@ from marketworld.benchmarks.request_observations import (
     _cpu_percent_for_window,
     _drop_reason,
     _flush_counts_complete,
+    _safe_transaction_profile_payload,
     _start_worker,
     _stop_worker,
     _trading_cycle,
     _trading_input_sha256,
     _update_response_trace,
     _wait_for_observation_lines,
+    _worker,
     _writer_shutdown_counts_complete,
     _writer_shutdown_summary,
     balanced_orders,
     balanced_three_arm_orders,
+    balanced_transaction_profile_orders,
     percentile,
     run_benchmark,
+    run_transaction_profile_benchmark,
 )
 from marketworld.benchmarks.resource_probe import linux_memory_bytes
 
@@ -36,23 +43,46 @@ _INTEGRATION_MIN_FREE_DISK = 5 * 1024**3
 
 
 def _integration_resource_block_reason(
-    available_memory: int | None, free_disk: int | None,
+    available_memory: int | None, output_free_disk: int | None,
+    scratch_free_disk: int | None,
 ) -> str | None:
-    if available_memory is None or free_disk is None:
-        return "available memory or free disk could not be measured"
+    if (
+        available_memory is None or output_free_disk is None
+        or scratch_free_disk is None
+    ):
+        return "available memory or required filesystem space could not be measured"
     if available_memory < _INTEGRATION_MIN_AVAILABLE_RAM:
         return "available memory is below 4 GiB"
-    if free_disk < _INTEGRATION_MIN_FREE_DISK:
-        return "free disk is below 5 GiB"
+    if (
+        output_free_disk < _INTEGRATION_MIN_FREE_DISK
+        or scratch_free_disk < _INTEGRATION_MIN_FREE_DISK
+    ):
+        return "output or scratch filesystem free space is below 5 GiB"
     return None
 
 
 def test_integration_resource_preflight_fails_closed() -> None:
-    assert _integration_resource_block_reason(4 * 1024**3, 5 * 1024**3) is None
-    assert "memory" in str(_integration_resource_block_reason(1, 9 * 1024**3))
-    assert "disk" in str(_integration_resource_block_reason(9 * 1024**3, 1))
-    assert _integration_resource_block_reason(None, 9 * 1024**3) is not None
-    assert _integration_resource_block_reason(9 * 1024**3, None) is not None
+    assert _integration_resource_block_reason(
+        4 * 1024**3, 5 * 1024**3, 5 * 1024**3,
+    ) is None
+    assert "memory" in str(_integration_resource_block_reason(
+        1, 9 * 1024**3, 9 * 1024**3,
+    ))
+    assert "filesystem" in str(_integration_resource_block_reason(
+        9 * 1024**3, 1, 9 * 1024**3,
+    ))
+    assert "filesystem" in str(_integration_resource_block_reason(
+        9 * 1024**3, 9 * 1024**3, 1,
+    ))
+    assert _integration_resource_block_reason(
+        None, 9 * 1024**3, 9 * 1024**3,
+    ) is not None
+    assert _integration_resource_block_reason(
+        9 * 1024**3, None, 9 * 1024**3,
+    ) is not None
+    assert _integration_resource_block_reason(
+        9 * 1024**3, 9 * 1024**3, None,
+    ) is not None
 
 
 @pytest.mark.skipif(not benchmark.sys.platform.startswith("linux"), reason="Linux probe only")
@@ -281,6 +311,118 @@ def test_three_arm_orders_balance_each_arm_position() -> None:
     assert Counter(order[position] for order in orders for position in range(3)) == {
         "off": 6, "synchronous": 6, "batched": 6,
     }
+
+
+def test_transaction_profile_orders_alternate_and_balance_positions() -> None:
+    orders = balanced_transaction_profile_orders(4, 20261206)
+    assert orders == balanced_transaction_profile_orders(4, 20261206)
+    assert set(orders) == {
+        ("profile-off", "profile-on"), ("profile-on", "profile-off"),
+    }
+    assert sum(order[0] == "profile-off" for order in orders) == 2
+    assert sum(order[1] == "profile-off" for order in orders) == 2
+
+
+def test_transaction_profile_payload_whitelists_numeric_sqlite_stages() -> None:
+    payload = _safe_transaction_profile_payload({
+        "sqlite_commit_sync": {
+            "calls": 2, "wall_seconds": 1.5, "cpu_seconds": 0.5,
+            "input_bytes": 128, "output_bytes": 128,
+            "sampled_peak_rss_bytes": 123456,
+        },
+        "sqlite_write": {"calls": 9},
+        "sql_secret": {"calls": 1},
+    })
+    assert payload == {
+        "schema_version": benchmark.SCHEMA_SQLITE_TRANSACTION_PROFILE,
+        "byte_semantics": (
+            "sqlite_commit_sync input/output bytes are logical payload counters, "
+            "not physical SQLite, WAL, or device writes"
+        ),
+        "stages": {
+            "sqlite_commit_sync": {
+                "calls": 2, "wall_seconds": 1.5, "cpu_seconds": 0.5,
+                "input_bytes": 128, "output_bytes": 128,
+            },
+        },
+    }
+
+
+def test_profiled_worker_writes_redacted_failure_report(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    def fail_worker(*_args, **_kwargs):
+        raise RuntimeError("sensitive test detail")
+
+    monkeypatch.setattr(benchmark, "_worker_server", fail_worker)
+    profile_path = tmp_path / "transaction-profile.json"
+    with pytest.raises(RuntimeError, match="sensitive test detail"):
+        _worker(1, None, "synchronous", None, profile_path)
+
+    payload = json.loads(profile_path.read_text(encoding="utf-8"))
+    assert payload == {
+        "collection_status": "worker_failed",
+        "schema_version": benchmark.SCHEMA_SQLITE_TRANSACTION_PROFILE,
+        "byte_semantics": (
+            "sqlite_commit_sync input/output bytes are logical payload counters, "
+            "not physical SQLite, WAL, or device writes"
+        ),
+        "stages": {},
+    }
+
+
+def test_transaction_profile_runner_records_failed_preflight(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    monkeypatch.setattr(benchmark, "_memory_bytes", lambda: (16 * 1024**3, 1 * 1024**3))
+    output = tmp_path / "profile-output"
+    result = run_transaction_profile_benchmark(
+        output, pairs=1, cycles=1, warmup_cycles=0,
+    )
+    assert result["status"] == "incomplete"
+    assert result["runs"] == []
+    gate = result["resource_gates"]["preflight"]
+    assert gate["total_memory_bytes"] == 16 * 1024**3
+    assert gate["available_memory_bytes"] == 1 * 1024**3
+    assert gate["required_available_memory_bytes"] == 4 * 1024**3
+    assert isinstance(gate["output_filesystem_free_bytes"], int)
+    assert isinstance(gate["scratch_filesystem_free_bytes"], int)
+    assert gate["required_free_bytes_per_filesystem"] == 5 * 1024**3
+    assert gate["status"] == "fail_closed"
+    report = json.loads(
+        (output / "transaction-profile-report.json").read_text(encoding="utf-8")
+    )
+    assert report["resource_gates"]["preflight"] == gate
+    assert all(
+        item["status"] == "not_run"
+        for key, item in report["resource_gates"].items() if key != "preflight"
+    )
+
+
+@pytest.mark.parametrize("scratch_free", (1 * 1024**3, None))
+def test_transaction_profile_preflight_checks_temp_volume_and_fails_closed(
+    tmp_path: Path, monkeypatch, scratch_free: int | None,
+) -> None:
+    monkeypatch.setattr(benchmark, "_memory_bytes", lambda: (16 * 1024**3, 8 * 1024**3))
+    temp_root = Path(tempfile.gettempdir())
+
+    def fake_disk_usage(path):
+        if Path(path) == temp_root:
+            if scratch_free is None:
+                raise OSError("unavailable")
+            return SimpleNamespace(free=scratch_free)
+        return SimpleNamespace(free=8 * 1024**3)
+
+    monkeypatch.setattr(benchmark.shutil, "disk_usage", fake_disk_usage)
+    output = tmp_path / f"profile-output-{scratch_free}"
+    result = run_transaction_profile_benchmark(
+        output, pairs=1, cycles=1, warmup_cycles=0,
+    )
+    gate = result["resource_gates"]["preflight"]
+    assert result["status"] == "incomplete"
+    assert gate["output_filesystem_free_bytes"] == 8 * 1024**3
+    assert gate["scratch_filesystem_free_bytes"] == scratch_free
+    assert gate["status"] == "fail_closed"
 
 
 def test_three_arm_gate_requires_matching_responses_and_all_arms() -> None:
@@ -709,8 +851,19 @@ def test_real_loopback_observation_worker_smoke(tmp_path) -> None:
 @pytest.mark.integration
 def test_real_v10_three_arm_short_trace_recovers_and_passes_gates(tmp_path) -> None:
     _total_memory, available_memory = benchmark._memory_bytes()
-    free_disk = benchmark.shutil.disk_usage(tmp_path).free
-    blocked = _integration_resource_block_reason(available_memory, free_disk)
+    try:
+        output_free_disk = benchmark.shutil.disk_usage(tmp_path).free
+    except OSError:
+        output_free_disk = None
+    try:
+        scratch_free_disk = benchmark.shutil.disk_usage(
+            Path(tempfile.gettempdir())
+        ).free
+    except OSError:
+        scratch_free_disk = None
+    blocked = _integration_resource_block_reason(
+        available_memory, output_free_disk, scratch_free_disk,
+    )
     if blocked is not None:
         pytest.skip(f"real V10 integration requires 4 GiB available RAM and 5 GiB disk: {blocked}")
 
@@ -753,3 +906,44 @@ def test_real_v10_three_arm_short_trace_recovers_and_passes_gates(tmp_path) -> N
     assert "Idempotency-Key" not in report_text
     assert "price_ticks" not in report_text
     assert not list(output.rglob("*.sqlite3"))
+
+    profile_output = tmp_path / "v10-transaction-profile"
+    profile_result = run_transaction_profile_benchmark(
+        profile_output, cycles=1, warmup_cycles=1, pairs=1,
+        seed=20261206, sample_interval_ms=50,
+    )
+    assert profile_result["status"] == "completed"
+    assert profile_result["pair_validation"] == [{
+        "pair_block_id": "pair-01", "status": "valid",
+        "reason": "responses matched",
+    }]
+    assert all(
+        gate["status"] == "pass"
+        for gate in profile_result["resource_gates"].values()
+    )
+    profile_runs = {run["arm"]: run for run in profile_result["runs"]}
+    assert set(profile_runs) == {"profile-off", "profile-on"}
+    assert all(run["instrumentation"]["observations_enabled"] is False
+               for run in profile_result["runs"])
+    off_profile = profile_runs["profile-off"]["instrumentation"][
+        "sqlite_transaction_stage_profile"
+    ]
+    on_profile = profile_runs["profile-on"]["instrumentation"][
+        "sqlite_transaction_stage_profile"
+    ]
+    assert off_profile["enabled"] is False and off_profile["stages"] is None
+    assert on_profile["enabled"] is True
+    assert on_profile["metrics_reset_after_warmup"] is True
+    assert on_profile["stage_rss_workspace_reported"] is False
+    assert set(on_profile["stages"]) == {
+        "sqlite_store_lock_wait", "sqlite_begin_immediate",
+        "sqlite_transaction_body", "sqlite_commit_sync",
+    }
+    assert all(stage["calls"] > 0 for stage in on_profile["stages"].values())
+    profile_text = (
+        profile_output / "transaction-profile-report.json"
+    ).read_text(encoding="utf-8")
+    assert "python_executable" not in profile_text
+    assert "Bearer " not in profile_text
+    assert "Idempotency-Key" not in profile_text
+    assert not list(profile_output.rglob("*.sqlite3"))

@@ -2,6 +2,7 @@
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar, copy_context
 from threading import Event
 from time import monotonic, sleep
 
@@ -9,6 +10,21 @@ import pytest
 
 from marketworld.api.admission import ActionAdmission, AdmissionFull
 from marketworld.storage.sqlite import StorageError
+
+
+def test_admission_worker_uses_only_explicit_copied_context() -> None:
+    trace_id: ContextVar[str] = ContextVar("test-admission-trace", default="missing")
+    trace_id.set("profile-worker-context")
+    worker_context = copy_context()
+
+    admission = ActionAdmission[str](
+        lambda operations: [operation() for operation in operations],
+        group_size=1, wait_seconds=0, worker_context=worker_context,
+    )
+    try:
+        assert admission.submit(lambda: trace_id.get()) == "profile-worker-context"
+    finally:
+        admission.close()
 
 
 def test_admission_capacity_and_drain() -> None:

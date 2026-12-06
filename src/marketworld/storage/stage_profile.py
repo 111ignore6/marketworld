@@ -61,6 +61,7 @@ class StageProfiler:
         self._metrics: dict[str, _StageMetrics] = {}
         self._active_names: list[str] = []
         self._lock = Lock()
+        self._sample_lock = Lock()
         self._stop = Event()
         self._thread: Thread | None = None
         self._token: Token[StageProfiler | None] | None = None
@@ -136,11 +137,23 @@ class StageProfiler:
                 for name, metrics in sorted(self._metrics.items())
             }
 
+    def reset(self) -> None:
+        """Clear accumulated metrics at an idle benchmark phase boundary."""
+        with self._sample_lock:
+            with self._lock:
+                if self._active_names:
+                    raise RuntimeError("cannot reset stage profile while a stage is active")
+                self._metrics.clear()
+
     def _sample_loop(self) -> None:
         while not self._stop.wait(self.sample_interval_seconds):
             self._sample_resources()
 
     def _sample_resources(self) -> None:
+        with self._sample_lock:
+            self._sample_resources_locked()
+
+    def _sample_resources_locked(self) -> None:
         with self._lock:
             names = tuple(self._active_names)
         if not names:

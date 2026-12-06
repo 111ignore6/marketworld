@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
 from contextlib import contextmanager
+from contextvars import Context
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from threading import RLock
@@ -64,6 +65,7 @@ class V10Gateway:
     def __init__(
         self, store: _HybridWriteStore, manager: RunManager, run_id: str,
         *, group_size: int = 32, wait_seconds: float = 0.0,
+        admission_context: Context | None = None,
     ) -> None:
         self._store = store
         self._manager = manager
@@ -76,6 +78,7 @@ class V10Gateway:
         )
         self._admission = ActionAdmission[ActionReceipt](
             self._commit_actions, group_size=group_size, wait_seconds=wait_seconds,
+            worker_context=admission_context,
         )
 
     def _check(self) -> None:
@@ -313,7 +316,7 @@ class V10Gateway:
 @contextmanager
 def open_v10_gateway(
     path: Path, *, group_size: int = 32, wait_seconds: float = 0.0,
-    experimental_wal: bool = False,
+    experimental_wal: bool = False, admission_context: Context | None = None,
 ) -> Iterator[V10Gateway]:
     """Acquire the operator lock and fully recover before accepting requests."""
     with _operator_store(path) as store:
@@ -340,6 +343,7 @@ def open_v10_gateway(
             manager.get_run(run_id)
             gateway = V10Gateway(
                 store, manager, run_id, group_size=group_size, wait_seconds=wait_seconds,
+                admission_context=admission_context,
             )
         try:
             yield gateway

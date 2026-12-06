@@ -26,6 +26,7 @@ import threading
 import time
 import uuid
 from collections.abc import Sequence
+from contextvars import copy_context
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ from marketworld.benchmarks.resource_probe import linux_memory_bytes
 SCHEMA = "marketworld-http-observation-benchmark-v2"
 SCHEMA_THREE_ARM = "marketworld-http-observation-benchmark-v3"
 SCHEMA_TRADING_THREE_ARM = "marketworld-http-trading-observation-benchmark-v1"
+SCHEMA_SQLITE_TRANSACTION_PROFILE = "marketworld-sqlite-transaction-profile-v1"
 DEFAULT_REQUESTS = 500
 DEFAULT_PAIRS = 3
 DEFAULT_WARMUP = 20
@@ -300,6 +302,18 @@ def _require_formal_identity() -> dict[str, Any]:
     identity["python_version"] = platform.python_version()
     identity["dependency_fingerprint"] = _dependency_fingerprint()
     return identity
+
+
+def _transaction_profile_identity() -> dict[str, Any]:
+    identity = _require_formal_identity()
+    fingerprint = identity["dependency_fingerprint"]
+    return {
+        "commit_sha": identity["commit_sha"],
+        "branch": identity["branch"],
+        "worktree_clean": identity["worktree_clean"],
+        "python_version": identity["python_version"],
+        "dependency_fingerprint_sha256": fingerprint["sha256"],
+    }
 
 
 def _memory_bytes() -> tuple[int | None, int | None]:
@@ -664,7 +678,62 @@ def _initialize_trading_fixture(path: Path) -> dict[str, Any]:
 
 def _worker(
     port: int, observation_file: Path | None, observation_mode: str,
-    database_path: Path | None = None,
+    database_path: Path | None = None, stage_profile_output: Path | None = None,
+) -> None:
+    if stage_profile_output is None:
+        _worker_server(port, observation_file, observation_mode, database_path, None, None)
+        return
+
+    from marketworld.storage.stage_profile import StageProfiler
+
+    profiler = StageProfiler(stage_profile_output.parent)
+    collection_status = "worker_failed"
+    try:
+        with profiler:
+            # The action writer is a dedicated thread. Capture explicitly in
+            # the worker subprocess and give its one thread its own Context.
+            admission_context = copy_context()
+            _worker_server(
+                port, observation_file, observation_mode, database_path,
+                admission_context, profiler,
+            )
+        collection_status = "complete"
+    finally:
+        payload = _safe_transaction_profile_payload(profiler.report())
+        payload["collection_status"] = collection_status
+        stage_profile_output.write_text(
+            json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+
+
+def _safe_transaction_profile_payload(
+    report: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Return only fixed stage names and non-sensitive numeric aggregates."""
+    allowed = {
+        "sqlite_store_lock_wait", "sqlite_begin_immediate",
+        "sqlite_transaction_body", "sqlite_commit_sync",
+    }
+    fields = ("calls", "wall_seconds", "cpu_seconds", "input_bytes", "output_bytes")
+    return {
+        "schema_version": SCHEMA_SQLITE_TRANSACTION_PROFILE,
+        "byte_semantics": (
+            "sqlite_commit_sync input/output bytes are logical payload counters, "
+            "not physical SQLite, WAL, or device writes"
+        ),
+        "stages": {
+            name: {field: values[field] for field in fields}
+            for name, values in report.items() if name in allowed
+        },
+    }
+
+
+def _worker_server(
+    port: int, observation_file: Path | None, observation_mode: str,
+    database_path: Path | None,
+    admission_context: Any | None,
+    stage_profiler: Any | None,
 ) -> None:
     import asyncio
 
@@ -688,6 +757,7 @@ def _worker(
             v10_path=database_path, action_group_size=1, action_wait_seconds=0,
             request_observations_path=observation_file,
             request_observations_mode=observation_mode,
+            admission_context=admission_context,
         )
     @app.get("/__benchmark/metadata", include_in_schema=False)
     async def benchmark_metadata(request: Request) -> dict[str, object]:
@@ -754,6 +824,16 @@ def _worker(
                 "barrier_complete": barrier_complete,
             }
 
+    if stage_profiler is not None:
+        @app.post("/__benchmark/transaction-profile/reset", include_in_schema=False)
+        async def reset_transaction_profile(request: Request) -> dict[str, int]:
+            request.scope["marketworld_observation_exclude"] = True
+            try:
+                stage_profiler.reset()
+            except RuntimeError as exc:
+                raise HTTPException(status_code=409, detail="profile stage is active") from exc
+            return {"reset": 1}
+
     server: Any = None
 
     @app.post("/__benchmark/shutdown", include_in_schema=False)
@@ -777,6 +857,7 @@ def _worker(
 def _start_worker(
     enabled: bool, output_dir: Path, observation_mode: str = "synchronous",
     database_path: Path | None = None,
+    stage_profile_output: Path | None = None,
 ) -> tuple[subprocess.Popen[bytes], int, Path | None, Path]:
     port = _free_loopback_port()
     observations = output_dir / "requests.jsonl" if enabled else None
@@ -786,6 +867,8 @@ def _start_worker(
         command.extend(["--database", str(database_path)])
     if observations is not None:
         command.extend(["--observations-file", str(observations)])
+    if stage_profile_output is not None:
+        command.extend(["--stage-profile-output", str(stage_profile_output)])
     log_path = output_dir / "server.log"
     with log_path.open("wb") as log_file:
         process = subprocess.Popen(
@@ -819,6 +902,14 @@ def _observation_control(
     ):
         raise RuntimeError("observation control returned invalid counters")
     return value
+
+
+def _reset_transaction_profile(connection: http.client.HTTPConnection) -> None:
+    connection.request("POST", "/__benchmark/transaction-profile/reset")
+    response = connection.getresponse()
+    body = response.read()
+    if response.status != 200 or json.loads(body) != {"reset": 1}:
+        raise RuntimeError("transaction profile did not reset at warmup boundary")
 
 
 def _request(connection: http.client.HTTPConnection) -> tuple[int, bytes, int]:
@@ -997,7 +1088,7 @@ def _execute_trading_arm(
     *, arm: str, run_id: str, run_dir: Path, block_id: str, order: int,
     cycles: int, warmup_cycles: int, database_path: Path,
     fixture: dict[str, Any], output_root: Path, sample_interval: float,
-    identity: dict[str, Any],
+    identity: dict[str, Any], transaction_profile_enabled: bool | None = None,
 ) -> dict[str, Any]:
     if arm not in {"off", "synchronous", "batched"}:
         raise ValueError("trading workload requires one of the three fixed arms")
@@ -1006,8 +1097,12 @@ def _execute_trading_arm(
     ram_total, ram_available = _memory_bytes()
     disk_free = shutil.disk_usage(output_root).free
     initial_family_bytes = _file_family_bytes(database_path)
+    transaction_profile_path = (
+        run_dir / "transaction-profile.json" if transaction_profile_enabled else None
+    )
     process, port, observation_file, server_log = _start_worker(
         enabled, run_dir, arm if enabled else "batched", database_path,
+        transaction_profile_path,
     )
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     measured_requests = cycles * TRADING_CYCLE_REQUESTS
@@ -1047,6 +1142,8 @@ def _execute_trading_arm(
                     warmup_trace_hash, ordinal=len(warmup_status_sequence) - 1,
                     request_type=request_type, status=status, body=body,
                 )
+        if transaction_profile_enabled:
+            _reset_transaction_profile(connection)
         if observation_file is not None:
             _observation_control(connection, "reset", expected=warmup_requests)
         durability = _worker_durability(connection)
@@ -1089,6 +1186,20 @@ def _execute_trading_arm(
     else:
         connection.close()
         shutdown_evidence = _stop_worker(process, port=port)
+
+    transaction_profile: dict[str, Any] | None = None
+    if transaction_profile_enabled:
+        if transaction_profile_path is None or not transaction_profile_path.is_file():
+            raise RuntimeError("profiled worker did not write its transaction profile")
+        transaction_profile = json.loads(
+            transaction_profile_path.read_text(encoding="utf-8")
+        )
+        if (
+            not isinstance(transaction_profile, dict)
+            or transaction_profile.get("schema_version") != SCHEMA_SQLITE_TRANSACTION_PROFILE
+            or transaction_profile.get("collection_status") != "complete"
+        ):
+            raise RuntimeError("profiled worker report is missing or incomplete")
 
     server_log_text = server_log.read_text(encoding="utf-8", errors="replace")
     application_shutdown_complete = "Application shutdown complete." in server_log_text
@@ -1147,10 +1258,15 @@ def _execute_trading_arm(
         and flush_complete and worker_shutdown_complete
     )
     record = {
-        "schema_version": SCHEMA_TRADING_THREE_ARM,
+        "schema_version": (
+            SCHEMA_SQLITE_TRANSACTION_PROFILE
+            if transaction_profile_enabled is not None else SCHEMA_TRADING_THREE_ARM
+        ),
         "run_id": run_id,
         "pair_block_id": block_id,
-        "arm": arm,
+        "arm": (
+            "profile-on" if transaction_profile_enabled else "profile-off"
+        ) if transaction_profile_enabled is not None else arm,
         "arm_order": order,
         "started_at_utc": run_started_utc,
         "identity": identity,
@@ -1182,6 +1298,17 @@ def _execute_trading_arm(
             "observation_writer_mode": arm if enabled else "disabled",
             "cpu_profiler": False, "tracemalloc": False,
             "rss_sampler_interval_ms": sample_interval * 1000,
+            **({
+                "sqlite_transaction_stage_profile": {
+                    "enabled": bool(transaction_profile_enabled),
+                    "metrics_reset_after_warmup": bool(transaction_profile_enabled),
+                    "stage_rss_workspace_reported": False,
+                    "stages": (
+                        transaction_profile.get("stages", {})
+                        if transaction_profile is not None else None
+                    ),
+                },
+            } if transaction_profile_enabled is not None else {}),
         },
         "observations": {
             "latency_ns_by_type": latency_summaries,
@@ -1249,7 +1376,9 @@ def _execute_trading_arm(
             "measurement, observation, shutdown, or recovery gate failed"
         ),
     }
-    record["server_log"] = str(server_log)
+    record["server_log"] = (
+        None if transaction_profile_enabled is not None else str(server_log)
+    )
     (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return record
 
@@ -1822,6 +1951,296 @@ def run_benchmark(
     return result
 
 
+def balanced_transaction_profile_orders(
+    pairs: int, seed: int,
+) -> list[tuple[str, str]]:
+    """Position-balance profile-off/profile-on without changing legacy arms."""
+    orders: list[tuple[str, str]] = []
+    for order in balanced_orders(pairs, seed):
+        orders.append((
+            "profile-off" if order[0] == "off" else "profile-on",
+            "profile-off" if order[1] == "off" else "profile-on",
+        ))
+    return orders
+
+
+def run_transaction_profile_benchmark(
+    output_dir: Path, *, cycles: int = DEFAULT_TRADING_CYCLES,
+    warmup_cycles: int = DEFAULT_TRADING_WARMUP_CYCLES,
+    pairs: int = DEFAULT_PAIRS, seed: int = 20261206,
+    sample_interval_ms: int = 250,
+) -> dict[str, Any]:
+    """Run an isolated profile instrumentation-tax and stage-attribution study."""
+    if not 1 <= pairs <= MAX_PAIRS:
+        raise ValueError(f"pairs must be in [1, {MAX_PAIRS}]")
+    if not 1 <= cycles <= MAX_REQUESTS // TRADING_CYCLE_REQUESTS:
+        raise ValueError("cycles exceed the per-arm HTTP request limit")
+    if not 0 <= warmup_cycles <= 1_000:
+        raise ValueError("warmup_cycles must be in [0, 1000]")
+    total_requests = (cycles + warmup_cycles) * pairs * 2 * TRADING_CYCLE_REQUESTS
+    if total_requests > MAX_TOTAL_REQUESTS:
+        raise ValueError(f"total requests including warmup exceed safety cap {MAX_TOTAL_REQUESTS}")
+    if not 50 <= sample_interval_ms <= 5_000:
+        raise ValueError("RSS sample interval must be in [50, 5000] ms")
+    if output_dir.exists() and any(output_dir.iterdir()):
+        raise ValueError("output directory must be new or empty; existing data is preserved")
+    if not output_dir.parent.is_dir():
+        raise ValueError("output directory parent must already exist")
+    total_memory, available_memory = _memory_bytes()
+    try:
+        output_free_disk: int | None = shutil.disk_usage(output_dir.parent).free
+    except OSError:
+        output_free_disk = None
+    scratch_root = Path(tempfile.gettempdir())
+    try:
+        scratch_free_disk: int | None = shutil.disk_usage(scratch_root).free
+    except OSError:
+        scratch_free_disk = None
+    preflight_pass = (
+        available_memory is not None and available_memory >= 4 * 1024**3
+        and output_free_disk is not None and output_free_disk >= 5 * 1024**3
+        and scratch_free_disk is not None and scratch_free_disk >= 5 * 1024**3
+    )
+    preflight_gate = {
+        "total_memory_bytes": total_memory,
+        "available_memory_bytes": available_memory,
+        "required_available_memory_bytes": 4 * 1024**3,
+        "output_filesystem_free_bytes": output_free_disk,
+        "scratch_filesystem_free_bytes": scratch_free_disk,
+        "required_free_bytes_per_filesystem": 5 * 1024**3,
+        "status": "pass" if preflight_pass else "fail_closed",
+    }
+    if not preflight_pass:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        preflight_result: dict[str, Any] = {
+            "schema_version": SCHEMA_SQLITE_TRANSACTION_PROFILE,
+            "experiment": {
+                "arms": ["profile-off", "profile-on"],
+                "cycles_per_arm_per_pair": cycles,
+                "warmup_cycles_per_arm": warmup_cycles,
+                "randomization_seed": seed,
+                "interpretation": "instrumentation-overhead diagnostic only",
+                "limitations": [
+                    "preflight failed; no run-level or stage-level RSS/workspace samples exist",
+                ],
+            },
+            "identity": {
+                **_git_identity(), "python_version": platform.python_version(),
+            },
+            "runs": [],
+            "pair_validation": [],
+            "resource_gates": {
+                "preflight": preflight_gate,
+                "workspace": {"status": "not_run"},
+                "sampled_server_rss": {"status": "not_run"},
+                "database_file_family": {"status": "not_run"},
+                "independent_recovery": {"status": "not_run"},
+                "graceful_shutdown": {"status": "not_run"},
+                "paired_semantic_equivalence": {"status": "not_run"},
+            },
+            "status": "incomplete",
+            "failure_reason": "resource preflight failed closed",
+        }
+        (output_dir / "transaction-profile-report.json").write_text(
+            json.dumps(preflight_result, indent=2, sort_keys=True, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        return preflight_result
+    identity = _transaction_profile_identity()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    orders = balanced_transaction_profile_orders(pairs, seed)
+    runs: list[dict[str, Any]] = []
+    workspace_peak: int | None = None
+    workspace_samples = 0
+    workspace_errors = 0
+    with tempfile.TemporaryDirectory(prefix="marketworld-sqlite-stage-profile-") as scratch_name:
+        scratch = Path(scratch_name)
+        with _WorkspaceSampler((output_dir, scratch), sample_interval_ms / 1000) as sampler:
+            fixture = _initialize_trading_fixture(scratch / "initial-v10.sqlite3")
+            for block_index, arm_order in enumerate(orders, start=1):
+                block_id = f"pair-{block_index:02d}"
+                for order_index, profile_arm in enumerate(arm_order, start=1):
+                    run_id = f"{block_id}-{profile_arm}-{uuid.uuid4().hex[:8]}"
+                    run_dir = output_dir / run_id
+                    run_dir.mkdir()
+                    database_path = scratch / f"{run_id}.sqlite3"
+                    try:
+                        shutil.copyfile(scratch / "initial-v10.sqlite3", database_path)
+                        if _file_sha256(database_path) != fixture["initial_database_sha256"]:
+                            raise RuntimeError("copied V10 fixtures differ")
+                        run = _execute_trading_arm(
+                            arm="off", run_id=run_id, run_dir=run_dir,
+                            block_id=block_id, order=order_index,
+                            cycles=cycles, warmup_cycles=warmup_cycles,
+                            database_path=database_path, fixture=fixture,
+                            output_root=output_dir, sample_interval=sample_interval_ms / 1000,
+                            identity=identity,
+                            transaction_profile_enabled=profile_arm == "profile-on",
+                        )
+                        if profile_arm == "profile-on":
+                            stages = run["instrumentation"][
+                                "sqlite_transaction_stage_profile"
+                            ]["stages"]
+                            required = {
+                                "sqlite_store_lock_wait", "sqlite_begin_immediate",
+                                "sqlite_transaction_body", "sqlite_commit_sync",
+                            }
+                            if not required.issubset(stages) or any(
+                                stages[name]["calls"] < 1 for name in required
+                            ):
+                                raise RuntimeError(
+                                    "profile report omitted SQLite transaction stages"
+                                )
+                    except Exception as exc:
+                        run = {
+                            "schema_version": SCHEMA_SQLITE_TRANSACTION_PROFILE,
+                            "run_id": run_id,
+                            "pair_block_id": block_id,
+                            "arm": profile_arm,
+                            "arm_order": order_index,
+                            "identity": identity,
+                            "input": {
+                                "sha256": _trading_input_sha256(cycles, warmup_cycles),
+                                "initial_database_sha256": fixture[
+                                    "initial_database_sha256"
+                                ],
+                                "durability": {"journal_mode": "delete", "synchronous": 2},
+                            },
+                            "instrumentation": {
+                                "observations_enabled": False,
+                                "sqlite_transaction_stage_profile_enabled": (
+                                    profile_arm == "profile-on"
+                                ),
+                            },
+                            "status": "failed",
+                            "exit_code": 1,
+                            "failure_reason": f"profile arm failed ({type(exc).__name__})",
+                        }
+                        (run_dir / "run.json").write_text(
+                            json.dumps(run, indent=2) + "\n", encoding="utf-8",
+                        )
+                    finally:
+                        for path in (
+                            database_path,
+                            *(database_path.with_name(database_path.name + suffix)
+                              for suffix in ("-wal", "-shm", "-journal", ".writer-lock")),
+                        ):
+                            path.unlink(missing_ok=True)
+                    runs.append(run)
+            workspace_peak = max(sampler.samples, default=None)
+            workspace_samples = len(sampler.samples)
+            workspace_errors = sampler.errors
+
+    pair_validation = []
+    for block_index in range(1, pairs + 1):
+        block_id = f"pair-{block_index:02d}"
+        block_runs = [run for run in runs if run.get("pair_block_id") == block_id]
+        arms_by_name = {str(run.get("arm")): run for run in block_runs}
+        if set(arms_by_name) == {"profile-off", "profile-on"}:
+            pair_status, reason = _compare_pair(
+                arms_by_name["profile-off"], arms_by_name["profile-on"],
+            )
+        else:
+            pair_status, reason = "incomplete", "one or both profile arms are missing"
+        if pair_status == "invalid":
+            for run in block_runs:
+                run["status"] = "invalid_pair"
+                run["exit_code"] = 1
+                run["failure_reason"] = reason
+                (output_dir / str(run["run_id"]) / "run.json").write_text(
+                    json.dumps(run, indent=2) + "\n", encoding="utf-8",
+                )
+        pair_validation.append({
+            "pair_block_id": block_id, "status": pair_status, "reason": reason,
+        })
+
+    workspace_pass = (
+        workspace_peak is not None and workspace_peak <= 1_000_000_000
+        and workspace_errors == 0
+    )
+    rss_values = [run.get("resources", {}).get("peak_rss_sampled_bytes") for run in runs]
+    rss_pass = bool(rss_values) and all(
+        isinstance(value, int) and value <= 1_000_000_000 for value in rss_values
+    )
+    file_family_values = [
+        run.get("resources", {}).get("database_file_family_after_bytes") for run in runs
+    ]
+    file_family_pass = bool(file_family_values) and all(
+        isinstance(value, int) and value <= 1_000_000_000 for value in file_family_values
+    )
+    recovery_pass = bool(runs) and all(
+        run.get("validation", {}).get("independent_recovery") is True
+        and run.get("validation", {}).get("hash_chain_verified") is True
+        for run in runs
+    )
+    shutdown_pass = bool(runs) and all(
+        run.get("shutdown", {}).get("worker_shutdown_complete") is True
+        for run in runs
+    )
+    pair_pass = all(item["status"] == "valid" for item in pair_validation)
+    resource_gates = {
+        "preflight": preflight_gate,
+        "workspace": {
+            "peak_sampled_bytes": workspace_peak,
+            "sample_count": workspace_samples,
+            "sampling_errors": workspace_errors,
+            "limit_bytes": 1_000_000_000,
+            "status": "pass" if workspace_pass else "fail_closed",
+        },
+        "sampled_server_rss": {
+            "observations": rss_values,
+            "limit_bytes": 1_000_000_000,
+            "status": "pass" if rss_pass else "fail_closed",
+        },
+        "database_file_family": {
+            "observations": file_family_values,
+            "limit_bytes": 1_000_000_000,
+            "status": "pass" if file_family_pass else "fail_closed",
+        },
+        "independent_recovery": {"status": "pass" if recovery_pass else "fail"},
+        "graceful_shutdown": {"status": "pass" if shutdown_pass else "fail"},
+        "paired_semantic_equivalence": {"status": "pass" if pair_pass else "fail"},
+    }
+    complete = all((workspace_pass, rss_pass, file_family_pass, recovery_pass,
+                    shutdown_pass, pair_pass))
+    result: dict[str, Any] = {
+        "schema_version": SCHEMA_SQLITE_TRANSACTION_PROFILE,
+        "experiment": {
+            "workload": "authenticated V10 observation/order/cancel loopback trace",
+            "arms": ["profile-off", "profile-on"],
+            "pair_orders": [list(order) for order in orders],
+            "cycles_per_arm_per_pair": cycles,
+            "warmup_cycles_per_arm": warmup_cycles,
+            "randomization_seed": seed,
+            "observation_writer": "disabled for both arms",
+            "durability": {"journal_mode": "delete", "synchronous": 2},
+            "profile_scope": "stage metrics reset after warmup; measured transactions only",
+            "interpretation": (
+                "instrumentation-overhead diagnostic; profile-on latencies are not baseline data"
+            ),
+            "byte_semantics": (
+                "stage input/output bytes are logical payload counters, not physical writes"
+            ),
+            "limitations": [
+                "stage-level RSS and workspace are not reported; RSS is sampled per worker, "
+                "and workspace is sampled for the full output and fixture directories",
+                "the profiler's first sample per stage adds synchronous RSS/workspace sampling "
+                "outside that stage's timer but inside request latency",
+            ],
+        },
+        "identity": identity,
+        "runs": runs,
+        "pair_validation": pair_validation,
+        "resource_gates": resource_gates,
+        "status": "completed" if complete else "incomplete",
+    }
+    (output_dir / "transaction-profile-report.json").write_text(
+        json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    return result
+
+
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1852,14 +2271,46 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     worker.add_argument("--observation-mode", choices=("synchronous", "batched"),
                         default="synchronous")
     worker.add_argument("--database", type=Path)
+    worker.add_argument("--stage-profile-output", type=Path)
+    transaction_profile = subparsers.add_parser(
+        "profile-trading",
+        help="run an isolated alternating SQLite transaction profile tax diagnostic",
+    )
+    transaction_profile.add_argument("--output-dir", type=Path, required=True)
+    transaction_profile.add_argument("--cycles", type=int, default=DEFAULT_TRADING_CYCLES)
+    transaction_profile.add_argument(
+        "--warmup-cycles", type=int, default=DEFAULT_TRADING_WARMUP_CYCLES,
+    )
+    transaction_profile.add_argument("--pairs", type=int, default=DEFAULT_PAIRS)
+    transaction_profile.add_argument("--seed", type=int, default=20261206)
+    transaction_profile.add_argument("--rss-sample-interval-ms", type=int, default=250)
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     if args.command == "worker":
-        _worker(args.port, args.observations_file, args.observation_mode, args.database)
+        _worker(
+            args.port, args.observations_file, args.observation_mode, args.database,
+            args.stage_profile_output,
+        )
         return 0
+    if args.command == "profile-trading":
+        try:
+            result = run_transaction_profile_benchmark(
+                args.output_dir, cycles=args.cycles, warmup_cycles=args.warmup_cycles,
+                pairs=args.pairs, seed=args.seed,
+                sample_interval_ms=args.rss_sample_interval_ms,
+            )
+        except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
+            print(f"marketworld-request-observations profile-trading: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps({
+            "status": result["status"],
+            "runs": len(result["runs"]),
+            "report": str(args.output_dir / "transaction-profile-report.json"),
+        }))
+        return 0 if result["status"] == "completed" else 1
     try:
         result = run_benchmark(
             args.output_dir, requests=args.requests, pairs=args.pairs,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
+from contextvars import Context
 from dataclasses import dataclass
 from threading import Condition, Thread
 from time import monotonic, perf_counter_ns
@@ -37,6 +38,7 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
     def __init__(
         self, execute: Callable[[Sequence[Callable[[], _T]]], Sequence[_T | Exception]],
         *, group_size: int = 32, capacity: int = 256, wait_seconds: float = 0.0,
+        worker_context: Context | None = None,
     ) -> None:
         if not 1 <= group_size <= capacity <= 1024 or not 0 <= wait_seconds <= 0.05:
             raise ValueError("invalid admission bounds")
@@ -53,7 +55,15 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
         self._rejected = 0
         self._queue_wait_ns = 0
         self._execution_ns = 0
-        self._thread = Thread(target=self._run, name="marketworld-admission", daemon=True)
+        if worker_context is None:
+            self._thread = Thread(
+                target=self._run, name="marketworld-admission", daemon=True,
+            )
+        else:
+            self._thread = Thread(
+                target=worker_context.run, args=(self._run,),
+                name="marketworld-admission", daemon=True,
+            )
         self._thread.start()
 
     def enqueue(self, operation: Callable[[], _T]) -> Future[_T]:
