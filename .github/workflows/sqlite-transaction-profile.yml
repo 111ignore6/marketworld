@@ -71,9 +71,6 @@ jobs:
     defaults:
       run:
         shell: pwsh
-    env:
-      PROFILE_OUTPUT: ${{ runner.temp }}\sqlite-transaction-profile-output
-      PROFILE_ARTIFACT: ${{ runner.temp }}\sqlite-transaction-profile-artifact
     steps:
       - uses: actions/checkout@v4
         with:
@@ -167,6 +164,7 @@ jobs:
         id: benchmark
         env:
           EXPECTED_SOURCE_SHA: ${{ needs.route-marker.outputs.benchmark_source_sha }}
+          PROFILE_OUTPUT: ${{ runner.temp }}\sqlite-transaction-profile-output
         run: |
           if ((git rev-parse HEAD) -ne $env:EXPECTED_SOURCE_SHA) { throw "checkout is not the marker parent SHA" }
           if ((git status --porcelain)) { throw "fixed source checkout is not clean" }
@@ -182,6 +180,8 @@ jobs:
           EXPECTED_SOURCE_SHA: ${{ needs.route-marker.outputs.benchmark_source_sha }}
           REQUEST_ID: ${{ needs.route-marker.outputs.request_id }}
           BENCHMARK_EXIT_CODE: ${{ steps.benchmark.outputs.exit_code }}
+          PROFILE_OUTPUT: ${{ runner.temp }}\sqlite-transaction-profile-output
+          PROFILE_ARTIFACT: ${{ runner.temp }}\sqlite-transaction-profile-artifact
         run: |
           $reportPath = Join-Path $env:PROFILE_OUTPUT "transaction-profile-report.json"
           $resourcePath = Join-Path $env:RUNNER_TEMP "sqlite-profile-resource-check.json"

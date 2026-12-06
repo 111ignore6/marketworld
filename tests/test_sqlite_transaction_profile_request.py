@@ -415,6 +415,10 @@ def test_workflow_is_marker_only_windows_gated_and_uploads_allowlist() -> None:
     assert "if-no-files-found: error" in workflow
     assert "output_temp_same_drive" in workflow
     assert "tempfile.gettempdir()" in workflow
+    windows_job = workflow.split("  windows-profile:", maxsplit=1)[1]
+    assert "    env:\n      PROFILE_OUTPUT:" not in windows_job
+    assert workflow.count("PROFILE_OUTPUT: ${{ runner.temp }}") == 2
+    assert workflow.count("PROFILE_ARTIFACT: ${{ runner.temp }}") == 2
     assert "profile-report.json" in workflow
     assert "runs" in workflow
     assert "resource-check.json" in workflow
