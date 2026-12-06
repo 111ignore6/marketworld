@@ -1,6 +1,6 @@
 # HTTP request observations 开销基准
 
-状态：低负载 loopback harness 支持关闭观测、历史同步 writer 与有界批量 writer 的同提交三臂比较。批量 writer 尚无候选吞吐实测或性能认证。
+状态：低负载 loopback harness 保留 `GET /api/v1/protocol` 三臂基线，并新增真实 V10 参赛请求的三臂候选。真实交易候选尚未取得 CI 性能结果或性能认证。
 
 ## 测量对象和边界
 
@@ -20,7 +20,7 @@ python -m marketworld.benchmarks.request_observations run `
   --requests 500 --pairs 3 --warmup 20 --seed 20261206
 ```
 
-普通 CLI 仍保留旧的 off/on v2 报告和 `--observation-mode synchronous|batched` 用法。三臂对照通过 `--arms off synchronous batched` 启用，生成 v3 报告；每个 arm 都记录相同 source identity，report 记录实际顺序、响应一致性与 drain/drop 门禁。正式计时仍要求干净 worktree；benchmark helper 的 integration smoke 由 pytest 默认运行，资源受限的本机轻测可用 `-m "not integration"` 排除。
+普通 CLI 仍保留旧的 off/on v2 报告和 `--observation-mode synchronous|batched` 用法。三臂对照通过 `--arms off synchronous batched` 启用，生成 v3 报告；每个 arm 都记录相同 source identity，report 记录实际顺序、响应一致性与 drain/drop 门禁。正式计时仍要求干净 worktree。真实 V10 integration test 启动服务前检查至少 4 GiB 可用内存和 5 GiB 磁盘空间，未达到或无法测量时会 skip；CI 另有 fail-closed 资源 gate，因此 CI runner 不满足条件时整个 job 会在测试前失败。资源受限的本机轻测可用 `-m "not integration"` 排除 integration tests。
 
 指定目录必须是新目录或空目录。正式 benchmark 只允许干净 Git worktree；dirty 或无法读取 commit 时拒绝启动。每个 run 保存 `run.json` 和 `server.log`，顶层 `report.json` 汇集 pair 顺序、环境、代码身份和原始逐请求延迟。身份记录包含 commit、Python executable/version 及当前环境所有安装 distribution 的名称/版本和 SHA-256 指纹。不要把输出放进含原始证据的目录。
 
@@ -39,3 +39,24 @@ python -m marketworld.benchmarks.request_observations run `
 ## 当前资源限制与后续
 
 原始同步 writer 在 run #47648845964 的三组 loopback 配对中，比关闭观测的吞吐约低 40.6%；每组 500 个请求均无丢样。该数据只描述同步实现和当时的代码/环境，不能用于宣称批量候选已改善。历史 run JSON 在 `D:\Temp\mw-request-observations-47648845964\request-observations`。本地可用内存不足时不要启动真实服务或性能实验；Uvicorn smoke test 保留在 `integration` 标记下，适合资源充足的 CI 执行，但不构成负载测试。当前不声称已测量或认证批量候选的开销。
+
+## 真实参赛 HTTP 候选
+
+`--workload trading` 使用真实 Uvicorn 子进程、V10 SQLite 网关和 HTTP/1.1 loopback socket。每个合成周期按固定顺序执行已认证的 participant observation、提交一个 ACME 限价买单（99 ticks，初始价100）和撤销该单。工作负载不应成交；每周期应新增两条已提交动作。观测、订单和撤单各自保留原始客户端延迟数组和 nearest-rank P50/P95/P99。每类默认只有100个样本，故P99标为 `insufficient_tail_samples`。
+
+runner 初始化一个新的 V10 genesis 库，使用随机合成参赛凭证；它只把凭证保留在runner进程内存，并在各arm间复用同一个已封存SQLite文件副本。凭证只通过 loopback Authorization header 发送，不进入命令行、环境变量、报告或日志。报告仅包含初始库 SHA-256、输入轨迹 SHA-256、逐请求类型延迟和响应/状态/恢复摘要；不包含请求体、订单标识、凭证、逐笔成交、账本明细或数据库。临时V10库在实验临时目录中，结束后清理。原始观测 JSONL 与服务日志不上传。
+
+服务通过 V10 gateway 的 DELETE/FULL 配置写每笔订单与撤单，报告同时记录运行中的 `journal_mode`/`synchronous`。每个arm停止后，runner调用独立 `recover_hybrid` 验证证据并新建 gateway 重放；要求状态与完整账本摘要、timeline head、evidence head hash跨arm一致，账户现金回到初值、预约/持仓归零、所有测试订单撤销、成交数为零。配对比较对完整HTTP状态序列与响应字节摘要做精确比较，不对动态字段作归一化；run ID、订单 ID、请求 key 和初始数据库均由同一固定轨迹生成。
+
+工作流在独立的 `RUNNER_TEMP` 目录运行，先检查至少4 GiB可用内存和5 GiB磁盘。runner还对benchmark输出及临时fixture目录采样workspace；分别对观测文件（64 MiB）、服务进程RSS（1 GB）、V10文件族（1 GB）、丢样、partial tail、flush和graceful shutdown设置门禁。RSS/workspace是区间采样值，仍可能漏掉短时峰值。实验为单客户端顺序负载，不表示并发吞吐、远程网络或生产服务开销。它使用单参赛者与非成交订单轨迹，不能代替成交撮合工作负载。
+
+小规模候选命令（真实服务仅应在资源门禁通过的CI runner运行）：
+
+```bash
+python -m marketworld.benchmarks.request_observations run \
+  --workload trading --output-dir "$RUNNER_TEMP/request-observations-trading" \
+  --trading-cycles 100 --trading-warmup-cycles 7 --pairs 3 --seed 20261206 \
+  --rss-sample-interval-ms 250 --arms off synchronous batched
+```
+
+该候选的首次真实 loopback CI 结果尚未产生；既有 protocol-only run #47657823208 不代表交易路由性能，也不与该候选合并统计。

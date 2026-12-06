@@ -15,10 +15,13 @@ import logging
 import os
 import platform
 import random
+import secrets
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -31,15 +34,20 @@ from fastapi import HTTPException, Request
 
 SCHEMA = "marketworld-http-observation-benchmark-v2"
 SCHEMA_THREE_ARM = "marketworld-http-observation-benchmark-v3"
+SCHEMA_TRADING_THREE_ARM = "marketworld-http-trading-observation-benchmark-v1"
 DEFAULT_REQUESTS = 500
 DEFAULT_PAIRS = 3
 DEFAULT_WARMUP = 20
+DEFAULT_TRADING_CYCLES = 100
+DEFAULT_TRADING_WARMUP_CYCLES = 7
 MAX_REQUESTS = 10_000
 MAX_PAIRS = 10
 MAX_TOTAL_REQUESTS = 100_000
 OBSERVATION_FILE_LIMIT_BYTES = 64 * 1024 * 1024
 OBSERVATION_MAX_RECORD_BYTES = 1024
 PATH = "/api/v1/protocol"
+TRADING_RUN_ID = "http-observation-trading"
+TRADING_CYCLE_REQUESTS = 3
 CONTROL_PATH = "/__benchmark/request-observations/{operation}"
 OBSERVATION_BARRIER_TIMEOUT_SECONDS = 5.0
 
@@ -53,6 +61,19 @@ def percentile(samples: Sequence[int], percent: float) -> int:
     ordered = sorted(samples)
     rank = max(1, int((percent * len(ordered) + 99.999999) // 100))
     return ordered[min(rank - 1, len(ordered) - 1)]
+
+
+def _update_response_trace(
+    digest: Any, *, ordinal: int, request_type: str, status: int, body: bytes,
+) -> None:
+    """Hash each response with unambiguous framing and its request position."""
+    request_type_bytes = request_type.encode("utf-8")
+    digest.update(ordinal.to_bytes(8, "big", signed=False))
+    digest.update(len(request_type_bytes).to_bytes(2, "big", signed=False))
+    digest.update(request_type_bytes)
+    digest.update(status.to_bytes(4, "big", signed=False))
+    digest.update(len(body).to_bytes(8, "big", signed=False))
+    digest.update(body)
 
 
 def balanced_orders(pairs: int, seed: int) -> list[tuple[str, str]]:
@@ -199,12 +220,23 @@ def _compare_pair(off: dict[str, Any], on: dict[str, Any]) -> tuple[str, str]:
         off_obs, on_obs = off["observations"], on["observations"]
         same = (
             off_input["sha256"] == on_input["sha256"]
+            and off_input.get("initial_database_sha256")
+            == on_input.get("initial_database_sha256")
             and off_obs["http_status_sequence"] == on_obs["http_status_sequence"]
             and off_obs["response_body_sha256"] == on_obs["response_body_sha256"]
             and off_obs["response_body_bytes"] == on_obs["response_body_bytes"]
+            and off_obs["response_trace_sha256"] == on_obs["response_trace_sha256"]
         )
+        if "warmup" in off_obs or "warmup" in on_obs:
+            same = same and off_obs.get("warmup") == on_obs.get("warmup")
+        if "validation" in off or "validation" in on:
+            left, right = off["validation"], on["validation"]
+            if not isinstance(left, dict) or not isinstance(right, dict):
+                return "incomplete", "recovery validation summary is missing"
+            same = same and left == right
+            same = same and off_input.get("durability") == on_input.get("durability")
     except (KeyError, TypeError):
-        return "incomplete", "paired response evidence is missing"
+        return "incomplete", "paired response or recovery evidence is missing"
     return ("valid", "responses matched") if same else (
         "invalid", "paired input/status/body mismatch"
     )
@@ -394,6 +426,60 @@ class _RSSSampler:
         self._thread.join(timeout=max(1.0, self.interval * 2))
 
 
+class _WorkspaceSampler:
+    """Sample byte totals under benchmark-owned directories only."""
+
+    def __init__(self, roots: Sequence[Path], interval: float) -> None:
+        self.roots = tuple(root.resolve() for root in roots)
+        self.interval = interval
+        self.samples: list[int] = []
+        self.errors = 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._sample, daemon=True)
+
+    def _measure(self) -> None:
+        total = 0
+        try:
+            for root in self.roots:
+                if not root.exists():
+                    continue
+                if root.is_file():
+                    total += root.stat().st_size
+                    continue
+                for directory, subdirectories, filenames in os.walk(
+                    root, followlinks=False,
+                ):
+                    subdirectories[:] = [
+                        name for name in subdirectories
+                        if not (Path(directory) / name).is_symlink()
+                    ]
+                    for filename in filenames:
+                        path = Path(directory) / filename
+                        if not path.is_symlink():
+                            try:
+                                total += path.stat().st_size
+                            except FileNotFoundError:
+                                continue
+            self.samples.append(total)
+        except OSError:
+            self.errors += 1
+
+    def _sample(self) -> None:
+        while not self._stop.is_set():
+            self._measure()
+            self._stop.wait(self.interval)
+
+    def __enter__(self) -> _WorkspaceSampler:
+        self._measure()
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+        self._thread.join(timeout=max(1.0, self.interval * 2))
+        self._measure()
+
+
 def _stop_worker(
     process: subprocess.Popen[bytes], port: int | None = None,
 ) -> dict[str, Any]:
@@ -486,23 +572,129 @@ def _free_loopback_port() -> int:
         return int(listener.getsockname()[1])
 
 
-def _worker(port: int, observation_file: Path | None, observation_mode: str) -> None:
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _trading_request_plan(
+    phase: str, index: int,
+) -> list[tuple[str, str, str, bytes | None, dict[str, str]]]:
+    order_id = f"mw-{phase}-{index:06d}"
+    run_path = f"/api/v1/runs/{TRADING_RUN_ID}"
+    submit_body = json.dumps({
+        "order_id": order_id, "instrument_id": "ACME", "side": "buy",
+        "price_ticks": 99, "quantity": 1,
+    }, separators=(",", ":"), sort_keys=True).encode()
+    return [
+        ("observation", "GET", f"{run_path}/observation", None, {}),
+        (
+            "submit_order", "POST", f"{run_path}/orders", submit_body,
+            {"Idempotency-Key": f"submit-{phase}-{index:06d}",
+             "Content-Type": "application/json"},
+        ),
+        (
+            "cancel_order", "POST", f"{run_path}/orders/{order_id}/cancel", b"{}",
+            {"Idempotency-Key": f"cancel-{phase}-{index:06d}",
+             "Content-Type": "application/json"},
+        ),
+    ]
+
+
+def _trading_input_sha256(cycles: int, warmup_cycles: int) -> str:
+    """Hash the exact noncredential fields used by the synthetic request plan."""
+    digest = hashlib.sha256(b"marketworld-http-trading-trace-v1\0")
+    digest.update(f"warmup={warmup_cycles};cycles={cycles};".encode("ascii"))
+    for phase, count in (("warmup", warmup_cycles), ("measure", cycles)):
+        for index in range(count):
+            for _, method, path, body, headers in _trading_request_plan(phase, index):
+                descriptor = json.dumps(
+                    [method, path, body.hex() if body is not None else None,
+                     sorted(headers.items())],
+                    ensure_ascii=True, separators=(",", ":"),
+                ).encode()
+                digest.update(len(descriptor).to_bytes(4, "big"))
+                digest.update(descriptor)
+    return digest.hexdigest()
+
+
+def _initialize_trading_fixture(path: Path) -> dict[str, Any]:
+    """Create one sealed V10 run; return credentials only to the runner's memory."""
+    from marketworld.storage.v10_init import InitManifest, initialize_v10
+
+    tokens = {"buyer": secrets.token_urlsafe(32)}
+    manifest = InitManifest.model_validate({
+        "run_id": TRADING_RUN_ID,
+        "seed": 20261206,
+        "duration_ticks": 10,
+        "instruments": [{
+            "instrument_id": "ACME", "name": "Synthetic benchmark instrument",
+            "initial_price_ticks": 100,
+        }],
+        "participants": [
+            {
+                "participant_id": "buyer", "cash_minor": 100_000_000,
+                "scopes": ["observation:read", "market:trade"],
+            },
+        ],
+    })
+    initialized = initialize_v10(path, manifest, codec="deflate", participant_tokens=tokens)
+    if initialized.get("verified") is not True or initialized.get("version") != 10:
+        raise RuntimeError("synthetic V10 fixture failed genesis verification")
+    base_head_sequence = initialized.get("head_sequence")
+    if type(base_head_sequence) is not int:
+        raise RuntimeError("synthetic V10 fixture omitted its genesis timeline head")
+    return {
+        "tokens": tokens,
+        "base_head_sequence": base_head_sequence,
+        "initial_database_sha256": _file_sha256(path),
+        "initial_database_bytes": path.stat().st_size,
+        "run_id": TRADING_RUN_ID,
+        "buyer_cash_minor": 100_000_000,
+    }
+
+
+def _worker(
+    port: int, observation_file: Path | None, observation_mode: str,
+    database_path: Path | None = None,
+) -> None:
     import asyncio
 
     import uvicorn
 
     from marketworld.api.app import create_app
-    from marketworld.participants.service import RunManager
-
     observation_logger = logging.getLogger("marketworld.api.observations")
     observation_logger.setLevel(logging.INFO)
     observation_logger.addHandler(logging.StreamHandler(sys.stdout))
     observation_logger.propagate = False
 
-    app = create_app(
-        RunManager(), request_observations_path=observation_file,
-        request_observations_mode=observation_mode,
-    )
+    if database_path is None:
+        from marketworld.participants.service import RunManager
+
+        app = create_app(
+            RunManager(), request_observations_path=observation_file,
+            request_observations_mode=observation_mode,
+        )
+    else:
+        app = create_app(
+            v10_path=database_path, action_group_size=1, action_wait_seconds=0,
+            request_observations_path=observation_file,
+            request_observations_mode=observation_mode,
+        )
+    @app.get("/__benchmark/metadata", include_in_schema=False)
+    async def benchmark_metadata(request: Request) -> dict[str, object]:
+        request.scope["marketworld_observation_exclude"] = True
+        store = getattr(app.state.run_manager, "_store", None)
+        if store is None:
+            raise HTTPException(status_code=404)
+        db = store._connection
+        return {
+            "journal_mode": str(db.execute("PRAGMA journal_mode").fetchone()[0]),
+            "synchronous": int(db.execute("PRAGMA synchronous").fetchone()[0]),
+        }
     if observation_file is not None:
         @app.post(CONTROL_PATH, include_in_schema=False)
         async def observation_control(
@@ -579,11 +771,14 @@ def _worker(port: int, observation_file: Path | None, observation_mode: str) -> 
 
 def _start_worker(
     enabled: bool, output_dir: Path, observation_mode: str = "synchronous",
+    database_path: Path | None = None,
 ) -> tuple[subprocess.Popen[bytes], int, Path | None, Path]:
     port = _free_loopback_port()
     observations = output_dir / "requests.jsonl" if enabled else None
     command = [sys.executable, "-m", "marketworld.benchmarks.request_observations", "worker",
                "--port", str(port), "--observation-mode", observation_mode]
+    if database_path is not None:
+        command.extend(["--database", str(database_path)])
     if observations is not None:
         command.extend(["--observations-file", str(observations)])
     log_path = output_dir / "server.log"
@@ -630,6 +825,422 @@ def _request(connection: http.client.HTTPConnection) -> tuple[int, bytes, int]:
     return response.status, body, elapsed
 
 
+def _http_request(
+    connection: http.client.HTTPConnection, method: str, path: str,
+    *, body: bytes | None = None, headers: dict[str, str] | None = None,
+) -> tuple[int, bytes, int]:
+    started = time.perf_counter_ns()
+    connection.request(method, path, body=body, headers=headers or {})
+    response = connection.getresponse()
+    response_body = response.read()
+    elapsed = time.perf_counter_ns() - started
+    return response.status, response_body, elapsed
+
+
+def _trading_cycle(
+    connection: http.client.HTTPConnection, tokens: dict[str, str],
+    phase: str, index: int,
+) -> list[tuple[str, int, bytes, int]]:
+    results: list[tuple[str, int, bytes, int]] = []
+    order_id = f"mw-{phase}-{index:06d}"
+    for request_type, method, path, body_request, headers in _trading_request_plan(
+        phase, index,
+    ):
+        status, body, elapsed = _http_request(
+            connection, method, path, body=body_request,
+            headers={**headers, "Authorization": f"Bearer {tokens['buyer']}"},
+        )
+        if status == 200 and request_type == "submit_order":
+            receipt = json.loads(body)
+            if receipt.get("accepted") is not True or receipt.get("trades") != []:
+                raise RuntimeError("synthetic submit response violated expected outcome")
+        if status == 200 and request_type == "cancel_order":
+            receipt = json.loads(body)
+            if (
+                receipt.get("accepted") is not True
+                or receipt.get("cancelled_order_id") != order_id
+            ):
+                raise RuntimeError("synthetic cancel response violated expected outcome")
+        results.append((request_type, status, body, elapsed))
+    return results
+
+
+def _verify_trading_database(
+    database_path: Path, *, cycles: int, warmup_cycles: int,
+    fixture: dict[str, Any],
+) -> dict[str, Any]:
+    """Recover in a fresh manager and publish only aggregate state digests."""
+    from marketworld.api.v10_gateway import open_v10_gateway
+    from marketworld.benchmarks.checkpoints import _state_fingerprint
+    from marketworld.storage.hybrid_recovery import recover_hybrid
+
+    run_id = str(fixture["run_id"])
+    recovery = recover_hybrid(database_path)
+    recovered = recovery.get("runs", {}).get(run_id)
+    if recovery.get("verified") is not True or not isinstance(recovered, dict):
+        raise RuntimeError("independent V10 recovery failed")
+
+    action_count = 2 * (cycles + warmup_cycles)
+    expected_head = int(fixture["base_head_sequence"]) + action_count
+    if (
+        recovered.get("head_sequence") != expected_head
+        or recovered.get("market_revision") != action_count
+        or recovered.get("status") != "running"
+    ):
+        raise RuntimeError("recovered V10 state differs from expected action trace")
+
+    ledger_state: dict[str, object]
+    active_orders = 0
+    with open_v10_gateway(database_path, group_size=1, wait_seconds=0) as gateway:
+        run = gateway._manager.get_run(run_id)
+        store = gateway._store
+        if not store.verify_hash_chain(run_id):
+            raise RuntimeError("reopened V10 hash chain failed verification")
+        durability = {
+            "journal_mode": str(
+                store._connection.execute("PRAGMA journal_mode").fetchone()[0]
+            ),
+            "synchronous": int(
+                store._connection.execute("PRAGMA synchronous").fetchone()[0]
+            ),
+        }
+        if durability != {"journal_mode": "delete", "synchronous": 2}:
+            raise RuntimeError("V10 service durability differs from DELETE/FULL")
+        if _state_fingerprint(run.export_state(include_journal=False)) != (
+            recovered.get("state_fingerprint")
+        ):
+            raise RuntimeError("independent state fingerprints differ")
+        ledger_state = run.export_state(include_journal=True)
+        account = run.account("buyer")
+        if (
+            account.cash_minor != int(fixture["buyer_cash_minor"])
+            or account.reserved_cash_minor != 0
+            or any(account.positions.values())
+            or any(account.reserved_positions.values())
+        ):
+            raise RuntimeError("recovered participant ledger invariant failed")
+        active_orders = sum(
+            run.own_order("buyer", f"mw-{phase}-{index:06d}") is not None
+            for phase, count in (("warmup", warmup_cycles), ("measure", cycles))
+            for index in range(count)
+        )
+        if active_orders:
+            raise RuntimeError("recovered V10 state contains active benchmark orders")
+        head_hash = bytes(store._connection.execute(
+            "SELECT head_hash FROM runs WHERE run_id=?", (run_id,),
+        ).fetchone()[0])
+
+    with sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        trade_count = int(db.execute(
+            "SELECT count(*) FROM action_trades WHERE run_id=?", (run_id,),
+        ).fetchone()[0])
+    if trade_count:
+        raise RuntimeError("non-crossing synthetic workload unexpectedly produced trades")
+    return {
+        "independent_recovery": True,
+        "hash_chain_verified": True,
+        "state_fingerprint": str(recovered["state_fingerprint"]),
+        "ledger_fingerprint": _state_fingerprint(ledger_state),
+        "head_sequence": int(recovered["head_sequence"]),
+        "market_revision": int(recovered["market_revision"]),
+        "evidence_head_sha256": hashlib.sha256(head_hash).hexdigest(),
+        "durability": durability,
+        "trade_count": trade_count,
+        "active_benchmark_orders": active_orders,
+        "buyer_cash_minor_matches_fixture": True,
+        "buyer_reservations_zero": True,
+        "buyer_positions_zero": True,
+    }
+
+
+def _file_family_bytes(database_path: Path) -> int:
+    return sum(
+        path.stat().st_size
+        for path in (
+            database_path,
+            *(database_path.with_name(database_path.name + suffix)
+              for suffix in ("-wal", "-shm", "-journal", ".writer-lock")),
+        )
+        if path.exists() and path.is_file()
+    )
+
+
+def _worker_durability(connection: http.client.HTTPConnection) -> dict[str, Any]:
+    connection.request("GET", "/__benchmark/metadata")
+    response = connection.getresponse()
+    body = response.read()
+    if response.status != 200:
+        raise RuntimeError("benchmark could not read live V10 durability settings")
+    value = json.loads(body)
+    if (
+        not isinstance(value, dict) or value.get("journal_mode") != "delete"
+        or value.get("synchronous") != 2
+    ):
+        raise RuntimeError("live V10 durability is not DELETE/FULL")
+    return {"journal_mode": "delete", "synchronous": 2}
+
+
+def _execute_trading_arm(
+    *, arm: str, run_id: str, run_dir: Path, block_id: str, order: int,
+    cycles: int, warmup_cycles: int, database_path: Path,
+    fixture: dict[str, Any], output_root: Path, sample_interval: float,
+    identity: dict[str, Any],
+) -> dict[str, Any]:
+    if arm not in {"off", "synchronous", "batched"}:
+        raise ValueError("trading workload requires one of the three fixed arms")
+    enabled = arm != "off"
+    run_started_utc = datetime.now(UTC).isoformat()
+    ram_total, ram_available = _memory_bytes()
+    disk_free = shutil.disk_usage(output_root).free
+    initial_family_bytes = _file_family_bytes(database_path)
+    process, port, observation_file, server_log = _start_worker(
+        enabled, run_dir, arm if enabled else "batched", database_path,
+    )
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    measured_requests = cycles * TRADING_CYCLE_REQUESTS
+    warmup_requests = warmup_cycles * TRADING_CYCLE_REQUESTS
+    latency_by_type: dict[str, list[int]] = {
+        "observation": [], "submit_order": [], "cancel_order": [],
+    }
+    status_counts: dict[str, int] = {}
+    status_sequence: list[int] = []
+    response_hash = hashlib.sha256()
+    response_trace_hash = hashlib.sha256()
+    warmup_status_sequence: list[int] = []
+    warmup_response_hash = hashlib.sha256()
+    warmup_trace_hash = hashlib.sha256()
+    response_bytes = 0
+    warmup_response_bytes = 0
+    invalid_responses = 0
+    cpu_before: int | None = None
+    cpu_after: int | None = None
+    cpu_window_wall_ns = 0
+    elapsed_ns = 0
+    sample_rss: list[int] = []
+    observation_stats: dict[str, int] = {}
+    flush_tail_ns = 0
+    shutdown_evidence: dict[str, Any] = {}
+    try:
+        for index in range(warmup_cycles):
+            for request_type, status, body, _ in _trading_cycle(
+                connection, fixture["tokens"], "warmup", index,
+            ):
+                if status != 200 or not body:
+                    raise RuntimeError("synthetic trading warmup request failed")
+                warmup_response_bytes += len(body)
+                warmup_status_sequence.append(status)
+                warmup_response_hash.update(body)
+                _update_response_trace(
+                    warmup_trace_hash, ordinal=len(warmup_status_sequence) - 1,
+                    request_type=request_type, status=status, body=body,
+                )
+        if observation_file is not None:
+            _observation_control(connection, "reset", expected=warmup_requests)
+        durability = _worker_durability(connection)
+        cpu_before, rss_before = _process_stats(process.pid)
+        started = time.perf_counter_ns()
+        with _RSSSampler(process.pid, sample_interval) as sampler:
+            for index in range(cycles):
+                for request_type, status, body, elapsed in _trading_cycle(
+                    connection, fixture["tokens"], "measure", index,
+                ):
+                    latency_by_type[request_type].append(elapsed)
+                    status_counts[str(status)] = status_counts.get(str(status), 0) + 1
+                    status_sequence.append(status)
+                    response_bytes += len(body)
+                    response_hash.update(body)
+                    _update_response_trace(
+                        response_trace_hash, ordinal=len(status_sequence) - 1,
+                        request_type=request_type, status=status, body=body,
+                    )
+                    if status != 200 or not body:
+                        invalid_responses += 1
+            elapsed_ns = time.perf_counter_ns() - started
+            cpu_after, rss_after = _process_stats(process.pid)
+            cpu_window_wall_ns = time.perf_counter_ns() - started
+        sample_rss = list(sampler.samples)
+        if rss_before is not None:
+            sample_rss.append(rss_before)
+        if rss_after is not None:
+            sample_rss.append(rss_after)
+        flush_started = time.perf_counter_ns()
+        observation_stats = (
+            _observation_control(connection, "flush", expected=measured_requests)
+            if observation_file is not None else {}
+        )
+        flush_tail_ns = time.perf_counter_ns() - flush_started
+    except BaseException as original_error:
+        connection.close()
+        _stop_worker_preserving_error(process, original_error)
+        raise
+    else:
+        connection.close()
+        shutdown_evidence = _stop_worker(process, port=port)
+
+    server_log_text = server_log.read_text(encoding="utf-8", errors="replace")
+    application_shutdown_complete = "Application shutdown complete." in server_log_text
+    writer_shutdown_stats = _writer_shutdown_summary(server_log_text)
+    worker_shutdown_complete = (
+        shutdown_evidence.get("graceful") is True and application_shutdown_complete
+    )
+    record_bytes = (
+        observation_file.stat().st_size
+        if observation_file and observation_file.exists() else 0
+    )
+    lock_file = (
+        observation_file.with_suffix(observation_file.suffix + ".lock")
+        if observation_file else None
+    )
+    lock_bytes = lock_file.stat().st_size if lock_file and lock_file.exists() else 0
+    observed_records, partial_tail_bytes = (
+        _count_jsonl_records(observation_file) if observation_file is not None else (0, 0)
+    )
+    samples_dropped = max(0, measured_requests - observed_records) if enabled else 0
+    observation_shutdown_complete = observation_file is None or worker_shutdown_complete
+    if observation_file is not None and arm == "batched":
+        observation_shutdown_complete = (
+            observation_shutdown_complete
+            and _writer_shutdown_counts_complete(writer_shutdown_stats, measured_requests)
+        )
+    flush_complete = observation_file is None or (
+        _flush_counts_complete(observation_stats, measured_requests)
+        and observed_records == measured_requests
+        and partial_tail_bytes == 0
+        and observation_shutdown_complete
+    )
+    drop_reason = _arm_drop_reason(enabled, measured_requests, observed_records, record_bytes)
+    validation = _verify_trading_database(
+        database_path, cycles=cycles, warmup_cycles=warmup_cycles, fixture=fixture,
+    )
+    cpu_delta = (
+        max(0, cpu_after - cpu_before)
+        if cpu_before is not None and cpu_after is not None else None
+    )
+    latency_summaries = {
+        request_type: {
+            "n_observations": len(samples),
+            "latency_ns": samples,
+            "p50_ns": percentile(samples, 50),
+            "p95_ns": percentile(samples, 95),
+            "p99_ns": percentile(samples, 99),
+            "tail_status": "insufficient_tail_samples"
+            if len(samples) < 10_000 else "measured",
+        }
+        for request_type, samples in latency_by_type.items()
+    }
+    database_after_bytes = _file_family_bytes(database_path)
+    complete = (
+        invalid_responses == 0 and not samples_dropped and partial_tail_bytes == 0
+        and flush_complete and worker_shutdown_complete
+    )
+    record = {
+        "schema_version": SCHEMA_TRADING_THREE_ARM,
+        "run_id": run_id,
+        "pair_block_id": block_id,
+        "arm": arm,
+        "arm_order": order,
+        "started_at_utc": run_started_utc,
+        "identity": identity,
+        "platform": {
+            "os": platform.platform(), "cpu": platform.processor() or None,
+            "logical_cpus": os.cpu_count(), "ram_total_bytes": ram_total,
+            "ram_available_before_bytes": ram_available,
+            "disk_free_before_bytes": disk_free,
+        },
+        "runtime": {
+            "python": platform.python_version(),
+            "fastapi": importlib.metadata.version("fastapi"),
+            "starlette": importlib.metadata.version("starlette"),
+            "uvicorn": importlib.metadata.version("uvicorn"),
+        },
+        "input": {
+            "workload": "authenticated V10 observation/order/cancel loopback trace",
+            "warmup_cycles": warmup_cycles,
+            "measured_cycles": cycles,
+            "warmup_requests": warmup_requests,
+            "measured_requests": measured_requests,
+            "durability": durability,
+            "initial_database_sha256": fixture["initial_database_sha256"],
+            "initial_database_bytes": fixture["initial_database_bytes"],
+            "sha256": _trading_input_sha256(cycles, warmup_cycles),
+        },
+        "instrumentation": {
+            "observations_enabled": enabled,
+            "observation_writer_mode": arm if enabled else "disabled",
+            "cpu_profiler": False, "tracemalloc": False,
+            "rss_sampler_interval_ms": sample_interval * 1000,
+        },
+        "observations": {
+            "latency_ns_by_type": latency_summaries,
+            "throughput_requests_per_second": measured_requests / (elapsed_ns / 1e9),
+            "elapsed_seconds": elapsed_ns / 1e9,
+            "percentile_method": "nearest_rank",
+            "n_observations": measured_requests,
+            "n_runs": 1,
+            "http_status_counts": status_counts,
+            "http_status_sequence": status_sequence,
+            "invalid_responses": invalid_responses,
+            "response_body_bytes": response_bytes,
+            "warmup_response_body_bytes": warmup_response_bytes,
+            "warmup": {
+                "n_observations": len(warmup_status_sequence),
+                "http_status_sequence": warmup_status_sequence,
+                "response_body_bytes": warmup_response_bytes,
+                "response_body_sha256": warmup_response_hash.hexdigest(),
+                "response_trace_sha256": warmup_trace_hash.hexdigest(),
+            },
+            "response_body_sha256": response_hash.hexdigest(),
+            "response_trace_sha256": response_trace_hash.hexdigest(),
+        },
+        "validation": validation,
+        "shutdown": {
+            **shutdown_evidence,
+            "application_shutdown_complete_log": application_shutdown_complete,
+            "writer_stats": writer_shutdown_stats,
+            "worker_shutdown_complete": worker_shutdown_complete,
+            "observation_shutdown_complete": observation_shutdown_complete,
+        },
+        "resources": {
+            "server_cpu_seconds": cpu_delta / 1e9 if cpu_delta is not None else None,
+            "server_cpu_percent_of_cpu_window_wall": _cpu_percent_for_window(
+                cpu_delta, cpu_window_wall_ns,
+            ),
+            "cpu_window_wall_seconds": cpu_window_wall_ns / 1e9,
+            "peak_rss_sampled_bytes": max(sample_rss) if sample_rss else None,
+            "rss_sample_count": len(sample_rss),
+            "observation_jsonl_bytes": record_bytes,
+            "observation_lock_bytes": lock_bytes,
+            "observation_output_bytes": record_bytes + lock_bytes,
+            "observation_samples_expected": measured_requests if enabled else 0,
+            "observation_samples_written": observed_records,
+            "observation_samples_dropped": samples_dropped,
+            "observation_drop_counts": {
+                key: value for key, value in observation_stats.items()
+                if key not in {"accepted", "written", "barrier_expected", "barrier_complete"}
+                and value
+            },
+            "observation_partial_tail_bytes": partial_tail_bytes,
+            "observation_file_limit_bytes": OBSERVATION_FILE_LIMIT_BYTES,
+            "observation_drop_reason": drop_reason,
+            "observation_flush_complete": flush_complete,
+            "observation_flush_tail_seconds": flush_tail_ns / 1e9,
+            "observation_samples_accepted": observation_stats.get(
+                "accepted", measured_requests if enabled else 0,
+            ),
+            "database_file_family_before_bytes": initial_family_bytes,
+            "database_file_family_after_bytes": database_after_bytes,
+        },
+        "status": "completed" if complete else "incomplete",
+        "exit_code": 0 if complete else 1,
+        "failure_reason": None if complete else (
+            "measurement, observation, shutdown, or recovery gate failed"
+        ),
+    }
+    record["server_log"] = str(server_log)
+    (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return record
+
+
 def _execute_arm(
     *, arm: str, run_id: str, run_dir: Path, block_id: str, order: int,
     requests: int, warmup: int, output_root: Path, sample_interval: float,
@@ -652,17 +1263,27 @@ def _execute_arm(
     status_counts: dict[str, int] = {}
     status_sequence: list[int] = []
     warmup_response_bytes = 0
+    warmup_status_sequence: list[int] = []
+    warmup_response_hash = hashlib.sha256()
+    warmup_trace_hash = hashlib.sha256()
     response_bytes = 0
     response_hash = hashlib.sha256()
+    response_trace_hash = hashlib.sha256()
     invalid_responses = 0
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     shutdown_evidence: dict[str, Any] = {}
     try:
-        for _ in range(warmup):
+        for index in range(warmup):
             status, body, _ = _request(connection)
             if status != 200:
                 raise RuntimeError(f"warmup request returned HTTP {status}")
             warmup_response_bytes += len(body)
+            warmup_status_sequence.append(status)
+            warmup_response_hash.update(body)
+            _update_response_trace(
+                warmup_trace_hash, ordinal=index, request_type=PATH,
+                status=status, body=body,
+            )
         # Warm-up is excluded from observed output and measurement.
         if observation_file is not None:
             _observation_control(connection, "reset", expected=warmup)
@@ -676,6 +1297,10 @@ def _execute_arm(
                 status_sequence.append(status)
                 response_bytes += len(body)
                 response_hash.update(body)
+                _update_response_trace(
+                    response_trace_hash, ordinal=len(status_sequence) - 1,
+                    request_type=PATH, status=status, body=body,
+                )
                 if status != 200 or not body:
                     invalid_responses += 1
             elapsed_ns = time.perf_counter_ns() - started
@@ -804,7 +1429,15 @@ def _execute_arm(
             "invalid_responses": invalid_responses,
             "response_body_bytes": response_bytes,
             "warmup_response_body_bytes": warmup_response_bytes,
+            "warmup": {
+                "n_observations": len(warmup_status_sequence),
+                "http_status_sequence": warmup_status_sequence,
+                "response_body_bytes": warmup_response_bytes,
+                "response_body_sha256": warmup_response_hash.hexdigest(),
+                "response_trace_sha256": warmup_trace_hash.hexdigest(),
+            },
             "response_body_sha256": response_hash.hexdigest(),
+            "response_trace_sha256": response_trace_hash.hexdigest(),
         },
         "resources": {
             "server_cpu_seconds": cpu_delta / 1e9 if cpu_delta is not None else None,
@@ -874,21 +1507,38 @@ def run_benchmark(
     output_dir: Path, *, requests: int = DEFAULT_REQUESTS, pairs: int = DEFAULT_PAIRS,
     warmup: int = DEFAULT_WARMUP, seed: int = 20261206,
     sample_interval_ms: int = 250, observation_mode: str = "batched",
-    arms: Sequence[str] | None = None,
+    arms: Sequence[str] | None = None, workload: str = "protocol",
+    trading_cycles: int = DEFAULT_TRADING_CYCLES,
+    trading_warmup_cycles: int = DEFAULT_TRADING_WARMUP_CYCLES,
 ) -> dict[str, Any]:
-    if not 1 <= requests <= MAX_REQUESTS:
-        raise ValueError(f"requests must be in [1, {MAX_REQUESTS}]")
+    if workload not in {"protocol", "trading"}:
+        raise ValueError("workload must be protocol or trading")
     if not 1 <= pairs <= MAX_PAIRS:
         raise ValueError(f"pairs must be in [1, {MAX_PAIRS}]")
-    if warmup < 0 or warmup > 1_000:
-        raise ValueError("warmup must be in [0, 1000]")
     configured_arms = tuple(arms) if arms is not None else ("off", "on")
     three_arm = arms is not None
     if three_arm and (len(configured_arms) != 3 or set(configured_arms) != {
         "off", "synchronous", "batched",
     }):
         raise ValueError("three-arm mode requires exactly off, synchronous, and batched")
-    total = (requests + warmup) * pairs * len(configured_arms)
+    if workload == "trading":
+        if not three_arm:
+            raise ValueError("trading workload requires off, synchronous, and batched arms")
+        if requests != DEFAULT_REQUESTS or warmup != DEFAULT_WARMUP:
+            raise ValueError("use trading_cycles and trading_warmup_cycles for trading workload")
+        if not 1 <= trading_cycles <= MAX_REQUESTS // TRADING_CYCLE_REQUESTS:
+            raise ValueError("trading_cycles exceeds the per-arm HTTP request limit")
+        if not 0 <= trading_warmup_cycles <= 1_000:
+            raise ValueError("trading_warmup_cycles must be in [0, 1000]")
+        measured_per_arm = trading_cycles * TRADING_CYCLE_REQUESTS
+        warmup_per_arm = trading_warmup_cycles * TRADING_CYCLE_REQUESTS
+    else:
+        if not 1 <= requests <= MAX_REQUESTS:
+            raise ValueError(f"requests must be in [1, {MAX_REQUESTS}]")
+        if not 0 <= warmup <= 1_000:
+            raise ValueError("warmup must be in [0, 1000]")
+        measured_per_arm, warmup_per_arm = requests, warmup
+    total = (measured_per_arm + warmup_per_arm) * pairs * len(configured_arms)
     if total > MAX_TOTAL_REQUESTS:
         raise ValueError(f"total requests including warmup exceed safety cap {MAX_TOTAL_REQUESTS}")
     if not 50 <= sample_interval_ms <= 5_000:
@@ -902,42 +1552,84 @@ def run_benchmark(
 
     orders = balanced_three_arm_orders(pairs, seed) if three_arm else balanced_orders(pairs, seed)
     runs: list[dict[str, Any]] = []
-    for block_index, order in enumerate(orders, start=1):
-        block_id = f"pair-{block_index:02d}"
-        for arm_order, arm in enumerate(order, start=1):
-            run_id = f"{block_id}-{arm}-{uuid.uuid4().hex[:8]}"
-            run_dir = output_dir / run_id
-            run_dir.mkdir()
-            try:
-                run = _execute_arm(
-                    arm=arm, run_id=run_id, run_dir=run_dir,
-                    block_id=block_id, order=arm_order, requests=requests,
-                    warmup=warmup, output_root=output_dir,
-                    sample_interval=sample_interval_ms / 1000, identity=identity,
-                    observation_mode=observation_mode,
-                    schema_version=SCHEMA_THREE_ARM if three_arm else SCHEMA,
-                )
-            except Exception as exc:
-                run = {
-                    "schema_version": SCHEMA_THREE_ARM if three_arm else SCHEMA, "run_id": run_id,
-                    "pair_block_id": block_id, "arm": arm,
-                    "arm_order": arm_order, "identity": identity,
-                    "input": {
-                        "method": "GET", "path": PATH,
-                        "warmup_requests": warmup, "measured_requests": requests,
-                        "durability": "none; read-only protocol endpoint and no database",
-                    },
-                    "status": "failed", "exit_code": 1,
-                    "failure_reason": "\n".join([
-                        f"{type(exc).__name__}: {exc}",
-                        *(getattr(exc, "__notes__", [])),
-                    ]),
-                    "server_log": str(run_dir / "server.log"),
-                }
-                (run_dir / "run.json").write_text(
-                    json.dumps(run, indent=2) + "\n", encoding="utf-8"
-                )
-            runs.append(run)
+    workspace_sampler: _WorkspaceSampler
+    fixture: dict[str, Any] | None = None
+    with tempfile.TemporaryDirectory(prefix="marketworld-http-observations-") as scratch_name:
+        scratch = Path(scratch_name)
+        workspace_sampler = _WorkspaceSampler(
+            (output_dir, scratch), sample_interval_ms / 1000,
+        )
+        with workspace_sampler:
+            if workload == "trading":
+                fixture = _initialize_trading_fixture(scratch / "initial-v10.sqlite3")
+            for block_index, arm_order_tuple in enumerate(orders, start=1):
+                block_id = f"pair-{block_index:02d}"
+                for arm_order, arm in enumerate(arm_order_tuple, start=1):
+                    run_id = f"{block_id}-{arm}-{uuid.uuid4().hex[:8]}"
+                    run_dir = output_dir / run_id
+                    run_dir.mkdir()
+                    database_path: Path | None = None
+                    try:
+                        if workload == "trading":
+                            assert fixture is not None
+                            database_path = scratch / f"{run_id}.sqlite3"
+                            shutil.copyfile(scratch / "initial-v10.sqlite3", database_path)
+                            if _file_sha256(database_path) != fixture["initial_database_sha256"]:
+                                raise RuntimeError("copied V10 fixtures differ")
+                            run = _execute_trading_arm(
+                                arm=arm, run_id=run_id, run_dir=run_dir,
+                                block_id=block_id, order=arm_order,
+                                cycles=trading_cycles,
+                                warmup_cycles=trading_warmup_cycles,
+                                database_path=database_path, fixture=fixture,
+                                output_root=output_dir,
+                                sample_interval=sample_interval_ms / 1000,
+                                identity=identity,
+                            )
+                        else:
+                            run = _execute_arm(
+                                arm=arm, run_id=run_id, run_dir=run_dir,
+                                block_id=block_id, order=arm_order, requests=requests,
+                                warmup=warmup, output_root=output_dir,
+                                sample_interval=sample_interval_ms / 1000, identity=identity,
+                                observation_mode=observation_mode,
+                                schema_version=SCHEMA_THREE_ARM if three_arm else SCHEMA,
+                            )
+                    except Exception as exc:
+                        schema_version = (
+                            SCHEMA_TRADING_THREE_ARM if workload == "trading"
+                            else SCHEMA_THREE_ARM if three_arm else SCHEMA
+                        )
+                        run = {
+                            "schema_version": schema_version, "run_id": run_id,
+                            "pair_block_id": block_id, "arm": arm,
+                            "arm_order": arm_order, "identity": identity,
+                            "input": {
+                                "workload": workload,
+                                "measured_requests": measured_per_arm,
+                                "warmup_requests": warmup_per_arm,
+                                "sha256": _trading_input_sha256(
+                                    trading_cycles, trading_warmup_cycles,
+                                ) if workload == "trading" else hashlib.sha256(
+                                    f"GET {PATH} warmup={warmup} requests={requests}".encode()
+                                ).hexdigest(),
+                            },
+                            "status": "failed", "exit_code": 1,
+                            "failure_reason": f"benchmark arm failed ({type(exc).__name__})",
+                            "server_log": str(run_dir / "server.log"),
+                        }
+                        (run_dir / "run.json").write_text(
+                            json.dumps(run, indent=2) + "\n", encoding="utf-8"
+                        )
+                    finally:
+                        if database_path is not None:
+                            for path in (
+                                database_path,
+                                *(database_path.with_name(database_path.name + suffix)
+                                  for suffix in ("-wal", "-shm", "-journal", ".writer-lock")),
+                            ):
+                                path.unlink(missing_ok=True)
+                    runs.append(run)
     pair_validation: list[dict[str, Any]] = []
     for block_index in range(1, pairs + 1):
         block_id = f"pair-{block_index:02d}"
@@ -970,18 +1662,127 @@ def run_benchmark(
     incomplete_blocks = [
         item["pair_block_id"] for item in pair_validation if item["status"] != "valid"
     ]
+    workspace_peak = max(workspace_sampler.samples, default=None)
+    workspace_limit = 1_000_000_000
+    rss_limit = 1_000_000_000
+    workspace_pass = (
+        workspace_peak is not None and workspace_peak <= workspace_limit
+        and workspace_sampler.errors == 0
+    )
+    observation_capacity_pass = all(
+        run.get("status") == "completed"
+        and int(run.get("resources", {}).get("observation_output_bytes", 0))
+        <= OBSERVATION_FILE_LIMIT_BYTES
+        for run in runs
+    )
+    observation_drop_pass = all(
+        run.get("status") == "completed"
+        and (
+            int(run.get("resources", {}).get("observation_samples_dropped", 0)) == 0
+            and int(run.get("resources", {}).get("observation_partial_tail_bytes", 0)) == 0
+            and run.get("resources", {}).get("observation_flush_complete", True) is True
+        )
+        for run in runs
+    )
+    recovery_pass = workload != "trading" or all(
+        run.get("status") == "completed"
+        and (
+            run.get("validation", {}).get("independent_recovery") is True
+            and run.get("validation", {}).get("hash_chain_verified") is True
+        )
+        for run in runs
+    )
+    shutdown_pass = all(
+        run.get("status") == "completed"
+        and run.get("shutdown", {}).get("worker_shutdown_complete", True) is True
+        for run in runs
+    )
+    rss_values = [
+        run.get("resources", {}).get("peak_rss_sampled_bytes") for run in runs
+    ]
+    rss_pass = bool(rss_values) and all(
+        isinstance(value, int) and value <= rss_limit for value in rss_values
+    )
+    database_family_values = [
+        run.get("resources", {}).get("database_file_family_after_bytes")
+        for run in runs if workload == "trading"
+    ]
+    database_family_limit = 1_000_000_000
+    database_family_pass = workload != "trading" or (
+        bool(database_family_values) and all(
+            isinstance(value, int) and value <= database_family_limit
+            for value in database_family_values
+        )
+    )
+    resource_gates = {
+        "workspace": {
+            "peak_sampled_bytes": workspace_peak,
+            "sample_count": len(workspace_sampler.samples),
+            "sample_interval_ms": sample_interval_ms,
+            "scope": "benchmark output and private fixture directories only",
+            "limit_bytes": workspace_limit,
+            "sampling_errors": workspace_sampler.errors,
+            "status": "pass" if workspace_pass else "fail_closed",
+        },
+        "observation_file_capacity": {
+            "per_file_limit_bytes": OBSERVATION_FILE_LIMIT_BYTES,
+            "status": "pass" if observation_capacity_pass else "fail",
+        },
+        "observation_flush_and_drop": {
+            "status": "pass" if observation_drop_pass else "fail",
+        },
+        "independent_recovery": {
+            "status": "pass" if recovery_pass else "fail",
+        },
+        "graceful_shutdown": {
+            "status": "pass" if shutdown_pass else "fail",
+        },
+        "sampled_server_rss": {
+            "limit_bytes": rss_limit,
+            "observations": rss_values,
+            "status": "pass" if rss_pass else "fail_closed",
+        },
+        "database_file_family": {
+            "limit_bytes": database_family_limit,
+            "observations": database_family_values,
+            "status": "pass" if database_family_pass else "fail_closed",
+        },
+    }
+    benchmark_complete = (
+        not incomplete_blocks and workspace_pass and observation_capacity_pass
+        and observation_drop_pass and recovery_pass and shutdown_pass and rss_pass
+        and database_family_pass
+    )
+    result_schema = (
+        SCHEMA_TRADING_THREE_ARM if workload == "trading"
+        else SCHEMA_THREE_ARM if three_arm else SCHEMA
+    )
     result = {
-        "schema_version": SCHEMA_THREE_ARM if three_arm else SCHEMA,
+        "schema_version": result_schema,
         "experiment": {
-            "design": (
+            "workload": workload,
+            "design": "same initial sealed V10 SQLite file and authenticated request trace; "
+            "fresh Uvicorn worker per arm; cyclic position-balanced three-arm blocks"
+            if workload == "trading" else (
                 "same loopback endpoint, fresh worker per arm, cyclic position-balanced "
                 "off/synchronous/batched blocks"
                 if three_arm else
                 "same loopback endpoint, paired new server process, "
                 "balanced randomized AB/BA"
             ),
-            "request_path": PATH, "pairs": pairs, "requests_per_arm_per_pair": requests,
-            "warmup_requests_per_arm": warmup, "randomization_seed": seed,
+            "request_path": PATH if workload == "protocol" else None,
+            "request_types": (
+                ["authenticated observation", "authenticated submit order", "authenticated cancel"]
+                if workload == "trading" else [PATH]
+            ),
+            "pairs": pairs,
+            "requests_per_arm_per_pair": measured_per_arm,
+            "warmup_requests_per_arm": warmup_per_arm,
+            "cycles_per_arm_per_pair": trading_cycles if workload == "trading" else None,
+            "warmup_cycles_per_arm": (
+                trading_warmup_cycles if workload == "trading" else None
+            ),
+            "randomization_seed": seed,
             "observation_writer_mode": (
                 "per-arm: off, synchronous, batched" if three_arm else observation_mode
             ),
@@ -989,6 +1790,8 @@ def run_benchmark(
             "pair_orders": [list(order) for order in orders],
             "limitations": [
                 "loopback HTTP/1.1 sequential keep-alive; no remote network or concurrency",
+                "transaction workload measures one participant and non-crossing order/cancel pairs"
+                if workload == "trading" else
                 "lightweight read-only protocol route; no participant auth/observation work",
                 "request percentiles are within one run; blocks are the independent paired units",
                 "RSS is interval sampled and may miss peaks; unsupported platforms report null",
@@ -998,7 +1801,8 @@ def run_benchmark(
         "runs": runs,
         "pair_validation": pair_validation,
         "incomplete_pair_blocks": incomplete_blocks,
-        "status": "completed" if not incomplete_blocks else "incomplete",
+        "resource_gates": resource_gates,
+        "status": "completed" if benchmark_complete else "incomplete",
     }
     report_path = output_dir / "report.json"
     report_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
@@ -1010,9 +1814,14 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     subparsers = parser.add_subparsers(dest="command", required=True)
     run = subparsers.add_parser("run", help="run paired or three-arm loopback HTTP measurements")
     run.add_argument("--output-dir", type=Path, required=True)
+    run.add_argument("--workload", choices=("protocol", "trading"), default="protocol")
     run.add_argument("--requests", type=int, default=DEFAULT_REQUESTS)
     run.add_argument("--pairs", type=int, default=DEFAULT_PAIRS)
     run.add_argument("--warmup", type=int, default=DEFAULT_WARMUP)
+    run.add_argument("--trading-cycles", type=int, default=DEFAULT_TRADING_CYCLES)
+    run.add_argument(
+        "--trading-warmup-cycles", type=int, default=DEFAULT_TRADING_WARMUP_CYCLES,
+    )
     run.add_argument("--seed", type=int, default=20261206)
     run.add_argument("--rss-sample-interval-ms", type=int, default=250)
     run.add_argument(
@@ -1029,13 +1838,14 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     worker.add_argument("--observations-file", type=Path)
     worker.add_argument("--observation-mode", choices=("synchronous", "batched"),
                         default="synchronous")
+    worker.add_argument("--database", type=Path)
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     if args.command == "worker":
-        _worker(args.port, args.observations_file, args.observation_mode)
+        _worker(args.port, args.observations_file, args.observation_mode, args.database)
         return 0
     try:
         result = run_benchmark(
@@ -1044,6 +1854,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             sample_interval_ms=args.rss_sample_interval_ms,
             observation_mode=args.observation_mode,
             arms=args.arms,
+            workload=args.workload,
+            trading_cycles=args.trading_cycles,
+            trading_warmup_cycles=args.trading_warmup_cycles,
         )
     except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
         print(f"marketworld-request-observations: {exc}", file=sys.stderr)

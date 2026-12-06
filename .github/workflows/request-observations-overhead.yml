@@ -121,7 +121,9 @@ jobs:
               raise SystemExit("runner resource gate failed; benchmark was not started")
           PY
       - name: Install benchmark package
-        run: python -m pip install .
+        run: python -m pip install ".[dev]"
+      - name: Verify real loopback integration paths
+        run: python -m pytest -q tests/test_request_observations_benchmark.py -m integration
       - name: Run fixed three-arm loopback experiment
         env:
           EXPECTED_SOURCE_SHA: ${{ needs.route-marker.outputs.benchmark_source_sha }}
@@ -134,8 +136,8 @@ jobs:
             --output-dir "$RUNNER_TEMP/request-observations" \
             --requests 500 --pairs 3 --warmup 20 --seed 20261206 \
             --rss-sample-interval-ms 250 --arms off synchronous batched
-          benchmark_status=$?
-          python - "$RUNNER_TEMP/request-observations/report.json" "$REQUEST_ID" "$EXPECTED_SOURCE_SHA" "$benchmark_status" <<'PY'
+          protocol_status=$?
+          python - "$RUNNER_TEMP/request-observations/report.json" "$REQUEST_ID" "$EXPECTED_SOURCE_SHA" "$protocol_status" <<'PY'
           import json
           import sys
           from pathlib import Path
@@ -159,11 +161,50 @@ jobs:
               if report.get("identity", {}).get("commit_sha") != sys.argv[3]:
                   raise SystemExit("report source commit differs from validated marker base")
           PY
-          bind_status=$?
-          if [ "$benchmark_status" -ne 0 ]; then
-            exit "$benchmark_status"
+          protocol_bind_status=$?
+          if [ "$protocol_status" -ne 0 ]; then
+            exit "$protocol_status"
           fi
-          exit "$bind_status"
+          if [ "$protocol_bind_status" -ne 0 ]; then
+            exit "$protocol_bind_status"
+          fi
+          set +e
+          python -m marketworld.benchmarks.request_observations run \
+            --workload trading \
+            --output-dir "$RUNNER_TEMP/request-observations-trading" \
+            --trading-cycles 100 --trading-warmup-cycles 7 \
+            --pairs 3 --seed 20261206 --rss-sample-interval-ms 250 \
+            --arms off synchronous batched
+          trading_status=$?
+          python - "$RUNNER_TEMP/request-observations-trading/report.json" "$REQUEST_ID" "$EXPECTED_SOURCE_SHA" "$trading_status" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          report_path = Path(sys.argv[1])
+          trading_status = int(sys.argv[4])
+          if not report_path.is_file():
+              print("trading benchmark did not produce report.json")
+              raise SystemExit(0 if trading_status else 1)
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          if not isinstance(report, dict):
+              raise SystemExit("trading benchmark report must be a JSON object")
+          report["request_id"] = sys.argv[2]
+          report_path.write_text(
+              json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n",
+              encoding="utf-8",
+          )
+          if trading_status == 0:
+              if report.get("status") != "completed":
+                  raise SystemExit("trading benchmark report is incomplete")
+              if report.get("identity", {}).get("commit_sha") != sys.argv[3]:
+                  raise SystemExit("trading report source SHA differs from validated marker base")
+          PY
+          trading_bind_status=$?
+          if [ "$trading_status" -ne 0 ]; then
+            exit "$trading_status"
+          fi
+          exit "$trading_bind_status"
       - name: Upload report and raw run records only
         if: always()
         uses: actions/upload-artifact@v4
@@ -172,6 +213,8 @@ jobs:
           path: |
             ${{ runner.temp }}/request-observations/report.json
             ${{ runner.temp }}/request-observations/*/run.json
+            ${{ runner.temp }}/request-observations-trading/report.json
+            ${{ runner.temp }}/request-observations-trading/*/run.json
             ${{ runner.temp }}/request-observations-resource-check.json
           if-no-files-found: warn
           retention-days: 7

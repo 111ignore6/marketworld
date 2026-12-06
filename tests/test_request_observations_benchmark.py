@@ -16,6 +16,9 @@ from marketworld.benchmarks.request_observations import (
     _flush_counts_complete,
     _start_worker,
     _stop_worker,
+    _trading_cycle,
+    _trading_input_sha256,
+    _update_response_trace,
     _wait_for_observation_lines,
     _writer_shutdown_counts_complete,
     _writer_shutdown_summary,
@@ -24,6 +27,29 @@ from marketworld.benchmarks.request_observations import (
     percentile,
     run_benchmark,
 )
+
+_INTEGRATION_MIN_AVAILABLE_RAM = 4 * 1024**3
+_INTEGRATION_MIN_FREE_DISK = 5 * 1024**3
+
+
+def _integration_resource_block_reason(
+    available_memory: int | None, free_disk: int | None,
+) -> str | None:
+    if available_memory is None or free_disk is None:
+        return "available memory or free disk could not be measured"
+    if available_memory < _INTEGRATION_MIN_AVAILABLE_RAM:
+        return "available memory is below 4 GiB"
+    if free_disk < _INTEGRATION_MIN_FREE_DISK:
+        return "free disk is below 5 GiB"
+    return None
+
+
+def test_integration_resource_preflight_fails_closed() -> None:
+    assert _integration_resource_block_reason(4 * 1024**3, 5 * 1024**3) is None
+    assert "memory" in str(_integration_resource_block_reason(1, 9 * 1024**3))
+    assert "disk" in str(_integration_resource_block_reason(9 * 1024**3, 1))
+    assert _integration_resource_block_reason(None, 9 * 1024**3) is not None
+    assert _integration_resource_block_reason(9 * 1024**3, None) is not None
 
 
 def test_percentile_uses_nearest_rank() -> None:
@@ -53,7 +79,8 @@ def test_three_arm_gate_requires_matching_responses_and_all_arms() -> None:
         "input": {"sha256": "input"},
         "observations": {
             "http_status_sequence": [200], "response_body_sha256": "body",
-            "response_body_bytes": 12,
+            "response_body_bytes": 12, "response_trace_sha256": "trace",
+            "warmup": {"response_trace_sha256": "warmup-trace"},
         },
     }
     arms = {name: deepcopy(run) for name in ("off", "synchronous", "batched")}
@@ -61,6 +88,99 @@ def test_three_arm_gate_requires_matching_responses_and_all_arms() -> None:
     arms["batched"]["observations"]["response_body_sha256"] = "different"
     assert _compare_arm_group(arms)[0] == "invalid"
     assert _compare_arm_group({"off": run})[0] == "incomplete"
+
+
+def test_trading_workload_fingerprint_is_repeatable_and_scope_sensitive() -> None:
+    fingerprint = _trading_input_sha256(4, 2)
+
+    assert len(fingerprint) == 64
+    assert fingerprint == _trading_input_sha256(4, 2)
+    assert fingerprint != _trading_input_sha256(5, 2)
+    assert fingerprint != _trading_input_sha256(4, 3)
+
+
+def test_response_trace_hash_frames_each_response_and_status() -> None:
+    left = benchmark.hashlib.sha256()
+    right = benchmark.hashlib.sha256()
+    _update_response_trace(left, ordinal=0, request_type="x", status=200, body=b"ab")
+    _update_response_trace(left, ordinal=1, request_type="x", status=200, body=b"c")
+    _update_response_trace(right, ordinal=0, request_type="x", status=200, body=b"a")
+    _update_response_trace(right, ordinal=1, request_type="x", status=200, body=b"bc")
+    assert left.digest() != right.digest()
+    changed_status = benchmark.hashlib.sha256()
+    _update_response_trace(
+        changed_status, ordinal=0, request_type="x", status=201, body=b"ab",
+    )
+    _update_response_trace(
+        changed_status, ordinal=1, request_type="x", status=200, body=b"c",
+    )
+    assert left.digest() != changed_status.digest()
+
+
+def test_trading_cycle_uses_authenticated_observation_submit_cancel_sequence() -> None:
+    class FakeResponse:
+        def __init__(self, body: bytes) -> None:
+            self.status = 200
+            self._body = body
+
+        def read(self) -> bytes:
+            return self._body
+
+    class FakeConnection:
+        def __init__(self) -> None:
+            self.requests: list[tuple[str, str, bytes | None, dict[str, str]]] = []
+            self._responses = iter((
+                b"{\"observation\":true}",
+                b"{\"accepted\":true,\"trades\":[]}",
+                b"{\"accepted\":true,\"cancelled_order_id\":\"mw-measure-000007\"}",
+            ))
+
+        def request(self, method, path, body=None, headers=None) -> None:
+            self.requests.append((method, path, body, headers or {}))
+
+        def getresponse(self) -> FakeResponse:
+            return FakeResponse(next(self._responses))
+
+    connection = FakeConnection()
+    cycle = _trading_cycle(connection, {"buyer": "synthetic-token"}, "measure", 7)
+
+    assert [row[0] for row in cycle] == [
+        "observation", "submit_order", "cancel_order",
+    ]
+    assert [row[0] for row in connection.requests] == ["GET", "POST", "POST"]
+    assert connection.requests[0][1].endswith("/observation")
+    assert connection.requests[1][1].endswith("/orders")
+    assert connection.requests[2][1].endswith("/orders/mw-measure-000007/cancel")
+    assert all(
+        request[3]["Authorization"] == "Bearer synthetic-token"
+        for request in connection.requests
+    )
+    request_body = connection.requests[1][2]
+    assert request_body is not None
+    assert b"price_ticks" in request_body
+
+
+def test_transaction_pair_gate_requires_exact_recovered_state() -> None:
+    arm = {
+        "status": "completed",
+        "input": {"sha256": "trace", "initial_database_sha256": "fixture",
+                  "durability": {"journal_mode": "delete", "synchronous": 2}},
+        "observations": {
+            "http_status_sequence": [200], "response_body_sha256": "response",
+            "response_body_bytes": 12, "response_trace_sha256": "trace",
+            "warmup": {"response_trace_sha256": "warmup-trace"},
+        },
+        "validation": {
+            "independent_recovery": True, "hash_chain_verified": True,
+            "state_fingerprint": "state-a", "ledger_fingerprint": "ledger-a",
+            "evidence_head_sha256": "head-a",
+        },
+    }
+    other = deepcopy(arm)
+
+    assert _compare_pair(arm, other) == ("valid", "responses matched")
+    other["validation"]["ledger_fingerprint"] = "ledger-b"
+    assert _compare_pair(arm, other)[0] == "invalid"
 
 
 def test_flush_gate_requires_exact_accept_write_and_zero_unknown() -> None:
@@ -153,6 +273,8 @@ def test_pair_gate_requires_equal_status_sequence_and_body_hash() -> None:
             "http_status_sequence": [200, 200],
             "response_body_sha256": "body",
             "response_body_bytes": 12,
+            "response_trace_sha256": "trace",
+            "warmup": {"response_trace_sha256": "warmup-trace"},
         },
     }
     candidate = {
@@ -162,6 +284,8 @@ def test_pair_gate_requires_equal_status_sequence_and_body_hash() -> None:
             "http_status_sequence": [200, 200],
             "response_body_sha256": "body",
             "response_body_bytes": 12,
+            "response_trace_sha256": "trace",
+            "warmup": {"response_trace_sha256": "warmup-trace"},
         },
     }
 
@@ -343,3 +467,52 @@ def test_real_loopback_observation_worker_smoke(tmp_path) -> None:
     rows = [json.loads(line) for line in observation_file.read_text().splitlines()]
     assert len(rows) == 1
     assert rows[0]["route"] == "/api/v1/protocol"
+
+
+@pytest.mark.integration
+def test_real_v10_three_arm_short_trace_recovers_and_passes_gates(tmp_path) -> None:
+    _total_memory, available_memory = benchmark._memory_bytes()
+    free_disk = benchmark.shutil.disk_usage(tmp_path).free
+    blocked = _integration_resource_block_reason(available_memory, free_disk)
+    if blocked is not None:
+        pytest.skip(f"real V10 integration requires 4 GiB available RAM and 5 GiB disk: {blocked}")
+
+    output = tmp_path / "v10-three-arm"
+    result = run_benchmark(
+        output, workload="trading", trading_cycles=1, trading_warmup_cycles=1,
+        pairs=1, seed=20261206, sample_interval_ms=50,
+        arms=("off", "synchronous", "batched"),
+    )
+
+    assert result["status"] == "completed"
+    assert result["experiment"]["workload"] == "trading"
+    assert result["pair_validation"] == [{
+        "pair_block_id": "pair-01", "status": "valid",
+        "reason": "responses matched across all arms",
+    }]
+    assert all(gate["status"] == "pass" for gate in result["resource_gates"].values())
+    runs = result["runs"]
+    assert len(runs) == 3
+    for run in runs:
+        assert run["schema_version"] == benchmark.SCHEMA_TRADING_THREE_ARM
+        assert run["status"] == "completed"
+        assert run["validation"]["independent_recovery"] is True
+        assert run["validation"]["hash_chain_verified"] is True
+        assert run["validation"]["durability"] == {
+            "journal_mode": "delete", "synchronous": 2,
+        }
+        assert run["validation"]["trade_count"] == 0
+        assert run["validation"]["active_benchmark_orders"] == 0
+        assert run["observations"]["warmup"]["n_observations"] == 3
+        assert len(run["observations"]["warmup"]["response_trace_sha256"]) == 64
+        assert len(run["observations"]["response_trace_sha256"]) == 64
+        for request_type in ("observation", "submit_order", "cancel_order"):
+            samples = run["observations"]["latency_ns_by_type"][request_type]
+            assert samples["n_observations"] == 1
+            assert samples["tail_status"] == "insufficient_tail_samples"
+    report_text = (output / "report.json").read_text(encoding="utf-8")
+    assert "Bearer " not in report_text
+    assert "mw-measure-000000" not in report_text
+    assert "Idempotency-Key" not in report_text
+    assert "price_ticks" not in report_text
+    assert not list(output.rglob("*.sqlite3"))
