@@ -87,12 +87,29 @@ def test_workflow_runs_only_marker_push_and_never_uploads_server_logs() -> None:
     assert "minimum_memory_bytes" in workflow
     assert "4 * 1024**3" in workflow
     assert "server.log" not in workflow
+    integration_step = workflow.split("- name: Verify real loopback integration paths", 1)[1]
+    assert "--junitxml=" in integration_step
+    assert "real V10 integration was missing or skipped" in integration_step
     artifact_step = workflow.split("- name: Upload report and raw run records only", 1)[1]
     assert "report.json" in artifact_step
     assert "*/run.json" in artifact_step
     measurement_step = workflow.split("- name: Run fixed three-arm loopback experiment", 1)[1]
-    assert "benchmark_status=$?" in measurement_step
-    assert "exit \"$benchmark_status\"" in measurement_step
+    assert "if not report_path.is_file():" in measurement_step
+    assert "raise SystemExit(1)" in measurement_step
+    assert "protocol_status=$?" in measurement_step
+    assert '"$protocol_status"' in measurement_step
+    assert 'exit "$protocol_status"' in measurement_step
+    assert "protocol_bind_status=$?" in measurement_step
+    assert 'exit "$protocol_bind_status"' in measurement_step
+    assert "trading_status=$?" in measurement_step
+    assert 'if [ "$trading_status" -ne 0 ]; then' in measurement_step
+    assert 'exit "$trading_status"' in measurement_step
+    assert "trading_bind_status=$?" in measurement_step
+    assert 'exit "$trading_bind_status"' in measurement_step
+    assert "trading benchmark did not produce report.json" in measurement_step
+    assert 'raise SystemExit(1)' in measurement_step
+    assert 'raise SystemExit(0 if trading_status else 1)' not in measurement_step
+    assert 'raise SystemExit(0 if trading_status else 1)' not in measurement_step
     assert "--arms off synchronous batched" in measurement_step
 
 

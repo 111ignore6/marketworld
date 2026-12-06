@@ -32,6 +32,8 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
+from marketworld.benchmarks.resource_probe import linux_memory_bytes
+
 SCHEMA = "marketworld-http-observation-benchmark-v2"
 SCHEMA_THREE_ARM = "marketworld-http-observation-benchmark-v3"
 SCHEMA_TRADING_THREE_ARM = "marketworld-http-trading-observation-benchmark-v1"
@@ -301,6 +303,9 @@ def _require_formal_identity() -> dict[str, Any]:
 
 
 def _memory_bytes() -> tuple[int | None, int | None]:
+    if sys.platform.startswith("linux"):
+        return linux_memory_bytes()
+
     if sys.platform == "win32":
         import ctypes
         from ctypes import wintypes

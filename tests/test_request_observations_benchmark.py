@@ -1,5 +1,6 @@
 from collections import Counter
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -27,6 +28,7 @@ from marketworld.benchmarks.request_observations import (
     percentile,
     run_benchmark,
 )
+from marketworld.benchmarks.resource_probe import linux_memory_bytes
 
 _INTEGRATION_MIN_AVAILABLE_RAM = 4 * 1024**3
 _INTEGRATION_MIN_FREE_DISK = 5 * 1024**3
@@ -50,6 +52,100 @@ def test_integration_resource_preflight_fails_closed() -> None:
     assert "disk" in str(_integration_resource_block_reason(9 * 1024**3, 1))
     assert _integration_resource_block_reason(None, 9 * 1024**3) is not None
     assert _integration_resource_block_reason(9 * 1024**3, None) is not None
+
+
+@pytest.mark.skipif(not benchmark.sys.platform.startswith("linux"), reason="Linux probe only")
+def test_linux_memory_probe_reports_host_and_available_memory() -> None:
+    total_memory, available_memory = benchmark._memory_bytes()
+
+    assert isinstance(total_memory, int) and total_memory > 0
+    assert isinstance(available_memory, int) and available_memory >= 0
+
+
+def _write_memory_probe_fixture(
+    tmp_path, *, version: str, omit_current: bool = False,
+    subtree_mount: bool = False,
+) -> tuple[Path, Path]:
+    proc = tmp_path / "proc"
+    sys_root = tmp_path / "root"
+    (proc / "self").mkdir(parents=True)
+    (proc / "meminfo").write_text(
+        "MemTotal:       16384000 kB\nMemAvailable:   10240000 kB\n", encoding="ascii",
+    )
+    cgroup_mount = "/sys/fs/cgroup/memory" if version == "v1" else "/sys/fs/cgroup"
+    mount_root = "/tenant" if version == "v1" and subtree_mount else "/"
+    member_prefix = "/tenant" if version == "v1" and subtree_mount else ""
+    member = f"{member_prefix}/slice/parent/child"
+    (proc / "self/cgroup").write_text(
+        f"5:memory:{member}\n" if version == "v1" else f"0::{member}\n",
+        encoding="ascii",
+    )
+    fs = "cgroup cgroup rw,memory" if version == "v1" else "cgroup2 cgroup rw"
+    (proc / "self/mountinfo").write_text(
+        f"31 22 0:28 {mount_root} {cgroup_mount} rw - {fs}\n", encoding="ascii",
+    )
+    names = (
+        ("memory.limit_in_bytes", "memory.usage_in_bytes")
+        if version == "v1" else ("memory.max", "memory.current")
+    )
+    base = sys_root / cgroup_mount.lstrip("/")
+    directories = [base, base / "slice", base / "slice/parent", base / "slice/parent/child"]
+    limits_gib = (12, 6, 5, 8) if version == "v1" else (12, 5, 6, 8)
+    for directory, limit_gib in zip(directories, limits_gib, strict=True):
+        directory.mkdir(parents=True, exist_ok=True)
+        if version == "v1" and limit_gib == 12:
+            limit = str((1 << 63) - 1)
+        else:
+            limit = str(limit_gib * 1024**3) if version == "v1" else f"{limit_gib * 1024**3}"
+        (directory / names[0]).write_text(limit, encoding="ascii")
+        if not (omit_current and directory == directories[1]):
+            (directory / names[1]).write_text(str(1 * 1024**3), encoding="ascii")
+    return proc, sys_root
+
+
+@pytest.mark.parametrize("version, expected_gib", [("v1", 4), ("v2", 4)])
+def test_linux_memory_probe_applies_nested_cgroup_ancestor_limit(
+    tmp_path, version: str, expected_gib: int,
+) -> None:
+    proc, sys_root = _write_memory_probe_fixture(tmp_path, version=version)
+
+    total_memory, available_memory = linux_memory_bytes(proc, sys_root)
+
+    assert total_memory == 16_384_000 * 1024
+    assert available_memory == expected_gib * 1024**3
+
+
+@pytest.mark.parametrize(
+    "mode", ("missing_membership", "missing_mount", "incomplete_ancestor"),
+)
+def test_linux_memory_probe_fails_closed_on_unconfirmed_cgroup(
+    tmp_path, mode: str,
+) -> None:
+    proc, sys_root = _write_memory_probe_fixture(
+        tmp_path, version="v2", omit_current=mode == "incomplete_ancestor",
+    )
+    if mode == "missing_membership":
+        (proc / "self/cgroup").write_text("", encoding="ascii")
+    elif mode == "missing_mount":
+        (proc / "self/mountinfo").write_text("", encoding="ascii")
+
+    total_memory, available_memory = linux_memory_bytes(proc, sys_root)
+
+    assert total_memory == 16_384_000 * 1024
+    assert available_memory is None
+
+
+def test_linux_memory_probe_fails_closed_for_subtree_mount_with_hidden_ancestors(
+    tmp_path,
+) -> None:
+    proc, sys_root = _write_memory_probe_fixture(
+        tmp_path, version="v1", subtree_mount=True,
+    )
+
+    total_memory, available_memory = linux_memory_bytes(proc, sys_root)
+
+    assert total_memory == 16_384_000 * 1024
+    assert available_memory is None
 
 
 def test_percentile_uses_nearest_rank() -> None:
@@ -225,6 +321,33 @@ def test_benchmark_preserves_nonempty_output_directory(tmp_path) -> None:
         run_benchmark(output, requests=1, pairs=1)
 
     assert original.read_text(encoding="utf-8") == "user data"
+
+
+@pytest.mark.parametrize("workload", ("protocol", "trading"))
+@pytest.mark.parametrize(("status", "expected_code"), (("completed", 0), ("incomplete", 1)))
+def test_cli_exit_codes_for_protocol_and_trading(
+    tmp_path, monkeypatch, workload: str, status: str, expected_code: int,
+) -> None:
+    monkeypatch.setattr(benchmark, "run_benchmark", lambda *_args, **_kwargs: {
+        "status": status, "runs": [],
+    })
+    args = ["run", "--output-dir", str(tmp_path / f"{workload}-{status}")]
+    if workload == "trading":
+        args.extend(("--workload", "trading", "--arms", "off", "synchronous", "batched"))
+
+    assert benchmark.main(args) == expected_code
+
+
+def test_worker_bind_failure_does_not_start_process_or_leave_log(tmp_path, monkeypatch) -> None:
+    def fail_bind() -> int:
+        raise OSError("loopback bind denied")
+
+    monkeypatch.setattr(benchmark, "_free_loopback_port", fail_bind)
+
+    with pytest.raises(OSError, match="loopback bind denied"):
+        _start_worker(False, tmp_path)
+
+    assert not (tmp_path / "server.log").exists()
 
 
 def test_three_arm_report_is_incomplete_if_any_arm_is_incomplete(tmp_path, monkeypatch) -> None:

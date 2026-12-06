@@ -1,0 +1,144 @@
+"""Fail-closed Linux memory availability probe for benchmark safety gates."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path, PurePosixPath
+
+
+def _mount_unescape(value: str) -> str:
+    return re.sub(
+        r"\\([0-7]{3})",
+        lambda match: chr(int(match.group(1), 8)),
+        value,
+    )
+
+
+def _memory_memberships(cgroup_text: str) -> list[tuple[str, str]]:
+    memberships: list[tuple[str, str]] = []
+    for line in cgroup_text.splitlines():
+        hierarchy, separator, remainder = line.partition(":")
+        if not separator:
+            raise ValueError("malformed cgroup membership")
+        controllers, separator, member_path = remainder.partition(":")
+        if not separator or not member_path.startswith("/"):
+            raise ValueError("malformed cgroup membership path")
+        controller_names = set(controllers.split(",")) if controllers else set()
+        if hierarchy == "0" and not controllers:
+            memberships.append(("v2", member_path))
+        elif "memory" in controller_names:
+            memberships.append(("v1", member_path))
+    return memberships
+
+
+def _memory_mounts(mountinfo_text: str) -> list[tuple[str, str, str]]:
+    mounts: list[tuple[str, str, str]] = []
+    for line in mountinfo_text.splitlines():
+        fields = line.split()
+        try:
+            separator = fields.index("-")
+            filesystem = fields[separator + 1]
+            mount_root = _mount_unescape(fields[3])
+            mount_point = _mount_unescape(fields[4])
+            source = fields[separator + 2]
+            super_options = fields[separator + 3].split(",")
+        except (ValueError, IndexError):
+            raise ValueError("malformed mountinfo entry") from None
+        if filesystem == "cgroup2":
+            mounts.append(("v2", mount_root, mount_point))
+        elif filesystem == "cgroup" and (
+            source == "memory" or "memory" in super_options
+        ):
+            mounts.append(("v1", mount_root, mount_point))
+    return mounts
+
+
+def _path_is_below(path: PurePosixPath, root: PurePosixPath) -> bool:
+    return path == root or root in path.parents
+
+
+def _available_for_mount(
+    *, version: str, member: str, mount_root: str, mount_point: str,
+    filesystem_root: Path,
+) -> int:
+    member_path = PurePosixPath(member)
+    hierarchy_root = PurePosixPath(mount_root)
+    if hierarchy_root != PurePosixPath("/"):
+        raise ValueError("cgroup mount hides limits above its non-root mount root")
+    if not _path_is_below(member_path, hierarchy_root):
+        raise ValueError("membership is outside cgroup mount root")
+    relative = member_path.relative_to(hierarchy_root)
+    mount_directory = filesystem_root / mount_point.lstrip("/")
+    group_directory = mount_directory.joinpath(*relative.parts)
+    limit_name, usage_name = (
+        ("memory.max", "memory.current")
+        if version == "v2" else
+        ("memory.limit_in_bytes", "memory.usage_in_bytes")
+    )
+
+    candidates: list[int] = []
+    directory = group_directory
+    while True:
+        raw_limit = (directory / limit_name).read_text(encoding="ascii").strip()
+        raw_usage = (directory / usage_name).read_text(encoding="ascii").strip()
+        usage = int(raw_usage)
+        if raw_limit != "max":
+            limit = int(raw_limit)
+            if 0 < limit < (1 << 60):
+                candidates.append(max(0, limit - usage))
+        if directory == mount_directory:
+            break
+        if mount_directory not in directory.parents:
+            raise ValueError("cgroup path escaped its mounted hierarchy")
+        directory = directory.parent
+    return min(candidates) if candidates else (1 << 63) - 1
+
+
+def linux_memory_bytes(
+    proc_root: Path = Path("/proc"), filesystem_root: Path = Path("/"),
+) -> tuple[int | None, int | None]:
+    """Return host total and available bytes, bounded by every cgroup ancestor.
+
+    The cgroup limit is considered confirmed only when the process membership,
+    matching mount, and every ancestor's limit and usage files can be read.
+    """
+    try:
+        meminfo: dict[str, int] = {}
+        for line in (proc_root / "meminfo").read_text(encoding="ascii").splitlines():
+            key, separator, value = line.partition(":")
+            if separator and key in {"MemTotal", "MemAvailable"}:
+                meminfo[key] = int(value.split()[0]) * 1024
+        total = meminfo.get("MemTotal")
+        host_available = meminfo.get("MemAvailable")
+        if total is None or host_available is None:
+            return total, None
+        memberships = _memory_memberships(
+            (proc_root / "self/cgroup").read_text(encoding="ascii")
+        )
+        mounts = _memory_mounts(
+            (proc_root / "self/mountinfo").read_text(encoding="ascii")
+        )
+    except (OSError, ValueError, IndexError):
+        return None, None
+
+    if not memberships:
+        return total, None
+    available_candidates = [host_available]
+    for version, member in memberships:
+        member_path = PurePosixPath(member)
+        matching = [
+            mount for mount in mounts
+            if mount[0] == version
+            and _path_is_below(member_path, PurePosixPath(mount[1]))
+        ]
+        if not matching:
+            return total, None
+        for _, mount_root, mount_point in matching:
+            try:
+                available_candidates.append(_available_for_mount(
+                    version=version, member=member, mount_root=mount_root,
+                    mount_point=mount_point, filesystem_root=filesystem_root,
+                ))
+            except (OSError, ValueError, IndexError):
+                return total, None
+    return total, min(available_candidates)
