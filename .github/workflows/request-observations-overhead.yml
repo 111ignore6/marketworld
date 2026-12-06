@@ -1,0 +1,177 @@
+name: request-observations-overhead
+on:
+  push:
+    branches: ["work/next-stage-observatory"]
+    paths:
+      - ".github/benchmark-requests/request-observations.json"
+permissions:
+  contents: read
+concurrency:
+  group: request-observations-overhead-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  route-marker:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.route.outputs.mode }}
+      request_id: ${{ steps.route.outputs.request_id }}
+      benchmark_source_sha: ${{ steps.route.outputs.benchmark_source_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Validate marker and source commit
+        id: route
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "src")
+          from marketworld.benchmarks.request_observations_request import (
+              MARKER_PATH,
+              validate_push_request,
+          )
+
+          before = os.environ["BEFORE_SHA"]
+          event_sha = os.environ["EVENT_SHA"]
+          changed = set(subprocess.check_output(
+              ["git", "diff", "--no-renames", "--name-only", before, event_sha], text=True,
+          ).splitlines())
+          marker_bytes = subprocess.check_output(
+              ["git", "show", f"{event_sha}:{MARKER_PATH}"],
+          )
+          routed = validate_push_request(
+              json.loads(marker_bytes), before_sha=before, event_sha=event_sha,
+              event_ref=os.environ["EVENT_REF"], changed_paths=changed,
+          )
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              output.write("mode=run\n")
+              output.write(f"request_id={routed['request_id']}\n")
+              output.write(f"benchmark_source_sha={routed['benchmark_source_sha']}\n")
+          PY
+  paired-measurement:
+    needs: route-marker
+    if: ${{ needs.route-marker.outputs.mode == 'run' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.route-marker.outputs.benchmark_source_sha }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check runner memory and disk budget
+        id: resources
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import shutil
+          from pathlib import Path
+
+          memory_candidates = []
+          meminfo = Path("/proc/meminfo").read_text(encoding="ascii")
+          for line in meminfo.splitlines():
+              if line.startswith("MemAvailable:"):
+                  memory_candidates.append(int(line.split()[1]) * 1024)
+                  break
+          for candidate in (Path("/sys/fs/cgroup/memory.max"),
+                            Path("/sys/fs/cgroup/memory/memory.limit_in_bytes")):
+              try:
+                  raw = candidate.read_text(encoding="ascii").strip()
+                  if raw != "max":
+                      limit = int(raw)
+                      if 0 < limit < (1 << 60):
+                          current_path = candidate.with_name("memory.current")
+                          if candidate.name == "memory.limit_in_bytes":
+                              current_path = candidate.with_name("memory.usage_in_bytes")
+                          current = int(current_path.read_text(encoding="ascii").strip())
+                          memory_candidates.append(max(0, limit - current))
+              except (OSError, ValueError):
+                  pass
+          available_memory = min(memory_candidates) if memory_candidates else None
+          free_disk = shutil.disk_usage(os.environ["RUNNER_TEMP"]).free
+          report = {
+              "schema": "marketworld-http-observation-resource-gate-v1",
+              "available_memory_bytes": available_memory,
+              "minimum_memory_bytes": 4 * 1024**3,
+              "free_disk_bytes": free_disk,
+              "minimum_free_disk_bytes": 5 * 1024**3,
+              "status": "pass" if available_memory is not None
+                  and available_memory >= 4 * 1024**3 and free_disk >= 5 * 1024**3
+                  else "fail_closed",
+          }
+          path = Path(os.environ["RUNNER_TEMP"]) / "request-observations-resource-check.json"
+          path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          print(json.dumps(report, sort_keys=True))
+          if report["status"] != "pass":
+              raise SystemExit("runner resource gate failed; benchmark was not started")
+          PY
+      - name: Install benchmark package
+        run: python -m pip install .
+      - name: Run fixed paired loopback experiment
+        env:
+          EXPECTED_SOURCE_SHA: ${{ needs.route-marker.outputs.benchmark_source_sha }}
+          REQUEST_ID: ${{ needs.route-marker.outputs.request_id }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          test -z "$(git status --porcelain)"
+          set +e
+          python -m marketworld.benchmarks.request_observations run \
+            --output-dir "$RUNNER_TEMP/request-observations" \
+            --requests 500 --pairs 3 --warmup 20 --seed 20261206 \
+            --rss-sample-interval-ms 250
+          benchmark_status=$?
+          python - "$RUNNER_TEMP/request-observations/report.json" "$REQUEST_ID" "$EXPECTED_SOURCE_SHA" "$benchmark_status" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          report_path = Path(sys.argv[1])
+          benchmark_status = int(sys.argv[4])
+          if not report_path.is_file():
+              print("benchmark did not produce report.json")
+              raise SystemExit(0 if benchmark_status else 1)
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          if not isinstance(report, dict):
+              raise SystemExit("paired benchmark report must be a JSON object")
+          report["request_id"] = sys.argv[2]
+          report_path.write_text(
+              json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n",
+              encoding="utf-8",
+          )
+          if benchmark_status == 0:
+              if report.get("status") != "completed":
+                  raise SystemExit("paired benchmark report is incomplete")
+              if report.get("identity", {}).get("commit_sha") != sys.argv[3]:
+                  raise SystemExit("report source commit differs from validated marker base")
+          PY
+          bind_status=$?
+          if [ "$benchmark_status" -ne 0 ]; then
+            exit "$benchmark_status"
+          fi
+          exit "$bind_status"
+      - name: Upload report and raw run records only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: request-observations-${{ needs.route-marker.outputs.request_id }}
+          path: |
+            ${{ runner.temp }}/request-observations/report.json
+            ${{ runner.temp }}/request-observations/*/run.json
+            ${{ runner.temp }}/request-observations-resource-check.json
+          if-no-files-found: warn
+          retention-days: 7
