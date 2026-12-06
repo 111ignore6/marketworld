@@ -96,6 +96,27 @@ def test_greedy_groups_waiting_actions_in_fifo_order() -> None:
     assert batches == [[0], [1, 2]]
     assert admission.stats()["groups"] == 2
     assert admission.stats()["largest_group"] == 2
+    assert admission.stats()["group_attempts"] == 2
+    assert admission.stats()["group_commits"] == 2
+    assert admission.stats()["groups_by_size"] == {"1": 1, "2": 1}
+
+
+def test_failed_group_is_counted_as_attempt_without_counting_a_commit() -> None:
+    def fail(_operations):
+        raise RuntimeError("simulated transaction failure")
+
+    admission = ActionAdmission[int](fail, group_size=1, wait_seconds=0)
+    try:
+        with pytest.raises(StorageError, match="action group unavailable"):
+            admission.submit(lambda: 1)
+    finally:
+        admission.close()
+
+    stats = admission.stats()
+    assert stats["group_attempts"] == 1
+    assert stats["group_commits"] == 0
+    assert stats["groups"] == 0
+    assert stats["groups_by_size"] == {}
 
 
 def test_cancelled_async_waiter_does_not_cancel_admitted_action() -> None:

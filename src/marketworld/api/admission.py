@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from contextvars import Context
@@ -50,6 +50,9 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
         self._queue: deque[_Pending[_T]] = deque()
         self._closed = False
         self._groups = 0
+        self._group_attempts = 0
+        self._group_commits = 0
+        self._groups_by_size: Counter[int] = Counter()
         self._actions = 0
         self._largest_group = 0
         self._rejected = 0
@@ -83,10 +86,15 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
     def submit(self, operation: Callable[[], _T]) -> _T:
         return self.enqueue(operation).result()
 
-    def stats(self) -> dict[str, int]:
+    def stats(self) -> dict[str, object]:
         with self._condition:
             return {
                 "groups": self._groups, "actions": self._actions,
+                "group_attempts": self._group_attempts,
+                "group_commits": self._group_commits,
+                "groups_by_size": {
+                    str(size): count for size, count in sorted(self._groups_by_size.items())
+                },
                 "largest_group": self._largest_group, "queue_depth": len(self._queue),
                 "queue_rejections": self._rejected,
                 "queue_wait_ns": self._queue_wait_ns,
@@ -110,6 +118,8 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
                     for _ in range(min(self._group_size, len(self._queue)))
                 ]
             started = perf_counter_ns()
+            with self._condition:
+                self._group_attempts += 1
             try:
                 outcomes = tuple(self._execute([item.operation for item in batch]))
                 if len(outcomes) != len(batch):
@@ -122,6 +132,8 @@ class ActionAdmission(Generic[_T]):  # noqa: UP046
                     self._queue_wait_ns += sum(started - item.admitted_ns for item in batch)
                     self._execution_ns += perf_counter_ns() - started
                     self._groups += 1
+                    self._group_commits += 1
+                    self._groups_by_size[len(batch)] += 1
                     self._actions += len(batch)
                     self._largest_group = max(self._largest_group, len(batch))
             for item, outcome in zip(batch, outcomes, strict=True):

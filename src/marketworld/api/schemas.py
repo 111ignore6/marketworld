@@ -126,6 +126,9 @@ class AdmissionStatsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     groups: int
+    group_attempts: int
+    group_commits: int
+    groups_by_size: dict[str, int]
     actions: int
     largest_group: int
     queue_depth: int
