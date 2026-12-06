@@ -757,9 +757,10 @@ def test_worker_subprocess_environment_excludes_github_token(
             return 0
 
     def fake_popen(
-        command: Sequence[str], *, stdout: object, env: dict[str, str],
+        command: Sequence[str], *, stdout: object, stderr: object, env: dict[str, str],
     ) -> FakeProcess:
         captured.update(env)
+        captured["stderr"] = stderr
         stdout.write('{"stage":"verify"}')  # type: ignore[attr-defined]
         return FakeProcess()
 
@@ -770,6 +771,7 @@ def test_worker_subprocess_environment_excludes_github_token(
     certification._run_stage("verify", tmp_path, 1, "short")
 
     assert "GITHUB_TOKEN" not in captured
+    assert captured["stderr"] == certification.subprocess.DEVNULL
 
 
 def test_single_pair_online_schedule_keeps_partial_and_final_seals(
