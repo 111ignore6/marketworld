@@ -81,12 +81,17 @@ python -m marketworld.benchmarks.uvicorn_admission_compare `
   --pairs 500 --workers 8 --repeats 3
 ```
 
-Output directory must be new or empty. The full CI suite includes a separate
-`integration` smoke using this runner (`pairs=2`, `workers=2`, `repeats=3`) on
-both Linux and Windows. It has a hard 512 MiB available-RAM and free-disk gate;
-unknown or insufficient resources fail the test and are never treated as a
-skip. Local unit tests cover arm balance, counter reconciliation, sanitized
-profiler output, receipt comparison, failure cleanup, and preflight bounds.
-The full default workload has not yet been run; the smoke is only a lifecycle
-and correctness gate. Its results are candidate evidence, and any failed arm
-must remain a failure rather than being dropped.
+Output directory must be new or empty. The full CI suite discovers a separate
+`integration` smoke using this runner (`pairs=2`, `workers=2`, `repeats=3`). It
+requires at least 4 GiB of verified available RAM and 5 GiB of verified free
+disk, matching the project's existing real-transaction integration gate. On
+ordinary quality CI, unknown or insufficient resources produce an explicit
+pytest skip; the run summary must distinguish a passed smoke from a skipped
+one. A dedicated required smoke invocation sets
+`MARKETWORLD_UVICORN_SMOKE_REQUIRED=1`, which turns the same resource result
+into a hard failure. Dedicated cross-platform resource-gate wiring remains
+separate from ordinary quality CI. Local unit tests cover arm balance, counter
+reconciliation, sanitized profiler output, receipt comparison, failure
+cleanup, and preflight bounds. The full default workload has not yet been run;
+the smoke is only a lifecycle and correctness gate. Its results are candidate
+evidence, and any failed arm must remain a failure rather than being dropped.

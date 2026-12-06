@@ -45,6 +45,8 @@ ARM_SETTINGS = {
     "grouped": (32, 0.001),
 }
 MAX_PAIRS = 10000
+MICRO_SMOKE_MIN_MEMORY_BYTES = 4 * 1024 * 1024 * 1024
+MICRO_SMOKE_MIN_DISK_BYTES = 5 * 1024 * 1024 * 1024
 RECEIPT_FIELDS = frozenset({
     "action_id", "run_id", "participant_id", "action_type", "accepted",
     "accepted_tick", "market_revision", "trades", "cancelled_order_id",
@@ -96,6 +98,35 @@ def _source_identity() -> dict[str, object]:
     return {"commit": commit, "branch": branch, "worktree_clean": not bool(status)}
 
 
+def _micro_smoke_resource_failure(
+    available_memory: int | None, free_disk: int | None,
+) -> str | None:
+    if available_memory is None:
+        return "available RAM could not be verified"
+    if available_memory < MICRO_SMOKE_MIN_MEMORY_BYTES:
+        return (
+            f"available RAM {available_memory} is below the "
+            f"{MICRO_SMOKE_MIN_MEMORY_BYTES}-byte minimum"
+        )
+    if free_disk is None:
+        return "free disk space could not be verified"
+    if free_disk < MICRO_SMOKE_MIN_DISK_BYTES:
+        return (
+            f"free disk space {free_disk} is below the "
+            f"{MICRO_SMOKE_MIN_DISK_BYTES}-byte minimum"
+        )
+    return None
+
+
+def _micro_smoke_gate_result(
+    available_memory: int | None, free_disk: int | None, *, required: bool,
+) -> str | None:
+    failure = _micro_smoke_resource_failure(available_memory, free_disk)
+    if failure is not None and required:
+        raise RuntimeError(failure)
+    return failure
+
+
 def _request(
     port: int, method: str, path: str, *, token: str,
     body: dict[str, object] | None = None, idempotency_key: str | None = None,
@@ -115,6 +146,10 @@ def _request(
         connection.request(method, path, body=encoded, headers=headers)
         response = connection.getresponse()
         raw = response.read()
+        if response.status == 204:
+            if not raw:
+                return response.status, {}
+            raise RuntimeError("benchmark endpoint returned a body for HTTP 204")
         try:
             payload = json.loads(raw)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:

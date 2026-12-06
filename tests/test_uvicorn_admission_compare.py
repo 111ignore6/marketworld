@@ -1,5 +1,6 @@
 """Pure validation tests for the real-Uvicorn admission benchmark."""
 
+import os
 import shutil
 import sqlite3
 from pathlib import Path
@@ -10,6 +11,8 @@ import marketworld.benchmarks.uvicorn_admission_compare as benchmark
 from marketworld.benchmarks.uvicorn_admission_compare import (
     ARM_SETTINGS,
     _arm_order,
+    _micro_smoke_gate_result,
+    _micro_smoke_resource_failure,
     _run_arm,
     _safe_profile_report,
     _stop_server,
@@ -59,20 +62,115 @@ def test_benchmark_rejects_unsafe_parameters_before_creating_output(tmp_path) ->
     assert not output.exists()
 
 
+def test_micro_smoke_resource_gate_preserves_four_gib_and_five_gib_thresholds() -> None:
+    memory = benchmark.MICRO_SMOKE_MIN_MEMORY_BYTES
+    disk = benchmark.MICRO_SMOKE_MIN_DISK_BYTES
+
+    assert _micro_smoke_resource_failure(memory, disk) is None
+    assert _micro_smoke_resource_failure(None, disk) == (
+        "available RAM could not be verified"
+    )
+    assert _micro_smoke_resource_failure(memory - 1, disk) is not None
+    assert _micro_smoke_resource_failure(memory, None) == (
+        "free disk space could not be verified"
+    )
+    assert _micro_smoke_resource_failure(memory, disk - 1) is not None
+
+
+def test_http_request_accepts_empty_no_content_response(monkeypatch) -> None:
+    class Response:
+        status = 204
+
+        @staticmethod
+        def read() -> bytes:
+            return b""
+
+    class Connection:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        @staticmethod
+        def request(*_args, **_kwargs) -> None:
+            pass
+
+        @staticmethod
+        def getresponse() -> Response:
+            return Response()
+
+        @staticmethod
+        def close() -> None:
+            pass
+
+    monkeypatch.setattr(benchmark.http.client, "HTTPConnection", Connection)
+
+    assert benchmark._request(1, "POST", "/reset", token="test") == (204, {})
+
+
+def test_http_request_rejects_nonempty_no_content_response(monkeypatch) -> None:
+    class Response:
+        status = 204
+
+        @staticmethod
+        def read() -> bytes:
+            return b"{}"
+
+    class Connection:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        @staticmethod
+        def request(*_args, **_kwargs) -> None:
+            pass
+
+        @staticmethod
+        def getresponse() -> Response:
+            return Response()
+
+        @staticmethod
+        def close() -> None:
+            pass
+
+    monkeypatch.setattr(benchmark.http.client, "HTTPConnection", Connection)
+
+    with pytest.raises(RuntimeError, match="body for HTTP 204"):
+        benchmark._request(1, "POST", "/reset", token="test")
+
+
+def test_required_micro_smoke_fails_closed_on_unknown_or_low_resources() -> None:
+    memory = benchmark.MICRO_SMOKE_MIN_MEMORY_BYTES
+    disk = benchmark.MICRO_SMOKE_MIN_DISK_BYTES
+
+    for available_memory, free_disk in ((None, disk), (memory, None), (memory - 1, disk),
+                                        (memory, disk - 1)):
+        with pytest.raises(RuntimeError, match="could not be verified|below"):
+            _micro_smoke_gate_result(
+                available_memory, free_disk, required=True,
+            )
+    assert _micro_smoke_gate_result(memory, disk, required=True) is None
+    assert _micro_smoke_gate_result(None, disk, required=False) == (
+        "available RAM could not be verified"
+    )
+
+
 @pytest.mark.integration
-def test_real_uvicorn_three_arm_micro_smoke_has_hard_resource_gate(tmp_path) -> None:
+def test_real_uvicorn_three_arm_micro_smoke_respects_resource_gate(tmp_path) -> None:
     from marketworld.benchmarks.request_observations import _memory_bytes
 
-    minimum_bytes = 512 * 1024 * 1024
     _total_memory, available_memory = _memory_bytes()
-    free_disk = shutil.disk_usage(tmp_path).free
-    assert available_memory is not None, "CI could not determine available RAM; smoke not run"
-    assert available_memory >= minimum_bytes, (
-        f"CI RAM resource gate failed: {available_memory} < {minimum_bytes} bytes"
-    )
-    assert free_disk >= minimum_bytes, (
-        f"CI disk resource gate failed: {free_disk} < {minimum_bytes} bytes"
-    )
+    try:
+        free_disk = shutil.disk_usage(tmp_path).free
+    except OSError:
+        free_disk = None
+    required = os.environ.get("MARKETWORLD_UVICORN_SMOKE_REQUIRED") == "1"
+    try:
+        gate_failure = _micro_smoke_gate_result(
+            available_memory, free_disk, required=required,
+        )
+    except RuntimeError as exc:
+        pytest.fail("real-Uvicorn micro-smoke resource gate failed: " + str(exc))
+    if gate_failure is not None:
+        message = "real-Uvicorn micro-smoke resource gate failed: " + gate_failure
+        pytest.skip(message)
 
     output = tmp_path / "uvicorn-micro-smoke"
     report = compare(output, pairs=2, workers=2, repeats=3)
