@@ -1,0 +1,10 @@
+{
+  "schema": "marketworld-v14-checkpoint-layout-full-screen-request-v1",
+  "base_code_sha": "ff9987eb5d62c19443acf3e3d80963b2045efb6a",
+  "request_id": "V14-LAYOUT-FULL-100K-20261206-01",
+  "repeats": 2,
+  "checkpoint_layouts": [
+    "default",
+    "lab-reservation-history-v1"
+  ]
+}
