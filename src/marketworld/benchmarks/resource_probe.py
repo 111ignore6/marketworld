@@ -96,12 +96,20 @@ def _available_for_mount(
 
 def linux_memory_bytes(
     proc_root: Path = Path("/proc"), filesystem_root: Path = Path("/"),
+    diagnostics: dict[str, object] | None = None,
 ) -> tuple[int | None, int | None]:
     """Return host total and available bytes, bounded by every cgroup ancestor.
 
     The cgroup limit is considered confirmed only when the process membership,
     matching mount, and every ancestor's limit and usage files can be read.
     """
+    if diagnostics is not None:
+        diagnostics.clear()
+
+    def record_probe(reason: str, **details: object) -> None:
+        if diagnostics is not None:
+            diagnostics.update({"status": reason, **details})
+
     try:
         meminfo: dict[str, int] = {}
         for line in (proc_root / "meminfo").read_text(encoding="ascii").splitlines():
@@ -111,6 +119,7 @@ def linux_memory_bytes(
         total = meminfo.get("MemTotal")
         host_available = meminfo.get("MemAvailable")
         if total is None or host_available is None:
+            record_probe("host_meminfo_incomplete")
             return total, None
         memberships = _memory_memberships(
             (proc_root / "self/cgroup").read_text(encoding="ascii")
@@ -119,10 +128,27 @@ def linux_memory_bytes(
             (proc_root / "self/mountinfo").read_text(encoding="ascii")
         )
     except (OSError, ValueError, IndexError):
+        record_probe("cgroup_metadata_unreadable")
         return None, None
 
     if not memberships:
+        record_probe("cgroup_membership_missing")
         return total, None
+    if diagnostics is not None:
+        diagnostics.update({
+            "membership_modes": sorted({mode for mode, _ in memberships}),
+            "membership_depths": sorted({
+                len(PurePosixPath(member).parts) - 1 for _, member in memberships
+            }),
+            "mounts": [
+                {
+                    "mode": mode,
+                    "root_is_hierarchy_root": mount_root == "/",
+                    "mount_point_is_root": mount_point == "/",
+                }
+                for mode, mount_root, mount_point in mounts
+            ],
+        })
     available_candidates = [host_available]
     for version, member in memberships:
         member_path = PurePosixPath(member)
@@ -132,13 +158,19 @@ def linux_memory_bytes(
             and _path_is_below(member_path, PurePosixPath(mount[1]))
         ]
         if not matching:
+            record_probe("matching_memory_mount_missing")
             return total, None
         for _, mount_root, mount_point in matching:
+            if PurePosixPath(mount_root) != PurePosixPath("/"):
+                record_probe("mount_hides_ancestor_limits")
+                return total, None
             try:
                 available_candidates.append(_available_for_mount(
                     version=version, member=member, mount_root=mount_root,
                     mount_point=mount_point, filesystem_root=filesystem_root,
                 ))
             except (OSError, ValueError, IndexError):
+                record_probe("ancestor_limit_or_usage_incomplete")
                 return total, None
+    record_probe("confirmed", cgroup_constraints_checked=True)
     return total, min(available_candidates)

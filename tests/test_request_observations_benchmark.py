@@ -56,10 +56,11 @@ def test_integration_resource_preflight_fails_closed() -> None:
 
 @pytest.mark.skipif(not benchmark.sys.platform.startswith("linux"), reason="Linux probe only")
 def test_linux_memory_probe_reports_host_and_available_memory() -> None:
-    total_memory, available_memory = benchmark._memory_bytes()
+    diagnostics: dict[str, object] = {}
+    total_memory, available_memory = linux_memory_bytes(diagnostics=diagnostics)
 
     assert isinstance(total_memory, int) and total_memory > 0
-    assert isinstance(available_memory, int) and available_memory >= 0
+    assert isinstance(available_memory, int) and available_memory >= 0, diagnostics
 
 
 def _write_memory_probe_fixture(

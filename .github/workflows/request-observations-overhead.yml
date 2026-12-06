@@ -86,7 +86,8 @@ jobs:
           sys.path.insert(0, "src")
           from marketworld.benchmarks.resource_probe import linux_memory_bytes
 
-          _total_memory, available_memory = linux_memory_bytes()
+          probe_diagnostics = {}
+          _total_memory, available_memory = linux_memory_bytes(diagnostics=probe_diagnostics)
           free_disk = shutil.disk_usage(os.environ["RUNNER_TEMP"]).free
           report = {
               "schema": "marketworld-http-observation-resource-gate-v1",
@@ -94,6 +95,7 @@ jobs:
               "minimum_memory_bytes": 4 * 1024**3,
               "free_disk_bytes": free_disk,
               "minimum_free_disk_bytes": 5 * 1024**3,
+              "memory_probe_diagnostics": probe_diagnostics,
               "status": "pass" if available_memory is not None
                   and available_memory >= 4 * 1024**3 and free_disk >= 5 * 1024**3
                   else "fail_closed",
