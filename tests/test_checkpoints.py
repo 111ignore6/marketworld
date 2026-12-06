@@ -20,6 +20,7 @@ from marketworld.scenarios.events import (
     ScenarioEventRegistry,
     default_scenario_event_registry,
 )
+from marketworld.storage.stage_profile import StageProfiler
 
 
 def make_config() -> ExperimentConfig:
@@ -286,7 +287,9 @@ def test_checkpoint_restore_consumes_decoded_records_without_changing_state() ->
     assert decoded == {}
 
 
-def test_externalized_journal_checkpoint_rebuilds_and_verifies_from_source() -> None:
+def test_externalized_journal_checkpoint_rebuilds_and_verifies_from_source(
+    tmp_path,
+) -> None:
     original, registry = make_running_run()
     expected = original.export_state()
     externalized = original.export_state(include_journal=False)
@@ -308,16 +311,24 @@ def test_externalized_journal_checkpoint_rebuilds_and_verifies_from_source() -> 
             consume_state=True,
         )
 
-    restored = restore_run_state(
-        ExperimentRun,
-        original.config,
-        deepcopy(externalized),
-        registry,
-        consume_state=True,
-        journal_source=iter(original._market.journal),
-    )
+    profiler = StageProfiler(tmp_path, sample_interval_seconds=60)
+    with profiler:
+        restored = restore_run_state(
+            ExperimentRun,
+            original.config,
+            deepcopy(externalized),
+            registry,
+            consume_state=True,
+            journal_source=iter(original._market.journal),
+        )
     assert restored.export_state() == expected
     assert restored._market.journal == original._market.journal
+    report = profiler.report()
+    assert report["journal_source_apply"]["calls"] == 1
+    assert report["journal_source_digest_verify"]["calls"] == 1
+    assert report["journal_balance_reconcile"]["calls"] == 1
+    assert report["account_reservation_balance_reconcile"]["calls"] == 1
+    assert report["live_order_reservation_reconcile"]["calls"] == 1
 
     tampered = deepcopy(externalized)
     tampered_market = tampered["market"]
@@ -332,6 +343,47 @@ def test_externalized_journal_checkpoint_rebuilds_and_verifies_from_source() -> 
             ExperimentRun,
             original.config,
             tampered,
+            registry,
+            consume_state=True,
+            journal_source=iter(original._market.journal),
+        )
+
+
+@pytest.mark.parametrize(
+    ("corruption", "message"),
+    [
+        ("cash", "cash balance does not reconcile"),
+        ("reservation", "position reservations do not reconcile"),
+    ],
+)
+def test_externalized_journal_rejects_balance_or_reservation_mismatch_with_valid_digest(
+    corruption: str, message: str,
+) -> None:
+    original, registry = make_running_run()
+    state = original.export_state(include_journal=False)
+    market = state["market"]
+    assert isinstance(market, dict)
+    exchange = market["exchange"]
+    assert isinstance(exchange, dict)
+    ledger = exchange["ledger"]
+    assert isinstance(ledger, dict)
+    accounts = ledger["accounts"]
+    assert isinstance(accounts, list)
+
+    if corruption == "cash":
+        buyer = next(account for account in accounts if account["account_id"] == "buyer")
+        buyer["cash_minor"] += 1
+    else:
+        seller = next(account for account in accounts if account["account_id"] == "seller")
+        seller["reserved_positions"]["ACME"] += 1
+
+    # The digest still matches the original journal source. Rejecting this state
+    # therefore exercises independent account and reservation reconciliation.
+    with pytest.raises(CheckpointError, match=message):
+        restore_run_state(
+            ExperimentRun,
+            original.config,
+            state,
             registry,
             consume_state=True,
             journal_source=iter(original._market.journal),

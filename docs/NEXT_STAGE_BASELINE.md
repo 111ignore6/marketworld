@@ -10,7 +10,7 @@ Run #18 是旧 V3 V14/V16 schema 的完整 100k screen，Run #47585452210 是此
 
 `e4c057b` 增加了完整 push-screen 前置校验，focused `workflow_dispatch` 不能作为规模认证前置。`6d1ba8a` 为百万报告增加 all-worker-RSS gate，要求每个 worker stage 的 `peak_rss_bytes` 是正整数；这是报告完整性检查，不是 RSS 上限。1,000,000,000 B sampled-workspace gate 独立保留。
 
-同一 HEAD 中新增的 `journal_source_apply` profile 只覆盖 lazy source iteration、entry/posting validation、balance accumulation 与 compact journal/digest append。最终摘要匹配和 account reconcile 在 profile 之外；该 profile 不等于完整 journal restore，也不提供完整阶段内存归因。
+`journal_source_apply` 与 `journal_source_digest_verify` 只适用于 externalized journal 路径，分别记录 lazy source iteration/entry 校验/紧凑 journal 追加，以及摘要验收；内嵌 journal 的默认恢复不会产生这两个阶段。所有路径共用的 `journal_balance_reconcile` 和 `account_reservation_balance_reconcile` 记录账本余额与账户预约汇总核对；`live_order_reservation_reconcile` 记录预约与恢复后 resting order 字段及 live-order 索引的一致性检查。阶段时间和区间资源采样仍不等于整个 restore 的端到端归因，也不替代无 profiler/采样频率对照实验。
 
 普通 quality CI [run 47532074933](https://github.com/111ignore6/marketworld/actions/runs/47532074933) 最终成功。Ubuntu job attempt 1 成功；Windows attempt 1 为 `918 passed, 46 skipped, 1 failed`，失败项是 `test_demo_core_result_is_reproducible_and_does_not_overwrite`。Windows attempt 2 [job](https://github.com/111ignore6/marketworld/actions/runs/47532074933/job/145714565671) 完整重跑成功：`919 passed, 46 skipped, 1 warning`，617.36 s；失败未复现，尚无根因结论。客户端包装隐藏 socket errno，且该测试在前一次 run 通过；目前只能记为疑似间歇、原因未知，不能写成已修复或断定端口冲突。attempt 2 的 Preview demo 为 `fills=53`、`agent_count=2`、`receipts=212`、`recovery_verified=true`，artifact guard 检查 manifest 与 `market.sqlite3` 成功。该 demo 使用两个独立 HTTP 客户端运行 deterministic local reference 流程，不代表隔离参赛沙箱或公平性认证。
 

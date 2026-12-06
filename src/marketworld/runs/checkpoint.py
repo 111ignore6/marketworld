@@ -404,12 +404,15 @@ def _restore_ledger(
                     raise CheckpointError("journal contains an unbalanced entry") from exc
                 journal.append(entry)
                 journal_digest.append(entry)
-        if journal_digest.hexdigest() != expected_journal_digest:
-            raise CheckpointError("reconstructed journal fingerprint does not match checkpoint")
-        journal._adopt_verified_digest(journal_digest)
-        if consume:
-            data.pop("journal_externalized", None)
-            data.pop("journal_digest", None)
+        with profile_stage("journal_source_digest_verify"):
+            if journal_digest.hexdigest() != expected_journal_digest:
+                raise CheckpointError(
+                    "reconstructed journal fingerprint does not match checkpoint"
+                )
+            journal._adopt_verified_digest(journal_digest)
+            if consume:
+                data.pop("journal_externalized", None)
+                data.pop("journal_digest", None)
     else:
         journal_value = data.pop("journal") if consume else data.get("journal")
         journal_raw = _sequence(journal_value, "ledger.journal")
@@ -458,48 +461,52 @@ def _restore_ledger(
     if entry_sequence != len(journal):
         raise CheckpointError("ledger journal cursor does not match its entries")
 
-    # Index only the positions actually present in the reconstructed journal.
-    # Avoid scanning every account/asset pair once per participant.
-    journal_positions: dict[str, set[str]] = defaultdict(set)
-    for owner, asset in journal_balances:
-        if asset.startswith("POSITION:"):
-            journal_positions[owner].add(asset.removeprefix("POSITION:"))
-    for account_id, account in accounts.items():
-        if account.cash_minor != journal_balances.get((account_id, "CASH"), 0):
-            raise CheckpointError(f"cash balance does not reconcile for {account_id}")
-        for instrument_id in set(account.positions).union(journal_positions.get(account_id, set())):
-            if account.positions.get(instrument_id, 0) != journal_balances.get(
-                (account_id, f"POSITION:{instrument_id}"), 0
+    with profile_stage("journal_balance_reconcile"):
+        # Index only the positions actually present in the reconstructed journal.
+        # Avoid scanning every account/asset pair once per participant.
+        journal_positions: dict[str, set[str]] = defaultdict(set)
+        for owner, asset in journal_balances:
+            if asset.startswith("POSITION:"):
+                journal_positions[owner].add(asset.removeprefix("POSITION:"))
+        for account_id, account in accounts.items():
+            if account.cash_minor != journal_balances.get((account_id, "CASH"), 0):
+                raise CheckpointError(f"cash balance does not reconcile for {account_id}")
+            for instrument_id in set(account.positions).union(
+                journal_positions.get(account_id, set())
             ):
-                raise CheckpointError(
-                    f"position balance does not reconcile for {account_id}/{instrument_id}"
-                )
+                if account.positions.get(instrument_id, 0) != journal_balances.get(
+                    (account_id, f"POSITION:{instrument_id}"), 0
+                ):
+                    raise CheckpointError(
+                        f"position balance does not reconcile for {account_id}/{instrument_id}"
+                    )
 
-    reserved_cash: dict[str, int] = defaultdict(int)
-    reserved_positions: dict[tuple[str, str], int] = defaultdict(int)
-    for reservation in reservations.values():
-        if reservation.side is Side.BUY:
-            reserved_cash[reservation.participant_id] += reservation.cash_reserved_minor
-        else:
-            reserved_positions[
-                (reservation.participant_id, reservation.instrument_id)
-            ] += reservation.remaining_quantity
-    reserved_instruments: dict[str, set[str]] = defaultdict(set)
-    for owner, instrument_id in reserved_positions:
-        reserved_instruments[owner].add(instrument_id)
-    for account_id, account in accounts.items():
-        if account.reserved_cash_minor != reserved_cash[account_id]:
-            raise CheckpointError(f"cash reservations do not reconcile for {account_id}")
-        # Both sources were already validated against known instruments.
-        for instrument_id in set(account.reserved_positions).union(
-            reserved_instruments.get(account_id, set())
-        ):
-            if account.reserved_positions.get(instrument_id, 0) != reserved_positions.get(
-                (account_id, instrument_id), 0
+    with profile_stage("account_reservation_balance_reconcile"):
+        reserved_cash: dict[str, int] = defaultdict(int)
+        reserved_positions: dict[tuple[str, str], int] = defaultdict(int)
+        for reservation in reservations.values():
+            if reservation.side is Side.BUY:
+                reserved_cash[reservation.participant_id] += reservation.cash_reserved_minor
+            else:
+                reserved_positions[
+                    (reservation.participant_id, reservation.instrument_id)
+                ] += reservation.remaining_quantity
+        reserved_instruments: dict[str, set[str]] = defaultdict(set)
+        for owner, instrument_id in reserved_positions:
+            reserved_instruments[owner].add(instrument_id)
+        for account_id, account in accounts.items():
+            if account.reserved_cash_minor != reserved_cash[account_id]:
+                raise CheckpointError(f"cash reservations do not reconcile for {account_id}")
+            # Both sources were already validated against known instruments.
+            for instrument_id in set(account.reserved_positions).union(
+                reserved_instruments.get(account_id, set())
             ):
-                raise CheckpointError(
-                    f"position reservations do not reconcile for {account_id}/{instrument_id}"
-                )
+                if account.reserved_positions.get(instrument_id, 0) != reserved_positions.get(
+                    (account_id, instrument_id), 0
+                ):
+                    raise CheckpointError(
+                        f"position reservations do not reconcile for {account_id}/{instrument_id}"
+                    )
 
     ledger._accounts = accounts
     ledger._reservations = reservations
@@ -746,21 +753,24 @@ def _restore_market(
     )
     if ledger.fee_bps != config.fee_bps:
         raise CheckpointError("ledger fee rate does not match experiment configuration")
-    if len(ledger._reservations) != len(live_map) or any(
-        order_id not in live_map for order_id in ledger._reservations
-    ):
-        raise CheckpointError("ledger reservations do not match resting orders")
-    for instrument_id, book in restored_books.items():
-        for order_id, resting in book._resting.items():
-            reservation = ledger._reservations[order_id]
-            if (
-                reservation.participant_id != resting.order.participant_id
-                or reservation.side is not resting.order.side
-                or reservation.instrument_id != instrument_id
-                or reservation.limit_price_ticks != resting.order.price_ticks
-                or reservation.remaining_quantity != resting.remaining
-            ):
-                raise CheckpointError(f"reservation does not match resting order {order_id}")
+    with profile_stage("live_order_reservation_reconcile"):
+        if len(ledger._reservations) != len(live_map) or any(
+            order_id not in live_map for order_id in ledger._reservations
+        ):
+            raise CheckpointError("ledger reservations do not match resting orders")
+        for instrument_id, book in restored_books.items():
+            for order_id, resting in book._resting.items():
+                reservation = ledger._reservations[order_id]
+                if (
+                    reservation.participant_id != resting.order.participant_id
+                    or reservation.side is not resting.order.side
+                    or reservation.instrument_id != instrument_id
+                    or reservation.limit_price_ticks != resting.order.price_ticks
+                    or reservation.remaining_quantity != resting.remaining
+                ):
+                    raise CheckpointError(
+                        f"reservation does not match resting order {order_id}"
+                    )
     exchange._ledger = ledger
 
     market._states = restored_states
