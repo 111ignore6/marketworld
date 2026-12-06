@@ -15,7 +15,7 @@
 - `marketworld.benchmarks.resource_growth.analyze_resource_growth` 支持每个 `(workload, metric)` 组拟合 OLS 线性模型；可选的连续 hinge 模型只接受调用方指定的阈值，不搜索断点。输出系数、标准误、正态近似区间、R²、残差 MAD/RMSE、按规模与显式运行顺序的残差诊断，以及 observed-range-only 的适用范围。诊断提示是启发式，不执行晋级判断。
 - `marketworld-resource-growth --input <JSON> [--output <JSON>]` 读取 `marketworld-resource-observations-v1` 并输出探索性报告。输入 `source` 应记录 commit、平台、负载数据指纹、durability 和测量设置；工具目前会保留这些元数据，但不强制字段存在，也不会阻止调用方混合不同条件。调用方必须按环境、负载和 durability 分组，不能把模型结果当成项目认证。
 - run #14 的真实离线回算已产生 40 个配置格的描述统计与配对区间；每格只有 2 个独立 repeat，所有区间因此标为小样本探索性证据。它只能验证报告入口和解释口径，不能用于格式晋级。
-- 尚未完成：所有 workload 工作流统一写出同一个 raw-run schema；把 HTTP JSONL 纳入原始运行 artifact；Profiler / `tracemalloc` / RSS sampler 开关的配对税测量；满足同一 commit、输入、平台与 durability 的四个以上规模点；以及基于这些规模点的实际增长模型报告。当前不声称已具备统一采集管线或百万级认证。
+- 尚未完成：所有 workload 工作流统一写出同一个 raw-run schema；把 HTTP JSONL 纳入原始运行 artifact；`tracemalloc` 与 RSS sampler 各自的开关税测量；在更多独立配对块上量化 StageProfiler 的稳定开销并完成 Linux 对照；满足同一 commit、输入、平台与 durability 的四个以上规模点；以及基于这些规模点的实际增长模型报告。当前不声称已具备统一采集管线或百万级认证。
 
 安装项目后可直接重算已有工作流 artifact：
 
@@ -134,6 +134,12 @@ CV 定义依赖数据的比率尺度和有意义零点；NIST 也指出 CV 在�
 基准真实性能运行必须关闭 tracing profiler、`tracemalloc`、高频 RSS 轮询和逐事件日志。对每种仪器分别做配对的“无仪器/开启仪器”对照，保留同输入、种子、commit、durability、预热、机器和执行顺序。报告 wall、CPU、峰值 RSS、I/O/临时空间的绝对和相对开销；采样频率至少比较低频/目标频率两个设置。若仪器开销大于本轮最小工程收益，不能用该仪器运行作为候选性能结论，只能用来定位热点。
 
 不假定 cProfile 的“reasonable overhead”对 MarketWorld 负载足够小；Python 文档特别指出 profiler 会不均匀地影响 Python 与 C 函数，可能使两者对比失真。基准结论使用无 profiler 运行，Profiler 结果只用于归因。[Python profiling overhead](https://docs.python.org/3/library/profile.html)
+
+### 已完成的局部 profiler 开关诊断（2026-12-07）
+
+Windows hosted runner 的 [run #47707167275](https://github.com/111ignore6/marketworld/actions/runs/47707167275) 已对 SQLite 事务 `StageProfiler` 做 3 个有效 on/off 配对块；源代码 SHA 为 `0f4df191ad834c0e7c13b0e2c85c6a6e5705d520`，durability 为 DELETE/FULL。每臂每块 100 次测量循环、7 次预热；语义等价与独立恢复门通过。Profiler-on 每组 `sqlite_commit_sync` 200 次调用耗时 5.421 / 6.435 / 9.404 s（wall），事务工作线程 `thread_time` 为 0.141 / 0.172 / 0.172 s；其 wall 时间约占相应 arm elapsed 的 84–86%。四阶段各 200 次调用仅指 profile-on arm，profile-off 不采集阶段指标。详细阶段数值、顺序吞吐差异与限制见[HTTP/事务观测基准记录](http-request-observations-benchmark.md#sqlite-事务阶段诊断)。
+
+三组配对的 on/off 吞吐变化方向不一致（+13.6%、−10.6%、−30.4%），3 个独立块只支持探索性诊断，不形成稳定的仪器税估计。每种请求延迟每臂只有 100 个观测，P99 样本不足；commit wall 高而事务工作线程 `thread_time` 低也不能确证 fsync/设备为根因，或解释此前约 45 秒长尾。RSS 每 250 ms 采样约 60 MB，workspace 同频采样峰值 313,892 B，短暂峰值可能漏过。该 run 仅覆盖 Windows，Linux profiler/性能仍未认证。
 
 ## 8. 实验记录格式与阶段门
 

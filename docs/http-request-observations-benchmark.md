@@ -81,4 +81,14 @@ Block 01 的 off arm 耗时 45.182 秒，另外两个 block 的 off arm 为 6.03
 
 ### SQLite 事务阶段诊断
 
-为定位后续交易路由长尾，现有 `StageProfiler` 启用时可分别记录 `sqlite_store_lock_wait`（等待进程内 `RLock`）、`sqlite_begin_immediate`（SQLite `BEGIN IMMEDIATE`，包含其锁等待）、`sqlite_transaction_body`（事务调用者执行区间）和 `sqlite_commit_sync`（SQLite commit 调用区间）。这些阶段边界不重叠；事务 body 汇总 SQL 与调用者的 Python 工作，不细分单条 SQL。禁用 profiler 时不会产出指标，但事务路径仍调用轻量 `profile_stage` 空操作上下文；其性能成本尚未通过开关配对实验量化。启用时只记录阶段时间、CPU 和既有逻辑字节计数，不收集 SQL 文本、绑定参数、请求内容、订单标识或 token。阶段数据可帮助区分应用锁竞争、SQLite 写锁等待、事务体工作和提交延迟，但单次异常归因仍需重复实验及宿主噪声对照。
+为定位后续交易路由长尾，现有 `StageProfiler` 启用时可分别记录 `sqlite_store_lock_wait`（等待进程内 `RLock`）、`sqlite_begin_immediate`（SQLite `BEGIN IMMEDIATE`，包含其锁等待）、`sqlite_transaction_body`（事务调用者执行区间）和 `sqlite_commit_sync`（SQLite commit 调用区间）。这些阶段边界不重叠；事务 body 汇总 SQL 与调用者的 Python 工作，不细分单条 SQL。启用时只记录阶段时间、CPU 和既有逻辑字节计数，不收集 SQL 文本、绑定参数、请求内容、订单标识或 token。阶段数据可帮助区分应用锁竞争、SQLite 写锁等待、事务体工作和提交延迟，但单次异常归因仍需重复实验及宿主噪声对照。
+
+#### profiler 开关配对诊断（2026-12-07）
+
+GitHub Actions [run #47707167275](https://github.com/111ignore6/marketworld/actions/runs/47707167275) 对同一 Windows hosted runner、干净源代码 `0f4df191ad834c0e7c13b0e2c85c6a6e5705d520`、DELETE journal / `synchronous=FULL` 和认证 V10 observation/order/cancel loopback trace，交替比较 StageProfiler off/on。共 3 个有效配对块，每臂每块 100 次循环、每臂 7 次预热，顺序为 on/off、off/on、off/on；语义等价、独立恢复、优雅退出和 1 GB 文件族/RSS/workspace 门均通过。该诊断用于观察仪器开销与阶段分布，不构成吞吐认证。
+
+开启 profiler 的三组 arm 中，`sqlite_commit_sync` 各累计 200 次调用，wall time 分别为 **5.421 / 6.435 / 9.404 s**，对应事务工作线程 `thread_time` 为 **0.141 / 0.172 / 0.172 s**；这些 wall time 约占对应 arm 测量 elapsed 的 84–86%。另外三组分别为：`sqlite_transaction_body` 0.639 / 0.622 / 1.306 s（事务工作线程 `thread_time` 0.250 / 0.188 / 0.156 s），`sqlite_begin_immediate` 0.013 / 0.013 / 0.013 s，`sqlite_store_lock_wait` 0.0004 / 0.0004 / 0.0004 s。四阶段的 200 次调用数仅针对各 profile-on arm；profile-off 不采集阶段指标。commit wall time 显著高于其线程 CPU time，说明该调用的大部分经过时间不在当前事务工作线程执行；这不足以单独证明具体由 fsync、设备、宿主调度或某一 I/O 层导致。
+
+按各配对块 profile-on 相对 profile-off 的顺序吞吐，变化为 **+13.6%、−10.6%、−30.4%**，方向不一致；这批数据无法给出稳定的 profiler 税估计，也无法确认此前约 45 秒长尾的根因。每类交易延迟每臂仅 100 个观测，P99 均标记 `insufficient_tail_samples`，不用于尾延迟排名；3 个配对块仅属探索性筛查。报告还记录 profile-on 服务进程 CPU 0.656 / 0.656 / 0.734 s、采样 RSS 约 59.8 / 59.9 / 60.3 MB。workspace 250 ms 采样峰值为 313,892 B（219 个采样点），属于采样下界，无法排除采样间隔内的短暂峰值。StageProfiler 首次阶段采样会在计时器外同步读取 RSS/workspace，但计入请求延迟；因此 on arm 的请求延迟包含该额外采样开销。
+
+本 run 的 artifact 只提供受限汇总和运行 JSON；文档不保存逐请求延迟数组。结果只覆盖 Windows 上的短 loopback trace，不代表 Linux 已认证，也不能外推到长时间、高并发或百万级交易。完整资源门和配对条件见 workflow artifact `sqlite-transaction-profile-sqlite-profile-20261207-01`；尚需增加独立配对块并完成 Linux 对照，才能评估稳定的 profiler 税或解释宿主长尾。
