@@ -218,3 +218,186 @@ jobs:
             ${{ runner.temp }}/request-observations-resource-check.json
           if-no-files-found: warn
           retention-days: 7
+  trading-windows:
+    needs: route-marker
+    if: ${{ needs.route-marker.outputs.mode == 'run' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.route-marker.outputs.benchmark_source_sha }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install benchmark package
+        run: python -m pip install ".[dev]"
+      - name: Check Windows runner memory and disk budget
+        id: resources
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import shutil
+          from pathlib import Path
+
+          from marketworld.benchmarks.request_observations import _memory_bytes
+
+          _total_memory, available_memory = _memory_bytes()
+          free_disk = shutil.disk_usage(os.environ["RUNNER_TEMP"]).free
+          report = {
+              "schema": "marketworld-http-observation-resource-gate-v1",
+              "available_memory_bytes": available_memory,
+              "minimum_memory_bytes": 4 * 1024**3,
+              "free_disk_bytes": free_disk,
+              "minimum_free_disk_bytes": 5 * 1024**3,
+              "status": "pass" if available_memory is not None
+                  and available_memory >= 4 * 1024**3 and free_disk >= 5 * 1024**3
+                  else "fail_closed",
+          }
+          path = Path(os.environ["RUNNER_TEMP"]) / "request-observations-windows-resource-check.json"
+          path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          print(json.dumps(report, sort_keys=True))
+          if report["status"] != "pass":
+              raise SystemExit("Windows runner resource gate failed; benchmark was not started")
+          PY
+      - name: Verify real loopback integration paths
+        run: |
+          python -m pytest -q tests/test_request_observations_benchmark.py -m integration \
+            --junitxml="$RUNNER_TEMP/request-observations-windows-integration.xml"
+          python - "$RUNNER_TEMP/request-observations-windows-integration.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          suite = ET.parse(sys.argv[1]).getroot()
+          cases = [case for case in suite.iter("testcase")
+                   if case.attrib.get("name") ==
+                   "test_real_v10_three_arm_short_trace_recovers_and_passes_gates"]
+          if len(cases) != 1 or cases[0].find("skipped") is not None:
+              raise SystemExit("real Windows V10 integration was missing or skipped")
+          print("real Windows V10 three-arm integration executed without skip")
+          PY
+      - name: Run fixed Windows three-arm trading experiment
+        env:
+          EXPECTED_SOURCE_SHA: ${{ needs.route-marker.outputs.benchmark_source_sha }}
+          REQUEST_ID: ${{ needs.route-marker.outputs.request_id }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          test -z "$(git status --porcelain)"
+          set +e
+          python -m marketworld.benchmarks.request_observations run \
+            --workload trading \
+            --output-dir "$RUNNER_TEMP/request-observations-trading-windows" \
+            --trading-cycles 100 --trading-warmup-cycles 7 \
+            --pairs 3 --seed 20261206 --rss-sample-interval-ms 250 \
+            --arms off synchronous batched
+          trading_status=$?
+          python - "$RUNNER_TEMP/request-observations-trading-windows/report.json" \
+            "$REQUEST_ID" "$EXPECTED_SOURCE_SHA" "$trading_status" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          report_path = Path(sys.argv[1])
+          request_id = sys.argv[2]
+          expected_source_sha = sys.argv[3]
+          trading_status = int(sys.argv[4])
+          if not report_path.is_file():
+              print("Windows trading benchmark did not produce report.json")
+              raise SystemExit(1)
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          if not isinstance(report, dict):
+              raise SystemExit("Windows trading report must be a JSON object")
+          report["request_id"] = request_id
+          report_path.write_text(
+              json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n",
+              encoding="utf-8",
+          )
+          if trading_status == 0:
+              experiment = report.get("experiment", {})
+              runs = report.get("runs", [])
+              if report.get("status") != "completed":
+                  raise SystemExit("Windows trading report is incomplete")
+              if report.get("identity", {}).get("commit_sha") != expected_source_sha:
+                  raise SystemExit("Windows trading source SHA differs from validated marker base")
+              if (experiment.get("workload") != "trading"
+                  or experiment.get("pairs") != 3
+                  or experiment.get("cycles_per_arm_per_pair") != 100
+                  or experiment.get("warmup_cycles_per_arm") != 7
+                  or experiment.get("randomization_seed") != 20261206
+                  or experiment.get("arms") != ["off", "synchronous", "batched"]):
+                  raise SystemExit("Windows trading report differs from the fixed three-arm contract")
+              if len(runs) != 9 or any(run.get("status") != "completed" for run in runs):
+                  raise SystemExit("Windows trading report has missing or incomplete arm runs")
+              if any(gate.get("status") != "pass"
+                     for gate in report.get("resource_gates", {}).values()):
+                  raise SystemExit("Windows trading report has a failed resource gate")
+              if len(report.get("pair_validation", [])) != 3 or any(
+                  pair.get("status") != "valid" for pair in report["pair_validation"]
+              ):
+                  raise SystemExit("Windows trading report has invalid paired blocks")
+              if any(run.get("validation", {}).get("independent_recovery") is not True
+                     or run.get("validation", {}).get("hash_chain_verified") is not True
+                     or run.get("validation", {}).get("durability") != {
+                         "journal_mode": "delete", "synchronous": 2,
+                     } for run in runs):
+                  raise SystemExit("Windows trading report lacks durability or recovery evidence")
+              fingerprint_fields = (
+                  "state_fingerprint", "ledger_fingerprint", "evidence_head_sha256",
+              )
+              if any(
+                  not isinstance(run.get("validation", {}).get(field), str)
+                  or re.fullmatch(r"[0-9a-f]{64}", run["validation"][field]) is None
+                  for run in runs for field in fingerprint_fields
+              ):
+                  raise SystemExit("Windows trading report lacks valid state, ledger, or evidence fingerprints")
+              if any(run.get("validation", {}).get("trade_count") != 0
+                     or run.get("validation", {}).get("active_benchmark_orders") != 0
+                     or run.get("validation", {}).get("buyer_cash_minor_matches_fixture") is not True
+                     or run.get("validation", {}).get("buyer_reservations_zero") is not True
+                     or run.get("validation", {}).get("buyer_positions_zero") is not True
+                     or run.get("observations", {}).get("invalid_responses") != 0
+                     or run.get("resources", {}).get("observation_samples_dropped") != 0
+                     or run.get("resources", {}).get("observation_partial_tail_bytes") != 0
+                     or run.get("resources", {}).get("observation_flush_complete") is not True
+                     or run.get("shutdown", {}).get("worker_shutdown_complete") is not True
+                     or run.get("shutdown", {}).get("observation_shutdown_complete") is not True
+                     for run in runs):
+                  raise SystemExit("Windows trading report failed ledger, response, flush, or shutdown checks")
+              for request_type in ("observation", "submit_order", "cancel_order"):
+                  for run in runs:
+                      samples = run.get("observations", {}).get("latency_ns_by_type", {}).get(
+                          request_type, {}
+                      )
+                      if (samples.get("n_observations") != 100
+                          or samples.get("tail_status") != "insufficient_tail_samples"):
+                          raise SystemExit("Windows trading request-type sample count is incomplete")
+              serialized = json.dumps(report, sort_keys=True).lower()
+              for forbidden in (
+                  "bearer ", "mw-measure-000000", "idempotency-key", "price_ticks",
+                  "quantity_lots", "participant_secret", "access_token", "order_payload",
+              ):
+                  if forbidden in serialized:
+                      raise SystemExit("Windows trading report contains private request material")
+          PY
+          bind_status=$?
+          if [ "$trading_status" -ne 0 ]; then
+            exit "$trading_status"
+          fi
+          exit "$bind_status"
+      - name: Upload Windows trading report and run records only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: request-observations-windows-${{ needs.route-marker.outputs.request_id }}
+          path: |
+            ${{ runner.temp }}/request-observations-windows-resource-check.json
+            ${{ runner.temp }}/request-observations-trading-windows/report.json
+            ${{ runner.temp }}/request-observations-trading-windows/*/run.json
+          if-no-files-found: warn
+          retention-days: 7
