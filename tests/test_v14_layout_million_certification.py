@@ -1,0 +1,913 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import marketworld.benchmarks.online_storage_certification as online_certification
+from marketworld.benchmarks.online_storage_certification import _workload_totals
+from marketworld.benchmarks.v14_checkpoint_layout_request import FULL_SCREEN_CASES
+from marketworld.benchmarks.v14_layout_million_certification import (
+    FULL_AGGREGATE_REQUEST_SCHEMA,
+    FULL_SUMMARY_SCHEMA,
+    PILOT_SUMMARY_SCHEMA,
+    REPORT_SCHEMA,
+    SCREEN_PROOF,
+    _artifact_blob_request,
+    _github_json,
+    _NoRedirect,
+    _projection_from_stages,
+    aggregate_reports,
+    certify_pair,
+    make_request,
+    validate_full_aggregate_request,
+    validate_full_batch_run_metadata,
+    validate_pinned_screen_run_from_github,
+    validate_request,
+    validate_screen_compatible_paths,
+    validate_screen_marker,
+    validate_screen_run_metadata,
+    validate_screen_summary,
+)
+
+
+def _screen_summary(*, lab_groups: int = 40) -> tuple[bytes, dict[str, str]]:
+    groups = []
+    cells = [(case, platform) for case in FULL_SCREEN_CASES for platform in ("Linux", "Windows")]
+    for index, (case_item, platform) in enumerate(cells):
+        groups.append(
+            {
+                "case_id": case_item["case_id"],
+                "platform": platform,
+                "lab_clears_80pct": index < lab_groups,
+            }
+        )
+    summary = {
+        "schema": SCREEN_PROOF["summary_schema"],
+        "benchmark_source_sha": SCREEN_PROOF["benchmark_source_sha"],
+        "workflow_commit_sha": SCREEN_PROOF["workflow_commit_sha"],
+        "request_id": SCREEN_PROOF["request_id"],
+        "case_count": 20,
+        "sample_count": 80,
+        "platform_group_count": 40,
+        "expected_platform_group_count": 40,
+        "repeat_count_per_platform_group": 2,
+        "paired_comparison_count": 80,
+        "expected_paired_comparison_count": 80,
+        "raw_certification_count": 160,
+        "expected_raw_certification_count": 160,
+        "lab_80pct_platform_groups": lab_groups,
+        "layout_screen_by_group": groups,
+    }
+    payload = (json.dumps(summary, sort_keys=True) + "\n").encode()
+    proof = {**SCREEN_PROOF, "summary_sha256": hashlib.sha256(payload).hexdigest()}
+    return payload, proof
+
+
+def _report(
+    *,
+    workload: str,
+    identifiers: str,
+    codec: str,
+    platform: str,
+    repetition: int,
+    mode: str = "batch",
+) -> dict[str, object]:
+    request = make_request(
+        mode=mode,
+        workload=workload,
+        identifiers=identifiers,
+        range_codec=codec,
+        repetition=repetition,
+    )
+    candidate_pass = {
+        "file_family_le_20pct_of_v8": True,
+        "exact_independent_state_match": True,
+        "evidence_equivalent": True,
+        "candidate_chain_verified": True,
+        "source_unchanged": True,
+        "peak_rss_le_1gb": True,
+        "sampled_workspace_le_1gb": True,
+    }
+    pairs = {
+        "matched": 500_000,
+        "resting": 1_000_000,
+        "cancel": 500_000,
+        "multi": 500_000,
+        "mixed": 571_429,
+    }[workload]
+    actions, fills = _workload_totals(pairs, workload)
+    report: dict[str, Any] = {
+        "schema": REPORT_SCHEMA,
+        "certification_status": "passed",
+        "mode": mode,
+        "request": request,
+        "screen_proof": {
+            **SCREEN_PROOF,
+            "lab_80pct_platform_groups": 40,
+            "platform_group_count": 40,
+            "paired_comparison_count": 80,
+            "raw_certification_count": 160,
+        },
+        "platform": f"{platform} test-runner",
+        "certification_source_sha": "a" * 40,
+        "certification_run_id": "123456789",
+        "certification_run_attempt": "1",
+        "selected_candidates": ["v14-default", "v14-lab"],
+        "durability": "SQLite DELETE journal / FULL synchronous",
+        "same_v8_source_used_for_both_layouts": True,
+        "v8_source_file_family_bytes": 1000,
+        "v8_source_sha256": "b" * 64,
+        "max_stage_peak_rss_bytes": 1000,
+        "sampled_workspace_peak_bytes": 2000,
+        "workload": {
+            "pairs": pairs,
+            "fills": fills,
+            "scenario": workload,
+            "identifiers": identifiers,
+            "range_codec": codec,
+            "durable_actions": actions,
+            "head_sequence": actions + 3,
+            "source_head_hash": "source-head",
+            "v8_source_sha256": "b" * 64,
+            "live_state_fingerprint": "state-fingerprint",
+        },
+        "arms": {
+            "v14-default": {
+                "retained_file_family_bytes": 200,
+                "checkpoint_layout": "default",
+                "exact_independent_v8_state_match": True,
+                "candidate_chain_verified": True,
+                "source_bytes_unchanged": True,
+                "live_state_fingerprint": "state-fingerprint",
+                "source_head_hash": "source-head",
+                "v8_source_head_hash": "source-head",
+                "v8_source_sha256": "b" * 64,
+                "peak_rss_bytes": 1000,
+                "sampled_workspace_peak_bytes": 2000,
+                "exact_raw_evidence_match": True,
+            },
+            "v14-lab": {
+                "retained_file_family_bytes": 200,
+                "checkpoint_layout": "lab-reservation-history-v1",
+                "exact_independent_v8_state_match": True,
+                "candidate_chain_verified": True,
+                "source_bytes_unchanged": True,
+                "live_state_fingerprint": "state-fingerprint",
+                "source_head_hash": "lab-head",
+                "v8_source_head_hash": "source-head",
+                "v8_source_sha256": "b" * 64,
+                "peak_rss_bytes": 1000,
+                "sampled_workspace_peak_bytes": 2000,
+                "exact_semantic_evidence_match": True,
+            },
+        },
+        "candidate_gates": {
+            "v14-default": dict(candidate_pass),
+            "v14-lab": dict(candidate_pass),
+        },
+        "gates": {
+            "v8_source_unchanged": True,
+            "same_v8_source_hash_for_both_layouts": True,
+            "same_v8_head_and_state": True,
+            "all_worker_stage_peak_rss_available": True,
+            "all_worker_stage_peak_rss_le_1gb": True,
+            "sampled_workspace_peak_le_1gb": True,
+        },
+    }
+    stages: dict[str, Any] = {
+        "generate-v8": {
+            "stage": "generate-v8",
+            "peak_rss_bytes": 1000,
+            "sampled_workspace_peak_bytes": 2000,
+            "result": {
+                "source_sha256": "b" * 64,
+                "file_family_bytes": 1000,
+                "fills": fills,
+                "source_head_hash": "source-head",
+                "live_state_fingerprint": "state-fingerprint",
+                "head_sequence": actions + 3,
+            },
+        },
+    }
+    for name, layout in (("v14-default", "default"), ("v14-lab", "lab-reservation-history-v1")):
+        arm = report["arms"][name]
+        stage_online = f"online-{name}"
+        stage_verify = f"verify-{name}"
+        stages[stage_online] = {
+            "stage": "online-v14",
+            "logical_candidate": name,
+            "checkpoint_layout": layout,
+            "peak_rss_bytes": 1000,
+            "sampled_workspace_peak_bytes": 2000,
+            "result": {"retained_file_family_bytes": 200, "source_head_hash": "source-head"},
+            "post_restore_sqlite_storage_diagnostics": {"file_family_bytes": 200},
+        }
+        stages[stage_verify] = {
+            "stage": "verify-v14",
+            "logical_candidate": name,
+            "checkpoint_layout": layout,
+            "peak_rss_bytes": 1000,
+            "sampled_workspace_peak_bytes": 2000,
+            "result": {
+                "verified": True,
+                "source_bytes_unchanged": True,
+                "arms": {
+                    "v14": {
+                        "exact_independent_v8_state_match": True,
+                        "exact_raw_evidence_match": arm.get("exact_raw_evidence_match", False),
+                        "exact_semantic_evidence_match": arm.get(
+                            "exact_semantic_evidence_match", False
+                        ),
+                        "candidate_bytes_unchanged": True,
+                        "independent_recovery_seconds": 1.0,
+                        "live_state_fingerprint": "state-fingerprint",
+                        "source_head_hash": "source-head",
+                    }
+                },
+            },
+        }
+    report["stages"] = stages
+    projection = _projection_from_stages(report)
+    report.update(projection)
+    report["stage_projection_sha256"] = hashlib.sha256(
+        json.dumps(projection, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+    return report
+
+
+def test_pinned_screen_summary_requires_exact_schema_counts_and_all_lab_groups() -> None:
+    payload, proof = _screen_summary()
+    summary = validate_screen_summary(payload, proof=proof)
+    assert summary["platform_group_count"] == 40
+
+    bad_schema = json.loads(payload)
+    bad_schema["schema"] = "marketworld-v14-checkpoint-layout-summary-v1"
+    bad_payload = (json.dumps(bad_schema, sort_keys=True) + "\n").encode()
+    bad_proof = {**proof, "summary_sha256": hashlib.sha256(bad_payload).hexdigest()}
+    with pytest.raises(ValueError, match="full-layout summary schema"):
+        validate_screen_summary(bad_payload, proof=bad_proof)
+
+    with pytest.raises(ValueError, match="SHA256"):
+        validate_screen_summary(payload, proof={**proof, "summary_sha256": "0" * 64})
+
+    deficient, deficient_proof = _screen_summary(lab_groups=39)
+    with pytest.raises(ValueError, match="lab_80pct_platform_groups"):
+        validate_screen_summary(deficient, proof=deficient_proof)
+
+
+def test_pinned_screen_summary_rejects_missing_duplicate_and_unknown_cells() -> None:
+    payload, proof = _screen_summary()
+    summary = json.loads(payload)
+    summary["layout_screen_by_group"].pop()
+    changed = (json.dumps(summary, sort_keys=True) + "\n").encode()
+    changed_proof = {
+        **proof,
+        "summary_sha256": hashlib.sha256(changed).hexdigest(),
+    }
+    with pytest.raises(ValueError, match="40 platform groups"):
+        validate_screen_summary(changed, proof=changed_proof)
+
+    summary = json.loads(payload)
+    summary["layout_screen_by_group"][-1] = copy.deepcopy(summary["layout_screen_by_group"][0])
+    changed = (json.dumps(summary, sort_keys=True) + "\n").encode()
+    changed_proof = {
+        **proof,
+        "summary_sha256": hashlib.sha256(changed).hexdigest(),
+    }
+    with pytest.raises(ValueError, match="duplicated"):
+        validate_screen_summary(changed, proof=changed_proof)
+
+
+def test_request_is_pinned_and_pilot_dimensions_are_fixed() -> None:
+    request = make_request(
+        mode="pilot",
+        workload="resting",
+        identifiers="long",
+        range_codec="zstd-5",
+        repetition=1,
+    )
+    assert validate_request(request) == request
+
+    with pytest.raises(ValueError, match="screen_run_id"):
+        validate_request({**request, "screen_run_id": "47534931917"})
+    with pytest.raises(ValueError, match="fixed to long/resting/Zstd 5"):
+        make_request(
+            mode="pilot",
+            workload="matched",
+            identifiers="long",
+            range_codec="zstd-5",
+            repetition=1,
+        )
+    batch = make_request(
+        mode="batch",
+        workload="mixed",
+        identifiers="short",
+        range_codec="zstd-19",
+        repetition=2,
+    )
+    assert batch["mode"] == "batch"
+
+
+def test_screen_artifact_provenance_rejects_old_or_partial_workflow_runs() -> None:
+    run = {
+        "id": int(SCREEN_PROOF["run_id"]),
+        "name": "online-storage-workload-screen",
+        "event": "push",
+        "head_branch": "work/next-stage-observatory",
+        "head_sha": SCREEN_PROOF["workflow_commit_sha"],
+        "status": "completed",
+        "conclusion": "success",
+        "workflow_id": 71,
+    }
+    workflow = {
+        "id": 71,
+        "path": ".github/workflows/online-storage-workload-screen.yml",
+    }
+    artifacts = [
+        {
+            "name": "v14-checkpoint-layout-cases-summary",
+            "expired": False,
+        }
+    ]
+    validate_screen_run_metadata(run, workflow, artifacts)
+
+    with pytest.raises(ValueError, match="successful full-layout screen"):
+        validate_screen_run_metadata(
+            {**run, "id": 47534931917},
+            workflow,
+            artifacts,
+        )
+    with pytest.raises(ValueError, match="successful full-layout screen"):
+        validate_screen_run_metadata(
+            {**run, "event": "workflow_dispatch"},
+            workflow,
+            artifacts,
+        )
+    with pytest.raises(ValueError, match="successful full-layout screen"):
+        validate_screen_run_metadata(
+            {**run, "conclusion": "failure"},
+            workflow,
+            artifacts,
+        )
+    with pytest.raises(ValueError, match="aggregate summary artifact"):
+        validate_screen_run_metadata(run, workflow, [])
+
+
+def test_screen_source_path_allowlist_preserves_measured_code() -> None:
+    validate_screen_compatible_paths(
+        [
+            "src/marketworld/benchmarks/v14_layout_million_certification.py",
+            ".github/workflows/v14-layout-million-certification.yml",
+            ".github/benchmark-requests/v14-checkpoint-layout-full-screen.json",
+            "tests/test_v14_layout_million_certification.py",
+            "docs/storage-next.md",
+        ]
+    )
+    for changed in (
+        "src/marketworld/storage/hybrid_direct.py",
+        "src/marketworld/benchmarks/online_storage_certification.py",
+        "src/marketworld/benchmarks/v14_checkpoint_layout_compare.py",
+        ".github/workflows/online-storage-workload-screen.yml",
+        "pyproject.toml",
+        ".github/benchmark-requests/online-storage-certification.txt",
+    ):
+        with pytest.raises(ValueError, match="changed after full screen"):
+            validate_screen_compatible_paths([changed])
+
+
+def test_screen_marker_is_pinned_exactly() -> None:
+    validate_screen_marker(
+        {
+            "schema": "marketworld-v14-checkpoint-layout-full-screen-request-v1",
+            "base_code_sha": SCREEN_PROOF["benchmark_source_sha"],
+            "request_id": SCREEN_PROOF["request_id"],
+            "repeats": 2,
+            "checkpoint_layouts": ["default", "lab-reservation-history-v1"],
+        }
+    )
+    with pytest.raises(ValueError, match="unknown fields"):
+        validate_screen_marker({"request_id": SCREEN_PROOF["request_id"], "extra": True})
+    with pytest.raises(ValueError, match="differs from the pinned"):
+        validate_screen_marker(
+            {
+                "schema": "marketworld-v14-checkpoint-layout-full-screen-request-v1",
+                "base_code_sha": SCREEN_PROOF["benchmark_source_sha"],
+                "request_id": "old-focused-case",
+                "repeats": 2,
+                "checkpoint_layouts": ["default", "lab-reservation-history-v1"],
+            }
+        )
+
+
+def test_pair_runner_generates_one_v8_then_sequentially_runs_both_layouts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import marketworld.benchmarks.v14_layout_million_certification as million
+
+    request = make_request(
+        mode="pilot",
+        workload="resting",
+        identifiers="long",
+        range_codec="zstd-5",
+        repetition=1,
+    )
+    screen = {
+        "lab_80pct_platform_groups": 40,
+        "platform_group_count": 40,
+        "paired_comparison_count": 80,
+        "raw_certification_count": 160,
+    }
+    monkeypatch.setattr(million, "validate_screen_summary", lambda _payload: screen)
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "111ignore6/marketworld")
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token-never-persisted")
+    monkeypatch.setenv("GITHUB_RUN_ID", "987654321")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setattr(million, "validate_screen_source_compatibility", lambda **_kwargs: None)
+    monkeypatch.setattr(million, "validate_pinned_screen_run_from_github", lambda **_kwargs: None)
+    calls: list[tuple[str, str]] = []
+
+    def fake_stage(
+        stage: str,
+        root: Path,
+        pairs: int,
+        identifiers: str,
+        *,
+        locator_fanout: int = 8,
+        range_codec: str = "zstd-19",
+        workload: str = "matched",
+        checkpoint_layout: str = "default",
+    ) -> dict[str, Any]:
+        del locator_fanout, range_codec, workload
+        calls.append((stage, checkpoint_layout))
+        if stage == "generate-v8":
+            (root / "v8.sqlite3").write_bytes(b"one-reference-source")
+            return {
+                "stage": stage,
+                "peak_rss_bytes": 1000,
+                "sampled_workspace_peak_bytes": 2000,
+                "result": {
+                    "durable_actions": 1_000_000,
+                    "fills": 0,
+                    "head_sequence": pairs + 3,
+                    "file_family_bytes": 1000,
+                    "source_head_hash": "source-head",
+                    "live_state_fingerprint": "state-fingerprint",
+                },
+            }
+        if stage == "online-v14":
+            (root / "online-v14.sqlite3").write_bytes(b"layout-candidate")
+            (root / "online-v14.json").write_text(
+                json.dumps({"stage": stage, "peak_rss_bytes": 1000}),
+                encoding="utf-8",
+            )
+            return {
+                "stage": stage,
+                "peak_rss_bytes": 1000,
+                "sampled_workspace_peak_bytes": 2000,
+                "result": {
+                    "retained_file_family_bytes": 200,
+                    "source_head_hash": (
+                        "source-head" if checkpoint_layout == "default" else "lab-head"
+                    ),
+                },
+            }
+        if stage == "verify-v14":
+            assert (root / "online-v14.sqlite3").is_file()
+            (root / "verify-v14.json").write_text(
+                json.dumps({"stage": stage, "peak_rss_bytes": 1000}),
+                encoding="utf-8",
+            )
+            is_default = checkpoint_layout == "default"
+            return {
+                "stage": stage,
+                "peak_rss_bytes": 1000,
+                "sampled_workspace_peak_bytes": 2000,
+                "result": {
+                    "verified": True,
+                    "source_bytes_unchanged": True,
+                    "arms": {
+                        "v14": {
+                            "exact_independent_v8_state_match": True,
+                            "exact_raw_evidence_match": is_default,
+                            "exact_semantic_evidence_match": True,
+                            "candidate_bytes_unchanged": True,
+                            "independent_recovery_seconds": 1.0,
+                            "live_state_fingerprint": "state-fingerprint",
+                            "source_head_hash": "source-head",
+                        },
+                    },
+                },
+            }
+        raise AssertionError(f"unexpected worker stage {stage}")
+
+    monkeypatch.setattr(online_certification, "_run_stage", fake_stage)
+    monkeypatch.setattr(million, "storage_diagnostics", lambda _path: {"file_family_bytes": 200})
+    report = certify_pair(
+        tmp_path / "pair",
+        request=request,
+        screen_summary_bytes=b"pinned-summary",
+    )
+    assert calls == [
+        ("generate-v8", "default"),
+        ("online-v14", "default"),
+        ("verify-v14", "default"),
+        ("online-v14", "lab-reservation-history-v1"),
+        ("verify-v14", "lab-reservation-history-v1"),
+    ]
+    assert report["same_v8_source_used_for_both_layouts"] is True
+    assert report["arms"]["v14-default"]["v8_source_sha256"] == report["v8_source_sha256"]
+    assert report["arms"]["v14-lab"]["v8_source_sha256"] == report["v8_source_sha256"]
+    root = tmp_path / "pair"
+    for layout in ("v14-default", "v14-lab"):
+        assert (root / f"online-{layout}-worker.json").is_file()
+        assert (root / f"verify-{layout}-worker.json").is_file()
+    assert not (root / "online-v14.sqlite3").exists()
+    for path in root.glob("*.json"):
+        assert "test-token-never-persisted" not in path.read_text(encoding="utf-8")
+
+
+def test_pair_runner_rejects_missing_github_attestation_before_workdir_or_workers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import marketworld.benchmarks.v14_layout_million_certification as million
+
+    request = make_request(
+        mode="pilot",
+        workload="resting",
+        identifiers="long",
+        range_codec="zstd-5",
+        repetition=1,
+    )
+    monkeypatch.setattr(
+        million,
+        "validate_screen_summary",
+        lambda _payload: {
+            "lab_80pct_platform_groups": 40,
+            "platform_group_count": 40,
+            "paired_comparison_count": 80,
+            "raw_certification_count": 160,
+        },
+    )
+    monkeypatch.setattr(
+        online_certification,
+        "_run_stage",
+        lambda *_args, **_kwargs: pytest.fail("worker must not start before attestation"),
+    )
+    for key in ("GITHUB_SHA", "GITHUB_REPOSITORY", "GITHUB_TOKEN"):
+        monkeypatch.delenv(key, raising=False)
+    workdir = tmp_path / "unauthorized-pair"
+    with pytest.raises(ValueError, match="requires GitHub source and pinned-screen attestation"):
+        certify_pair(workdir, request=request, screen_summary_bytes=b"validated-screen")
+    assert not workdir.exists()
+
+
+def test_pair_runner_rejects_wrong_screen_hash_before_workdir_or_workers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = make_request(
+        mode="pilot",
+        workload="resting",
+        identifiers="long",
+        range_codec="zstd-5",
+        repetition=1,
+    )
+    monkeypatch.setattr(
+        online_certification,
+        "_run_stage",
+        lambda *_args, **_kwargs: pytest.fail("worker must not start with a wrong screen"),
+    )
+    workdir = tmp_path / "wrong-screen-pair"
+    with pytest.raises(ValueError, match="summary SHA256"):
+        certify_pair(workdir, request=request, screen_summary_bytes=b"not-the-pinned-screen")
+    assert not workdir.exists()
+
+
+def test_pilot_and_batch_aggregators_fail_closed_on_missing_or_duplicate_cells() -> None:
+    pilot_reports = [
+        _report(
+            workload="resting",
+            identifiers="long",
+            codec="zstd-5",
+            platform=platform,
+            repetition=repetition,
+            mode="pilot",
+        )
+        for platform in ("Linux", "Windows")
+        for repetition in (1, 2)
+    ]
+    summary = aggregate_reports(pilot_reports, pilot=True)
+    assert summary["schema"] == PILOT_SUMMARY_SCHEMA
+    assert summary["full_matrix_certified"] is False
+    with pytest.raises(ValueError, match="exactly Linux/Windows"):
+        aggregate_reports(pilot_reports[:-1], pilot=True)
+    batch_marked_pilot = copy.deepcopy(pilot_reports)
+    batch_marked_pilot[0]["mode"] = "batch"
+    with pytest.raises(ValueError, match="mode differs from its request"):
+        aggregate_reports(batch_marked_pilot, pilot=True)
+    with pytest.raises(ValueError, match="duplicate million report cell"):
+        aggregate_reports([*pilot_reports, pilot_reports[0]], pilot=True)
+
+    batch_reports = [
+        _report(
+            workload="mixed",
+            identifiers="short",
+            codec="zstd-19",
+            platform=platform,
+            repetition=repetition,
+        )
+        for platform in ("Linux", "Windows")
+        for repetition in (1, 2)
+    ]
+    batch_summary = aggregate_reports(batch_reports, pilot=None)
+    assert batch_summary["full_matrix_certified"] is False
+    with pytest.raises(ValueError, match="full million matrix incomplete"):
+        aggregate_reports(batch_reports, pilot=False)
+
+
+def test_full_matrix_aggregator_requires_all_80_platform_repeat_cells() -> None:
+    reports = [
+        _report(
+            workload=workload,
+            identifiers=identifiers,
+            codec=codec,
+            platform=platform,
+            repetition=repetition,
+        )
+        for workload in ("matched", "resting", "cancel", "multi", "mixed")
+        for identifiers in ("short", "long")
+        for codec in ("zstd-5", "zstd-19")
+        for platform in ("Linux", "Windows")
+        for repetition in (1, 2)
+    ]
+    summary = aggregate_reports(reports, pilot=False)
+    assert summary["schema"] == FULL_SUMMARY_SCHEMA
+    assert summary["cell_count"] == summary["required_cell_count"] == 80
+    with pytest.raises(ValueError, match="full million matrix incomplete"):
+        aggregate_reports(reports[:-1], pilot=False)
+
+    pilot_mixed = copy.deepcopy(reports)
+    pilot_index = next(
+        index
+        for index, report in enumerate(pilot_mixed)
+        if report["request"]["workload"] == "resting"  # type: ignore[index]
+        and report["request"]["identifiers"] == "long"  # type: ignore[index]
+        and report["request"]["range_codec"] == "zstd-5"  # type: ignore[index]
+    )
+    request = pilot_mixed[pilot_index]["request"]
+    pilot_request = make_request(
+        mode="pilot",
+        workload="resting",
+        identifiers="long",
+        range_codec="zstd-5",
+        repetition=request["repetition"],  # type: ignore[index]
+    )
+    pilot_mixed[pilot_index]["request"] = pilot_request
+    pilot_mixed[pilot_index]["mode"] = "pilot"
+    with pytest.raises(ValueError, match="cannot mix pilot and batch"):
+        aggregate_reports(pilot_mixed, pilot=False)
+
+    different_source = copy.deepcopy(reports)
+    different_source[1]["workload"]["source_head_hash"] = "different-source"  # type: ignore[index]
+    different_source[1]["arms"]["v14-default"]["source_head_hash"] = "different-source"  # type: ignore[index]
+    different_source[1]["arms"]["v14-lab"]["source_head_hash"] = "different-source"  # type: ignore[index]
+    different_source[1]["arms"]["v14-default"]["v8_source_head_hash"] = "different-source"  # type: ignore[index]
+    different_source[1]["arms"]["v14-lab"]["v8_source_head_hash"] = "different-source"  # type: ignore[index]
+    with pytest.raises(ValueError, match="top-level workload differs from raw stages"):
+        aggregate_reports(different_source, pilot=False)
+
+    tampered = copy.deepcopy(reports[0])
+    tampered["screen_proof"]["summary_sha256"] = "0" * 64  # type: ignore[index]
+    with pytest.raises(ValueError, match="pinned full-layout screen"):
+        aggregate_reports([tampered, *reports[1:]], pilot=False)
+
+    top_level_tampered = copy.deepcopy(reports[0])
+    top_level_tampered["arms"]["v14-default"]["retained_file_family_bytes"] = 201  # type: ignore[index]
+    with pytest.raises(ValueError, match="top-level arms differs from raw stages"):
+        aggregate_reports([top_level_tampered], pilot=False)
+
+    raw_tampered = copy.deepcopy(reports[0])
+    raw_tampered["stages"]["online-v14-default"]["result"]["retained_file_family_bytes"] = 201  # type: ignore[index]
+    with pytest.raises(ValueError, match="projection hash"):
+        aggregate_reports([raw_tampered], pilot=False)
+
+
+def test_full_aggregate_request_requires_exact_20_unique_batches() -> None:
+    dimensions = [
+        (workload, identifier, codec)
+        for workload in ("matched", "resting", "cancel", "multi", "mixed")
+        for identifier in ("short", "long")
+        for codec in ("zstd-5", "zstd-19")
+    ]
+    request = {
+        "schema": FULL_AGGREGATE_REQUEST_SCHEMA,
+        "batches": [
+            {"workload": w, "identifiers": i, "range_codec": c, "run_id": str(1000 + index)}
+            for index, (w, i, c) in enumerate(dimensions)
+        ],
+    }
+    assert len(validate_full_aggregate_request(request)) == 20
+    with pytest.raises(ValueError, match="20 batch run"):
+        validate_full_aggregate_request(
+            {"schema": FULL_AGGREGATE_REQUEST_SCHEMA, "batches": request["batches"][:-1]}
+        )
+    duplicate = copy.deepcopy(request)
+    duplicate["batches"][1]["run_id"] = duplicate["batches"][0]["run_id"]  # type: ignore[index]
+    with pytest.raises(ValueError, match="run ids must be unique"):
+        validate_full_aggregate_request(duplicate)
+
+
+def test_full_batch_metadata_requires_successful_run_and_four_digest_bound_artifacts() -> None:
+    run = {
+        "id": 4321,
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": "a" * 40,
+        "head_branch": "work/next-stage-observatory",
+        "workflow_id": 7,
+    }
+    workflow = {"id": 7, "path": ".github/workflows/v14-layout-million-certification.yml"}
+    artifacts = [
+        {
+            "id": index,
+            "name": f"v14-layout-million-{os_name}-r{repeat}",
+            "expired": False,
+            "digest": "sha256:" + str(index).zfill(64),
+        }
+        for index, (os_name, repeat) in enumerate(
+            (
+                (os_name, repeat)
+                for os_name in ("ubuntu-latest", "windows-latest")
+                for repeat in (1, 2)
+            ),
+            start=1,
+        )
+    ]
+    artifacts.append(
+        {
+            "id": 99,
+            "name": "v14-layout-million-summary",
+            "expired": False,
+            "digest": "sha256:" + "f" * 64,
+        }
+    )
+    report_artifacts, summary_artifact = validate_full_batch_run_metadata(
+        run,
+        workflow,
+        artifacts,
+        run_id="4321",
+        source_sha="a" * 40,
+        expected_source_sha="a" * 40,
+    )
+    assert len(report_artifacts) == 4
+    assert summary_artifact["name"] == "v14-layout-million-summary"
+    with pytest.raises(ValueError, match="successful matching workflow"):
+        validate_full_batch_run_metadata(
+            {**run, "conclusion": "failure"},
+            workflow,
+            artifacts,
+            run_id="4321",
+            source_sha="a" * 40,
+            expected_source_sha="a" * 40,
+        )
+    with pytest.raises(ValueError, match="exactly four"):
+        validate_full_batch_run_metadata(
+            run,
+            workflow,
+            artifacts[:-2],
+            run_id="4321",
+            source_sha="a" * 40,
+            expected_source_sha="a" * 40,
+        )
+    with pytest.raises(ValueError, match="unexpected report artifact"):
+        validate_full_batch_run_metadata(
+            run,
+            workflow,
+            [
+                *artifacts,
+                {
+                    "id": 100,
+                    "name": "v14-layout-million-unexpected",
+                    "expired": False,
+                    "digest": "sha256:" + "e" * 64,
+                },
+            ],
+            run_id="4321",
+            source_sha="a" * 40,
+            expected_source_sha="a" * 40,
+        )
+    with pytest.raises(ValueError, match="successful matching workflow"):
+        validate_full_batch_run_metadata(
+            run,
+            workflow,
+            artifacts,
+            run_id="4321",
+            source_sha="a" * 40,
+            expected_source_sha="b" * 40,
+        )
+
+
+def test_artifact_second_request_has_no_token_and_redirect_is_not_followed_automatically() -> None:
+    request = _artifact_blob_request(
+        "https://release-assets.githubusercontent.com/signed/archive.zip"
+    )
+    assert request.get_header("Authorization") is None
+    assert request.get_header("Accept") == "application/octet-stream"
+    assert (
+        _NoRedirect().redirect_request(
+            request, None, 302, "Found", {}, "https://objects.githubusercontent.com/archive"
+        )
+        is None
+    )
+    with pytest.raises(ValueError, match="HTTPS"):
+        _artifact_blob_request("http://objects.githubusercontent.com/insecure")
+    with pytest.raises(ValueError, match="trusted HTTPS blob"):
+        _artifact_blob_request("https://attacker.example/steal")
+
+
+def test_authenticated_screen_api_redirect_fails_closed_without_second_host_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import urllib.error
+    import urllib.request
+
+    calls: list[urllib.request.Request] = []
+
+    class RedirectingOpener:
+        def open(self, request: urllib.request.Request, *, timeout: int) -> Any:
+            calls.append(request)
+            raise urllib.error.HTTPError(
+                request.full_url,
+                302,
+                "Found",
+                {"Location": "https://attacker.example/collect"},
+                None,
+            )
+
+    def build_opener(handler: Any) -> RedirectingOpener:
+        assert isinstance(handler, _NoRedirect)
+        return RedirectingOpener()
+
+    monkeypatch.setattr(urllib.request, "build_opener", build_opener)
+    with pytest.raises(urllib.error.HTTPError):
+        validate_pinned_screen_run_from_github(repository="owner/repo", token="secret-test-token")
+    assert len(calls) == 1
+    assert calls[0].full_url.startswith("https://api.github.com/repos/owner/repo/")
+    assert calls[0].get_header("Authorization") == "Bearer secret-test-token"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://api.github.com/repos/owner/repo",
+        "https://attacker.example/repos/owner/repo",
+        "https://user@api.github.com/repos/owner/repo",
+        "https://user:password@api.github.com/repos/owner/repo",
+        "https://api.github.com:444/repos/owner/repo",
+    ],
+)
+def test_authenticated_github_api_rejects_unsafe_authority_before_network(url: str) -> None:
+    with pytest.raises(ValueError, match="authenticated GitHub API"):
+        _github_json(url, "secret-test-token")
+
+
+def test_workflow_has_single_explicit_non_full_summarize_gate() -> None:
+    import re
+
+    workflow = (
+        Path(__file__).parents[1] / ".github/workflows/v14-layout-million-certification.yml"
+    ).read_text(encoding="utf-8")
+    match = re.search(
+        r"(?ms)^  summarize:\n(?P<body>.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+        workflow,
+    )
+    assert match is not None
+    conditions = re.findall(r"(?m)^    if: (.+)$", match.group("body"))
+    assert conditions == ["always() && inputs.mode != 'full-aggregate'"]
+
+
+def test_aggregation_rejects_failed_or_missing_gates() -> None:
+    reports = [
+        _report(
+            workload="resting",
+            identifiers="long",
+            codec="zstd-5",
+            platform=platform,
+            repetition=repetition,
+            mode="pilot",
+        )
+        for platform in ("Linux", "Windows")
+        for repetition in (1, 2)
+    ]
+    reports[0]["gates"] = {}
+    with pytest.raises(ValueError, match="failed or missing acceptance gates"):
+        aggregate_reports(reports, pilot=True)
