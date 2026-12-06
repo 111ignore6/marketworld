@@ -1,7 +1,7 @@
 {
   "schema": "marketworld-http-observation-benchmark-request-v1",
-  "request_id": "obs-overhead-20261206-122133-01",
-  "base_code_sha": "50d4f4aae3cac640444778f4ad8aa4979a6876f2",
+  "request_id": "obs-overhead-20261206-135519-e722c4",
+  "base_code_sha": "e722c497f24dd4ec0fb0833692b077c980846f9c",
   "requests_per_arm_per_pair": 500,
   "pairs": 3,
   "warmup_requests_per_arm": 20,
