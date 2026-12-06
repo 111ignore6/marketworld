@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA = "marketworld-http-observation-benchmark-v1"
+SCHEMA = "marketworld-http-observation-benchmark-v2"
 DEFAULT_REQUESTS = 500
 DEFAULT_PAIRS = 3
 DEFAULT_WARMUP = 20
@@ -36,6 +36,7 @@ MAX_TOTAL_REQUESTS = 100_000
 OBSERVATION_FILE_LIMIT_BYTES = 64 * 1024 * 1024
 OBSERVATION_MAX_RECORD_BYTES = 1024
 PATH = "/api/v1/protocol"
+CONTROL_PATH = "/__benchmark/request-observations/{operation}"
 
 
 def percentile(samples: Sequence[int], percent: float) -> int:
@@ -324,9 +325,24 @@ class _RSSSampler:
         self._thread.join(timeout=max(1.0, self.interval * 2))
 
 
-def _stop_worker(process: subprocess.Popen[bytes]) -> None:
+def _stop_worker(process: subprocess.Popen[bytes], port: int | None = None) -> None:
     if process.poll() is not None:
         return
+    if port is not None:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+        try:
+            connection.request("POST", "/__benchmark/shutdown")
+            response = connection.getresponse()
+            response.read()
+        except OSError:
+            pass
+        finally:
+            connection.close()
+        try:
+            process.wait(timeout=5)
+            return
+        except subprocess.TimeoutExpired:
+            pass
     try:
         process.terminate()
     except OSError:
@@ -352,12 +368,9 @@ def _wait_for_server(process: subprocess.Popen[bytes], host: str, port: int) -> 
         if process.poll() is not None:
             raise RuntimeError(f"server exited before ready (exit {process.returncode})")
         try:
-            connection = http.client.HTTPConnection(host, port, timeout=0.5)
-            connection.request("GET", "/health")
-            response = connection.getresponse()
-            response.read()
-            connection.close()
-            if response.status == 200:
+            # A TCP connect avoids generating an HTTP request that would enter
+            # the observation stream before the measured warm-up boundary.
+            with socket.create_connection((host, port), timeout=0.5):
                 return
         except OSError:
             pass
@@ -371,18 +384,51 @@ def _free_loopback_port() -> int:
         return int(listener.getsockname()[1])
 
 
-def _worker(port: int, observation_file: Path | None) -> None:
+def _worker(port: int, observation_file: Path | None, observation_mode: str) -> None:
     import asyncio
 
     import uvicorn
+    from fastapi import HTTPException, Request
 
     from marketworld.api.app import create_app
     from marketworld.participants.service import RunManager
 
+    app = create_app(
+        RunManager(), request_observations_path=observation_file,
+        request_observations_mode=observation_mode,
+    )
+    if observation_file is not None:
+        @app.post(CONTROL_PATH, include_in_schema=False)
+        async def observation_control(operation: str, request: Request) -> dict[str, int]:
+            request.scope["marketworld_observation_exclude"] = True
+            if operation not in {"reset", "flush"}:
+                raise HTTPException(status_code=404)
+            if observation_mode == "batched":
+                writer = app.state.request_observation_writer
+                try:
+                    if operation == "reset":
+                        return await asyncio.to_thread(writer.reset)
+                    return await asyncio.to_thread(writer.flush)
+                except (RuntimeError, TimeoutError) as exc:
+                    raise HTTPException(
+                        status_code=503, detail="observation writer unavailable",
+                    ) from exc
+            if operation == "reset":
+                observation_file.write_bytes(b"")
+            return {"written": _count_jsonl_records(observation_file)[0], "dropped": 0}
+
+    server: Any = None
+
+    @app.post("/__benchmark/shutdown", include_in_schema=False)
+    async def benchmark_shutdown(request: Request) -> dict[str, str]:
+        request.scope["marketworld_observation_exclude"] = True
+        server.should_exit = True
+        return {"status": "shutting_down"}
+
     server = uvicorn.Server(uvicorn.Config(
-        create_app(RunManager(), request_observations_path=observation_file),
-        host="127.0.0.1", port=port, log_level="critical", access_log=False,
-        lifespan="off",
+        app,
+        host="127.0.0.1", port=port, log_level="warning", access_log=False,
+        lifespan="on",
     ))
 
     async def serve() -> None:
@@ -392,12 +438,12 @@ def _worker(port: int, observation_file: Path | None) -> None:
 
 
 def _start_worker(
-    enabled: bool, output_dir: Path,
+    enabled: bool, output_dir: Path, observation_mode: str = "synchronous",
 ) -> tuple[subprocess.Popen[bytes], int, Path | None, Path]:
     port = _free_loopback_port()
     observations = output_dir / "requests.jsonl" if enabled else None
     command = [sys.executable, "-m", "marketworld.benchmarks.request_observations", "worker",
-               "--port", str(port)]
+               "--port", str(port), "--observation-mode", observation_mode]
     if observations is not None:
         command.extend(["--observations-file", str(observations)])
     log_path = output_dir / "server.log"
@@ -408,15 +454,28 @@ def _start_worker(
         )
     try:
         _wait_for_server(process, "127.0.0.1", port)
-        if observations is not None:
-            if not _wait_for_observation_lines(observations, 1):
-                raise RuntimeError("readiness observation did not flush; refusing to measure")
-            # The probe is infrastructure, not workload or warm-up.
-            observations.write_bytes(b"")
     except BaseException as original_error:
         _stop_worker_preserving_error(process, original_error)
         raise
     return process, port, observations, log_path
+
+
+def _observation_control(
+    connection: http.client.HTTPConnection, operation: str,
+) -> dict[str, int]:
+    connection.request("POST", f"/__benchmark/request-observations/{operation}")
+    response = connection.getresponse()
+    body = response.read()
+    if response.status != 200:
+        raise RuntimeError(
+            f"observation {operation} control failed with HTTP {response.status}"
+        )
+    value = json.loads(body)
+    if not isinstance(value, dict) or any(
+        isinstance(item, bool) or not isinstance(item, int) for item in value.values()
+    ):
+        raise RuntimeError("observation control returned invalid counters")
+    return value
 
 
 def _request(connection: http.client.HTTPConnection) -> tuple[int, bytes, int]:
@@ -431,13 +490,15 @@ def _request(connection: http.client.HTTPConnection) -> tuple[int, bytes, int]:
 def _execute_arm(
     *, enabled: bool, run_id: str, run_dir: Path, block_id: str, order: int,
     requests: int, warmup: int, output_root: Path, sample_interval: float,
-    identity: dict[str, Any],
+    identity: dict[str, Any], observation_mode: str = "synchronous",
 ) -> dict[str, Any]:
     arm = "on" if enabled else "off"
     run_started_utc = datetime.now(UTC).isoformat()
     ram_total, ram_available = _memory_bytes()
     disk_free = shutil.disk_usage(output_root).free
-    process, port, observation_file, server_log = _start_worker(enabled, run_dir)
+    process, port, observation_file, server_log = _start_worker(
+        enabled, run_dir, observation_mode,
+    )
     latencies: list[int] = []
     status_counts: dict[str, int] = {}
     status_sequence: list[int] = []
@@ -454,9 +515,7 @@ def _execute_arm(
             warmup_response_bytes += len(body)
         # Warm-up is excluded from observed output and measurement.
         if observation_file is not None:
-            if not _wait_for_observation_lines(observation_file, warmup):
-                raise RuntimeError("warmup observations did not flush; refusing to measure")
-            observation_file.write_bytes(b"")
+            _observation_control(connection, "reset")
         cpu_before, rss_before = _process_stats(process.pid)
         started = time.perf_counter_ns()
         with _RSSSampler(process.pid, sample_interval) as sampler:
@@ -478,18 +537,22 @@ def _execute_arm(
         if rss_after is not None:
             sample_rss.append(rss_after)
         flush_started = time.perf_counter_ns()
-        observation_flush_complete = (
-            _wait_for_observation_lines(observation_file, requests)
-            if observation_file is not None else True
+        observation_stats = (
+            _observation_control(connection, "flush") if observation_file is not None else {}
         )
         observation_flush_tail_ns = time.perf_counter_ns() - flush_started
+        observation_flush_complete = observation_file is None or (
+            observation_stats.get("written", -1) >= 0
+            and observation_stats.get("dropped", 0) == 0
+            and observation_stats.get("shutdown_inflight_unknown", 0) == 0
+        )
     except BaseException as original_error:
         connection.close()
         _stop_worker_preserving_error(process, original_error)
         raise
     else:
         connection.close()
-        _stop_worker(process)
+        _stop_worker(process, port=port)
 
     record_bytes = (
         observation_file.stat().st_size
@@ -544,6 +607,7 @@ def _execute_arm(
         "instrumentation": {
             "observations_enabled": enabled, "cpu_profiler": False,
             "tracemalloc": False, "rss_sampler_interval_ms": sample_interval * 1000,
+            "observation_writer_mode": observation_mode if enabled else "disabled",
         },
         "observations": {
             "latency_ns": latencies,
@@ -581,6 +645,10 @@ def _execute_arm(
             "observation_samples_expected": requests if enabled else 0,
             "observation_samples_written": observed_records,
             "observation_samples_dropped": samples_dropped,
+            "observation_drop_counts": {
+                key: value for key, value in observation_stats.items()
+                if key not in {"accepted", "written"} and value
+            },
             "observation_partial_tail_bytes": partial_tail_bytes,
             "observation_file_limit_bytes": observation_file_limit_bytes,
             "observation_drop_reason": drop_reason,
@@ -614,7 +682,7 @@ def _execute_arm(
 def run_benchmark(
     output_dir: Path, *, requests: int = DEFAULT_REQUESTS, pairs: int = DEFAULT_PAIRS,
     warmup: int = DEFAULT_WARMUP, seed: int = 20261206,
-    sample_interval_ms: int = 250,
+    sample_interval_ms: int = 250, observation_mode: str = "batched",
 ) -> dict[str, Any]:
     if not 1 <= requests <= MAX_REQUESTS:
         raise ValueError(f"requests must be in [1, {MAX_REQUESTS}]")
@@ -627,6 +695,8 @@ def run_benchmark(
         raise ValueError(f"total requests including warmup exceed safety cap {MAX_TOTAL_REQUESTS}")
     if not 50 <= sample_interval_ms <= 5_000:
         raise ValueError("RSS sample interval must be in [50, 5000] ms")
+    if observation_mode not in {"synchronous", "batched"}:
+        raise ValueError("observation_mode must be 'synchronous' or 'batched'")
     if output_dir.exists() and any(output_dir.iterdir()):
         raise ValueError("output directory must be new or empty; existing data is preserved")
     identity = _require_formal_identity()
@@ -646,6 +716,7 @@ def run_benchmark(
                     block_id=block_id, order=arm_order, requests=requests,
                     warmup=warmup, output_root=output_dir,
                     sample_interval=sample_interval_ms / 1000, identity=identity,
+                    observation_mode=observation_mode,
                 )
             except Exception as exc:
                 run = {
@@ -701,6 +772,7 @@ def run_benchmark(
             ),
             "request_path": PATH, "pairs": pairs, "requests_per_arm_per_pair": requests,
             "warmup_requests_per_arm": warmup, "randomization_seed": seed,
+            "observation_writer_mode": observation_mode,
             "pair_orders": [list(order) for order in orders],
             "limitations": [
                 "loopback HTTP/1.1 sequential keep-alive; no remote network or concurrency",
@@ -730,22 +802,30 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     run.add_argument("--warmup", type=int, default=DEFAULT_WARMUP)
     run.add_argument("--seed", type=int, default=20261206)
     run.add_argument("--rss-sample-interval-ms", type=int, default=250)
+    run.add_argument(
+        "--observation-mode", choices=("synchronous", "batched"),
+        default="batched",
+        help="writer used by the enabled arm; select synchronous to reproduce the old baseline",
+    )
     worker = subparsers.add_parser("worker", help=argparse.SUPPRESS)
     worker.add_argument("--port", type=int, required=True)
     worker.add_argument("--observations-file", type=Path)
+    worker.add_argument("--observation-mode", choices=("synchronous", "batched"),
+                        default="synchronous")
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     if args.command == "worker":
-        _worker(args.port, args.observations_file)
+        _worker(args.port, args.observations_file, args.observation_mode)
         return 0
     try:
         result = run_benchmark(
             args.output_dir, requests=args.requests, pairs=args.pairs,
             warmup=args.warmup, seed=args.seed,
             sample_interval_ms=args.rss_sample_interval_ms,
+            observation_mode=args.observation_mode,
         )
     except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
         print(f"marketworld-request-observations: {exc}", file=sys.stderr)

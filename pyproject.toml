@@ -51,6 +51,7 @@ packages = ["src/marketworld"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["integration: starts a real local service or subprocess"]
 
 [tool.ruff]
 line-length = 100

@@ -44,15 +44,15 @@ def test_request_observations_are_opt_in_and_exclude_request_contents(tmp_path) 
     _, manager, buyer_token, _ = make_client()
     assert not output.exists()
 
-    client = TestClient(create_app(
+    with TestClient(create_app(
         manager,
         request_observations_path=output,
-    ))
-    response = client.get(
-        "/api/v1/runs/run-api/observation?secret=query-value",
-        headers=auth(buyer_token),
-    )
-    unauthorized = client.get("/api/v1/runs/run-api/observation")
+    )) as client:
+        response = client.get(
+            "/api/v1/runs/run-api/observation?secret=query-value",
+            headers=auth(buyer_token),
+        )
+        unauthorized = client.get("/api/v1/runs/run-api/observation")
 
     assert response.status_code == 200
     assert unauthorized.status_code == 401
@@ -72,13 +72,13 @@ def test_request_observations_are_opt_in_and_exclude_request_contents(tmp_path) 
 
 def test_request_observation_concurrent_lines_are_complete(tmp_path) -> None:
     output = tmp_path / "requests.jsonl"
-    client = TestClient(create_app(RunManager(), request_observations_path=output))
+    with TestClient(create_app(RunManager(), request_observations_path=output)) as client:
 
-    def request_protocol() -> int:
-        return client.get("/api/v1/protocol").status_code
+        def request_protocol() -> int:
+            return client.get("/api/v1/protocol").status_code
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        statuses = list(pool.map(lambda _: request_protocol(), range(12)))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            statuses = list(pool.map(lambda _: request_protocol(), range(12)))
 
     rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
     assert statuses == [200] * 12
@@ -92,7 +92,8 @@ def test_request_observation_write_failure_does_not_change_http_response(
     blocked_parent = tmp_path / "file"
     blocked_parent.write_text("not a directory", encoding="utf-8")
     client = TestClient(create_app(
-        RunManager(), request_observations_path=blocked_parent / "requests.jsonl"
+        RunManager(), request_observations_path=blocked_parent / "requests.jsonl",
+        request_observations_mode="synchronous",
     ))
 
     response = client.get("/api/v1/protocol")
@@ -113,7 +114,8 @@ def test_request_observation_executor_submit_failure_does_not_change_response(
 
     monkeypatch.setattr(observations, "_WRITER_EXECUTOR", BrokenExecutor())
     client = TestClient(create_app(
-        RunManager(), request_observations_path=tmp_path / "requests.jsonl"
+        RunManager(), request_observations_path=tmp_path / "requests.jsonl",
+        request_observations_mode="synchronous",
     ))
 
     response = client.get("/api/v1/protocol")
@@ -135,7 +137,10 @@ def test_request_observation_marks_unhandled_api_error_status_unknown(
 
     monkeypatch.setattr(manager, "observation", unexpected_error)
     client = TestClient(
-        create_app(manager, request_observations_path=output),
+        create_app(
+            manager, request_observations_path=output,
+            request_observations_mode="synchronous",
+        ),
         raise_server_exceptions=False,
     )
 

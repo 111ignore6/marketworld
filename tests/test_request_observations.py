@@ -4,8 +4,14 @@ import multiprocessing
 import threading
 from pathlib import Path
 
+import pytest
+
 import marketworld.api.request_observations as observations
-from marketworld.api.request_observations import RequestObservationMiddleware
+from marketworld.api.request_observations import (
+    BoundedObservationWriter,
+    RequestObservationMiddleware,
+    SynchronousRequestObservationMiddleware,
+)
 
 
 async def _unused_app(scope, receive, send) -> None:
@@ -29,10 +35,36 @@ async def _stream_fails_after_start(scope, receive, send) -> None:
     raise RuntimeError("stream failed after response start")
 
 
+async def _lifespan_app(scope, receive, send) -> None:
+    del scope
+    assert (await receive())["type"] == "lifespan.startup"
+    await send({"type": "lifespan.startup.complete"})
+    assert (await receive())["type"] == "lifespan.shutdown"
+    await send({"type": "lifespan.shutdown.complete"})
+
+
 def _append_from_process(path: str, count: int) -> None:
-    middleware = RequestObservationMiddleware(_unused_app, Path(path))
+    writer = BoundedObservationWriter(Path(path))
     for index in range(count):
-        middleware._append({"process_record": index, "outcome": "success"})
+        writer.enqueue({"process_record": index, "outcome": "success"})
+    result = writer.close()
+    assert result["written"] == count
+
+
+def _run_request(middleware: RequestObservationMiddleware) -> list[dict[str, object]]:
+    sent: list[dict[str, object]] = []
+
+    async def run() -> None:
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        await middleware({"type": "http", "method": "GET"}, receive, send)
+
+    asyncio.run(run())
+    return sent
 
 
 def test_request_observation_cross_process_appends_are_complete(tmp_path) -> None:
@@ -55,108 +87,128 @@ def test_request_observation_cross_process_appends_are_complete(tmp_path) -> Non
 def test_request_observation_respects_file_size_limit(tmp_path, monkeypatch) -> None:
     output = tmp_path / "requests.jsonl"
     monkeypatch.setattr(observations, "MAX_FILE_BYTES", 1)
-    client_app = observations.RequestObservationMiddleware(_unused_app, output)
-    client_app._append({"sample": "small"})
+    writer = BoundedObservationWriter(output)
+    writer.enqueue({"sample": "small"})
+
+    result = writer.close()
 
     assert output.exists()
     assert output.stat().st_size == 0
+    assert result["file_limit"] == 1
+    assert result["dropped"] == 1
 
 
-def test_request_observation_drops_when_bounded_writer_is_saturated(tmp_path) -> None:
+def test_request_observation_queue_is_bounded_and_drops_are_counted(tmp_path, monkeypatch) -> None:
     output = tmp_path / "requests.jsonl"
-    middleware = RequestObservationMiddleware(_protocol_response, output)
-    held_slots = []
-    for _ in range(observations.MAX_CONCURRENT_WRITES):
-        assert observations._WRITER_SLOTS.acquire(blocking=False)
-        held_slots.append(True)
-    sent = []
+    monkeypatch.setattr(observations, "MAX_QUEUE_RECORDS", 1)
+    writer = BoundedObservationWriter(output)
+    batch_started = threading.Event()
+    release_batch = threading.Event()
+    append_batch = writer._append_batch
 
-    async def run_request() -> None:
-        async def receive():
-            return {"type": "http.request", "body": b"", "more_body": False}
+    def block_first_batch(batch: list[bytes]) -> None:
+        batch_started.set()
+        release_batch.wait(timeout=5)
+        append_batch(batch)
 
-        async def send(message):
-            sent.append(message)
+    writer._append_batch = block_first_batch
+    writer.enqueue({"sample": 1})
+    assert batch_started.wait(2)
+    writer.enqueue({"sample": 2})
+    writer.enqueue({"sample": 3})
+    assert writer.snapshot()["queue_full"] == 1
+    release_batch.set()
 
-        await middleware({"type": "http", "method": "GET"}, receive, send)
+    result = writer.close()
 
-    try:
-        asyncio.run(run_request())
-    finally:
-        for _ in held_slots:
-            observations._WRITER_SLOTS.release()
+    assert result["written"] == 2
+    assert result["dropped"] == 1
+    assert result["queue_full"] == 1
+
+
+def test_shutdown_timeout_reports_queued_drop_and_inflight_unknown(tmp_path) -> None:
+    writer = BoundedObservationWriter(tmp_path / "requests.jsonl")
+    append_started = threading.Event()
+    release_append = threading.Event()
+
+    def stalled_append(_batch: list[bytes]) -> None:
+        append_started.set()
+        release_append.wait(timeout=5)
+
+    writer._append_batch = stalled_append
+    writer.enqueue({"sample": 1})
+    assert append_started.wait(2)
+    writer.enqueue({"sample": 2})
+
+    result = writer.close(timeout=0.02)
+    release_append.set()
+    assert writer._stopped.wait(2)
+
+    assert result["shutdown_timeout"] == 1
+    assert result["shutdown_inflight_unknown"] == 1
+    assert result["dropped"] == 1
+
+
+def test_writer_thread_start_failure_is_counted_without_raising(tmp_path, monkeypatch) -> None:
+    def fail_start(_thread) -> None:
+        raise RuntimeError("private thread failure")
+
+    monkeypatch.setattr(threading.Thread, "start", fail_start)
+    middleware = RequestObservationMiddleware(
+        _protocol_response, tmp_path / "requests.jsonl",
+    )
+
+    sent = _run_request(middleware)
+    result = middleware.writer.close()
 
     assert sent[0]["status"] == 200
-    assert not output.exists()
+    assert result["writer_start_error"] == 1
+    assert result["dropped"] == 1
+    assert result["accepted"] == 0
+
+
+def test_control_thread_start_failure_is_counted_and_reported(tmp_path, monkeypatch) -> None:
+    def fail_start(_thread) -> None:
+        raise RuntimeError("private thread failure")
+
+    monkeypatch.setattr(threading.Thread, "start", fail_start)
+    writer = BoundedObservationWriter(tmp_path / "requests.jsonl")
+
+    try:
+        writer.reset()
+    except RuntimeError as exc:
+        assert str(exc) == "observation writer could not start"
+    else:
+        raise AssertionError("reset must fail when its writer cannot start")
+    result = writer.close()
+
+    assert result["writer_start_error"] == 1
+    assert result["dropped"] == 0
+
+
+def test_enqueue_after_close_is_classified_separately(tmp_path) -> None:
+    writer = BoundedObservationWriter(tmp_path / "requests.jsonl")
+    writer.close()
+
+    writer.enqueue({"sample": 1})
+    result = writer.snapshot()
+
+    assert result["post_close_rejected"] == 1
+    assert result["shutdown_timeout"] == 0
+    assert result["dropped"] == 1
 
 
 def test_middleware_instances_share_the_same_path_lock(tmp_path) -> None:
     path = tmp_path / "requests.jsonl"
-    first = RequestObservationMiddleware(_unused_app, path)
-    second = RequestObservationMiddleware(_unused_app, path.parent / "." / path.name)
+    first = BoundedObservationWriter(path)
+    second = BoundedObservationWriter(path.parent / "." / path.name)
 
     assert first._file_lock is second._file_lock
+    first.close()
+    second.close()
 
 
-def test_writer_slot_is_held_until_thread_finishes_after_repeated_cancel(tmp_path) -> None:
-    output = tmp_path / "requests.jsonl"
-    middleware = RequestObservationMiddleware(_protocol_response, output)
-    release_writer = threading.Event()
-    all_writers_started = threading.Event()
-    writer_count = 0
-    count_lock = threading.Lock()
-
-    def blocking_append(_record) -> None:
-        nonlocal writer_count
-        with count_lock:
-            writer_count += 1
-            if writer_count == observations.MAX_CONCURRENT_WRITES:
-                all_writers_started.set()
-        release_writer.wait(timeout=5)
-
-    middleware._append = blocking_append
-    sent = []
-
-    async def run_many() -> None:
-        async def receive():
-            return {"type": "http.request", "body": b"", "more_body": False}
-
-        async def send(message):
-            sent.append(message)
-
-        scope = {"type": "http", "method": "GET"}
-        requests = [
-            asyncio.create_task(middleware(scope, receive, send))
-            for _ in range(observations.MAX_CONCURRENT_WRITES)
-        ]
-        assert await asyncio.to_thread(all_writers_started.wait, 2)
-        assert observations._WRITER_SLOTS._value == 0
-
-        for request in requests:
-            request.cancel()
-            request.cancel()
-        await asyncio.gather(*requests, return_exceptions=True)
-
-        # Repeated cancellation of request tasks must not return writer slots.
-        assert observations._WRITER_SLOTS._value == 0
-        await middleware(scope, receive, send)
-        assert writer_count == observations.MAX_CONCURRENT_WRITES
-        release_writer.set()
-        for _ in range(100):
-            if observations._WRITER_SLOTS._value == observations.MAX_CONCURRENT_WRITES:
-                break
-            await asyncio.sleep(0.01)
-        assert observations._WRITER_SLOTS._value == observations.MAX_CONCURRENT_WRITES
-
-    try:
-        asyncio.run(run_many())
-    finally:
-        release_writer.set()
-
-    assert sent
-
-
-def test_request_observation_records_cancellation_without_response(tmp_path) -> None:
+def test_request_cancellation_is_recorded_before_propagating(tmp_path) -> None:
     output = tmp_path / "requests.jsonl"
     middleware = RequestObservationMiddleware(_cancelled_app, output)
 
@@ -176,7 +228,9 @@ def test_request_observation_records_cancellation_without_response(tmp_path) -> 
     else:
         raise AssertionError("request cancellation should propagate")
 
+    middleware.writer.flush()
     record = json.loads(output.read_text(encoding="utf-8"))
+    middleware.writer.close()
     assert record["outcome"] == "cancelled"
     assert record["status_code"] is None
     assert record["response_completed"] is False
@@ -202,21 +256,52 @@ def test_stream_exception_after_200_start_is_failed_and_incomplete(tmp_path) -> 
     else:
         raise AssertionError("stream error should propagate")
 
+    middleware.writer.flush()
     record = json.loads(output.read_text(encoding="utf-8"))
+    middleware.writer.close()
     assert record["status_code"] == 200
     assert record["outcome"] == "failed"
     assert record["response_completed"] is False
 
 
-def test_writer_non_oserror_does_not_change_asgi_response(tmp_path, caplog) -> None:
+def test_writer_failure_does_not_change_http_response(tmp_path, caplog) -> None:
+    blocked_parent = tmp_path / "file"
+    blocked_parent.write_text("not a directory", encoding="utf-8")
+    middleware = RequestObservationMiddleware(
+        _protocol_response, blocked_parent / "requests.jsonl",
+    )
+
+    sent = _run_request(middleware)
+    result = middleware.writer.flush()
+    middleware.writer.close()
+
+    assert sent[0]["status"] == 200
+    assert result["write_error"] == 1
+    assert result["dropped"] == 1
+    assert "Request observation append failed" in caplog.text
+    assert "not a directory" not in caplog.text
+
+
+def test_reset_is_a_flush_barrier_and_starts_a_clean_measurement_window(tmp_path) -> None:
     output = tmp_path / "requests.jsonl"
-    middleware = RequestObservationMiddleware(_protocol_response, output)
+    writer = BoundedObservationWriter(output)
+    writer.enqueue({"sample": "warmup"})
+
+    assert writer.reset()["written"] == 0
+    assert output.read_bytes() == b""
+    writer.enqueue({"sample": "measured"})
+    assert writer.flush()["written"] == 1
+    result = writer.close()
+
+    assert result["accepted"] == 1
+    assert result["written"] == 1
+    assert len(output.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_synchronous_baseline_still_writes_each_request(tmp_path) -> None:
+    output = tmp_path / "requests.jsonl"
+    middleware = SynchronousRequestObservationMiddleware(_protocol_response, output)
     sent = []
-
-    def broken_writer(_record) -> None:
-        raise RuntimeError("private writer failure")
-
-    middleware._append = broken_writer
 
     async def run_request() -> None:
         async def receive():
@@ -230,6 +315,71 @@ def test_writer_non_oserror_does_not_change_asgi_response(tmp_path, caplog) -> N
     asyncio.run(run_request())
 
     assert sent[0]["status"] == 200
-    assert "Request observation append failed" in caplog.text
-    assert "private writer failure" not in caplog.text
-    assert observations._WRITER_SLOTS._value == observations.MAX_CONCURRENT_WRITES
+    assert len(output.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_asgi_lifespan_shutdown_closes_writer_before_completion(tmp_path) -> None:
+    middleware = RequestObservationMiddleware(
+        _lifespan_app, tmp_path / "requests.jsonl",
+    )
+    events = iter((
+        {"type": "lifespan.startup"},
+        {"type": "lifespan.shutdown"},
+    ))
+    sent = []
+
+    async def run_lifespan() -> None:
+        async def receive():
+            return next(events)
+
+        async def send(message):
+            sent.append((message, middleware.writer._accepting))
+
+        await middleware({"type": "lifespan"}, receive, send)
+
+    asyncio.run(run_lifespan())
+
+    assert sent == [
+        ({"type": "lifespan.startup.complete"}, True),
+        ({"type": "lifespan.shutdown.complete"}, False),
+    ]
+
+
+@pytest.mark.integration
+def test_benchmark_worker_reset_flush_and_lifespan_drain(tmp_path) -> None:
+    import http.client
+
+    from marketworld.benchmarks.request_observations import (
+        _observation_control,
+        _start_worker,
+        _stop_worker,
+    )
+
+    run_dir = tmp_path / "batched-worker"
+    run_dir.mkdir()
+    process, port, output, _ = _start_worker(True, run_dir, "batched")
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        for _ in range(3):
+            connection.request("GET", "/api/v1/protocol")
+            response = connection.getresponse()
+            assert response.status == 200
+            response.read()
+        reset_stats = _observation_control(connection, "reset")
+        assert reset_stats["written"] == 0
+        for _ in range(5):
+            connection.request("GET", "/api/v1/protocol")
+            response = connection.getresponse()
+            assert response.status == 200
+            response.read()
+        flush_stats = _observation_control(connection, "flush")
+        assert flush_stats["written"] == 5
+        assert flush_stats["dropped"] == 0
+    finally:
+        connection.close()
+        _stop_worker(process, port=port)
+
+    assert output is not None
+    rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 5
+    assert all(row["route"] == "/api/v1/protocol" for row in rows)

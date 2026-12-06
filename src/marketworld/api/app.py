@@ -26,7 +26,11 @@ from marketworld.api.local_control import (
     create_local_control_router,
 )
 from marketworld.api.local_run_backend import LocalRunBackend
-from marketworld.api.request_observations import RequestObservationMiddleware
+from marketworld.api.request_observations import (
+    BoundedObservationWriter,
+    RequestObservationMiddleware,
+    SynchronousRequestObservationMiddleware,
+)
 from marketworld.api.schemas import (
     ActionReceiptResponse,
     ApiError,
@@ -196,6 +200,7 @@ def create_app(
     action_group_size: int = 32, action_wait_seconds: float = 0.0,
     async_action_wait: bool = True, experimental_wal: bool = False,
     request_observations_path: Path | None = None,
+    request_observations_mode: str = "batched",
 ) -> FastAPI:
     """V10 is the sole deployed backend; manager injection is a test seam."""
     if sum((manager is not None, v10_path is not None, local_control_backend is not None)) > 1:
@@ -209,6 +214,8 @@ def create_app(
         raise ValueError("local preview does not accept an operator bearer token")
     if manager is None and v10_path is None and local_control_backend is None:
         v10_path = Path(os.getenv("MARKETWORLD_DATABASE_PATH", "runtime/marketworld.sqlite3"))
+    if request_observations_mode not in {"batched", "synchronous"}:
+        raise ValueError("request_observations_mode must be 'batched' or 'synchronous'")
 
     if v10_path is not None and operator_token is None:
         operator_token = os.getenv("MARKETWORLD_OPERATOR_TOKEN")
@@ -703,7 +710,12 @@ def create_app(
         if configured_path:
             observation_path = Path(configured_path)
     if observation_path is not None:
-        app.add_middleware(RequestObservationMiddleware, path=observation_path)
+        if request_observations_mode == "batched":
+            writer = BoundedObservationWriter(observation_path)
+            app.state.request_observation_writer = writer
+            app.add_middleware(RequestObservationMiddleware, path=observation_path, writer=writer)
+        else:
+            app.add_middleware(SynchronousRequestObservationMiddleware, path=observation_path)
 
     return app
 

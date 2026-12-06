@@ -139,7 +139,7 @@ To compare opt-in HTTP request observation overhead, use the real Uvicorn loopba
 python -m marketworld.benchmarks.request_observations run --output-dir runtime/request-observations --requests 500 --pairs 3
 ```
 
-It runs low-load, sequential `/api/v1/protocol` requests in balanced paired orders and writes raw per-run JSON plus a summary. Results do not represent remote network or concurrent production traffic; current resource limits and evidence boundaries are in [the HTTP observations benchmark note](docs/http-request-observations-benchmark.md). The command is opt-in and is not run by tests.
+It runs low-load, sequential `/api/v1/protocol` requests in balanced paired orders with the bounded batch writer enabled, and writes raw per-run JSON plus a summary. Pass `--observation-mode synchronous` to reproduce the preserved per-request-wait baseline for an equivalent control run in a new output directory. Results do not represent remote network or concurrent production traffic; current resource limits and evidence boundaries are in [the HTTP observations benchmark note](docs/http-request-observations-benchmark.md). The command is opt-in and performance measurements are not run by tests.
 
 ```bash
 python -m marketworld.benchmarks.checkpoints --pairs 50000

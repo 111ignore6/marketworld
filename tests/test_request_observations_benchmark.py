@@ -230,6 +230,7 @@ def test_cleanup_failure_adds_safe_note_without_replacing_original() -> None:
     ]
 
 
+@pytest.mark.integration
 def test_real_loopback_observation_worker_smoke(tmp_path) -> None:
     import http.client
     import json
