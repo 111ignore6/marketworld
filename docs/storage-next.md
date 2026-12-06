@@ -1670,7 +1670,7 @@ Overall paired means, default → `lab-reservation-history-v1`:
 
 | Metric | Default | Lab | Paired change |
 |---|---:|---:|---:|
-| Reduction vs V8 | 80.536% | 84.332% | +3.795 pp |
+| Reduction vs V8 | 80.536% | 84.332% | +3.795 pp* |
 | File-family bytes | 10,267,648 B | 7,766,426 B | −2,501,222 B |
 | Actions/s | 6,716.0 | 6,642.1 | Mean delta −73.9; median delta −5.1 |
 | Trades/s | 1,554.1 | 1,528.5 | Includes zero-fill observations |
@@ -1684,9 +1684,12 @@ Overall paired means, default → `lab-reservation-history-v1`:
 | Sampled workspace | 72.03 MiB | 69.89 MiB | — |
 | Cumulative logical Locator segment bytes | 1,408,428 B | 1,408,428 B | 0 per pair |
 
-The lab layout reached the 80% file-family threshold in 40/40 groups; default
-reached it in 26/40. Mean throughput fell slightly, while the median paired
-delta was −5.1 actions/s. By OS, mean deltas for Linux/Windows were −94.2/−53.5
+The 80% file-family pass count is determined from the median reduction across
+the two repetitions in each OS/configuration group: lab passed 40/40 groups
+and default passed 26/40. The `+3.795 pp*` overall reduction delta uses
+unrounded arm values; subtracting the displayed three-decimal values yields
+3.796 pp because of rounding. Mean throughput fell slightly, while the median
+paired delta was −5.1 actions/s. By OS, mean deltas for Linux/Windows were −94.2/−53.5
 actions/s, +6.28/+0.15 ms P95, +7.96/+7.89 ms P99, and −17.34/−19.12 MiB RSS.
 Worst-pair regressions were P95 +92.97 ms and P99 +159.32 ms in Linux
 short/matched/Zstd 19; write +3.612 s in Linux long/multi/Zstd 5; seal +2.407

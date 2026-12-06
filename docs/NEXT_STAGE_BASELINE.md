@@ -242,7 +242,7 @@ P95/P99 先在每个 observation 内计算，再对四个 observation 的分位�
 
 | 汇总指标 | V14 default | `lab-reservation-history-v1` | paired 变化 |
 |---|---:|---:|---:|
-| 相对 V8 文件族缩减 | 80.536% | 84.332% | +3.795 pp |
+| 相对 V8 文件族缩减 | 80.536% | 84.332% | +3.795 pp* |
 | 文件族大小 | 10,267,648 B | 7,766,426 B | −2,501,222 B |
 | Actions/s | 6,716.0 | 6,642.1 | 均值差 −73.9；差值中位数 −5.1 |
 | Trades/s | 1,554.1 | 1,528.5 | 包含零 fills 观测 |
@@ -256,7 +256,7 @@ P95/P99 先在每个 observation 内计算，再对四个 observation 的分位�
 | Sampled workspace | 72.03 MiB | 69.89 MiB | — |
 | 累计 Locator segment 逻辑字节 | 1,408,428 B | 1,408,428 B | 每 pair 相同，差值 0 |
 
-存储门槛在 lab 为 40/40 config groups 通过，default 为 26/40。整体吞吐均值略降，但配对差值中位数仅 −5.1 actions/s；Linux/Windows actions/s 平均配对差分别为 −94.2/−53.5。P95 平均配对差为 +6.28/+0.15 ms，P99 为 +7.96/+7.89 ms，RSS 为 −17.34/−19.12 MiB（Linux/Windows）。最差单 pair 回归：P95 +92.97 ms 与 P99 +159.32 ms，均为 Linux short/matched/Zstd 19；Write +3.612 s（Linux long/multi/Zstd 5）；Seal +2.407 s（Windows short/multi/Zstd 5）；restore +1.028 s（Windows long/matched/Zstd 5）。这些尾延迟回归需要在百万 finalist 阶段重点复核。
+存储门槛按每个 OS/config group 内两次重复的文件族缩减率中位数判定：lab 为 40/40 config groups 通过，default 为 26/40。表中 `+3.795 pp*` 以未舍入的两臂总体缩减率计算；展示值分别四舍五入到三位小数，直接相减会得到 3.796 pp。整体吞吐均值略降，但配对差值中位数仅 −5.1 actions/s；Linux/Windows actions/s 平均配对差分别为 −94.2/−53.5。P95 平均配对差为 +6.28/+0.15 ms，P99 为 +7.96/+7.89 ms，RSS 为 −17.34/−19.12 MiB（Linux/Windows）。最差单 pair 回归：P95 +92.97 ms 与 P99 +159.32 ms，均为 Linux short/matched/Zstd 19；Write +3.612 s（Linux long/multi/Zstd 5）；Seal +2.407 s（Windows short/multi/Zstd 5）；restore +1.028 s（Windows long/matched/Zstd 5）。这些尾延迟回归需要在百万 finalist 阶段重点复核。
 
 统计口径：80 pairs 对应 20 configs × 2 OS × 2 repeats。P50/P95/P99 在每份 certification report 内按 nearest-rank 算法计算，再在 pair 层汇总；不将原始 latency 样本池化后重算分位数。Actions/s 同时报告均值差与中位数差，以揭示跨平台方向差异。RSS 为 stage-worker peak 汇总。Workspace 为整个 workdir 每 100 ms 采样的逻辑文件长度高水位；它包含 reference/verify 文件及 sidecars，是空间下界，不是物理块分配。`locator_segment_bytes_written` 表示累计逻辑 segment bytes，未测量物理 device-write bytes，因此不能将其称为真实设备写入量或 Locator 写放大 I/O。
 
