@@ -1,6 +1,6 @@
 # HTTP request observations 开销基准
 
-状态：低负载 loopback harness 支持历史同步 writer 与有界批量 writer 的配对比较。批量 writer 已有单元覆盖，尚无候选吞吐实测或性能认证。
+状态：低负载 loopback harness 支持关闭观测、历史同步 writer 与有界批量 writer 的同提交三臂比较。批量 writer 尚无候选吞吐实测或性能认证。
 
 ## 测量对象和边界
 
@@ -10,9 +10,9 @@
 
 ## 配对与复现
 
-每个 block 的 on/off arm 使用新服务进程、相同路径、请求数、预热数、Python 环境和端点。AB/BA 顺序由固定 seed 随机化，并在 blocks 间尽量平衡。用 TCP connect 探测 readiness，不生成 HTTP 观测；warm-up 后通过同一 keep-alive 连接发送排除观测的 reset barrier，先排空再清空预热记录和计数。测量结束后仍使用该连接发送排除观测的 flush barrier，确保最终响应已入队且队列已完成写入。启动探测、连接建立、预热和 flush tail 均不计入测量延迟。服务通过 worker 内部 shutdown 路由退出，以运行 FastAPI/Uvicorn lifespan 并限时 drain writer。
+每个 block 的 off/synchronous/batched arm 使用新服务进程、相同路径、请求数、预热数、Python 环境和端点。固定性能 workflow 在同一个 runner 和 source commit 内运行全部三臂。三臂顺序从固定 seed 洗牌后循环轮换，使每个 arm 在 block 位置上尽可能平衡；marker schema 与触发路径保持不变。用 TCP connect 探测 readiness，不生成 HTTP 观测；warm-up 后的 reset barrier 有界等待预热记录完成后再清空，避免 warmup 延迟写入混入测量。测量结束的 flush barrier 有界等待请求完成入队/落盘，再要求 accepted、written 与预期请求数精确相等、drop 和未知在途数为零；同步 writer 以完整 JSONL 行数核对。启动探测、连接建立、预热和 flush tail 均不计入测量延迟。服务通过 worker 内部 shutdown 路由退出；报告记录 graceful shutdown、Uvicorn lifespan 完成证据及批量 writer close 计数。
 
-默认运行是 3 个配对 block，每个 arm 每 block 500 次测量请求与 20 次预热。默认总计 3,000 个测量请求；这是低负载初筛配置，单 arm 500 个样本的 P99 标为 `insufficient_tail_samples`。至少 10,000 个符合粒度的请求观测才可把 P99 用于候选比较；即便达到该数，独立配对 block 仍是系统间推断单位。该 CLI 对总请求数、每 arm 请求数、block 数和预热设置设硬上限，避免误触发无限负载。
+固定 workflow 使用 3 个三臂 block，每个 arm 每 block 500 次测量请求与 20 次预热，总计 4,680 个 HTTP 请求（含 warmup）。单 arm 500 个样本的 P99 标为 `insufficient_tail_samples`。至少 10,000 个符合粒度的请求观测才可把 P99 用于候选比较；即便达到该数，独立 block 仍是系统间推断单位。该 CLI 对总请求数、每 arm 请求数、block 数和预热设置设硬上限，避免误触发无限负载。
 
 ```powershell
 python -m marketworld.benchmarks.request_observations run `
@@ -20,7 +20,7 @@ python -m marketworld.benchmarks.request_observations run `
   --requests 500 --pairs 3 --warmup 20 --seed 20261206
 ```
 
-默认 `--observation-mode batched` 测量候选 writer。要复现旧实现的 on arm，使用同一参数和新输出目录运行 `--observation-mode synchronous`；两份 report 记录各自 writer mode 与代码身份，离线按同 seed 的 pair block 对照。正式计时仍要求干净 worktree；benchmark helper 的 integration smoke 由 pytest 默认运行，资源受限的本机轻测可用 `-m "not integration"` 排除。
+普通 CLI 仍保留旧的 off/on v2 报告和 `--observation-mode synchronous|batched` 用法。三臂对照通过 `--arms off synchronous batched` 启用，生成 v3 报告；每个 arm 都记录相同 source identity，report 记录实际顺序、响应一致性与 drain/drop 门禁。正式计时仍要求干净 worktree；benchmark helper 的 integration smoke 由 pytest 默认运行，资源受限的本机轻测可用 `-m "not integration"` 排除。
 
 指定目录必须是新目录或空目录。正式 benchmark 只允许干净 Git worktree；dirty 或无法读取 commit 时拒绝启动。每个 run 保存 `run.json` 和 `server.log`，顶层 `report.json` 汇集 pair 顺序、环境、代码身份和原始逐请求延迟。身份记录包含 commit、Python executable/version 及当前环境所有安装 distribution 的名称/版本和 SHA-256 指纹。不要把输出放进含原始证据的目录。
 

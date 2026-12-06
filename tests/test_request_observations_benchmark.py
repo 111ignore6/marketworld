@@ -1,4 +1,5 @@
 from collections import Counter
+from copy import deepcopy
 
 import pytest
 
@@ -7,14 +8,19 @@ from marketworld.benchmarks.request_observations import (
     MAX_TOTAL_REQUESTS,
     OBSERVATION_FILE_LIMIT_BYTES,
     _arm_drop_reason,
+    _compare_arm_group,
     _compare_pair,
     _count_jsonl_records,
     _cpu_percent_for_window,
     _drop_reason,
+    _flush_counts_complete,
     _start_worker,
     _stop_worker,
     _wait_for_observation_lines,
+    _writer_shutdown_counts_complete,
+    _writer_shutdown_summary,
     balanced_orders,
+    balanced_three_arm_orders,
     percentile,
     run_benchmark,
 )
@@ -31,6 +37,55 @@ def test_balanced_orders_are_reproducible_and_balanced() -> None:
     assert orders == balanced_orders(7, 41)
     counts = Counter(orders)
     assert abs(counts[("off", "on")] - counts[("on", "off")]) == 1
+
+
+def test_three_arm_orders_balance_each_arm_position() -> None:
+    orders = balanced_three_arm_orders(6, 41)
+    assert orders == balanced_three_arm_orders(6, 41)
+    assert Counter(order[position] for order in orders for position in range(3)) == {
+        "off": 6, "synchronous": 6, "batched": 6,
+    }
+
+
+def test_three_arm_gate_requires_matching_responses_and_all_arms() -> None:
+    run = {
+        "status": "completed",
+        "input": {"sha256": "input"},
+        "observations": {
+            "http_status_sequence": [200], "response_body_sha256": "body",
+            "response_body_bytes": 12,
+        },
+    }
+    arms = {name: deepcopy(run) for name in ("off", "synchronous", "batched")}
+    assert _compare_arm_group(arms) == ("valid", "responses matched across all arms")
+    arms["batched"]["observations"]["response_body_sha256"] = "different"
+    assert _compare_arm_group(arms)[0] == "invalid"
+    assert _compare_arm_group({"off": run})[0] == "incomplete"
+
+
+def test_flush_gate_requires_exact_accept_write_and_zero_unknown() -> None:
+    exact = {
+        "barrier_expected": 3, "barrier_complete": 1,
+        "accepted": 3, "written": 3, "dropped": 0,
+        "shutdown_inflight_unknown": 0,
+    }
+    assert _flush_counts_complete(exact, 3)
+    assert not _flush_counts_complete({**exact, "accepted": 2}, 3)
+    assert not _flush_counts_complete({**exact, "written": 2}, 3)
+    assert not _flush_counts_complete({**exact, "dropped": 1}, 3)
+    assert not _flush_counts_complete({**exact, "shutdown_inflight_unknown": 1}, 3)
+    assert _writer_shutdown_counts_complete(exact, 3)
+    assert not _writer_shutdown_counts_complete(None, 3)
+
+
+def test_shutdown_summary_parses_only_fixed_counter_payload() -> None:
+    assert _writer_shutdown_summary(
+        'unrelated private text\nRequest observation writer summary: '
+        '{"accepted": 3, "written": 3, "dropped": 0}\n'
+    ) == {"accepted": 3, "written": 3, "dropped": 0}
+    assert _writer_shutdown_summary(
+        'Request observation writer summary: {"unexpected": "private"}\n'
+    ) is None
 
 
 def test_benchmark_rejects_load_over_safety_cap(tmp_path) -> None:
@@ -50,6 +105,40 @@ def test_benchmark_preserves_nonempty_output_directory(tmp_path) -> None:
         run_benchmark(output, requests=1, pairs=1)
 
     assert original.read_text(encoding="utf-8") == "user data"
+
+
+def test_three_arm_report_is_incomplete_if_any_arm_is_incomplete(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(benchmark, "_require_formal_identity", lambda: {
+        "commit_sha": "abc", "branch": "task", "worktree_clean": True,
+    })
+
+    def fake_execute_arm(*, arm: str, run_id: str, block_id: str, **kwargs):
+        del kwargs
+        return {
+            "run_id": run_id,
+            "pair_block_id": block_id,
+            "arm": arm,
+            "status": "incomplete" if arm == "batched" else "completed",
+            "input": {"sha256": "same"},
+            "observations": {
+                "http_status_sequence": [200],
+                "response_body_sha256": "same",
+                "response_body_bytes": 10,
+            },
+        }
+
+    monkeypatch.setattr(benchmark, "_execute_arm", fake_execute_arm)
+    result = run_benchmark(
+        tmp_path / "incomplete-three-arm", requests=1, pairs=1, warmup=0,
+        arms=("off", "synchronous", "batched"),
+    )
+
+    assert result["status"] == "incomplete"
+    assert result["pair_validation"] == [{
+        "pair_block_id": "pair-01",
+        "status": "incomplete",
+        "reason": "one or more arms did not complete",
+    }]
 
 
 def test_total_request_limit_constant_is_conservative() -> None:

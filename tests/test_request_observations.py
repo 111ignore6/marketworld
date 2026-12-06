@@ -365,14 +365,19 @@ def test_benchmark_worker_reset_flush_and_lifespan_drain(tmp_path) -> None:
             response = connection.getresponse()
             assert response.status == 200
             response.read()
-        reset_stats = _observation_control(connection, "reset")
+        reset_stats = _observation_control(connection, "reset", expected=3)
         assert reset_stats["written"] == 0
+        assert reset_stats["barrier_expected"] == 3
+        assert reset_stats["barrier_complete"] == 1
         for _ in range(5):
             connection.request("GET", "/api/v1/protocol")
             response = connection.getresponse()
             assert response.status == 200
             response.read()
-        flush_stats = _observation_control(connection, "flush")
+        flush_stats = _observation_control(connection, "flush", expected=5)
+        assert flush_stats["barrier_expected"] == 5
+        assert flush_stats["barrier_complete"] == 1
+        assert flush_stats["accepted"] == 5
         assert flush_stats["written"] == 5
         assert flush_stats["dropped"] == 0
     finally:

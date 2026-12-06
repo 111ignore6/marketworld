@@ -11,6 +11,7 @@ import hashlib
 import http.client
 import importlib.metadata
 import json
+import logging
 import os
 import platform
 import random
@@ -29,6 +30,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 SCHEMA = "marketworld-http-observation-benchmark-v2"
+SCHEMA_THREE_ARM = "marketworld-http-observation-benchmark-v3"
 DEFAULT_REQUESTS = 500
 DEFAULT_PAIRS = 3
 DEFAULT_WARMUP = 20
@@ -39,6 +41,7 @@ OBSERVATION_FILE_LIMIT_BYTES = 64 * 1024 * 1024
 OBSERVATION_MAX_RECORD_BYTES = 1024
 PATH = "/api/v1/protocol"
 CONTROL_PATH = "/__benchmark/request-observations/{operation}"
+OBSERVATION_BARRIER_TIMEOUT_SECONDS = 5.0
 
 
 def percentile(samples: Sequence[int], percent: float) -> int:
@@ -63,6 +66,18 @@ def balanced_orders(pairs: int, seed: int) -> list[tuple[str, str]]:
     return orders
 
 
+def balanced_three_arm_orders(pairs: int, seed: int) -> list[tuple[str, str, str]]:
+    """Cyclically rotate a seeded order so every arm occupies each slot equally."""
+    if pairs < 1:
+        raise ValueError("pairs must be positive")
+    base = list(("off", "synchronous", "batched"))
+    random.Random(seed).shuffle(base)
+    return [
+        (base[index % 3], base[(index + 1) % 3], base[(index + 2) % 3])
+        for index in range(pairs)
+    ]
+
+
 def _drop_reason(expected: int, written: int, jsonl_bytes: int) -> str | None:
     dropped = max(0, expected - written)
     if dropped == 0:
@@ -78,6 +93,46 @@ def _arm_drop_reason(
     if not enabled:
         return None
     return _drop_reason(expected, written, jsonl_bytes)
+
+
+def _flush_counts_complete(stats: dict[str, int], expected: int) -> bool:
+    return (
+        stats.get("barrier_expected") == expected
+        and stats.get("barrier_complete") == 1
+        and stats.get("accepted") == expected
+        and stats.get("written") == expected
+        and stats.get("dropped") == 0
+        and stats.get("shutdown_inflight_unknown", 0) == 0
+    )
+
+
+def _writer_shutdown_counts_complete(
+    stats: dict[str, int] | None, expected: int,
+) -> bool:
+    return (
+        stats is not None
+        and stats.get("accepted") == expected
+        and stats.get("written") == expected
+        and stats.get("dropped") == 0
+        and stats.get("shutdown_inflight_unknown") == 0
+    )
+
+
+def _writer_shutdown_summary(log_text: str) -> dict[str, int] | None:
+    marker = "Request observation writer summary: "
+    for line in reversed(log_text.splitlines()):
+        if marker not in line:
+            continue
+        try:
+            parsed = json.loads(line.split(marker, 1)[1])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict) and all(
+            isinstance(value, int) and not isinstance(value, bool)
+            for value in parsed.values()
+        ):
+            return parsed
+    return None
 
 
 def _cpu_percent_for_window(cpu_ns: int | None, wall_ns: int) -> float | None:
@@ -153,6 +208,18 @@ def _compare_pair(off: dict[str, Any], on: dict[str, Any]) -> tuple[str, str]:
     return ("valid", "responses matched") if same else (
         "invalid", "paired input/status/body mismatch"
     )
+
+
+def _compare_arm_group(arms: dict[str, dict[str, Any]]) -> tuple[str, str]:
+    expected = {"off", "synchronous", "batched"}
+    if set(arms) != expected:
+        return "incomplete", "one or more arms are missing"
+    anchor = arms["off"]
+    for arm in arms.values():
+        status, reason = _compare_pair(anchor, arm)
+        if status != "valid":
+            return status, reason
+    return "valid", "responses matched across all arms"
 
 
 def _git_identity() -> dict[str, Any]:
@@ -327,22 +394,42 @@ class _RSSSampler:
         self._thread.join(timeout=max(1.0, self.interval * 2))
 
 
-def _stop_worker(process: subprocess.Popen[bytes], port: int | None = None) -> None:
+def _stop_worker(
+    process: subprocess.Popen[bytes], port: int | None = None,
+) -> dict[str, Any]:
+    shutdown_http_status: int | None = None
+    shutdown_payload: dict[str, Any] | None = None
     if process.poll() is not None:
-        return
+        return {
+            "requested": False, "http_status": None, "payload": None,
+            "process_exited": True, "exit_code": process.returncode,
+            "graceful": False,
+        }
     if port is not None:
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
         try:
             connection.request("POST", "/__benchmark/shutdown")
             response = connection.getresponse()
-            response.read()
+            body = response.read()
+            shutdown_http_status = response.status
+            try:
+                decoded = json.loads(body)
+                shutdown_payload = decoded if isinstance(decoded, dict) else None
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                shutdown_payload = None
         except OSError:
             pass
         finally:
             connection.close()
         try:
             process.wait(timeout=5)
-            return
+            return {
+                "requested": True, "http_status": shutdown_http_status,
+                "payload": shutdown_payload, "process_exited": True,
+                "exit_code": getattr(process, "returncode", None)
+                if getattr(process, "returncode", None) is not None else process.poll(),
+                "graceful": shutdown_http_status == 200 and process.poll() == 0,
+            }
         except subprocess.TimeoutExpired:
             pass
     try:
@@ -351,7 +438,13 @@ def _stop_worker(process: subprocess.Popen[bytes], port: int | None = None) -> N
         pass
     try:
         process.wait(timeout=5)
-        return
+        return {
+            "requested": port is not None, "http_status": shutdown_http_status,
+            "payload": shutdown_payload, "process_exited": True,
+            "exit_code": getattr(process, "returncode", None)
+            if getattr(process, "returncode", None) is not None else process.poll(),
+            "graceful": False,
+        }
     except subprocess.TimeoutExpired:
         pass
     try:
@@ -362,6 +455,13 @@ def _stop_worker(process: subprocess.Popen[bytes], port: int | None = None) -> N
         process.wait(timeout=5)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("Uvicorn worker did not exit after terminate and kill") from exc
+    return {
+        "requested": port is not None, "http_status": shutdown_http_status,
+        "payload": shutdown_payload, "process_exited": True,
+        "exit_code": getattr(process, "returncode", None)
+        if getattr(process, "returncode", None) is not None else process.poll(),
+        "graceful": False,
+    }
 
 
 def _wait_for_server(process: subprocess.Popen[bytes], host: str, port: int) -> None:
@@ -394,29 +494,68 @@ def _worker(port: int, observation_file: Path | None, observation_mode: str) -> 
     from marketworld.api.app import create_app
     from marketworld.participants.service import RunManager
 
+    observation_logger = logging.getLogger("marketworld.api.observations")
+    observation_logger.setLevel(logging.INFO)
+    observation_logger.addHandler(logging.StreamHandler(sys.stdout))
+    observation_logger.propagate = False
+
     app = create_app(
         RunManager(), request_observations_path=observation_file,
         request_observations_mode=observation_mode,
     )
     if observation_file is not None:
         @app.post(CONTROL_PATH, include_in_schema=False)
-        async def observation_control(operation: str, request: Request) -> dict[str, int]:
+        async def observation_control(
+            operation: str, request: Request, expected: int = 0,
+        ) -> dict[str, int]:
             request.scope["marketworld_observation_exclude"] = True
-            if operation not in {"reset", "flush"}:
+            if operation not in {"reset", "flush"} or expected < 0:
                 raise HTTPException(status_code=404)
+            deadline = time.monotonic() + OBSERVATION_BARRIER_TIMEOUT_SECONDS
             if observation_mode == "batched":
                 writer = app.state.request_observation_writer
+                stats: dict[str, int] = {}
+                while True:
+                    stats = await asyncio.to_thread(writer.snapshot)
+                    accounted = stats["accepted"] + stats["dropped"]
+                    if accounted >= expected:
+                        break
+                    if time.monotonic() >= deadline:
+                        break
+                    await asyncio.sleep(0.005)
+                barrier_complete = int(stats["accepted"] + stats["dropped"] == expected)
+                if operation == "reset" and not barrier_complete:
+                    raise HTTPException(status_code=503, detail="warmup observation barrier failed")
                 try:
                     if operation == "reset":
-                        return await asyncio.to_thread(writer.reset)
-                    return await asyncio.to_thread(writer.flush)
+                        stats = await asyncio.to_thread(writer.reset)
+                    else:
+                        stats = await asyncio.to_thread(writer.flush)
+                    stats["barrier_expected"] = expected
+                    stats["barrier_complete"] = barrier_complete
+                    return stats
                 except (RuntimeError, TimeoutError) as exc:
                     raise HTTPException(
                         status_code=503, detail="observation writer unavailable",
                     ) from exc
+            written, _ = _count_jsonl_records(observation_file)
+            while written < expected and time.monotonic() < deadline:
+                await asyncio.sleep(0.005)
+                written, _ = _count_jsonl_records(observation_file)
+            barrier_complete = int(written == expected)
             if operation == "reset":
+                if not barrier_complete:
+                    raise HTTPException(status_code=503, detail="warmup observation barrier failed")
                 observation_file.write_bytes(b"")
-            return {"written": _count_jsonl_records(observation_file)[0], "dropped": 0}
+                return {"accepted": 0, "written": 0, "dropped": 0,
+                        "barrier_expected": expected, "barrier_complete": 1}
+            return {
+                "accepted": expected,
+                "written": written,
+                "dropped": max(0, expected - written),
+                "barrier_expected": expected,
+                "barrier_complete": barrier_complete,
+            }
 
     server: Any = None
 
@@ -428,7 +567,7 @@ def _worker(port: int, observation_file: Path | None, observation_mode: str) -> 
 
     server = uvicorn.Server(uvicorn.Config(
         app,
-        host="127.0.0.1", port=port, log_level="warning", access_log=False,
+        host="127.0.0.1", port=port, log_level="info", access_log=False,
         lifespan="on",
     ))
 
@@ -462,9 +601,11 @@ def _start_worker(
 
 
 def _observation_control(
-    connection: http.client.HTTPConnection, operation: str,
+    connection: http.client.HTTPConnection, operation: str, expected: int = 0,
 ) -> dict[str, int]:
-    connection.request("POST", f"/__benchmark/request-observations/{operation}")
+    connection.request(
+        "POST", f"/__benchmark/request-observations/{operation}?expected={expected}",
+    )
     response = connection.getresponse()
     body = response.read()
     if response.status != 200:
@@ -490,11 +631,17 @@ def _request(connection: http.client.HTTPConnection) -> tuple[int, bytes, int]:
 
 
 def _execute_arm(
-    *, enabled: bool, run_id: str, run_dir: Path, block_id: str, order: int,
+    *, arm: str, run_id: str, run_dir: Path, block_id: str, order: int,
     requests: int, warmup: int, output_root: Path, sample_interval: float,
     identity: dict[str, Any], observation_mode: str = "synchronous",
+    schema_version: str = SCHEMA,
 ) -> dict[str, Any]:
-    arm = "on" if enabled else "off"
+    if arm not in {"off", "on", "synchronous", "batched"}:
+        raise ValueError(f"unsupported benchmark arm: {arm}")
+    enabled = arm != "off"
+    writer_mode = observation_mode if arm == "on" else arm
+    if arm in {"synchronous", "batched"}:
+        observation_mode = arm
     run_started_utc = datetime.now(UTC).isoformat()
     ram_total, ram_available = _memory_bytes()
     disk_free = shutil.disk_usage(output_root).free
@@ -509,6 +656,7 @@ def _execute_arm(
     response_hash = hashlib.sha256()
     invalid_responses = 0
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    shutdown_evidence: dict[str, Any] = {}
     try:
         for _ in range(warmup):
             status, body, _ = _request(connection)
@@ -517,7 +665,7 @@ def _execute_arm(
             warmup_response_bytes += len(body)
         # Warm-up is excluded from observed output and measurement.
         if observation_file is not None:
-            _observation_control(connection, "reset")
+            _observation_control(connection, "reset", expected=warmup)
         cpu_before, rss_before = _process_stats(process.pid)
         started = time.perf_counter_ns()
         with _RSSSampler(process.pid, sample_interval) as sampler:
@@ -540,13 +688,12 @@ def _execute_arm(
             sample_rss.append(rss_after)
         flush_started = time.perf_counter_ns()
         observation_stats = (
-            _observation_control(connection, "flush") if observation_file is not None else {}
+            _observation_control(connection, "flush", expected=requests)
+            if observation_file is not None else {}
         )
         observation_flush_tail_ns = time.perf_counter_ns() - flush_started
-        observation_flush_complete = observation_file is None or (
-            observation_stats.get("written", -1) >= 0
-            and observation_stats.get("dropped", 0) == 0
-            and observation_stats.get("shutdown_inflight_unknown", 0) == 0
+        observation_flush_complete = (
+            observation_file is None or _flush_counts_complete(observation_stats, requests)
         )
     except BaseException as original_error:
         connection.close()
@@ -554,7 +701,12 @@ def _execute_arm(
         raise
     else:
         connection.close()
-        _stop_worker(process, port=port)
+        shutdown_evidence = _stop_worker(process, port=port)
+
+    server_log_text = server_log.read_text(encoding="utf-8", errors="replace")
+    application_shutdown_complete = "Application shutdown complete." in server_log_text
+    writer_shutdown_stats = _writer_shutdown_summary(server_log_text)
+    three_arm_schema = schema_version == SCHEMA_THREE_ARM
 
     record_bytes = (
         observation_file.stat().st_size
@@ -569,6 +721,22 @@ def _execute_arm(
         _count_jsonl_records(observation_file) if observation_file is not None else (0, 0)
     )
     samples_dropped = max(0, requests - observed_records) if enabled else 0
+    worker_shutdown_complete = (
+        shutdown_evidence.get("graceful") is True and application_shutdown_complete
+    )
+    observation_shutdown_complete = observation_file is None or worker_shutdown_complete
+    if observation_file is not None and observation_mode == "batched":
+        observation_shutdown_complete = (
+            observation_shutdown_complete
+            and _writer_shutdown_counts_complete(writer_shutdown_stats, requests)
+        )
+    if observation_file is not None:
+        observation_flush_complete = (
+            _flush_counts_complete(observation_stats, requests)
+            and observed_records == requests
+            and partial_tail_bytes == 0
+            and observation_shutdown_complete
+        )
     observation_file_limit_bytes = OBSERVATION_FILE_LIMIT_BYTES
     drop_reason = _arm_drop_reason(
         enabled, requests, observed_records, record_bytes
@@ -578,12 +746,21 @@ def _execute_arm(
         if cpu_before is not None and cpu_after is not None else None
     )
     record = {
-        "schema_version": SCHEMA,
+        "schema_version": schema_version,
         "run_id": run_id,
         "pair_block_id": block_id,
         "arm": arm,
         "arm_order": order,
         "started_at_utc": run_started_utc,
+        **({
+            "shutdown": {
+                **shutdown_evidence,
+                "application_shutdown_complete_log": application_shutdown_complete,
+                "writer_stats": writer_shutdown_stats,
+                "worker_shutdown_complete": worker_shutdown_complete,
+                "observation_shutdown_complete": observation_shutdown_complete,
+            },
+        } if three_arm_schema else {}),
         "identity": identity,
         "platform": {
             "os": platform.platform(), "cpu": platform.processor() or None,
@@ -609,7 +786,7 @@ def _execute_arm(
         "instrumentation": {
             "observations_enabled": enabled, "cpu_profiler": False,
             "tracemalloc": False, "rss_sampler_interval_ms": sample_interval * 1000,
-            "observation_writer_mode": observation_mode if enabled else "disabled",
+            "observation_writer_mode": writer_mode if enabled else "disabled",
         },
         "observations": {
             "latency_ns": latencies,
@@ -649,31 +826,43 @@ def _execute_arm(
             "observation_samples_dropped": samples_dropped,
             "observation_drop_counts": {
                 key: value for key, value in observation_stats.items()
-                if key not in {"accepted", "written"} and value
+                if key not in {"accepted", "written", "barrier_expected", "barrier_complete"}
+                and value
             },
             "observation_partial_tail_bytes": partial_tail_bytes,
             "observation_file_limit_bytes": observation_file_limit_bytes,
             "observation_drop_reason": drop_reason,
             "observation_flush_complete": observation_flush_complete,
             "observation_flush_tail_seconds": observation_flush_tail_ns / 1e9,
+            **({
+                "observation_samples_accepted": (
+                    observation_stats.get("accepted", requests) if enabled else 0
+                ),
+                "observation_shutdown_complete": observation_shutdown_complete,
+            } if three_arm_schema else {}),
         },
         "status": (
             "failed" if invalid_responses else (
                 "incomplete"
-                if samples_dropped or partial_tail_bytes or not observation_flush_complete
+                if (
+                    samples_dropped or partial_tail_bytes or not observation_flush_complete
+                    or not worker_shutdown_complete
+                )
                 else "completed"
             )
         ),
         "exit_code": (
             1 if (
                 invalid_responses or samples_dropped or partial_tail_bytes
-                or not observation_flush_complete
+                or not observation_flush_complete or not worker_shutdown_complete
             ) else 0
         ),
         "failure_reason": (
             "non-200 or empty response" if invalid_responses
             else "observation samples did not flush completely"
-            if samples_dropped or partial_tail_bytes or not observation_flush_complete else None
+            if samples_dropped or partial_tail_bytes or not observation_flush_complete else
+            "worker shutdown did not complete gracefully"
+            if not worker_shutdown_complete else None
         ),
     }
     record["server_log"] = str(server_log)
@@ -685,6 +874,7 @@ def run_benchmark(
     output_dir: Path, *, requests: int = DEFAULT_REQUESTS, pairs: int = DEFAULT_PAIRS,
     warmup: int = DEFAULT_WARMUP, seed: int = 20261206,
     sample_interval_ms: int = 250, observation_mode: str = "batched",
+    arms: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     if not 1 <= requests <= MAX_REQUESTS:
         raise ValueError(f"requests must be in [1, {MAX_REQUESTS}]")
@@ -692,7 +882,13 @@ def run_benchmark(
         raise ValueError(f"pairs must be in [1, {MAX_PAIRS}]")
     if warmup < 0 or warmup > 1_000:
         raise ValueError("warmup must be in [0, 1000]")
-    total = (requests + warmup) * pairs * 2
+    configured_arms = tuple(arms) if arms is not None else ("off", "on")
+    three_arm = arms is not None
+    if three_arm and (len(configured_arms) != 3 or set(configured_arms) != {
+        "off", "synchronous", "batched",
+    }):
+        raise ValueError("three-arm mode requires exactly off, synchronous, and batched")
+    total = (requests + warmup) * pairs * len(configured_arms)
     if total > MAX_TOTAL_REQUESTS:
         raise ValueError(f"total requests including warmup exceed safety cap {MAX_TOTAL_REQUESTS}")
     if not 50 <= sample_interval_ms <= 5_000:
@@ -704,7 +900,7 @@ def run_benchmark(
     identity = _require_formal_identity()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    orders = balanced_orders(pairs, seed)
+    orders = balanced_three_arm_orders(pairs, seed) if three_arm else balanced_orders(pairs, seed)
     runs: list[dict[str, Any]] = []
     for block_index, order in enumerate(orders, start=1):
         block_id = f"pair-{block_index:02d}"
@@ -714,15 +910,16 @@ def run_benchmark(
             run_dir.mkdir()
             try:
                 run = _execute_arm(
-                    enabled=arm == "on", run_id=run_id, run_dir=run_dir,
+                    arm=arm, run_id=run_id, run_dir=run_dir,
                     block_id=block_id, order=arm_order, requests=requests,
                     warmup=warmup, output_root=output_dir,
                     sample_interval=sample_interval_ms / 1000, identity=identity,
                     observation_mode=observation_mode,
+                    schema_version=SCHEMA_THREE_ARM if three_arm else SCHEMA,
                 )
             except Exception as exc:
                 run = {
-                    "schema_version": SCHEMA, "run_id": run_id,
+                    "schema_version": SCHEMA_THREE_ARM if three_arm else SCHEMA, "run_id": run_id,
                     "pair_block_id": block_id, "arm": arm,
                     "arm_order": arm_order, "identity": identity,
                     "input": {
@@ -745,14 +942,22 @@ def run_benchmark(
     for block_index in range(1, pairs + 1):
         block_id = f"pair-{block_index:02d}"
         block_runs = [run for run in runs if run.get("pair_block_id") == block_id]
-        arms = {str(run.get("arm")): run for run in block_runs}
+        arm_records = {str(run.get("arm")): run for run in block_runs}
+        all_arms_completed = (
+            len(block_runs) == len(configured_arms)
+            and all(run.get("status") == "completed" for run in block_runs)
+        )
         pair_status, reason = (
-            _compare_pair(arms["off"], arms["on"])
-            if set(arms) == {"on", "off"}
-            else ("incomplete", "one or both arms are missing")
+            ("incomplete", "one or more arms did not complete")
+            if not all_arms_completed
+            else _compare_arm_group(arm_records)
+            if three_arm and set(arm_records) == set(configured_arms)
+            else _compare_pair(arm_records["off"], arm_records["on"])
+            if not three_arm and set(arm_records) == {"on", "off"}
+            else ("incomplete", "one or more arms are missing")
         )
         if pair_status == "invalid":
-            for run in arms.values():
+            for run in arm_records.values():
                 run["status"] = "invalid_pair"
                 run["exit_code"] = 1
                 run["failure_reason"] = reason
@@ -766,15 +971,21 @@ def run_benchmark(
         item["pair_block_id"] for item in pair_validation if item["status"] != "valid"
     ]
     result = {
-        "schema_version": SCHEMA,
+        "schema_version": SCHEMA_THREE_ARM if three_arm else SCHEMA,
         "experiment": {
             "design": (
+                "same loopback endpoint, fresh worker per arm, cyclic position-balanced "
+                "off/synchronous/batched blocks"
+                if three_arm else
                 "same loopback endpoint, paired new server process, "
                 "balanced randomized AB/BA"
             ),
             "request_path": PATH, "pairs": pairs, "requests_per_arm_per_pair": requests,
             "warmup_requests_per_arm": warmup, "randomization_seed": seed,
-            "observation_writer_mode": observation_mode,
+            "observation_writer_mode": (
+                "per-arm: off, synchronous, batched" if three_arm else observation_mode
+            ),
+            **({"arms": list(configured_arms)} if three_arm else {}),
             "pair_orders": [list(order) for order in orders],
             "limitations": [
                 "loopback HTTP/1.1 sequential keep-alive; no remote network or concurrency",
@@ -797,7 +1008,7 @@ def run_benchmark(
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
-    run = subparsers.add_parser("run", help="run paired loopback HTTP measurements")
+    run = subparsers.add_parser("run", help="run paired or three-arm loopback HTTP measurements")
     run.add_argument("--output-dir", type=Path, required=True)
     run.add_argument("--requests", type=int, default=DEFAULT_REQUESTS)
     run.add_argument("--pairs", type=int, default=DEFAULT_PAIRS)
@@ -808,6 +1019,10 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--observation-mode", choices=("synchronous", "batched"),
         default="batched",
         help="writer used by the enabled arm; select synchronous to reproduce the old baseline",
+    )
+    run.add_argument(
+        "--arms", nargs=3, choices=("off", "synchronous", "batched"),
+        help="run one same-commit three-arm comparison; requires all three arms",
     )
     worker = subparsers.add_parser("worker", help=argparse.SUPPRESS)
     worker.add_argument("--port", type=int, required=True)
@@ -828,6 +1043,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             warmup=args.warmup, seed=args.seed,
             sample_interval_ms=args.rss_sample_interval_ms,
             observation_mode=args.observation_mode,
+            arms=args.arms,
         )
     except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
         print(f"marketworld-request-observations: {exc}", file=sys.stderr)

@@ -90,9 +90,10 @@ def test_workflow_runs_only_marker_push_and_never_uploads_server_logs() -> None:
     artifact_step = workflow.split("- name: Upload report and raw run records only", 1)[1]
     assert "report.json" in artifact_step
     assert "*/run.json" in artifact_step
-    measurement_step = workflow.split("- name: Run fixed paired loopback experiment", 1)[1]
+    measurement_step = workflow.split("- name: Run fixed three-arm loopback experiment", 1)[1]
     assert "benchmark_status=$?" in measurement_step
     assert "exit \"$benchmark_status\"" in measurement_step
+    assert "--arms off synchronous batched" in measurement_step
 
 
 def test_fixed_marker_has_no_operator_supplied_load_fields() -> None:
