@@ -490,6 +490,7 @@ def _commit_online_actions(
     writer: GroupWriter, pairs: int, buyer_token: str, seller_token: str, identifiers: str,
     workload: str, *, start_pair: int = 0,
     group_commit_latencies_ms: list[float] | None = None,
+    group_commit_observations: list[dict[str, Any]] | None = None,
 ) -> tuple[int, int]:
     if pairs < 0 or start_pair < 0:
         raise ValueError("online action pair range must be non-negative")
@@ -498,11 +499,30 @@ def _commit_online_actions(
 
     def commit_pending() -> None:
         nonlocal actions, fills
+        batch = tuple(commands)
         started = time.perf_counter()
-        receipts = writer.commit(tuple(commands))
+        try:
+            receipts = writer.commit(batch)
+        except BaseException as exc:
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            if group_commit_observations is not None:
+                group_commit_observations.append({
+                    "status": "failed",
+                    "latency_ms": elapsed_ms,
+                    "failure_type": _safe_failure_type(exc),
+                })
+            raise
+        elapsed_ms = (time.perf_counter() - started) * 1000
         if group_commit_latencies_ms is not None:
-            group_commit_latencies_ms.append((time.perf_counter() - started) * 1000)
-        if any(not receipt.accepted for receipt in receipts):
+            group_commit_latencies_ms.append(elapsed_ms)
+        rejected_receipts = sum(not receipt.accepted for receipt in receipts)
+        if group_commit_observations is not None:
+            group_commit_observations.append({
+                "status": "success",
+                "latency_ms": elapsed_ms,
+                "rejected_receipts": rejected_receipts,
+            })
+        if rejected_receipts:
             raise RuntimeError("synthetic online action was rejected")
         actions += len(receipts)
         fills += sum(len(receipt.trades) for receipt in receipts)
@@ -606,6 +626,34 @@ def _run_online_arm(
     kway_locator_fanout: int | None = None,
     range_codec: str = "zstd-19", workload: str = "matched",
 ) -> dict[str, Any]:
+    observations: list[dict[str, Any]] = []
+    stage = f"online-v{version}"
+    try:
+        return _run_online_arm_impl(
+            root, pairs, identifiers, version=version,
+            omit_locator_run_id=omit_locator_run_id,
+            segmented_locator=segmented_locator,
+            run_slot_locator=run_slot_locator,
+            single_run_row_locator=single_run_row_locator,
+            kway_locator_fanout=kway_locator_fanout,
+            range_codec=range_codec, workload=workload,
+            group_commit_observations=observations,
+        )
+    except BaseException as exc:
+        _write_worker_failure_artifact(
+            root, stage, exc, group_commit_observations=observations,
+        )
+        raise
+
+
+def _run_online_arm_impl(
+    root: Path, pairs: int, identifiers: str, *, version: int,
+    omit_locator_run_id: bool, segmented_locator: bool = False,
+    run_slot_locator: bool = False, single_run_row_locator: bool = False,
+    kway_locator_fanout: int | None = None,
+    range_codec: str = "zstd-19", workload: str = "matched",
+    group_commit_observations: list[dict[str, Any]],
+) -> dict[str, Any]:
     bootstrap = root / f"bootstrap-v{version}.sqlite3"
     candidate = root / f"online-v{version}.sqlite3"
     with _deterministic_clock():
@@ -653,6 +701,7 @@ def _run_online_arm(
                     workload,
                     start_pair=committed_pairs,
                     group_commit_latencies_ms=group_commit_latencies_ms,
+                    group_commit_observations=group_commit_observations,
                 )
                 actions += chunk_actions
                 fills += chunk_fills
@@ -668,6 +717,7 @@ def _run_online_arm(
                     workload,
                     start_pair=committed_pairs,
                     group_commit_latencies_ms=group_commit_latencies_ms,
+                    group_commit_observations=group_commit_observations,
                 )
                 actions += chunk_actions
                 fills += chunk_fills
@@ -775,6 +825,7 @@ def _run_online_arm(
             "p95": _nearest_rank(group_commit_latencies_ms, 0.95),
             "p99": _nearest_rank(group_commit_latencies_ms, 0.99),
             "samples": len(group_commit_latencies_ms),
+            "observations": group_commit_observations,
         },
         "advance_seconds": advance_seconds,
         "checkpoint_seconds": checkpoint_seconds,
@@ -972,18 +1023,94 @@ def _verify_reference(
     }
 
 
+WORKER_FAILURE_SCHEMA = "marketworld-online-storage-worker-failure-v1"
+_SAFE_FAILURE_TYPES = frozenset({
+    "AssertionError", "FileNotFoundError", "IntegrityError", "MemoryError",
+    "OperationalError", "OSError", "PermissionError", "RuntimeError",
+    "TimeoutError", "TypeError", "ValueError",
+})
+
+
+def _safe_failure_type(error: BaseException) -> str:
+    name = type(error).__name__
+    return name if name in _SAFE_FAILURE_TYPES else "OtherError"
+
+
+def _write_worker_failure_artifact(
+    root: Path, stage: str, error: BaseException, *,
+    group_commit_observations: list[dict[str, Any]] | None = None,
+    worker_exit_code: int | None = None,
+    suffix: str = "-failure",
+) -> Path:
+    """Persist failure status and safe measurement data without exception text."""
+    path = root / f"{stage}{suffix}.json"
+    temporary_path = root / f".{path.name}.{os.getpid()}.tmp"
+    observations = group_commit_observations
+    group_commit = None
+    if observations is not None:
+        group_commit = {
+            "measurement_unit": "group_commit_acknowledgement",
+            "observations": observations,
+            "successful_commit_count": sum(
+                item.get("status") == "success" for item in observations
+            ),
+            "failed_commit_call_count": sum(
+                item.get("status") == "failed" for item in observations
+            ),
+            "rejected_receipt_count": sum(
+                int(item.get("rejected_receipts", 0)) for item in observations
+            ),
+        }
+    payload = {
+        "schema": WORKER_FAILURE_SCHEMA,
+        "stage": stage,
+        "status": "failed",
+        "failure_type": _safe_failure_type(error),
+        "worker_exit_code": worker_exit_code,
+        "group_commit_latency": group_commit,
+    }
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            return path
+        with temporary_path.open("x", encoding="utf-8") as output:
+            json.dump(payload, output, allow_nan=False, separators=(",", ":"))
+            output.write("\n")
+            output.flush()
+            os.fsync(output.fileno())
+        if path.exists():
+            return path
+        os.replace(temporary_path, path)
+    except FileExistsError:
+        return path
+    except Exception:
+        # Preserve the original worker exception; the supervisor can emit a
+        # minimal exit-status artifact if this best-effort write did not land.
+        return path
+    finally:
+        try:
+            temporary_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return path
+
+
 def _worker(
     stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
     range_codec: str = "zstd-19", workload: str = "matched",
     checkpoint_layout: str = "default",
 ) -> None:
     started = time.perf_counter()
-    with StageProfiler(root) as profiler:
-        result = _worker_result(
-            stage, root, pairs, identifiers, locator_fanout=locator_fanout,
-            range_codec=range_codec, workload=workload,
-            checkpoint_layout=checkpoint_layout,
-        )
+    try:
+        with StageProfiler(root) as profiler:
+            result = _worker_result(
+                stage, root, pairs, identifiers, locator_fanout=locator_fanout,
+                range_codec=range_codec, workload=workload,
+                checkpoint_layout=checkpoint_layout,
+            )
+    except BaseException as exc:
+        _write_worker_failure_artifact(root, stage, exc)
+        raise
     print(json.dumps({
         "stage": stage,
         "worker_seconds": time.perf_counter() - started,
@@ -1084,6 +1211,12 @@ def _run_stage(
     checkpoint_layout: str = "default",
 ) -> dict[str, Any]:
     report_path = root / f"{stage}.json"
+    failure_path = root / f"{stage}-failure.json"
+    fallback_path = root / f"{stage}-supervisor-failure.json"
+    if failure_path.exists() or fallback_path.exists():
+        raise FileExistsError(
+            f"online storage stage failure artifact already exists: {failure_path.name}"
+        )
     peak = workspace_bytes(root)
     samples = 0
     command = [
@@ -1103,7 +1236,9 @@ def _run_stage(
     env.update({"SQLITE_TMPDIR": str(root), "TMPDIR": str(root)})
     started = time.perf_counter()
     with report_path.open("x", encoding="utf-8") as output:
-        process = subprocess.Popen(command, stdout=output, env=env)
+        process = subprocess.Popen(
+            command, stdout=output, stderr=subprocess.DEVNULL, env=env,
+        )
         try:
             while process.poll() is None:
                 peak = max(peak, workspace_bytes(root))
@@ -1115,7 +1250,73 @@ def _run_stage(
                 process.kill()
                 process.wait()
     if code:
-        raise RuntimeError(f"online storage stage {stage} failed with exit code {code}")
+        if not failure_path.exists():
+            _write_worker_failure_artifact(
+                root, stage, RuntimeError("worker exited without a failure report"),
+                worker_exit_code=code,
+            )
+        try:
+            failure = cast(dict[str, Any], json.loads(
+                failure_path.read_text(encoding="utf-8")
+            ))
+            if (
+                failure.get("schema") != WORKER_FAILURE_SCHEMA
+                or failure.get("stage") != stage
+                or failure.get("status") != "failed"
+            ):
+                failure = {}
+        except (OSError, UnicodeError, json.JSONDecodeError, AttributeError):
+            failure = {}
+        failure_artifact_available = bool(failure)
+        if not failure:
+            if failure_path.exists():
+                invalid_path = failure_path.with_suffix(".invalid")
+                try:
+                    os.replace(failure_path, invalid_path)
+                except OSError:
+                    pass
+            _write_worker_failure_artifact(
+                root, stage,
+                RuntimeError("worker failure artifact was unavailable"),
+                worker_exit_code=code,
+                suffix="-supervisor-failure",
+            )
+            try:
+                fallback = json.loads(fallback_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                # Keep the stage result fail-closed even if the fallback write
+                # also failed. Do not surface worker stderr or exception text.
+                if fallback_path.exists():
+                    try:
+                        os.replace(
+                            fallback_path, fallback_path.with_suffix(".invalid"),
+                        )
+                    except OSError:
+                        pass
+                fallback = {
+                    "schema": WORKER_FAILURE_SCHEMA,
+                    "stage": stage,
+                    "status": "failed",
+                    "failure_type": "OtherError",
+                    "worker_exit_code": code,
+                    "group_commit_latency": None,
+                }
+            failure = fallback
+            failure_path = fallback_path
+            failure_artifact_available = fallback_path.exists()
+        report_path.write_text(json.dumps({
+            "stage": stage,
+            "status": "failed",
+            "worker_exit_code": code,
+            "failure_artifact": (
+                failure_path.name if failure_artifact_available else None
+            ),
+            "failure": failure,
+        }, allow_nan=False, separators=(",", ":")) + "\n", encoding="utf-8")
+        raise RuntimeError(
+            f"online storage stage {stage} failed with exit code {code}; "
+            f"failure details are in {failure_path.name}"
+        )
     data = cast(dict[str, Any], json.loads(report_path.read_text(encoding="utf-8")))
     if data.get("stage") != stage:
         raise RuntimeError("online storage stage report mismatch")

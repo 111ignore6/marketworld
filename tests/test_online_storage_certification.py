@@ -1,7 +1,11 @@
+import json
 import os
 import sqlite3
+import subprocess
 from collections.abc import Sequence
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,11 +13,277 @@ import marketworld.benchmarks.online_storage_certification as certification
 import marketworld.benchmarks.online_storage_certification_request as certification_request
 from marketworld.benchmarks.online_storage_certification import (
     _certification_gates,
+    _commit_online_actions,
     _json_values_equal_exact,
     _nearest_rank,
     _validate_arm_selection,
     certify,
 )
+
+
+def test_group_commit_latency_records_success_and_failure_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        certification, "_commands_for_pair", lambda *_args: [object()],
+    )
+    observations: list[dict[str, object]] = []
+    latencies: list[float] = []
+
+    class SuccessfulWriter:
+        def commit(self, _commands: object) -> tuple[object, ...]:
+            return (SimpleNamespace(accepted=True, trades=()),)
+
+    assert _commit_online_actions(
+        SuccessfulWriter(), 1, "buyer", "seller", "short", "matched",
+        group_commit_latencies_ms=latencies,
+        group_commit_observations=observations,
+    ) == (1, 0)
+    assert len(latencies) == 1
+    assert observations[0]["status"] == "success"
+    assert observations[0]["latency_ms"] == latencies[0]
+
+    failed_observations: list[dict[str, object]] = []
+
+    class FailedWriter:
+        def commit(self, _commands: object) -> tuple[object, ...]:
+            raise OSError("synthetic failure")
+
+    with pytest.raises(OSError, match="synthetic failure"):
+        _commit_online_actions(
+            FailedWriter(), 1, "buyer", "seller", "short", "matched",
+            group_commit_observations=failed_observations,
+        )
+    assert failed_observations[0]["status"] == "failed"
+    assert failed_observations[0]["failure_type"] == "OSError"
+
+
+def test_rejected_receipt_keeps_successful_commit_status_and_existing_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        certification, "_commands_for_pair", lambda *_args: [object()],
+    )
+    observations: list[dict[str, object]] = []
+    latencies: list[float] = []
+
+    class RejectedWriter:
+        def commit(self, _commands: object) -> tuple[object, ...]:
+            return (SimpleNamespace(accepted=False, trades=()),)
+
+    with pytest.raises(RuntimeError, match="synthetic online action was rejected"):
+        _commit_online_actions(
+            RejectedWriter(), 1, "buyer", "seller", "short", "matched",
+            group_commit_latencies_ms=latencies,
+            group_commit_observations=observations,
+        )
+    assert len(latencies) == 1
+    assert observations == [{
+        "status": "success",
+        "latency_ms": latencies[0],
+        "rejected_receipts": 1,
+    }]
+
+
+def test_supervisor_collects_failure_artifact_and_keeps_worker_nonzero(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(RuntimeError, match="failed with exit code 1"):
+        certification._run_stage("verify", tmp_path, 1, "short")
+
+    failure_path = tmp_path / "verify-failure.json"
+    report_path = tmp_path / "verify.json"
+    failure = json.loads(failure_path.read_text(encoding="utf-8"))
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert failure["schema"] == certification.WORKER_FAILURE_SCHEMA
+    assert failure["status"] == "failed"
+    assert failure["failure_type"] == "FileNotFoundError"
+    assert "message" not in failure
+    assert report["status"] == "failed"
+    assert report["failure_artifact"] == failure_path.name
+    assert report["worker_exit_code"] != 0
+
+
+def test_supervisor_suppresses_sensitive_stderr_and_falls_back_from_invalid_utf8(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    real_popen = subprocess.Popen
+    secret = "SENSITIVE_EXCEPTION_MESSAGE_42"
+    write_failure_artifact = certification._write_worker_failure_artifact
+
+    def launch_sensitive_failure(
+        _command: object, **kwargs: object,
+    ) -> subprocess.Popen[bytes]:
+        assert kwargs.get("stderr") == subprocess.DEVNULL
+        (tmp_path / "verify-failure.json").write_bytes(b"\xff\xfe")
+        return real_popen(
+            [certification.sys.executable, "-c", f"raise RuntimeError({secret!r})"],
+            **kwargs,
+        )
+
+    def corrupt_supervisor_fallback(
+        root: Path, stage: str, error: BaseException, **kwargs: object,
+    ) -> Path:
+        if kwargs.get("suffix") == "-supervisor-failure":
+            path = root / f"{stage}-supervisor-failure.json"
+            path.write_bytes(b"\xff\xfe")
+            return path
+        return write_failure_artifact(root, stage, error, **kwargs)
+
+    monkeypatch.setattr(certification.subprocess, "Popen", launch_sensitive_failure)
+    monkeypatch.setattr(
+        certification, "_write_worker_failure_artifact", corrupt_supervisor_fallback,
+    )
+    with pytest.raises(RuntimeError, match="failed with exit code 1"):
+        certification._run_stage("verify", tmp_path, 1, "short")
+
+    captured = capfd.readouterr()
+    assert secret not in captured.out
+    assert secret not in captured.err
+    assert not (tmp_path / "verify-failure.json").exists()
+    assert (tmp_path / "verify-failure.invalid").exists()
+    assert (tmp_path / "verify-supervisor-failure.invalid").exists()
+    report = json.loads((tmp_path / "verify.json").read_text(encoding="utf-8"))
+    assert report["status"] == "failed"
+    assert report["worker_exit_code"] == 1
+    assert report["failure_artifact"] is None
+    assert report["failure"]["failure_type"] == "OtherError"
+    assert secret not in json.dumps(report)
+
+
+def test_module_worker_commit_failure_reaches_supervisor_with_partial_raw_samples(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    stage_root = tmp_path / "stage"
+    stage_root.mkdir()
+    launcher = tmp_path / "worker_launcher.py"
+    secret = "PRIVATE_COMMIT_EXCEPTION_TEXT"
+    launcher.write_text(
+        "\n".join([
+            "import sys",
+            "from contextlib import contextmanager",
+            "from types import SimpleNamespace",
+            "import marketworld.benchmarks.online_storage_certification as cert",
+            "version = cert.SINGLE_RUN_ROW_LOCATOR_VERSION",
+            "cert._create_market = lambda *_: (\n"
+            "    SimpleNamespace(close=lambda: None), None, 'buyer', 'seller', 0\n"
+            ")",
+            "cert._sha256 = lambda _path: 'a' * 64",
+            "cert.build_hybrid_direct = lambda *_a, **_kw: {\n"
+            "    'version': version, 'exact_raw_evidence_match': True,\n"
+            "    'exact_metadata_match': True,\n"
+            "}",
+            "cert._commands_for_pair = lambda *_a: [\n"
+            "    object() for _ in range(cert.MAX_GROUP_ACTIONS)\n"
+            "]",
+            "class FailedWriter:",
+            "    _batch_absence = False",
+            "    calls = 0",
+            "    def commit(self, _commands):",
+            "        self.calls += 1",
+            "        if self.calls == 1:",
+            "            return tuple(\n"
+            "                SimpleNamespace(accepted=True, trades=())\n"
+            "                for _ in _commands\n"
+            "            )",
+            f"        raise OSError({secret!r})",
+            "@contextmanager",
+            "def open_group_writer(*_a, **_kw):",
+            "    yield FailedWriter()",
+            "cert.open_group_writer = open_group_writer",
+            "cert.main(sys.argv[1:])",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+    real_popen = subprocess.Popen
+
+    def launch_module_worker(
+        command: Sequence[str], **kwargs: object,
+    ) -> subprocess.Popen[bytes]:
+        assert command[1:3] == ["-m", "marketworld.benchmarks.online_storage_certification"]
+        assert kwargs.get("stderr") == subprocess.DEVNULL
+        return real_popen(
+            [certification.sys.executable, str(launcher), *command[3:]],
+            **kwargs,
+        )
+
+    monkeypatch.setattr(certification.subprocess, "Popen", launch_module_worker)
+    with pytest.raises(RuntimeError, match="failed with exit code 1"):
+        certification._run_stage("online-v16", stage_root, 10, "short")
+
+    captured = capfd.readouterr()
+    assert secret not in captured.out
+    assert secret not in captured.err
+    raw_failure_path = stage_root / "online-v16-failure.json"
+    stage_report_path = stage_root / "online-v16.json"
+    raw_failure = json.loads(raw_failure_path.read_text(encoding="utf-8"))
+    stage_report = json.loads(stage_report_path.read_text(encoding="utf-8"))
+    observations = raw_failure["group_commit_latency"]["observations"]
+    assert raw_failure["status"] == "failed"
+    assert [item["status"] for item in observations] == ["success", "failed"]
+    assert observations[0]["rejected_receipts"] == 0
+    assert observations[1]["failure_type"] == "OSError"
+    assert stage_report["status"] == "failed"
+    assert stage_report["worker_exit_code"] != 0
+    assert stage_report["failure"]["group_commit_latency"]["observations"] == observations
+    assert secret not in raw_failure_path.read_text(encoding="utf-8")
+    assert secret not in stage_report_path.read_text(encoding="utf-8")
+
+
+def test_online_arm_persists_commit_failure_without_exception_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    version = certification.SINGLE_RUN_ROW_LOCATOR_VERSION
+    monkeypatch.setattr(
+        certification,
+        "_create_market",
+        lambda *_args: (SimpleNamespace(close=lambda: None), None, "buyer", "seller", 0),
+    )
+    monkeypatch.setattr(certification, "_sha256", lambda _path: "a" * 64)
+    monkeypatch.setattr(
+        certification,
+        "build_hybrid_direct",
+        lambda *_args, **_kwargs: {
+            "version": version,
+            "exact_raw_evidence_match": True,
+            "exact_metadata_match": True,
+        },
+    )
+    monkeypatch.setattr(
+        certification, "_commands_for_pair", lambda *_args: [object()],
+    )
+
+    class FailedWriter:
+        _batch_absence = False
+
+        def commit(self, _commands: object) -> tuple[object, ...]:
+            raise OSError("private synthetic detail")
+
+    @contextmanager
+    def fake_open_group_writer(*_args: object, **_kwargs: object):
+        yield FailedWriter()
+
+    monkeypatch.setattr(certification, "open_group_writer", fake_open_group_writer)
+
+    with pytest.raises(OSError, match="private synthetic detail"):
+        certification._run_online_arm(
+            tmp_path, 1, "short", version=version,
+            omit_locator_run_id=False,
+        )
+
+    failure = json.loads(
+        (tmp_path / f"online-v{version}-failure.json").read_text(encoding="utf-8")
+    )
+    observation = failure["group_commit_latency"]["observations"][0]
+    assert failure["status"] == "failed"
+    assert observation["status"] == "failed"
+    assert observation["failure_type"] == "OSError"
+    assert "private synthetic detail" not in json.dumps(failure)
 
 
 @pytest.mark.parametrize(

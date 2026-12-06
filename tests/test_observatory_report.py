@@ -252,6 +252,49 @@ def test_group_commit_percentiles_remain_run_level_aggregates() -> None:
     assert "cannot be recomputed" in diagnostic["threshold_note"]
 
 
+def test_raw_group_commit_observations_recompute_percentiles_and_keep_statuses() -> None:
+    payload = _payload()
+    for arm in payload["reports"][0]["arms"].values():
+        for sample in arm["samples"]:
+            sample["group_commit_latency_ms"] = {
+                "p50": 1.0,
+                "p95": 3.0,
+                "p99": 3.0,
+                "samples": 2,
+                "observations": [
+                    {"status": "success", "latency_ms": 1.0},
+                    {"status": "success", "latency_ms": 3.0},
+                    {"status": "failed", "latency_ms": 4.0, "failure_type": "OSError"},
+                    {"status": "missing", "latency_ms": None},
+                ],
+            }
+
+    result = build_observatory_report(payload, seed=4)
+    p99 = result["groups"][0]["arms"]["v14"]["metrics"][
+        "group_commit_latency_ms.p99"
+    ]["group_commit_raw_observations"]
+    assert p99["available"] is True
+    assert p99["measurement_unit"] == "group_commit_acknowledgement"
+    assert p99["sample_count"] == 4
+    assert p99["failed_count"] == 2
+    assert p99["missing_count"] == 2
+    assert p99["p50_ms"] == 1.0
+    assert p99["p95_ms"] == 3.0
+    assert p99["p99_ms"] == 3.0
+    assert p99["status"] == "raw_observations_include_failures_or_missing"
+
+
+def test_raw_latency_success_count_must_match_legacy_samples_field() -> None:
+    payload = _payload()
+    sample = payload["reports"][0]["arms"]["v14"]["samples"][0]
+    sample["group_commit_latency_ms"]["observations"] = [
+        {"status": "success", "latency_ms": 1.0},
+    ]
+
+    with pytest.raises(ValueError, match="must equal successful raw observations"):
+        build_observatory_report(payload)
+
+
 def test_json_and_zip_inputs_are_loaded_without_extracting(tmp_path: Path) -> None:
     payload = _payload()
     json_path = tmp_path / "screen.json"

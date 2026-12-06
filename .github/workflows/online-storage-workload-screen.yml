@@ -368,7 +368,13 @@ jobs:
         if: ${{ always() && (github.event_name != 'workflow_dispatch' || (matrix.identifiers == 'long' && matrix.workload == 'resting')) }}
         with:
           name: online-storage-workload-${{ matrix.os }}-${{ matrix.identifiers }}-${{ matrix.workload }}
-          path: ${{ runner.temp }}/marketworld-workload/${{ matrix.workload }}/${{ matrix.identifiers }}/**/online-storage-certification.json
+          path: |
+            ${{ runner.temp }}/marketworld-workload/${{ matrix.workload }}/${{ matrix.identifiers }}/**/online-storage-certification.json
+            ${{ runner.temp }}/marketworld-workload/${{ matrix.workload }}/${{ matrix.identifiers }}/**/online-v*.json
+            ${{ runner.temp }}/marketworld-workload/${{ matrix.workload }}/${{ matrix.identifiers }}/**/generate-v8.json
+            ${{ runner.temp }}/marketworld-workload/${{ matrix.workload }}/${{ matrix.identifiers }}/**/verify.json
+            ${{ runner.temp }}/marketworld-workload/${{ matrix.workload }}/${{ matrix.identifiers }}/**/verify-v*.json
+            ${{ runner.temp }}/marketworld-workload/${{ matrix.workload }}/${{ matrix.identifiers }}/**/*-failure.json
           if-no-files-found: warn
           retention-days: 7
   focused-v14-layout-pair:

@@ -78,6 +78,14 @@ def _measurement(value: Any, location: str) -> float:
     return converted
 
 
+def _nearest_rank(values: list[float], fraction: float) -> float:
+    if not values:
+        raise ValueError("cannot compute a percentile without observations")
+    ordered = sorted(values)
+    index = max(0, math.ceil(len(ordered) * fraction) - 1)
+    return ordered[index]
+
+
 def _group_key(report: dict[str, Any], index: int) -> tuple[str, str, str, str, int, int]:
     location = f"reports[{index}]"
     platform = _nonempty_string(report.get("platform"), f"{location}.platform")
@@ -196,7 +204,7 @@ def _arm_runs(
 
 def _validate_latency(
     sample: dict[str, Any], *, location: str
-) -> tuple[dict[str, float], int]:
+) -> tuple[dict[str, float], int, list[dict[str, Any]] | None]:
     raw_latency = _object(sample.get("group_commit_latency_ms"),
                            f"{location}.group_commit_latency_ms")
     values = {
@@ -211,16 +219,76 @@ def _validate_latency(
         f"{location}.group_commit_latency_ms.samples",
         minimum=1,
     )
-    return values, operation_samples
+    raw_observations: list[dict[str, Any]] | None = None
+    if "observations" in raw_latency:
+        raw_value = raw_latency["observations"]
+        if not isinstance(raw_value, list):
+            raise ValueError(f"{location}.group_commit_latency_ms.observations must be an array")
+        raw_observations = []
+        successful = 0
+        for index, raw_observation in enumerate(raw_value):
+            observation_location = (
+                f"{location}.group_commit_latency_ms.observations[{index}]"
+            )
+            observation = _object(raw_observation, observation_location)
+            status = observation.get("status")
+            if not isinstance(status, str) or status not in {"success", "failed", "missing"}:
+                raise ValueError(f"{observation_location}.status is invalid")
+            latency = observation.get("latency_ms")
+            if status == "missing":
+                if latency is not None:
+                    raise ValueError(f"{observation_location}.latency_ms must be null when missing")
+            else:
+                latency = _measurement(latency, f"{observation_location}.latency_ms")
+                if latency < 0:
+                    raise ValueError(f"{observation_location}.latency_ms must not be negative")
+            if status == "success":
+                successful += 1
+            failure_type = observation.get("failure_type")
+            if status == "failed" and (
+                not isinstance(failure_type, str) or not failure_type.strip()
+            ):
+                raise ValueError(
+                    f"{observation_location}.failure_type is required for failures"
+                )
+            rejected_receipts = _integer(
+                observation.get("rejected_receipts", 0),
+                f"{observation_location}.rejected_receipts",
+            )
+            raw_observations.append({
+                "status": status,
+                "latency_ms": latency,
+                "rejected_receipts": rejected_receipts,
+            })
+        if successful != operation_samples:
+            raise ValueError(
+                f"{location}.group_commit_latency_ms.samples must equal successful raw observations"
+            )
+        successful_values = [
+            float(observation["latency_ms"])
+            for observation in raw_observations
+            if observation["status"] == "success"
+        ]
+        for percentile, fraction in (("p50", 0.50), ("p95", 0.95), ("p99", 0.99)):
+            if values[percentile] != _nearest_rank(successful_values, fraction):
+                raise ValueError(
+                    f"{location}.group_commit_latency_ms.{percentile} "
+                    "does not match raw observations"
+                )
+    return values, operation_samples, raw_observations
 
 
 def _collect_metrics(
     runs: dict[int, dict[str, Any]], *, arm: str, location: str
-) -> tuple[dict[str, dict[int, float]], dict[int, int]]:
+) -> tuple[
+    dict[str, dict[int, float]], dict[int, int],
+    dict[int, list[dict[str, Any]] | None],
+]:
     metrics: dict[str, dict[int, float]] = {name: {} for name in METRICS}
     for percentile in LATENCY_PERCENTILES:
         metrics[f"group_commit_latency_ms.{percentile}"] = {}
     latency_operation_counts: dict[int, int] = {}
+    raw_latency_observations: dict[int, list[dict[str, Any]] | None] = {}
 
     for repeat, sample in runs.items():
         sample_location = f"{location}.arms.{arm}.repeat[{repeat}]"
@@ -228,13 +296,14 @@ def _collect_metrics(
             metrics[name][repeat] = _measurement(
                 sample.get(name), f"{sample_location}.{name}"
             )
-        latency_values, operation_samples = _validate_latency(
+        latency_values, operation_samples, raw_observations = _validate_latency(
             sample, location=sample_location
         )
         latency_operation_counts[repeat] = operation_samples
+        raw_latency_observations[repeat] = raw_observations
         for percentile, value in latency_values.items():
             metrics[f"group_commit_latency_ms.{percentile}"][repeat] = value
-    return metrics, latency_operation_counts
+    return metrics, latency_operation_counts, raw_latency_observations
 
 
 def _metric_summary(
@@ -288,6 +357,17 @@ def _paired_summary(
     }
 
 
+def _latency_status_counts(
+    observations: list[dict[str, Any]] | None,
+) -> dict[str, int] | None:
+    if observations is None:
+        return None
+    return {
+        status: sum(observation["status"] == status for observation in observations)
+        for status in ("success", "failed", "missing")
+    }
+
+
 def _group_report(
     key: tuple[str, str, str, str, int, int],
     report: dict[str, Any],
@@ -328,18 +408,18 @@ def _group_report(
             f"{location}.repeat_order does not exactly match arm repeat IDs"
         )
 
-    reference_metrics, reference_latency_counts = _collect_metrics(
+    reference_metrics, reference_latency_counts, reference_raw_latency = _collect_metrics(
         reference_runs, arm=reference_arm, location=location
     )
-    candidate_metrics, candidate_latency_counts = _collect_metrics(
+    candidate_metrics, candidate_latency_counts, candidate_raw_latency = _collect_metrics(
         candidate_runs, arm=candidate_arm, location=location
     )
 
     per_arm: dict[str, Any] = {}
-    for arm_index, (arm_name, metrics, latency_counts) in enumerate(
+    for arm_index, (arm_name, metrics, latency_counts, raw_latency) in enumerate(
         (
-            (reference_arm, reference_metrics, reference_latency_counts),
-            (candidate_arm, candidate_metrics, candidate_latency_counts),
+            (reference_arm, reference_metrics, reference_latency_counts, reference_raw_latency),
+            (candidate_arm, candidate_metrics, candidate_latency_counts, candidate_raw_latency),
         )
     ):
         arm_seed = seed_start + arm_index * 10_000
@@ -394,6 +474,64 @@ def _group_report(
                                 "data are unavailable."
                             )
                         ),
+                    }
+                if metric_name.endswith(".p99"):
+                    repeats = sorted(raw_latency)
+                    all_raw_available = all(raw_latency[repeat] is not None for repeat in repeats)
+                    raw_values = [
+                        float(observation["latency_ms"])
+                        for repeat in repeats
+                        for observation in (raw_latency[repeat] or [])
+                        if observation["status"] == "success"
+                    ]
+                    failure_count = sum(
+                        observation["status"] == "failed"
+                        for repeat in repeats
+                        for observation in (raw_latency[repeat] or [])
+                    )
+                    missing_count = sum(
+                        observation["status"] == "missing"
+                        for repeat in repeats
+                        for observation in (raw_latency[repeat] or [])
+                    )
+                    rejected_receipt_count = sum(
+                        int(observation["rejected_receipts"])
+                        for repeat in repeats
+                        for observation in (raw_latency[repeat] or [])
+                    )
+                    result["group_commit_raw_observations"] = {
+                        "available": all_raw_available,
+                        "measurement_unit": "group_commit_acknowledgement",
+                        "sample_count": len(raw_values) if all_raw_available else None,
+                        "failed_count": failure_count if all_raw_available else None,
+                        "missing_count": missing_count if all_raw_available else None,
+                        "rejected_receipt_count": (
+                            rejected_receipt_count if all_raw_available else None
+                        ),
+                        "p50_ms": (
+                            _nearest_rank(raw_values, 0.50)
+                            if all_raw_available and raw_values else None
+                        ),
+                        "p95_ms": (
+                            _nearest_rank(raw_values, 0.95)
+                            if all_raw_available and raw_values else None
+                        ),
+                        "p99_ms": (
+                            _nearest_rank(raw_values, 0.99)
+                            if all_raw_available and raw_values else None
+                        ),
+                        "percentile_method": "nearest_rank",
+                        "status": (
+                            "recomputed_from_raw_observations"
+                            if all_raw_available and failure_count == 0 and missing_count == 0
+                            else "raw_observations_include_failures_or_missing"
+                            if all_raw_available
+                            else "raw_observations_unavailable_or_incomplete"
+                        ),
+                        "observation_status_by_repeat": {
+                            str(repeat): _latency_status_counts(raw_latency[repeat])
+                            for repeat in repeats
+                        },
                     }
             metric_reports[metric_name] = result
         per_arm[arm_name] = {"metrics": metric_reports}
