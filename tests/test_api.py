@@ -1,3 +1,6 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+
 from fastapi.testclient import TestClient
 
 from marketworld.api.app import app, create_app
@@ -34,6 +37,116 @@ def auth(token: str) -> dict[str, str]:
 
 def test_imported_app_does_not_open_a_database() -> None:
     assert app.state.run_manager is None
+
+
+def test_request_observations_are_opt_in_and_exclude_request_contents(tmp_path) -> None:
+    output = tmp_path / "private" / "requests.jsonl"
+    _, manager, buyer_token, _ = make_client()
+    assert not output.exists()
+
+    client = TestClient(create_app(
+        manager,
+        request_observations_path=output,
+    ))
+    response = client.get(
+        "/api/v1/runs/run-api/observation?secret=query-value",
+        headers=auth(buyer_token),
+    )
+    unauthorized = client.get("/api/v1/runs/run-api/observation")
+
+    assert response.status_code == 200
+    assert unauthorized.status_code == 401
+    rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert [row["status_code"] for row in rows] == [200, 401]
+    assert rows[0]["route"] == "/api/v1/runs/{run_id}/observation"
+    assert rows[0]["outcome"] == "success"
+    assert rows[1]["outcome"] == "failed"
+    assert all(row["duration_ns"] >= 0 for row in rows)
+    serialized = output.read_text(encoding="utf-8")
+    assert "buyer_token" not in serialized
+    assert buyer_token not in serialized
+    assert "run-api" not in serialized
+    assert "secret" not in serialized
+    assert "query-value" not in serialized
+
+
+def test_request_observation_concurrent_lines_are_complete(tmp_path) -> None:
+    output = tmp_path / "requests.jsonl"
+    client = TestClient(create_app(RunManager(), request_observations_path=output))
+
+    def request_protocol() -> int:
+        return client.get("/api/v1/protocol").status_code
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        statuses = list(pool.map(lambda _: request_protocol(), range(12)))
+
+    rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert statuses == [200] * 12
+    assert len(rows) == 12
+    assert all(row["route"] == "/api/v1/protocol" for row in rows)
+
+
+def test_request_observation_write_failure_does_not_change_http_response(
+    tmp_path, caplog
+) -> None:
+    blocked_parent = tmp_path / "file"
+    blocked_parent.write_text("not a directory", encoding="utf-8")
+    client = TestClient(create_app(
+        RunManager(), request_observations_path=blocked_parent / "requests.jsonl"
+    ))
+
+    response = client.get("/api/v1/protocol")
+
+    assert response.status_code == 200
+    assert "Request observation append failed" in caplog.text
+    assert "not a directory" not in caplog.text
+
+
+def test_request_observation_executor_submit_failure_does_not_change_response(
+    tmp_path, monkeypatch, caplog
+) -> None:
+    import marketworld.api.request_observations as observations
+
+    class BrokenExecutor:
+        def submit(self, *_args, **_kwargs):
+            raise RuntimeError("private submit failure")
+
+    monkeypatch.setattr(observations, "_WRITER_EXECUTOR", BrokenExecutor())
+    client = TestClient(create_app(
+        RunManager(), request_observations_path=tmp_path / "requests.jsonl"
+    ))
+
+    response = client.get("/api/v1/protocol")
+
+    assert response.status_code == 200
+    assert "Request observation append failed" in caplog.text
+    assert "private submit failure" not in caplog.text
+    assert observations._WRITER_SLOTS._value == observations.MAX_CONCURRENT_WRITES
+
+
+def test_request_observation_marks_unhandled_api_error_status_unknown(
+    tmp_path, monkeypatch
+) -> None:
+    output = tmp_path / "requests.jsonl"
+    _, manager, buyer_token, _ = make_client()
+
+    def unexpected_error(_principal):
+        raise RuntimeError("private failure detail")
+
+    monkeypatch.setattr(manager, "observation", unexpected_error)
+    client = TestClient(
+        create_app(manager, request_observations_path=output),
+        raise_server_exceptions=False,
+    )
+
+    response = client.get("/api/v1/runs/run-api/observation", headers=auth(buyer_token))
+
+    assert response.status_code == 500
+    assert "private failure detail" not in response.text
+    record = json.loads(output.read_text(encoding="utf-8"))
+    assert record["outcome"] == "failed"
+    assert record["status_code"] is None
+    assert record["response_completed"] is False
 
 
 def test_observation_is_scoped_to_authenticated_participant() -> None:

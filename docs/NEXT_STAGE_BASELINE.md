@@ -285,6 +285,7 @@ V14 检查点实验布局显著减少快照页，但该单格结果仅略低于 
 
 ## 统计观测与资源归因现状
 
+- `create_app` 可通过显式 `request_observations_path` 参数或 `MARKETWORLD_REQUEST_OBSERVATIONS_PATH` 启用 opt-in HTTP JSONL 记录，按 ASGI 请求保存路由模板、状态、总耗时和结果完成标记，不读取内容或敏感字段；未配置默认关闭。该入口捕获真实 Preview/API HTTP 请求，尚未由 workload benchmark runner 自动启用或归档。写入通过共享的固定 8 worker 线程池，每进程最多 8 个在途任务；槽位在线程实际结束后释放，重复取消不能增加并发。单行上限 1 KiB、单文件 64 MiB，跨进程通过 sidecar OS 文件锁追加；满额或写任务饱和时丢弃新样本并告警，文件满后需操作者轮转。当前测试验证隐私、HTTP 成功/失败/未捕获异常 500、200 响应头后的流式异常、并发单行完整性、跨进程追加、容量边界、重复取消不释放运行线程槽和写入失败不影响响应。未捕获 API 异常的500由 Starlette 外层错误处理中间件返回，观测状态为未知并记录 null；只有完整响应且状态低于400才记success。未测量开关税或压力吞吐。具体时钟、错误语义、故障处理和测量边界见 [`STATISTICAL_PERFORMANCE_OBSERVATORY.md`](STATISTICAL_PERFORMANCE_OBSERVATORY.md)。
 - 已有工作流 JSON 中记录 wall/CPU、输入/输出字节、压缩前后字节、阶段采样数、最大 RSS、sqlite sidecar 与 sampled workspace；这为统计观测提供了输入，但格式分散在 benchmark 报告里。
 - 已实现纯标准库统计函数、`marketworld-observatory` 离线 CLI 和 `marketworld-resource-growth` 线性/指定 hinge 模型 CLI。统计 CLI 支持 `marketworld-online-workload-screen-v3` JSON/ZIP、分层统计、repeat 配对检查与 bootstrap CI；生成区间前会检查完整 commit 的格式、workflow run ID 与 HTTPS URL 路径一致、每格 source hash 及跨平台/codec 同源性。它不访问 GitHub 认证 commit 与 run 的真实关联。CLI 从 artifact 级 `sample_protocol` 解析唯一 SQLite journal/synchronous 声明；该 schema 没有逐格结构化 durability 字段，报告会明确这是协议声明而非逐样本实测。增长 CLI 使用独立的 `marketworld-resource-observations-v1` 输入契约。增长模块能输出参数和残差诊断，但目前没有同一 commit/环境下足够的多规模运行数据，因此还不能输出可信的项目资源增长模型结论。两项新工具已在 #475090 双平台质量 CI 中验证，尚无同 SHA 专项性能认证。
 - 对 run #14 的 40 格 artifact 已做离线回算。每格仅 2 个独立运行，区间被标记为小样本、极弱证据；CV 和分位数只能作探索性描述，不能用于方案晋级。P99 仍只有 395 个原始 group-commit 观测/运行，且输入只留预计算分位数。
@@ -297,7 +298,7 @@ V14 检查点实验布局显著减少快照页，但该单格结果仅略低于 
 
 1. **分支/来源隔离：** 本地 `main` 无 remote 且历史无法对应，必须保留用户未提交内容；远端分支才是可验证、可回推的代码来源。
 2. **API/服务控制面：** Preview 仍服务单个 run；本任务书中的前端创建/启动、完整结果读取、真实公平排程和安全隔离尚未完成。
-3. **采集与数据契约缺口：** 统计分析和增长模型 CLI 已有最小实现，但各 benchmark 工作流仍使用分散 schema；尚无统一 raw-run 采集、原始逐请求延迟保留、Profiler 税配对测量，也没有足够的当前 SHA 多尺度数据支撑项目增长模型结论。
+3. **采集与数据契约缺口：** 统计分析和增长模型 CLI 已有最小实现，API 可选记录逐请求 HTTP 样本，但各 benchmark 工作流仍使用分散 schema；尚无统一 raw-run 自动采集、HTTP 样本纳入 artifact、Profiler 税配对测量，也没有足够的当前 SHA 多尺度数据支撑项目增长模型结论。
 4. **Checkpoint：** long-resting 文件主要由 checkpoint 和 sealed data 组成；V14 实验布局空间收益大，但原始 chain head hash 与 V8 不同且仍属 lab 格式。Windows 全流程最大 RSS 来自 V8 基线生成，候选在线峰值远低于该值；基线生成阶段的 Windows 高峰仍待分析。
 5. **实验提交滞后：** run #14 (`874067fa`) 和 run #17 (`ed054af9`) 均早于 storage-next HEAD `c2c383bb`；质量 CI #1147/#1148 通过不代表新提交已重复性能矩阵。
 6. **百万级认证：** 本阶段尚未在当前代码 SHA 上给出逐级规模、资源上限、完整独立恢复和长时间运行的结果。理论外推与旧版百万级报告不能当作最新 1M 验收。
@@ -306,7 +307,7 @@ V14 检查点实验布局显著减少快照页，但该单格结果仅略低于 
 ## 下一阶段顺序与验收边界
 
 1. **P0 Preview：** trusted-local 单 run 浏览器生命周期入口、token 幂等校验、状态/结果读取、会话恢复与双平台质量 CI 已完成。后续只追未验收的硬杀进程 staging 清理和完整结果 API；多 run 控制面作为 Benchmark 产品能力单独排期，不重复实现已有单 run 切片。
-2. **P1 Statistical Observatory：** 对新统计模块和两个 CLI 完成双平台质量 CI 与输入/输出边界审查；把统计 schema 接入下一版原始运行采集，保留逐请求尾延迟和失败状态；在同一 SHA、输入与 durability 下完成配对重复及 profiler 开关税测量。run #14 离线回算已完成，但每格仅两次独立运行，不能支撑晋级。CV、P99 和增长区间继续注明适用边界。
+2. **P1 Statistical Observatory：** 将 opt-in HTTP JSONL 样本安全纳入 benchmark raw-run artifact，并输出容量耗尽/写入失败计数；对观测关闭/开启做同一 SHA、输入与 durability 的配对税测量，再保留逐请求尾延迟和失败状态。统计 CLI 与历史 run #14 的小样本限制保持不变；CV、P99 和增长区间继续注明适用边界。
 3. **P1 Attribution：** 用 run #17 long-resting 明确划分 checkpoint、sealed block、locator/index 的占比；量化 checkpoint candidate raw/semantic 一致性差异，并进行 profiler 开/关及采样频率小样本对照。仅在确认系统空闲后运行低成本筛选。
 4. **P2 Optimization：** 优先验证检查点中的长 ID、订单预约和历史余额/账本布局是否重复存储；保留 V14/V16 为不同候选，不新建 V17 等版本。每项更改配 exact semantic + raw evidence gate、回滚点和至少三次交替重复。
 5. **P3 Scale：** 先 10k/25k/50k/100k；拟合存储/内存/恢复增长模型并做残差与上限估算。当前 Windows 主机可用内存约 1.31 GiB，D 盘剩余约 81.6 GiB；在内存余量恢复、预测峰值和缓存/工件清理策略审查通过前不启动本地 100k+ 或 Rust 全量编译。需要编译时把 `CARGO_TARGET_DIR` 放在 D 盘并限制单 job，避免仓库内生成构建缓存。250k/500k/1M 仅在上一级实测门槛通过后运行。

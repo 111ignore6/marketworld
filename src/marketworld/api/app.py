@@ -26,6 +26,7 @@ from marketworld.api.local_control import (
     create_local_control_router,
 )
 from marketworld.api.local_run_backend import LocalRunBackend
+from marketworld.api.request_observations import RequestObservationMiddleware
 from marketworld.api.schemas import (
     ActionReceiptResponse,
     ApiError,
@@ -194,6 +195,7 @@ def create_app(
     local_control_authority: LocalControlAuthority | None = None,
     action_group_size: int = 32, action_wait_seconds: float = 0.0,
     async_action_wait: bool = True, experimental_wal: bool = False,
+    request_observations_path: Path | None = None,
 ) -> FastAPI:
     """V10 is the sole deployed backend; manager injection is a test seam."""
     if sum((manager is not None, v10_path is not None, local_control_backend is not None)) > 1:
@@ -694,6 +696,14 @@ def create_app(
         selected: Annotated[V10Gateway, Depends(operator_gateway)],
     ) -> CheckpointResponse:
         return CheckpointResponse(checkpoint_sequence=selected.checkpoint())
+
+    observation_path = request_observations_path
+    if observation_path is None:
+        configured_path = os.getenv("MARKETWORLD_REQUEST_OBSERVATIONS_PATH")
+        if configured_path:
+            observation_path = Path(configured_path)
+    if observation_path is not None:
+        app.add_middleware(RequestObservationMiddleware, path=observation_path)
 
     return app
 
