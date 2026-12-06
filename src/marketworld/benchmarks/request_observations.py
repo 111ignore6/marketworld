@@ -26,6 +26,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from fastapi import HTTPException, Request
+
 SCHEMA = "marketworld-http-observation-benchmark-v2"
 DEFAULT_REQUESTS = 500
 DEFAULT_PAIRS = 3
@@ -388,7 +390,6 @@ def _worker(port: int, observation_file: Path | None, observation_mode: str) -> 
     import asyncio
 
     import uvicorn
-    from fastapi import HTTPException, Request
 
     from marketworld.api.app import create_app
     from marketworld.participants.service import RunManager
@@ -468,7 +469,8 @@ def _observation_control(
     body = response.read()
     if response.status != 200:
         raise RuntimeError(
-            f"observation {operation} control failed with HTTP {response.status}"
+            f"observation {operation} control failed with HTTP {response.status}: "
+            f"{body.decode('utf-8', errors='replace')[:500]}"
         )
     value = json.loads(body)
     if not isinstance(value, dict) or any(
