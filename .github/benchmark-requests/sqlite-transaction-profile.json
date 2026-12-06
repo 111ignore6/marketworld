@@ -1,0 +1,10 @@
+{
+  "schema": "marketworld-sqlite-transaction-profile-request-v1",
+  "pairs": 3,
+  "cycles_per_arm_per_pair": 100,
+  "warmup_cycles_per_arm": 7,
+  "randomization_seed": 20261206,
+  "rss_sample_interval_ms": 250,
+  "request_id": "sqlite-profile-20261207-01",
+  "base_code_sha": "0f4df191ad834c0e7c13b0e2c85c6a6e5705d520"
+}
