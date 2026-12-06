@@ -1,6 +1,11 @@
+import sqlite3
 from pathlib import Path
+from threading import Thread
+
+import pytest
 
 import marketworld.storage.stage_profile as stage_profile
+from marketworld.storage.sqlite import SQLiteStore
 from marketworld.storage.stage_profile import StageProfiler, profile_stage
 
 
@@ -53,3 +58,102 @@ def test_short_profiled_calls_do_not_sample_rss_per_call(
     assert rss_reads == 1
     assert stage["resource_samples"] == 1
     assert stage["sampled_peak_rss_bytes"] == 1024
+
+
+def test_sqlite_transaction_profile_separates_wait_begin_body_and_commit(
+    tmp_path: Path,
+) -> None:
+    store = SQLiteStore(tmp_path / "profile.sqlite3")
+    profiler = StageProfiler(tmp_path, sample_interval_seconds=60)
+    try:
+        with profiler:
+            with store.transaction() as connection:
+                connection.execute("CREATE TABLE profile_probe (value INTEGER)")
+            with store.transaction() as connection:
+                connection.execute("INSERT INTO profile_probe VALUES (?)", (7,))
+
+        report = profiler.report()
+        for name in (
+            "sqlite_store_lock_wait",
+            "sqlite_begin_immediate",
+            "sqlite_transaction_body",
+            "sqlite_commit_sync",
+        ):
+            assert report[name]["calls"] == 2
+            assert report[name]["wall_seconds"] >= 0
+            assert report[name]["cpu_seconds"] >= 0
+        rows = store._connection.execute("SELECT value FROM profile_probe").fetchall()
+        assert [row[0] for row in rows] == [7]
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("profiling_enabled", (False, True))
+def test_sqlite_transaction_body_failure_rolls_back_and_remains_usable(
+    tmp_path: Path, profiling_enabled: bool,
+) -> None:
+    store = SQLiteStore(tmp_path / f"rollback-{profiling_enabled}.sqlite3")
+    profiler = StageProfiler(tmp_path, sample_interval_seconds=60)
+    try:
+        store._connection.execute("CREATE TABLE rollback_probe (value INTEGER)")
+
+        def fail_after_write() -> None:
+            with store.transaction() as connection:
+                connection.execute("INSERT INTO rollback_probe VALUES (1)")
+                raise RuntimeError("expected transaction abort")
+
+        if profiling_enabled:
+            with profiler:
+                with pytest.raises(RuntimeError, match="expected transaction abort"):
+                    fail_after_write()
+                with store.transaction() as connection:
+                    connection.execute("INSERT INTO rollback_probe VALUES (2)")
+        else:
+            with pytest.raises(RuntimeError, match="expected transaction abort"):
+                fail_after_write()
+            with store.transaction() as connection:
+                connection.execute("INSERT INTO rollback_probe VALUES (2)")
+
+        rows = store._connection.execute(
+            "SELECT value FROM rollback_probe ORDER BY value"
+        ).fetchall()
+        assert [row[0] for row in rows] == [2]
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("profiling_enabled", (False, True))
+def test_sqlite_begin_failure_releases_lock_for_another_thread(
+    tmp_path: Path, profiling_enabled: bool,
+) -> None:
+    store = SQLiteStore(tmp_path / f"begin-failure-{profiling_enabled}.sqlite3")
+    profiler = StageProfiler(tmp_path, sample_interval_seconds=60)
+    errors: list[BaseException] = []
+
+    def transact_from_other_thread() -> None:
+        try:
+            with store.transaction() as connection:
+                connection.execute("SELECT 1")
+        except BaseException as error:
+            errors.append(error)
+
+    try:
+        store._connection.execute("BEGIN")
+        if profiling_enabled:
+            with profiler:
+                with pytest.raises(sqlite3.OperationalError):
+                    with store.transaction():
+                        pass
+        else:
+            with pytest.raises(sqlite3.OperationalError):
+                with store.transaction():
+                    pass
+        store._connection.rollback()
+
+        thread = Thread(target=transact_from_other_thread)
+        thread.start()
+        thread.join(timeout=5)
+        assert not thread.is_alive(), "transaction lock remained held after BEGIN failed"
+        assert errors == []
+    finally:
+        store.close()

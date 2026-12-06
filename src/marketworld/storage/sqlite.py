@@ -300,12 +300,20 @@ class SQLiteStore:
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
-        with self._lock:
+        # Keep the lock and SQLite phases separate in opt-in profiles. The
+        # profiler records timings only; it never captures SQL or bound values.
+        lock_acquired = False
+        try:
+            with profile_stage("sqlite_store_lock_wait"):
+                self._lock.acquire()
+                lock_acquired = True
             self._ensure_open()
             with sql_transaction_profile():
-                self._connection.execute("BEGIN IMMEDIATE")
+                with profile_stage("sqlite_begin_immediate"):
+                    self._connection.execute("BEGIN IMMEDIATE")
                 try:
-                    yield self._connection
+                    with profile_stage("sqlite_transaction_body"):
+                        yield self._connection
                     with profile_stage("sqlite_commit_sync") as sample:
                         written_bytes = sql_transaction_bytes()
                         if sample is not None:
@@ -317,6 +325,9 @@ class SQLiteStore:
                     if self._connection.in_transaction:
                         self._connection.rollback()
                     raise
+        finally:
+            if lock_acquired:
+                self._lock.release()
 
     def create_run(self, run_id: str, config: Mapping[str, object]) -> None:
         now = self._now()

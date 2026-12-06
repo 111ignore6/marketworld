@@ -78,3 +78,7 @@ Block 01 的 off arm 耗时 45.182 秒，另外两个 block 的 off arm 为 6.03
 隐私核验限于已上传 JSON：报告没有请求体、token、订单 ID、账本明细或数据库；artifact 未上传 server log、观测 JSONL 或 SQLite 文件。报告的 `request_path` 为 null。artifact 中的九份 `run.json` 含 `server_log` 绝对路径元数据（形如 `D:\\a\\_temp\\...\\server.log`），身份记录还包含 `identity.python_executable` 的绝对路径（Windows hosted toolcache 下的 Python 可执行文件）；对应日志本身未上传。因此 artifact 仍含路径元数据。完整逐请求延迟数组和环境/指纹信息也仍在 JSON artifact 中。Windows 原始 JSON artifact 保留 7 天，以上证据记录来自 artifact 自主核验。
 
 该实验证据仅覆盖一个 Windows hosted runner、单参与者、顺序 loopback HTTP/1.1、非成交订单与撤单轨迹。它不认证 Linux、远程网络、并发、撮合、跨平台一致性能或百万规模。详见 [run #47678360274](https://github.com/111ignore6/marketworld/actions/runs/47678360274) 与 [性能基线记录](performance-baseline.md#真实-v10-参赛请求三臂实验2026-12-06)。
+
+### SQLite 事务阶段诊断
+
+为定位后续交易路由长尾，现有 `StageProfiler` 启用时可分别记录 `sqlite_store_lock_wait`（等待进程内 `RLock`）、`sqlite_begin_immediate`（SQLite `BEGIN IMMEDIATE`，包含其锁等待）、`sqlite_transaction_body`（事务调用者执行区间）和 `sqlite_commit_sync`（SQLite commit 调用区间）。这些阶段边界不重叠；事务 body 汇总 SQL 与调用者的 Python 工作，不细分单条 SQL。禁用 profiler 时不会产出指标，但事务路径仍调用轻量 `profile_stage` 空操作上下文；其性能成本尚未通过开关配对实验量化。启用时只记录阶段时间、CPU 和既有逻辑字节计数，不收集 SQL 文本、绑定参数、请求内容、订单标识或 token。阶段数据可帮助区分应用锁竞争、SQLite 写锁等待、事务体工作和提交延迟，但单次异常归因仍需重复实验及宿主噪声对照。
