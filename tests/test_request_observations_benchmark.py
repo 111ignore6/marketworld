@@ -65,7 +65,8 @@ def test_linux_memory_probe_reports_host_and_available_memory() -> None:
 
 def _write_memory_probe_fixture(
     tmp_path, *, version: str, omit_current: bool = False,
-    subtree_mount: bool = False,
+    subtree_mount: bool = False, omit_root_files: bool = False,
+    invalid_field: str | None = None, disable_controller: bool = False,
 ) -> tuple[Path, Path]:
     proc = tmp_path / "proc"
     sys_root = tmp_path / "root"
@@ -94,13 +95,27 @@ def _write_memory_probe_fixture(
     limits_gib = (12, 6, 5, 8) if version == "v1" else (12, 5, 6, 8)
     for directory, limit_gib in zip(directories, limits_gib, strict=True):
         directory.mkdir(parents=True, exist_ok=True)
+        if version == "v2":
+            (directory / "cgroup.controllers").write_text("memory", encoding="ascii")
+            (directory / "cgroup.subtree_control").write_text(
+                "memory" if directory != directories[-1] and not (
+                    disable_controller and directory == directories[2]
+                ) else "", encoding="ascii",
+            )
+        if omit_root_files and directory == base:
+            continue
         if version == "v1" and limit_gib == 12:
             limit = str((1 << 63) - 1)
         else:
             limit = str(limit_gib * 1024**3) if version == "v1" else f"{limit_gib * 1024**3}"
+        if invalid_field == "limit" and directory == directories[2]:
+            limit = "not-an-integer"
         (directory / names[0]).write_text(limit, encoding="ascii")
         if not (omit_current and directory == directories[1]):
-            (directory / names[1]).write_text(str(1 * 1024**3), encoding="ascii")
+            current = "not-an-integer" if (
+                invalid_field == "current" and directory == directories[2]
+            ) else str(1 * 1024**3)
+            (directory / names[1]).write_text(current, encoding="ascii")
     return proc, sys_root
 
 
@@ -147,6 +162,78 @@ def test_linux_memory_probe_fails_closed_for_subtree_mount_with_hidden_ancestors
 
     assert total_memory == 16_384_000 * 1024
     assert available_memory is None
+
+
+def test_linux_memory_probe_reports_expected_root_interface_absence_without_fallback(
+    tmp_path,
+) -> None:
+    proc, sys_root = _write_memory_probe_fixture(
+        tmp_path, version="v2", omit_root_files=True,
+    )
+    diagnostics: dict[str, object] = {}
+
+    total_memory, available_memory = linux_memory_bytes(proc, sys_root, diagnostics)
+
+    assert total_memory == 16_384_000 * 1024
+    assert available_memory is None
+    assert diagnostics["file_state"] == "missing"
+    assert diagnostics["file_kind"] == "limit"
+    assert diagnostics["ancestor_level"] == 3
+    assert diagnostics["memory_controller_state"] == "enabled"
+
+
+@pytest.mark.parametrize("field", ("limit", "current"))
+def test_linux_memory_probe_reports_parse_failures_by_safe_field_enum(
+    tmp_path, field: str,
+) -> None:
+    proc, sys_root = _write_memory_probe_fixture(
+        tmp_path, version="v2", invalid_field=field,
+    )
+    diagnostics: dict[str, object] = {}
+
+    _total_memory, available_memory = linux_memory_bytes(proc, sys_root, diagnostics)
+
+    assert available_memory is None
+    assert diagnostics["file_state"] == "parse_invalid"
+    assert diagnostics["file_kind"] == field
+    assert diagnostics["ancestor_level"] == 1
+
+
+def test_linux_memory_probe_distinguishes_disabled_v2_memory_controller(tmp_path) -> None:
+    proc, sys_root = _write_memory_probe_fixture(
+        tmp_path, version="v2", disable_controller=True,
+    )
+    diagnostics: dict[str, object] = {}
+
+    _total_memory, available_memory = linux_memory_bytes(proc, sys_root, diagnostics)
+
+    assert available_memory is None
+    assert diagnostics["status"] == "v2_memory_controller_not_confirmed"
+    assert diagnostics["memory_controller_state"] == "disabled"
+    assert diagnostics["memory_controller_level"] == 2
+
+
+def test_linux_memory_probe_distinguishes_unreadable_cgroup_field(
+    tmp_path, monkeypatch,
+) -> None:
+    proc, sys_root = _write_memory_probe_fixture(tmp_path, version="v2")
+    unreadable = sys_root / "sys/fs/cgroup/slice/parent/memory.current"
+    original_read_text = Path.read_text
+
+    def read_text(path: Path, *args, **kwargs) -> str:
+        if path == unreadable:
+            raise PermissionError("fixture unreadable")
+        return original_read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    diagnostics: dict[str, object] = {}
+
+    _total_memory, available_memory = linux_memory_bytes(proc, sys_root, diagnostics)
+
+    assert available_memory is None
+    assert diagnostics["file_state"] == "unreadable"
+    assert diagnostics["file_kind"] == "current"
+    assert diagnostics["ancestor_level"] == 1
 
 
 def test_percentile_uses_nearest_rank() -> None:

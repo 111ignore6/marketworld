@@ -6,6 +6,14 @@ import re
 from pathlib import Path, PurePosixPath
 
 
+class _CgroupFileProbeError(Exception):
+    def __init__(self, state: str, level: int, field: str) -> None:
+        super().__init__(state)
+        self.state = state
+        self.level = level
+        self.field = field
+
+
 def _mount_unescape(value: str) -> str:
     return re.sub(
         r"\\([0-7]{3})",
@@ -78,12 +86,29 @@ def _available_for_mount(
 
     candidates: list[int] = []
     directory = group_directory
+    level = 0
     while True:
-        raw_limit = (directory / limit_name).read_text(encoding="ascii").strip()
-        raw_usage = (directory / usage_name).read_text(encoding="ascii").strip()
-        usage = int(raw_usage)
+        try:
+            raw_limit = (directory / limit_name).read_text(encoding="ascii").strip()
+        except FileNotFoundError as exc:
+            raise _CgroupFileProbeError("missing", level, "limit") from exc
+        except OSError as exc:
+            raise _CgroupFileProbeError("unreadable", level, "limit") from exc
+        try:
+            raw_usage = (directory / usage_name).read_text(encoding="ascii").strip()
+        except FileNotFoundError as exc:
+            raise _CgroupFileProbeError("missing", level, "current") from exc
+        except OSError as exc:
+            raise _CgroupFileProbeError("unreadable", level, "current") from exc
+        try:
+            usage = int(raw_usage)
+        except ValueError as exc:
+            raise _CgroupFileProbeError("parse_invalid", level, "current") from exc
         if raw_limit != "max":
-            limit = int(raw_limit)
+            try:
+                limit = int(raw_limit)
+            except ValueError as exc:
+                raise _CgroupFileProbeError("parse_invalid", level, "limit") from exc
             if 0 < limit < (1 << 60):
                 candidates.append(max(0, limit - usage))
         if directory == mount_directory:
@@ -91,7 +116,42 @@ def _available_for_mount(
         if mount_directory not in directory.parents:
             raise ValueError("cgroup path escaped its mounted hierarchy")
         directory = directory.parent
+        level += 1
     return min(candidates) if candidates else (1 << 63) - 1
+
+
+def _v2_memory_controller_state(
+    mount_directory: Path, group_directory: Path,
+) -> tuple[str, int | None]:
+    """Report whether memory is available and enabled along a v2 path."""
+    try:
+        available = (mount_directory / "cgroup.controllers").read_text(
+            encoding="ascii"
+        ).split()
+    except OSError:
+        return "unknown", None
+    if "memory" not in available:
+        return "unavailable", 0
+
+    parents: list[Path] = []
+    directory = group_directory.parent
+    while True:
+        parents.append(directory)
+        if directory == mount_directory:
+            break
+        if mount_directory not in directory.parents:
+            return "unknown", None
+        directory = directory.parent
+    for level, parent in enumerate(reversed(parents)):
+        try:
+            enabled = (parent / "cgroup.subtree_control").read_text(
+                encoding="ascii"
+            ).split()
+        except OSError:
+            return "unknown", level
+        if "memory" not in enabled:
+            return "disabled", level
+    return "enabled", None
 
 
 def linux_memory_bytes(
@@ -164,11 +224,33 @@ def linux_memory_bytes(
             if PurePosixPath(mount_root) != PurePosixPath("/"):
                 record_probe("mount_hides_ancestor_limits")
                 return total, None
+            if version == "v2":
+                state, level = _v2_memory_controller_state(
+                    filesystem_root / mount_point.lstrip("/"),
+                    filesystem_root / mount_point.lstrip("/")
+                    / PurePosixPath(member).relative_to(PurePosixPath(mount_root)),
+                )
+                if diagnostics is not None:
+                    diagnostics["memory_controller_state"] = state
+                    if level is not None:
+                        diagnostics["memory_controller_level"] = level
+                if state != "enabled":
+                    record_probe(
+                        "v2_memory_controller_not_confirmed",
+                        memory_controller_state=state,
+                    )
+                    return total, None
             try:
                 available_candidates.append(_available_for_mount(
                     version=version, member=member, mount_root=mount_root,
                     mount_point=mount_point, filesystem_root=filesystem_root,
                 ))
+            except _CgroupFileProbeError as exc:
+                record_probe(
+                    "ancestor_file_probe_failed", file_state=exc.state,
+                    ancestor_level=exc.level, file_kind=exc.field,
+                )
+                return total, None
             except (OSError, ValueError, IndexError):
                 record_probe("ancestor_limit_or_usage_incomplete")
                 return total, None
