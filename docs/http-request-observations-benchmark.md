@@ -1,6 +1,6 @@
 # HTTP request observations 开销基准
 
-状态：低负载 loopback harness 保留 `GET /api/v1/protocol` 三臂基线，并新增真实 V10 参赛请求的三臂候选。真实交易候选尚未取得 CI 性能结果或性能认证。
+状态：低负载 loopback harness 保留 `GET /api/v1/protocol` 三臂基线。真实 V10 参赛请求已在 Windows hosted runner 完成一次三臂实验；该结果仅为探索性单平台证据，Linux 资源门失败使整个 workflow 失败，尚无跨平台性能认证。
 
 ## 测量对象和边界
 
@@ -59,4 +59,22 @@ python -m marketworld.benchmarks.request_observations run \
   --rss-sample-interval-ms 250 --arms off synchronous batched
 ```
 
-该候选的首次真实 loopback CI 结果尚未产生；既有 protocol-only run #47657823208 不代表交易路由性能，也不与该候选合并统计。
+首次真实 Windows loopback 结果见下方 run #47678360274；既有 protocol-only run #47657823208 不代表交易路由性能，也不与该候选合并统计。
+
+### 首次真实 V10 三臂实验：Windows 成功、workflow 失败（2026-12-06）
+
+GitHub Actions [run #47678360274](https://github.com/111ignore6/marketworld/actions/runs/47678360274) 的 marker/source 路由验证通过，实际测量 source commit 为 `ca963056d117b186ca8296211668a5c84789ae42`（run 的 marker/head commit 为 `6de397c4d1e69660db632596a341373cd050514a`）。Windows `trading-windows` job 成功；Linux `paired-measurement` job 在 “Check runner memory and disk budget” 资源门失败，安装、集成验证和测量步骤均跳过。该门禁报告 available RAM unknown，磁盘可用空间约 93.14 GB，空间充足；失败来自 v2 ancestor memory limit 缺失，不能据此推断 runner 实际内存不足。因此整个 workflow 结论为 **failure**，不能把 Windows job success 写成 workflow 通过或跨平台结果。
+
+Windows 实际产物 `request-observations-windows-obs-trading-win-20261206-ca9630` 已独立读取并核验：报告状态 `completed`，3 个有效配对 block × 3 arms（off / synchronous / batched），每 arm 每 block 100 个测量周期；每个周期有 observation、submit_order、cancel_order 各 100 个样本，即每 run 每种操作 100、共 9 个 run。每 arm 每 block 另有 7 个预热周期。三臂循环平衡顺序，使用同一封存 V10 初始库及同一请求轨迹；三 block 的响应状态与 body 配对校验均通过。所有 run 的 SQLite durability 为 DELETE/FULL，独立恢复和 hash-chain verification 通过；state、ledger、evidence head fingerprints 在九个 run 间一致，最终无成交、活动订单、预约或持仓，现金余额回到 fixture。三臂观测均无丢样且 flush、graceful shutdown 通过。Windows runner 的资源门及报告内数据库文件族、采样 RSS、workspace、观察文件容量门也均通过。
+
+| block | arm 顺序与测量耗时（秒） | 每臂吞吐（req/s） |
+|---|---|---|
+| 01 | synchronous 6.132 → off **45.182** → batched 6.625 | 48.924 / **6.640** / 45.284 |
+| 02 | off 6.031 → batched 6.411 → synchronous 6.487 | 49.744 / 46.796 / 46.244 |
+| 03 | batched 6.383 → synchronous 6.095 → off 6.305 | 46.996 / 49.221 / 47.584 |
+
+Block 01 的 off arm 耗时 45.182 秒，另外两个 block 的 off arm 为 6.031 和 6.305 秒；该 run 中订单/撤单延迟数组有数百毫秒至约 2.1 秒的长尾。它是明显异常，不能静默删掉，也不能拿 3 个 block 的中位数消除影响后再排名。现有样本不足以确定原因；后续应保留异常并增加独立配对 block，先核对宿主噪声。每 run 每种操作仅 100 样本，因此所有操作 P99 均明确标为 `insufficient_tail_samples`；不得据此比较候选。三个 block 也不足以支持稳健的总体性能结论。
+
+隐私核验限于已上传 JSON：报告没有请求体、token、订单 ID、账本明细或数据库；artifact 未上传 server log、观测 JSONL 或 SQLite 文件。报告的 `request_path` 为 null。artifact 中的九份 `run.json` 含 `server_log` 绝对路径元数据（形如 `D:\\a\\_temp\\...\\server.log`），身份记录还包含 `identity.python_executable` 的绝对路径（Windows hosted toolcache 下的 Python 可执行文件）；对应日志本身未上传。因此 artifact 仍含路径元数据。完整逐请求延迟数组和环境/指纹信息也仍在 JSON artifact 中。Windows 原始 JSON artifact 保留 7 天，以上证据记录来自 artifact 自主核验。
+
+该实验证据仅覆盖一个 Windows hosted runner、单参与者、顺序 loopback HTTP/1.1、非成交订单与撤单轨迹。它不认证 Linux、远程网络、并发、撮合、跨平台一致性能或百万规模。详见 [run #47678360274](https://github.com/111ignore6/marketworld/actions/runs/47678360274) 与 [性能基线记录](performance-baseline.md#真实-v10-参赛请求三臂实验2026-12-06)。
