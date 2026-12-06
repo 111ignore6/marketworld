@@ -140,9 +140,14 @@ def test_workflow_runs_only_marker_push_and_never_uploads_server_logs() -> None:
     assert "observation_shutdown_complete" in windows_job
     assert "tail_status" in windows_job
     assert "minimum_memory_bytes" in windows_job
-    assert "request-observations-windows-${{ needs.route-marker.outputs.request_id }}" in windows_job
+    assert (
+        "request-observations-windows-${{ needs.route-marker.outputs.request_id }}"
+        in windows_job
+    )
     assert "*/run.json" in windows_job
-    artifact_step = windows_job.split("- name: Upload Windows trading report and run records only", 1)[1]
+    artifact_step = windows_job.split(
+        "- name: Upload Windows trading report and run records only", 1
+    )[1]
     assert "report.json" in artifact_step
     assert "*/run.json" in artifact_step
     assert "integration.xml" not in artifact_step
