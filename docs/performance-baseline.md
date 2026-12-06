@@ -1906,3 +1906,15 @@ A separate local, five-repeat Zstandard lifecycle comparison is recorded in [the
 | Zstd 19 | 12,673,024 B | 29.06 s | 18.74 s | 10.32 s | 107,421,696 B | 79,614,156 B |
 
 In this one-platform matched workload, Zstd 5 yields a 1.0% larger family than Zstd 19 with roughly 26% lower full seal-and-recovery wall time; it also clears 80% reduction against that run's 66,940,928 B V8 family. The data supports Zstd 5 as a promising online level for this measured workload, not as a universal choice: it does not cover resting, cancel, multi, mixed, Linux or Windows, and does not replace the full candidate matrix.
+
+### HTTP request observation overhead (2026-12-06)
+
+The three-arm loopback experiment [run #47657823208](https://github.com/111ignore6/marketworld/actions/runs/47657823208) measured source `e722c497f24dd4ec0fb0833692b077c980846f9c`; marker commit `da396424d2c797de88127a50a7bd13e437800e49` routed that source into the run. One Ubuntu hosted runner sent sequential HTTP/1.1 keep-alive `GET /api/v1/protocol` requests to a fresh worker for each arm. The endpoint is read-only, does not use participant authentication or observation work, and does not touch a database. The three arms were observation off, synchronous JSONL writes, and batched JSONL writes. Three cyclic, position-balanced paired blocks each used 20 warmup and 500 measured requests per arm. All paired response bodies matched; all measured statuses were 200. Every observation-enabled arm wrote its expected 500 records with zero drops, and flush and graceful shutdown gates passed.
+
+| Arm | Median throughput (req/s) | P50 (ms) | P95 (ms) | P99 (ms) |
+|---|---:|---:|---:|---:|
+| Off | 1820.16 | 0.540 | 0.583 | 0.676 |
+| Synchronous | 1035.94 | 0.965 | 1.080 | 1.146 |
+| Batched | 1436.91 | 0.666 | 0.879 | 0.915 |
+
+Paired-block throughput differences were +38.48% for batched versus synchronous, -22.89% for batched versus off, and -43.09% for synchronous versus off. Thus batching reduced the observed cost relative to synchronous writes in this setup, while still costing throughput relative to disabling observation. Each request percentile is calculated within one run from 500 samples; P99 is marked `insufficient_tail_samples`. The independent unit for arm comparisons is the paired block, and there are only three blocks. CPU is the process CPU-time delta across the request window divided by that window's wall time. RSS peak is sampled every 250 ms and may miss short-lived peaks. A hard kill can lose observations still waiting in the batch queue. This is an exploratory result for one runner and a sequential loopback read-only route; it does not estimate remote, concurrent, authenticated, transaction, or general API performance, and does not establish production overhead or a stable ranking.

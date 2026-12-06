@@ -13,6 +13,18 @@ MarketWorld is a modular monolith. Package boundaries are domain boundaries, not
 - `evaluation`: versioned independent metrics and optional composite score.
 - `api`: versioned external protocol; domain rules do not belong in handlers.
 
+### Optional HTTP request observations
+
+The API can opt in to per-request JSONL observations; with observation mode
+off, the middleware is not installed. Synchronous mode writes from the request
+path, while batched mode sends bounded writes to a shared fixed-size thread
+pool. The log is diagnostic evidence, not authoritative market state or a
+durability guarantee: write completion does not imply an fsync, and a hard
+process kill can lose queued observations. Keep this instrumentation outside
+the normal request path unless a run explicitly enables it. The three-mode
+overhead measurement and its limits are recorded in
+[`performance-baseline.md`](performance-baseline.md#http-request-observation-overhead-2026-12-06).
+
 ## Determinism
 
 All simulation ordering uses integer logical ticks and explicit sequence numbers. Random streams are derived from the experiment seed and a stable namespace using SHA-256, not Python's process-randomized hash. Scenario subsystems must not share a global RNG. Financial values use integer price ticks and currency minor units, never binary floating-point.
