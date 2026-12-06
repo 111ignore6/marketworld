@@ -1,0 +1,685 @@
+"""Low-load loopback HTTP benchmark for request-observation middleware.
+
+This deliberately uses a real Uvicorn subprocess and HTTP/1.1 loopback sockets.
+It is not a substitute for a remote-network, multi-client, or production-load test.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import http.client
+import importlib.metadata
+import json
+import os
+import platform
+import random
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+SCHEMA = "marketworld-http-observation-benchmark-v1"
+DEFAULT_REQUESTS = 500
+DEFAULT_PAIRS = 3
+DEFAULT_WARMUP = 20
+MAX_REQUESTS = 10_000
+MAX_PAIRS = 10
+MAX_TOTAL_REQUESTS = 100_000
+OBSERVATION_FILE_LIMIT_BYTES = 64 * 1024 * 1024
+OBSERVATION_MAX_RECORD_BYTES = 1024
+PATH = "/api/v1/protocol"
+
+
+def percentile(samples: Sequence[int], percent: float) -> int:
+    """Nearest-rank percentile, matching MarketWorld's existing benchmark convention."""
+    if not samples:
+        raise ValueError("percentile requires at least one sample")
+    if not 0 <= percent <= 100:
+        raise ValueError("percentile must be in [0, 100]")
+    ordered = sorted(samples)
+    rank = max(1, int((percent * len(ordered) + 99.999999) // 100))
+    return ordered[min(rank - 1, len(ordered) - 1)]
+
+
+def balanced_orders(pairs: int, seed: int) -> list[tuple[str, str]]:
+    """Return reproducibly shuffled, as-balanced-as-possible AB/BA pair orders."""
+    if pairs < 1:
+        raise ValueError("pairs must be positive")
+    orders = [("off", "on")] * (pairs // 2) + [("on", "off")] * (pairs // 2)
+    if pairs % 2:
+        orders.append(random.Random(seed).choice([("off", "on"), ("on", "off")]))
+    random.Random(seed).shuffle(orders)
+    return orders
+
+
+def _drop_reason(expected: int, written: int, jsonl_bytes: int) -> str | None:
+    dropped = max(0, expected - written)
+    if dropped == 0:
+        return None
+    if jsonl_bytes >= OBSERVATION_FILE_LIMIT_BYTES - OBSERVATION_MAX_RECORD_BYTES:
+        return "probable_file_size_limit"
+    return "unclassified_append_or_capacity_failure"
+
+
+def _arm_drop_reason(
+    enabled: bool, expected: int, written: int, jsonl_bytes: int,
+) -> str | None:
+    if not enabled:
+        return None
+    return _drop_reason(expected, written, jsonl_bytes)
+
+
+def _stop_worker_preserving_error(
+    process: subprocess.Popen[bytes], original_error: BaseException,
+) -> None:
+    try:
+        _stop_worker(process)
+    except Exception:
+        original_error.add_note(
+            "Uvicorn worker cleanup failed after terminate/kill escalation; "
+            "inspect the preserved server log and process state."
+        )
+
+
+def _compare_pair(off: dict[str, Any], on: dict[str, Any]) -> tuple[str, str]:
+    if off.get("status") != "completed" or on.get("status") != "completed":
+        return "incomplete", "one or both arms did not complete"
+    try:
+        off_input, on_input = off["input"], on["input"]
+        off_obs, on_obs = off["observations"], on["observations"]
+        same = (
+            off_input["sha256"] == on_input["sha256"]
+            and off_obs["http_status_sequence"] == on_obs["http_status_sequence"]
+            and off_obs["response_body_sha256"] == on_obs["response_body_sha256"]
+            and off_obs["response_body_bytes"] == on_obs["response_body_bytes"]
+        )
+    except (KeyError, TypeError):
+        return "incomplete", "paired response evidence is missing"
+    return ("valid", "responses matched") if same else (
+        "invalid", "paired input/status/body mismatch"
+    )
+
+
+def _git_identity() -> dict[str, Any]:
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+            check=True, timeout=2,
+        ).stdout.strip()
+        status = subprocess.run(
+            ["git", "status", "--porcelain"], capture_output=True, text=True,
+            check=True, timeout=2,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {"commit_sha": None, "branch": None, "worktree_clean": None}
+    branch_result = subprocess.run(
+        ["git", "branch", "--show-current"], capture_output=True,
+        text=True, check=False, timeout=2,
+    )
+    return {
+        "commit_sha": commit,
+        "branch": branch_result.stdout.strip() if branch_result.returncode == 0 else None,
+        "worktree_clean": not status.strip(),
+    }
+
+
+def _dependency_fingerprint() -> dict[str, Any]:
+    packages = sorted(
+        (distribution.metadata.get("Name", "").lower(), distribution.version)
+        for distribution in importlib.metadata.distributions()
+        if distribution.metadata.get("Name")
+    )
+    serialized = "\n".join(f"{name}=={version}" for name, version in packages)
+    return {
+        "packages": [{"name": name, "version": version} for name, version in packages],
+        "sha256": hashlib.sha256(serialized.encode("utf-8")).hexdigest(),
+    }
+
+
+def _require_formal_identity() -> dict[str, Any]:
+    identity = _git_identity()
+    if identity.get("commit_sha") is None or identity.get("worktree_clean") is not True:
+        raise ValueError("formal measurements require a clean Git worktree at a commit")
+    identity["python_executable"] = sys.executable
+    identity["python_version"] = platform.python_version()
+    identity["dependency_fingerprint"] = _dependency_fingerprint()
+    return identity
+
+
+def _memory_bytes() -> tuple[int | None, int | None]:
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = MemoryStatus()
+        status.dwLength = ctypes.sizeof(status)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        get_status = kernel32.GlobalMemoryStatusEx
+        get_status.argtypes = [ctypes.POINTER(MemoryStatus)]
+        get_status.restype = wintypes.BOOL
+        if get_status(ctypes.byref(status)):
+            return int(status.ullTotalPhys), int(status.ullAvailPhys)
+    return None, None
+
+
+def _process_stats(pid: int) -> tuple[int | None, int | None]:
+    """Read server CPU nanoseconds and current RSS without a third-party sampler."""
+    if sys.platform.startswith("linux"):
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+            tail = stat[stat.rfind(")") + 2 :].split()
+            cpu_ticks = int(tail[11]) + int(tail[12])
+            cpu_ns = cpu_ticks * 1_000_000_000 // os.sysconf("SC_CLK_TCK")
+            resident_pages = int(tail[21])
+            rss = resident_pages * os.sysconf("SC_PAGE_SIZE")
+            return cpu_ns, rss
+        except (OSError, ValueError, IndexError):
+            return None, None
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class FileTime(ctypes.Structure):
+            _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
+
+        class ProcessMemoryCounters(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetProcessTimes.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(FileTime), ctypes.POINTER(FileTime),
+            ctypes.POINTER(FileTime), ctypes.POINTER(FileTime),
+        ]
+        kernel32.GetProcessTimes.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        psapi.GetProcessMemoryInfo.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(ProcessMemoryCounters),
+            wintypes.DWORD,
+        ]
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+        handle = kernel32.OpenProcess(0x1000 | 0x0010, False, pid)
+        if not handle:
+            return None, None
+        try:
+            created, exited, kernel, user = FileTime(), FileTime(), FileTime(), FileTime()
+            cpu: int | None = None
+            if kernel32.GetProcessTimes(
+                handle, ctypes.byref(created), ctypes.byref(exited),
+                ctypes.byref(kernel), ctypes.byref(user),
+            ):
+                ticks = (kernel.high << 32) + kernel.low + (user.high << 32) + user.low
+                cpu = ticks * 100
+            counters = ProcessMemoryCounters()
+            counters.cb = ctypes.sizeof(counters)
+            rss: int | None = None
+            if psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                rss = int(counters.WorkingSetSize)
+            return cpu, rss
+        finally:
+            kernel32.CloseHandle(handle)
+    return None, None
+
+
+class _RSSSampler:
+    def __init__(self, pid: int, interval: float) -> None:
+        self.pid = pid
+        self.interval = interval
+        self.samples: list[int] = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._sample, daemon=True)
+
+    def _sample(self) -> None:
+        while not self._stop.is_set():
+            _, rss = _process_stats(self.pid)
+            if rss is not None:
+                self.samples.append(rss)
+            self._stop.wait(self.interval)
+
+    def __enter__(self) -> _RSSSampler:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+        self._thread.join(timeout=max(1.0, self.interval * 2))
+
+
+def _stop_worker(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is not None:
+        return
+    try:
+        process.terminate()
+    except OSError:
+        pass
+    try:
+        process.wait(timeout=5)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        process.kill()
+    except OSError:
+        pass
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Uvicorn worker did not exit after terminate and kill") from exc
+
+
+def _wait_for_server(process: subprocess.Popen[bytes], host: str, port: int) -> None:
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f"server exited before ready (exit {process.returncode})")
+        try:
+            connection = http.client.HTTPConnection(host, port, timeout=0.5)
+            connection.request("GET", "/health")
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            if response.status == 200:
+                return
+        except OSError:
+            pass
+        time.sleep(0.05)
+    raise TimeoutError("loopback server did not become ready in 15 seconds")
+
+
+def _free_loopback_port() -> int:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
+def _worker(port: int, observation_file: Path | None) -> None:
+    import asyncio
+
+    import uvicorn
+
+    from marketworld.api.app import create_app
+    from marketworld.participants.service import RunManager
+
+    server = uvicorn.Server(uvicorn.Config(
+        create_app(RunManager(), request_observations_path=observation_file),
+        host="127.0.0.1", port=port, log_level="critical", access_log=False,
+        lifespan="off",
+    ))
+
+    async def serve() -> None:
+        await server.serve()
+
+    asyncio.run(serve())
+
+
+def _start_worker(
+    enabled: bool, output_dir: Path,
+) -> tuple[subprocess.Popen[bytes], int, Path | None, Path]:
+    port = _free_loopback_port()
+    observations = output_dir / "requests.jsonl" if enabled else None
+    command = [sys.executable, "-m", "marketworld.benchmarks.request_observations", "worker",
+               "--port", str(port)]
+    if observations is not None:
+        command.extend(["--observations-file", str(observations)])
+    log_path = output_dir / "server.log"
+    with log_path.open("wb") as log_file:
+        process = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=log_file,
+            stderr=subprocess.STDOUT,
+        )
+    try:
+        _wait_for_server(process, "127.0.0.1", port)
+    except BaseException as original_error:
+        _stop_worker_preserving_error(process, original_error)
+        raise
+    return process, port, observations, log_path
+
+
+def _request(connection: http.client.HTTPConnection) -> tuple[int, bytes, int]:
+    started = time.perf_counter_ns()
+    connection.request("GET", PATH)
+    response = connection.getresponse()
+    body = response.read()
+    elapsed = time.perf_counter_ns() - started
+    return response.status, body, elapsed
+
+
+def _execute_arm(
+    *, enabled: bool, run_id: str, run_dir: Path, block_id: str, order: int,
+    requests: int, warmup: int, output_root: Path, sample_interval: float,
+    identity: dict[str, Any],
+) -> dict[str, Any]:
+    arm = "on" if enabled else "off"
+    run_started_utc = datetime.now(UTC).isoformat()
+    ram_total, ram_available = _memory_bytes()
+    disk_free = shutil.disk_usage(output_root).free
+    process, port, observation_file, server_log = _start_worker(enabled, run_dir)
+    latencies: list[int] = []
+    status_counts: dict[str, int] = {}
+    status_sequence: list[int] = []
+    warmup_response_bytes = 0
+    response_bytes = 0
+    response_hash = hashlib.sha256()
+    invalid_responses = 0
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        for _ in range(warmup):
+            status, body, _ = _request(connection)
+            if status != 200:
+                raise RuntimeError(f"warmup request returned HTTP {status}")
+            warmup_response_bytes += len(body)
+        # Warm-up is excluded from observed output and measurement.
+        if observation_file is not None and observation_file.exists():
+            observation_file.write_bytes(b"")
+        cpu_before, rss_before = _process_stats(process.pid)
+        started = time.perf_counter_ns()
+        with _RSSSampler(process.pid, sample_interval) as sampler:
+            for _ in range(requests):
+                status, body, elapsed = _request(connection)
+                latencies.append(elapsed)
+                status_counts[str(status)] = status_counts.get(str(status), 0) + 1
+                status_sequence.append(status)
+                response_bytes += len(body)
+                response_hash.update(body)
+                if status != 200 or not body:
+                    invalid_responses += 1
+            elapsed_ns = time.perf_counter_ns() - started
+        cpu_after, rss_after = _process_stats(process.pid)
+        sample_rss = sampler.samples
+        if rss_before is not None:
+            sample_rss.append(rss_before)
+        if rss_after is not None:
+            sample_rss.append(rss_after)
+    except BaseException as original_error:
+        connection.close()
+        _stop_worker_preserving_error(process, original_error)
+        raise
+    else:
+        connection.close()
+        _stop_worker(process)
+
+    record_bytes = (
+        observation_file.stat().st_size
+        if observation_file and observation_file.exists() else 0
+    )
+    lock_file = (
+        observation_file.with_suffix(observation_file.suffix + ".lock")
+        if observation_file else None
+    )
+    lock_bytes = lock_file.stat().st_size if lock_file and lock_file.exists() else 0
+    observed_records = 0
+    if observation_file and observation_file.exists():
+        with observation_file.open("rb") as records:
+            observed_records = sum(1 for line in records if line.strip())
+    samples_dropped = max(0, requests - observed_records) if enabled else 0
+    observation_file_limit_bytes = OBSERVATION_FILE_LIMIT_BYTES
+    drop_reason = _arm_drop_reason(
+        enabled, requests, observed_records, record_bytes
+    )
+    cpu_delta = (
+        max(0, cpu_after - cpu_before)
+        if cpu_before is not None and cpu_after is not None else None
+    )
+    record = {
+        "schema_version": SCHEMA,
+        "run_id": run_id,
+        "pair_block_id": block_id,
+        "arm": arm,
+        "arm_order": order,
+        "started_at_utc": run_started_utc,
+        "identity": identity,
+        "platform": {
+            "os": platform.platform(), "cpu": platform.processor() or None,
+            "logical_cpus": os.cpu_count(),
+            "ram_total_bytes": ram_total,
+            "ram_available_before_bytes": ram_available,
+            "disk_free_before_bytes": disk_free,
+        },
+        "runtime": {
+            "python": platform.python_version(),
+            "fastapi": importlib.metadata.version("fastapi"),
+            "starlette": importlib.metadata.version("starlette"),
+            "uvicorn": importlib.metadata.version("uvicorn"),
+        },
+        "input": {
+            "method": "GET", "path": PATH, "warmup_requests": warmup,
+            "measured_requests": requests,
+            "durability": "none; read-only protocol endpoint and no database",
+            "sha256": hashlib.sha256(
+                f"GET {PATH} warmup={warmup} requests={requests}".encode()
+            ).hexdigest(),
+        },
+        "instrumentation": {
+            "observations_enabled": enabled, "cpu_profiler": False,
+            "tracemalloc": False, "rss_sampler_interval_ms": sample_interval * 1000,
+        },
+        "observations": {
+            "latency_ns": latencies,
+            "throughput_requests_per_second": requests / (elapsed_ns / 1e9),
+            "elapsed_seconds": elapsed_ns / 1e9,
+            "p50_ns": percentile(latencies, 50),
+            "p95_ns": percentile(latencies, 95),
+            "p99_ns": percentile(latencies, 99),
+            "percentile_method": "nearest_rank",
+            "n_observations": len(latencies),
+            "n_runs": 1,
+            "tail_status": "insufficient_tail_samples" if len(latencies) < 10_000 else "measured",
+            "http_status_counts": status_counts,
+            "http_status_sequence": status_sequence,
+            "invalid_responses": invalid_responses,
+            "response_body_bytes": response_bytes,
+            "warmup_response_body_bytes": warmup_response_bytes,
+            "response_body_sha256": response_hash.hexdigest(),
+        },
+        "resources": {
+            "server_cpu_seconds": cpu_delta / 1e9 if cpu_delta is not None else None,
+            "server_cpu_percent_of_wall": (
+                100 * (cpu_delta / 1e9) / (elapsed_ns / 1e9)
+                if cpu_delta is not None and elapsed_ns else None
+            ),
+            "peak_rss_sampled_bytes": max(sample_rss) if sample_rss else None,
+            "rss_sample_count": len(sample_rss),
+            "observation_jsonl_bytes": record_bytes,
+            "observation_lock_bytes": lock_bytes,
+            "observation_output_bytes": record_bytes + lock_bytes,
+            "observation_samples_expected": requests if enabled else 0,
+            "observation_samples_written": observed_records,
+            "observation_samples_dropped": samples_dropped,
+            "observation_file_limit_bytes": observation_file_limit_bytes,
+            "observation_drop_reason": drop_reason,
+        },
+        "status": (
+            "failed" if invalid_responses else "incomplete" if samples_dropped else "completed"
+        ),
+        "exit_code": 1 if invalid_responses or samples_dropped else 0,
+        "failure_reason": (
+            "non-200 or empty response" if invalid_responses
+            else "observation samples were dropped" if samples_dropped else None
+        ),
+    }
+    record["server_log"] = str(server_log)
+    (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return record
+
+
+def run_benchmark(
+    output_dir: Path, *, requests: int = DEFAULT_REQUESTS, pairs: int = DEFAULT_PAIRS,
+    warmup: int = DEFAULT_WARMUP, seed: int = 20261206,
+    sample_interval_ms: int = 250,
+) -> dict[str, Any]:
+    if not 1 <= requests <= MAX_REQUESTS:
+        raise ValueError(f"requests must be in [1, {MAX_REQUESTS}]")
+    if not 1 <= pairs <= MAX_PAIRS:
+        raise ValueError(f"pairs must be in [1, {MAX_PAIRS}]")
+    if warmup < 0 or warmup > 1_000:
+        raise ValueError("warmup must be in [0, 1000]")
+    total = (requests + warmup) * pairs * 2
+    if total > MAX_TOTAL_REQUESTS:
+        raise ValueError(f"total requests including warmup exceed safety cap {MAX_TOTAL_REQUESTS}")
+    if not 50 <= sample_interval_ms <= 5_000:
+        raise ValueError("RSS sample interval must be in [50, 5000] ms")
+    if output_dir.exists() and any(output_dir.iterdir()):
+        raise ValueError("output directory must be new or empty; existing data is preserved")
+    identity = _require_formal_identity()
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    orders = balanced_orders(pairs, seed)
+    runs: list[dict[str, Any]] = []
+    for block_index, order in enumerate(orders, start=1):
+        block_id = f"pair-{block_index:02d}"
+        for arm_order, arm in enumerate(order, start=1):
+            run_id = f"{block_id}-{arm}-{uuid.uuid4().hex[:8]}"
+            run_dir = output_dir / run_id
+            run_dir.mkdir()
+            try:
+                run = _execute_arm(
+                    enabled=arm == "on", run_id=run_id, run_dir=run_dir,
+                    block_id=block_id, order=arm_order, requests=requests,
+                    warmup=warmup, output_root=output_dir,
+                    sample_interval=sample_interval_ms / 1000, identity=identity,
+                )
+            except Exception as exc:
+                run = {
+                    "schema_version": SCHEMA, "run_id": run_id,
+                    "pair_block_id": block_id, "arm": arm,
+                    "arm_order": arm_order, "identity": identity,
+                    "input": {
+                        "method": "GET", "path": PATH,
+                        "warmup_requests": warmup, "measured_requests": requests,
+                        "durability": "none; read-only protocol endpoint and no database",
+                    },
+                    "status": "failed", "exit_code": 1,
+                    "failure_reason": "\n".join([
+                        f"{type(exc).__name__}: {exc}",
+                        *(getattr(exc, "__notes__", [])),
+                    ]),
+                    "server_log": str(run_dir / "server.log"),
+                }
+                (run_dir / "run.json").write_text(
+                    json.dumps(run, indent=2) + "\n", encoding="utf-8"
+                )
+            runs.append(run)
+    pair_validation: list[dict[str, Any]] = []
+    for block_index in range(1, pairs + 1):
+        block_id = f"pair-{block_index:02d}"
+        block_runs = [run for run in runs if run.get("pair_block_id") == block_id]
+        arms = {str(run.get("arm")): run for run in block_runs}
+        pair_status, reason = (
+            _compare_pair(arms["off"], arms["on"])
+            if set(arms) == {"on", "off"}
+            else ("incomplete", "one or both arms are missing")
+        )
+        if pair_status == "invalid":
+            for run in arms.values():
+                run["status"] = "invalid_pair"
+                run["exit_code"] = 1
+                run["failure_reason"] = reason
+                (output_dir / str(run["run_id"]) / "run.json").write_text(
+                    json.dumps(run, indent=2) + "\n", encoding="utf-8"
+                )
+        pair_validation.append({
+            "pair_block_id": block_id, "status": pair_status, "reason": reason,
+        })
+    incomplete_blocks = [
+        item["pair_block_id"] for item in pair_validation if item["status"] != "valid"
+    ]
+    result = {
+        "schema_version": SCHEMA,
+        "experiment": {
+            "design": (
+                "same loopback endpoint, paired new server process, "
+                "balanced randomized AB/BA"
+            ),
+            "request_path": PATH, "pairs": pairs, "requests_per_arm_per_pair": requests,
+            "warmup_requests_per_arm": warmup, "randomization_seed": seed,
+            "pair_orders": [list(order) for order in orders],
+            "limitations": [
+                "loopback HTTP/1.1 sequential keep-alive; no remote network or concurrency",
+                "lightweight read-only protocol route; no participant auth/observation work",
+                "request percentiles are within one run; blocks are the independent paired units",
+                "RSS is interval sampled and may miss peaks; unsupported platforms report null",
+            ],
+        },
+        "identity": identity,
+        "runs": runs,
+        "pair_validation": pair_validation,
+        "incomplete_pair_blocks": incomplete_blocks,
+        "status": "completed" if not incomplete_blocks else "incomplete",
+    }
+    report_path = output_dir / "report.json"
+    report_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    return result
+
+
+def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    run = subparsers.add_parser("run", help="run paired loopback HTTP measurements")
+    run.add_argument("--output-dir", type=Path, required=True)
+    run.add_argument("--requests", type=int, default=DEFAULT_REQUESTS)
+    run.add_argument("--pairs", type=int, default=DEFAULT_PAIRS)
+    run.add_argument("--warmup", type=int, default=DEFAULT_WARMUP)
+    run.add_argument("--seed", type=int, default=20261206)
+    run.add_argument("--rss-sample-interval-ms", type=int, default=250)
+    worker = subparsers.add_parser("worker", help=argparse.SUPPRESS)
+    worker.add_argument("--port", type=int, required=True)
+    worker.add_argument("--observations-file", type=Path)
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parse_args(argv)
+    if args.command == "worker":
+        _worker(args.port, args.observations_file)
+        return 0
+    try:
+        result = run_benchmark(
+            args.output_dir, requests=args.requests, pairs=args.pairs,
+            warmup=args.warmup, seed=args.seed,
+            sample_interval_ms=args.rss_sample_interval_ms,
+        )
+    except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
+        print(f"marketworld-request-observations: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps({"status": result["status"], "runs": len(result["runs"]),
+                      "report": str(args.output_dir / "report.json")}))
+    return 0 if result["status"] == "completed" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

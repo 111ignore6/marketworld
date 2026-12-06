@@ -133,6 +133,14 @@ python -m marketworld.benchmarks.profile --pairs 1000 --workload multi
 
 Each shape is measured through the in-memory engine and SQLite gateway, then hash-verified and recovered. These are shape-specific smoke profiles; the long-cycle stress workflows remain the scale-certification gates.
 
+To compare opt-in HTTP request observation overhead, use the real Uvicorn loopback harness (not `TestClient`):
+
+```bash
+python -m marketworld.benchmarks.request_observations run --output-dir runtime/request-observations --requests 500 --pairs 3
+```
+
+It runs low-load, sequential `/api/v1/protocol` requests in balanced paired orders and writes raw per-run JSON plus a summary. Results do not represent remote network or concurrent production traffic; current resource limits and evidence boundaries are in [the HTTP observations benchmark note](docs/http-request-observations-benchmark.md). The command is opt-in and is not run by tests.
+
 ```bash
 python -m marketworld.benchmarks.checkpoints --pairs 50000
 ```
