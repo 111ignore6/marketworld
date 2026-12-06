@@ -367,6 +367,11 @@ def _start_worker(
     except BaseException as original_error:
         _stop_worker_preserving_error(process, original_error)
         raise
+    # The readiness probe is infrastructure, not workload or warm-up. Exclude it
+    # from sample counts and output-size accounting for both direct smoke tests
+    # and the paired runner.
+    if observations is not None and observations.exists():
+        observations.write_bytes(b"")
     return process, port, observations, log_path
 
 
