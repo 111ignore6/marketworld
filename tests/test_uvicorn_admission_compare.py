@@ -3,6 +3,7 @@
 import os
 import shutil
 import sqlite3
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -357,6 +358,129 @@ def test_stop_server_reaps_child_after_broken_pipe() -> None:
     assert worker.waits == 1
 
 
+def test_worker_failure_diagnostic_contains_only_allowlisted_metadata(tmp_path: Path) -> None:
+    marker = tmp_path / "failure.json"
+    secret = "synthetic-private-token-and-path"
+    benchmark._safe_worker_failure(marker, "uvicorn_run", RuntimeError(secret))
+
+    serialized = marker.read_text(encoding="ascii")
+    assert secret not in serialized
+    assert benchmark._read_safe_worker_failure(marker) == {
+        "stage": "uvicorn_run", "exception_type": "RuntimeError",
+    }
+
+    marker.write_text(
+        '{"schema":"marketworld-uvicorn-worker-failure-v1",'
+        '"stage":[],"exception_type":"RuntimeError"}', encoding="ascii",
+    )
+    assert benchmark._read_safe_worker_failure(marker) is None
+
+
+def test_stop_server_surfaces_only_safe_worker_failure_metadata(tmp_path: Path) -> None:
+    marker = tmp_path / "failure.json"
+    benchmark._safe_worker_failure(
+        marker, "uvicorn_run", RuntimeError("private text and /sensitive/path"),
+    )
+
+    class FailedWorker:
+        stdin = None
+        returncode = None
+
+        def poll(self):
+            return None
+
+        def wait(self, timeout):
+            del timeout
+            self.returncode = 1
+            return 1
+
+    with pytest.raises(RuntimeError) as raised:
+        _stop_server(FailedWorker(), marker)  # type: ignore[arg-type]
+    assert str(raised.value) == (
+        "Uvicorn worker exited unsuccessfully "
+        "(stage=uvicorn_run, exception_type=RuntimeError)"
+    )
+
+
+def test_stop_server_escalates_and_reports_final_wait_timeout() -> None:
+    class UnreapableWorker:
+        stdin = None
+        returncode = None
+        waits: list[float] = []
+        terminates = 0
+        kills = 0
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout):
+            self.waits.append(timeout)
+            raise subprocess.TimeoutExpired("D:/private/temporary/worker", timeout)
+
+        def terminate(self):
+            self.terminates += 1
+
+        def kill(self):
+            self.kills += 1
+
+    worker = UnreapableWorker()
+    with pytest.raises(RuntimeError) as raised:
+        _stop_server(worker)  # type: ignore[arg-type]
+
+    assert str(raised.value) == (
+        "Uvicorn worker could not be reaped after terminate/kill (TimeoutExpired)"
+    )
+    assert "D:/private" not in str(raised.value)
+    assert worker.waits == [15, 5, 5]
+    assert worker.terminates == 1
+    assert worker.kills == 1
+    assert worker.poll() is None
+
+def test_live_worker_is_retried_when_initial_stop_cannot_reap(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    source = tmp_path / "source.db"
+    source.write_bytes(b"synthetic source")
+    root = tmp_path / "samples"
+    root.mkdir()
+
+    class LiveWorker:
+        def poll(self):
+            return None
+
+    worker = LiveWorker()
+    monkeypatch.setattr(benchmark, "_start_server", lambda *_args, **_kwargs: worker)
+    monkeypatch.setattr(benchmark, "_wait_ready", lambda *_args: None)
+
+    def request(_port, method, path, **_kwargs):
+        if path == "/__benchmark__/durability":
+            return 200, {"journal_mode": "delete", "synchronous": 2}
+        if path == "/__benchmark__/reset":
+            return 204, {}
+        return 200, {}
+
+    monkeypatch.setattr(benchmark, "_request", request)
+    monkeypatch.setattr(benchmark, "_exercise_pair", lambda *_args: ({}, 1, 2))
+    monkeypatch.setattr(benchmark, "_status", lambda *_args: {"admission": {}})
+    monkeypatch.setattr(benchmark, "_validate_group_counters", lambda *_args: None)
+    stop_calls = []
+
+    def fail_stop(process, failure_marker=None):
+        del failure_marker
+        stop_calls.append(process)
+        raise subprocess.TimeoutExpired("synthetic-worker", 5)
+
+    monkeypatch.setattr(benchmark, "_stop_server", fail_stop)
+    with pytest.raises(subprocess.TimeoutExpired) as raised:
+        benchmark._run_arm(root, source, "private-token", "single", 1, 1)
+
+    assert stop_calls == [worker, worker]
+    assert any(
+        "cleanup failed to reap worker (TimeoutExpired)" in note
+        for note in getattr(raised.value, "__notes__", [])
+    )
+
+
 def test_arm_failure_preserves_main_error_and_cleans_fixture_and_log(tmp_path, monkeypatch) -> None:
     source = tmp_path / "source.db"
     source.write_bytes(b"minimal fixture for startup failure")
@@ -393,8 +517,8 @@ def test_arm_failure_preserves_main_error_and_cleans_fixture_and_log(tmp_path, m
 
     worker = ExitedWorker()
 
-    def fake_start(_db, _profile, *, arm, port, workdir):
-        del arm, port
+    def fake_start(_db, _profile, *, arm, port, workdir, failure_marker):
+        del arm, port, failure_marker
         worker_dir["path"] = workdir
         (workdir / "server.log").write_text("private synthetic server text")
         return worker

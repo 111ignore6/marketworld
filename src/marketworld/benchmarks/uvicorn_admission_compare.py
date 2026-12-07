@@ -55,6 +55,13 @@ PERSISTED_RECEIPT_FIELDS = frozenset({
     "market_revision", "cancelled_order_id", "remaining_quantity",
     "released_cash_minor", "error_code", "error_message",
 })
+_WORKER_STAGE = "startup"
+_WORKER_STAGES = {"startup", "application_setup", "uvicorn_run", "profile_write"}
+_SAFE_EXCEPTION_TYPES = {
+    "AssertionError", "AttributeError", "ConnectionError", "ImportError",
+    "OperationalError", "OSError", "PermissionError", "RuntimeError",
+    "SQLiteError", "TimeoutError", "TypeError", "ValueError",
+}
 
 
 def _arm_order(repeat: int) -> tuple[str, str, str]:
@@ -162,7 +169,8 @@ def _request(
 
 
 def _start_server(
-    db_path: Path, profile_path: Path | None, *, arm: str, port: int, workdir: Path,
+    db_path: Path, profile_path: Path | None, *, arm: str, port: int,
+    workdir: Path, failure_marker: Path,
 ) -> subprocess.Popen[str]:
     if arm not in ARM_SETTINGS:
         raise ValueError("unknown admission arm")
@@ -182,7 +190,7 @@ def _start_server(
     command = [
         sys.executable, "-m", "marketworld.benchmarks.uvicorn_admission_compare",
         "--worker", "--database", str(db_path),
-        "--arm", arm, "--port", str(port),
+        "--arm", arm, "--port", str(port), "--failure-marker", str(failure_marker),
     ]
     if profile_path is not None:
         command.extend(("--profile", str(profile_path)))
@@ -215,7 +223,9 @@ def _wait_ready(process: subprocess.Popen[str], port: int, timeout: float = 30) 
     raise TimeoutError("Uvicorn worker did not become ready")
 
 
-def _stop_server(process: subprocess.Popen[str]) -> None:
+def _stop_server(
+    process: subprocess.Popen[str], failure_marker: Path | None = None,
+) -> None:
     if process.poll() is None and process.stdin is not None:
         try:
             process.stdin.write("stop\n")
@@ -237,12 +247,58 @@ def _stop_server(process: subprocess.Popen[str]) -> None:
                 process.kill()
             except OSError:
                 pass
-            process.wait(timeout=5)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(
+                    "Uvicorn worker could not be reaped after terminate/kill "
+                    "(TimeoutExpired)"
+                ) from None
     if process.returncode != 0:
-        raise RuntimeError("Uvicorn worker exited unsuccessfully; sanitized failure retained")
+        detail = _read_safe_worker_failure(failure_marker) if failure_marker else None
+        if detail is None:
+            raise RuntimeError("Uvicorn worker exited unsuccessfully")
+        raise RuntimeError(
+            "Uvicorn worker exited unsuccessfully "
+            f"(stage={detail['stage']}, exception_type={detail['exception_type']})"
+        )
+
+
+def _safe_worker_failure(marker: Path | None, stage: str, exc: BaseException) -> None:
+    """Persist only allowlisted diagnostic enums; never serialize exception text."""
+    if marker is None:
+        return
+    safe_stage = stage if stage in _WORKER_STAGES else "startup"
+    safe_type = type(exc).__name__
+    if safe_type not in _SAFE_EXCEPTION_TYPES:
+        safe_type = "OtherError"
+    try:
+        marker.write_text(json.dumps({
+            "schema": "marketworld-uvicorn-worker-failure-v1",
+            "stage": safe_stage,
+            "exception_type": safe_type,
+        }, sort_keys=True) + "\n", encoding="ascii")
+    except OSError:
+        pass
+
+
+def _read_safe_worker_failure(marker: Path) -> dict[str, str] | None:
+    try:
+        value = json.loads(marker.read_text(encoding="ascii"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if (not isinstance(value, dict)
+            or value.get("schema") != "marketworld-uvicorn-worker-failure-v1"
+            or not isinstance(value.get("stage"), str)
+            or value["stage"] not in _WORKER_STAGES
+            or not isinstance(value.get("exception_type"), str)
+            or value["exception_type"] not in _SAFE_EXCEPTION_TYPES | {"OtherError"}):
+        return None
+    return {"stage": value["stage"], "exception_type": value["exception_type"]}
 
 
 def _worker(args: argparse.Namespace) -> int:
+    global _WORKER_STAGE
     port = int(args.port)
     database = Path(args.database)
     profile_path = Path(args.profile) if args.profile else None
@@ -251,6 +307,7 @@ def _worker(args: argparse.Namespace) -> int:
         if profile_path is not None else None
     )
     profile_scope = profiler if profiler is not None else nullcontext()
+    _WORKER_STAGE = "application_setup"
     with profile_scope:
         application = create_app(
             v10_path=database, action_group_size=ARM_SETTINGS[args.arm][0],
@@ -317,8 +374,10 @@ def _worker(args: argparse.Namespace) -> int:
                 server.should_exit = True
 
         threading.Thread(target=shutdown_reader, name="benchmark-shutdown", daemon=True).start()
+        _WORKER_STAGE = "uvicorn_run"
         server.run()
     if profiler is not None and profile_path is not None:
+        _WORKER_STAGE = "profile_write"
         report = _safe_profile_report(profiler.report())
         profile_path.write_text(json.dumps(report, sort_keys=True, allow_nan=False) + "\n",
                                 encoding="utf-8")
@@ -516,6 +575,7 @@ def _run_arm(
     workspace.mkdir()
     database = workspace / "candidate.sqlite3"
     profile_path = workspace / "stage-profile.json" if profile_enabled else None
+    failure_marker = workspace / "worker-failure.json"
     process: subprocess.Popen[str] | None = None
     stage = "prepare_fixture"
     try:
@@ -524,6 +584,7 @@ def _run_arm(
         port = _free_loopback_port()
         process = _start_server(
             database, profile_path, arm=arm, port=port, workdir=workspace,
+            failure_marker=failure_marker,
         )
         stage = "warmup"
         _wait_ready(process, port)
@@ -569,7 +630,13 @@ def _run_arm(
             raise RuntimeError("operator status omitted admission counters")
         expected_actions = pairs * 2
         _validate_group_counters(admission, expected_actions)
-        _stop_server(process)
+        try:
+            _stop_server(process, failure_marker)
+        finally:
+            # Keep the handle if escalation still left a live child so the
+            # exception path can make another bounded reap attempt.
+            if process.poll() is not None:
+                process = None
         stage = "profile_validation"
         profile = (
             json.loads(profile_path.read_text(encoding="utf-8"))
@@ -652,12 +719,13 @@ def _run_arm(
         _cleanup_arm_files(workspace, keep_profile=profile_enabled)
         return result
     except BaseException as exc:
-        if process is not None:
+        if process is not None and process.poll() is None:
             try:
-                _stop_server(process)
+                _stop_server(process, failure_marker)
             except BaseException as cleanup_error:
                 exc.add_note(
-                    "Uvicorn cleanup also failed (" + type(cleanup_error).__name__ + ")."
+                    "Uvicorn cleanup failed to reap worker ("
+                    + type(cleanup_error).__name__ + ")."
                 )
         _cleanup_arm_files(workspace, keep_profile=False)
         failure = {
@@ -667,6 +735,15 @@ def _run_arm(
             "stage": stage,
             "exception_type": type(exc).__name__,
         }
+        worker_failure = _read_safe_worker_failure(failure_marker)
+        if worker_failure is not None:
+            exc.add_note(
+                "Uvicorn worker diagnostic: "
+                f"stage={worker_failure['stage']}, "
+                f"exception_type={worker_failure['exception_type']}."
+            )
+            failure["worker_stage"] = worker_failure["stage"]
+            failure["worker_exception_type"] = worker_failure["exception_type"]
         (workspace / "arm-failure.json").write_text(
             json.dumps(failure, sort_keys=True) + "\n", encoding="utf-8",
         )
@@ -797,11 +874,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--profile", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--arm", choices=ARMS, help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--failure-marker", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
         if args.database is None or args.arm is None or args.port is None:
             parser.error("incomplete worker arguments")
-        return _worker(args)
+        global _WORKER_STAGE
+        _WORKER_STAGE = "startup"
+        try:
+            return _worker(args)
+        except BaseException as exc:
+            _safe_worker_failure(args.failure_marker, _WORKER_STAGE, exc)
+            raise
     if args.workdir is None:
         parser.error("--workdir is required")
     print(json.dumps(compare(args.workdir, pairs=args.pairs, workers=args.workers,
