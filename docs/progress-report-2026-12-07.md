@@ -1,8 +1,8 @@
 # MarketWorld 研发进展与状态报告
 
-**报告日期：** 2026-12-07（Asia/Shanghai）  
-**仓库：** [`111ignore6/marketworld`](https://github.com/111ignore6/marketworld)  
-**当前分支：** `work/next-stage-observatory`  
+**报告日期：** 2026-12-07（Asia/Shanghai）
+**仓库：** [`111ignore6/marketworld`](https://github.com/111ignore6/marketworld)
+**当前分支：** `work/next-stage-observatory`
 **报告基线：** `60960a7db29e72f6cde401e80bbb67df3a2ae569`（本地与 GitHub 远端分支一致）
 
 ## 概要
