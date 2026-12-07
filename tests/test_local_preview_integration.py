@@ -208,10 +208,9 @@ def test_preview_cli_uses_loopback_and_disables_request_target_logging(
 
 @pytest.mark.integration
 @pytest.mark.skipif(os.name != "nt", reason="Windows CLI process lifecycle acceptance")
-def test_preview_cli_process_start_lock_conflict_and_graceful_restart_on_windows(
+def test_preview_cli_process_start_lock_conflict_and_restart_after_termination_on_windows(
     tmp_path: Path,
 ) -> None:
-    import signal
     import socket
     import subprocess
     import sys
@@ -285,17 +284,17 @@ def test_preview_cli_process_start_lock_conflict_and_graceful_restart_on_windows
             "".join(output),
         )
 
-    def stop_gracefully(
+    def stop_process(
         process: subprocess.Popen[str],
-        output: list[str],
         reader: threading.Thread,
     ) -> None:
+        # GitHub's Windows service runner has no shared interactive console;
+        # terminate the process and verify the OS releases its path lock.
         if process.poll() is None:
-            process.send_signal(signal.CTRL_C_EVENT)
+            process.terminate()
             process.wait(timeout=20.0)
         reader.join(timeout=3.0)
         assert not reader.is_alive()
-        assert process.returncode == 0, "".join(output)
 
     first, first_port, first_output, first_reader = launch()
     competing: subprocess.Popen[str] | None = None
@@ -315,11 +314,11 @@ def test_preview_cli_process_start_lock_conflict_and_graceful_restart_on_windows
         assert competing.returncode != 0
         assert "local preview service lock exists" in "".join(competing_output).casefold()
 
-        stop_gracefully(first, first_output, first_reader)
+        stop_process(first, first_reader)
 
         restarted, restarted_port, restarted_output, restarted_reader = launch()
         wait_ready(restarted, restarted_port, restarted_output, restarted_reader)
-        stop_gracefully(restarted, restarted_output, restarted_reader)
+        stop_process(restarted, restarted_reader)
     finally:
         for process in (competing, first, restarted):
             if process is not None and process.poll() is None:
