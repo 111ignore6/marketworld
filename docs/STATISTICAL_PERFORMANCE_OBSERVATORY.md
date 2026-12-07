@@ -163,3 +163,19 @@ Windows hosted runner 的 [run #47707167275](https://github.com/111ignore6/marke
 - [Python: Profilers](https://docs.python.org/3/library/profile.html)
 - [Python: tracemalloc](https://docs.python.org/3/library/tracemalloc.html)
 - [psutil: process memory metrics](https://psutil.readthedocs.io/stable/#memory-info)
+
+## 10. V14 百万级认证的统计汇总（2026-12-07）
+
+V14 百万级认证汇总复用本文件定义的统计接口，不在交易热路径中增加 profiler 或高频采样。每个 workload × identifier profile × codec profile 独立形成一个统计组；每组包含两次 Windows 独立运行，每次运行内部对 Default 与 Lab 做配对比较。不同 workload、ID 类型和压缩级别不得合并成一个样本池。
+
+汇总 schema v3 中的 `statistical_analysis` 提供：
+
+- 每个候选的 run-level mean、median、sample standard deviation、CV、MAD、IQR、min 和 max。
+- Lab 相对 Default 的配对均值差，以及 95% paired-bootstrap interval。
+- 文件族字节数、相对 V8 的文件族缩减率、写入吞吐、封存时间、独立恢复时间、峰值 RSS、临时工作空间，以及每次运行报告的 Group Commit P50/P95/P99。
+- 每个指标的单位、优劣方向、独立配对运行数和解释边界。
+
+**两次重复一律标记为 exploratory。** Bootstrap 重采样不会增加独立实验单位；不能把两次运行包装成大量独立样本，也不能仅凭 CV 或区间宣布某个布局胜出。若差异接近工程收益门槛，应增加独立重复并结合正确性、durability、恢复、RSS 和 workspace gate 再判断。
+
+Group Commit 的 P50/P95/P99 输入是每次运行内部计算出的分位数。汇总中的统计量描述这些 run-level quantile estimates 的跨运行波动，**不是**把不同运行的原始请求延迟合并后重新计算的总体 P50/P95/P99。
+
