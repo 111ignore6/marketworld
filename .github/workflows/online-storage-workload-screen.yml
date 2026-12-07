@@ -397,7 +397,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,storage-next]"
       - name: Run focused validation tests
-        if: ${{ needs.route-request.outputs.mode == 'focused-cases' || (needs.route-request.outputs.mode == 'full-v14-layout' && matrix.case_id == 'short-matched-zstd-5' && matrix.os == 'ubuntu-latest') }}
+        if: ${{ needs.route-request.outputs.mode == 'focused-cases' || (needs.route-request.outputs.mode == 'full-v14-layout' && matrix.case_id == 'short-matched-zstd-5' && matrix.os == 'windows-latest') }}
         env:
           PYTHONPATH: src
         run: >-

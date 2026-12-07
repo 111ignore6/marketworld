@@ -707,6 +707,7 @@ def test_workflow_router_maps_empty_and_six_entry_case_matrices() -> None:
     assert "if full_layout_marker in changed:" in workflow
     assert "validate_full_screen_request(" in workflow
     assert "full_screen_matrix()" in workflow
+    assert "matrix.case_id == 'short-matched-zstd-5' && matrix.os == 'windows-latest'" in workflow
     assert 'mode=full-v14-layout' in workflow
     assert "needs.route-request.outputs.mode == 'full-v14-layout'" in workflow
     assert "--run-mode \"$RUN_MODE\"" in workflow
