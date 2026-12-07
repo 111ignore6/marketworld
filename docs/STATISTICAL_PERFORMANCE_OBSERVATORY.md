@@ -179,3 +179,24 @@ V14 百万级认证汇总复用本文件定义的统计接口，不在交易热�
 
 Group Commit 的 P50/P95/P99 输入是每次运行内部计算出的分位数。汇总中的统计量描述这些 run-level quantile estimates 的跨运行波动，**不是**把不同运行的原始请求延迟合并后重新计算的总体 P50/P95/P99。
 
+## 11. Native V14 full-screen 100k result (2026-12-07)
+
+The Windows-only full-screen run #47784325089 completed all 20 fixed configurations, with two repetitions per configuration. Its aggregate contains 40 paired Default/Lab comparisons and 80 raw certifications. The exact evidence chain is:
+
+- Request: `V14-LAYOUT-WINDOWS-FULL-100K-20261207-02`
+- Measured benchmark source SHA: `53a8d68db6439c9acf190673758ed698596e6011`
+- Workflow commit SHA: `b2e113ad78f4f7d09ba8f652ec3fdc5c1b6ecd82`
+- Aggregate JSON SHA256: `23ad175a54e7da114620fe89befe4d1a332089f5c07e295d5a2d42d041e311c3`
+- GitHub artifact ID: `16058775142`; artifact ZIP digest: `sha256:caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627`
+
+Lab cleared the 80% V8 file-family reduction screen in **20/20** groups; Default cleared it in **13/20**. Across the 80 certifications, all reports recorded semantic evidence equivalence, independent V8-state match and unchanged source bytes. Physical raw-evidence identity is not expected for the alternate Lab layout: Default was raw-identical in 40/40 certifications, while Lab was semantically equivalent but not byte-identical in 40/40.
+
+Descriptive paired results from the 40 observations:
+
+- Retained file-family bytes were lower for Lab in all 40 pairs. The equal-weight mean relative reduction was **15.6%**; the median relative reduction was **10.9%**. Long-ID workloads showed materially larger reductions (about 13.3%–45.6% by workload); short-ID workloads showed smaller reductions (about 0.7%–8.4%).
+- Write-throughput differences were mixed; the median paired relative change was approximately zero. This screen does not establish a throughput win.
+- Recovery was broadly similar; the median paired relative change was about +0.2% (slightly slower for Lab). The two-repeat design is not sufficient to rank small latency differences.
+- RSS and temporary workspace tended to be lower for Lab, but cross-workload heterogeneity is substantial. Retain the per-configuration observations rather than treating the 40 pairs as IID replicates.
+
+These calculations are descriptive screening evidence, not a pooled inferential test. Each configuration has only two independent paired runs; CV and bootstrap intervals at this sample size remain exploratory. The screen supports moving to the pinned long-ID/resting/Zstd-5 million-action pilot, but it does not authorize automatic format promotion.
+
