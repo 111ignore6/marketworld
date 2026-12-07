@@ -48,7 +48,7 @@ Do not report one overall completion percentage. The milestones below are indepe
 | Trusted local single-run Preview | **Passed for current Preview scope** | Quality CI and installed Demo/recovery on both platforms |
 | Native opt-in V14 Lab codec path | **Integrated** | PR #8 merged; current Windows-prioritized Quality CI #47779141386 passed on Windows and Ubuntu; Windows 1,135 passed, 47 skipped |
 | Historical V14 Lab 100k screen | **Passed on old source SHA** | Run #47594940234; 40/40 groups met the 80% file-family target; not evidence for the new native path |
-| Native-path focused 100k comparison | **Running** | Run #47774596609; Windows Long Cancel passed; Long Mixed and Short Resting are running. Long Cancel Lab file family is 13.09% smaller than Default and reaches 80.85% reduction versus V8 |
+| Native-path focused 100k comparison | **Running** | Run #47774596609; Windows Long Cancel and Long Mixed passed 2 × 100k repetitions each; Short Resting is running. Lab is 13.09% smaller in Long Cancel and 26.61% smaller in Long Mixed than Default, with semantic and independent recovery passing |
 | Native-path full 100k matrix | **Not started** | 20 fixed cases × 2 repeats on Windows only; workflow and aggregate validation now support the Windows-only matrix |
 | Million-action V14 Lab pilot | **Not certified** | Must use the new full-screen proof and current code SHA |
 | Final V14/V16 storage decision | **Open** | Compare correctness, file family, write/seal, P95/P99, RSS, workspace and independent recovery |
