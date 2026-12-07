@@ -19,6 +19,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from marketworld.benchmarks import online_storage_certification as online
+from marketworld.benchmarks.statistical_observatory import (
+    describe_samples,
+    paired_bootstrap_difference,
+)
 from marketworld.benchmarks.storage_metrics import storage_diagnostics
 from marketworld.benchmarks.v14_checkpoint_layout_compare import (
     FULL_SCREEN_SUMMARY_SCHEMA,
@@ -27,8 +31,10 @@ from marketworld.benchmarks.v14_checkpoint_layout_request import FULL_SCREEN_CAS
 
 REQUEST_SCHEMA = "marketworld-v14-layout-million-request-v2"
 REPORT_SCHEMA = "marketworld-v14-layout-million-report-v2"
-PILOT_SUMMARY_SCHEMA = "marketworld-v14-layout-million-pilot-summary-v2"
-FULL_SUMMARY_SCHEMA = "marketworld-v14-layout-million-full-matrix-summary-v2"
+PILOT_SUMMARY_SCHEMA = "marketworld-v14-layout-million-pilot-summary-v3"
+BATCH_SUMMARY_SCHEMA = "marketworld-v14-layout-million-batch-summary-v3"
+FULL_SUMMARY_SCHEMA = "marketworld-v14-layout-million-full-matrix-summary-v3"
+STATISTICAL_ANALYSIS_SCHEMA = "marketworld-v14-layout-million-statistics-v1"
 SCREEN_PROOF = {
     "run_id": "47594940234",
     "request_id": "V14-LAYOUT-FULL-100K-20261206-01",
@@ -554,7 +560,7 @@ def fetch_full_matrix_reports(
         batch_summary, summary_raw = _read_json_artifact(
             summary_bytes, "v14-layout-million-summary.json"
         )
-        expected_batch_schema = "marketworld-v14-layout-million-batch-summary-v2"
+        expected_batch_schema = BATCH_SUMMARY_SCHEMA
         if (
             batch_summary.get("schema") != expected_batch_schema
             or batch_summary.get("full_matrix_certified") is not False
@@ -1301,6 +1307,242 @@ def certify_pair(
     return result
 
 
+
+_STATISTICAL_METRIC_SPECS = (
+    ("retained_file_family_bytes", "bytes", "lower_is_better"),
+    ("file_family_reduction_percent_vs_v8", "percent", "higher_is_better"),
+    ("write_actions_per_second", "actions/second", "higher_is_better"),
+    ("write_trades_per_second", "trades/second", "higher_is_better"),
+    ("online_seal_seconds", "seconds", "lower_is_better"),
+    ("first_online_seal_seconds", "seconds", "lower_is_better"),
+    ("final_online_seal_seconds", "seconds", "lower_is_better"),
+    ("independent_recovery_seconds", "seconds", "lower_is_better"),
+    ("peak_rss_bytes", "bytes", "lower_is_better"),
+    ("sampled_workspace_peak_bytes", "bytes", "lower_is_better"),
+    ("group_commit_latency_ms.p50", "milliseconds", "lower_is_better"),
+    ("group_commit_latency_ms.p95", "milliseconds", "lower_is_better"),
+    ("group_commit_latency_ms.p99", "milliseconds", "lower_is_better"),
+)
+
+
+def _statistical_metric_value(
+    report: dict[str, Any],
+    candidate: str,
+    metric_name: str,
+) -> object:
+    if metric_name == "file_family_reduction_percent_vs_v8":
+        reductions = report.get("file_family_reduction_percent_vs_v8")
+        return reductions.get(candidate) if isinstance(reductions, dict) else None
+    arms = report.get("arms")
+    arm = arms.get(candidate) if isinstance(arms, dict) else None
+    if not isinstance(arm, dict):
+        return None
+    if metric_name.startswith("group_commit_latency_ms."):
+        latency = arm.get("group_commit_latency_ms")
+        if not isinstance(latency, dict):
+            return None
+        return latency.get(metric_name.rsplit(".", 1)[1])
+    return arm.get(metric_name)
+
+
+def _collect_statistical_values(
+    reports: Sequence[dict[str, Any]],
+    candidate: str,
+    metric_name: str,
+) -> list[float] | None:
+    values: list[float] = []
+    for report in reports:
+        value = _statistical_metric_value(report, candidate, metric_name)
+        if value is None:
+            return None
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            or value < 0
+        ):
+            raise ValueError(
+                f"million statistical metric {metric_name} must be finite and nonnegative"
+            )
+        values.append(float(value))
+    return values
+
+
+def _describe_run_metric(values: Sequence[float]) -> dict[str, Any]:
+    summary = describe_samples(values)
+    # The observations are independent run-level metrics. Quantiles of two
+    # run-level values are not useful and could be confused with action-level tails.
+    for field in (
+        "p50",
+        "p95",
+        "p99",
+        "percentile_method",
+        "p99_expected_tail_observations",
+        "p99_min_tail_observations",
+        "p99_status",
+        "p99_policy_note",
+    ):
+        summary.pop(field, None)
+    summary["min"] = min(values)
+    summary["max"] = max(values)
+    summary["sample_unit"] = "independent certification run"
+    summary["warnings"] = [
+        warning
+        for warning in summary["warnings"]
+        if not warning.startswith("P99 is exploratory:")
+    ]
+    return summary
+
+
+def _statistical_metric_summary(
+    reports: Sequence[dict[str, Any]],
+    *,
+    metric_name: str,
+    unit: str,
+    direction: str,
+    group_key: tuple[str, str, str],
+) -> dict[str, Any]:
+    reference = _collect_statistical_values(reports, "v14-default", metric_name)
+    candidate = _collect_statistical_values(reports, "v14-lab", metric_name)
+    interpretation = (
+        "Inputs are each run's group-commit percentile estimate. Statistics describe "
+        "run-to-run variation in those estimates; they are not a pooled action-level "
+        "latency distribution."
+        if metric_name.startswith("group_commit_latency_ms.")
+        else "Inputs are run-level measurements from independent certification runs."
+    )
+    if reference is None or candidate is None:
+        return {
+            "status": "unavailable",
+            "unit": unit,
+            "direction": direction,
+            "reason": "one or more run-level observations are missing",
+            "interpretation": interpretation,
+        }
+
+    reference_mean = math.fsum(reference) / len(reference)
+    candidate_mean = math.fsum(candidate) / len(candidate)
+    seed_material = "|".join((*group_key, metric_name))
+    seed = int.from_bytes(hashlib.sha256(seed_material.encode("utf-8")).digest()[:4], "big")
+    paired = paired_bootstrap_difference(
+        reference,
+        candidate,
+        statistic="mean",
+        confidence_level=0.95,
+        resamples=2_000,
+        seed=seed,
+        min_bootstrap_resamples=1_000,
+        min_tail_observations=100,
+        min_independent_units=10,
+    )
+    difference = candidate_mean - reference_mean
+    relative_change = (
+        100.0 * difference / reference_mean if reference_mean != 0 else None
+    )
+    if difference == 0:
+        point_estimate_direction = "no_change"
+    elif (
+        direction == "lower_is_better" and difference < 0
+    ) or (
+        direction == "higher_is_better" and difference > 0
+    ):
+        point_estimate_direction = "favorable"
+    else:
+        point_estimate_direction = "unfavorable"
+
+    return {
+        "status": "available",
+        "unit": unit,
+        "direction": direction,
+        "sample_unit": "independent paired certification runs",
+        "n_independent_paired_runs": len(reports),
+        "arms": {
+            "v14-default": _describe_run_metric(reference),
+            "v14-lab": _describe_run_metric(candidate),
+        },
+        "paired_effect": {
+            **paired,
+            "relative_change_percent": relative_change,
+            "relative_change_status": (
+                "available" if relative_change is not None else "reference_mean_is_zero"
+            ),
+            "point_estimate_direction": point_estimate_direction,
+            "comparison": "v14-lab - v14-default",
+        },
+        "interpretation": interpretation,
+    }
+
+
+def _build_statistical_analysis(
+    reports: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for report in reports:
+        request = report["request"]
+        key = (
+            str(request["workload"]),
+            str(request["identifiers"]),
+            str(request["range_codec"]),
+        )
+        grouped.setdefault(key, []).append(report)
+
+    groups: list[dict[str, Any]] = []
+    for key in sorted(grouped):
+        selected = sorted(
+            grouped[key],
+            key=lambda report: int(report["request"]["repetition"]),
+        )
+        metrics = {
+            metric_name: _statistical_metric_summary(
+                selected,
+                metric_name=metric_name,
+                unit=unit,
+                direction=direction,
+                group_key=key,
+            )
+            for metric_name, unit, direction in _STATISTICAL_METRIC_SPECS
+        }
+        count = len(selected)
+        warnings = []
+        if count < 10:
+            warnings.append(
+                f"Only {count} independent paired runs are available; treat CV and "
+                "bootstrap intervals as exploratory, not as a stable ranking."
+            )
+        groups.append(
+            {
+                "workload": key[0],
+                "identifiers": key[1],
+                "range_codec": key[2],
+                "platform": "Windows",
+                "n_independent_paired_runs": count,
+                "analysis_status": "exploratory" if count < 10 else "review_required",
+                "unit_of_analysis": (
+                    "one completed run containing a matched V14 default/lab pair, "
+                    "paired by repetition"
+                ),
+                "metrics": metrics,
+                "warnings": warnings,
+            }
+        )
+
+    return {
+        "schema": STATISTICAL_ANALYSIS_SCHEMA,
+        "method": (
+            "run-level descriptive statistics (mean, median, sample standard deviation, "
+            "CV, MAD and IQR) plus paired percentile bootstrap of lab-minus-default mean"
+        ),
+        "confidence_level": 0.95,
+        "bootstrap_resamples": 2_000,
+        "minimum_independent_runs_for_non_exploratory_status": 10,
+        "decision_policy": (
+            "No automatic layout promotion. Two repetitions are exploratory evidence; "
+            "interpret them with correctness, resource and recovery gates."
+        ),
+        "groups": groups,
+    }
+
+
 def aggregate_reports(
     reports: Sequence[dict[str, Any]],
     *,
@@ -1428,13 +1670,19 @@ def aggregate_reports(
             "schema": (
                 PILOT_SUMMARY_SCHEMA
                 if is_pilot
-                else "marketworld-v14-layout-million-batch-summary-v2"
+                else BATCH_SUMMARY_SCHEMA
             ),
             "pilot": is_pilot,
             "full_matrix_certified": False,
             "cell_count": 2,
             "required_cell_count": 2,
-            "reports": list(reports),
+            "reports": [by_key[key] for key in sorted(by_key)],
+        "statistical_analysis": _build_statistical_analysis(
+            [by_key[key] for key in sorted(by_key)]
+        ),
+            "statistical_analysis": _build_statistical_analysis(
+                [by_key[key] for key in sorted(by_key)]
+            ),
         }
     expected = {
         (workload, identifiers, codec, plat, repeat)
