@@ -3,6 +3,7 @@
 **Updated:** 2026-12-07 (Asia/Shanghai)  
 **Integration branch:** `work/next-stage-observatory`  
 **Current code baseline:** `d4a303429515f266582ce3c47dac844ac6ef668a`  
+**Platform policy:** Windows is the mandatory acceptance target. V14 focused/full storage screens are Windows-only; Linux remains secondary compatibility coverage in the general quality suite.  
 **Current focused-screen request commit:** `8b750c1a5525cc0a639563f06687fe23fa4983b2`
 
 ## Executive status
@@ -22,6 +23,13 @@ Do not report one overall completion percentage. The milestones below are indepe
 
 **V14 Lab is not a complete independent engine.** It combines the V14 locator candidate with a different checkpoint representation. It does not by itself replace the API gateway, run lifecycle, transaction layer, journal, recovery pipeline, or Preview product.
 
+## Platform acceptance policy
+
+- Windows is the primary platform for local usage, storage benchmarking, and release acceptance.
+- V14 focused and full checkpoint-layout screens now generate Windows-only matrices and validate Windows-only aggregates.
+- The general quality suite still checks Linux as secondary compatibility coverage; Linux-only failures do not block Windows-focused milestones unless they reveal a shared correctness issue.
+- GitHub Windows Server 2025 timings describe the hosted CI environment. They are not measurements of the user's local PC or a substitute for a local hardware benchmark.
+
 ## What works today
 
 - Local V10 Backend Preview can execute one trusted experiment through loopback HTTP.
@@ -39,8 +47,8 @@ Do not report one overall completion percentage. The milestones below are indepe
 | Trusted local single-run Preview | **Passed for current Preview scope** | Quality CI and installed Demo/recovery on both platforms |
 | Native opt-in V14 Lab codec path | **Integrated** | PR #8 merged; Quality CI #47772835322 passed Ubuntu and Windows |
 | Historical V14 Lab 100k screen | **Passed on old source SHA** | Run #47594940234; 40/40 groups met the 80% file-family target; not evidence for the new native path |
-| Native-path focused 100k comparison | **Running** | Run #47774596609; 3 workloads × 2 platforms × 2 repeats |
-| Native-path full 100k matrix | **Not started** | Requires all 20 fixed cases, both platforms, two repeats, and a new pinned summary |
+| Native-path focused 100k comparison | **Running** | Run #47774596609; Windows Long Cancel passed 2 × 100k repetitions with semantic and independent-state recovery; remaining Windows cases pending |
+| Native-path full 100k matrix | **Not started** | 20 fixed cases × 2 repeats on Windows only; workflow and aggregate validation now support the Windows-only matrix |
 | Million-action V14 Lab pilot | **Not certified** | Must use the new full-screen proof and current code SHA |
 | Final V14/V16 storage decision | **Open** | Compare correctness, file family, write/seal, P95/P99, RSS, workspace and independent recovery |
 | V14/V16 integration into the user-facing Preview | **Not delivered** | Current Preview still uses V10; requires a separately reviewed runtime integration |
@@ -57,10 +65,10 @@ Do not report one overall completion percentage. The milestones below are indepe
 
 ## Current workstream
 
-1. Finish the native-path focused 100k comparison (run #47774596609). Inspect every platform/workload cell and preserve failures.
-2. If the focused run passes, restore the one-time focused request marker to its pre-run content, then launch the complete 20-case × 2-platform × 2-repeat 100k layout screen on the exact current code SHA.
-3. Pin the new full-screen run ID, request ID, benchmark source SHA, workflow SHA and summary SHA256 in the million certifier.
-4. Run the million-action Pilot (long IDs, resting workload, Zstd 5, default versus Lab, Linux/Windows, two repeats). Do not start the full 20-cell million matrix until the pilot passes.
+1. Finish the native-path focused Windows 100k comparison. The already-running six-cell request was created before the Windows-only routing change, so it remains cross-platform; use its Windows results as the primary gate.
+2. If the focused Windows cases pass, restore the one-time focused request marker to its pre-run content, then launch the complete 20-case × 2-repeat Windows-only 100k layout screen on the exact current code SHA.
+3. Pin the new full-screen run ID, request ID, benchmark source SHA, workflow SHA and summary SHA256 in the million certifier; update its platform-count contract to Windows-only before any million run.
+4. Run the million-action Windows Pilot (long IDs, resting workload, Zstd 5, default versus Lab, two repeats). Do not start the full 20-cell million matrix until the pilot passes.
 5. Decide whether V14 Lab should be promoted, retained as a specialized layout, or rejected. Promotion requires correctness, independent recovery, failure handling, resource ceilings and repeatability—not just smaller files.
 6. Only after the storage decision, integrate the selected engine path into the user-facing Preview and then resume multi-run product work.
 
@@ -68,6 +76,7 @@ Do not report one overall completion percentage. The milestones below are indepe
 
 - Keep `main` untouched until an explicit release decision.
 - Keep storage experiments on a pinned code SHA and immutable request marker.
+- Treat Windows as the mandatory storage acceptance platform; Linux is secondary compatibility coverage.
 - Separate candidate screening, scale certification, format promotion and product release.
 - Keep the default format unchanged until promotion gates pass.
 - Do not add new profiler/observability frameworks while the storage acceptance path is active.
