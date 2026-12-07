@@ -743,7 +743,8 @@ def aggregate_platform_reports(
                         right_identity.pop(runtime_field, None)
                     if left_identity != right_identity:
                         raise ValueError(
-                            f"cross-platform source fingerprint or input config differs for {case_id}"
+                            "cross-platform source fingerprint or input config differs "
+                            f"for {case_id}"
                         )
         case_summaries.append(
             {
@@ -833,7 +834,8 @@ def aggregate_platform_reports(
             or raw_count != expected_raw_count
         ):
             raise ValueError(
-                f"full-screen summary must contain exactly {expected_group_count} selected platform groups"
+                "full-screen summary must contain exactly "
+                f"{expected_group_count} selected platform groups"
             )
     return summary
 
