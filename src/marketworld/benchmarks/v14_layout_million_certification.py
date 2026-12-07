@@ -37,11 +37,13 @@ BATCH_SUMMARY_SCHEMA = "marketworld-v14-layout-million-batch-summary-v3"
 FULL_SUMMARY_SCHEMA = "marketworld-v14-layout-million-full-matrix-summary-v3"
 STATISTICAL_ANALYSIS_SCHEMA = "marketworld-v14-layout-million-statistics-v1"
 SCREEN_PROOF = {
-    "run_id": "47594940234",
-    "request_id": "V14-LAYOUT-FULL-100K-20261206-01",
-    "benchmark_source_sha": "ff9987eb5d62c19443acf3e3d80963b2045efb6a",
-    "workflow_commit_sha": "540f20fe6a2569883180c47ac7acabd778248c45",
-    "summary_sha256": "64f0eba7f6a1427487ff59448c8e36a7f12db7d2b41f1b244eb46bef27307953",
+    "run_id": "47784325089",
+    "request_id": "V14-LAYOUT-WINDOWS-FULL-100K-20261207-02",
+    "benchmark_source_sha": "53a8d68db6439c9acf190673758ed698596e6011",
+    "workflow_commit_sha": "b2e113ad78f4f7d09ba8f652ec3fdc5c1b6ecd82",
+    "summary_sha256": "23ad175a54e7da114620fe89befe4d1a332089f5c07e295d5a2d42d041e311c3",
+    "artifact_id": "16058775142",
+    "artifact_digest": "sha256:caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627",
     "summary_schema": FULL_SCREEN_SUMMARY_SCHEMA,
 }
 WORKLOADS = ("matched", "resting", "cancel", "multi", "mixed")
@@ -101,6 +103,7 @@ def validate_screen_summary(
         "expected_paired_comparison_count": 40,
         "raw_certification_count": 80,
         "expected_raw_certification_count": 80,
+        "default_80pct_platform_groups": 13,
         "lab_80pct_platform_groups": 20,
     }
     for key, value in fixed_counts.items():
@@ -110,6 +113,7 @@ def validate_screen_summary(
     if not isinstance(groups, list) or len(groups) != 20:
         raise ValueError("100k full-layout summary must include all 20 Windows groups")
     identities: set[tuple[str, str]] = set()
+    default_clearing_groups = 0
     expected_cases = {str(case["case_id"]) for case in FULL_SCREEN_CASES}
     for group in groups:
         if not isinstance(group, dict):
@@ -128,6 +132,12 @@ def validate_screen_summary(
         identities.add(identity)
         if group.get("lab_clears_80pct") is not True:
             raise ValueError("100k full-layout screen did not clear lab 80% for every group")
+        default_clears = group.get("default_clears_80pct")
+        if type(default_clears) is not bool:
+            raise ValueError("100k full-layout group lacks a boolean default screen result")
+        default_clearing_groups += int(default_clears)
+    if default_clearing_groups != summary["default_80pct_platform_groups"]:
+        raise ValueError("100k full-layout default screen count differs from its group evidence")
     if len(identities) != 20:
         raise ValueError("100k full-layout summary does not cover all 20 Windows cases")
     if {case_id for case_id, _platform in identities} != expected_cases:
@@ -135,6 +145,66 @@ def validate_screen_summary(
     expected_identities = {(case_id, "windows") for case_id in expected_cases}
     if identities != expected_identities:
         raise ValueError("100k full-layout summary must include Windows for every case")
+
+    case_entries = summary.get("cases")
+    if not isinstance(case_entries, list) or len(case_entries) != 20:
+        raise ValueError("100k full-layout summary must include all 20 raw case reports")
+    raw_certifications = 0
+    case_entry_ids: set[str] = set()
+    for case in case_entries:
+        if not isinstance(case, dict):
+            raise ValueError("100k full-layout raw case report must be an object")
+        case_id = case.get("case_id")
+        if not isinstance(case_id, str) or case_id not in expected_cases:
+            raise ValueError("100k full-layout raw case report has an unknown identity")
+        if case_id in case_entry_ids:
+            raise ValueError("100k full-layout raw case report is duplicated")
+        case_entry_ids.add(case_id)
+        platforms_for_case = case.get("platforms")
+        if not isinstance(platforms_for_case, list) or len(platforms_for_case) != 1:
+            raise ValueError("100k full-layout raw case must contain one Windows platform")
+        platform_entry = platforms_for_case[0]
+        if not isinstance(platform_entry, dict):
+            raise ValueError("100k full-layout raw platform report must be an object")
+        platform_name = platform_entry.get("platform")
+        if not isinstance(platform_name, str) or not platform_name.casefold().startswith("windows"):
+            raise ValueError("100k full-layout raw platform report must be Windows")
+        comparisons = platform_entry.get("comparisons")
+        if not isinstance(comparisons, list) or len(comparisons) != 2:
+            raise ValueError("100k full-layout raw case must contain two paired repetitions")
+        repetitions: set[int] = set()
+        for comparison in comparisons:
+            if not isinstance(comparison, dict):
+                raise ValueError("100k full-layout paired comparison must be an object")
+            repetition = comparison.get("repetition")
+            if type(repetition) is not int or repetition not in (1, 2) or repetition in repetitions:
+                raise ValueError("100k full-layout paired repetitions are invalid or duplicated")
+            repetitions.add(repetition)
+            certifications = comparison.get("certifications")
+            if not isinstance(certifications, dict) or set(certifications) != {"default", "lab"}:
+                raise ValueError("100k full-layout paired comparison lacks both layouts")
+            for layout in ("default", "lab"):
+                certification = certifications[layout]
+                report = certification.get("report") if isinstance(certification, dict) else None
+                if not isinstance(report, dict):
+                    raise ValueError("100k full-layout certification report is missing")
+                if report.get("exact_semantic_evidence_match") is not True:
+                    raise ValueError("100k full-layout semantic evidence did not match")
+                if report.get("source_bytes_unchanged") is not True:
+                    raise ValueError("100k full-layout source bytes changed during certification")
+                arms = report.get("arms")
+                arm = arms.get("v14") if isinstance(arms, dict) else None
+                if (
+                    not isinstance(arm, dict)
+                    or arm.get("exact_independent_v8_state_match") is not True
+                    or arm.get("source_bytes_unchanged") is not True
+                ):
+                    raise ValueError("100k full-layout independent state or source check failed")
+                raw_certifications += 1
+        if repetitions != {1, 2}:
+            raise ValueError("100k full-layout raw case is missing a required repetition")
+    if case_entry_ids != expected_cases or raw_certifications != 80:
+        raise ValueError("100k full-layout raw certification evidence is incomplete")
     return summary
 
 
@@ -262,13 +332,22 @@ def validate_screen_run_metadata(
         or workflow.get("path") != ".github/workflows/online-storage-workload-screen.yml"
     ):
         raise ValueError("pinned run is not the successful full-layout screen workflow")
-    if not isinstance(artifacts, list) or not any(
-        isinstance(artifact, dict)
-        and artifact.get("name") == "v14-checkpoint-layout-cases-summary"
-        and artifact.get("expired") is False
-        for artifact in artifacts
-    ):
+    if not isinstance(artifacts, list):
         raise ValueError("pinned screen run lacks its unexpired aggregate summary artifact")
+    matching_artifacts = [
+        artifact
+        for artifact in artifacts
+        if isinstance(artifact, dict)
+        and artifact.get("name") == "v14-checkpoint-layout-cases-summary"
+    ]
+    if len(matching_artifacts) != 1 or matching_artifacts[0].get("expired") is not False:
+        raise ValueError("pinned screen run lacks its unique unexpired aggregate summary artifact")
+    artifact = matching_artifacts[0]
+    if (
+        str(artifact.get("id")) != SCREEN_PROOF["artifact_id"]
+        or artifact.get("digest") != SCREEN_PROOF["artifact_digest"]
+    ):
+        raise ValueError("pinned screen aggregate artifact ID or digest differs")
 
 
 def _github_json(url: str, token: str) -> dict[str, Any]:
@@ -609,6 +688,7 @@ def validate_screen_compatible_paths(changed_paths: Sequence[str]) -> None:
         MILLION_ONLY_PATH,
         MILLION_ONLY_WORKFLOW,
         PINNED_SCREEN_MARKER,
+        "README.md",
         "tests/test_v14_layout_million_certification.py",
         "tests/test_local_preview_integration.py",
     }
