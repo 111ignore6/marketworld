@@ -685,6 +685,10 @@ def test_workflow_router_maps_empty_and_six_entry_case_matrices() -> None:
     assert 'for case in expected["cases"]' in workflow
     assert '"os": "windows-latest"' in workflow
     assert "max-parallel: 2" in workflow
+    quality_workflow = (
+        Path(__file__).parents[1] / ".github/workflows/quality.yml"
+    ).read_text(encoding="utf-8")
+    assert "continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}" in quality_workflow
     assert 'request["base_code_sha"] != before' in workflow
     assert 'event_ref != "refs/heads/work/next-stage-observatory"' in workflow
     assert 'if set(request) != set(expected) | {"request_id", "base_code_sha"}' in workflow

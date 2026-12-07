@@ -8,7 +8,7 @@ Participants may use any internal architecture, tools, Harnesses, or sub-agents.
 
 **Active development line:** `work/next-stage-observatory`. The local Backend Preview remains a V10 single-run, trusted-local workflow: it can run a scenario through the loopback HTTP service, persist SQLite evidence, independently recover it, restart, and compare results. It is not a hosted multi-run competition service or an OS sandbox.
 
-**Platform priority:** Windows is the primary user-facing and storage-acceptance platform. The V14 focused and full layout screens now run Windows-only; the general quality suite retains Linux as secondary compatibility coverage. Linux-only issues do not block Windows-focused delivery unless they expose a shared correctness defect. GitHub Windows Server 2025 measurements are CI-runner evidence, not a direct benchmark of the user's local PC.
+**Platform priority:** Windows is the primary user-facing and storage-acceptance platform. The V14 focused and full layout screens run Windows-only. The general quality suite still runs Linux as secondary compatibility coverage, but that job is non-blocking; Windows remains the required quality gate. GitHub Windows Server 2025 measurements are CI-runner evidence, not a direct benchmark of the user's local PC.
 
 **Storage terminology matters:** V14 is the K-way single-run locator candidate; V16 is the single-run row-locator candidate. `lab-reservation-history-v1` is a checkpoint codec/layout option, not a separate complete engine. “V14 Lab” means the V14 locator candidate using the reservation-history checkpoint layout. These dimensions must not be conflated.
 
