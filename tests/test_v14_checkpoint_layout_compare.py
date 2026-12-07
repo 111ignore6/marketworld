@@ -603,7 +603,7 @@ def test_windows_only_aggregate_accepts_complete_reports_and_rejects_linux_extra
         _platform_summary(paired.FOCUSED_CASES[0]["case_id"], "Linux test", dbstat_available=True)
     ]
     with pytest.raises(ValueError, match="unexpected linux"):
-        paired.aggregate_platform_reports([*reports, *linux_extra], platforms=("windows",))
+        paired.aggregate_platform_reports([*reports[:-1], *linux_extra], platforms=("windows",))
 
 
 def test_windows_only_full_screen_aggregate_uses_20_groups_and_80_raw_certifications() -> None:
