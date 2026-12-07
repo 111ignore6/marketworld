@@ -36,7 +36,11 @@ from marketworld.benchmarks.v14_layout_million_certification import (
 )
 
 
-def _screen_summary(*, lab_groups: int = 20) -> tuple[bytes, dict[str, str]]:
+def _screen_summary(
+    *,
+    lab_groups: int = 20,
+    default_groups: int = 13,
+) -> tuple[bytes, dict[str, str]]:
     groups = []
     cells = [(case, "Windows") for case in FULL_SCREEN_CASES]
     for index, (case_item, platform) in enumerate(cells):
@@ -44,9 +48,41 @@ def _screen_summary(*, lab_groups: int = 20) -> tuple[bytes, dict[str, str]]:
             {
                 "case_id": case_item["case_id"],
                 "platform": platform,
+                "default_clears_80pct": index < default_groups,
                 "lab_clears_80pct": index < lab_groups,
             }
         )
+    certification_report = {
+        "exact_semantic_evidence_match": True,
+        "source_bytes_unchanged": True,
+        "arms": {
+            "v14": {
+                "exact_independent_v8_state_match": True,
+                "source_bytes_unchanged": True,
+            }
+        },
+    }
+    cases = [
+        {
+            "case_id": case_item["case_id"],
+            "platforms": [
+                {
+                    "platform": "Windows-2025Server",
+                    "comparisons": [
+                        {
+                            "repetition": repetition,
+                            "certifications": {
+                                "default": {"report": copy.deepcopy(certification_report)},
+                                "lab": {"report": copy.deepcopy(certification_report)},
+                            },
+                        }
+                        for repetition in (1, 2)
+                    ],
+                }
+            ],
+        }
+        for case_item in FULL_SCREEN_CASES
+    ]
     summary = {
         "schema": SCREEN_PROOF["summary_schema"],
         "benchmark_source_sha": SCREEN_PROOF["benchmark_source_sha"],
@@ -62,8 +98,10 @@ def _screen_summary(*, lab_groups: int = 20) -> tuple[bytes, dict[str, str]]:
         "expected_paired_comparison_count": 40,
         "raw_certification_count": 80,
         "expected_raw_certification_count": 80,
+        "default_80pct_platform_groups": default_groups,
         "lab_80pct_platform_groups": lab_groups,
         "layout_screen_by_group": groups,
+        "cases": cases,
     }
     payload = (json.dumps(summary, sort_keys=True) + "\n").encode()
     proof = {**SCREEN_PROOF, "summary_sha256": hashlib.sha256(payload).hexdigest()}
@@ -275,6 +313,10 @@ def test_pinned_screen_summary_requires_exact_schema_counts_and_all_lab_groups()
     with pytest.raises(ValueError, match="lab_80pct_platform_groups"):
         validate_screen_summary(deficient, proof=deficient_proof)
 
+    deficient_default, deficient_default_proof = _screen_summary(default_groups=12)
+    with pytest.raises(ValueError, match="default_80pct_platform_groups"):
+        validate_screen_summary(deficient_default, proof=deficient_default_proof)
+
 
 def test_pinned_screen_summary_rejects_missing_duplicate_and_unknown_cells() -> None:
     payload, proof = _screen_summary()
@@ -313,6 +355,27 @@ def test_pinned_screen_summary_rejects_linux_or_mixed_platform_proofs() -> None:
     changed = (json.dumps(summary, sort_keys=True) + "\n").encode()
     changed_proof = {**proof, "summary_sha256": hashlib.sha256(changed).hexdigest()}
     with pytest.raises(ValueError, match="platform must be Windows"):
+        validate_screen_summary(changed, proof=changed_proof)
+
+
+def test_pinned_screen_summary_rejects_semantic_or_source_integrity_failures() -> None:
+    payload, proof = _screen_summary()
+    summary = json.loads(payload)
+    summary["cases"][0]["platforms"][0]["comparisons"][0]["certifications"]["lab"][
+        "report"
+    ]["exact_semantic_evidence_match"] = False
+    changed = (json.dumps(summary, sort_keys=True) + "\n").encode()
+    changed_proof = {**proof, "summary_sha256": hashlib.sha256(changed).hexdigest()}
+    with pytest.raises(ValueError, match="semantic evidence"):
+        validate_screen_summary(changed, proof=changed_proof)
+
+    summary = json.loads(payload)
+    summary["cases"][0]["platforms"][0]["comparisons"][0]["certifications"]["default"][
+        "report"
+    ]["source_bytes_unchanged"] = False
+    changed = (json.dumps(summary, sort_keys=True) + "\n").encode()
+    changed_proof = {**proof, "summary_sha256": hashlib.sha256(changed).hexdigest()}
+    with pytest.raises(ValueError, match="source bytes changed"):
         validate_screen_summary(changed, proof=changed_proof)
 
 
@@ -363,8 +426,10 @@ def test_screen_artifact_provenance_rejects_old_or_partial_workflow_runs() -> No
     }
     artifacts = [
         {
+            "id": int(SCREEN_PROOF["artifact_id"]),
             "name": "v14-checkpoint-layout-cases-summary",
             "expired": False,
+            "digest": SCREEN_PROOF["artifact_digest"],
         }
     ]
     validate_screen_run_metadata(run, workflow, artifacts)
@@ -389,6 +454,14 @@ def test_screen_artifact_provenance_rejects_old_or_partial_workflow_runs() -> No
         )
     with pytest.raises(ValueError, match="aggregate summary artifact"):
         validate_screen_run_metadata(run, workflow, [])
+    with pytest.raises(ValueError, match="artifact ID or digest"):
+        validate_screen_run_metadata(
+            run,
+            workflow,
+            [{**artifacts[0], "digest": "sha256:" + "0" * 64}],
+        )
+    with pytest.raises(ValueError, match="unique unexpired"):
+        validate_screen_run_metadata(run, workflow, [*artifacts, artifacts[0]])
 
 
 def test_screen_source_path_allowlist_preserves_measured_code() -> None:
@@ -399,6 +472,7 @@ def test_screen_source_path_allowlist_preserves_measured_code() -> None:
             ".github/benchmark-requests/v14-checkpoint-layout-full-screen.json",
             "tests/test_v14_layout_million_certification.py",
             "tests/test_local_preview_integration.py",
+            "README.md",
             "docs/storage-next.md",
         ]
     )
@@ -842,6 +916,24 @@ def test_million_summary_reports_run_level_cv_and_paired_effects() -> None:
 
     latency = group["metrics"]["group_commit_latency_ms.p99"]
     assert "not a pooled action-level" in latency["interpretation"]
+
+
+def test_million_workflow_pins_current_screen_artifact_and_filename() -> None:
+    workflow = Path(".github/workflows/v14-layout-million-certification.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "SCREEN_SHA: 53a8d68db6439c9acf190673758ed698596e6011" in workflow
+    assert "run-id: 47784325089" in workflow
+    assert "EXPECTED_RUN_ID: \"47784325089\"" in workflow
+    assert "EXPECTED_ARTIFACT_ID: \"16058775142\"" in workflow
+    assert "EXPECTED_ARTIFACT_DIGEST: sha256:caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627" in workflow
+    assert (
+        "SUMMARY: ${{ runner.temp }}/pinned-v14-layout-screen/"
+        "marketworld-v14-layout-summary.json"
+    ) in workflow
+    assert "/pinned-v14-layout-screen/v14-layout-summary.json" not in workflow
+    assert "47594940234" not in workflow
+    assert "ff9987eb5d62c19443acf3e3d80963b2045efb6a" not in workflow
 
 
 def test_million_certification_performance_matrix_is_windows_only() -> None:
