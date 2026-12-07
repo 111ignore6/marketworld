@@ -1,15 +1,15 @@
 # Backend Preview 与产品发布就绪状态
 
-**状态（2026-12-05）：** Backend Preview 的本地、可信单 run 可运行垂直切片已通过 Windows/Linux 质量验收。完整 AI Benchmark 产品的 P0 控制面与对外发布条件仍未完成。请勿把 Demo 验收表述为竞赛平台、远程服务或存储容量认证已就绪。
+**当前发布状态：** Backend Preview 的本地、可信单 run 可运行垂直切片已通过 Windows/Linux 质量验收。完整 AI Benchmark 产品的 P0 控制面与对外发布条件仍未完成。请勿把 Demo 验收表述为竞赛平台、远程服务或存储容量认证已就绪。
 
 ## 两种不同的验收结论
 
 | 范围 | 状态 | 含义 |
 |---|---|---|
 | 单 run Backend Preview 垂直切片 | **通过** | 已安装的包可以运行 loopback HTTP Demo；两个独立参与者客户端完成场景决策与交易，服务关闭后执行独立恢复和 SQLite 完整性检查，再重启并比较恢复后的参与者可见状态。 |
-| 完整 Benchmark 的 P0 产品接口 | **未完成** | 前端不能创建或启动实验；没有 Run Registry、多 run 服务端生命周期、完整历史/报告读取和远程用户会话。当前能力只适用于可信操作员预先初始化的一个 run。 |
+| 完整 Benchmark 的 P0 产品接口 | **未完成** | 本地浏览器 Preview 能创建、启动、推进一个可信实验并查看结果；仍没有 Run Registry、多 run 服务端生命周期、完整历史/报告读取和远程用户会话。 |
 | 对外或不可信参赛者服务 | **未就绪** | 没有 OS 级进程隔离、硬资源配额、远程认证与会话、浏览器安全策略或可信的公开排行榜。 |
-| 存储与大规模性能认证 | **未完成** | 质量 CI 和单个 100k 专项结果均不能替代完整 100k 矩阵、当前代码上的百万级跨平台认证及完整资源门槛。格式晋级状态见[阶段基线](NEXT_STAGE_BASELINE.md)。 |
+| 存储与大规模性能认证 | **未完成** | Windows 原生 V14 路径已通过完整 100k 筛选；质量 CI 和 100k 筛选均不能替代当前代码上的 Windows 百万级试点和完整资源门槛。格式晋级状态见[阶段基线](NEXT_STAGE_BASELINE.md)。 |
 
 因此，“P0 Demo 验收通过”只描述第一行；完整 Benchmark 产品的 P0 仍开放。
 
@@ -19,7 +19,7 @@
 
 该 Demo 通过真实 loopback HTTP 使用两个独立客户端，完成默认场景的决策轮次并产生成交；随后独立恢复 SQLite 证据、执行 `integrity_check`、重启服务并比较恢复后的参与者观察、成交、回执和评价。详见[Backend Preview 验收说明](backend-preview.md)和[前端集成契约](frontend-integration.md)。
 
-当前分支 HEAD 为 `d2e83d0a41348f34e713b648ac6f647b137d9f3a`。该提交相对 `0f94260` 仅有文档差异，未改变被 CI 验证的代码。质量工作流忽略 Markdown 与 `docs/` 路径，因此 `#475090` 的运行 SHA 是 `0f94260`，不是 `d2e83d0`；本次文档同步本身没有触发新的质量 CI。
+上述是早期通过记录；接手代码基线 `f285b09` 的 [Quality #47851844597](https://github.com/111ignore6/marketworld/actions/runs/47851844597) 同样在 Windows 与 Ubuntu 通过。新里程碑见[总体开发计划](NEXT_STAGE_MASTER_PLAN.md)。
 
 46 个 pytest 跳过项包含未安装的 `marketworld_block_kernel`、DuckDB、LMDB 和 `rocksdict` 可选依赖用例。它们不应被记作通过；CI 也没有构建或认证这些可选路径。质量 CI 的适用范围是该 SHA 上配置依赖下的包安装、静态检查、测试套件及单 run Demo，不包含真实外部 Agent、公平竞赛、前端浏览器完整流程、远程安全部署、压力/耐久测试或性能基准。CI 细节见[工作流定义](../.github/workflows/quality.yml)及[阶段基线中的 CI 记录](NEXT_STAGE_BASELINE.md)。
 
@@ -28,10 +28,10 @@
 - Demo 仅绑定 `127.0.0.1`，由一个进程、一个 worker 持有一个 SQLite writer；这限制了当前支持的部署方式，不能当作进程沙箱或远程访问保护。
 - Demo 令牌只在进程内使用，不写入输出包；初始化时发放的参与者令牌只展示一次，数据库保存其摘要。独立的 operator token 不得放入浏览器代码、source map 或前端构建产物。
 - 输出目录包含 SQLite 数据库、完整场景与 manifest、指标、全局成交标识和证据摘要。应当按操作员私有实验材料保管，不直接公开或交给竞争参与者。参与者视图会隐藏对手身份字段，但全局成交序号、时间线游标等仍可能泄露近似市场活动信息；重复订单 ID 也保留一个可探测的使用状态信号。
-- 当前服务没有浏览器登录/会话、Origin/Host 限制、CSRF 防护、远程授权策略或 TLS 部署配置。批处理资源数据是采样观测，不是硬 CPU、内存、磁盘、进程树或网络限制；不得运行不可信 Agent 并据此声称已隔离。
+- 本地 Preview 有专用本机会话及 Origin/Host 和 CSRF 检查；普通 `serve` 和本地 Preview 均未提供远程身份、授权策略或 TLS 部署。批处理资源数据是采样观测，不是硬 CPU、内存、磁盘、进程树或网络限制；不得运行不可信 Agent 并据此声称已隔离。
 - HTTP 协议 1.1 相比旧 1.0 响应有破坏性变化。对外发布前必须明确客户端迁移和兼容策略。
 
-更完整的接口字段、可见性限制及运维约束见[前端集成契约](frontend-integration.md)；产品能力与存储状态见[项目状态](project-status.md)、[路线图](roadmap.md)和[阶段基线](NEXT_STAGE_BASELINE.md)。
+更完整的接口字段、可见性限制及运维约束见[前端集成契约](frontend-integration.md)；产品能力与存储状态见[项目状态](PROJECT_STATUS.md)、[路线图](roadmap.md)和[阶段基线](NEXT_STAGE_BASELINE.md)。
 
 ## 完整产品发布前的验收门槛
 

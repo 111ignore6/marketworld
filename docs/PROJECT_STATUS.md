@@ -2,6 +2,8 @@
 
 **Updated:** 2026-12-07 (Asia/Shanghai)  
 **Integration branch:** `work/next-stage-observatory`  
+**Developer handoff:** [Master plan](NEXT_STAGE_MASTER_PLAN.md) · [quality CI on the current code baseline](https://github.com/111ignore6/marketworld/actions/runs/47851844597)
+
 **Active engine source for focused run:** `d4a303429515f266582ce3c47dac844ac6ef668a`  
 **Windows-only acceptance workflow code:** `3312d38e31531bcae2211f1690a33ef3524c578f`  
 **Platform policy:** Windows is the mandatory acceptance target. V14 focused/full storage screens are Windows-only; Linux remains secondary compatibility coverage in the general quality suite.  
@@ -70,7 +72,7 @@ Do not report one overall completion percentage. The milestones below are indepe
 ## Current workstream
 
 1. The native-path Windows-only full 100k screen passed all 20 configurations and generated an immutable aggregate artifact. Its run ID, source SHA, workflow SHA, summary SHA256 and artifact digest are now the pinned prerequisite for million certification.
-2. Complete the million certifier's proof-chain update and rerun the Windows/Ubuntu quality suite. The validator must check the exact artifact ID/digest, the JSON summary SHA256, all 20 case identities, both repetitions, 80 semantic/state/source-integrity checks and the 13/20 Default versus 20/20 Lab screen counts.
+2. The pinned proof chain and statistical summary landed in PR #9. PR #10 registered the [manual workflow entry point](https://github.com/111ignore6/marketworld/actions/workflows/v14-layout-million-certification.yml) on `main`; its branch guard requires `work/next-stage-observatory`. Windows and Ubuntu quality passed at `f285b09`.
 3. Run the million-action Windows Pilot (long IDs, resting workload, Zstd 5, Default versus Lab, two repetitions). Do not start the full 20-cell million matrix until the pilot passes.
 4. Review the pilot's run-level CV, MAD, IQR and paired-bootstrap output as exploratory evidence only; two independent repeats do not establish a stable ranking.
 5. Decide whether V14 Lab should be promoted, retained as a specialized layout, or rejected. Promotion requires correctness, independent recovery, failure handling, resource ceilings and repeatability—not just smaller files.
@@ -78,7 +80,7 @@ Do not report one overall completion percentage. The milestones below are indepe
 
 ## Engineering rules
 
-- Keep `main` untouched until an explicit release decision.
+- Keep product/engine code off `main` until an explicit release decision; the guarded manual workflow entry point is already registered there.
 - Keep storage experiments on a pinned code SHA and immutable request marker.
 - Treat Windows as the mandatory storage acceptance platform; Linux is secondary compatibility coverage.
 - Separate candidate screening, scale certification, format promotion and product release.
