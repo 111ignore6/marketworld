@@ -609,6 +609,7 @@ def validate_screen_compatible_paths(changed_paths: Sequence[str]) -> None:
         MILLION_ONLY_WORKFLOW,
         PINNED_SCREEN_MARKER,
         "tests/test_v14_layout_million_certification.py",
+        "tests/test_local_preview_integration.py",
     }
     violations = []
     for path in changed_paths:

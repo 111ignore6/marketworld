@@ -365,6 +365,7 @@ def test_screen_source_path_allowlist_preserves_measured_code() -> None:
             ".github/workflows/v14-layout-million-certification.yml",
             ".github/benchmark-requests/v14-checkpoint-layout-full-screen.json",
             "tests/test_v14_layout_million_certification.py",
+            "tests/test_local_preview_integration.py",
             "docs/storage-next.md",
         ]
     )

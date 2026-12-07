@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -204,3 +205,123 @@ def test_preview_cli_uses_loopback_and_disables_request_target_logging(
     assert options["port"] == 8765
     assert options["workers"] == 1
     assert options["access_log"] is False
+
+@pytest.mark.integration
+@pytest.mark.skipif(os.name != "nt", reason="Windows CLI process lifecycle acceptance")
+def test_preview_cli_process_start_lock_conflict_and_graceful_restart_on_windows(
+    tmp_path: Path,
+) -> None:
+    import signal
+    import socket
+    import subprocess
+    import sys
+    import threading
+    import time
+    from urllib.error import URLError
+    from urllib.request import urlopen
+
+    database = tmp_path / "市场世界" / "preview.sqlite3"
+    database.parent.mkdir(parents=True)
+
+    def free_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            return int(listener.getsockname()[1])
+
+    def launch() -> tuple[subprocess.Popen[str], int, list[str], threading.Thread]:
+        port = free_port()
+        process = subprocess.Popen(
+            [
+                sys.executable, "-m", "marketworld.cli", "preview",
+                "--output", str(database), "--port", str(port),
+            ],
+            cwd=tmp_path,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
+        output: list[str] = []
+
+        def drain() -> None:
+            assert process.stdout is not None
+            output.extend(process.stdout)
+
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        return process, port, output, reader
+
+    def wait_ready(
+        process: subprocess.Popen[str],
+        port: int,
+        output: list[str],
+        reader: threading.Thread,
+    ) -> None:
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                reader.join(timeout=2.0)
+                raise AssertionError(
+                    "Windows Preview exited before becoming ready: " + "".join(output)
+                )
+            try:
+                with urlopen(f"http://127.0.0.1:{port}/health", timeout=1.0) as response:
+                    if response.status == 200:
+                        break
+            except (OSError, URLError, TimeoutError):
+                time.sleep(0.05)
+        else:
+            raise AssertionError("Windows Preview did not become ready: " + "".join(output))
+
+        with urlopen(f"http://127.0.0.1:{port}/local", timeout=2.0) as response:
+            assert response.status == 200
+            assert response.headers.get("Content-Security-Policy")
+        assert re.search(
+            r"One-time local capability: [A-Za-z0-9_-]{43}",
+            "".join(output),
+        )
+
+    def stop_gracefully(
+        process: subprocess.Popen[str],
+        output: list[str],
+        reader: threading.Thread,
+    ) -> None:
+        if process.poll() is None:
+            process.send_signal(signal.CTRL_C_EVENT)
+            process.wait(timeout=20.0)
+        reader.join(timeout=3.0)
+        assert not reader.is_alive()
+        assert process.returncode == 0, "".join(output)
+
+    first, first_port, first_output, first_reader = launch()
+    competing: subprocess.Popen[str] | None = None
+    restarted: subprocess.Popen[str] | None = None
+    try:
+        wait_ready(first, first_port, first_output, first_reader)
+
+        competing, _, competing_output, competing_reader = launch()
+        deadline = time.monotonic() + 15.0
+        while competing.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert competing.poll() is not None, (
+            "a second Windows Preview process unexpectedly acquired the same database path"
+        )
+        competing_reader.join(timeout=3.0)
+        assert not competing_reader.is_alive()
+        assert competing.returncode != 0
+        assert "local preview service lock exists" in "".join(competing_output).casefold()
+
+        stop_gracefully(first, first_output, first_reader)
+
+        restarted, restarted_port, restarted_output, restarted_reader = launch()
+        wait_ready(restarted, restarted_port, restarted_output, restarted_reader)
+        stop_gracefully(restarted, restarted_output, restarted_reader)
+    finally:
+        for process in (competing, first, restarted):
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait(timeout=10.0)
