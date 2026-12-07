@@ -2,7 +2,14 @@
 
 审计日期：2026-12-06（Asia/Shanghai）
 
-## 本阶段性能运行基线与状态（2026-12-06）
+## 当前接手基线
+
+- 开发基线为 `work/next-stage-observatory` 的 `f285b09`；[Quality #47851844597](https://github.com/111ignore6/marketworld/actions/runs/47851844597) 在 Windows 和 Ubuntu 均通过。V10 仍是本地单场 Preview 的运行时。
+- [Windows 原生路径 100k 筛选 #47784325089](https://github.com/111ignore6/marketworld/actions/runs/47784325089) 覆盖 20 个配置、每个两次、合计 40 组配对与 80 份原始报告。Lab 20/20、Default 13/20 达到比 V8 文件族缩减至少 80% 的门槛；独立恢复和源文件校验通过。这是新路径筛选，不是百万级认证。
+- PR #9 已接入固定 100k 证据链及统计汇总；PR #10 仅在 `main` 注册 [V14 百万工作流](https://github.com/111ignore6/marketworld/actions/workflows/v14-layout-million-certification.yml)，实际运行必须选择开发分支。接手检查时尚未核实任何试点运行记录。
+- 下一步为 Windows 单配置试点；工作顺序和放行条件见[总体开发计划](NEXT_STAGE_MASTER_PLAN.md)。
+
+## 历史性能运行基线与状态（2026-12-06）
 
 本阶段 V14-layout 完整 100k 筛选使用代码/source SHA `ff9987eb5d62c19443acf3e3d80963b2045efb6a`，由 marker/workflow SHA `540f20fe6a2569883180c47ac7acabd778248c45` 触发，request ID 为 `V14-LAYOUT-FULL-100K-20261206-01`。Run [#47594940234](https://github.com/111ignore6/marketworld/actions/runs/47594940234) 完成独立 V14-layout schema 的 20 配置筛选：`lab-reservation-history-v1` 有 40/40 平台/配置组达到相对 V8 文件族缩减 80%，default 有 26/40 达标。此筛选通过后，lab 可进入带 default 对照的百万 finalist 实验；这不是百万认证，也不代表正式格式晋级。
 
