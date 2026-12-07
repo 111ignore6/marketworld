@@ -55,7 +55,7 @@ jobs:
       - name: Preserve the measured screen code boundary
         env:
           GITHUB_SHA: ${{ github.sha }}
-          SCREEN_SHA: ff9987eb5d62c19443acf3e3d80963b2045efb6a
+          SCREEN_SHA: 53a8d68db6439c9acf190673758ed698596e6011
         run: |
           git fetch --no-tags --depth=1 origin "$SCREEN_SHA"
           python - <<'PY'
@@ -78,18 +78,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: v14-checkpoint-layout-cases-summary
-          run-id: 47594940234
+          run-id: 47784325089
           repository: ${{ github.repository }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: ${{ runner.temp }}/pinned-v14-layout-screen
       - name: Verify pinned screen run and full-layout summary
         env:
-          SUMMARY: ${{ runner.temp }}/pinned-v14-layout-screen/v14-layout-summary.json
-          EXPECTED_RUN_ID: "47594940234"
-          EXPECTED_REQUEST_ID: V14-LAYOUT-FULL-100K-20261206-01
-          EXPECTED_SCREEN_SHA: ff9987eb5d62c19443acf3e3d80963b2045efb6a
-          EXPECTED_WORKFLOW_SHA: 540f20fe6a2569883180c47ac7acabd778248c45
-          EXPECTED_SUMMARY_SHA256: 64f0eba7f6a1427487ff59448c8e36a7f12db7d2b41f1b244eb46bef27307953
+          SUMMARY: ${{ runner.temp }}/pinned-v14-layout-screen/marketworld-v14-layout-summary.json
+          EXPECTED_RUN_ID: "47784325089"
+          EXPECTED_REQUEST_ID: V14-LAYOUT-WINDOWS-FULL-100K-20261207-02
+          EXPECTED_SCREEN_SHA: 53a8d68db6439c9acf190673758ed698596e6011
+          EXPECTED_WORKFLOW_SHA: b2e113ad78f4f7d09ba8f652ec3fdc5c1b6ecd82
+          EXPECTED_SUMMARY_SHA256: 23ad175a54e7da114620fe89befe4d1a332089f5c07e295d5a2d42d041e311c3
+          EXPECTED_ARTIFACT_ID: "16058775142"
+          EXPECTED_ARTIFACT_DIGEST: sha256:caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627
         run: |
           python - <<'PY'
           import hashlib
@@ -105,6 +107,8 @@ jobs:
               "benchmark_source_sha": os.environ["EXPECTED_SCREEN_SHA"],
               "workflow_commit_sha": os.environ["EXPECTED_WORKFLOW_SHA"],
               "summary_sha256": os.environ["EXPECTED_SUMMARY_SHA256"],
+              "artifact_id": os.environ["EXPECTED_ARTIFACT_ID"],
+              "artifact_digest": os.environ["EXPECTED_ARTIFACT_DIGEST"],
               "summary_schema": SCREEN_PROOF["summary_schema"],
           }
           if expected != SCREEN_PROOF:
@@ -115,13 +119,13 @@ jobs:
           print({key: summary[key] for key in (
               "case_count", "sample_count", "platform_group_count",
               "paired_comparison_count", "raw_certification_count",
-              "lab_80pct_platform_groups",
+              "default_80pct_platform_groups", "lab_80pct_platform_groups",
           )})
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: pinned-v14-layout-screen-proof
-          path: ${{ runner.temp }}/pinned-v14-layout-screen/v14-layout-summary.json
+          path: ${{ runner.temp }}/pinned-v14-layout-screen/marketworld-v14-layout-summary.json
           if-no-files-found: error
           retention-days: 7
 
