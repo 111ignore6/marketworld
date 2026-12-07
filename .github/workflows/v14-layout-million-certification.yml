@@ -42,7 +42,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  branch-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the certified development branch
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/work/next-stage-observatory" ]; then
+            echo "::error::This workflow may only run from work/next-stage-observatory."
+            exit 1
+          fi
+
   verify-pinned-screen:
+    needs: branch-guard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
