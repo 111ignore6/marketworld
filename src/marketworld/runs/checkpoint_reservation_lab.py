@@ -10,6 +10,7 @@ from marketworld.runs.checkpoint import (
     _ZSTD_CHECKPOINT_HEADER,
     _ZSTD_CHECKPOINT_MAGIC,
     MAX_CHECKPOINT_BYTES,
+    RESERVATION_HISTORY_CHECKPOINT_MAGIC,
     ZSTD_CHECKPOINT_COMPRESSION,
     CheckpointError,
     decode_checkpoint,
@@ -18,7 +19,7 @@ from marketworld.runs.checkpoint import (
 from marketworld.runs.checkpoint_index_lab import _derive_live_index, _exchange, expand_live_index
 
 _MAGIC = b"MWIDX02\x00"
-_HISTORY_MAGIC = b"MWIDX03\x00"
+_HISTORY_MAGIC = RESERVATION_HISTORY_CHECKPOINT_MAGIC
 
 
 def compact_reservation_checkpoint_json(blob: bytes) -> bytes:

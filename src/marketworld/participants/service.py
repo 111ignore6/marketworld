@@ -18,9 +18,12 @@ from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
 from marketworld.runs.checkpoint import (
     DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
+    DEFAULT_CHECKPOINT_LAYOUT,
     SUPPORTED_CHECKPOINT_COMPRESSIONS,
+    SUPPORTED_CHECKPOINT_LAYOUTS,
     CheckpointError,
     checkpoint_compression,
+    checkpoint_compression_for_layout,
     decode_checkpoint,
     encode_checkpoint,
     restore_run_state,
@@ -202,7 +205,15 @@ class RunManager:
         recover: bool = True,
         scenario_registry: ScenarioEventRegistry | None = None,
         checkpoint_interval_events: int | None = DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
+        checkpoint_layout: str = DEFAULT_CHECKPOINT_LAYOUT,
     ) -> None:
+        if (
+            not isinstance(checkpoint_layout, str)
+            or checkpoint_layout not in SUPPORTED_CHECKPOINT_LAYOUTS
+        ):
+            raise ValueError("unsupported checkpoint_layout")
+        if checkpoint_layout != DEFAULT_CHECKPOINT_LAYOUT:
+            checkpoint_compression_for_layout(checkpoint_layout)
         if checkpoint_interval_events is not None and (
             isinstance(checkpoint_interval_events, bool)
             or not isinstance(checkpoint_interval_events, int)
@@ -213,6 +224,7 @@ class RunManager:
             )
         self._store = store
         self._checkpoint_interval_events = checkpoint_interval_events
+        self._checkpoint_layout = checkpoint_layout
         self._scenario_registry = (
             default_scenario_event_registry()
             if scenario_registry is None
@@ -452,7 +464,11 @@ class RunManager:
                 "base_hash": base_hash,
                 "run_state": run.export_state(include_journal=False),
             }
-            compression = checkpoint_compression()
+            compression = (
+                checkpoint_compression()
+                if self._checkpoint_layout == DEFAULT_CHECKPOINT_LAYOUT
+                else checkpoint_compression_for_layout(self._checkpoint_layout)
+            )
             state_blob = encode_checkpoint(envelope, compression)
             try:
                 sequence = self._store.record_checkpoint(

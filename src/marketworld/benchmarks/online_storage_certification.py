@@ -28,6 +28,10 @@ from marketworld.benchmarks.storage_metrics import storage_diagnostics
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
+from marketworld.runs.checkpoint import (
+    DEFAULT_CHECKPOINT_LAYOUT,
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+)
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
@@ -71,7 +75,10 @@ FINALIST_ARM_NAMES = ("v14", "v16")
 SAMPLE_INTERVAL = 0.1
 FILE_FAMILY_SUFFIXES = ("", "-wal", "-shm", "-journal")
 MAX_SAMPLED_WORKSPACE_BYTES = 1_000_000_000
-CHECKPOINT_LAYOUTS = ("default", "lab-reservation-history-v1")
+CHECKPOINT_LAYOUTS = (
+    DEFAULT_CHECKPOINT_LAYOUT,
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+)
 SEAL_CHUNK_PERCENT = 20
 ONLINE_RANGE_CODECS = ("zstd-3", "zstd-5", "zstd-9", "zstd-19")
 FIXED_TIMELINE_TIME = "20261203T000000Z"
@@ -625,6 +632,7 @@ def _run_online_arm(
     run_slot_locator: bool = False, single_run_row_locator: bool = False,
     kway_locator_fanout: int | None = None,
     range_codec: str = "zstd-19", workload: str = "matched",
+    checkpoint_layout: str = DEFAULT_CHECKPOINT_LAYOUT,
 ) -> dict[str, Any]:
     observations: list[dict[str, Any]] = []
     stage = f"online-v{version}"
@@ -637,6 +645,7 @@ def _run_online_arm(
             single_run_row_locator=single_run_row_locator,
             kway_locator_fanout=kway_locator_fanout,
             range_codec=range_codec, workload=workload,
+            checkpoint_layout=checkpoint_layout,
             group_commit_observations=observations,
         )
     except BaseException as exc:
@@ -652,6 +661,7 @@ def _run_online_arm_impl(
     run_slot_locator: bool = False, single_run_row_locator: bool = False,
     kway_locator_fanout: int | None = None,
     range_codec: str = "zstd-19", workload: str = "matched",
+    checkpoint_layout: str = DEFAULT_CHECKPOINT_LAYOUT,
     group_commit_observations: list[dict[str, Any]],
 ) -> dict[str, Any]:
     bootstrap = root / f"bootstrap-v{version}.sqlite3"
@@ -732,7 +742,9 @@ def _run_online_arm_impl(
             raise RuntimeError("online V10 workload shape differs")
 
         advance_started = time.perf_counter()
-        with open_hybrid_manager(candidate) as manager:
+        with open_hybrid_manager(
+            candidate, checkpoint_layout=checkpoint_layout,
+        ) as manager:
             manager.advance_run(RUN_ID, 2)
             advance_seconds = time.perf_counter() - advance_started
             checkpoint_started = time.perf_counter()
@@ -1120,43 +1132,6 @@ def _worker(
     }, allow_nan=False))
 
 
-def _configure_checkpoint_layout(layout: str) -> None:
-    """Install an explicit checkpoint codec only inside an isolated worker."""
-    if layout == "default":
-        return
-    if layout != "lab-reservation-history-v1":
-        raise ValueError("unsupported checkpoint layout")
-
-    import marketworld.participants.service as service
-    from marketworld.runs.checkpoint_reservation_lab import (
-        decode_compact_reservation_checkpoint,
-        encode_compact_reservation_checkpoint,
-    )
-
-    codec = "lab-reservation-history-v1"
-    namespace = vars(service)
-    original_decode = cast(Any, namespace["decode_checkpoint"])
-    supported = cast(frozenset[str], namespace["SUPPORTED_CHECKPOINT_COMPRESSIONS"])
-
-    def selected_compression() -> str:
-        return codec
-
-    def encode(state: dict[str, Any], _compression: str) -> bytes:
-        return encode_compact_reservation_checkpoint(
-            state, externalize_seen_order_ids=True,
-        )
-
-    def decode(blob: bytes, compression: str | None = None) -> dict[str, Any]:
-        if compression == codec:
-            return decode_compact_reservation_checkpoint(blob)
-        return cast(dict[str, Any], original_decode(blob, compression))
-
-    namespace["SUPPORTED_CHECKPOINT_COMPRESSIONS"] = supported | {codec}
-    namespace["checkpoint_compression"] = selected_compression
-    namespace["encode_checkpoint"] = encode
-    namespace["decode_checkpoint"] = decode
-
-
 def _worker_result(
     stage: str, root: Path, pairs: int, identifiers: str, *, locator_fanout: int = 8,
     range_codec: str = "zstd-19", workload: str = "matched",
@@ -1164,10 +1139,9 @@ def _worker_result(
 ) -> dict[str, Any]:
     if checkpoint_layout not in CHECKPOINT_LAYOUTS:
         raise ValueError("unsupported checkpoint layout")
-    if checkpoint_layout != "default":
+    if checkpoint_layout != DEFAULT_CHECKPOINT_LAYOUT:
         if stage not in ("online-v14", "verify-v14"):
             raise ValueError("checkpoint lab layout is restricted to V14 candidate workers")
-        _configure_checkpoint_layout(checkpoint_layout)
     if stage in (
         "online-v10", "online-v11", "online-v13", "online-v14", "online-v15",
         "online-v16",
@@ -1188,6 +1162,7 @@ def _worker_result(
             single_run_row_locator=stage == "online-v16",
             kway_locator_fanout=locator_fanout if stage == "online-v14" else None,
             range_codec=range_codec, workload=workload,
+            checkpoint_layout=checkpoint_layout,
         )
     elif stage == "generate-v8":
         result = _generate_reference(

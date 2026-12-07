@@ -907,3 +907,77 @@ def test_tampered_normalized_trade_invalidates_externalized_checkpoint_evidence(
             RunManager(reopened)
     finally:
         reopened.close()
+
+
+def test_native_reservation_history_checkpoint_layout_survives_restart_and_keeps_idempotency(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip("zstandard")
+    from marketworld.runs.checkpoint import (
+        RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    )
+
+    path = tmp_path / "native-reservation-history.sqlite3"
+    store = SQLiteStore(path)
+    manager = RunManager(
+        store,
+        checkpoint_layout=RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    )
+    manager.create_run(make_config())
+    token = manager.register_participant(
+        "checkpoint-durable", "seller", positions={"ACME": 3},
+    )
+    manager.start_run("checkpoint-durable")
+    seller = manager.authenticate("checkpoint-durable", token)
+    submitted = manager.submit_order(
+        seller, "native-submit", "historical-order", "ACME", Side.SELL, 100, 1,
+    )
+    assert submitted.accepted is True
+    cancelled = manager.cancel_order(
+        seller, "native-cancel", "historical-order",
+    )
+    assert cancelled.accepted is True
+
+    checkpoint_sequence = manager.checkpoint_run("checkpoint-durable")
+    checkpoint = store.checkpoint_record("checkpoint-durable", checkpoint_sequence)
+    assert checkpoint is not None and checkpoint["valid"] is True
+    assert checkpoint["compression"] == RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+    envelope = decode_checkpoint(checkpoint["state_blob"])
+    run_state = envelope["run_state"]
+    assert isinstance(run_state, dict)
+    market = run_state["market"]
+    assert isinstance(market, dict)
+    exchange = market["exchange"]
+    assert isinstance(exchange, dict)
+    assert exchange["seen_order_ids_externalized"] is True
+    store.close()
+
+    # The reader is format-driven: a default-configured manager can recover a
+    # lab checkpoint. Its next checkpoint deliberately returns to the default
+    # writer layout, without rewriting or migrating the historical blob.
+    reopened = SQLiteStore(path)
+    try:
+        recovered = RunManager(reopened)
+        seller = recovered.authenticate("checkpoint-durable", token)
+        assert "historical-order" in (
+            recovered.get_run("checkpoint-durable")._market._exchange._seen_order_ids
+        )
+        duplicate = recovered.submit_order(
+            seller, "native-duplicate", "historical-order", "ACME",
+            Side.SELL, 100, 1,
+        )
+        assert duplicate.accepted is False
+        assert recovered.submit_order(
+            seller, "native-duplicate", "historical-order", "ACME",
+            Side.SELL, 100, 1,
+        ) == duplicate
+
+        default_sequence = recovered.checkpoint_run("checkpoint-durable")
+        default_checkpoint = reopened.checkpoint_record(
+            "checkpoint-durable", default_sequence,
+        )
+        assert default_checkpoint is not None and default_checkpoint["valid"] is True
+        assert default_checkpoint["compression"] != RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+    finally:
+        reopened.close()
+
