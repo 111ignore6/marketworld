@@ -2,7 +2,8 @@
 
 **Updated:** 2026-12-07 (Asia/Shanghai)  
 **Integration branch:** `work/next-stage-observatory`  
-**Current code baseline:** `d4a303429515f266582ce3c47dac844ac6ef668a`  
+**Active engine source for focused run:** `d4a303429515f266582ce3c47dac844ac6ef668a`  
+**Windows-only acceptance workflow code:** `3312d38e31531bcae2211f1690a33ef3524c578f`  
 **Platform policy:** Windows is the mandatory acceptance target. V14 focused/full storage screens are Windows-only; Linux remains secondary compatibility coverage in the general quality suite.  
 **Current focused-screen request commit:** `8b750c1a5525cc0a639563f06687fe23fa4983b2`
 
@@ -45,9 +46,9 @@ Do not report one overall completion percentage. The milestones below are indepe
 | Milestone | Status | Evidence / remaining gate |
 |---|---|---|
 | Trusted local single-run Preview | **Passed for current Preview scope** | Quality CI and installed Demo/recovery on both platforms |
-| Native opt-in V14 Lab codec path | **Integrated** | PR #8 merged; Quality CI #47772835322 passed Ubuntu and Windows |
+| Native opt-in V14 Lab codec path | **Integrated** | PR #8 merged; current Windows-prioritized Quality CI #47779141386 passed on Windows and Ubuntu; Windows 1,135 passed, 47 skipped |
 | Historical V14 Lab 100k screen | **Passed on old source SHA** | Run #47594940234; 40/40 groups met the 80% file-family target; not evidence for the new native path |
-| Native-path focused 100k comparison | **Running** | Run #47774596609; Windows Long Cancel passed 2 × 100k repetitions with semantic and independent-state recovery; remaining Windows cases pending |
+| Native-path focused 100k comparison | **Running** | Run #47774596609; Windows Long Cancel passed; Long Mixed and Short Resting are running. Long Cancel Lab file family is 13.09% smaller than Default and reaches 80.85% reduction versus V8 |
 | Native-path full 100k matrix | **Not started** | 20 fixed cases × 2 repeats on Windows only; workflow and aggregate validation now support the Windows-only matrix |
 | Million-action V14 Lab pilot | **Not certified** | Must use the new full-screen proof and current code SHA |
 | Final V14/V16 storage decision | **Open** | Compare correctness, file family, write/seal, P95/P99, RSS, workspace and independent recovery |
@@ -87,6 +88,7 @@ Do not report one overall completion percentage. The milestones below are indepe
 
 - [PR #8 — Native checkpoint layout selection](https://github.com/111ignore6/marketworld/pull/8)
 - [Quality CI #47772835322](https://github.com/111ignore6/marketworld/actions/runs/47772835322)
+- [Windows-prioritized Quality CI #47779141386](https://github.com/111ignore6/marketworld/actions/runs/47779141386)
 - [Native-path focused 100k comparison #47774596609](https://github.com/111ignore6/marketworld/actions/runs/47774596609)
 - [Previous V14 Lab full 100k screen #47594940234](https://github.com/111ignore6/marketworld/actions/runs/47594940234)
 - [Backend release readiness](BACKEND_RELEASE_READINESS.md)
