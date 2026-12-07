@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -19,6 +20,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from marketworld.benchmarks import online_storage_certification as online
+from marketworld.benchmarks.statistical_observatory import (
+    describe_samples,
+    paired_bootstrap_difference,
+)
 from marketworld.benchmarks.storage_metrics import storage_diagnostics
 from marketworld.benchmarks.v14_checkpoint_layout_compare import (
     FULL_SCREEN_SUMMARY_SCHEMA,
@@ -27,14 +32,18 @@ from marketworld.benchmarks.v14_checkpoint_layout_request import FULL_SCREEN_CAS
 
 REQUEST_SCHEMA = "marketworld-v14-layout-million-request-v2"
 REPORT_SCHEMA = "marketworld-v14-layout-million-report-v2"
-PILOT_SUMMARY_SCHEMA = "marketworld-v14-layout-million-pilot-summary-v2"
-FULL_SUMMARY_SCHEMA = "marketworld-v14-layout-million-full-matrix-summary-v2"
+PILOT_SUMMARY_SCHEMA = "marketworld-v14-layout-million-pilot-summary-v3"
+BATCH_SUMMARY_SCHEMA = "marketworld-v14-layout-million-batch-summary-v3"
+FULL_SUMMARY_SCHEMA = "marketworld-v14-layout-million-full-matrix-summary-v3"
+STATISTICAL_ANALYSIS_SCHEMA = "marketworld-v14-layout-million-statistics-v1"
 SCREEN_PROOF = {
-    "run_id": "47594940234",
-    "request_id": "V14-LAYOUT-FULL-100K-20261206-01",
-    "benchmark_source_sha": "ff9987eb5d62c19443acf3e3d80963b2045efb6a",
-    "workflow_commit_sha": "540f20fe6a2569883180c47ac7acabd778248c45",
-    "summary_sha256": "64f0eba7f6a1427487ff59448c8e36a7f12db7d2b41f1b244eb46bef27307953",
+    "run_id": "47784325089",
+    "request_id": "V14-LAYOUT-WINDOWS-FULL-100K-20261207-02",
+    "benchmark_source_sha": "53a8d68db6439c9acf190673758ed698596e6011",
+    "workflow_commit_sha": "b2e113ad78f4f7d09ba8f652ec3fdc5c1b6ecd82",
+    "summary_sha256": "23ad175a54e7da114620fe89befe4d1a332089f5c07e295d5a2d42d041e311c3",
+    "artifact_id": "16058775142",
+    "artifact_digest": "sha256:caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627",
     "summary_schema": FULL_SCREEN_SUMMARY_SCHEMA,
 }
 WORKLOADS = ("matched", "resting", "cancel", "multi", "mixed")
@@ -94,6 +103,7 @@ def validate_screen_summary(
         "expected_paired_comparison_count": 40,
         "raw_certification_count": 80,
         "expected_raw_certification_count": 80,
+        "default_80pct_platform_groups": 13,
         "lab_80pct_platform_groups": 20,
     }
     for key, value in fixed_counts.items():
@@ -103,6 +113,7 @@ def validate_screen_summary(
     if not isinstance(groups, list) or len(groups) != 20:
         raise ValueError("100k full-layout summary must include all 20 Windows groups")
     identities: set[tuple[str, str]] = set()
+    default_clearing_groups = 0
     expected_cases = {str(case["case_id"]) for case in FULL_SCREEN_CASES}
     for group in groups:
         if not isinstance(group, dict):
@@ -121,6 +132,12 @@ def validate_screen_summary(
         identities.add(identity)
         if group.get("lab_clears_80pct") is not True:
             raise ValueError("100k full-layout screen did not clear lab 80% for every group")
+        default_clears = group.get("default_clears_80pct")
+        if type(default_clears) is not bool:
+            raise ValueError("100k full-layout group lacks a boolean default screen result")
+        default_clearing_groups += int(default_clears)
+    if default_clearing_groups != summary["default_80pct_platform_groups"]:
+        raise ValueError("100k full-layout default screen count differs from its group evidence")
     if len(identities) != 20:
         raise ValueError("100k full-layout summary does not cover all 20 Windows cases")
     if {case_id for case_id, _platform in identities} != expected_cases:
@@ -128,6 +145,66 @@ def validate_screen_summary(
     expected_identities = {(case_id, "windows") for case_id in expected_cases}
     if identities != expected_identities:
         raise ValueError("100k full-layout summary must include Windows for every case")
+
+    case_entries = summary.get("cases")
+    if not isinstance(case_entries, list) or len(case_entries) != 20:
+        raise ValueError("100k full-layout summary must include all 20 raw case reports")
+    raw_certifications = 0
+    case_entry_ids: set[str] = set()
+    for case in case_entries:
+        if not isinstance(case, dict):
+            raise ValueError("100k full-layout raw case report must be an object")
+        case_id = case.get("case_id")
+        if not isinstance(case_id, str) or case_id not in expected_cases:
+            raise ValueError("100k full-layout raw case report has an unknown identity")
+        if case_id in case_entry_ids:
+            raise ValueError("100k full-layout raw case report is duplicated")
+        case_entry_ids.add(case_id)
+        platforms_for_case = case.get("platforms")
+        if not isinstance(platforms_for_case, list) or len(platforms_for_case) != 1:
+            raise ValueError("100k full-layout raw case must contain one Windows platform")
+        platform_entry = platforms_for_case[0]
+        if not isinstance(platform_entry, dict):
+            raise ValueError("100k full-layout raw platform report must be an object")
+        platform_name = platform_entry.get("platform")
+        if not isinstance(platform_name, str) or not platform_name.casefold().startswith("windows"):
+            raise ValueError("100k full-layout raw platform report must be Windows")
+        comparisons = platform_entry.get("comparisons")
+        if not isinstance(comparisons, list) or len(comparisons) != 2:
+            raise ValueError("100k full-layout raw case must contain two paired repetitions")
+        repetitions: set[int] = set()
+        for comparison in comparisons:
+            if not isinstance(comparison, dict):
+                raise ValueError("100k full-layout paired comparison must be an object")
+            repetition = comparison.get("repetition")
+            if type(repetition) is not int or repetition not in (1, 2) or repetition in repetitions:
+                raise ValueError("100k full-layout paired repetitions are invalid or duplicated")
+            repetitions.add(repetition)
+            certifications = comparison.get("certifications")
+            if not isinstance(certifications, dict) or set(certifications) != {"default", "lab"}:
+                raise ValueError("100k full-layout paired comparison lacks both layouts")
+            for layout in ("default", "lab"):
+                certification = certifications[layout]
+                report = certification.get("report") if isinstance(certification, dict) else None
+                if not isinstance(report, dict):
+                    raise ValueError("100k full-layout certification report is missing")
+                if report.get("exact_semantic_evidence_match") is not True:
+                    raise ValueError("100k full-layout semantic evidence did not match")
+                if report.get("source_bytes_unchanged") is not True:
+                    raise ValueError("100k full-layout source bytes changed during certification")
+                arms = report.get("arms")
+                arm = arms.get("v14") if isinstance(arms, dict) else None
+                if (
+                    not isinstance(arm, dict)
+                    or arm.get("exact_independent_v8_state_match") is not True
+                    or arm.get("source_bytes_unchanged") is not True
+                ):
+                    raise ValueError("100k full-layout independent state or source check failed")
+                raw_certifications += 1
+        if repetitions != {1, 2}:
+            raise ValueError("100k full-layout raw case is missing a required repetition")
+    if case_entry_ids != expected_cases or raw_certifications != 80:
+        raise ValueError("100k full-layout raw certification evidence is incomplete")
     return summary
 
 
@@ -255,13 +332,22 @@ def validate_screen_run_metadata(
         or workflow.get("path") != ".github/workflows/online-storage-workload-screen.yml"
     ):
         raise ValueError("pinned run is not the successful full-layout screen workflow")
-    if not isinstance(artifacts, list) or not any(
-        isinstance(artifact, dict)
-        and artifact.get("name") == "v14-checkpoint-layout-cases-summary"
-        and artifact.get("expired") is False
-        for artifact in artifacts
-    ):
+    if not isinstance(artifacts, list):
         raise ValueError("pinned screen run lacks its unexpired aggregate summary artifact")
+    matching_artifacts = [
+        artifact
+        for artifact in artifacts
+        if isinstance(artifact, dict)
+        and artifact.get("name") == "v14-checkpoint-layout-cases-summary"
+    ]
+    if len(matching_artifacts) != 1 or matching_artifacts[0].get("expired") is not False:
+        raise ValueError("pinned screen run lacks its unique unexpired aggregate summary artifact")
+    artifact = matching_artifacts[0]
+    if (
+        str(artifact.get("id")) != SCREEN_PROOF["artifact_id"]
+        or artifact.get("digest") != SCREEN_PROOF["artifact_digest"]
+    ):
+        raise ValueError("pinned screen aggregate artifact ID or digest differs")
 
 
 def _github_json(url: str, token: str) -> dict[str, Any]:
@@ -554,7 +640,7 @@ def fetch_full_matrix_reports(
         batch_summary, summary_raw = _read_json_artifact(
             summary_bytes, "v14-layout-million-summary.json"
         )
-        expected_batch_schema = "marketworld-v14-layout-million-batch-summary-v2"
+        expected_batch_schema = BATCH_SUMMARY_SCHEMA
         if (
             batch_summary.get("schema") != expected_batch_schema
             or batch_summary.get("full_matrix_certified") is not False
@@ -602,6 +688,7 @@ def validate_screen_compatible_paths(changed_paths: Sequence[str]) -> None:
         MILLION_ONLY_PATH,
         MILLION_ONLY_WORKFLOW,
         PINNED_SCREEN_MARKER,
+        "README.md",
         "tests/test_v14_layout_million_certification.py",
         "tests/test_local_preview_integration.py",
     }
@@ -1301,6 +1388,245 @@ def certify_pair(
     return result
 
 
+
+_STATISTICAL_METRIC_SPECS = (
+    ("retained_file_family_bytes", "bytes", "lower_is_better"),
+    ("file_family_reduction_percent_vs_v8", "percent", "higher_is_better"),
+    ("write_actions_per_second", "actions/second", "higher_is_better"),
+    ("write_trades_per_second", "trades/second", "higher_is_better"),
+    ("online_seal_seconds", "seconds", "lower_is_better"),
+    ("first_online_seal_seconds", "seconds", "lower_is_better"),
+    ("final_online_seal_seconds", "seconds", "lower_is_better"),
+    ("independent_recovery_seconds", "seconds", "lower_is_better"),
+    ("peak_rss_bytes", "bytes", "lower_is_better"),
+    ("sampled_workspace_peak_bytes", "bytes", "lower_is_better"),
+    ("group_commit_latency_ms.p50", "milliseconds", "lower_is_better"),
+    ("group_commit_latency_ms.p95", "milliseconds", "lower_is_better"),
+    ("group_commit_latency_ms.p99", "milliseconds", "lower_is_better"),
+)
+
+
+def _statistical_metric_value(
+    report: dict[str, Any],
+    candidate: str,
+    metric_name: str,
+) -> object:
+    if metric_name == "file_family_reduction_percent_vs_v8":
+        reductions = report.get("file_family_reduction_percent_vs_v8")
+        return reductions.get(candidate) if isinstance(reductions, dict) else None
+    arms = report.get("arms")
+    arm = arms.get(candidate) if isinstance(arms, dict) else None
+    if not isinstance(arm, dict):
+        return None
+    if metric_name.startswith("group_commit_latency_ms."):
+        latency = arm.get("group_commit_latency_ms")
+        if not isinstance(latency, dict):
+            return None
+        return latency.get(metric_name.rsplit(".", 1)[1])
+    return arm.get(metric_name)
+
+
+def _collect_statistical_values(
+    reports: Sequence[dict[str, Any]],
+    candidate: str,
+    metric_name: str,
+) -> list[float] | None:
+    values: list[float] = []
+    for report in reports:
+        value = _statistical_metric_value(report, candidate, metric_name)
+        if value is None:
+            return None
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            or value < 0
+        ):
+            raise ValueError(
+                f"million statistical metric {metric_name} must be finite and nonnegative"
+            )
+        values.append(float(value))
+    return values
+
+
+def _describe_run_metric(values: Sequence[float]) -> dict[str, Any]:
+    summary = describe_samples(values)
+    # The observations are independent run-level metrics. Quantiles of two
+    # run-level values are not useful and could be confused with action-level tails.
+    for field in (
+        "p50",
+        "p95",
+        "p99",
+        "percentile_method",
+        "p99_expected_tail_observations",
+        "p99_min_tail_observations",
+        "p99_status",
+        "p99_policy_note",
+    ):
+        summary.pop(field, None)
+    summary["min"] = min(values)
+    summary["max"] = max(values)
+    summary["sample_unit"] = "independent certification run"
+    warnings = summary.get("warnings")
+    if not isinstance(warnings, list):
+        raise ValueError("statistical summary warnings must be a list")
+    summary["warnings"] = [
+        warning
+        for warning in warnings
+        if isinstance(warning, str) and not warning.startswith("P99 is exploratory:")
+    ]
+    return summary
+
+
+def _statistical_metric_summary(
+    reports: Sequence[dict[str, Any]],
+    *,
+    metric_name: str,
+    unit: str,
+    direction: str,
+    group_key: tuple[str, str, str],
+) -> dict[str, Any]:
+    reference = _collect_statistical_values(reports, "v14-default", metric_name)
+    candidate = _collect_statistical_values(reports, "v14-lab", metric_name)
+    interpretation = (
+        "Inputs are each run's group-commit percentile estimate. Statistics describe "
+        "run-to-run variation in those estimates; they are not a pooled action-level "
+        "latency distribution."
+        if metric_name.startswith("group_commit_latency_ms.")
+        else "Inputs are run-level measurements from independent certification runs."
+    )
+    if reference is None or candidate is None:
+        return {
+            "status": "unavailable",
+            "unit": unit,
+            "direction": direction,
+            "reason": "one or more run-level observations are missing",
+            "interpretation": interpretation,
+        }
+
+    reference_mean = math.fsum(reference) / len(reference)
+    candidate_mean = math.fsum(candidate) / len(candidate)
+    seed_material = "|".join((*group_key, metric_name))
+    seed = int.from_bytes(hashlib.sha256(seed_material.encode("utf-8")).digest()[:4], "big")
+    paired = paired_bootstrap_difference(
+        reference,
+        candidate,
+        statistic="mean",
+        confidence_level=0.95,
+        resamples=2_000,
+        seed=seed,
+        min_bootstrap_resamples=1_000,
+        min_tail_observations=100,
+        min_independent_units=10,
+    )
+    difference = candidate_mean - reference_mean
+    relative_change = (
+        100.0 * difference / reference_mean if reference_mean != 0 else None
+    )
+    if difference == 0:
+        point_estimate_direction = "no_change"
+    elif (
+        direction == "lower_is_better" and difference < 0
+    ) or (
+        direction == "higher_is_better" and difference > 0
+    ):
+        point_estimate_direction = "favorable"
+    else:
+        point_estimate_direction = "unfavorable"
+
+    return {
+        "status": "available",
+        "unit": unit,
+        "direction": direction,
+        "sample_unit": "independent paired certification runs",
+        "n_independent_paired_runs": len(reports),
+        "arms": {
+            "v14-default": _describe_run_metric(reference),
+            "v14-lab": _describe_run_metric(candidate),
+        },
+        "paired_effect": {
+            **paired,
+            "relative_change_percent": relative_change,
+            "relative_change_status": (
+                "available" if relative_change is not None else "reference_mean_is_zero"
+            ),
+            "point_estimate_direction": point_estimate_direction,
+            "comparison": "v14-lab - v14-default",
+        },
+        "interpretation": interpretation,
+    }
+
+
+def _build_statistical_analysis(
+    reports: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for report in reports:
+        request = report["request"]
+        key = (
+            str(request["workload"]),
+            str(request["identifiers"]),
+            str(request["range_codec"]),
+        )
+        grouped.setdefault(key, []).append(report)
+
+    groups: list[dict[str, Any]] = []
+    for key in sorted(grouped):
+        selected = sorted(
+            grouped[key],
+            key=lambda report: int(report["request"]["repetition"]),
+        )
+        metrics = {
+            metric_name: _statistical_metric_summary(
+                selected,
+                metric_name=metric_name,
+                unit=unit,
+                direction=direction,
+                group_key=key,
+            )
+            for metric_name, unit, direction in _STATISTICAL_METRIC_SPECS
+        }
+        count = len(selected)
+        warnings = []
+        if count < 10:
+            warnings.append(
+                f"Only {count} independent paired runs are available; treat CV and "
+                "bootstrap intervals as exploratory, not as a stable ranking."
+            )
+        groups.append(
+            {
+                "workload": key[0],
+                "identifiers": key[1],
+                "range_codec": key[2],
+                "platform": "Windows",
+                "n_independent_paired_runs": count,
+                "analysis_status": "exploratory" if count < 10 else "review_required",
+                "unit_of_analysis": (
+                    "one completed run containing a matched V14 default/lab pair, "
+                    "paired by repetition"
+                ),
+                "metrics": metrics,
+                "warnings": warnings,
+            }
+        )
+
+    return {
+        "schema": STATISTICAL_ANALYSIS_SCHEMA,
+        "method": (
+            "run-level descriptive statistics (mean, median, sample standard deviation, "
+            "CV, MAD and IQR) plus paired percentile bootstrap of lab-minus-default mean"
+        ),
+        "confidence_level": 0.95,
+        "bootstrap_resamples": 2_000,
+        "minimum_independent_runs_for_non_exploratory_status": 10,
+        "decision_policy": (
+            "No automatic layout promotion. Two repetitions are exploratory evidence; "
+            "interpret them with correctness, resource and recovery gates."
+        ),
+        "groups": groups,
+    }
+
+
 def aggregate_reports(
     reports: Sequence[dict[str, Any]],
     *,
@@ -1428,13 +1754,16 @@ def aggregate_reports(
             "schema": (
                 PILOT_SUMMARY_SCHEMA
                 if is_pilot
-                else "marketworld-v14-layout-million-batch-summary-v2"
+                else BATCH_SUMMARY_SCHEMA
             ),
             "pilot": is_pilot,
             "full_matrix_certified": False,
             "cell_count": 2,
             "required_cell_count": 2,
-            "reports": list(reports),
+            "reports": [by_key[key] for key in sorted(by_key)],
+            "statistical_analysis": _build_statistical_analysis(
+                [by_key[key] for key in sorted(by_key)]
+            ),
         }
     expected = {
         (workload, identifiers, codec, plat, repeat)
@@ -1487,6 +1816,9 @@ def aggregate_reports(
         "platforms": list(PLATFORMS),
         "repeats_per_platform": 2,
         "reports": [by_key[key] for key in sorted(by_key)],
+        "statistical_analysis": _build_statistical_analysis(
+            [by_key[key] for key in sorted(by_key)]
+        ),
     }
 
 

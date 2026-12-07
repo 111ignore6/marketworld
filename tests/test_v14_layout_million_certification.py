@@ -17,6 +17,7 @@ from marketworld.benchmarks.v14_layout_million_certification import (
     PILOT_SUMMARY_SCHEMA,
     REPORT_SCHEMA,
     SCREEN_PROOF,
+    STATISTICAL_ANALYSIS_SCHEMA,
     _artifact_blob_request,
     _github_json,
     _NoRedirect,
@@ -35,7 +36,11 @@ from marketworld.benchmarks.v14_layout_million_certification import (
 )
 
 
-def _screen_summary(*, lab_groups: int = 20) -> tuple[bytes, dict[str, str]]:
+def _screen_summary(
+    *,
+    lab_groups: int = 20,
+    default_groups: int = 13,
+) -> tuple[bytes, dict[str, str]]:
     groups = []
     cells = [(case, "Windows") for case in FULL_SCREEN_CASES]
     for index, (case_item, platform) in enumerate(cells):
@@ -43,9 +48,41 @@ def _screen_summary(*, lab_groups: int = 20) -> tuple[bytes, dict[str, str]]:
             {
                 "case_id": case_item["case_id"],
                 "platform": platform,
+                "default_clears_80pct": index < default_groups,
                 "lab_clears_80pct": index < lab_groups,
             }
         )
+    certification_report = {
+        "exact_semantic_evidence_match": True,
+        "source_bytes_unchanged": True,
+        "arms": {
+            "v14": {
+                "exact_independent_v8_state_match": True,
+                "source_bytes_unchanged": True,
+            }
+        },
+    }
+    cases = [
+        {
+            "case_id": case_item["case_id"],
+            "platforms": [
+                {
+                    "platform": "Windows-2025Server",
+                    "comparisons": [
+                        {
+                            "repetition": repetition,
+                            "certifications": {
+                                "default": {"report": copy.deepcopy(certification_report)},
+                                "lab": {"report": copy.deepcopy(certification_report)},
+                            },
+                        }
+                        for repetition in (1, 2)
+                    ],
+                }
+            ],
+        }
+        for case_item in FULL_SCREEN_CASES
+    ]
     summary = {
         "schema": SCREEN_PROOF["summary_schema"],
         "benchmark_source_sha": SCREEN_PROOF["benchmark_source_sha"],
@@ -61,8 +98,10 @@ def _screen_summary(*, lab_groups: int = 20) -> tuple[bytes, dict[str, str]]:
         "expected_paired_comparison_count": 40,
         "raw_certification_count": 80,
         "expected_raw_certification_count": 80,
+        "default_80pct_platform_groups": default_groups,
         "lab_80pct_platform_groups": lab_groups,
         "layout_screen_by_group": groups,
+        "cases": cases,
     }
     payload = (json.dumps(summary, sort_keys=True) + "\n").encode()
     proof = {**SCREEN_PROOF, "summary_sha256": hashlib.sha256(payload).hexdigest()}
@@ -77,7 +116,7 @@ def _report(
     platform: str,
     repetition: int,
     mode: str = "batch",
-) -> dict[str, object]:
+) -> dict[str, Any]:
     request = make_request(
         mode=mode,
         workload=workload,
@@ -241,6 +280,20 @@ def _report(
     return report
 
 
+
+def _refresh_report_projection(report: dict[str, Any]) -> None:
+    projection = _projection_from_stages(report)
+    report.update(projection)
+    report["stage_projection_sha256"] = hashlib.sha256(
+        json.dumps(
+            projection,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode()
+    ).hexdigest()
+
+
 def test_pinned_screen_summary_requires_exact_schema_counts_and_all_lab_groups() -> None:
     payload, proof = _screen_summary()
     summary = validate_screen_summary(payload, proof=proof)
@@ -259,6 +312,10 @@ def test_pinned_screen_summary_requires_exact_schema_counts_and_all_lab_groups()
     deficient, deficient_proof = _screen_summary(lab_groups=19)
     with pytest.raises(ValueError, match="lab_80pct_platform_groups"):
         validate_screen_summary(deficient, proof=deficient_proof)
+
+    deficient_default, deficient_default_proof = _screen_summary(default_groups=12)
+    with pytest.raises(ValueError, match="default_80pct_platform_groups"):
+        validate_screen_summary(deficient_default, proof=deficient_default_proof)
 
 
 def test_pinned_screen_summary_rejects_missing_duplicate_and_unknown_cells() -> None:
@@ -298,6 +355,27 @@ def test_pinned_screen_summary_rejects_linux_or_mixed_platform_proofs() -> None:
     changed = (json.dumps(summary, sort_keys=True) + "\n").encode()
     changed_proof = {**proof, "summary_sha256": hashlib.sha256(changed).hexdigest()}
     with pytest.raises(ValueError, match="platform must be Windows"):
+        validate_screen_summary(changed, proof=changed_proof)
+
+
+def test_pinned_screen_summary_rejects_semantic_or_source_integrity_failures() -> None:
+    payload, proof = _screen_summary()
+    summary = json.loads(payload)
+    summary["cases"][0]["platforms"][0]["comparisons"][0]["certifications"]["lab"][
+        "report"
+    ]["exact_semantic_evidence_match"] = False
+    changed = (json.dumps(summary, sort_keys=True) + "\n").encode()
+    changed_proof = {**proof, "summary_sha256": hashlib.sha256(changed).hexdigest()}
+    with pytest.raises(ValueError, match="semantic evidence"):
+        validate_screen_summary(changed, proof=changed_proof)
+
+    summary = json.loads(payload)
+    summary["cases"][0]["platforms"][0]["comparisons"][0]["certifications"]["default"][
+        "report"
+    ]["source_bytes_unchanged"] = False
+    changed = (json.dumps(summary, sort_keys=True) + "\n").encode()
+    changed_proof = {**proof, "summary_sha256": hashlib.sha256(changed).hexdigest()}
+    with pytest.raises(ValueError, match="source bytes changed"):
         validate_screen_summary(changed, proof=changed_proof)
 
 
@@ -348,8 +426,10 @@ def test_screen_artifact_provenance_rejects_old_or_partial_workflow_runs() -> No
     }
     artifacts = [
         {
+            "id": int(SCREEN_PROOF["artifact_id"]),
             "name": "v14-checkpoint-layout-cases-summary",
             "expired": False,
+            "digest": SCREEN_PROOF["artifact_digest"],
         }
     ]
     validate_screen_run_metadata(run, workflow, artifacts)
@@ -374,6 +454,14 @@ def test_screen_artifact_provenance_rejects_old_or_partial_workflow_runs() -> No
         )
     with pytest.raises(ValueError, match="aggregate summary artifact"):
         validate_screen_run_metadata(run, workflow, [])
+    with pytest.raises(ValueError, match="artifact ID or digest"):
+        validate_screen_run_metadata(
+            run,
+            workflow,
+            [{**artifacts[0], "digest": "sha256:" + "0" * 64}],
+        )
+    with pytest.raises(ValueError, match="unique unexpired"):
+        validate_screen_run_metadata(run, workflow, [*artifacts, artifacts[0]])
 
 
 def test_screen_source_path_allowlist_preserves_measured_code() -> None:
@@ -384,6 +472,7 @@ def test_screen_source_path_allowlist_preserves_measured_code() -> None:
             ".github/benchmark-requests/v14-checkpoint-layout-full-screen.json",
             "tests/test_v14_layout_million_certification.py",
             "tests/test_local_preview_integration.py",
+            "README.md",
             "docs/storage-next.md",
         ]
     )
@@ -691,6 +780,12 @@ def test_full_matrix_aggregator_requires_all_40_windows_repeat_cells() -> None:
     summary = aggregate_reports(reports, pilot=False)
     assert summary["schema"] == FULL_SUMMARY_SCHEMA
     assert summary["cell_count"] == summary["required_cell_count"] == 40
+    assert len(summary["statistical_analysis"]["groups"]) == 20
+    assert all(
+        group["n_independent_paired_runs"] == 2
+        and group["analysis_status"] == "exploratory"
+        for group in summary["statistical_analysis"]["groups"]
+    )
     with pytest.raises(ValueError, match="full million matrix incomplete"):
         aggregate_reports(reports[:-1], pilot=False)
 
@@ -738,6 +833,110 @@ def test_full_matrix_aggregator_requires_all_40_windows_repeat_cells() -> None:
     raw_tampered["stages"]["online-v14-default"]["result"]["retained_file_family_bytes"] = 201  # type: ignore[index]
     with pytest.raises(ValueError, match="projection hash"):
         aggregate_reports([raw_tampered], pilot=False)
+
+
+
+def test_million_summary_reports_run_level_cv_and_paired_effects() -> None:
+    reports = [
+        _report(
+            workload="resting",
+            identifiers="long",
+            codec="zstd-5",
+            platform="Windows",
+            repetition=repetition,
+            mode="pilot",
+        )
+        for repetition in (1, 2)
+    ]
+    for report in reports:
+        repetition = int(report["request"]["repetition"])
+        stages = report["stages"]
+        for candidate, is_lab in (("v14-default", False), ("v14-lab", True)):
+            offset = 1 if is_lab else 0
+            online_stage = stages[f"online-{candidate}"]
+            online_stage["peak_rss_bytes"] = 1_000 + repetition * 10 + offset * 100
+            online_stage["sampled_workspace_peak_bytes"] = (
+                2_000 + repetition * 10 + offset * 100
+            )
+            online_stage["result"].update(
+                {
+                    "retained_file_family_bytes": (
+                        200 - repetition * 2 - offset * 18
+                    ),
+                    "write_actions_per_second": (
+                        100_000 + repetition * 100 + offset * 1_000
+                    ),
+                    "write_trades_per_second": 0.0,
+                    "online_seal_seconds": (
+                        4.0 + repetition * 0.1 + offset * 0.2
+                    ),
+                    "first_online_seal_seconds": (
+                        2.0 + repetition * 0.05 + offset * 0.1
+                    ),
+                    "final_online_seal_seconds": (
+                        2.0 + repetition * 0.05 + offset * 0.1
+                    ),
+                    "group_commit_latency_ms": {
+                        "p50": 0.20 + repetition * 0.01 + offset * 0.02,
+                        "p95": 0.50 + repetition * 0.02 + offset * 0.05,
+                        "p99": 1.00 + repetition * 0.05 + offset * 0.10,
+                        "samples": 100,
+                    },
+                }
+            )
+            verify_stage = stages[f"verify-{candidate}"]
+            verify_stage["peak_rss_bytes"] = 1_000 + repetition * 10 + offset * 100
+            verify_stage["sampled_workspace_peak_bytes"] = (
+                2_000 + repetition * 10 + offset * 100
+            )
+            verify_stage["result"]["arms"]["v14"][
+                "independent_recovery_seconds"
+            ] = 3.0 + repetition * 0.1 + offset * 0.2
+        _refresh_report_projection(report)
+
+    summary = aggregate_reports(reports, pilot=True)
+    analysis = summary["statistical_analysis"]
+    assert analysis["schema"] == STATISTICAL_ANALYSIS_SCHEMA
+    assert len(analysis["groups"]) == 1
+    group = analysis["groups"][0]
+    assert group["n_independent_paired_runs"] == 2
+    assert group["analysis_status"] == "exploratory"
+
+    size = group["metrics"]["retained_file_family_bytes"]
+    assert size["arms"]["v14-lab"]["mean"] < size["arms"]["v14-default"]["mean"]
+    assert size["paired_effect"]["estimate"] < 0
+    assert any(
+        "small_sample_exploratory" in warning
+        for warning in size["paired_effect"]["warnings"]
+    )
+
+    trades = group["metrics"]["write_trades_per_second"]
+    assert trades["arms"]["v14-default"]["cv"] is None
+    assert trades["arms"]["v14-default"]["cv_status"] == "unavailable"
+
+    latency = group["metrics"]["group_commit_latency_ms.p99"]
+    assert "not a pooled action-level" in latency["interpretation"]
+
+
+def test_million_workflow_pins_current_screen_artifact_and_filename() -> None:
+    workflow = Path(".github/workflows/v14-layout-million-certification.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "SCREEN_SHA: 53a8d68db6439c9acf190673758ed698596e6011" in workflow
+    assert "run-id: 47784325089" in workflow
+    assert "EXPECTED_RUN_ID: \"47784325089\"" in workflow
+    assert "EXPECTED_ARTIFACT_ID: \"16058775142\"" in workflow
+    assert (
+        "EXPECTED_ARTIFACT_DIGEST: sha256:"
+        "caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627"
+    ) in workflow
+    assert (
+        "SUMMARY: ${{ runner.temp }}/pinned-v14-layout-screen/"
+        "marketworld-v14-layout-summary.json"
+    ) in workflow
+    assert "/pinned-v14-layout-screen/v14-layout-summary.json" not in workflow
+    assert "47594940234" not in workflow
+    assert "ff9987eb5d62c19443acf3e3d80963b2045efb6a" not in workflow
 
 
 def test_million_certification_performance_matrix_is_windows_only() -> None:
