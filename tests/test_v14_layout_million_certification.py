@@ -17,6 +17,7 @@ from marketworld.benchmarks.v14_layout_million_certification import (
     PILOT_SUMMARY_SCHEMA,
     REPORT_SCHEMA,
     SCREEN_PROOF,
+    STATISTICAL_ANALYSIS_SCHEMA,
     _artifact_blob_request,
     _github_json,
     _NoRedirect,
@@ -77,7 +78,7 @@ def _report(
     platform: str,
     repetition: int,
     mode: str = "batch",
-) -> dict[str, object]:
+) -> dict[str, Any]:
     request = make_request(
         mode=mode,
         workload=workload,
@@ -239,6 +240,20 @@ def _report(
         json.dumps(projection, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     ).hexdigest()
     return report
+
+
+
+def _refresh_report_projection(report: dict[str, Any]) -> None:
+    projection = _projection_from_stages(report)
+    report.update(projection)
+    report["stage_projection_sha256"] = hashlib.sha256(
+        json.dumps(
+            projection,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode()
+    ).hexdigest()
 
 
 def test_pinned_screen_summary_requires_exact_schema_counts_and_all_lab_groups() -> None:
@@ -691,6 +706,12 @@ def test_full_matrix_aggregator_requires_all_40_windows_repeat_cells() -> None:
     summary = aggregate_reports(reports, pilot=False)
     assert summary["schema"] == FULL_SUMMARY_SCHEMA
     assert summary["cell_count"] == summary["required_cell_count"] == 40
+    assert len(summary["statistical_analysis"]["groups"]) == 20
+    assert all(
+        group["n_independent_paired_runs"] == 2
+        and group["analysis_status"] == "exploratory"
+        for group in summary["statistical_analysis"]["groups"]
+    )
     with pytest.raises(ValueError, match="full million matrix incomplete"):
         aggregate_reports(reports[:-1], pilot=False)
 
@@ -738,6 +759,89 @@ def test_full_matrix_aggregator_requires_all_40_windows_repeat_cells() -> None:
     raw_tampered["stages"]["online-v14-default"]["result"]["retained_file_family_bytes"] = 201  # type: ignore[index]
     with pytest.raises(ValueError, match="projection hash"):
         aggregate_reports([raw_tampered], pilot=False)
+
+
+
+def test_million_summary_reports_run_level_cv_and_paired_effects() -> None:
+    reports = [
+        _report(
+            workload="resting",
+            identifiers="long",
+            codec="zstd-5",
+            platform="Windows",
+            repetition=repetition,
+            mode="pilot",
+        )
+        for repetition in (1, 2)
+    ]
+    for report in reports:
+        repetition = int(report["request"]["repetition"])
+        stages = report["stages"]
+        for candidate, is_lab in (("v14-default", False), ("v14-lab", True)):
+            offset = 1 if is_lab else 0
+            online_stage = stages[f"online-{candidate}"]
+            online_stage["peak_rss_bytes"] = 1_000 + repetition * 10 + offset * 100
+            online_stage["sampled_workspace_peak_bytes"] = (
+                2_000 + repetition * 10 + offset * 100
+            )
+            online_stage["result"].update(
+                {
+                    "retained_file_family_bytes": (
+                        200 - repetition * 2 - offset * 18
+                    ),
+                    "write_actions_per_second": (
+                        100_000 + repetition * 100 + offset * 1_000
+                    ),
+                    "write_trades_per_second": 0.0,
+                    "online_seal_seconds": (
+                        4.0 + repetition * 0.1 + offset * 0.2
+                    ),
+                    "first_online_seal_seconds": (
+                        2.0 + repetition * 0.05 + offset * 0.1
+                    ),
+                    "final_online_seal_seconds": (
+                        2.0 + repetition * 0.05 + offset * 0.1
+                    ),
+                    "group_commit_latency_ms": {
+                        "p50": 0.20 + repetition * 0.01 + offset * 0.02,
+                        "p95": 0.50 + repetition * 0.02 + offset * 0.05,
+                        "p99": 1.00 + repetition * 0.05 + offset * 0.10,
+                        "samples": 100,
+                    },
+                }
+            )
+            verify_stage = stages[f"verify-{candidate}"]
+            verify_stage["peak_rss_bytes"] = 1_000 + repetition * 10 + offset * 100
+            verify_stage["sampled_workspace_peak_bytes"] = (
+                2_000 + repetition * 10 + offset * 100
+            )
+            verify_stage["result"]["arms"]["v14"][
+                "independent_recovery_seconds"
+            ] = 3.0 + repetition * 0.1 + offset * 0.2
+        _refresh_report_projection(report)
+
+    summary = aggregate_reports(reports, pilot=True)
+    analysis = summary["statistical_analysis"]
+    assert analysis["schema"] == STATISTICAL_ANALYSIS_SCHEMA
+    assert len(analysis["groups"]) == 1
+    group = analysis["groups"][0]
+    assert group["n_independent_paired_runs"] == 2
+    assert group["analysis_status"] == "exploratory"
+
+    size = group["metrics"]["retained_file_family_bytes"]
+    assert size["arms"]["v14-lab"]["mean"] < size["arms"]["v14-default"]["mean"]
+    assert size["paired_effect"]["estimate"] < 0
+    assert any(
+        "small_sample_exploratory" in warning
+        for warning in size["paired_effect"]["warnings"]
+    )
+
+    trades = group["metrics"]["write_trades_per_second"]
+    assert trades["arms"]["v14-default"]["cv"] is None
+    assert trades["arms"]["v14-default"]["cv_status"] == "unavailable"
+
+    latency = group["metrics"]["group_commit_latency_ms.p99"]
+    assert "not a pooled action-level" in latency["interpretation"]
 
 
 def test_million_certification_performance_matrix_is_windows_only() -> None:
