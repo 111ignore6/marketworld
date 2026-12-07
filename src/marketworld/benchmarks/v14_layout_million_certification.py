@@ -1428,7 +1428,7 @@ def aggregate_reports(
             "schema": (
                 PILOT_SUMMARY_SCHEMA
                 if is_pilot
-                else "marketworld-v14-layout-million-batch-summary-v1"
+                else "marketworld-v14-layout-million-batch-summary-v2"
             ),
             "pilot": is_pilot,
             "full_matrix_certified": False,
