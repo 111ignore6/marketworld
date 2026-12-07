@@ -191,7 +191,7 @@ jobs:
         run: >-
           python -u -m marketworld.benchmarks.v14_layout_million_certification
           --request "$RUNNER_TEMP/v14-layout-million-request.json"
-          --screen-summary "$RUNNER_TEMP/pinned-v14-layout-screen/v14-layout-summary.json"
+          --screen-summary "$RUNNER_TEMP/pinned-v14-layout-screen/marketworld-v14-layout-summary.json"
           --workdir "$RUNNER_TEMP/v14-layout-million"
       - uses: actions/upload-artifact@v4
         if: always()
