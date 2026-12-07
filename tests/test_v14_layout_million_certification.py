@@ -937,6 +937,10 @@ def test_million_workflow_pins_current_screen_artifact_and_filename() -> None:
     assert "/pinned-v14-layout-screen/v14-layout-summary.json" not in workflow
     assert "47594940234" not in workflow
     assert "ff9987eb5d62c19443acf3e3d80963b2045efb6a" not in workflow
+    assert "branch-guard:" in workflow
+    assert "needs: branch-guard" in workflow
+    assert 'REF: ${{ github.ref }}' in workflow
+    assert 'refs/heads/work/next-stage-observatory' in workflow
 
 
 def test_million_certification_performance_matrix_is_windows_only() -> None:
