@@ -926,7 +926,10 @@ def test_million_workflow_pins_current_screen_artifact_and_filename() -> None:
     assert "run-id: 47784325089" in workflow
     assert "EXPECTED_RUN_ID: \"47784325089\"" in workflow
     assert "EXPECTED_ARTIFACT_ID: \"16058775142\"" in workflow
-    assert "EXPECTED_ARTIFACT_DIGEST: sha256:caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627" in workflow
+    assert (
+        "EXPECTED_ARTIFACT_DIGEST: sha256:"
+        "caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627"
+    ) in workflow
     assert (
         "SUMMARY: ${{ runner.temp }}/pinned-v14-layout-screen/"
         "marketworld-v14-layout-summary.json"
