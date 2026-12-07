@@ -631,13 +631,21 @@ def summarize_repetitions(
 
 def aggregate_platform_reports(
     reports: Sequence[dict[str, Any]], *, full_screen: bool = False,
+    platforms: Sequence[str] = ("linux", "windows"),
 ) -> dict[str, Any]:
     selected_cases = FULL_SCREEN_CASES if full_screen else FOCUSED_CASES
     selected_ids = {str(case["case_id"]) for case in selected_cases}
+    selected_platforms = tuple(platforms)
+    if (
+        not selected_platforms
+        or len(set(selected_platforms)) != len(selected_platforms)
+        or any(item not in ("linux", "windows") for item in selected_platforms)
+    ):
+        raise ValueError("platforms must be a non-empty unique subset of Linux and Windows")
     expected_keys = {
         (case["case_id"], platform_key)
         for case in selected_cases
-        for platform_key in ("linux", "windows")
+        for platform_key in selected_platforms
     }
     if len(reports) != len(expected_keys):
         expected_count = len(expected_keys)
@@ -687,6 +695,8 @@ def aggregate_platform_reports(
         )
         if not platform_key:
             raise ValueError("reports must identify a Linux or Windows platform")
+        if platform_key not in selected_platforms:
+            raise ValueError(f"unexpected {platform_key} report for selected platforms")
         case_reports = grouped.setdefault(case_id, {})
         if platform_key in case_reports:
             raise ValueError(f"duplicate {platform_key} report for {case_id}")
@@ -709,44 +719,39 @@ def aggregate_platform_reports(
     }
     if actual_keys != expected_keys or set(grouped) != selected_ids:
         raise ValueError(
-            "every requested case requires exactly one Linux and one Windows report"
+            "every requested case requires exactly one report for each selected platform"
         )
 
     case_summaries: list[dict[str, Any]] = []
     for case in selected_cases:
         case_id = str(case["case_id"])
-        linux = grouped[case_id]["linux"]
-        windows = grouped[case_id]["windows"]
-        if linux.get("workload") != windows.get("workload"):
-            raise ValueError(f"platform reports differ in workload for {case_id}")
-        for index in range(2):
-            left = linux["comparisons"][index]
-            right = windows["comparisons"][index]
-            if left.get("repetition") != right.get("repetition"):
-                raise ValueError(f"platform repetition mismatch for {case_id}")
-            left_identity = dict(left["input_identity"])
-            right_identity = dict(right["input_identity"])
-            for runtime_field in (
-                "platform",
-                "python",
-                "sqlite",
-                "sqlite_dbstat_available",
-                "sqlite_compile_options",
-                "sqlite_dbstat_unavailable_reason",
-            ):
-                left_identity.pop(runtime_field, None)
-                right_identity.pop(runtime_field, None)
-            if left_identity != right_identity:
-                raise ValueError(
-                    f"cross-platform source fingerprint or input config differs for {case_id}"
-                )
+        selected_reports = [grouped[case_id][key] for key in selected_platforms]
+        if len(selected_reports) > 1:
+            for index in range(2):
+                reference = selected_reports[0]["comparisons"][index]
+                for other_report in selected_reports[1:]:
+                    other = other_report["comparisons"][index]
+                    if reference.get("repetition") != other.get("repetition"):
+                        raise ValueError(f"platform repetition mismatch for {case_id}")
+                    left_identity = dict(reference["input_identity"])
+                    right_identity = dict(other["input_identity"])
+                    for runtime_field in (
+                        "platform", "python", "sqlite", "sqlite_dbstat_available",
+                        "sqlite_compile_options", "sqlite_dbstat_unavailable_reason",
+                    ):
+                        left_identity.pop(runtime_field, None)
+                        right_identity.pop(runtime_field, None)
+                    if left_identity != right_identity:
+                        raise ValueError(
+                            f"cross-platform source fingerprint or input config differs for {case_id}"
+                        )
         case_summaries.append(
             {
                 "case_id": case_id,
                 "workload": dict(case),
-                "platforms": [linux, windows],
+                "platforms": selected_reports,
                 "repeat_count_per_platform": 2,
-                "sample_count": 4,
+                "sample_count": 2 * len(selected_platforms),
             }
         )
     summary = {
@@ -754,9 +759,10 @@ def aggregate_platform_reports(
         "benchmark_source_sha": benchmark_source_sha,
         "workflow_commit_sha": workflow_commit_sha,
         "request_id": request_id,
+        "platforms": list(selected_platforms),
         "case_count": len(selected_cases),
         "cases": case_summaries,
-        "sample_count": 4 * len(selected_cases),
+        "sample_count": 2 * len(selected_platforms) * len(selected_cases),
     }
     if full_screen:
         # One group is a workload × ID × codec × platform combination. Decide
@@ -805,7 +811,7 @@ def aggregate_platform_reports(
         summary.update(
             {
                 "platform_group_count": platform_group_count,
-                "expected_platform_group_count": 40,
+                "expected_platform_group_count": len(selected_cases) * len(selected_platforms),
                 "repeat_count_per_platform_group": FULL_SCREEN_REPEATS,
                 "paired_comparison_count": paired_count,
                 "expected_paired_comparison_count": expected_paired_count,
@@ -820,12 +826,15 @@ def aggregate_platform_reports(
                 "layout_screen_by_group": screen_by_group,
             }
         )
+        expected_group_count = len(selected_cases) * len(selected_platforms)
         if (
-            platform_group_count != 40
+            platform_group_count != expected_group_count
             or paired_count != expected_paired_count
             or raw_count != expected_raw_count
         ):
-            raise ValueError("full-screen summary must contain exactly 40 platform groups")
+            raise ValueError(
+                f"full-screen summary must contain exactly {expected_group_count} selected platform groups"
+            )
     return summary
 
 
@@ -959,13 +968,20 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--run-mode", choices=("focused-cases", "full-screen"), default="focused-cases",
     )
     parser.add_argument("--full-screen", action="store_true")
-    parser.add_argument("--input", type=Path, help="directory of Linux/Windows JSON summaries")
+    parser.add_argument("--input", type=Path, help="directory of platform JSON summaries")
+    parser.add_argument(
+        "--platforms", nargs="+", choices=("linux", "windows"),
+        default=("linux", "windows"),
+        help="platform reports required by this aggregate (default: both)",
+    )
     parser.add_argument("--output", type=Path, help="aggregate JSON output path")
     args = parser.parse_args(argv)
     if args.input is not None:
         paths = sorted(args.input.rglob("v14-checkpoint-layout-pair.json"))
         reports = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
-        summary = aggregate_platform_reports(reports, full_screen=args.full_screen)
+        summary = aggregate_platform_reports(
+            reports, full_screen=args.full_screen, platforms=args.platforms,
+        )
         if (
             summary["benchmark_source_sha"] != args.benchmark_source_sha
             or summary["request_id"] != args.request_id

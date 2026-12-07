@@ -143,9 +143,8 @@ jobs:
               + json.dumps(
                   {
                       "include": [
-                          {"os": os_name, **case}
+                          {"os": "windows-latest", **case}
                           for case in expected["cases"]
-                          for os_name in ("ubuntu-latest", "windows-latest")
                       ]
                   },
                   separators=(",", ":"),
@@ -454,6 +453,7 @@ jobs:
           python -m marketworld.benchmarks.v14_checkpoint_layout_compare
           --workdir "$RUNNER_TEMP/marketworld-v14-layout-summary"
           --input reports
+          --platforms windows
           --first-layout-order default-first
           --benchmark-source-sha "$BENCHMARK_SOURCE_SHA"
           --request-id "$REQUEST_ID"
@@ -468,6 +468,7 @@ jobs:
           python -m marketworld.benchmarks.v14_checkpoint_layout_compare
           --workdir "$RUNNER_TEMP/marketworld-v14-layout-summary"
           --input reports
+          --platforms windows
           --first-layout-order default-first
           --benchmark-source-sha "$BENCHMARK_SOURCE_SHA"
           --request-id "$REQUEST_ID"

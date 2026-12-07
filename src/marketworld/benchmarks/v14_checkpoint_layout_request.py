@@ -37,11 +37,10 @@ _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,96}$")
 
 
 def full_screen_matrix() -> list[dict[str, Any]]:
-    """Return the fixed 2 OS × 2 IDs × 5 workloads × 2 codecs matrix."""
+    """Return the fixed Windows-only 2 IDs × 5 workloads × 2 codecs matrix."""
     return [
-        {"os": os_name, **case}
+        {"os": "windows-latest", **case}
         for case in FULL_SCREEN_CASES
-        for os_name in ("ubuntu-latest", "windows-latest")
     ]
 
 

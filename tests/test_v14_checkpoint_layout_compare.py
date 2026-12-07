@@ -587,6 +587,41 @@ def test_multi_case_aggregate_rejects_missing_duplicate_or_mixed_case_reports(
         paired.aggregate_platform_reports(reports)
 
 
+
+def test_windows_only_aggregate_accepts_complete_reports_and_rejects_linux_extras() -> None:
+    reports = [
+        _platform_summary(case["case_id"], "Windows test", dbstat_available=False)
+        for case in paired.FOCUSED_CASES
+    ]
+    summary = paired.aggregate_platform_reports(reports, platforms=("windows",))
+    assert summary["platforms"] == ["windows"]
+    assert summary["sample_count"] == 6
+    assert all(len(case["platforms"]) == 1 for case in summary["cases"])
+    with pytest.raises(ValueError, match="expected exactly 3"):
+        paired.aggregate_platform_reports(reports[:-1], platforms=("windows",))
+    linux_extra = [
+        _platform_summary(paired.FOCUSED_CASES[0]["case_id"], "Linux test", dbstat_available=True)
+    ]
+    with pytest.raises(ValueError, match="unexpected linux"):
+        paired.aggregate_platform_reports([*reports, *linux_extra], platforms=("windows",))
+
+
+def test_windows_only_full_screen_aggregate_uses_20_groups_and_80_raw_certifications() -> None:
+    reports = [
+        _platform_summary(case["case_id"], "Windows test", dbstat_available=False)
+        for case in FULL_SCREEN_CASES
+    ]
+    summary = paired.aggregate_platform_reports(
+        reports, full_screen=True, platforms=("windows",),
+    )
+    assert summary["platforms"] == ["windows"]
+    assert summary["case_count"] == 20
+    assert summary["platform_group_count"] == summary["expected_platform_group_count"] == 20
+    assert summary["sample_count"] == 40
+    assert summary["paired_comparison_count"] == summary["expected_paired_comparison_count"] == 40
+    assert summary["raw_certification_count"] == summary["expected_raw_certification_count"] == 80
+    assert len(summary["layout_screen_by_group"]) == 20
+
 def test_focused_cases_exactly_match_100k_actions_and_expected_fills() -> None:
     assert [case["case_id"] for case in paired.FOCUSED_CASES] == [
         "long-cancel",
@@ -647,7 +682,8 @@ def test_workflow_router_maps_empty_and_six_entry_case_matrices() -> None:
     assert "matrix: ${{ fromJSON(needs.route-request.outputs.cases_json) }}" in workflow
     assert "mode == 'focused-cases'" in workflow
     assert "for case in expected[\"cases\"]" in workflow
-    assert 'for os_name in ("ubuntu-latest", "windows-latest")' in workflow
+    assert 'for case in expected["cases"]' in workflow
+    assert '"os": "windows-latest"' in workflow
     assert "max-parallel: 2" in workflow
     assert 'request["base_code_sha"] != before' in workflow
     assert 'event_ref != "refs/heads/work/next-stage-observatory"' in workflow
@@ -686,11 +722,11 @@ def test_workflow_router_maps_empty_and_six_entry_case_matrices() -> None:
     )
     assert focused_path_guard in workflow
     expected_matrix = [
-        {"os": os_name, **case}
+        {"os": "windows-latest", **case}
         for case in paired.FOCUSED_CASES
-        for os_name in ("ubuntu-latest", "windows-latest")
     ]
-    assert len(expected_matrix) == 6
+    assert len(expected_matrix) == 3
+    assert all(item["os"] == "windows-latest" for item in expected_matrix)
     for case in paired.FOCUSED_CASES:
         marker_case = (
             f'{{"case_id": "{case["case_id"]}", "pairs": {case["pairs"]}, '
@@ -700,23 +736,23 @@ def test_workflow_router_maps_empty_and_six_entry_case_matrices() -> None:
         )
         assert marker_case in workflow
     assert {(item["case_id"], item["os"]) for item in expected_matrix} == {
-        (case["case_id"], os_name)
+        (case["case_id"], "windows-latest")
         for case in paired.FOCUSED_CASES
-        for os_name in ("ubuntu-latest", "windows-latest")
     }
 
 
 def test_full_screen_request_contract_and_complete_matrix_are_fixed() -> None:
     cases = full_screen_matrix()
     assert len(FULL_SCREEN_CASES) == 20
-    assert len(cases) == 40
-    assert len({(case["case_id"], case["os"]) for case in cases}) == 40
-    assert {case["os"] for case in cases} == {"ubuntu-latest", "windows-latest"}
+    assert len(cases) == 20
+    assert len({(case["case_id"], case["os"]) for case in cases}) == 20
+    assert {case["os"] for case in cases} == {"windows-latest"}
     assert {case["identifiers"] for case in cases} == {"short", "long"}
     assert {case["workload"] for case in cases} == {
         "matched", "resting", "cancel", "multi", "mixed",
     }
     assert {case["range_codec"] for case in cases} == {"zstd-5", "zstd-19"}
+    assert all(case["os"] == "windows-latest" for case in cases)
     for case in FULL_SCREEN_CASES:
         actions, fills = _workload_totals(case["pairs"], case["workload"])
         assert actions == case["durable_actions"] == 100_000
