@@ -62,6 +62,21 @@ _SAFE_EXCEPTION_TYPES = {
     "OperationalError", "OSError", "PermissionError", "RuntimeError",
     "SQLiteError", "TimeoutError", "TypeError", "ValueError",
 }
+_SAFE_PROFILE_SUBREASONS = {
+    "unspecified", "stage_schema", "metric_fields", "metric_type",
+    "report_generation", "json_encoding", "file_write",
+}
+
+
+class _ProfileWriteFailure(RuntimeError):
+    """Profile output failure carrying one fixed, non-sensitive reason code."""
+
+    def __init__(self, subreason: str) -> None:
+        self.subreason = (
+            subreason if subreason in _SAFE_PROFILE_SUBREASONS
+            else "unspecified"
+        )
+        super().__init__("profile output validation failed")
 
 
 def _arm_order(repeat: int) -> tuple[str, str, str]:
@@ -260,7 +275,8 @@ def _stop_server(
             raise RuntimeError("Uvicorn worker exited unsuccessfully")
         raise RuntimeError(
             "Uvicorn worker exited unsuccessfully "
-            f"(stage={detail['stage']}, exception_type={detail['exception_type']})"
+            f"(stage={detail['stage']}, exception_type={detail['exception_type']}, "
+            f"subreason={detail['subreason']})"
         )
 
 
@@ -271,12 +287,16 @@ def _safe_worker_failure(marker: Path | None, stage: str, exc: BaseException) ->
     safe_stage = stage if stage in _WORKER_STAGES else "startup"
     safe_type = type(exc).__name__
     if safe_type not in _SAFE_EXCEPTION_TYPES:
-        safe_type = "OtherError"
+        safe_type = "RuntimeError" if isinstance(exc, RuntimeError) else "OtherError"
+    subreason = (
+        exc.subreason if isinstance(exc, _ProfileWriteFailure) else "unspecified"
+    )
     try:
         marker.write_text(json.dumps({
-            "schema": "marketworld-uvicorn-worker-failure-v1",
+            "schema": "marketworld-uvicorn-worker-failure-v2",
             "stage": safe_stage,
             "exception_type": safe_type,
+            "subreason": subreason,
         }, sort_keys=True) + "\n", encoding="ascii")
     except OSError:
         pass
@@ -288,13 +308,19 @@ def _read_safe_worker_failure(marker: Path) -> dict[str, str] | None:
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
     if (not isinstance(value, dict)
-            or value.get("schema") != "marketworld-uvicorn-worker-failure-v1"
+            or value.get("schema") != "marketworld-uvicorn-worker-failure-v2"
             or not isinstance(value.get("stage"), str)
             or value["stage"] not in _WORKER_STAGES
             or not isinstance(value.get("exception_type"), str)
-            or value["exception_type"] not in _SAFE_EXCEPTION_TYPES | {"OtherError"}):
+            or value["exception_type"] not in _SAFE_EXCEPTION_TYPES | {"OtherError"}
+            or not isinstance(value.get("subreason"), str)
+            or value["subreason"] not in _SAFE_PROFILE_SUBREASONS):
         return None
-    return {"stage": value["stage"], "exception_type": value["exception_type"]}
+    return {
+        "stage": value["stage"],
+        "exception_type": value["exception_type"],
+        "subreason": value["subreason"],
+    }
 
 
 def _worker(args: argparse.Namespace) -> int:
@@ -378,16 +404,14 @@ def _worker(args: argparse.Namespace) -> int:
         server.run()
     if profiler is not None and profile_path is not None:
         _WORKER_STAGE = "profile_write"
-        report = _safe_profile_report(profiler.report())
-        profile_path.write_text(json.dumps(report, sort_keys=True, allow_nan=False) + "\n",
-                                encoding="utf-8")
+        _write_profile_report(profile_path, profiler)
     return 0
 
 
 def _safe_profile_report(value: object) -> dict[str, dict[str, int | float | None]]:
     allowed_stages = {
         "sqlite_store_lock_wait", "sqlite_begin_immediate",
-        "sqlite_transaction_body", "sqlite_commit_sync",
+        "sqlite_transaction_body", "sqlite_commit_sync", "sqlite_write",
     }
     allowed_fields = {
         "calls", "wall_seconds", "cpu_seconds", "input_bytes", "output_bytes",
@@ -395,20 +419,36 @@ def _safe_profile_report(value: object) -> dict[str, dict[str, int | float | Non
         "sampled_peak_sqlite_sidecar_bytes", "resource_samples",
     }
     if not isinstance(value, dict) or set(value) - allowed_stages:
-        raise RuntimeError("profiler returned an unexpected stage schema")
+        raise _ProfileWriteFailure("stage_schema")
     result: dict[str, dict[str, int | float | None]] = {}
     for stage, raw_metrics in value.items():
         if not isinstance(raw_metrics, dict) or set(raw_metrics) != allowed_fields:
-            raise RuntimeError("profiler returned unexpected metric fields")
+            raise _ProfileWriteFailure("metric_fields")
         metrics: dict[str, int | float | None] = {}
         for name, metric in raw_metrics.items():
             if metric is not None and (
                 isinstance(metric, bool) or not isinstance(metric, (int, float))
             ):
-                raise RuntimeError("profiler returned nonnumeric metric data")
+                raise _ProfileWriteFailure("metric_type")
             metrics[str(name)] = metric
         result[str(stage)] = metrics
     return result
+
+
+def _write_profile_report(path: Path, profiler: StageProfiler) -> None:
+    try:
+        raw_report = profiler.report()
+    except RuntimeError:
+        raise _ProfileWriteFailure("report_generation") from None
+    report = _safe_profile_report(raw_report)
+    try:
+        encoded = json.dumps(report, sort_keys=True, allow_nan=False) + "\n"
+    except (TypeError, ValueError, OverflowError):
+        raise _ProfileWriteFailure("json_encoding") from None
+    try:
+        path.write_text(encoded, encoding="utf-8")
+    except OSError:
+        raise _ProfileWriteFailure("file_write") from None
 
 
 def _cleanup_arm_files(workspace: Path, *, keep_profile: bool) -> None:
@@ -740,10 +780,12 @@ def _run_arm(
             exc.add_note(
                 "Uvicorn worker diagnostic: "
                 f"stage={worker_failure['stage']}, "
-                f"exception_type={worker_failure['exception_type']}."
+                f"exception_type={worker_failure['exception_type']}, "
+                f"subreason={worker_failure['subreason']}."
             )
             failure["worker_stage"] = worker_failure["stage"]
             failure["worker_exception_type"] = worker_failure["exception_type"]
+            failure["worker_subreason"] = worker_failure["subreason"]
         (workspace / "arm-failure.json").write_text(
             json.dumps(failure, sort_keys=True) + "\n", encoding="utf-8",
         )

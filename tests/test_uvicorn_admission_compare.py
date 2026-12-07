@@ -218,11 +218,69 @@ def test_profile_output_rejects_private_or_unknown_fields() -> None:
     assert _safe_profile_report({"sqlite_commit_sync": valid_metrics}) == {
         "sqlite_commit_sync": valid_metrics,
     }
+    assert _safe_profile_report({"sqlite_write": valid_metrics}) == {
+        "sqlite_write": valid_metrics,
+    }
 
-    with pytest.raises(RuntimeError, match="nonnumeric metric"):
+    with pytest.raises(RuntimeError) as raised:
         _safe_profile_report({
             "sqlite_commit_sync": {**valid_metrics, "wall_seconds": "secret"},
         })
+    assert isinstance(raised.value, benchmark._ProfileWriteFailure)
+    assert raised.value.subreason == "metric_type"
+
+    with pytest.raises(benchmark._ProfileWriteFailure) as bad_stage:
+        _safe_profile_report({"private-stage-name": valid_metrics})
+    assert bad_stage.value.subreason == "stage_schema"
+
+    with pytest.raises(benchmark._ProfileWriteFailure) as bad_fields:
+        _safe_profile_report({"sqlite_write": {"private-field": 1}})
+    assert bad_fields.value.subreason == "metric_fields"
+
+
+def test_profile_report_serialization_and_write_failures_use_fixed_codes(tmp_path: Path) -> None:
+    metrics = {
+        "sqlite_write": {
+            "calls": 1, "wall_seconds": 0.1, "cpu_seconds": 0.05,
+            "input_bytes": 1, "output_bytes": 1,
+            "sampled_peak_rss_bytes": None,
+            "sampled_peak_workspace_bytes": 0,
+            "sampled_peak_sqlite_sidecar_bytes": 0, "resource_samples": 1,
+        },
+    }
+
+    class Profiler:
+        def __init__(self, report):
+            self.value = report
+
+        def report(self):
+            if isinstance(self.value, BaseException):
+                raise self.value
+            return self.value
+
+    with pytest.raises(benchmark._ProfileWriteFailure) as encoding_error:
+        benchmark._write_profile_report(
+            tmp_path / "nan.json",
+            Profiler({"sqlite_write": {
+                **metrics["sqlite_write"], "wall_seconds": float("nan"),
+            }}),  # type: ignore[arg-type]
+        )
+    assert encoding_error.value.subreason == "json_encoding"
+
+    destination = tmp_path / "profile-directory"
+    destination.mkdir()
+    with pytest.raises(benchmark._ProfileWriteFailure) as file_error:
+        benchmark._write_profile_report(
+            destination, Profiler(metrics),  # type: ignore[arg-type]
+        )
+    assert file_error.value.subreason == "file_write"
+
+    with pytest.raises(benchmark._ProfileWriteFailure) as report_error:
+        benchmark._write_profile_report(
+            tmp_path / "unreachable.json",
+            Profiler(RuntimeError("private message / path")),  # type: ignore[arg-type]
+        )
+    assert report_error.value.subreason == "report_generation"
 
 
 def _real_v10_action_fixture(tmp_path: Path) -> tuple[
@@ -361,25 +419,73 @@ def test_stop_server_reaps_child_after_broken_pipe() -> None:
 def test_worker_failure_diagnostic_contains_only_allowlisted_metadata(tmp_path: Path) -> None:
     marker = tmp_path / "failure.json"
     secret = "synthetic-private-token-and-path"
-    benchmark._safe_worker_failure(marker, "uvicorn_run", RuntimeError(secret))
+    benchmark._safe_worker_failure(
+        marker, "profile_write", RuntimeError(secret),
+    )
 
     serialized = marker.read_text(encoding="ascii")
     assert secret not in serialized
     assert benchmark._read_safe_worker_failure(marker) == {
-        "stage": "uvicorn_run", "exception_type": "RuntimeError",
+        "stage": "profile_write", "exception_type": "RuntimeError",
+        "subreason": "unspecified",
     }
 
     marker.write_text(
-        '{"schema":"marketworld-uvicorn-worker-failure-v1",'
-        '"stage":[],"exception_type":"RuntimeError"}', encoding="ascii",
+        '{"schema":"marketworld-uvicorn-worker-failure-v2",'
+        '"stage":[],"exception_type":"RuntimeError",'
+        '"subreason":"unspecified"}', encoding="ascii",
     )
     assert benchmark._read_safe_worker_failure(marker) is None
+
+
+def test_unknown_worker_failure_subreason_fails_closed(tmp_path: Path) -> None:
+    marker = tmp_path / "failure.json"
+    benchmark._safe_worker_failure(
+        marker, "profile_write", benchmark._ProfileWriteFailure("secret-subreason"),
+    )
+    assert benchmark._read_safe_worker_failure(marker) == {
+        "stage": "profile_write", "exception_type": "RuntimeError",
+        "subreason": "unspecified",
+    }
+
+    marker.write_text(
+        '{"schema":"marketworld-uvicorn-worker-failure-v2",'
+        '"stage":"profile_write","exception_type":"RuntimeError",'
+        '"subreason":"private-value"}', encoding="ascii",
+    )
+    assert benchmark._read_safe_worker_failure(marker) is None
+
+
+def test_v1_worker_marker_uses_generic_failure_semantics(tmp_path: Path) -> None:
+    marker = tmp_path / "failure.json"
+    marker.write_text(
+        '{"schema":"marketworld-uvicorn-worker-failure-v1",'
+        '"stage":"profile_write","exception_type":"RuntimeError"}',
+        encoding="ascii",
+    )
+    assert benchmark._read_safe_worker_failure(marker) is None
+
+    class FailedWorker:
+        stdin = None
+        returncode = None
+
+        def poll(self):
+            return None
+
+        def wait(self, timeout):
+            del timeout
+            self.returncode = 1
+            return 1
+
+    with pytest.raises(RuntimeError) as raised:
+        _stop_server(FailedWorker(), marker)  # type: ignore[arg-type]
+    assert str(raised.value) == "Uvicorn worker exited unsuccessfully"
 
 
 def test_stop_server_surfaces_only_safe_worker_failure_metadata(tmp_path: Path) -> None:
     marker = tmp_path / "failure.json"
     benchmark._safe_worker_failure(
-        marker, "uvicorn_run", RuntimeError("private text and /sensitive/path"),
+        marker, "profile_write", benchmark._ProfileWriteFailure("stage_schema"),
     )
 
     class FailedWorker:
@@ -398,7 +504,7 @@ def test_stop_server_surfaces_only_safe_worker_failure_metadata(tmp_path: Path) 
         _stop_server(FailedWorker(), marker)  # type: ignore[arg-type]
     assert str(raised.value) == (
         "Uvicorn worker exited unsuccessfully "
-        "(stage=uvicorn_run, exception_type=RuntimeError)"
+        "(stage=profile_write, exception_type=RuntimeError, subreason=stage_schema)"
     )
 
 
