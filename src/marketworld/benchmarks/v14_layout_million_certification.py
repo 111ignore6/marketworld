@@ -1387,10 +1387,13 @@ def _describe_run_metric(values: Sequence[float]) -> dict[str, Any]:
     summary["min"] = min(values)
     summary["max"] = max(values)
     summary["sample_unit"] = "independent certification run"
+    warnings = summary.get("warnings")
+    if not isinstance(warnings, list):
+        raise ValueError("statistical summary warnings must be a list")
     summary["warnings"] = [
         warning
-        for warning in summary["warnings"]
-        if not warning.startswith("P99 is exploratory:")
+        for warning in warnings
+        if isinstance(warning, str) and not warning.startswith("P99 is exploratory:")
     ]
     return summary
 
