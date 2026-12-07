@@ -25,10 +25,10 @@ from marketworld.benchmarks.v14_checkpoint_layout_compare import (
 )
 from marketworld.benchmarks.v14_checkpoint_layout_request import FULL_SCREEN_CASES
 
-REQUEST_SCHEMA = "marketworld-v14-layout-million-request-v1"
-REPORT_SCHEMA = "marketworld-v14-layout-million-report-v1"
-PILOT_SUMMARY_SCHEMA = "marketworld-v14-layout-million-pilot-summary-v1"
-FULL_SUMMARY_SCHEMA = "marketworld-v14-layout-million-full-matrix-summary-v1"
+REQUEST_SCHEMA = "marketworld-v14-layout-million-request-v2"
+REPORT_SCHEMA = "marketworld-v14-layout-million-report-v2"
+PILOT_SUMMARY_SCHEMA = "marketworld-v14-layout-million-pilot-summary-v2"
+FULL_SUMMARY_SCHEMA = "marketworld-v14-layout-million-full-matrix-summary-v2"
 SCREEN_PROOF = {
     "run_id": "47594940234",
     "request_id": "V14-LAYOUT-FULL-100K-20261206-01",
@@ -40,7 +40,7 @@ SCREEN_PROOF = {
 WORKLOADS = ("matched", "resting", "cancel", "multi", "mixed")
 IDENTIFIERS = ("short", "long")
 CODECS = ("zstd-5", "zstd-19")
-PLATFORMS = ("Linux", "Windows")
+PLATFORMS = ("Windows",)
 REPEATS = (1, 2)
 MILLION_PAIRS = {
     "matched": 500_000,
@@ -82,24 +82,26 @@ def validate_screen_summary(
         proof_key = key
         if summary.get(key) != expected[proof_key]:
             raise ValueError(f"100k full-layout summary {key} differs from pinned proof")
+    if summary.get("platforms") != ["windows"]:
+        raise ValueError("100k full-layout summary must be Windows-only")
     fixed_counts = {
         "case_count": 20,
-        "sample_count": 80,
-        "platform_group_count": 40,
-        "expected_platform_group_count": 40,
+        "sample_count": 40,
+        "platform_group_count": 20,
+        "expected_platform_group_count": 20,
         "repeat_count_per_platform_group": 2,
-        "paired_comparison_count": 80,
-        "expected_paired_comparison_count": 80,
-        "raw_certification_count": 160,
-        "expected_raw_certification_count": 160,
-        "lab_80pct_platform_groups": 40,
+        "paired_comparison_count": 40,
+        "expected_paired_comparison_count": 40,
+        "raw_certification_count": 80,
+        "expected_raw_certification_count": 80,
+        "lab_80pct_platform_groups": 20,
     }
     for key, value in fixed_counts.items():
         if type(summary.get(key)) is not int or summary[key] != value:
             raise ValueError(f"100k full-layout summary has invalid {key}")
     groups = summary.get("layout_screen_by_group")
-    if not isinstance(groups, list) or len(groups) != 40:
-        raise ValueError("100k full-layout summary must include all 40 platform groups")
+    if not isinstance(groups, list) or len(groups) != 20:
+        raise ValueError("100k full-layout summary must include all 20 Windows groups")
     identities: set[tuple[str, str]] = set()
     expected_cases = {str(case["case_id"]) for case in FULL_SCREEN_CASES}
     for group in groups:
@@ -111,28 +113,21 @@ def validate_screen_summary(
             raise ValueError("100k full-layout group identity is incomplete")
         if case_id not in expected_cases:
             raise ValueError("100k full-layout group contains an unknown case")
-        identity = (
-            case_id,
-            "linux"
-            if platform_name.casefold().startswith("linux")
-            else "windows"
-            if platform_name.casefold().startswith("windows")
-            else "unknown",
-        )
-        if identity[1] == "unknown" or identity in identities:
+        if not platform_name.casefold().startswith("windows"):
+            raise ValueError("100k full-layout group platform must be Windows")
+        identity = (case_id, "windows")
+        if identity in identities:
             raise ValueError("100k full-layout group identity is invalid or duplicated")
         identities.add(identity)
         if group.get("lab_clears_80pct") is not True:
             raise ValueError("100k full-layout screen did not clear lab 80% for every group")
-    if len(identities) != 40:
-        raise ValueError("100k full-layout summary does not cover 20 cases on both platforms")
+    if len(identities) != 20:
+        raise ValueError("100k full-layout summary does not cover all 20 Windows cases")
     if {case_id for case_id, _platform in identities} != expected_cases:
         raise ValueError("100k full-layout summary is missing one or more fixed cases")
-    expected_identities = {
-        (case_id, platform) for case_id in expected_cases for platform in ("linux", "windows")
-    }
+    expected_identities = {(case_id, "windows") for case_id in expected_cases}
     if identities != expected_identities:
-        raise ValueError("100k full-layout summary must include both platforms for every case")
+        raise ValueError("100k full-layout summary must include Windows for every case")
     return summary
 
 
@@ -350,7 +345,7 @@ def validate_full_batch_run_metadata(
     source_sha: str,
     expected_source_sha: str,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Validate a real successful batch run and its four matrix artifacts."""
+    """Validate a real successful batch run and its two Windows repeat artifacts."""
     if not isinstance(run, dict) or not isinstance(workflow, dict):
         raise ValueError("GitHub returned invalid full-matrix batch metadata")
     if (
@@ -385,7 +380,7 @@ def validate_full_batch_run_metadata(
                     raise ValueError("batch summary artifact is expired or lacks SHA256 metadata")
                 summary_artifact = artifact
                 continue
-            if not re.fullmatch(r"v14-layout-million-(ubuntu-latest|windows-latest)-r[12]", name):
+            if not re.fullmatch(r"v14-layout-million-windows-latest-r[12]", name):
                 raise ValueError("full-matrix batch contains an unexpected report artifact")
             if name in found or artifact.get("expired") is not False:
                 raise ValueError("full-matrix batch has duplicate or expired report artifacts")
@@ -394,12 +389,11 @@ def validate_full_batch_run_metadata(
                 raise ValueError("GitHub batch artifact lacks a verifiable SHA256 digest")
             found[name] = artifact
     expected = {
-        f"v14-layout-million-{os_name}-r{repeat}"
-        for os_name in ("ubuntu-latest", "windows-latest")
+        f"v14-layout-million-windows-latest-r{repeat}"
         for repeat in REPEATS
     }
     if set(found) != expected:
-        raise ValueError("full-matrix batch must contain exactly four OS/repeat artifacts")
+        raise ValueError("full-matrix batch must contain exactly two Windows repeat artifacts")
     if summary_artifact is None:
         raise ValueError("full-matrix batch lacks its aggregate summary artifact")
     return [found[name] for name in sorted(expected)], summary_artifact
@@ -531,7 +525,7 @@ def fetch_full_matrix_reports(
                     "batch report request/run provenance differs from its GitHub entry"
                 )
             # Verify every report's platform/repeat agrees with its artifact name.
-            os_expected = "Linux" if "ubuntu-latest" in name else "Windows"
+            os_expected = "Windows"
             repeat_expected = int(name.rsplit("r", 1)[1])
             if (
                 not str(report.get("platform", "")).casefold().startswith(os_expected.casefold())
@@ -560,15 +554,15 @@ def fetch_full_matrix_reports(
         batch_summary, summary_raw = _read_json_artifact(
             summary_bytes, "v14-layout-million-summary.json"
         )
-        expected_batch_schema = "marketworld-v14-layout-million-batch-summary-v1"
+        expected_batch_schema = "marketworld-v14-layout-million-batch-summary-v2"
         if (
             batch_summary.get("schema") != expected_batch_schema
             or batch_summary.get("full_matrix_certified") is not False
-            or batch_summary.get("cell_count") != 4
-            or batch_summary.get("required_cell_count") != 4
+            or batch_summary.get("cell_count") != 2
+            or batch_summary.get("required_cell_count") != 2
             or batch_summary.get("pilot") is not False
             or not isinstance(batch_summary.get("reports"), list)
-            or len(batch_summary["reports"]) != 4
+            or len(batch_summary["reports"]) != 2
         ):
             raise ValueError("batch summary artifact has invalid schema or cell count")
         for batch_report in batch_summary["reports"]:
@@ -1312,7 +1306,7 @@ def aggregate_reports(
     *,
     pilot: bool | None,
 ) -> dict[str, Any]:
-    """Aggregate one batch, the pilot, or all 80 required full-matrix cells."""
+    """Aggregate one Windows batch, the Windows pilot, or all 40 full-matrix cells."""
     if not reports:
         raise ValueError("no V14 layout million reports were supplied")
     by_key: dict[tuple[str, str, str, str, int], dict[str, Any]] = {}
@@ -1336,10 +1330,10 @@ def aggregate_reports(
         if any(
             proof.get(key) != expected
             for key, expected in (
-                ("platform_group_count", 40),
-                ("paired_comparison_count", 80),
-                ("raw_certification_count", 160),
-                ("lab_80pct_platform_groups", 40),
+                ("platform_group_count", 20),
+                ("paired_comparison_count", 40),
+                ("raw_certification_count", 80),
+                ("lab_80pct_platform_groups", 20),
             )
         ):
             raise ValueError("million report has incomplete full-layout screen counts")
@@ -1367,12 +1361,9 @@ def aggregate_reports(
             str(request["range_codec"]),
         )
         platform_name = str(report.get("platform", ""))
-        platform_key = next(
-            (p for p in PLATFORMS if platform_name.casefold().startswith(p.casefold())),
-            None,
-        )
-        if platform_key is None:
-            raise ValueError("million report platform is neither Linux nor Windows")
+        if not platform_name.casefold().startswith("windows"):
+            raise ValueError("million report platform is not Windows")
+        platform_key = "Windows"
         key: tuple[str, str, str, str, int] = (
             *dimensions,
             platform_key,
@@ -1401,7 +1392,7 @@ def aggregate_reports(
                 )
             )
         if len(fingerprints) != 1:
-            raise ValueError("cross-platform/repeat reports do not use identical source data")
+            raise ValueError("Windows/repeat reports do not use identical source data")
 
     def validate_batch_provenance(selected_reports: Sequence[dict[str, Any]]) -> None:
         provenance = {
@@ -1413,7 +1404,7 @@ def aggregate_reports(
             for report in selected_reports
         }
         if len(provenance) != 1:
-            raise ValueError("platform/repeat cells do not belong to one certification run")
+            raise ValueError("Windows/repeat cells do not belong to one certification run")
 
     expected_batch = (
         {("resting", "long", "zstd-5", plat, repeat) for plat in PLATFORMS for repeat in REPEATS}
@@ -1429,7 +1420,7 @@ def aggregate_reports(
     if expected_batch is not None:
         if set(by_key) != expected_batch:
             label = "pilot" if pilot else "batch"
-            raise ValueError(f"{label} summary requires exactly Linux/Windows × two repeats")
+            raise ValueError(f"{label} summary requires exactly Windows × two repeats")
         validate_input_identity(list(by_key.values()))
         validate_batch_provenance(list(by_key.values()))
         is_pilot = pilot is True
@@ -1441,8 +1432,8 @@ def aggregate_reports(
             ),
             "pilot": is_pilot,
             "full_matrix_certified": False,
-            "cell_count": 4,
-            "required_cell_count": 4,
+            "cell_count": 2,
+            "required_cell_count": 2,
             "reports": list(reports),
         }
     expected = {
@@ -1480,15 +1471,15 @@ def aggregate_reports(
         "schema": FULL_SUMMARY_SCHEMA,
         "pilot": False,
         "full_matrix_certified": True,
-        "cell_count": 80,
-        "required_cell_count": 80,
+        "cell_count": 40,
+        "required_cell_count": 40,
         "certification_source_sha": next(iter(source_shas)),
         "screen_proof": {
             **SCREEN_PROOF,
-            "platform_group_count": 40,
-            "paired_comparison_count": 80,
-            "raw_certification_count": 160,
-            "lab_80pct_platform_groups": 40,
+            "platform_group_count": 20,
+            "paired_comparison_count": 40,
+            "raw_certification_count": 80,
+            "lab_80pct_platform_groups": 20,
         },
         "workload_count": 5,
         "identifier_profiles": 2,

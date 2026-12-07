@@ -35,9 +35,9 @@ from marketworld.benchmarks.v14_layout_million_certification import (
 )
 
 
-def _screen_summary(*, lab_groups: int = 40) -> tuple[bytes, dict[str, str]]:
+def _screen_summary(*, lab_groups: int = 20) -> tuple[bytes, dict[str, str]]:
     groups = []
-    cells = [(case, platform) for case in FULL_SCREEN_CASES for platform in ("Linux", "Windows")]
+    cells = [(case, "Windows") for case in FULL_SCREEN_CASES]
     for index, (case_item, platform) in enumerate(cells):
         groups.append(
             {
@@ -51,15 +51,16 @@ def _screen_summary(*, lab_groups: int = 40) -> tuple[bytes, dict[str, str]]:
         "benchmark_source_sha": SCREEN_PROOF["benchmark_source_sha"],
         "workflow_commit_sha": SCREEN_PROOF["workflow_commit_sha"],
         "request_id": SCREEN_PROOF["request_id"],
+        "platforms": ["windows"],
         "case_count": 20,
-        "sample_count": 80,
-        "platform_group_count": 40,
-        "expected_platform_group_count": 40,
+        "sample_count": 40,
+        "platform_group_count": 20,
+        "expected_platform_group_count": 20,
         "repeat_count_per_platform_group": 2,
-        "paired_comparison_count": 80,
-        "expected_paired_comparison_count": 80,
-        "raw_certification_count": 160,
-        "expected_raw_certification_count": 160,
+        "paired_comparison_count": 40,
+        "expected_paired_comparison_count": 40,
+        "raw_certification_count": 80,
+        "expected_raw_certification_count": 80,
         "lab_80pct_platform_groups": lab_groups,
         "layout_screen_by_group": groups,
     }
@@ -108,10 +109,10 @@ def _report(
         "request": request,
         "screen_proof": {
             **SCREEN_PROOF,
-            "lab_80pct_platform_groups": 40,
-            "platform_group_count": 40,
-            "paired_comparison_count": 80,
-            "raw_certification_count": 160,
+            "lab_80pct_platform_groups": 20,
+            "platform_group_count": 20,
+            "paired_comparison_count": 40,
+            "raw_certification_count": 80,
         },
         "platform": f"{platform} test-runner",
         "certification_source_sha": "a" * 40,
@@ -243,7 +244,7 @@ def _report(
 def test_pinned_screen_summary_requires_exact_schema_counts_and_all_lab_groups() -> None:
     payload, proof = _screen_summary()
     summary = validate_screen_summary(payload, proof=proof)
-    assert summary["platform_group_count"] == 40
+    assert summary["platform_group_count"] == 20
 
     bad_schema = json.loads(payload)
     bad_schema["schema"] = "marketworld-v14-checkpoint-layout-summary-v1"
@@ -255,7 +256,7 @@ def test_pinned_screen_summary_requires_exact_schema_counts_and_all_lab_groups()
     with pytest.raises(ValueError, match="SHA256"):
         validate_screen_summary(payload, proof={**proof, "summary_sha256": "0" * 64})
 
-    deficient, deficient_proof = _screen_summary(lab_groups=39)
+    deficient, deficient_proof = _screen_summary(lab_groups=19)
     with pytest.raises(ValueError, match="lab_80pct_platform_groups"):
         validate_screen_summary(deficient, proof=deficient_proof)
 
@@ -269,7 +270,7 @@ def test_pinned_screen_summary_rejects_missing_duplicate_and_unknown_cells() -> 
         **proof,
         "summary_sha256": hashlib.sha256(changed).hexdigest(),
     }
-    with pytest.raises(ValueError, match="40 platform groups"):
+    with pytest.raises(ValueError, match="20 Windows groups"):
         validate_screen_summary(changed, proof=changed_proof)
 
     summary = json.loads(payload)
@@ -280,6 +281,23 @@ def test_pinned_screen_summary_rejects_missing_duplicate_and_unknown_cells() -> 
         "summary_sha256": hashlib.sha256(changed).hexdigest(),
     }
     with pytest.raises(ValueError, match="duplicated"):
+        validate_screen_summary(changed, proof=changed_proof)
+
+
+def test_pinned_screen_summary_rejects_linux_or_mixed_platform_proofs() -> None:
+    payload, proof = _screen_summary()
+    summary = json.loads(payload)
+    summary["platforms"] = ["linux", "windows"]
+    changed = (json.dumps(summary, sort_keys=True) + "\n").encode()
+    changed_proof = {**proof, "summary_sha256": hashlib.sha256(changed).hexdigest()}
+    with pytest.raises(ValueError, match="Windows-only"):
+        validate_screen_summary(changed, proof=changed_proof)
+
+    summary = json.loads(payload)
+    summary["layout_screen_by_group"][0]["platform"] = "Linux"
+    changed = (json.dumps(summary, sort_keys=True) + "\n").encode()
+    changed_proof = {**proof, "summary_sha256": hashlib.sha256(changed).hexdigest()}
+    with pytest.raises(ValueError, match="platform must be Windows"):
         validate_screen_summary(changed, proof=changed_proof)
 
 
@@ -419,10 +437,10 @@ def test_pair_runner_generates_one_v8_then_sequentially_runs_both_layouts(
         repetition=1,
     )
     screen = {
-        "lab_80pct_platform_groups": 40,
-        "platform_group_count": 40,
-        "paired_comparison_count": 80,
-        "raw_certification_count": 160,
+        "lab_80pct_platform_groups": 20,
+        "platform_group_count": 20,
+        "paired_comparison_count": 40,
+        "raw_certification_count": 80,
     }
     monkeypatch.setattr(million, "validate_screen_summary", lambda _payload: screen)
     monkeypatch.setenv("GITHUB_SHA", "a" * 40)
@@ -551,10 +569,10 @@ def test_pair_runner_rejects_missing_github_attestation_before_workdir_or_worker
         million,
         "validate_screen_summary",
         lambda _payload: {
-            "lab_80pct_platform_groups": 40,
-            "platform_group_count": 40,
-            "paired_comparison_count": 80,
-            "raw_certification_count": 160,
+            "lab_80pct_platform_groups": 20,
+            "platform_group_count": 20,
+            "paired_comparison_count": 40,
+            "raw_certification_count": 80,
         },
     )
     monkeypatch.setattr(
@@ -602,13 +620,13 @@ def test_pilot_and_batch_aggregators_fail_closed_on_missing_or_duplicate_cells()
             repetition=repetition,
             mode="pilot",
         )
-        for platform in ("Linux", "Windows")
+        for platform in ("Windows",)
         for repetition in (1, 2)
     ]
     summary = aggregate_reports(pilot_reports, pilot=True)
     assert summary["schema"] == PILOT_SUMMARY_SCHEMA
     assert summary["full_matrix_certified"] is False
-    with pytest.raises(ValueError, match="exactly Linux/Windows"):
+    with pytest.raises(ValueError, match="exactly Windows"):
         aggregate_reports(pilot_reports[:-1], pilot=True)
     batch_marked_pilot = copy.deepcopy(pilot_reports)
     batch_marked_pilot[0]["mode"] = "batch"
@@ -625,7 +643,7 @@ def test_pilot_and_batch_aggregators_fail_closed_on_missing_or_duplicate_cells()
             platform=platform,
             repetition=repetition,
         )
-        for platform in ("Linux", "Windows")
+        for platform in ("Windows",)
         for repetition in (1, 2)
     ]
     batch_summary = aggregate_reports(batch_reports, pilot=None)
@@ -634,7 +652,28 @@ def test_pilot_and_batch_aggregators_fail_closed_on_missing_or_duplicate_cells()
         aggregate_reports(batch_reports, pilot=False)
 
 
-def test_full_matrix_aggregator_requires_all_80_platform_repeat_cells() -> None:
+def test_million_aggregator_rejects_linux_reports() -> None:
+    linux_report = _report(
+        workload="resting",
+        identifiers="long",
+        codec="zstd-5",
+        platform="Linux",
+        repetition=1,
+        mode="pilot",
+    )
+    windows_report = _report(
+        workload="resting",
+        identifiers="long",
+        codec="zstd-5",
+        platform="Windows",
+        repetition=2,
+        mode="pilot",
+    )
+    with pytest.raises(ValueError, match="platform is not Windows"):
+        aggregate_reports([linux_report, windows_report], pilot=True)
+
+
+def test_full_matrix_aggregator_requires_all_40_windows_repeat_cells() -> None:
     reports = [
         _report(
             workload=workload,
@@ -646,12 +685,12 @@ def test_full_matrix_aggregator_requires_all_80_platform_repeat_cells() -> None:
         for workload in ("matched", "resting", "cancel", "multi", "mixed")
         for identifiers in ("short", "long")
         for codec in ("zstd-5", "zstd-19")
-        for platform in ("Linux", "Windows")
+        for platform in ("Windows",)
         for repetition in (1, 2)
     ]
     summary = aggregate_reports(reports, pilot=False)
     assert summary["schema"] == FULL_SUMMARY_SCHEMA
-    assert summary["cell_count"] == summary["required_cell_count"] == 80
+    assert summary["cell_count"] == summary["required_cell_count"] == 40
     with pytest.raises(ValueError, match="full million matrix incomplete"):
         aggregate_reports(reports[:-1], pilot=False)
 
@@ -701,6 +740,14 @@ def test_full_matrix_aggregator_requires_all_80_platform_repeat_cells() -> None:
         aggregate_reports([raw_tampered], pilot=False)
 
 
+def test_million_certification_performance_matrix_is_windows_only() -> None:
+    workflow = Path(".github/workflows/v14-layout-million-certification.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "os: [windows-latest]" in workflow
+    assert "os: [windows-latest, ubuntu-latest]" not in workflow
+
+
 def test_full_aggregate_request_requires_exact_20_unique_batches() -> None:
     dimensions = [
         (workload, identifier, codec)
@@ -747,7 +794,7 @@ def test_full_batch_metadata_requires_successful_run_and_four_digest_bound_artif
         for index, (os_name, repeat) in enumerate(
             (
                 (os_name, repeat)
-                for os_name in ("ubuntu-latest", "windows-latest")
+                for os_name in ("windows-latest",)
                 for repeat in (1, 2)
             ),
             start=1,
@@ -769,7 +816,7 @@ def test_full_batch_metadata_requires_successful_run_and_four_digest_bound_artif
         source_sha="a" * 40,
         expected_source_sha="a" * 40,
     )
-    assert len(report_artifacts) == 4
+    assert len(report_artifacts) == 2
     assert summary_artifact["name"] == "v14-layout-million-summary"
     with pytest.raises(ValueError, match="successful matching workflow"):
         validate_full_batch_run_metadata(
@@ -780,7 +827,7 @@ def test_full_batch_metadata_requires_successful_run_and_four_digest_bound_artif
             source_sha="a" * 40,
             expected_source_sha="a" * 40,
         )
-    with pytest.raises(ValueError, match="exactly four"):
+    with pytest.raises(ValueError, match="exactly two Windows"):
         validate_full_batch_run_metadata(
             run,
             workflow,
@@ -906,7 +953,7 @@ def test_aggregation_rejects_failed_or_missing_gates() -> None:
             repetition=repetition,
             mode="pilot",
         )
-        for platform in ("Linux", "Windows")
+        for platform in ("Windows",)
         for repetition in (1, 2)
     ]
     reports[0]["gates"] = {}
