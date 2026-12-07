@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -1677,9 +1678,6 @@ def aggregate_reports(
             "cell_count": 2,
             "required_cell_count": 2,
             "reports": [by_key[key] for key in sorted(by_key)],
-        "statistical_analysis": _build_statistical_analysis(
-            [by_key[key] for key in sorted(by_key)]
-        ),
             "statistical_analysis": _build_statistical_analysis(
                 [by_key[key] for key in sorted(by_key)]
             ),
@@ -1735,6 +1733,9 @@ def aggregate_reports(
         "platforms": list(PLATFORMS),
         "repeats_per_platform": 2,
         "reports": [by_key[key] for key in sorted(by_key)],
+        "statistical_analysis": _build_statistical_analysis(
+            [by_key[key] for key in sorted(by_key)]
+        ),
     }
 
 
