@@ -48,12 +48,20 @@ from marketworld.storage.stage_profile import profile_stage
 
 CHECKPOINT_SCHEMA_VERSION = 1
 DEFAULT_CHECKPOINT_INTERVAL_EVENTS = 1_000
+DEFAULT_CHECKPOINT_LAYOUT = "default"
+RESERVATION_HISTORY_CHECKPOINT_COMPRESSION = "lab-reservation-history-v1"
+RESERVATION_HISTORY_CHECKPOINT_MAGIC = b"MWIDX03\x00"
 CHECKPOINT_COMPRESSION = "zlib-json-v1"
 ZSTD_CHECKPOINT_COMPRESSION = "zstd-json-v1"
 DEFAULT_ZSTD_CHECKPOINT_LEVEL = 3
+SUPPORTED_CHECKPOINT_LAYOUTS = frozenset({
+    DEFAULT_CHECKPOINT_LAYOUT,
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+})
 SUPPORTED_CHECKPOINT_COMPRESSIONS = frozenset({
     CHECKPOINT_COMPRESSION,
     ZSTD_CHECKPOINT_COMPRESSION,
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
 })
 _ZSTD_CHECKPOINT_MAGIC = b"MWCPZ1\x00\x00"
 _ZSTD_CHECKPOINT_HEADER = struct.Struct(">8sI")
@@ -1096,6 +1104,21 @@ def checkpoint_compression() -> str:
     return ZSTD_CHECKPOINT_COMPRESSION
 
 
+def checkpoint_compression_for_layout(layout: str) -> str:
+    """Return the persisted codec identifier for an explicitly selected layout."""
+    if layout == DEFAULT_CHECKPOINT_LAYOUT:
+        return checkpoint_compression()
+    if layout == RESERVATION_HISTORY_CHECKPOINT_COMPRESSION:
+        try:
+            importlib.import_module("zstandard")
+        except ImportError as exc:
+            raise CheckpointError(
+                "reservation-history checkpoint layout requires Zstandard support"
+            ) from exc
+        return RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+    raise CheckpointError("unsupported checkpoint layout")
+
+
 def _checkpoint_json_encoder() -> json.JSONEncoder:
     return json.JSONEncoder(
         sort_keys=True,
@@ -1138,6 +1161,14 @@ def encode_checkpoint(
         raise CheckpointError("unsupported checkpoint compression")
     if type(zstd_level) is not int or not 1 <= zstd_level <= 22:
         raise CheckpointError("invalid Zstandard checkpoint level")
+    if compression == RESERVATION_HISTORY_CHECKPOINT_COMPRESSION:
+        from marketworld.runs.checkpoint_reservation_lab import (
+            encode_compact_reservation_checkpoint,
+        )
+
+        return encode_compact_reservation_checkpoint(
+            state, externalize_seen_order_ids=True,
+        )
     encoder = _checkpoint_json_encoder()
     output = BytesIO()
     if compression == CHECKPOINT_COMPRESSION:
@@ -1203,13 +1234,24 @@ def decode_checkpoint(
     if not isinstance(blob, bytes) or len(blob) > MAX_CHECKPOINT_BYTES:
         raise CheckpointError("checkpoint blob is invalid or exceeds the size budget")
     selected = compression or (
-        ZSTD_CHECKPOINT_COMPRESSION
+        RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+        if blob.startswith(RESERVATION_HISTORY_CHECKPOINT_MAGIC)
+        else ZSTD_CHECKPOINT_COMPRESSION
         if blob.startswith(_ZSTD_CHECKPOINT_MAGIC)
         else CHECKPOINT_COMPRESSION
     )
     if (not isinstance(selected, str)
             or selected not in SUPPORTED_CHECKPOINT_COMPRESSIONS):
         raise CheckpointError("unsupported checkpoint compression")
+    if selected == RESERVATION_HISTORY_CHECKPOINT_COMPRESSION:
+        from marketworld.runs.checkpoint_reservation_lab import (
+            decode_compact_reservation_checkpoint,
+        )
+
+        return cast(
+            dict[str, object],
+            decode_compact_reservation_checkpoint(blob),
+        )
     if selected == ZSTD_CHECKPOINT_COMPRESSION:
         if len(blob) < _ZSTD_CHECKPOINT_HEADER.size:
             raise CheckpointError("Zstandard checkpoint header is truncated")

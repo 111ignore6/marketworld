@@ -11,6 +11,7 @@ from threading import RLock
 from typing import cast
 
 from marketworld.participants.service import RunManager
+from marketworld.runs.checkpoint import DEFAULT_CHECKPOINT_LAYOUT
 from marketworld.storage import action_locator
 from marketworld.storage.event_blocks import Row, row_input_bytes
 from marketworld.storage.evidence_reader import (
@@ -598,15 +599,20 @@ def _operator_store(path: Path) -> Iterator[_HybridWriteStore]:
 
 
 @contextmanager
-def open_hybrid_manager(path: Path) -> Iterator[RunManager]:
+def open_hybrid_manager(
+    path: Path, *, checkpoint_layout: str = DEFAULT_CHECKPOINT_LAYOUT,
+) -> Iterator[RunManager]:
     """Recover once, then accept writes without a V8 source or replica sync.
 
+    The checkpoint_layout option selects only the format used for new
+    checkpoints. Existing checkpoint blobs remain self-describing and readable
+    regardless of the selected writer layout.
     Caller must exclude ALL other writers including offline seal/sync and raw
     SQLite tools. The lock prevents other cooperative sessions only.
     """
     with _operator_store(path) as store:
         with store.snapshot():
-            manager = RunManager(store)
+            manager = RunManager(store, checkpoint_layout=checkpoint_layout)
         yield manager
 
 
