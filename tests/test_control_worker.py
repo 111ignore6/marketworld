@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from marketworld.control.isolation import WorkspaceLock
 from marketworld.control.registry import RunRecord, RunRegistry, RunState
 from marketworld.control.worker import Supervisor, WorkerSpec, worker_environment
 
@@ -167,3 +168,32 @@ def test_invalid_worker_spec_fails_only_that_run(registry: RunRegistry) -> None:
     assert failed.state is RunState.FAILED
     assert failed.failure_code == "worker_spec_invalid"
     assert registry.get(healthy).state is RunState.COMPLETED
+
+
+def test_locked_workspace_fails_the_run_without_starting_it(registry: RunRegistry) -> None:
+    run_id = _register(registry, "req-busy", "print('never runs')")
+    workspace = Path(registry.get(run_id).workspace)
+    holder = WorkspaceLock(workspace)
+    holder.acquire()
+    supervisor = Supervisor(registry, spec_for=_spec_for)
+    try:
+        _drive(supervisor, registry, seconds=30)
+    finally:
+        supervisor.shutdown()
+        holder.release()
+
+    record = registry.get(run_id)
+    assert record.state is RunState.FAILED
+    assert record.failure_code == "workspace_busy"
+
+
+def test_completed_run_releases_its_workspace_lock(registry: RunRegistry) -> None:
+    run_id = _register(registry, "req-lock", "print('ok')")
+    supervisor = Supervisor(registry, spec_for=_spec_for)
+    try:
+        _drive(supervisor, registry)
+    finally:
+        supervisor.shutdown()
+
+    workspace = Path(registry.get(run_id).workspace)
+    assert not (workspace / ".control-lock").exists()

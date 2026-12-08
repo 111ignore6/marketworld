@@ -24,6 +24,12 @@ from pathlib import Path
 from threading import RLock
 from typing import IO, Final
 
+from marketworld.control.isolation import (
+    InsufficientSpace,
+    IsolationError,
+    WorkspaceLock,
+    require_free_space,
+)
 from marketworld.control.registry import (
     InvalidRequest,
     RunRecord,
@@ -66,6 +72,7 @@ class _ActiveWorker:
     stdout: IO[bytes]
     stderr: IO[bytes]
     started_at: float
+    lock: WorkspaceLock
 
 
 def worker_environment(extra: Mapping[str, str]) -> dict[str, str]:
@@ -86,6 +93,7 @@ class Supervisor:
         max_parallel: int = 1,
         clock: Callable[[], float] = time.time,
         heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
+        min_free_bytes: int = 256 * 1024 * 1024,
     ) -> None:
         if max_parallel < 1:
             raise InvalidRequest("max_parallel must be at least 1")
@@ -96,6 +104,7 @@ class Supervisor:
         self._max_parallel = max_parallel
         self._clock = clock
         self._heartbeat_seconds = heartbeat_seconds
+        self._min_free_bytes = min_free_bytes
         self._active: dict[str, _ActiveWorker] = {}
         self._lock = RLock()
 
@@ -130,6 +139,7 @@ class Supervisor:
             active = self._active.pop(run_id, None)
             if active is not None:
                 self._terminate(active)
+                active.lock.release()
             return self._registry.transition(run_id, "cancel")
 
     def shutdown(self, *, grace_seconds: float = TERMINATE_GRACE_SECONDS) -> None:
@@ -139,6 +149,7 @@ class Supervisor:
             self._active.clear()
             for worker in active:
                 self._terminate(worker, grace_seconds=grace_seconds)
+                worker.lock.release()
 
     # -- internals ---------------------------------------------------------
 
@@ -165,6 +176,19 @@ class Supervisor:
         if not workspace.is_dir():
             self._registry.transition(record.run_id, "fail", failure_code="workspace_missing")
             return
+        lock = WorkspaceLock(workspace)
+        try:
+            lock.acquire()
+            require_free_space(workspace, minimum_bytes=self._min_free_bytes)
+        except InsufficientSpace:
+            lock.release()
+            self._registry.transition(
+                record.run_id, "fail", failure_code="insufficient_space",
+            )
+            return
+        except IsolationError:
+            self._registry.transition(record.run_id, "fail", failure_code="workspace_busy")
+            return
         stdout = (workspace / "worker.stdout.log").open("wb")
         stderr = (workspace / "worker.stderr.log").open("wb")
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
@@ -182,6 +206,7 @@ class Supervisor:
         except OSError as exc:
             stdout.close()
             stderr.close()
+            lock.release()
             self._registry.transition(
                 record.run_id, "fail", failure_code="worker_spawn_failed",
             )
@@ -194,6 +219,7 @@ class Supervisor:
             stdout=stdout,
             stderr=stderr,
             started_at=self._clock(),
+            lock=lock,
         )
 
     def _heartbeat(self) -> None:
@@ -215,6 +241,7 @@ class Supervisor:
         self._active.pop(run_id, None)
         worker.stdout.close()
         worker.stderr.close()
+        worker.lock.release()
         current = self._registry.get(run_id).state
         if current is RunState.CANCELLED:
             return
