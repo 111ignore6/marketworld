@@ -47,6 +47,7 @@ UTC strings.
 | POST | `/control/runs` | register a run, idempotent on `request_id` | 201 (200 when the request already existed) |
 | GET | `/control/runs` | list runs, newest first; `state` (repeatable) and `limit` | 200 |
 | GET | `/control/runs/summary` | count per state | 200 |
+| GET | `/control/runs/audit` | verify the append-only audit chain | 200 (409 when broken) |
 | GET | `/control/runs/{run_id}` | one run | 200 |
 | POST | `/control/runs/{run_id}/actions` | one lifecycle action | 200 |
 | GET | `/control/runs/{run_id}/events` | append-only event log | 200 |
@@ -97,7 +98,10 @@ registry open (or a supervisor tick) calls recovery with a stale window; every
 `running` row whose last heartbeat is older than the window becomes
 `interrupted` with `failure_code = worker_heartbeat_lost`. Interrupted runs can be
 resumed or cancelled, never completed silently. Events record every change with
-`created`, `transition:<action>`, and `recovered` kinds.
+`created`, `transition:<action>`, and `recovered` kinds, and every event carries
+`prev_hash` and `entry_hash` so the log is a hash chain. `verify_audit_chain()`
+recomputes it and reports the first broken sequence instead of trusting the
+stored hashes.
 
 ## 6. Artifacts
 

@@ -29,8 +29,9 @@ from pathlib import Path
 from typing import Any, Final
 
 CONTROL_DB_NAME: Final = "control.sqlite3"
+GENESIS_HASH: Final = "0" * 64
 RUNS_DIR_NAME: Final = "runs"
-REGISTRY_SCHEMA_VERSION: Final = 1
+REGISTRY_SCHEMA_VERSION: Final = 2
 MAX_REQUEST_ID_LENGTH: Final = 128
 _REQUEST_ID_RE: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 
@@ -53,6 +54,10 @@ class RunNotFound(ControlError):
 
 class UnknownTransition(ControlError):
     """The requested action is not legal from the run's current state."""
+
+
+class AuditChainBroken(ControlError):
+    """The append-only event chain no longer verifies."""
 
 
 class RunState(StrEnum):
@@ -104,6 +109,13 @@ def fingerprint_config(config: Mapping[str, Any]) -> str:
     return digest
 
 
+def _event_payload(run_id: str, at: float, kind: str, detail_json: str) -> str:
+    return json.dumps(
+        {"run_id": run_id, "at": at, "kind": kind, "detail": detail_json},
+        sort_keys=True, separators=(",", ":"),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class RunRecord:
     """One persisted run and its control metadata."""
@@ -131,13 +143,15 @@ class RunRecord:
 
 @dataclass(frozen=True, slots=True)
 class RunEvent:
-    """One append-only registry event."""
+    """One append-only registry event in the hash chain."""
 
     sequence: int
     run_id: str
     at: float
     kind: str
     detail: dict[str, Any]
+    prev_hash: str
+    entry_hash: str
 
 
 def _require_request_id(request_id: object) -> str:
@@ -246,6 +260,8 @@ class RunRegistry:
                 at=float(row["at"]),
                 kind=str(row["kind"]),
                 detail=json.loads(str(row["detail_json"])),
+                prev_hash=str(row["prev_hash"]),
+                entry_hash=str(row["entry_hash"]),
             )
             for row in rows
         ]
@@ -450,12 +466,70 @@ class RunRegistry:
                     run_id TEXT NOT NULL,
                     at REAL NOT NULL,
                     kind TEXT NOT NULL,
-                    detail_json TEXT NOT NULL
+                    detail_json TEXT NOT NULL,
+                    prev_hash TEXT NOT NULL DEFAULT '',
+                    entry_hash TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS run_events_by_run ON run_events(run_id, sequence);
                 """
             )
+            self._backfill_audit_chain()
             self._db.execute(f"PRAGMA user_version = {REGISTRY_SCHEMA_VERSION}")
+
+    def _backfill_audit_chain(self) -> None:
+        rows = self._db.execute(
+            "SELECT sequence, run_id, at, kind, detail_json, entry_hash FROM run_events"
+            " ORDER BY sequence"
+        ).fetchall()
+        previous = GENESIS_HASH
+        for row in rows:
+            payload = _event_payload(
+                str(row["run_id"]), float(row["at"]), str(row["kind"]), str(row["detail_json"])
+            )
+            entry_hash = hashlib.sha256(
+                (previous + chr(10) + payload).encode("utf-8")
+            ).hexdigest()
+            if str(row["entry_hash"]) != entry_hash:
+                self._db.execute(
+                    "UPDATE run_events SET prev_hash = ?, entry_hash = ? WHERE sequence = ?",
+                    (previous, entry_hash, int(row["sequence"])),
+                )
+            previous = entry_hash
+
+    def verify_audit_chain(self) -> str:
+        """Recompute the append-only chain and return its head hash."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT sequence, run_id, at, kind, detail_json, prev_hash, entry_hash"
+                " FROM run_events ORDER BY sequence"
+            ).fetchall()
+        previous = GENESIS_HASH
+        for row in rows:
+            payload = _event_payload(
+                str(row["run_id"]), float(row["at"]), str(row["kind"]), str(row["detail_json"])
+            )
+            entry_hash = hashlib.sha256(
+                (previous + chr(10) + payload).encode("utf-8")
+            ).hexdigest()
+            if str(row["prev_hash"]) != previous or str(row["entry_hash"]) != entry_hash:
+                raise AuditChainBroken(f"event chain breaks at sequence {row['sequence']}")
+            previous = entry_hash
+        return previous
+
+    def audit_summary(self) -> dict[str, object]:
+        """Verify the chain and return its head with the event count."""
+        head = self.verify_audit_chain()
+        with self._lock:
+            row = self._db.execute("SELECT COUNT(*) FROM run_events").fetchone()
+        return {"intact": True, "head": head, "events": 0 if row is None else int(row[0])}
+
+    def audit_head(self) -> str:
+        """Return the head hash of the event chain without a full verification."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT entry_hash FROM run_events ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+        return GENESIS_HASH if row is None else str(row[0])
 
     @contextmanager
     def _write(self) -> Iterator[sqlite3.Connection]:
@@ -487,9 +561,19 @@ class RunRegistry:
     def _append_event(
         db: sqlite3.Connection, run_id: str, at: float, kind: str, detail: Mapping[str, Any]
     ) -> None:
+        detail_json = json.dumps(dict(detail), sort_keys=True)
+        row = db.execute(
+            "SELECT entry_hash FROM run_events ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        previous = GENESIS_HASH if row is None else str(row[0])
+        payload = _event_payload(run_id, at, kind, detail_json)
+        entry_hash = hashlib.sha256(
+            (previous + chr(10) + payload).encode("utf-8")
+        ).hexdigest()
         db.execute(
-            "INSERT INTO run_events (run_id, at, kind, detail_json) VALUES (?, ?, ?, ?)",
-            (run_id, at, kind, json.dumps(dict(detail), sort_keys=True)),
+            "INSERT INTO run_events (run_id, at, kind, detail_json, prev_hash, entry_hash)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (run_id, at, kind, detail_json, previous, entry_hash),
         )
 
 

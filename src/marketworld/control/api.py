@@ -23,6 +23,7 @@ from marketworld.control.artifacts import (
 )
 from marketworld.control.registry import (
     ACTIONS,
+    AuditChainBroken,
     ControlError,
     InvalidRequest,
     RequestConflict,
@@ -181,6 +182,17 @@ def build_control_router(
     @router.get("/summary", response_model=dict[str, int], summary="Run counts per state")
     def summarize() -> dict[str, int]:
         return registry.counts()
+
+    @router.get(
+        "/audit",
+        response_model=dict[str, Any],
+        summary="Verify the append-only audit chain",
+    )
+    def verify_audit() -> dict[str, Any]:
+        try:
+            return registry.audit_summary()
+        except AuditChainBroken as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.get("/{run_id}", response_model=RunView, summary="Read one run")
     def get_run(run_id: str) -> RunView:

@@ -118,6 +118,9 @@ def build_parser() -> argparse.ArgumentParser:
     artifacts.add_argument("--collect", action="store_true")
     artifacts.add_argument("--verify", action="store_true")
 
+    audit = sub.add_parser("audit", help="verify the append-only audit chain")
+    audit.add_argument("--show-chain", action="store_true", help="include the event chain")
+
     supervise = sub.add_parser("supervise", help="run queued experiments")
     supervise.add_argument("--max-parallel", type=int, default=1)
     supervise.add_argument(
@@ -195,6 +198,15 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry) -> int:
         if arguments.verify:
             payload["problems"] = manager.verify(arguments.run_id)
         print(json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False))
+        return 0
+
+    if arguments.command == "audit":
+        try:
+            summary = registry.audit_summary()
+        except ControlError as exc:
+            print(json.dumps({"intact": False, "error": str(exc)}, ensure_ascii=False))
+            return 2
+        print(json.dumps(summary, sort_keys=True, indent=2, ensure_ascii=False))
         return 0
 
     if arguments.command == "supervise":
