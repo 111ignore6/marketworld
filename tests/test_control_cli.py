@@ -138,3 +138,44 @@ def test_supervise_without_a_command_is_rejected(
     code = main([*_root_argument(tmp_path), "supervise", "--until-idle"])
 
     assert code == 2
+
+
+def test_status_summarises_the_control_root(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    created = _run(capsys, *_root_argument(tmp_path), "create", "--request-id", "req-1")[1]
+    _run(capsys, *_root_argument(tmp_path), "act", created["run_id"], "start")
+
+    code, status = _run(
+        capsys, *_root_argument(tmp_path), "status", "--stale-seconds", "3600",
+    )
+
+    assert code == 0
+    assert status["counts"] == {"running": 1}
+    assert [record["run_id"] for record in status["active"]] == [created["run_id"]]
+    assert status["audit"]["intact"] is True
+    assert status["audit"]["events"] == 2
+    assert status["free_bytes"] > 0
+    assert status["stale_candidates"] == []
+    assert status["cleanup_candidates"] == []
+
+
+def test_status_reports_a_tampered_chain(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    import sqlite3
+
+    created = _run(capsys, *_root_argument(tmp_path), "create", "--request-id", "req-1")[1]
+    connection = sqlite3.connect(tmp_path / "control" / "control.sqlite3")
+    try:
+        connection.execute("UPDATE run_events SET kind = 'forged' WHERE sequence = 1")
+        connection.commit()
+    finally:
+        connection.close()
+
+    code, status = _run(capsys, *_root_argument(tmp_path), "status")
+
+    assert code == 0
+    assert status["audit"]["intact"] is False
+    assert "sequence" in status["audit"]["error"]
+    assert created["run_id"]

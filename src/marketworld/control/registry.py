@@ -396,6 +396,26 @@ class RunRegistry:
         assert row is not None
         return _row_to_record(row)
 
+    def stale_runs(self, *, stale_after_seconds: float) -> list[RunRecord]:
+        """List running runs that recovery would mark interrupted (read-only)."""
+        if stale_after_seconds <= 0:
+            raise InvalidRequest("stale_after_seconds must be positive")
+        cutoff = self._clock() - stale_after_seconds
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM runs WHERE state = ?", (RunState.RUNNING.value,)
+            ).fetchall()
+        stale: list[RunRecord] = []
+        for row in rows:
+            heartbeat = row["heartbeat_at"]
+            last_seen = (
+                float(heartbeat) if heartbeat is not None
+                else float(row["started_at"] or row["updated_at"])
+            )
+            if last_seen <= cutoff:
+                stale.append(_row_to_record(row))
+        return stale
+
     def recover(self, *, stale_after_seconds: float) -> list[RunRecord]:
         """Mark runs whose worker stopped heartbeating as interrupted."""
         if stale_after_seconds <= 0:
@@ -477,23 +497,31 @@ class RunRegistry:
             self._db.execute(f"PRAGMA user_version = {REGISTRY_SCHEMA_VERSION}")
 
     def _backfill_audit_chain(self) -> None:
+        """Fill hashes for rows written before the chain existed, and nothing else.
+
+        Existing hashes are never recomputed: rewriting them would let a tampered
+        log be silently re-signed on the next open.
+        """
         rows = self._db.execute(
             "SELECT sequence, run_id, at, kind, detail_json, entry_hash FROM run_events"
             " ORDER BY sequence"
         ).fetchall()
         previous = GENESIS_HASH
         for row in rows:
+            stored = str(row["entry_hash"])
+            if stored:
+                previous = stored
+                continue
             payload = _event_payload(
                 str(row["run_id"]), float(row["at"]), str(row["kind"]), str(row["detail_json"])
             )
             entry_hash = hashlib.sha256(
                 (previous + chr(10) + payload).encode("utf-8")
             ).hexdigest()
-            if str(row["entry_hash"]) != entry_hash:
-                self._db.execute(
-                    "UPDATE run_events SET prev_hash = ?, entry_hash = ? WHERE sequence = ?",
-                    (previous, entry_hash, int(row["sequence"])),
-                )
+            self._db.execute(
+                "UPDATE run_events SET prev_hash = ?, entry_hash = ? WHERE sequence = ?",
+                (previous, entry_hash, int(row["sequence"])),
+            )
             previous = entry_hash
 
     def verify_audit_chain(self) -> str:

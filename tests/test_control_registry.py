@@ -199,6 +199,18 @@ def test_recovery_marks_only_stale_running_runs(registry: RunRegistry, clock: Fa
     assert registry.get(fresh).state is RunState.RUNNING
 
 
+def test_stale_runs_lists_without_mutating(registry: RunRegistry, clock: FakeClock) -> None:
+    run_id = _create(registry)
+    registry.transition(run_id, "start")
+    clock.advance(120)
+
+    stale = registry.stale_runs(stale_after_seconds=60)
+
+    assert [record.run_id for record in stale] == [run_id]
+    assert registry.get(run_id).state is RunState.RUNNING
+    assert registry.recover(stale_after_seconds=60)[0].state is RunState.INTERRUPTED
+
+
 def test_heartbeat_keeps_a_run_alive(registry: RunRegistry, clock: FakeClock) -> None:
     run_id = _create(registry)
     registry.transition(run_id, "start")

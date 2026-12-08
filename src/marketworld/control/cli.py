@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from marketworld.control.artifacts import ArtifactError, ArtifactManager
+from marketworld.control.isolation import free_bytes
 from marketworld.control.registry import (
     ACTIONS,
     ControlError,
@@ -80,6 +81,42 @@ def _worker_spec(command: str | None) -> Callable[[RunRecord], WorkerSpec] | Non
     return spec_for
 
 
+def _status_payload(
+    registry: RunRegistry,
+    root: Path,
+    *,
+    stale_seconds: float,
+    retention_seconds: float,
+) -> dict[str, Any]:
+    counts = registry.counts()
+    active = [
+        _record_payload(record)
+        for state in (RunState.RUNNING, RunState.PAUSED, RunState.INTERRUPTED)
+        for record in registry.list_runs(states=frozenset({state}), limit=200)
+    ]
+    try:
+        audit: dict[str, Any] = registry.audit_summary()
+    except ControlError as exc:
+        audit = {"intact": False, "error": str(exc)}
+    try:
+        free = free_bytes(root)
+    except OSError:
+        free = 0
+    return {
+        "root": str(root),
+        "counts": counts,
+        "active": active,
+        "audit": audit,
+        "free_bytes": free,
+        "stale_candidates": [
+            record.run_id for record in registry.stale_runs(stale_after_seconds=stale_seconds)
+        ],
+        "cleanup_candidates": ArtifactManager(registry).cleanup_candidates(
+            older_than_seconds=retention_seconds,
+        ),
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="marketworld-control",
@@ -118,6 +155,10 @@ def build_parser() -> argparse.ArgumentParser:
     artifacts.add_argument("--collect", action="store_true")
     artifacts.add_argument("--verify", action="store_true")
 
+    status = sub.add_parser("status", help="summarise the control root")
+    status.add_argument("--stale-seconds", type=float, default=300.0)
+    status.add_argument("--retention-seconds", type=float, default=30 * 24 * 3600.0)
+
     audit = sub.add_parser("audit", help="verify the append-only audit chain")
     audit.add_argument("--show-chain", action="store_true", help="include the event chain")
 
@@ -138,13 +179,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     root = Path(arguments.root)
     try:
         with RunRegistry(root) as registry:
-            return _dispatch(arguments, registry)
+            return _dispatch(arguments, registry, root)
     except (ControlError, ArtifactError, WorkerError) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2
 
 
-def _dispatch(arguments: argparse.Namespace, registry: RunRegistry) -> int:
+def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) -> int:
     if arguments.command == "create":
         record = registry.create(
             request_id=arguments.request_id,
@@ -198,6 +239,17 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry) -> int:
         if arguments.verify:
             payload["problems"] = manager.verify(arguments.run_id)
         print(json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False))
+        return 0
+
+    if arguments.command == "status":
+        print(json.dumps(
+            _status_payload(
+                registry, root,
+                stale_seconds=arguments.stale_seconds,
+                retention_seconds=arguments.retention_seconds,
+            ),
+            sort_keys=True, indent=2, ensure_ascii=False,
+        ))
         return 0
 
     if arguments.command == "audit":
