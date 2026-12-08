@@ -57,10 +57,36 @@ a worker in its integration test.
 
 ```powershell
 marketworld-control --root data/control create --request-id exp-1 --config-file exp-1.json
-marketworld-control --root data/control supervise --max-parallel 2
+marketworld-control --root data/control supervise --max-parallel 2 --until-idle
 marketworld-control --root data/control list
 marketworld-control --root data/control status
+marketworld-control --root data/control prune --older-than-seconds 2592000
 ```
+
+`exp-1.json` names the worker command explicitly, using the interpreter that has
+MarketWorld installed:
+
+```json
+{
+  "command": [
+    ".venv\Scripts\python.exe", "-m", "marketworld.benchmarks.profile",
+    "--pairs", "10000", "--workload", "matched",
+    "--database", "market.sqlite3", "--json-output", "report.json"
+  ]
+}
+```
+
+The child inherits a small allowlisted environment (`PATH`, `SYSTEMROOT`, `TEMP`
+and friends) and runs with the run workspace as its working directory, so
+relative database and report paths land in that workspace. `PATH` is inherited
+verbatim: a bare `python` resolves to whatever the supervisor's own environment
+would run, which on a machine with several interpreters is usually not the one
+that can import `marketworld`. Name the interpreter, or start the supervisor from
+an activated environment.
+
+A run whose config has no `command` - and no `--worker-command` fallback on the
+command line - fails on its own with `worker_spec_invalid`; the supervisor keeps
+draining the rest of the queue.
 
 Each run gets its own workspace, environment allowlist, workspace lock and
 artifact manifest; the supervisor bounds parallelism, heartbeats, records peak
