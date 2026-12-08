@@ -1,0 +1,209 @@
+"""HTTP control-plane routes for creating and supervising independent runs.
+
+The router is a thin adapter: every rule about legal state changes lives in
+:mod:`marketworld.control.registry`, so the same rules apply to CLI callers and
+to future scheduler workers. Routes are mounted under ``/control/runs`` and are
+kept separate from the participant protocol.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, HTTPException, Query, Response, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from marketworld.control.registry import (
+    ACTIONS,
+    ControlError,
+    InvalidRequest,
+    RequestConflict,
+    RunEvent,
+    RunNotFound,
+    RunRecord,
+    RunRegistry,
+    RunState,
+    UnknownTransition,
+)
+
+TransitionAction = Literal["start", "pause", "resume", "cancel", "complete", "fail"]
+
+_ERROR_STATUS: tuple[tuple[type[ControlError], int], ...] = (
+    (RunNotFound, status.HTTP_404_NOT_FOUND),
+    (RequestConflict, status.HTTP_409_CONFLICT),
+    (UnknownTransition, status.HTTP_409_CONFLICT),
+    (InvalidRequest, status.HTTP_400_BAD_REQUEST),
+)
+
+
+def _isoformat(value: float | None) -> str | None:
+    if value is None:
+        return None
+    return datetime.fromtimestamp(value, UTC).isoformat()
+
+
+class CreateRunRequest(BaseModel):
+    """One idempotent request to register an experiment run."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    request_id: str = Field(min_length=1, max_length=128)
+    config: dict[str, Any]
+    label: str | None = Field(default=None, max_length=200)
+    seed: int | None = None
+
+
+class TransitionRequest(BaseModel):
+    """One guarded lifecycle action."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    action: TransitionAction
+
+
+class RunView(BaseModel):
+    """Persisted control metadata for one run."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    run_id: str
+    request_id: str
+    label: str | None
+    seed: int | None
+    state: str
+    config: dict[str, Any]
+    config_fingerprint: str
+    workspace: str
+    owner_pid: int | None
+    created_at: str
+    updated_at: str
+    started_at: str | None
+    finished_at: str | None
+    heartbeat_at: str | None
+    failure_code: str | None
+
+    @classmethod
+    def from_record(cls, record: RunRecord) -> RunView:
+        return cls(
+            run_id=record.run_id,
+            request_id=record.request_id,
+            label=record.label,
+            seed=record.seed,
+            state=record.state.value,
+            config=record.config,
+            config_fingerprint=record.config_fingerprint,
+            workspace=record.workspace,
+            owner_pid=record.owner_pid,
+            created_at=_isoformat(record.created_at) or "",
+            updated_at=_isoformat(record.updated_at) or "",
+            started_at=_isoformat(record.started_at),
+            finished_at=_isoformat(record.finished_at),
+            heartbeat_at=_isoformat(record.heartbeat_at),
+            failure_code=record.failure_code,
+        )
+
+
+class RunEventView(BaseModel):
+    """One append-only registry event."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sequence: int
+    kind: str
+    at: str
+    detail: dict[str, Any]
+
+    @classmethod
+    def from_event(cls, event: RunEvent) -> RunEventView:
+        return cls(
+            sequence=event.sequence,
+            kind=event.kind,
+            at=_isoformat(event.at) or "",
+            detail=event.detail,
+        )
+
+
+def _translate(exc: ControlError) -> HTTPException:
+    for error_type, code in _ERROR_STATUS:
+        if isinstance(exc, error_type):
+            return HTTPException(status_code=code, detail=str(exc))
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+def build_control_router(registry: RunRegistry) -> APIRouter:
+    """Build the control router bound to one registry instance."""
+    router = APIRouter(prefix="/control/runs", tags=["control"])
+
+    @router.post(
+        "",
+        response_model=RunView,
+        status_code=status.HTTP_201_CREATED,
+        summary="Register a run (idempotent on request_id)",
+    )
+    def create_run(payload: CreateRunRequest, response: Response) -> RunView:
+        already_known = registry.get_by_request(payload.request_id) is not None
+        try:
+            record = registry.create(
+                request_id=payload.request_id,
+                config=payload.config,
+                label=payload.label,
+                seed=payload.seed,
+            )
+        except ControlError as exc:
+            raise _translate(exc) from exc
+        if already_known:
+            response.status_code = status.HTTP_200_OK
+        return RunView.from_record(record)
+
+    @router.get("", response_model=list[RunView], summary="List runs, newest first")
+    def list_runs(
+        state: Annotated[list[RunState] | None, Query()] = None,
+        limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    ) -> list[RunView]:
+        try:
+            states = None if state is None else frozenset(state)
+            records = registry.list_runs(states=states, limit=limit)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+        return [RunView.from_record(record) for record in records]
+
+    @router.get("/summary", response_model=dict[str, int], summary="Run counts per state")
+    def summarize() -> dict[str, int]:
+        return registry.counts()
+
+    @router.get("/{run_id}", response_model=RunView, summary="Read one run")
+    def get_run(run_id: str) -> RunView:
+        try:
+            return RunView.from_record(registry.get(run_id))
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/events",
+        response_model=list[RunEventView],
+        summary="Read the run event log",
+    )
+    def get_events(run_id: str) -> list[RunEventView]:
+        try:
+            registry.get(run_id)
+            events = registry.events(run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+        return [RunEventView.from_event(event) for event in events]
+
+    @router.post(
+        "/{run_id}/actions",
+        response_model=RunView,
+        summary="Apply one guarded lifecycle action",
+    )
+    def apply_action(run_id: str, payload: TransitionRequest) -> RunView:
+        if payload.action not in ACTIONS:
+            raise HTTPException(status_code=400, detail=f"unknown action: {payload.action}")
+        try:
+            record = registry.transition(run_id, payload.action)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+        return RunView.from_record(record)
+
+    return router
