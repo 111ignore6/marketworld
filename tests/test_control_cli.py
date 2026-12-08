@@ -130,14 +130,19 @@ def test_supervise_runs_the_queue_to_completion(
     assert stored["state"] == "completed"
 
 
-def test_supervise_without_a_command_is_rejected(
+def test_supervise_without_a_command_fails_the_run_not_the_loop(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _run(capsys, *_root_argument(tmp_path), "create", "--request-id", "req-1")
+    root = _root_argument(tmp_path)
+    created = _run(capsys, *root, "create", "--request-id", "req-1")[1]
 
-    code = main([*_root_argument(tmp_path), "supervise", "--until-idle"])
+    code = main([*root, "supervise", "--until-idle", "--timeout", "60"])
+    capsys.readouterr()
 
-    assert code == 2
+    assert code == 0
+    failed = _run(capsys, *root, "show", created["run_id"])[1]
+    assert failed["state"] == "failed"
+    assert failed["failure_code"] == "worker_spec_invalid"
 
 
 def test_status_summarises_the_control_root(
@@ -179,3 +184,43 @@ def test_status_reports_a_tampered_chain(
     assert status["audit"]["intact"] is False
     assert "sequence" in status["audit"]["error"]
     assert created["run_id"]
+
+
+def test_supervise_runs_the_per_run_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _root_argument(tmp_path)
+    command = [sys.executable, "-c", "print('worker ran')"]
+    created = _run(
+        capsys, *root, "create", "--request-id", "req-1",
+        "--config", json.dumps({"command": command}),
+    )[1]
+
+    code = main([
+        *root, "supervise", "--max-parallel", "1", "--until-idle", "--timeout", "60",
+    ])
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["drained"] is True
+    listing = _run(capsys, *root, "show", created["run_id"])[1]
+    assert listing["state"] == "completed"
+
+
+def test_a_run_without_any_command_fails_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _root_argument(tmp_path)
+    good = [sys.executable, "-c", "print('ok')"]
+    first = _run(
+        capsys, *root, "create", "--request-id", "good",
+        "--config", json.dumps({"command": good}),
+    )[1]
+    second = _run(capsys, *root, "create", "--request-id", "no-command")[1]
+
+    assert main([*root, "supervise", "--until-idle", "--timeout", "60"]) == 0
+    capsys.readouterr()
+
+    assert _run(capsys, *root, "show", first["run_id"])[1]["state"] == "completed"
+    failed = _run(capsys, *root, "show", second["run_id"])[1]
+    assert failed["state"] == "failed"
+    assert failed["failure_code"] == "worker_spec_invalid"

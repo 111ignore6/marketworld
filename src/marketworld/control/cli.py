@@ -65,17 +65,30 @@ def _load_config(document: str | None, path: str | None) -> dict[str, Any]:
     return payload
 
 
-def _worker_spec(command: str | None) -> Callable[[RunRecord], WorkerSpec] | None:
-    if command is None:
-        return None
-    parts = tuple(shlex.split(command, posix=os.name != "nt"))
-    if not parts:
-        raise SystemExit("--worker-command must contain at least one token")
+def _worker_spec(command: str | None) -> Callable[[RunRecord], WorkerSpec]:
+    """Resolve the command for each run: per-run config first, then --worker-command.
+
+    Without either, the run fails on its own with ``worker_spec_invalid`` instead of
+    the supervisor refusing to start, so one misconfigured run cannot block the rest.
+    """
+    parts: tuple[str, ...] | None = None
+    if command is not None:
+        parts = tuple(shlex.split(command, posix=os.name != "nt"))
+        if not parts:
+            raise SystemExit("--worker-command must contain at least one token")
 
     def spec_for(record: RunRecord) -> WorkerSpec:
         configured = record.config.get("command")
-        if isinstance(configured, list) and all(isinstance(item, str) for item in configured):
+        if (
+            isinstance(configured, list) and configured
+            and all(isinstance(item, str) for item in configured)
+        ):
             return WorkerSpec(command=tuple(configured))
+        if parts is None:
+            raise WorkerError(
+                f"run {record.run_id} has no command; "
+                "set config.command or pass --worker-command"
+            )
         return WorkerSpec(command=parts)
 
     return spec_for
@@ -305,8 +318,6 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
 
     if arguments.command == "supervise":
         spec_for = _worker_spec(arguments.worker_command)
-        if spec_for is None:
-            raise WorkerError("supervise requires --worker-command or a command in each run config")
         supervisor = Supervisor(registry, spec_for=spec_for, max_parallel=arguments.max_parallel)
         try:
             if arguments.until_idle:
