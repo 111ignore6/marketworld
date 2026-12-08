@@ -171,6 +171,32 @@ this local one; the crossing point there is closer to 370,000 actions.
   orders cost a fraction of this; the fitted 2.40 KB/action is specific to
   `resting`.
 
+## Shape of the curve: two climbs, and the second one is higher
+
+Sampling RSS every 200 ms through a 100,000-action `resting` run (47.4 s, peak
+270.6 MB) shows the shape rather than just the maximum, in twenty equal time
+buckets:
+
+```
+ 41  54  72  83 100 114 126 137 157 171 187 197 | 125 115 | 142 172 196 223 245 271
+ |----------------- write phase ----------------|  release  |----- replay/verify -----|
+```
+
+The write phase climbs steadily to 197 MB, everything is then released down to
+115 MB, and the final replay/verification phase climbs again to 271 MB - higher
+than the write phase that preceded it.
+
+Two consequences for anyone attempting the memory reduction:
+
+- Optimising the write path alone cannot reach a 1 GiB budget at a million
+  actions, because the peak is set by the replay phase, not by the writer.
+- The replay phase builds the whole state to compare it, so it is O(actions) by
+  construction. Bringing it inside a budget means making verification streaming
+  or block-wise, which is a different change from shrinking the order book.
+
+This is consistent with the pilot's stage table, where `verify-*` peaks at
+1.42 GiB while nothing is being written.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
