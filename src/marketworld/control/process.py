@@ -35,6 +35,18 @@ class ProcessControlError(RuntimeError):
 # -- Windows ------------------------------------------------------------------
 
 
+def _windows_pairs_stub() -> list[tuple[int, int]]:
+    raise ProcessControlError("Windows process enumeration is unavailable on this platform")
+
+
+def _windows_call_stub(pid: int, name: str) -> None:
+    raise ProcessControlError("Windows process control is unavailable on this platform")
+
+
+_windows_pairs = _windows_pairs_stub
+_windows_call = _windows_call_stub
+
+
 if sys.platform == "win32":  # pragma: no branch - platform split
     class _ProcessEntry32(ctypes.Structure):
         _fields_ = [

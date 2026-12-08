@@ -149,6 +149,21 @@ writing into its workspace.
 These numbers are observation, not enforcement — nothing here throttles or kills
 a worker, and no CPU, memory or disk quota exists yet.
 
+## 6c. Platform notes for reviewers
+
+`process.py` and `resources.py` branch on `sys.platform`, and a type check only
+sees one platform at a time. Run both before pushing:
+
+```bash
+python -m mypy --platform linux src/marketworld/control
+python -m mypy --platform win32 src/marketworld/control
+```
+
+Linux CPU time comes from `/proc/<pid>/schedstat` (nanoseconds) and RSS from
+`/proc/<pid>/stat` pages times `mmap.PAGESIZE`; Windows uses
+`GetProcessTimes` / `GetProcessMemoryInfo` with explicit ctypes prototypes,
+because the default restype truncates 64-bit handles.
+
 ## 7. CLI
 
 `marketworld-control` mirrors the HTTP surface and prints JSON:

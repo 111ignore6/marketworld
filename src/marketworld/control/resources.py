@@ -13,7 +13,7 @@ pauses or kills a worker.
 from __future__ import annotations
 
 import ctypes
-import os
+import mmap
 import sys
 from dataclasses import dataclass
 from typing import Final
@@ -117,34 +117,30 @@ if sys.platform == "win32":  # pragma: no branch - platform split
 
 
 def _sample_linux(pid: int) -> ResourceSample | None:
+    """Read RSS from /proc/<pid>/stat and CPU nanoseconds from /proc/<pid>/schedstat."""
     try:
         with open(f"/proc/{pid}/stat", "rb") as handle:
             fields = handle.read().split()
         if len(fields) < 24:
             return None
-        user = float(fields[13])
-        kernel = float(fields[14])
-        ticks = os.sysconf("SC_CLK_TCK")  # type: ignore[attr-defined]
-        page_size = os.sysconf("SC_PAGE_SIZE")  # type: ignore[attr-defined]
-        rss_pages = int(fields[23])
-        return ResourceSample(
-            pid=pid,
-            rss_bytes=rss_pages * page_size,
-            cpu_seconds=(user + kernel) / ticks,
-        )
+        rss_bytes = int(fields[23]) * mmap.PAGESIZE
+        with open(f"/proc/{pid}/schedstat", "rb") as handle:
+            cpu_nanoseconds = int(handle.read().split()[0])
     except (OSError, ValueError, IndexError):
         return None
+    return ResourceSample(
+        pid=pid, rss_bytes=rss_bytes, cpu_seconds=cpu_nanoseconds / 1_000_000_000.0,
+    )
 
 
 def sample_tree(pid: int) -> ResourceSample | None:
     """Sum one sample over ``pid`` and every live descendant."""
     from marketworld.control.process import process_tree
 
-    targets = process_tree(pid)
     total_rss = 0
     total_cpu = 0.0
     measured = False
-    for target in targets:
+    for target in process_tree(pid):
         sample = sample_process(target)
         if sample is None:
             continue
