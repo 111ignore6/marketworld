@@ -164,6 +164,41 @@ Linux CPU time comes from `/proc/<pid>/schedstat` (nanoseconds) and RSS from
 `GetProcessTimes` / `GetProcessMemoryInfo` with explicit ctypes prototypes,
 because the default restype truncates 64-bit handles.
 
+## 6d. HTTP walkthrough (verified)
+
+The transcript below was produced against a live uvicorn server started as
+
+```python
+create_app(RunManager(), control_root=Path(".../control"), control_operator_token="http-token-0123456789")
+```
+
+```bash
+H='Authorization: Bearer http-token-0123456789'; B=http://127.0.0.1:18099
+
+curl -s -o /dev/null -w "%{http_code}
+" $B/control/runs                       # 401
+curl -s -o /dev/null -w "%{http_code}
+" -H "Authorization: Bearer nope" $B/control/runs   # 401
+curl -s -H "$H" $B/control/runs                                                  # []
+
+curl -s -X POST -H "$H" -H "Content-Type: application/json"   -d '{"request_id":"http-demo","config":{"seed":7}}' $B/control/runs
+# {"run_id":"run-f7a9...","state":"queued","config":{"seed":7}, ...}
+
+curl -s -X POST -H "$H" -H "Content-Type: application/json"   -d '{"action":"start"}' $B/control/runs/run-f7a9.../actions
+# {"state":"running","owner_pid":null, ...}
+
+curl -s -o /dev/null -w "%{http_code}
+" -X POST -H "$H"   -H "Content-Type: application/json" -d '{"action":"resume"}'   $B/control/runs/run-f7a9.../actions                                            # 409
+curl -s -H "$H" $B/control/runs/run-f7a9.../events                              # created, transition:start
+curl -s -H "$H" $B/control/runs/summary                                         # {"running":1}
+curl -s -o /dev/null -w "%{http_code}
+" -H "$H" $B/control/runs/run-absent    # 404
+```
+
+Lifecycle actions go to `POST /runs/{id}/actions`, not to a `/transition`
+sub-route; an illegal action answers 409 and an unknown run 404, so a client can
+tell "wrong order" from "wrong id" without parsing the message.
+
 ## 7. CLI
 
 `marketworld-control` mirrors the HTTP surface and prints JSON:
