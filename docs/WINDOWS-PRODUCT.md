@@ -1,0 +1,88 @@
+# Running MarketWorld on Windows
+
+This is the operator view: what to install, how to check the installation, and
+what the current build does and does not do. The certification work happens in
+CI on dedicated runners; this page is about a machine a person sits in front of.
+
+## Requirements
+
+| Requirement | Version | Why |
+|---|---|---|
+| Windows | 10 or 11, 64-bit | The supported operator platform |
+| Python | 3.12 or newer | Declared in `pyproject.toml` |
+| Free disk | 2 GiB minimum for experiments; much more for certification | A 100k-action run needs tens of MiB; a 1M run needs hundreds |
+| SQLite | 3.35 or newer (bundled with Python 3.12+) | WAL plus JSON functions |
+
+Optional: the `storage-next` extra (`zstandard`, `lz4`) is required by the V14
+layout pair. `marketworld-doctor` reports it as a warning, not a failure, because
+experiments run without it.
+
+## Install and verify
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e ".[storage-next]"
+marketworld-doctor
+```
+
+`marketworld-doctor` prints one line per check and exits `0` only when every
+required check passes. `--json` gives the same data for scripts; `--data-root`
+and `--control-root` point it at other locations.
+
+```
+[ok  ] python: 3.14.4 (requires >= 3.12)
+[ok  ] packages: required packages import cleanly
+[ok  ] codecs: optional storage codecs available
+[ok  ] sqlite: 3.50.4 (requires >= 3.35)
+[ok  ] data: data is writable
+[ok  ] space: 82512 MiB free in data
+[ok  ] control: data\control: {}
+```
+
+Exit `2` means the doctor itself could not run; treat that as "unknown", not
+"healthy".
+
+## Run one experiment
+
+```powershell
+marketworld-benchmark --pairs 10000 --workload matched --database run.sqlite3 --json-output report.json
+```
+
+The report carries the timing, storage and verification sections; `--workload`
+selects the market shape. This is the same entry point the control plane uses as
+a worker in its integration test.
+
+## Run several experiments
+
+```powershell
+marketworld-control --root data/control create --request-id exp-1 --config-file exp-1.json
+marketworld-control --root data/control supervise --max-parallel 2
+marketworld-control --root data/control list
+marketworld-control --root data/control status
+```
+
+Each run gets its own workspace, environment allowlist, workspace lock and
+artifact manifest; the supervisor bounds parallelism, heartbeats, records peak
+RSS and CPU per run in the audit chain, and acts on the whole process tree when a
+run is paused or cancelled.
+
+To expose the same control plane from the application instead:
+
+```python
+create_app(RunManager(), control_root=Path("data/control"), control_operator_token="<32+ chars>")
+```
+
+## What this build does not do yet
+
+- No installer or signed binary. Installation is a virtual environment and
+  `pip install`; there is no MSI, no updater, no service registration.
+- No CPU, memory or disk quotas. The only resource gate is a free-space
+  preflight before a run starts.
+- No OS-level sandbox. Run isolation is a separate process with its own workspace
+  and environment, which is not the same thing.
+- No multi-user support. The control plane assumes one operator on one machine;
+  the optional bearer token is the only access control and there is no TLS.
+- Certification runs are not driven from a desktop session. They run in CI on
+  GitHub-hosted runners, because the screen and the million-action matrix need a
+  clean, reproducible machine.

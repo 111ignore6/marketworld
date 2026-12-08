@@ -1,0 +1,127 @@
+"""The doctor: does this installation actually work?"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from marketworld.control.registry import RunRegistry
+from marketworld.doctor import (
+    CheckResult,
+    check_control_root,
+    check_writable_directory,
+    main,
+    run_checks,
+    summarise,
+)
+
+
+def test_every_required_check_passes(tmp_path: Path) -> None:
+    results = run_checks(data_root=tmp_path / "data", min_free_bytes=1024 * 1024)
+
+    failures = [result for result in results if result.status == "fail"]
+    assert failures == []
+    assert summarise(results)["ok"] is True
+    assert {result.name for result in results} == {
+        "python", "packages", "codecs", "sqlite", "data", "space",
+    }
+
+
+def test_a_file_where_the_data_directory_should_be_fails(tmp_path: Path) -> None:
+    blocked = tmp_path / "not-a-directory"
+    blocked.write_text("occupied", encoding="utf-8")
+
+    results = run_checks(data_root=blocked, min_free_bytes=1024)
+    statuses = {result.name: result.status for result in results}
+
+    assert statuses["data"] == "fail"
+    assert statuses["space"] == "fail"
+    assert summarise(results)["ok"] is False
+
+
+def test_insufficient_space_fails(tmp_path: Path) -> None:
+    results = run_checks(data_root=tmp_path / "data", min_free_bytes=1 << 60)
+
+    space = [result for result in results if result.name == "space"]
+    assert space and space[0].status == "fail"
+    assert "required" in space[0].detail
+
+
+def test_a_writable_directory_is_created(tmp_path: Path) -> None:
+    target = tmp_path / "nested" / "data"
+
+    result = check_writable_directory(target)
+
+    assert result.status == "ok"
+    assert target.is_dir()
+
+
+def test_control_root_reports_a_healthy_registry(tmp_path: Path) -> None:
+    root = tmp_path / "control"
+    RunRegistry(root).close()
+
+    result = check_control_root(root)
+
+    assert result.status == "ok"
+    assert str(root) in result.detail
+
+
+def test_control_root_reports_a_broken_chain(tmp_path: Path) -> None:
+    root = tmp_path / "control"
+    registry = RunRegistry(root)
+    registry.create(request_id="req-1", config={})
+    registry.close()
+    connection = sqlite3.connect(root / "control.sqlite3")
+    try:
+        connection.execute("UPDATE run_events SET kind = 'forged' WHERE sequence = 1")
+        connection.commit()
+    finally:
+        connection.close()
+
+    result = check_control_root(root)
+
+    assert result.status == "fail"
+    assert "audit" in result.detail
+
+
+def test_json_output_is_complete(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = main(["--json", "--data-root", str(tmp_path / "data"), "--min-free-mib", "1"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert payload["ok"] is True
+    assert payload["failures"] == 0
+    assert isinstance(payload["checks"], list)
+    assert {item["status"] for item in payload["checks"]} <= {"ok", "warn"}
+
+
+def test_human_output_names_the_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["--data-root", str(tmp_path / "data")]) == 0
+
+    output = capsys.readouterr().out
+    assert "usable" in output
+    assert "[ok  ] python" in output
+
+
+def test_a_negative_budget_is_rejected(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--min-free-mib", "0"]) == 2
+    assert "must be positive" in capsys.readouterr().err
+
+
+def test_summary_counts_warnings(tmp_path: Path) -> None:
+    results = [
+        CheckResult("a", "ok", "fine"),
+        CheckResult("b", "warn", "optional"),
+        CheckResult("c", "fail", "broken"),
+    ]
+
+    summary = summarise(results)
+
+    assert summary["ok"] is False
+    assert summary["failures"] == 1
+    assert summary["warnings"] == 1
