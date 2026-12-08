@@ -80,7 +80,9 @@ ACTIVE_STATES: Final[frozenset[RunState]] = frozenset(
 ACTION_TRANSITIONS: Final[dict[str, dict[RunState, RunState]]] = {
     "start": {RunState.QUEUED: RunState.RUNNING},
     "pause": {RunState.RUNNING: RunState.PAUSED},
-    "resume": {RunState.PAUSED: RunState.RUNNING, RunState.INTERRUPTED: RunState.RUNNING},
+    # An interrupted run has no process left, so resuming it must return it to
+    # the queue; RUNNING would claim a worker that does not exist.
+    "resume": {RunState.PAUSED: RunState.RUNNING, RunState.INTERRUPTED: RunState.QUEUED},
     "cancel": {
         RunState.QUEUED: RunState.CANCELLED,
         RunState.RUNNING: RunState.CANCELLED,

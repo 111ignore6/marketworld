@@ -237,8 +237,11 @@ def test_interrupted_run_can_resume_or_cancel(registry: RunRegistry, clock: Fake
     clock.advance(120)
     registry.recover(stale_after_seconds=60)
 
+    # Resuming an interrupted run returns it to the queue: its worker is gone, so
+    # RUNNING would describe a process that does not exist.
     resumed = registry.transition(run_id, "resume")
-    assert resumed.state is RunState.RUNNING
+    assert resumed.state is RunState.QUEUED
+    assert registry.transition(run_id, "cancel").state is RunState.CANCELLED
 
 
 def test_list_filters_states_and_respects_limit(registry: RunRegistry) -> None:

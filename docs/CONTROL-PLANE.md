@@ -29,7 +29,7 @@ queued ──start──▶ running ──pause──▶ paused
   └─cancel────▶ cancelled
 
 paused ─resume─▶ running
-interrupted ─resume─▶ running   (set by recovery, see §5)
+interrupted ─resume─▶ queued    (set by recovery; a supervisor relaunches it)
 interrupted ─cancel─▶ cancelled
 ```
 
