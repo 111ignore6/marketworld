@@ -8,10 +8,12 @@ kept separate from the participant protocol.
 
 from __future__ import annotations
 
+import hmac
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -36,6 +38,7 @@ from marketworld.control.registry import (
 )
 
 TransitionAction = Literal["start", "pause", "resume", "cancel", "complete", "fail"]
+MIN_OPERATOR_TOKEN_LENGTH = 16
 
 _ERROR_STATUS: tuple[tuple[type[ControlError], int], ...] = (
     (RunNotFound, status.HTTP_404_NOT_FOUND),
@@ -139,11 +142,46 @@ def _translate(exc: ControlError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
+def operator_guard(token: str) -> Callable[..., None]:
+    """Build a dependency that requires the exact operator bearer token."""
+
+    def require_operator(
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> None:
+        if authorization is None or not authorization.startswith("Bearer "):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="operator bearer token required",
+            )
+        presented = authorization.removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(presented, token):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="operator bearer token is invalid",
+            )
+
+    return require_operator
+
+
 def build_control_router(
-    registry: RunRegistry, *, artifacts: ArtifactManager | None = None
+    registry: RunRegistry,
+    *,
+    artifacts: ArtifactManager | None = None,
+    operator_token: str | None = None,
 ) -> APIRouter:
-    """Build the control router bound to one registry instance."""
-    router = APIRouter(prefix="/control/runs", tags=["control"])
+    """Build the control router bound to one registry instance.
+
+    Without ``operator_token`` the router assumes a trusted local operator, which
+    matches the loopback Preview today. Supplying a token makes every route
+    require ``Authorization: Bearer <token>``; tokens shorter than
+    ``MIN_OPERATOR_TOKEN_LENGTH`` are rejected instead of accepted quietly.
+    """
+    dependencies = []
+    if operator_token is not None:
+        if len(operator_token) < MIN_OPERATOR_TOKEN_LENGTH:
+            raise ValueError("operator token must be at least 16 characters")
+        dependencies.append(Depends(operator_guard(operator_token)))
+    router = APIRouter(prefix="/control/runs", tags=["control"], dependencies=dependencies)
     manager = artifacts or ArtifactManager(registry)
 
     @router.post(
