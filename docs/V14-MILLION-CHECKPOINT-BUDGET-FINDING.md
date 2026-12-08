@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08
 **Scope:** `generate-v8` stage of `v14_layout_million_certification`
-**Status:** measured; the local 300k reproduction is still running at the time of writing
+**Status:** confirmed by local reproduction at 300k actions with the exact exception and traceback
 
 ## Finding
 
@@ -43,7 +43,7 @@ Linear projection from the two measured points:
 |---|---|---|
 | 100,000 actions (measured) | 46.8 MB | fits |
 | 143,521 actions (computed) | 67,108,880 B | first count that exceeds the budget |
-| 300,000 actions (computed) | 140.3 MB | 2.1x over |
+| 300,000 actions (measured) | over the limit | stage failed |
 | 1,000,000 actions (pilot) | 467.6 MB | 7.0x over |
 
 ### 4. Why this reproduces the observed timing
@@ -73,6 +73,18 @@ Take **B**, and record the measured limit as a property of the default layout:
 
 This does not relax durability, evidence or resource gates. It stops a format limit from being reported as an unexplained worker crash.
 
-## Open evidence
+## Local confirmation
 
-The local 300k `resting` run (`D:\aiuser\_mwlab\genv8-300k`) is the direct reproduction: at 300k the checkpoint must exceed 64 MiB and the stage must fail with the budget error. Its result will be appended here when it finishes.
+The 300k `resting` reproduction (`D:iuser\_mwlab\genv8-300k`, same Windows code path) wrote every action, deferred its automatic checkpoint with the warning `automatic checkpoint deferred`, and then failed at the explicit checkpoint:
+
+```
+File "src\marketworlduns\checkpoint.py", line 1137, in _checkpoint_json_size
+    raise CheckpointError(
+        "checkpoint exceeds the uncompressed size budget"
+    )
+marketworld.runs.checkpoint.CheckpointError: checkpoint exceeds the uncompressed size budget
+```
+
+`_maybe_checkpoint_after_advance` treats a `CheckpointError` as a deferrable condition and only logs it, so the automatic path is silent apart from that warning. The explicit `manager.checkpoint_run` in `_generate_reference` propagates it, `_worker` catches it as `BaseException`, writes the sanitised failure record (`OtherError`) and exits 1. In CI the worker's stderr is `subprocess.DEVNULL`, so the warning and the traceback never reach the log.
+
+The chain is therefore closed end to end: 100k passes, 300k fails at the checkpoint, 1M cannot get past it, and the only visible symptom in CI is an opaque `OtherError`.
