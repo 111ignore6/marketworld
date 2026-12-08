@@ -974,14 +974,17 @@ def test_million_workflow_pins_current_screen_artifact_and_filename() -> None:
     workflow = Path(".github/workflows/v14-layout-million-certification.yml").read_text(
         encoding="utf-8"
     )
-    assert "SCREEN_SHA: 53a8d68db6439c9acf190673758ed698596e6011" in workflow
-    assert "run-id: 47784325089" in workflow
-    assert "EXPECTED_RUN_ID: \"47784325089\"" in workflow
-    assert "EXPECTED_ARTIFACT_ID: \"16058775142\"" in workflow
-    assert (
-        "EXPECTED_ARTIFACT_DIGEST: sha256:"
-        "caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627"
-    ) in workflow
+    from marketworld.benchmarks.v14_layout_million_certification import SCREEN_PROOF
+
+    # Derived, not frozen: the workflow and the certifier are two places that must
+    # hold the same pin, and a hardcoded copy here only drifts from both.
+    assert f"SCREEN_SHA: {SCREEN_PROOF['benchmark_source_sha']}" in workflow
+    assert f"run-id: {SCREEN_PROOF['run_id']}" in workflow
+    assert f'EXPECTED_RUN_ID: "{SCREEN_PROOF["run_id"]}"' in workflow
+    assert f'EXPECTED_ARTIFACT_ID: "{SCREEN_PROOF["artifact_id"]}"' in workflow
+    assert f'EXPECTED_SCREEN_SHA: {SCREEN_PROOF["benchmark_source_sha"]}' in workflow
+    assert f'EXPECTED_SUMMARY_SHA256: {SCREEN_PROOF["summary_sha256"]}' in workflow
+    assert f"EXPECTED_ARTIFACT_DIGEST: {SCREEN_PROOF['artifact_digest']}" in workflow
     assert (
         "SUMMARY: ${{ runner.temp }}/pinned-v14-layout-screen/"
         "marketworld-v14-layout-summary.json"
@@ -1225,3 +1228,31 @@ def test_workflow_uploads_failure_diagnostics_outside_acceptance_artifacts() -> 
     assert "attempt-${{ github.run_attempt }}" in workflow[attest : attest + 150]
     assert "v14-layout-million/*-failure.json" in workflow[attest : attest + 280]
     assert "pattern: v14-layout-million-*" in workflow[attest:]
+
+
+def test_gate_failure_description_names_the_gates() -> None:
+    from marketworld.benchmarks.v14_layout_million_certification import (
+        describe_gate_failures,
+    )
+
+    described = describe_gate_failures(
+        {
+            "certification_status": "failed",
+            "gates": {"v14-default_peak_rss_le_1gb": False, "chain_ok": True},
+            "max_stage_peak_rss_bytes": 2775080960,
+        },
+        {"v14-default_peak_rss_le_1gb", "chain_ok", "workspace_ok"},
+    )
+
+    assert "failed gates: v14-default_peak_rss_le_1gb" in described
+    assert "missing gates: workspace_ok" in described
+    assert "2775080960" in described
+    assert "chain_ok" not in described.split("failed gates:")[1].split(";")[0]
+
+
+def test_gate_failure_description_handles_an_empty_gate_map() -> None:
+    from marketworld.benchmarks.v14_layout_million_certification import (
+        describe_gate_failures,
+    )
+
+    assert describe_gate_failures({"gates": {}}, {"a"}) == "no gates recorded"
