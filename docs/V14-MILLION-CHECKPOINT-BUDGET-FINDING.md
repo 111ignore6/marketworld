@@ -54,6 +54,10 @@ Linear projection from the two measured points:
 
 The completed million runs used the `matched` workload: 500,000 pairs with 500,000 fills, so filled orders leave the book and the live state stays small. `resting` keeps every order open, so live state grows with the full action count. This is the first million-scale attempt at `resting`.
 
+## The same limit applies to the candidate arms
+
+`_run_online_arm` also calls `manager.checkpoint_run`, so the **default** V14 arm hits the same budget at 1M `resting`. Recovery replays the journal (`recover_hybrid`), so a missing checkpoint does not invalidate the arm; the fix therefore records `checkpoint_skipped` there too. The Lab arm keeps its own compact checkpoint codec and is unaffected in principle, which is exactly the property this comparison is meant to measure.
+
 ## Options
 
 | Option | What changes | Cost / risk |
@@ -78,7 +82,8 @@ This does not relax durability, evidence or resource gates. It stops a format li
 The 300k `resting` reproduction (`D:iuser\_mwlab\genv8-300k`, same Windows code path) wrote every action, deferred its automatic checkpoint with the warning `automatic checkpoint deferred`, and then failed at the explicit checkpoint:
 
 ```
-File "src\marketworlduns\checkpoint.py", line 1137, in _checkpoint_json_size
+File "src\marketworld
+uns\checkpoint.py", line 1137, in _checkpoint_json_size
     raise CheckpointError(
         "checkpoint exceeds the uncompressed size budget"
     )

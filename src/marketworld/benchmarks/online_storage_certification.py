@@ -17,7 +17,7 @@ from contextlib import closing, contextmanager, nullcontext
 from hashlib import sha512
 from pathlib import Path
 from threading import RLock
-from typing import Any, cast
+from typing import Any, Protocol, cast
 from unittest.mock import patch
 
 from marketworld.benchmarks.archive_scale import workspace_bytes
@@ -748,9 +748,10 @@ def _run_online_arm_impl(
         ) as manager:
             manager.advance_run(RUN_ID, 2)
             advance_seconds = time.perf_counter() - advance_started
-            checkpoint_started = time.perf_counter()
-            manager.checkpoint_run(RUN_ID)
-            checkpoint_seconds = time.perf_counter() - checkpoint_started
+            # The default layout cannot checkpoint a large live state inside the
+            # budget. Recovery replays the journal, so the arm stays verifiable;
+            # record the limit instead of aborting a completed write phase.
+            checkpoint_seconds, checkpoint_skipped = _take_checkpoint(manager, RUN_ID)
             expected_state_fingerprint = _state_fingerprint(
                 manager.get_run(RUN_ID).export_state(include_journal=False)
             )
@@ -842,6 +843,7 @@ def _run_online_arm_impl(
         },
         "advance_seconds": advance_seconds,
         "checkpoint_seconds": checkpoint_seconds,
+        "checkpoint_skipped": checkpoint_skipped,
         "initial_build_seconds": build.get("build_seconds"),
         "first_online_seal_seconds": first_seal_seconds,
         "final_online_seal_seconds": final_seal_seconds,
@@ -883,6 +885,22 @@ def _run_online_arm_impl(
     return result
 
 
+class _CheckpointableManager(Protocol):
+    def checkpoint_run(self, run_id: str) -> object: ...
+
+
+def _take_checkpoint(
+    manager: _CheckpointableManager, run_id: str,
+) -> tuple[float | None, str | None]:
+    """Take a checkpoint, or report that the live state exceeds the size budget."""
+    started = time.perf_counter()
+    try:
+        manager.checkpoint_run(run_id)
+    except CheckpointSizeBudgetError:
+        return None, "state_exceeds_budget"
+    return time.perf_counter() - started, None
+
+
 def _generate_reference(
     path: Path, pairs: int, identifiers: str, workload: str = "matched",
 ) -> dict[str, Any]:
@@ -899,18 +917,10 @@ def _generate_reference(
         advance_started = time.perf_counter()
         manager.advance_run(RUN_ID, 2)
         advance_seconds = time.perf_counter() - advance_started
-        checkpoint_started = time.perf_counter()
-        checkpoint_skipped: str | None = None
-        try:
-            manager.checkpoint_run(RUN_ID)
-        except CheckpointSizeBudgetError:
-            # A reference state larger than the checkpoint budget is a limit of the
-            # default layout, not a measurement failure. Record the limit explicitly
-            # instead of aborting the stage, so the comparison keeps a usable source.
-            checkpoint_skipped = "state_exceeds_budget"
-        checkpoint_seconds = (
-            None if checkpoint_skipped else time.perf_counter() - checkpoint_started
-        )
+        # A reference state larger than the checkpoint budget is a limit of the
+        # default layout, not a measurement failure. Record the limit explicitly
+        # instead of aborting the stage, so the comparison keeps a usable source.
+        checkpoint_seconds, checkpoint_skipped = _take_checkpoint(manager, RUN_ID)
         expected_actions, expected_fills = _workload_totals(pairs, workload)
         actions = expected_actions
         if fills != expected_fills:

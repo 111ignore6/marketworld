@@ -56,3 +56,35 @@ def test_other_checkpoint_errors_still_abort_the_reference(tmp_path: Path) -> No
     with patch.object(RunManager, "checkpoint_run", broken):
         with pytest.raises(CheckpointError):
             online._generate_reference(tmp_path / "v8.sqlite3", 1, "long", "resting")
+
+
+def test_take_checkpoint_records_the_budget_limit() -> None:
+    class Oversized:
+        def checkpoint_run(self, run_id: str) -> object:
+            raise CheckpointSizeBudgetError("checkpoint exceeds the uncompressed size budget")
+
+    seconds, skipped = online._take_checkpoint(Oversized(), "run-1")
+
+    assert seconds is None
+    assert skipped == "state_exceeds_budget"
+
+
+def test_take_checkpoint_measures_a_normal_checkpoint() -> None:
+    class Healthy:
+        def checkpoint_run(self, run_id: str) -> object:
+            return 1
+
+    seconds, skipped = online._take_checkpoint(Healthy(), "run-1")
+
+    assert skipped is None
+    assert isinstance(seconds, float)
+    assert seconds >= 0.0
+
+
+def test_take_checkpoint_still_raises_other_errors() -> None:
+    class Broken:
+        def checkpoint_run(self, run_id: str) -> object:
+            raise CheckpointError("ledger is missing required system accounts")
+
+    with pytest.raises(CheckpointError):
+        online._take_checkpoint(Broken(), "run-1")
