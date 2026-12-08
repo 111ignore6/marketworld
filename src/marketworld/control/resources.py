@@ -18,7 +18,8 @@ import sys
 from dataclasses import dataclass
 from typing import Final
 
-MEASUREMENT_UNIT: Final = "single-process-working-set"
+PROCESS_UNIT: Final = "single-process-working-set"
+TREE_UNIT: Final = "process-tree-working-set"
 WINDOWS_PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
 WINDOWS_FILETIME_TO_SECONDS: Final = 1e-7
 
@@ -30,10 +31,11 @@ class ResourceSample:
     pid: int
     rss_bytes: int
     cpu_seconds: float
+    unit: str = PROCESS_UNIT
 
     def as_dict(self) -> dict[str, int | float | str]:
         return {
-            "measurement_unit": MEASUREMENT_UNIT,
+            "measurement_unit": self.unit,
             "pid": self.pid,
             "rss_bytes": self.rss_bytes,
             "cpu_seconds": round(self.cpu_seconds, 6),
@@ -62,9 +64,32 @@ if sys.platform == "win32":  # pragma: no branch - platform split
         ticks = (int(value.high) << 32) | int(value.low)
         return float(ticks) * WINDOWS_FILETIME_TO_SECONDS
 
+    class _Win32Api:
+        """Explicit prototypes; default ctypes restypes truncate 64-bit handles."""
+
+        def __init__(self) -> None:
+            handle = ctypes.c_void_p
+            self.kernel32 = ctypes.windll.kernel32
+            self.psapi = ctypes.windll.psapi
+            self.kernel32.OpenProcess.restype = handle
+            self.kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+            self.kernel32.CloseHandle.restype = ctypes.c_int
+            self.kernel32.CloseHandle.argtypes = [handle]
+            self.kernel32.GetProcessTimes.restype = ctypes.c_int
+            self.kernel32.GetProcessTimes.argtypes = [
+                handle, ctypes.POINTER(_FileTime), ctypes.POINTER(_FileTime),
+                ctypes.POINTER(_FileTime), ctypes.POINTER(_FileTime),
+            ]
+            self.psapi.GetProcessMemoryInfo.restype = ctypes.c_int
+            self.psapi.GetProcessMemoryInfo.argtypes = [
+                handle, ctypes.POINTER(_ProcessMemoryCounters), ctypes.c_ulong,
+            ]
+
+    _WIN32 = _Win32Api()
+
     def _sample_windows(pid: int) -> ResourceSample | None:
-        kernel32 = ctypes.windll.kernel32
-        psapi = ctypes.windll.psapi
+        kernel32 = _WIN32.kernel32
+        psapi = _WIN32.psapi
         handle = kernel32.OpenProcess(
             WINDOWS_PROCESS_QUERY_LIMITED_INFORMATION | 0x0400, False, pid,
         )
@@ -111,6 +136,28 @@ def _sample_linux(pid: int) -> ResourceSample | None:
         return None
 
 
+def sample_tree(pid: int) -> ResourceSample | None:
+    """Sum one sample over ``pid`` and every live descendant."""
+    from marketworld.control.process import process_tree
+
+    targets = process_tree(pid)
+    total_rss = 0
+    total_cpu = 0.0
+    measured = False
+    for target in targets:
+        sample = sample_process(target)
+        if sample is None:
+            continue
+        measured = True
+        total_rss += sample.rss_bytes
+        total_cpu += sample.cpu_seconds
+    if not measured:
+        return None
+    return ResourceSample(
+        pid=pid, rss_bytes=total_rss, cpu_seconds=total_cpu, unit=TREE_UNIT,
+    )
+
+
 def sample_process(pid: int) -> ResourceSample | None:
     """Return one sample for ``pid``, or ``None`` when it cannot be read."""
     if not isinstance(pid, int) or pid <= 0:
@@ -135,7 +182,7 @@ class ResourceTracker:
         self.last_cpu_seconds = 0.0
 
     def sample(self) -> ResourceSample | None:
-        measured = sample_process(self._pid)
+        measured = sample_tree(self._pid)
         if measured is None:
             return None
         self._samples += 1
@@ -149,7 +196,7 @@ class ResourceTracker:
 
     def as_dict(self) -> dict[str, int | float | str]:
         return {
-            "measurement_unit": MEASUREMENT_UNIT,
+            "measurement_unit": TREE_UNIT,
             "pid": self._pid,
             "samples": self._samples,
             "peak_rss_bytes": self.peak_rss_bytes,

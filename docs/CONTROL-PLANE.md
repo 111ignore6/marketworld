@@ -137,7 +137,15 @@ The supervisor samples each running child (Windows `GetProcessMemoryInfo` /
 run finishes, appends one `resources` event to the audit chain containing
 `peak_rss_bytes`, `cpu_seconds` and `samples`.
 
-`measurement_unit` is `single-process-working-set`: one process, not its tree.
+`measurement_unit` is `process-tree-working-set`: the child plus every descendant.
+This matters because a virtual-environment `python.exe` on Windows is a launcher
+that starts a second interpreter, so a single-process view measures and pauses the
+wrong process.
+`pause` and `cancel` act on the same tree: pause suspends every descendant
+(`NtSuspendProcess` / `SIGSTOP`), resume continues them, and cancel terminates the
+tree (`taskkill /T /F` / process-group signal) so a killed run leaves no worker
+writing into its workspace.
+
 These numbers are observation, not enforcement — nothing here throttles or kills
 a worker, and no CPU, memory or disk quota exists yet.
 

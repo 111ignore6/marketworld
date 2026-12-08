@@ -30,6 +30,12 @@ from marketworld.control.isolation import (
     WorkspaceLock,
     require_free_space,
 )
+from marketworld.control.process import (
+    ProcessControlError,
+    resume_process,
+    suspend_process,
+    terminate_tree,
+)
 from marketworld.control.registry import (
     InvalidRequest,
     RunRecord,
@@ -75,6 +81,7 @@ class _ActiveWorker:
     started_at: float
     lock: WorkspaceLock
     tracker: ResourceTracker
+    suspended: bool = False
 
 
 def worker_environment(extra: Mapping[str, str]) -> dict[str, str]:
@@ -115,6 +122,13 @@ class Supervisor:
         with self._lock:
             return tuple(sorted(self._active))
 
+    @property
+    def suspended_run_ids(self) -> tuple[str, ...]:
+        with self._lock:
+            return tuple(sorted(
+                run_id for run_id, worker in self._active.items() if worker.suspended
+            ))
+
     # -- operations --------------------------------------------------------
 
     def tick(self) -> None:
@@ -122,6 +136,7 @@ class Supervisor:
         with self._lock:
             self._reap()
             self._heartbeat()
+            self._reconcile_suspension()
             self._dispatch()
 
     def run_until_idle(self, *, poll_seconds: float = 0.05, max_seconds: float = 600.0) -> bool:
@@ -225,6 +240,27 @@ class Supervisor:
             tracker=ResourceTracker(process.pid),
         )
 
+    def _reconcile_suspension(self) -> None:
+        """Make the process match the persisted state: paused means stopped."""
+        for run_id, worker in list(self._active.items()):
+            if worker.process.poll() is not None:
+                continue
+            state = self._registry.get(run_id).state
+            if state is RunState.PAUSED and not worker.suspended:
+                try:
+                    suspend_process(worker.process.pid)
+                except ProcessControlError:
+                    self._registry.transition(run_id, "fail", failure_code="suspend_failed")
+                    continue
+                worker.suspended = True
+            elif state is RunState.RUNNING and worker.suspended:
+                try:
+                    resume_process(worker.process.pid)
+                except ProcessControlError:
+                    self._registry.transition(run_id, "fail", failure_code="resume_failed")
+                    continue
+                worker.suspended = False
+
     def _heartbeat(self) -> None:
         for worker in self._active.values():
             self._registry.heartbeat(worker.run_id, owner_pid=worker.process.pid)
@@ -273,7 +309,16 @@ class Supervisor:
         process = worker.process
         if process.poll() is not None:
             return
-        process.terminate()
+        if worker.suspended:
+            try:
+                resume_process(process.pid)
+            except ProcessControlError:
+                pass
+            worker.suspended = False
+        try:
+            terminate_tree(process.pid, grace_seconds=grace_seconds)
+        except ProcessControlError:
+            process.kill()
         try:
             process.wait(timeout=grace_seconds)
         except subprocess.TimeoutExpired:

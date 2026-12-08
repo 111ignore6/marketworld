@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from marketworld.control.registry import RunRecord, RunRegistry, RunState
-from marketworld.control.resources import ResourceTracker, sample_process
+from marketworld.control.resources import ResourceTracker, sample_process, sample_tree
 from marketworld.control.worker import Supervisor, WorkerSpec
 
 SLEEPING_CHILD = "import time; time.sleep(1.5)"
@@ -41,6 +41,18 @@ def test_a_live_child_can_be_measured(sleeping_process: subprocess.Popen[bytes])
     assert sample.rss_bytes > 0
     assert sample.cpu_seconds >= 0.0
     assert sample.as_dict()["measurement_unit"] == "single-process-working-set"
+
+
+def test_tree_sampling_sums_the_descendants(
+    sleeping_process: subprocess.Popen[bytes],
+) -> None:
+    single = sample_process(sleeping_process.pid)
+    tree = sample_tree(sleeping_process.pid)
+
+    assert single is not None and tree is not None
+    assert tree.unit == "process-tree-working-set"
+    assert tree.rss_bytes >= single.rss_bytes
+    assert tree.cpu_seconds >= single.cpu_seconds
 
 
 def test_an_unknown_process_returns_no_sample() -> None:
