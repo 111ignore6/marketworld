@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 from pathlib import Path
 
 import pytest
@@ -141,6 +142,7 @@ def test_a_missing_worker_interpreter_fails_clearly() -> None:
     assert "cannot run" in result.detail
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="a .bat shim only runs on Windows")
 def test_an_interpreter_that_cannot_import_marketworld_fails(tmp_path: Path) -> None:
     fake = tmp_path / "python.bat"
     newline = chr(13) + chr(10)
