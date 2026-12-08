@@ -378,6 +378,33 @@ class RunRegistry:
         assert row is not None
         return _row_to_record(row)
 
+    def record_resources(
+        self,
+        run_id: str,
+        *,
+        peak_rss_bytes: int,
+        cpu_seconds: float,
+        samples: int,
+    ) -> None:
+        """Append one resource observation for a run to the audit chain."""
+        for name, value in (("peak_rss_bytes", peak_rss_bytes), ("samples", samples)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise InvalidRequest(f"{name} must be a non-negative integer")
+        if cpu_seconds < 0:
+            raise InvalidRequest("cpu_seconds must not be negative")
+        with self._write() as db:
+            row = db.execute("SELECT run_id FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            if row is None:
+                raise RunNotFound(f"unknown run: {run_id}")
+            self._append_event(
+                db, run_id, self._clock(), "resources",
+                {
+                    "peak_rss_bytes": peak_rss_bytes,
+                    "cpu_seconds": round(float(cpu_seconds), 6),
+                    "samples": samples,
+                },
+            )
+
     def heartbeat(self, run_id: str, *, owner_pid: int | None = None) -> RunRecord:
         """Record worker liveness for one non-terminal run."""
         with self._write() as db:

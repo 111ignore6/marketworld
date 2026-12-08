@@ -36,6 +36,7 @@ from marketworld.control.registry import (
     RunRegistry,
     RunState,
 )
+from marketworld.control.resources import ResourceTracker
 
 BASE_ENVIRONMENT_KEYS: Final[tuple[str, ...]] = (
     "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP",
@@ -73,6 +74,7 @@ class _ActiveWorker:
     stderr: IO[bytes]
     started_at: float
     lock: WorkspaceLock
+    tracker: ResourceTracker
 
 
 def worker_environment(extra: Mapping[str, str]) -> dict[str, str]:
@@ -220,11 +222,13 @@ class Supervisor:
             stderr=stderr,
             started_at=self._clock(),
             lock=lock,
+            tracker=ResourceTracker(process.pid),
         )
 
     def _heartbeat(self) -> None:
         for worker in self._active.values():
             self._registry.heartbeat(worker.run_id, owner_pid=worker.process.pid)
+            worker.tracker.sample()
 
     def _reap(self) -> None:
         for run_id, worker in list(self._active.items()):
@@ -242,6 +246,14 @@ class Supervisor:
         worker.stdout.close()
         worker.stderr.close()
         worker.lock.release()
+        worker.tracker.sample()
+        if worker.tracker.peak_rss_bytes or worker.tracker.sample_count:
+            self._registry.record_resources(
+                run_id,
+                peak_rss_bytes=worker.tracker.peak_rss_bytes,
+                cpu_seconds=worker.tracker.last_cpu_seconds,
+                samples=worker.tracker.sample_count,
+            )
         current = self._registry.get(run_id).state
         if current is RunState.CANCELLED:
             return

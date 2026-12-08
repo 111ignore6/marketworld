@@ -130,6 +130,17 @@ persists across restarts. The operator token follows the same rule as the
 standalone router: at least 16 characters, constant-time comparison, and every
 control route returns 401 without it.
 
+## 6b. Resource observation
+
+The supervisor samples each running child (Windows `GetProcessMemoryInfo` /
+`GetProcessTimes`, Linux `/proc/<pid>/stat`) on every heartbeat tick and, when the
+run finishes, appends one `resources` event to the audit chain containing
+`peak_rss_bytes`, `cpu_seconds` and `samples`.
+
+`measurement_unit` is `single-process-working-set`: one process, not its tree.
+These numbers are observation, not enforcement — nothing here throttles or kills
+a worker, and no CPU, memory or disk quota exists yet.
+
 ## 7. CLI
 
 `marketworld-control` mirrors the HTTP surface and prints JSON:
