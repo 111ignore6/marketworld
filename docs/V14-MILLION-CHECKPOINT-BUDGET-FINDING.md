@@ -35,7 +35,7 @@ Compressed size of the same blob: 8,102,104 B (zstd, ratio 5.77). **467.6 bytes 
 
 ### 3. The budget
 
-`runs/checkpoint.py` defines `MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024` (67,108,864 B) and raises `CheckpointError("checkpoint exceeds the uncompressed size budget")` above it. The same constant is used as the decompression window and output ceiling on restore.
+`runs/checkpoint.py` defines `MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024` (67,108,864 B). `_checkpoint_json_size` streams the encoded state and raises `CheckpointError("checkpoint exceeds the uncompressed size budget")` as soon as the running total passes the constant, so this is a hard stop during serialisation rather than a post-hoc validation. The same constant is used as the decompression window and output ceiling on restore.
 
 Linear projection from the two measured points:
 
