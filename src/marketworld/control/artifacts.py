@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -194,6 +195,36 @@ class ArtifactManager:
             if record.updated_at < cutoff:
                 candidates.append(record.run_id)
         return candidates
+
+    def workspace_bytes(self, run_id: str) -> int:
+        """Total size of a run workspace, used to report what a prune frees."""
+        workspace = self._workspace(ensure_run(self._registry, run_id))
+        total = 0
+        for path in workspace.rglob("*"):
+            if path.is_file() and not path.is_symlink():
+                total += path.stat().st_size
+        return total
+
+    def prune(self, run_id: str) -> dict[str, Any]:
+        """Delete one terminal run's workspace and manifest, keeping its row.
+
+        Refuses anything that is still running, and refuses a workspace that does
+        not live under the registry's runs directory, so a corrupted row cannot
+        turn this into a delete anywhere.
+        """
+        record = ensure_run(self._registry, run_id)
+        if record.state not in {RunState.COMPLETED, RunState.FAILED, RunState.CANCELLED}:
+            raise InvalidRequest(f"run {run_id} is not finished")
+        workspace = Path(record.workspace).expanduser().resolve()
+        runs_dir = self._registry.runs_dir.resolve()
+        if not workspace.is_relative_to(runs_dir) or workspace == runs_dir:
+            raise InvalidRequest(f"run {run_id} workspace is outside the runs directory")
+        freed = 0
+        if workspace.is_dir():
+            freed = self.workspace_bytes(run_id)
+            shutil.rmtree(workspace)
+        self._registry.record_prune(run_id, freed_bytes=freed)
+        return {"run_id": run_id, "freed_bytes": freed, "removed": True}
 
     # -- internals ---------------------------------------------------------
 

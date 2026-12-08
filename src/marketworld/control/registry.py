@@ -423,6 +423,24 @@ class RunRegistry:
         assert row is not None
         return _row_to_record(row)
 
+    @property
+    def runs_dir(self) -> Path:
+        """Directory that holds one workspace per run."""
+        return self._runs_dir
+
+    def record_prune(self, run_id: str, *, freed_bytes: int) -> None:
+        """Append a prune observation to the audit chain."""
+        if isinstance(freed_bytes, bool) or not isinstance(freed_bytes, int) or freed_bytes < 0:
+            raise InvalidRequest("freed_bytes must be a non-negative integer")
+        with self._write() as db:
+            if db.execute(
+                "SELECT run_id FROM runs WHERE run_id = ?", (run_id,)
+            ).fetchone() is None:
+                raise RunNotFound(f"unknown run: {run_id}")
+            self._append_event(
+                db, run_id, self._clock(), "pruned", {"freed_bytes": freed_bytes},
+            )
+
     def stale_runs(self, *, stale_after_seconds: float) -> list[RunRecord]:
         """List running runs that recovery would mark interrupted (read-only)."""
         if stale_after_seconds <= 0:

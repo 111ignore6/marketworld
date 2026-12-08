@@ -167,9 +167,13 @@ because the default restype truncates 64-bit handles.
 ## 7. CLI
 
 `marketworld-control` mirrors the HTTP surface and prints JSON:
-`create`, `list`, `show`, `act`, `events`, `artifacts`, `status`, `audit`, `supervise`.
+`create`, `list`, `show`, `act`, `events`, `artifacts`, `status`, `prune`, `audit`, `supervise`.
 `status` prints counts, active runs, audit state, free space, and the runs that
 recovery or retention would touch, without changing anything.
+`prune` lists finished runs past the retention window and only deletes when
+`--apply` is given; it refuses runs that are not finished and workspaces that
+do not live under the runs directory, and records one `pruned` event per run
+with the bytes freed. The registry row survives, so the history stays readable.
 
 ```bash
 marketworld-control --root ./data create --request-id exp-1 \

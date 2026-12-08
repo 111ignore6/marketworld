@@ -81,6 +81,35 @@ def _worker_spec(command: str | None) -> Callable[[RunRecord], WorkerSpec] | Non
     return spec_for
 
 
+def _prune(registry: RunRegistry, *, older_than_seconds: float, apply: bool) -> int:
+    artifacts = ArtifactManager(registry)
+    candidates = artifacts.cleanup_candidates(older_than_seconds=older_than_seconds)
+    results: list[dict[str, Any]] = []
+    for run_id in candidates:
+        try:
+            freed = artifacts.workspace_bytes(run_id)
+        except ArtifactError:
+            freed = 0
+        if not apply:
+            results.append({"run_id": run_id, "freed_bytes": freed, "removed": False})
+            continue
+        try:
+            results.append(artifacts.prune(run_id))
+        except (ArtifactError, ControlError) as exc:
+            results.append({"run_id": run_id, "removed": False, "error": str(exc)})
+    print(json.dumps(
+        {
+            "applied": apply,
+            "older_than_seconds": older_than_seconds,
+            "candidates": len(candidates),
+            "freed_bytes": sum(int(item["freed_bytes"]) for item in results),
+            "runs": results,
+        },
+        sort_keys=True, indent=2, ensure_ascii=False,
+    ))
+    return 0
+
+
 def _status_payload(
     registry: RunRegistry,
     root: Path,
@@ -154,6 +183,13 @@ def build_parser() -> argparse.ArgumentParser:
     artifacts.add_argument("run_id")
     artifacts.add_argument("--collect", action="store_true")
     artifacts.add_argument("--verify", action="store_true")
+
+    prune = sub.add_parser("prune", help="delete old finished workspaces")
+    prune.add_argument("--older-than-seconds", type=float, default=30 * 24 * 3600.0)
+    prune.add_argument(
+        "--apply", action="store_true",
+        help="delete the candidates (default: list them only)",
+    )
 
     status = sub.add_parser("status", help="summarise the control root")
     status.add_argument("--stale-seconds", type=float, default=300.0)
@@ -240,6 +276,12 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
             payload["problems"] = manager.verify(arguments.run_id)
         print(json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False))
         return 0
+
+    if arguments.command == "prune":
+        return _prune(
+            registry, older_than_seconds=arguments.older_than_seconds,
+            apply=arguments.apply,
+        )
 
     if arguments.command == "status":
         print(json.dumps(
