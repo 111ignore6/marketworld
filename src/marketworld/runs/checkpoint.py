@@ -72,6 +72,10 @@ class CheckpointError(ValueError):
     """A checkpoint is unsupported, malformed, or violates a domain invariant."""
 
 
+class CheckpointSizeBudgetError(CheckpointError):
+    """A checkpoint cannot be taken because its payload exceeds the size budget."""
+
+
 def _integer(value: object, field: str, minimum: int | None = None) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise CheckpointError(f"{field} must be an integer")
@@ -1134,8 +1138,8 @@ def _checkpoint_json_size(state: dict[str, object]) -> int:
         for chunk in _checkpoint_json_encoder().iterencode(state):
             size += len(chunk.encode("utf-8"))
             if size > MAX_CHECKPOINT_BYTES:
-                raise CheckpointError(
-                    "checkpoint exceeds the uncompressed size budget"
+                raise CheckpointSizeBudgetError(
+                    "checkpoint exceeds the uncompressed size budget",
                 )
     except (TypeError, ValueError) as exc:
         if isinstance(exc, CheckpointError):
@@ -1190,7 +1194,9 @@ def encode_checkpoint(
                 raw_chunk = chunk.encode("utf-8")
                 uncompressed_size += len(raw_chunk)
                 if uncompressed_size > MAX_CHECKPOINT_BYTES:
-                    raise CheckpointError("checkpoint exceeds the uncompressed size budget")
+                    raise CheckpointSizeBudgetError(
+                        "checkpoint exceeds the uncompressed size budget"
+                    )
                 output.write(compressor.compress(raw_chunk))
             output.write(compressor.flush())
         else:
@@ -1203,7 +1209,9 @@ def encode_checkpoint(
                     raw_chunk = chunk.encode("utf-8")
                     uncompressed_size += len(raw_chunk)
                     if uncompressed_size > MAX_CHECKPOINT_BYTES:
-                        raise CheckpointError("checkpoint exceeds the uncompressed size budget")
+                        raise CheckpointSizeBudgetError(
+                        "checkpoint exceeds the uncompressed size budget"
+                    )
                     writer.write(raw_chunk)
             if uncompressed_size != expected_size:
                 raise CheckpointError("checkpoint state changed while encoding")
@@ -1223,7 +1231,7 @@ def encode_checkpoint(
         raise
     result = output.getvalue()
     if len(result) > MAX_CHECKPOINT_BYTES:
-        raise CheckpointError("compressed checkpoint exceeds the size budget")
+        raise CheckpointSizeBudgetError("compressed checkpoint exceeds the size budget")
     return result
 
 

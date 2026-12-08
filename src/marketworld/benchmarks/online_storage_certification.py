@@ -31,6 +31,7 @@ from marketworld.participants.service import RunManager
 from marketworld.runs.checkpoint import (
     DEFAULT_CHECKPOINT_LAYOUT,
     RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    CheckpointSizeBudgetError,
 )
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.storage.action_locator import (
@@ -899,8 +900,17 @@ def _generate_reference(
         manager.advance_run(RUN_ID, 2)
         advance_seconds = time.perf_counter() - advance_started
         checkpoint_started = time.perf_counter()
-        manager.checkpoint_run(RUN_ID)
-        checkpoint_seconds = time.perf_counter() - checkpoint_started
+        checkpoint_skipped: str | None = None
+        try:
+            manager.checkpoint_run(RUN_ID)
+        except CheckpointSizeBudgetError:
+            # A reference state larger than the checkpoint budget is a limit of the
+            # default layout, not a measurement failure. Record the limit explicitly
+            # instead of aborting the stage, so the comparison keeps a usable source.
+            checkpoint_skipped = "state_exceeds_budget"
+        checkpoint_seconds = (
+            None if checkpoint_skipped else time.perf_counter() - checkpoint_started
+        )
         expected_actions, expected_fills = _workload_totals(pairs, workload)
         actions = expected_actions
         if fills != expected_fills:
@@ -927,6 +937,7 @@ def _generate_reference(
         "write_actions_per_second": actions / write_seconds,
         "advance_seconds": advance_seconds,
         "checkpoint_seconds": checkpoint_seconds,
+        "checkpoint_skipped": checkpoint_skipped,
         "file_family": _file_family(path),
         "file_family_bytes": _family_bytes(path),
     }

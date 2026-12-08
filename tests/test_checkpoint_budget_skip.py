@@ -1,0 +1,58 @@
+"""The V8 reference records an oversized checkpoint instead of aborting."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from marketworld.benchmarks import online_storage_certification as online
+from marketworld.participants.service import RunManager
+from marketworld.runs import checkpoint as checkpoint_module
+from marketworld.runs.checkpoint import CheckpointError, CheckpointSizeBudgetError
+
+
+def test_size_guard_raises_the_dedicated_budget_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(checkpoint_module, "MAX_CHECKPOINT_BYTES", 1024)
+
+    with pytest.raises(CheckpointSizeBudgetError):
+        checkpoint_module._checkpoint_json_size({"blob": "a" * 4096})
+
+
+def test_budget_error_is_a_checkpoint_error() -> None:
+    assert issubclass(CheckpointSizeBudgetError, CheckpointError)
+
+
+def test_reference_records_a_skipped_checkpoint(tmp_path: Path) -> None:
+    def oversized(self: RunManager, run_id: str) -> None:
+        raise CheckpointSizeBudgetError("checkpoint exceeds the uncompressed size budget")
+
+    with patch.object(RunManager, "checkpoint_run", oversized):
+        result = online._generate_reference(
+            tmp_path / "v8.sqlite3", 1, "long", "resting",
+        )
+
+    assert result["checkpoint_skipped"] == "state_exceeds_budget"
+    assert result["checkpoint_seconds"] is None
+    assert result["durable_actions"] == 1
+    assert result["file_family_bytes"] > 0
+
+
+def test_reference_keeps_measuring_a_checkpoint_that_fits(tmp_path: Path) -> None:
+    result = online._generate_reference(tmp_path / "v8.sqlite3", 1, "long", "resting")
+
+    assert result["checkpoint_skipped"] is None
+    assert isinstance(result["checkpoint_seconds"], float)
+    assert result["checkpoint_seconds"] > 0
+
+
+def test_other_checkpoint_errors_still_abort_the_reference(tmp_path: Path) -> None:
+    def broken(self: RunManager, run_id: str) -> None:
+        raise CheckpointError("ledger is missing required system accounts")
+
+    with patch.object(RunManager, "checkpoint_run", broken):
+        with pytest.raises(CheckpointError):
+            online._generate_reference(tmp_path / "v8.sqlite3", 1, "long", "resting")
