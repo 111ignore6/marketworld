@@ -51,6 +51,8 @@ from marketworld.api.v10_gateway import (
     V10Gateway,
     open_v10_gateway,
 )
+from marketworld.control.api import build_control_router
+from marketworld.control.registry import RunRegistry
 from marketworld.market.models import Side
 from marketworld.participants.service import (
     ActionReceipt,
@@ -203,10 +205,17 @@ def create_app(
     admission_context: Context | None = None,
     request_observations_path: Path | None = None,
     request_observations_mode: str = "batched",
+    control_root: Path | None = None,
+    control_operator_token: str | None = None,
 ) -> FastAPI:
     """V10 is the sole deployed backend; manager injection is a test seam."""
     if sum((manager is not None, v10_path is not None, local_control_backend is not None)) > 1:
         raise ValueError("manager, V10 path, and local control backend are mutually exclusive")
+    if (control_root is None) != (control_operator_token is None):
+        raise ValueError("control_root and control_operator_token must be provided together")
+    control_registry: RunRegistry | None = (
+        RunRegistry(control_root) if control_root is not None else None
+    )
     if local_control_backend is None:
         if local_bootstrap_capability is not None or local_control_authority is not None:
             raise ValueError("local control capability and authority require a backend")
@@ -228,7 +237,7 @@ def create_app(
     operator_digest = sha256(operator_token.encode("utf-8")).digest() if operator_token else None
 
     @asynccontextmanager
-    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    async def _inner_lifespan(application: FastAPI) -> AsyncIterator[None]:
         if local_control_backend is not None:
             with local_preview_lock(local_control_backend.output_path):
                 local_control_backend.start()
@@ -251,6 +260,15 @@ def create_app(
         else:
             yield
 
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        try:
+            async with _inner_lifespan(application):
+                yield
+        finally:
+            if control_registry is not None:
+                control_registry.close()
+
     bearer = HTTPBearer(auto_error=False)
     app = FastAPI(
         title="MarketWorld",
@@ -260,6 +278,12 @@ def create_app(
     )
     app.state.run_manager = manager
     app.state.local_control_backend = local_control_backend
+    if control_registry is not None:
+        assert control_operator_token is not None
+        app.include_router(
+            build_control_router(control_registry, operator_token=control_operator_token)
+        )
+        app.state.control_registry = control_registry
 
     if local_control_backend is not None:
         assert local_bootstrap_capability is not None

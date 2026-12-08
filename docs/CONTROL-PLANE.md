@@ -115,6 +115,21 @@ Retention is operator-driven: `cleanup_candidates(older_than_seconds)` lists
 terminal runs whose workspace is older than the window. Nothing deletes data
 automatically.
 
+## 6a. Mounting inside the application
+
+The Application Factory can host the control plane next to the participant API:
+
+```python
+create_app(RunManager(), control_root=Path("./data"), control_operator_token="<32+ chars>")
+```
+
+Both arguments are required together; passing one alone raises at construction.
+Without them the routes are absent (404) and the application behaves as before.
+The registry is opened once, shared across requests, closed on shutdown, and
+persists across restarts. The operator token follows the same rule as the
+standalone router: at least 16 characters, constant-time comparison, and every
+control route returns 401 without it.
+
 ## 7. CLI
 
 `marketworld-control` mirrors the HTTP surface and prints JSON:
