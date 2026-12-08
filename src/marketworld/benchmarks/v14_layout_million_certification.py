@@ -14,7 +14,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -1677,6 +1677,30 @@ def _build_statistical_analysis(
     }
 
 
+def describe_gate_failures(report: dict[str, Any], required_global: Set[str]) -> str:
+    """Name what actually failed, so an operator does not have to download artifacts."""
+    gates = report.get("gates")
+    parts: list[str] = []
+    if not isinstance(gates, dict) or not gates:
+        parts.append("no gates recorded")
+    else:
+        missing = sorted(required_global - set(gates))
+        failed = sorted(key for key, value in gates.items() if value is not True)
+        if missing:
+            parts.append("missing gates: " + ", ".join(missing))
+        if failed:
+            parts.append("failed gates: " + ", ".join(failed))
+    measured_keys = (
+        "certification_status", "max_stage_peak_rss_bytes", "sampled_workspace_peak_bytes",
+    )
+    measured = {
+        key: report.get(key) for key in measured_keys if report.get(key) is not None
+    }
+    if measured:
+        parts.append("measured: " + json.dumps(measured, sort_keys=True))
+    return "; ".join(parts) if parts else "no failing gate was named"
+
+
 def aggregate_reports(
     reports: Sequence[dict[str, Any]],
     *,
@@ -1722,7 +1746,10 @@ def aggregate_reports(
             or any(gates[key] is not True for key in required_global_gates)
             or not all(gates.values())
         ):
-            raise ValueError("million report has failed or missing acceptance gates")
+            raise ValueError(
+                "million report has failed or missing acceptance gates ("
+                + describe_gate_failures(report, required_global_gates) + ")"
+            )
         request = validate_request(report.get("request"))
         if report.get("mode") != request["mode"]:
             raise ValueError("million report mode differs from its request")
