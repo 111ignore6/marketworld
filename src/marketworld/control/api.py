@@ -12,8 +12,15 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from marketworld.control.artifacts import (
+    ArtifactError,
+    ArtifactManager,
+    ArtifactMismatch,
+    ArtifactNotFound,
+)
 from marketworld.control.registry import (
     ACTIONS,
     ControlError,
@@ -131,9 +138,12 @@ def _translate(exc: ControlError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
-def build_control_router(registry: RunRegistry) -> APIRouter:
+def build_control_router(
+    registry: RunRegistry, *, artifacts: ArtifactManager | None = None
+) -> APIRouter:
     """Build the control router bound to one registry instance."""
     router = APIRouter(prefix="/control/runs", tags=["control"])
+    manager = artifacts or ArtifactManager(registry)
 
     @router.post(
         "",
@@ -191,6 +201,51 @@ def build_control_router(registry: RunRegistry) -> APIRouter:
         except ControlError as exc:
             raise _translate(exc) from exc
         return [RunEventView.from_event(event) for event in events]
+
+    @router.post(
+        "/{run_id}/artifacts",
+        response_model=dict[str, Any],
+        status_code=status.HTTP_201_CREATED,
+        summary="Collect and record the run workspace artifacts",
+    )
+    def collect_artifacts(run_id: str) -> dict[str, Any]:
+        try:
+            return manager.collect(run_id)
+        except ArtifactNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ArtifactMismatch as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ArtifactError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get(
+        "/{run_id}/artifacts",
+        response_model=dict[str, Any],
+        summary="Read the recorded artifact manifest",
+    )
+    def read_artifacts(run_id: str) -> dict[str, Any]:
+        try:
+            return manager.read_manifest(run_id)
+        except ArtifactNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ArtifactError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get(
+        "/{run_id}/artifacts/{name:path}",
+        response_class=FileResponse,
+        summary="Download one recorded artifact",
+    )
+    def download_artifact(run_id: str, name: str) -> FileResponse:
+        try:
+            path = manager.open_artifact(run_id, name)
+        except ArtifactNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ArtifactMismatch as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ArtifactError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return FileResponse(path, filename=path.name)
 
     @router.post(
         "/{run_id}/actions",
