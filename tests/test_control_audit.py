@@ -51,7 +51,7 @@ def test_chain_is_valid_and_linked(registry: RunRegistry) -> None:
     assert len(str(summary["head"])) == 64
     assert summary["events"] == 3
     assert events[0].prev_hash == GENESIS_HASH
-    for previous, current in zip(events, events[1:]):
+    for previous, current in zip(events, events[1:], strict=False):
         assert current.prev_hash == previous.entry_hash
 
 
