@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -104,6 +105,28 @@ def check_sqlite() -> CheckResult:
     )
 
 
+def check_worker_interpreter(executable: str) -> CheckResult:
+    """A worker runs in a child process; that interpreter must import marketworld.
+
+    The supervisor inherits PATH and runs the command it is given, so a machine
+    with several Pythons can hand a run to one that never installed the package.
+    Running the import in a subprocess is the only way to see what the worker
+    will see.
+    """
+    probe = "import marketworld; print(marketworld.__file__)"
+    try:
+        completed = subprocess.run(
+            [executable, "-c", probe], capture_output=True, text=True, timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return CheckResult("worker", "fail", f"cannot run {executable}: {exc}")
+    if completed.returncode != 0:
+        lines = [line for line in (completed.stderr or "").strip().splitlines() if line]
+        detail = lines[-1] if lines else f"exit code {completed.returncode}"
+        return CheckResult("worker", "fail", f"{executable} cannot import marketworld: {detail}")
+    return CheckResult("worker", "ok", f"{executable} imports marketworld")
+
+
 def check_writable_directory(data_root: Path) -> CheckResult:
     try:
         data_root.mkdir(parents=True, exist_ok=True)
@@ -158,13 +181,14 @@ def check_control_root(control_root: Path) -> CheckResult:
 
 def run_checks(
     *, data_root: Path, min_free_bytes: int = DEFAULT_MIN_FREE_BYTES,
-    control_root: Path | None = None,
+    control_root: Path | None = None, worker_python: str | None = None,
 ) -> list[CheckResult]:
     """Evaluate every precondition in a stable order."""
     results = [
         check_python(),
         check_required_packages(),
         check_optional_packages(),
+        check_worker_interpreter(worker_python or sys.executable),
         check_sqlite(),
         check_writable_directory(data_root),
     ]
@@ -208,6 +232,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--control-root", type=Path, default=None,
         help="also open this control-plane root and verify its audit chain",
     )
+    parser.add_argument(
+        "--worker-python", default=None,
+        help="interpreter that will run experiments (default: the one running the doctor)",
+    )
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     return parser
 
@@ -222,6 +250,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             data_root=arguments.data_root,
             min_free_bytes=arguments.min_free_mib * 1024 * 1024,
             control_root=arguments.control_root,
+            worker_python=arguments.worker_python,
         )
     except Exception as exc:  # noqa: BLE001 - a doctor that crashes is useless
         print(f"doctor failed to run: {exc}", file=sys.stderr)

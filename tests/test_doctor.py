@@ -12,6 +12,7 @@ from marketworld.control.registry import RunRegistry
 from marketworld.doctor import (
     CheckResult,
     check_control_root,
+    check_worker_interpreter,
     check_writable_directory,
     main,
     run_checks,
@@ -26,7 +27,7 @@ def test_every_required_check_passes(tmp_path: Path) -> None:
     assert failures == []
     assert summarise(results)["ok"] is True
     assert {result.name for result in results} == {
-        "python", "packages", "codecs", "sqlite", "data", "space",
+        "python", "packages", "codecs", "worker", "sqlite", "data", "space",
     }
 
 
@@ -125,3 +126,45 @@ def test_summary_counts_warnings(tmp_path: Path) -> None:
     assert summary["ok"] is False
     assert summary["failures"] == 1
     assert summary["warnings"] == 1
+
+
+def test_the_worker_interpreter_must_import_marketworld() -> None:
+    import sys
+
+    assert check_worker_interpreter(sys.executable).status == "ok"
+
+
+def test_a_missing_worker_interpreter_fails_clearly() -> None:
+    result = check_worker_interpreter("python-that-does-not-exist-xyz")
+
+    assert result.status == "fail"
+    assert "cannot run" in result.detail
+
+
+def test_an_interpreter_that_cannot_import_marketworld_fails(tmp_path: Path) -> None:
+    fake = tmp_path / "python.bat"
+    newline = chr(13) + chr(10)
+    body = newline.join([
+        "@echo ModuleNotFoundError: No module named 'marketworld' 1>&2",
+        "@exit /b 1",
+    ]) + newline
+    fake.write_text(body, encoding="utf-8")
+
+    result = check_worker_interpreter(str(fake))
+
+    assert result.status == "fail"
+    assert "cannot import marketworld" in result.detail
+    assert "No module named" in result.detail
+
+
+def test_the_cli_can_point_at_another_interpreter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main([
+        "--json", "--data-root", str(tmp_path / "data"),
+        "--min-free-mib", "1", "--worker-python", "python-that-does-not-exist-xyz",
+    ]) == 1
+
+    payload = json.loads(capsys.readouterr().out)
+    worker = next(item for item in payload["checks"] if item["name"] == "worker")
+    assert worker["status"] == "fail"

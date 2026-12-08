@@ -30,9 +30,18 @@ marketworld-doctor
 required check passes. `--json` gives the same data for scripts; `--data-root`
 and `--control-root` point it at other locations.
 
+One check deserves its own line in this guide: `worker` runs
+`<interpreter> -c "import marketworld"` in a child process, because that is what
+an experiment does. On a machine with several Pythons, the supervisor inherits
+`PATH` verbatim, and a bare `python` can be an interpreter that never installed
+the package - the run then dies with `ModuleNotFoundError: No module named
+'marketworld'` after it has already been queued. Pass `--worker-python` to check
+the interpreter you actually intend to use.
+
 ```
 [ok  ] python: 3.14.4 (requires >= 3.12)
 [ok  ] packages: required packages import cleanly
+[ok  ] worker: <interpreter> imports marketworld
 [ok  ] codecs: optional storage codecs available
 [ok  ] sqlite: 3.50.4 (requires >= 3.35)
 [ok  ] data: data is writable
