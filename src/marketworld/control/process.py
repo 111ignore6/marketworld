@@ -187,13 +187,16 @@ def suspend_process(pid: int) -> None:
     for target in process_tree(pid):
         if sys.platform == "win32":
             _windows_call(target, "NtSuspendProcess")
-        else:
-            try:
-                os.kill(target, signal.SIGSTOP)
-            except ProcessLookupError:
-                continue
-            except PermissionError as exc:
-                raise ProcessControlError(f"could not suspend process {target}") from exc
+            continue
+        try:
+            os.kill(target, signal.SIGSTOP)
+        except ProcessLookupError as exc:
+            if target == pid:
+                # A missing root is an error; a descendant that exited between the
+                # snapshot and the signal is not.
+                raise ProcessControlError(f"could not suspend process {pid}") from exc
+        except PermissionError as exc:
+            raise ProcessControlError(f"could not suspend process {target}") from exc
 
 
 def resume_process(pid: int) -> None:
@@ -202,13 +205,14 @@ def resume_process(pid: int) -> None:
     for target in reversed(targets):
         if sys.platform == "win32":
             _windows_call(target, "NtResumeProcess")
-        else:
-            try:
-                os.kill(target, signal.SIGCONT)
-            except ProcessLookupError:
-                continue
-            except PermissionError as exc:
-                raise ProcessControlError(f"could not resume process {target}") from exc
+            continue
+        try:
+            os.kill(target, signal.SIGCONT)
+        except ProcessLookupError as exc:
+            if target == pid:
+                raise ProcessControlError(f"could not resume process {pid}") from exc
+        except PermissionError as exc:
+            raise ProcessControlError(f"could not resume process {target}") from exc
 
 
 def terminate_tree(pid: int, *, grace_seconds: float = TERMINATE_GRACE_SECONDS) -> None:
