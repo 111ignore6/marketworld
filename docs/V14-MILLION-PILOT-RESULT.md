@@ -106,6 +106,34 @@ the two arms did the same thing. That A/B is a null result and proves nothing
 either way; it must be repeated at a scale above the checkpoint interval, where
 the JSON is large enough to show.
 
+## The state itself is already over budget at 1M
+
+The local 25k attribution and the checkpoint A/B both turned out to be dead ends:
+the profiler harness never calls `RunEngine.checkpoint_run` at all (it only runs a
+WAL `checkpoint_wal("PASSIVE")`), so no local experiment on that path can test the
+checkpoint-serialisation hypothesis. Recorded so the next attempt does not repeat
+it.
+
+The pilot report already answers the question without a new experiment. Its
+`verify-*` stages replay the journal and materialise the full state:
+
+| Stage at 1M | peak RSS |
+|---|---:|
+| verify-v14-default | 1,527,656,448 (1.42 GiB) |
+| verify-v14-lab | 1,521,717,248 (1.42 GiB) |
+| online-v14-default | 2,656,497,664 (2.47 GiB) |
+| generate-v8 | 2,388,090,880 (2.22 GiB) |
+
+A process that only replays the journal and holds the resulting state needs
+**1.42 GiB** at a million actions. That is a floor for this state representation,
+not a transient spike: it is measured while nothing is being written. The online
+stages cost more because they also hold the write path, but even removing every
+transient allocation would leave the state itself 42% above a 1 GiB budget.
+
+So the conclusion does not depend on the unresolved question of which phase
+allocates the last gigabyte: **at a million resting actions this state cannot fit
+in 1 GiB without changing how the state is represented or where it lives.**
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
