@@ -118,7 +118,9 @@ automatically.
 ## 7. CLI
 
 `marketworld-control` mirrors the HTTP surface and prints JSON:
-`create`, `list`, `show`, `act`, `events`, `artifacts`, `supervise`.
+`create`, `list`, `show`, `act`, `events`, `artifacts`, `status`, `audit`, `supervise`.
+`status` prints counts, active runs, audit state, free space, and the runs that
+recovery or retention would touch, without changing anything.
 
 ```bash
 marketworld-control --root ./data create --request-id exp-1 \
