@@ -1,19 +1,55 @@
 # MarketWorld project status and delivery gates
 
-**Updated:** 2026-12-07 (Asia/Shanghai)  
+**Updated:** 2026-12-08 (Asia/Shanghai)  
 **Integration branch:** `work/next-stage-observatory`  
 **Active engine source for focused run:** `d4a303429515f266582ce3c47dac844ac6ef668a`  
 **Windows-only acceptance workflow code:** `3312d38e31531bcae2211f1690a33ef3524c578f`  
 **Platform policy:** Windows is the mandatory acceptance target. V14 focused/full storage screens are Windows-only; Linux remains secondary compatibility coverage in the general quality suite.  
-**Native-path full-screen measured code SHA:** `53a8d68db6439c9acf190673758ed698596e6011`  
-**Native-path full-screen workflow SHA:** `b2e113ad78f4f7d09ba8f652ec3fdc5c1b6ecd82`  
-**Native-path full-screen request:** `V14-LAYOUT-WINDOWS-FULL-100K-20261207-02`
+**Native-path full-screen measured code SHA:** `70de7579a2fedd5b3bef7f836017ebf261bae770`  
+**Native-path full-screen workflow SHA:** `5e1af0a3c05a1c340e619da7a9d5437b1cb42a16`  
+**Native-path full-screen request:** `V14-LAYOUT-WINDOWS-FULL-100K-20261208-02` (run 48095947879)
+**Million-action pilot:** run 48135936271 at certification commit `a3877db` - failed the memory gate
 
 ## Executive status
 
-MarketWorld has a runnable, trusted-local V10 Backend Preview for one experiment. It is not yet a complete Benchmark product. The native opt-in V14 Lab checkpoint path has now passed the complete Windows-only 100k screen (20 configurations × 2 repetitions). A pinned million-action pilot is the next storage acceptance gate; no format has been promoted.
+MarketWorld has a runnable, trusted-local V10 Backend Preview for one experiment. It is not yet a complete Benchmark product. The native opt-in V14 Lab checkpoint path passed the complete Windows-only 100k screen (20 configurations x 2 repetitions) on 2026-12-08, and the pinned million-action pilot has since run to completion exactly once.
+
+The pilot is a **failed** gate, and the failure is informative: at a million resting actions the certification needs 1.42 GiB just to replay and hold the state, against a 1 GiB budget. Every size, correctness and durability gate passes (83.84% file-family reduction, exact independent recovery, verified chains). The remaining nineteen matrix batches are **paused** because they would reproduce the same memory failure twenty times. No format has been promoted.
 
 Do not report one overall completion percentage. The milestones below are independent acceptance gates.
+
+
+## Million-action pilot result (2026-12-08)
+
+Run 48135936271, `resting` / `long` / `zstd-5`, 1,000,000 durable actions, both
+repetitions, Windows. **17 of 20 acceptance gates pass**; the three that fail are
+all the memory gate (`*_peak_rss_le_1gb`).
+
+| Stage | peak RSS | gate |
+|---|---:|---|
+| generate-v8 | 2,388,090,880 | - |
+| online-v14-default | 2,656,497,664 | fail |
+| online-v14-lab | 2,775,080,960 | fail |
+| verify-v14-default | 1,527,656,448 | - |
+| verify-v14-lab | 1,521,717,248 | - |
+
+Passing: file family 90,460,160 B against a 559,611,904 B V8 source (83.84%
+reduction), sampled workspace 856,759,832 B, exact independent state match on
+both layouts, hash chains verified, evidence equivalence, unchanged sources.
+
+The `verify-*` rows matter most: they replay the journal and hold the state with
+nothing being written, and they peak at 1.42 GiB. That is a floor for the current
+state representation, so a 1 GiB budget cannot be met at a million resting
+actions by tuning transient allocations. Details and the three candidate ways
+forward: `docs/V14-MILLION-PILOT-RESULT.md`.
+
+## What is blocked, and on what
+
+The nineteen remaining batches need a decision about the memory gate before they
+are worth dispatching. The options are: reduce resident state per action by about
+1.4x, re-scope the memory gate to a smaller action count in writing, or limit the
+1M batches to workloads that do not hold a million resting orders. Loosening the
+threshold is not among them.
 
 ## Decode the version names
 
