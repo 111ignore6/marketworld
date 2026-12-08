@@ -56,6 +56,28 @@ checkpoint attempts were skipped by the 64 MiB uncompressed budget (see
 layouts lives in the checkpoint encoding; with no checkpoint retained, there is
 nothing for the pair to differ on.
 
+## How memory scales (two-scale estimate)
+
+The 100k screen and this pilot measured the same case (`resting`, `long`,
+`zstd-5`) on the same runner image:
+
+| Scale | v14-default RSS | v14-lab RSS |
+|---|---:|---:|
+| 100,000 actions | 532,676,608 (508 MiB) | 398,573,568 (380 MiB) |
+| 1,000,000 actions | 2,656,497,664 (2.47 GiB) | 2,775,080,960 (2.58 GiB) |
+
+A straight line through those two points gives roughly **2.4-2.7 KB of resident
+memory per durable action** for this workload. Two points from two separate
+runner instances are an estimate, not a fit: run-to-run variation on this order
+of magnitude is not measured here, and the 100k and 1M runs are different
+dispatches. But the order of magnitude is unambiguous - memory grows linearly
+with action count, and it does so at about 2.5 KB per action.
+
+The consequence is arithmetic: a 1,000,000,000-byte budget is spent after
+roughly **300,000 to 370,000 actions** at this workload, not a million. Getting a
+million resting actions under 1 GB means cutting resident memory per action by a
+factor of about 2.8, not trimming an overhead.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
