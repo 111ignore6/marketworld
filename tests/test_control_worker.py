@@ -144,14 +144,17 @@ def test_cancel_terminates_an_active_worker(registry: RunRegistry) -> None:
     assert supervisor.active_run_ids == ()
 
 
-def test_shutdown_stops_workers_without_closing_the_run(registry: RunRegistry) -> None:
+def test_shutdown_stops_workers_and_marks_the_run_interrupted(
+    registry: RunRegistry,
+) -> None:
     run_id = _register(registry, "req-stop", "import time; time.sleep(30)")
     supervisor = Supervisor(registry, spec_for=_spec_for)
     supervisor.tick()
     supervisor.shutdown()
 
     record = registry.get(run_id)
-    assert record.state is RunState.RUNNING
+    assert record.state is RunState.INTERRUPTED
+    assert record.failure_code == "supervisor_shutdown"
     assert supervisor.active_run_ids == ()
 
 

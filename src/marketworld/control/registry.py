@@ -463,6 +463,35 @@ class RunRegistry:
                 stale.append(_row_to_record(row))
         return stale
 
+    def mark_interrupted(self, run_id: str, *, failure_code: str) -> bool:
+        """Move a running or paused run to interrupted because its worker is gone.
+
+        Used when a supervisor shuts down: after it has terminated its workers the
+        runs must not keep claiming to be running until the heartbeat goes stale.
+        """
+        if not failure_code:
+            raise InvalidRequest("failure_code is required")
+        now = self._clock()
+        with self._write() as db:
+            if db.execute(
+                "SELECT run_id FROM runs WHERE run_id = ?", (run_id,)
+            ).fetchone() is None:
+                raise RunNotFound(f"unknown run: {run_id}")
+            updated = db.execute(
+                "UPDATE runs SET state = ?, updated_at = ?, failure_code = ?"
+                " WHERE run_id = ? AND state IN (?, ?)",
+                (
+                    RunState.INTERRUPTED.value, now, failure_code, run_id,
+                    RunState.RUNNING.value, RunState.PAUSED.value,
+                ),
+            )
+            if updated.rowcount != 1:
+                return False
+            self._append_event(
+                db, run_id, now, "interrupted", {"failure_code": failure_code},
+            )
+            return True
+
     def recover(self, *, stale_after_seconds: float) -> list[RunRecord]:
         """Mark runs whose worker stopped heartbeating as interrupted."""
         if stale_after_seconds <= 0:

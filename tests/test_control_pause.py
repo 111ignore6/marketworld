@@ -112,7 +112,10 @@ def test_pause_stops_the_worker_and_resume_continues_it(registry: RunRegistry) -
     finally:
         supervisor.shutdown()
 
-    assert registry.get(created.run_id).state is RunState.RUNNING
+    # A clean shutdown terminates the worker, so the run must not claim to run.
+    record = registry.get(created.run_id)
+    assert record.state is RunState.INTERRUPTED
+    assert record.failure_code == "supervisor_shutdown"
 
 
 def test_cancel_terminates_the_whole_worker_tree(registry: RunRegistry) -> None:

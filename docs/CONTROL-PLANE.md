@@ -29,7 +29,8 @@ queued ──start──▶ running ──pause──▶ paused
   └─cancel────▶ cancelled
 
 paused ─resume─▶ running
-interrupted ─resume─▶ queued    (set by recovery; a supervisor relaunches it)
+interrupted ─resume─▶ queued    (set by recovery or shutdown; a supervisor relaunches it)
+running ─shutdown─▶ interrupted  (a clean shutdown terminates its workers)
 interrupted ─cancel─▶ cancelled
 ```
 
@@ -98,7 +99,10 @@ A worker heartbeats through the registry. If the supervisor disappears, the next
 registry open (or a supervisor tick) calls recovery with a stale window; every
 `running` row whose last heartbeat is older than the window becomes
 `interrupted` with `failure_code = worker_heartbeat_lost`. Interrupted runs can be
-resumed or cancelled, never completed silently. Events record every change with
+resumed, re-queued or cancelled, never completed silently. A clean `shutdown()`
+does not wait for the stale window: it terminates its workers and then moves
+each run to `interrupted` with `failure_code = supervisor_shutdown`, because a
+run that keeps saying `running` after its process is gone is a lie. Events record every change with
 `created`, `transition:<action>`, and `recovered` kinds, and every event carries
 `prev_hash` and `entry_hash` so the log is a hash chain. `verify_audit_chain()`
 recomputes it and reports the first broken sequence instead of trusting the

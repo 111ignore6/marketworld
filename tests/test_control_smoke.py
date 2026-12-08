@@ -87,8 +87,10 @@ def test_registry_recovers_after_a_supervisor_disappears(
 
     reopened = RunRegistry(tmp_path)
     try:
-        recovered = reopened.recover(stale_after_seconds=0.001)
-        assert [item.run_id for item in recovered] == [record.run_id]
+        # A clean shutdown already moved the run to interrupted, so recovery has
+        # nothing stale to fix; the crash path is covered by
+        # tests/test_control_recovery_kill.py, which kills a live supervisor.
         assert reopened.get(record.run_id).state is RunState.INTERRUPTED
+        assert reopened.recover(stale_after_seconds=0.001) == []
     finally:
         reopened.close()

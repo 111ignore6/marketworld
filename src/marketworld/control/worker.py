@@ -37,6 +37,7 @@ from marketworld.control.process import (
     terminate_tree,
 )
 from marketworld.control.registry import (
+    ControlError,
     InvalidRequest,
     RunRecord,
     RunRegistry,
@@ -160,13 +161,25 @@ class Supervisor:
             return self._registry.transition(run_id, "cancel")
 
     def shutdown(self, *, grace_seconds: float = TERMINATE_GRACE_SECONDS) -> None:
-        """Stop every active worker without changing their lifecycle state."""
+        """Stop every active worker and mark its run interrupted.
+
+        After the workers are gone, a run that still says running describes a
+        process that no longer exists, so it is moved to interrupted here rather
+        than waiting for the heartbeat to go stale.
+        """
         with self._lock:
             active = list(self._active.values())
             self._active.clear()
             for worker in active:
                 self._terminate(worker, grace_seconds=grace_seconds)
                 worker.lock.release()
+                try:
+                    self._registry.mark_interrupted(
+                        worker.run_id, failure_code="supervisor_shutdown",
+                    )
+                except ControlError:
+                    # A run cancelled concurrently is already terminal.
+                    pass
 
     # -- internals ---------------------------------------------------------
 

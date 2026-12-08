@@ -49,18 +49,46 @@ def test_a_killed_supervisor_leaves_a_recoverable_run(root: Path) -> None:
     finally:
         registry.close()
 
+    supervisor_log = root / "supervisor.log"
     supervisor = subprocess.Popen(
         [
             sys.executable, "-m", "marketworld.control.cli",
             "--root", str(root), "supervise", "--max-parallel", "1",
+            "--until-idle", "--timeout", "120",
         ],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=supervisor_log.open("wb"),
     )
     try:
         registry = RunRegistry(root)
         try:
             assert _wait_for_state(registry, run_id, RunState.RUNNING)
             owner = registry.get(run_id).owner_pid
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                record = registry.get(run_id)
+                if record.owner_pid is not None and process_alive(record.owner_pid):
+                    owner = record.owner_pid
+                    break
+                if supervisor.poll() is not None:
+                    tail = (
+                        supervisor_log.read_text(errors="replace")[-800:]
+                        if supervisor_log.exists() else ""
+                    )
+                    pytest.fail(
+                        f"supervisor exited with {supervisor.returncode} while the run was "
+                        f"{record.state.value}: {tail}"
+                    )
+                if record.state in {RunState.FAILED, RunState.COMPLETED}:
+                    stderr_path = Path(record.workspace) / "worker.stderr.log"
+                    stderr = (
+                        stderr_path.read_text(errors="replace")[-600:]
+                        if stderr_path.exists() else ""
+                    )
+                    pytest.fail(
+                        f"worker left RUNNING as {record.state.value} "
+                        f"({record.failure_code}): {stderr}"
+                    )
+                time.sleep(0.2)
         finally:
             registry.close()
         assert owner is not None and process_alive(owner)
