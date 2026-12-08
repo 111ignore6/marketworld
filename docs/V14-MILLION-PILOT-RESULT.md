@@ -134,6 +134,43 @@ So the conclusion does not depend on the unresolved question of which phase
 allocates the last gigabyte: **at a million resting actions this state cannot fit
 in 1 GiB without changing how the state is represented or where it lives.**
 
+## The memory curve (measured, three scales)
+
+The same `resting` write path, run locally at three action counts, peak RSS
+sampled every 100 ms:
+
+| actions | peak RSS | wall | SQLite file |
+|---:|---:|---:|---:|
+| 50,000 | 150,151,168 | 22.7 s | 14,028,800 |
+| 100,000 | 270,442,496 | 46.0 s | 28,155,904 |
+| 200,000 | 498,241,536 | 92.8 s | 56,553,472 |
+
+That is a straight line to within a few percent: **about 2.40 KB of resident
+memory per durable action**, with an intercept of roughly 30 MB. The earlier
+two-point CI estimate (2.4-2.7 KB/action) lands inside this, which is reassuring
+but not independent: the CI number used one of the same scales.
+
+Solving the fit for a 1,000,000,000-byte budget gives roughly **404,000 actions**
+for this write path. The CI harness measured 2.66 GB at 1,000,000 actions where
+the fit predicts 2.43 GB, so the certification path costs about 10% more than
+this local one; the crossing point there is closer to 370,000 actions.
+
+## What the numbers imply for each way forward
+
+- **Reduce resident memory.** The state alone costs about 1.5 KB/action at replay
+  (1.42 GiB at 1M with nothing being written), and the write path about 2.4
+  KB/action. A 1 GiB budget at a million actions allows about 1.0 KB/action, so
+  this option needs the state representation cut by at least 1.5x and the write
+  path by at least 2.4x. Halving a hash-map-heavy order book is plausible; the
+  write path is the harder half.
+- **Re-scope the gate.** The measured correspondence is 1 GiB at about 400,000
+  actions for this harness, 370,000 for the certification harness. If the gate
+  moves, this is the number to move it to, and it should be stated as a curve,
+  not a single point.
+- **Re-scope the batches.** Workloads that do not accumulate a million resting
+  orders cost a fraction of this; the fitted 2.40 KB/action is specific to
+  `resting`.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
