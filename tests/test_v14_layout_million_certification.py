@@ -12,6 +12,7 @@ import marketworld.benchmarks.online_storage_certification as online_certificati
 from marketworld.benchmarks.online_storage_certification import _workload_totals
 from marketworld.benchmarks.v14_checkpoint_layout_request import FULL_SCREEN_CASES
 from marketworld.benchmarks.v14_layout_million_certification import (
+    FAILURE_SCHEMA,
     FULL_AGGREGATE_REQUEST_SCHEMA,
     FULL_SUMMARY_SCHEMA,
     PILOT_SUMMARY_SCHEMA,
@@ -637,8 +638,59 @@ def test_pair_runner_generates_one_v8_then_sequentially_runs_both_layouts(
         assert (root / f"online-{layout}-worker.json").is_file()
         assert (root / f"verify-{layout}-worker.json").is_file()
     assert not (root / "online-v14.sqlite3").exists()
+    assert not (root / "v14-layout-million-failure.json").exists()
     for path in root.glob("*.json"):
         assert "test-token-never-persisted" not in path.read_text(encoding="utf-8")
+
+
+def test_attested_worker_failure_retains_only_safe_identity_and_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.benchmarks import v14_layout_million_certification as million
+
+    request = make_request(mode="pilot", repetition=2, **million.PILOT_DIMENSIONS)
+    monkeypatch.setattr(million, "validate_screen_summary", lambda _payload: {})
+    monkeypatch.setattr(million, "validate_screen_source_compatibility", lambda **_kwargs: None)
+    monkeypatch.setattr(million, "validate_pinned_screen_run_from_github", lambda **_kwargs: None)
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "111ignore6/marketworld")
+    monkeypatch.setenv("GITHUB_TOKEN", "secret-example")
+    monkeypatch.setenv("GITHUB_RUN_ID", "9876")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "3")
+    failure = RuntimeError("sensitive /tmp/location secret-example")
+
+    def fail(stage: str, *_args: object, **_kwargs: object) -> dict[str, Any]:
+        assert stage == "generate-v8"
+        raise failure
+
+    monkeypatch.setattr(online_certification, "_run_stage", fail)
+    workdir = tmp_path / "failed"
+    with pytest.raises(RuntimeError) as caught:
+        certify_pair(workdir, request=request, screen_summary_bytes=b"attested")
+    assert caught.value is failure
+    diagnostic = (workdir / "v14-layout-million-failure.json").read_text(encoding="utf-8")
+    assert json.loads(diagnostic) == {
+        "schema": FAILURE_SCHEMA,
+        "status": "failed",
+        "stage": "generate-v8",
+        "request": request,
+        "certification_source_sha": "a" * 40,
+        "certification_run_id": "9876",
+        "certification_run_attempt": "3",
+    }
+    assert "secret-example" not in diagnostic
+    assert "/tmp/location" not in diagnostic
+    assert not (workdir / "v14-layout-million-report.json").exists()
+    assert not (workdir / "v14-layout-million-failure.tmp").exists()
+
+    def disk_full(*_args: object) -> None:
+        raise OSError("simulated full disk")
+
+    monkeypatch.setattr(million, "_publish_pair_failure", disk_full)
+    with pytest.raises(RuntimeError) as caught:
+        certify_pair(tmp_path / "full-disk", request=request, screen_summary_bytes=b"attested")
+    assert caught.value is failure
 
 
 def test_pair_runner_rejects_missing_github_attestation_before_workdir_or_workers(
@@ -1162,3 +1214,14 @@ def test_aggregation_rejects_failed_or_missing_gates() -> None:
     reports[0]["gates"] = {}
     with pytest.raises(ValueError, match="failed or missing acceptance gates"):
         aggregate_reports(reports, pilot=True)
+
+
+def test_workflow_uploads_failure_diagnostics_outside_acceptance_artifacts() -> None:
+    workflow = Path(".github/workflows/v14-layout-million-certification.yml").read_text(
+        encoding="utf-8"
+    )
+    attest = workflow.index("name: v14-layout-diagnostics-")
+    assert "if: failure()" in workflow[attest - 80 : attest]
+    assert "attempt-${{ github.run_attempt }}" in workflow[attest : attest + 150]
+    assert "v14-layout-million/*-failure.json" in workflow[attest : attest + 280]
+    assert "pattern: v14-layout-million-*" in workflow[attest:]

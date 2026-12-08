@@ -32,6 +32,7 @@ from marketworld.benchmarks.v14_checkpoint_layout_request import FULL_SCREEN_CAS
 
 REQUEST_SCHEMA = "marketworld-v14-layout-million-request-v2"
 REPORT_SCHEMA = "marketworld-v14-layout-million-report-v2"
+FAILURE_SCHEMA = "marketworld-v14-layout-million-failure-v1"
 PILOT_SUMMARY_SCHEMA = "marketworld-v14-layout-million-pilot-summary-v3"
 BATCH_SUMMARY_SCHEMA = "marketworld-v14-layout-million-batch-summary-v3"
 FULL_SUMMARY_SCHEMA = "marketworld-v14-layout-million-full-matrix-summary-v3"
@@ -1148,8 +1149,6 @@ def certify_pair(
     validated = validate_request(request)
     screen = validate_screen_summary(screen_summary_bytes)
     workload = str(validated["workload"])
-    identifiers = str(validated["identifiers"])
-    codec = str(validated["range_codec"])
     pair_count = MILLION_PAIRS[workload] if pairs is None else pairs
     actions = expected_actions(workload, pair_count)
     if type(validated["repetition"]) is not int:
@@ -1169,6 +1168,50 @@ def certify_pair(
     root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
 
+    progress = {"stage": "generate-v8"}
+    try:
+        return _certify_attested_pair(
+            root, validated, screen, pair_count=pair_count, actions=actions, progress=progress,
+        )
+    except Exception:
+        # Preserve the original failure even when a full disk prevents publishing diagnostics.
+        # The fixed stage label is safe to store; exception text may contain paths or data.
+        try:
+            _publish_pair_failure(root, validated, progress["stage"])
+        except OSError:
+            pass
+        raise
+
+
+def _publish_pair_failure(root: Path, request: dict[str, Any], stage: str) -> None:
+    diagnostic = {
+        "schema": FAILURE_SCHEMA,
+        "status": "failed",
+        "stage": stage,
+        "request": request,
+        "certification_source_sha": os.environ.get("GITHUB_SHA"),
+        "certification_run_id": os.environ.get("GITHUB_RUN_ID"),
+        "certification_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+    }
+    target = root / "v14-layout-million-failure.json"
+    temporary = target.with_suffix(".tmp")
+    with temporary.open("x", encoding="utf-8") as output:
+        output.write(json.dumps(diagnostic, sort_keys=True, allow_nan=False) + "\n")
+    temporary.replace(target)
+
+
+def _certify_attested_pair(
+    root: Path,
+    validated: dict[str, Any],
+    screen: dict[str, Any],
+    *,
+    pair_count: int,
+    actions: int,
+    progress: dict[str, str],
+) -> dict[str, Any]:
+    workload = str(validated["workload"])
+    identifiers = str(validated["identifiers"])
+    codec = str(validated["range_codec"])
     stages: dict[str, dict[str, Any]] = {}
     stages["generate-v8"] = online._run_stage(
         "generate-v8",
@@ -1177,6 +1220,7 @@ def certify_pair(
         identifiers,
         workload=workload,
     )
+    progress["stage"] = "v8-source-fingerprint"
     generated = stages["generate-v8"]["result"]
     v8_path = root / "v8.sqlite3"
     v8_sha256 = online._sha256(v8_path)
@@ -1189,6 +1233,7 @@ def certify_pair(
     ):
         online_stage = f"online-{name}"
         verify_stage = f"verify-{name}"
+        progress["stage"] = online_stage
         stages[online_stage] = online._run_stage(
             "online-v14",
             root,
@@ -1204,6 +1249,7 @@ def certify_pair(
         candidate_name = f"online-{name}.sqlite3"
         _move_candidate_family(root, "online-v14.sqlite3", candidate_name)
         _move_candidate_family(root, candidate_name, "online-v14.sqlite3")
+        progress["stage"] = verify_stage
         stages[verify_stage] = online._run_stage(
             "verify-v14",
             root,
@@ -1214,6 +1260,7 @@ def certify_pair(
         )
         stages[verify_stage]["logical_candidate"] = name
         stages[verify_stage]["checkpoint_layout"] = layout
+        progress["stage"] = f"preserve-evidence-{name}"
         arm = dict(stages[online_stage]["result"])
         check = stages[verify_stage]["result"]["arms"]["v14"]
         candidate = _move_candidate_family(root, "online-v14.sqlite3", candidate_name)
@@ -1271,6 +1318,7 @@ def certify_pair(
             )
         for suffix in online.FILE_FAMILY_SUFFIXES:
             candidate.with_name(candidate.name + suffix).unlink(missing_ok=True)
+    progress["stage"] = "evaluate-gates"
     if online._sha256(v8_path) != v8_sha256:
         raise RuntimeError("immutable V8 source changed during V14 layout pair certification")
 
@@ -1377,12 +1425,14 @@ def certify_pair(
     result["stage_projection_sha256"] = hashlib.sha256(
         json.dumps(projection, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     ).hexdigest()
+    progress["stage"] = "publish-report"
     report_path = root / "v14-layout-million-report.json"
     report_path.write_text(
         json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n",
         encoding="utf-8",
     )
     if not all(gates.values()):
+        progress["stage"] = "acceptance-gates"
         failed = [key for key, value in gates.items() if not value]
         raise RuntimeError("V14 layout million gates failed: " + ", ".join(failed))
     return result
