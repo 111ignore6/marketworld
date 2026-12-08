@@ -130,4 +130,6 @@
 | 2026-12-08 | P1 | Pilot 在 `generate-v8` 阶段失败，两个 Windows 重复都失败，未产出报告文件 | Run `48070242503` 作业日志 |
 | 2026-12-08 | P1 | 合入失败诊断（阶段标签 JSON + worker failure artifact），`50cd0f3`；screen 兼容性复核 PASS | `tests/test_v14_layout_million_certification.py` 30 passed |
 | 2026-12-08 | P1 | 重派 Pilot Run `48075636076` | `branch-guard` + `verify-pinned-screen` 通过，certify 执行中 |
-| 2026-12-08 | P3 | 控制面首批：注册表/生命周期、子进程监督、产物管理、HTTP 路由，分支 `work/backend-p0`，PR #13 | 控制面色 31 passed；全量（排除 `test_batch.py`）1153 passed / 49 skipped；ruff 与 strict mypy 通过 |
+| 2026-12-08 | P1 | 重派后两次重复仍失败，诊断 artifact 显示 `failure_type: OtherError`、`worker_exit_code: null`，异常文本按设计不外露 | Run `48075636076` 的 `v14-layout-diagnostics-windows-latest-r2-attempt-1` |
+| 2026-12-08 | P1 | 本机 Windows 复现同阶段可通过：10k 44 s、100k 527.6 s / 455.9 MB 峰值 RSS / 72 MB 数据库 ⇒ 失败与规模相关，未定位于具体动作索引 | `D:\aiuser\_mwlab\genv8-100k.out` |
+| 2026-12-08 | P3 | 控制面首批：注册表/生命周期、子进程监督、产物管理、工作区锁、CLI、HTTP 路由，分支 `work/backend-p0`，PR #13 | 控制面 70 passed；全量（排除 `test_batch.py`）1153 passed / 49 skipped；ruff 与 strict mypy 通过 |
