@@ -16,7 +16,7 @@ from marketworld.control.worker import Supervisor, WorkerSpec, worker_environmen
 def _spec_for(record: RunRecord) -> WorkerSpec:
     script = record.config.get("script")
     if not isinstance(script, str):
-        raise AssertionError("test worker requires a script")
+        raise ValueError("test worker requires a script")
     timeout = record.config.get("timeout")
     return WorkerSpec(
         command=(sys.executable, "-c", script),
@@ -152,3 +152,18 @@ def test_shutdown_stops_workers_without_closing_the_run(registry: RunRegistry) -
     record = registry.get(run_id)
     assert record.state is RunState.RUNNING
     assert supervisor.active_run_ids == ()
+
+
+def test_invalid_worker_spec_fails_only_that_run(registry: RunRegistry) -> None:
+    broken = registry.create(request_id="req-broken", config={"unexpected": True}).run_id
+    healthy = _register(registry, "req-healthy", "print('ok')")
+    supervisor = Supervisor(registry, spec_for=_spec_for)
+    try:
+        _drive(supervisor, registry)
+    finally:
+        supervisor.shutdown()
+
+    failed = registry.get(broken)
+    assert failed.state is RunState.FAILED
+    assert failed.failure_code == "worker_spec_invalid"
+    assert registry.get(healthy).state is RunState.COMPLETED

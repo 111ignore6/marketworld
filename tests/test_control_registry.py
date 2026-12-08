@@ -124,6 +124,15 @@ def test_terminal_runs_reject_further_actions(registry: RunRegistry) -> None:
             registry.transition(run_id, action)
 
 
+def test_queued_run_can_fail_before_it_starts(registry: RunRegistry) -> None:
+    run_id = _create(registry)
+
+    failed = registry.transition(run_id, "fail", failure_code="worker_spec_invalid")
+
+    assert failed.state is RunState.FAILED
+    assert failed.failure_code == "worker_spec_invalid"
+
+
 def test_unknown_action_and_run_are_reported(registry: RunRegistry) -> None:
     run_id = _create(registry)
     with pytest.raises(UnknownTransition):

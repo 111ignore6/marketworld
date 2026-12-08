@@ -155,9 +155,9 @@ class Supervisor:
             record = self._registry.get(run_id)
             try:
                 spec = self._spec_for(record)
-            except Exception as exc:  # noqa: BLE001 - operator input must not escape
+            except Exception:  # noqa: BLE001 - one bad run must not stop the queue
                 self._registry.transition(run_id, "fail", failure_code="worker_spec_invalid")
-                raise WorkerError(f"worker specification for {run_id} is invalid") from exc
+                continue
             self._launch(record, spec)
 
     def _launch(self, record: RunRecord, spec: WorkerSpec) -> None:

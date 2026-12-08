@@ -83,7 +83,11 @@ ACTION_TRANSITIONS: Final[dict[str, dict[RunState, RunState]]] = {
         RunState.INTERRUPTED: RunState.CANCELLED,
     },
     "complete": {RunState.RUNNING: RunState.COMPLETED},
-    "fail": {RunState.RUNNING: RunState.FAILED, RunState.PAUSED: RunState.FAILED},
+    "fail": {
+        RunState.QUEUED: RunState.FAILED,
+        RunState.RUNNING: RunState.FAILED,
+        RunState.PAUSED: RunState.FAILED,
+    },
 }
 ACTIONS: Final[tuple[str, ...]] = tuple(ACTION_TRANSITIONS)
 
