@@ -44,10 +44,15 @@ def test_control_routes_require_the_operator_token(tmp_path: Path) -> None:
 def test_the_control_registry_persists_across_requests(tmp_path: Path) -> None:
     root = tmp_path / "control"
     headers = {"Authorization": f"Bearer {TOKEN}"}
-    with TestClient(create_app(RunManager(), control_root=root, control_operator_token=TOKEN)) as client:
-        client.post("/control/runs", headers=headers, json={"request_id": "req-1", "config": {}})
+    app = create_app(RunManager(), control_root=root, control_operator_token=TOKEN)
+    with TestClient(app) as client:
+        client.post(
+            "/control/runs", headers=headers,
+            json={"request_id": "req-1", "config": {}},
+        )
 
-    with TestClient(create_app(RunManager(), control_root=root, control_operator_token=TOKEN)) as client:
+    app = create_app(RunManager(), control_root=root, control_operator_token=TOKEN)
+    with TestClient(app) as client:
         listed = client.get("/control/runs", headers=headers)
 
     assert [item["request_id"] for item in listed.json()] == ["req-1"]
