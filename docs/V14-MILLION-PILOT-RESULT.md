@@ -197,6 +197,34 @@ Two consequences for anyone attempting the memory reduction:
 This is consistent with the pilot's stage table, where `verify-*` peaks at
 1.42 GiB while nothing is being written.
 
+## What one batch costs
+
+The pilot's stage wall times sum to exactly one hour:
+
+| Stage | wall |
+|---|---:|
+| generate-v8 | 23.7 min |
+| online-v14-default | 14.5 min |
+| online-v14-lab | 14.7 min |
+| verify-v14-default | 3.6 min |
+| verify-v14-lab | 3.6 min |
+| **total** | **60.0 min** |
+
+The certification job itself ran 60.6 minutes, so the stage accounting is
+complete. Both repetitions run as parallel matrix jobs, so a batch costs about
+61 minutes of wall clock, not two hours.
+
+The full matrix is twenty batches: **about 20 hours serial**. That is the number
+to plan against before dispatching it, and it is another reason the paused
+matrix needs a decision rather than a retry - twenty hours of runner time would
+produce twenty copies of the same RSS failure.
+
+Two thirds of a batch (38 of 60 minutes) is spent rebuilding the V8 reference and
+writing the two candidate arms. The reference is deliberately rebuilt inside each
+repetition for independence; sharing it across repetitions would cut a quarter of
+the cost and weaken exactly the property the certification exists to show, so it
+is not a free optimisation.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
