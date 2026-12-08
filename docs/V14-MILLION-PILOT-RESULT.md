@@ -78,6 +78,34 @@ roughly **300,000 to 370,000 actions** at this workload, not a million. Getting 
 million resting actions under 1 GB means cutting resident memory per action by a
 factor of about 2.8, not trimming an overhead.
 
+## Where the peak comes from (local attribution at 25k)
+
+A local `resting` run at 25,000 pairs, sampled every 250 ms:
+
+- peak RSS **91.8 MB**, but RSS **34.3 MB after the run** and **32.0 MB after
+  `gc.collect()`**. The peak is transient, not a retained book.
+- SQLite's own allocator reports **7.0 MB** after the actions
+  (`after_actions_allocated_bytes`), so the growth is not the page cache.
+- `tracemalloc` reports a Python peak of about **33 MB** and a retained Python
+  heap of **0.4 MB** at the end.
+- The peak lands in the last ten percent of wall time, after the writes finish,
+  not during them.
+
+So at 25k the resident cost is neither the retained order book nor SQLite: it is
+a transient allocation in a late phase, roughly 2.6 KB per action of headroom
+that is never returned to the operating system.
+
+### What this does not yet explain
+
+The obvious candidate was the checkpoint path serialising the whole state to
+JSON before rejecting it for exceeding the budget - at 1M that document is about
+468 MB. The A/B at 25k (91.7 MB with automatic checkpoints, 92.0 MB with
+`MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS=0`) shows no difference, **but the run
+produced no checkpoint file at all**: the default interval was never reached, so
+the two arms did the same thing. That A/B is a null result and proves nothing
+either way; it must be repeated at a scale above the checkpoint interval, where
+the JSON is large enough to show.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
