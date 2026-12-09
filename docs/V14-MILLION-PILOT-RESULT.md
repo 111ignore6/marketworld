@@ -379,9 +379,13 @@ every order id for the compact book, which already stores them in its own table.
 Dropping that copy moved 200k from 127.5 to 118.5 MB.
 
 Fitting the 200k point gives about 0.43 KB per action, roughly **430 MB at one
-million actions**, against 792 MB for the reference structures. Two sequential
-states, which is what the certification arm holds, land near 900 MB-1 GB: at the
-gate rather than far above it.
+million actions**, against 792 MB for the reference structures.
+
+The certification arm does not inherit that reduction. At 200k it peaks at 319.8 MB
+with the compact structures against 118.5 MB for the same work through a plain
+manager, so the harness adds about 1 KB per action on top of the state. Projected
+to one million that is 430 MB of state plus about 1 GB of harness, roughly **1.4 GB**,
+still above the gate. The harness overhead, not the engine, is what remains.
 
 ## What this does not mean
 
