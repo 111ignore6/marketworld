@@ -344,6 +344,15 @@ return to the operating system. Doing the advance and checkpoint through the
 writer's own manager, instead of closing it and recovering, would remove that
 second state; that change is not made yet.
 
+### Tried and rejected: doing the advance on the writer's own manager
+
+The obvious way to avoid the second state is to keep the writer open and run the
+advance, the checkpoint and the fingerprint on `writer._manager`, so the state is
+never recovered twice. Implemented and measured at 200k `resting`: **497.9 MB**,
+against 377.4 MB for the two-phase version. It is 32% worse, because the checkpoint
+serialisation then runs while the writer's transaction buffers are still live. The
+change was reverted.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
