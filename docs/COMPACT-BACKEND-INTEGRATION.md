@@ -88,8 +88,22 @@ advance=True  instruments=4 hybrid=True  match=True
 ```
 
 So instruments, the hybrid conversion, the checkpoint and `advance_run` are all
-eliminated. What remains is the part of the harness this matrix does not exercise:
-the group writer's command path and the seal phases, which rewrite the durable
-blocks and then re-read the run. Until this is fixed the
+eliminated on their own. Tracing the live fingerprint after every seal inside the
+real arm localises it:
+
+```
+seal 1 through=124 live=2b86839d...
+seal 2 through=244 live=0ebfafb0...
+seal 3 through=364 live=56746b07...
+seal 4 through=484 live=81ac6c3d...
+seal 5 through=606 live=0c6ce1ed...
+online pre-seal fingerprint: 593e9848...
+```
+
+`0c6ce1ed` is the state after the last seal and it is exactly what an independent
+recovery returns. `593e9848` is what the arm records as its pre-seal fingerprint,
+and that value is taken *after* the advance and the checkpoint. So the state changes
+between the last seal and that fingerprint: the advance/checkpoint step on the
+recovered manager is what introduces the difference, not the writing of the run. Until this is fixed the
 compact backends stay behind `MARKETWORLD_COMPACT_BACKENDS=1` and out of any
 certification claim.
