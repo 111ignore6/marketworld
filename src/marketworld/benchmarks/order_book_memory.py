@@ -46,6 +46,16 @@ def _build_book(orders: int, id_length: int) -> tuple[Any, int]:
     return book, book.open_order_count
 
 
+def _build_compact_book(orders: int, id_length: int) -> tuple[Any, int]:
+    """Candidate replacement measured with the same builder contract."""
+    from marketworld.market.compact_book import CompactOrderBook
+
+    book = CompactOrderBook("ACME")
+    for index in range(orders):
+        book.submit(_order(index, id_length))
+    return book, book.open_order_count
+
+
 def _build_exchange(orders: int, id_length: int) -> tuple[Any, int]:
     exchange = Exchange("ACME")
     exchange.register_participant("measure-buyer", cash_minor=10 ** 18)
