@@ -353,6 +353,18 @@ against 377.4 MB for the two-phase version. It is 32% worse, because the checkpo
 serialisation then runs while the writer's transaction buffers are still live. The
 change was reverted.
 
+## The compact backends reach the certification path
+
+With `MARKETWORLD_COMPACT_BACKENDS=1` the online arm at 200k `resting` peaks at
+**325.9 MB**, against 377.4 MB with the reference structures: 13.6% less. That is a
+smaller gain than the 30% seen through a plain manager, because this path's peak is
+the high-water mark of two sequential states, and only the state itself shrank.
+
+Put together, the 200k figures are 571.6 MB before any of the fixes, 377.4 MB after
+releasing the two retained managers, and 325.9 MB with the columnar book and ledger.
+A linear projection puts one million actions near 1.6 GB, still above the gate; the
+remaining term is the harness holding one state after another, not the engine.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
