@@ -742,6 +742,10 @@ def _run_online_arm_impl(
                 actions += chunk_actions
                 fills += chunk_fills
                 committed_pairs += remaining_pairs
+        # Drop the writer before opening the next manager: the writer holds a full
+        # run state of its own, and keeping it alive through the advance and
+        # fingerprint phases would put two copies in the resident set at once.
+        del writer
         write_seconds = (
             time.perf_counter() - write_started
             - sum(float(phase["seal_seconds"]) for phase in seal_phases)
