@@ -251,6 +251,22 @@ per-action material - batch rows, trade lists and journal entries built before
 they are flushed. That transient churn is the third lever, alongside the state
 (compact book) and the verification copy (streaming fingerprint).
 
+## The mixed batch failure is not the checkpoint budget
+
+The mixed run died in `verify-v14-lab` with a bare `RuntimeError`. Replaying the
+same stages locally at 20k and 200k actions passes end to end, and at 200k the lab
+layout writes two checkpoints of 1,164,716 and 1,164,711 bytes. Extrapolated
+linearly, a 1M checkpoint would be about 6 MB, an order of magnitude below the
+64 MiB budget. So the budget that stops the `resting` workload does not explain
+the `mixed` failure.
+
+The verify stage raises `RuntimeError` for seven distinct conditions; the one that
+fits an arm-specific failure is "`v14 online candidate differs from V8 reference`",
+which means the semantic evidence comparison rejected the lab candidate at 1M but
+accepted it at 200k. That points at the lab checkpoint round-trip at large sizes,
+not at memory. Confirming it needs the failing run's message, which the stage
+runner deliberately does not surface.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
