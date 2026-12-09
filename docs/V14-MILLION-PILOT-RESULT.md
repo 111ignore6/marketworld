@@ -292,6 +292,24 @@ call log, so the reference may not have been over the budget at all. Second, eve
 RSS number recorded before this fix measures the harness plus the engine, so those
 runs cannot be compared with later ones.
 
+## The engine's own write path fits; two measurement layers did not
+
+Measured directly, with no profiler and no tracemalloc: a plain `resting` write
+through `RunManager` peaks at 69.7 MB for 50k actions, 112.7 MB for 100k and
+183.4 MB for 200k. The deltas are 0.86 and 0.71 KB per action, so the curve is
+about **0.76 KB/action plus a 32 MB base**, which projects to roughly **792 MB at
+one million actions**.
+
+That is below the 1 GB gate. The 2.40 KB/action curve recorded earlier came from
+`_profile_persistent`, which runs `tracemalloc` internally; tracing costs grow with
+the number of allocations, so that curve measured the profiler as much as the
+engine. The certification harness added a second layer on top: the fixed clock was
+a `Mock` that logged every call (see the section above).
+
+What remains real: the certification's online arm still has the hybrid writer, the
+seal phases and, until the streaming change, a full state copy. Those are the
+remaining terms, and they are now the only ones left to measure.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
