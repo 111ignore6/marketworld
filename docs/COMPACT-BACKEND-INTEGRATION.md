@@ -100,10 +100,20 @@ seal 5 through=606 live=0c6ce1ed...
 online pre-seal fingerprint: 593e9848...
 ```
 
-`0c6ce1ed` is the state after the last seal and it is exactly what an independent
-recovery returns. `593e9848` is what the arm records as its pre-seal fingerprint,
-and that value is taken *after* the advance and the checkpoint. So the state changes
-between the last seal and that fingerprint: the advance/checkpoint step on the
-recovered manager is what introduces the difference, not the writing of the run. Until this is fixed the
+Fingerprinting inside that step isolates it to `advance_run`, not the checkpoint:
+
+```
+compact: after recovery e3f0b7e9 -> after advance 593e9848 -> recorded 593e9848
+default: after recovery 258d6c6a -> after advance 0c6ce1ed -> recovered 0c6ce1ed
+```
+
+With the default structures the state after the advance is what an independent
+recovery returns. With the compact ones it is not, and the recovered value equals
+what the default run produces, so **the durable state is correct and the compact
+live state is the wrong one**. The checkpoint does not change it further.
+
+That rules persistence out. The defect is in how the compact book and ledger mutate
+during `advance_run`, and the next step is to compare their live state against a
+replay of the same advance step at a smaller scale. Until this is fixed the
 compact backends stay behind `MARKETWORLD_COMPACT_BACKENDS=1` and out of any
 certification claim.
