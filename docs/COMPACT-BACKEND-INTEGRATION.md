@@ -113,7 +113,19 @@ what the default run produces, so **the durable state is correct and the compact
 live state is the wrong one**. The checkpoint does not change it further.
 
 That rules persistence out. The defect is in how the compact book and ledger mutate
-during `advance_run`, and the next step is to compare their live state against a
-replay of the same advance step at a smaller scale. Until this is fixed the
+during `advance_run`.
+
+A smaller probe through the group writer, without the seals that follow in the real
+arm, shows both structures losing the advance's in-memory change when the manager
+closes:
+
+```
+compact=False write=7bdf9260 recovered=7bdf9260 advance=4de9cdfe fresh=95b80639
+compact=True  write=85368939 recovered=85368939 advance=b6f7cae3 fresh=adb1429c
+```
+
+So an advance is only durable once something commits it, and the real arm relies on
+the seal phases after the advance to do that. The probe needs those seals to be
+comparable with the harness; the compact-specific loss happens after they run. Until this is fixed the
 compact backends stay behind `MARKETWORLD_COMPACT_BACKENDS=1` and out of any
 certification claim.
