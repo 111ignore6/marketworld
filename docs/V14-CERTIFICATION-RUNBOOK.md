@@ -106,3 +106,25 @@ investigation starts from zero.
   and rewrites them.
 - The 20 batch run IDs are collected by hand into the `full-aggregate` request.
 - Nothing schedules the 20 batches; each dispatch is explicit.
+
+## Reproducing one batch locally
+
+Call `_run_stage` directly; it writes the same stage JSON and failure artefact the
+workflow uploads, so a local failure is comparable with a CI one.
+
+```python
+from marketworld.benchmarks import online_storage_certification as online
+online._run_stage("generate-v8", root, pairs, "long", workload="mixed")
+online._run_stage("online-v14", root, pairs, "long", locator_fanout=8,
+                  range_codec="zstd-5", workload="mixed",
+                  checkpoint_layout="lab-reservation-history-v1")
+online._run_stage("verify-v14", root, pairs, "long", locator_fanout=8,
+                  range_codec="zstd-5", workload="mixed",
+                  checkpoint_layout="lab-reservation-history-v1")
+```
+
+`locator_fanout` is not optional in practice: the underlying builder defaults it to
+`None`, which produces a **version 10** locator, and the stage then refuses its own
+bootstrap with `online bootstrap did not retain exact source evidence`. That error
+is about the layout version, not about evidence quality. The workflow passes
+`--locator-fanout 8`, which produces version 14.
