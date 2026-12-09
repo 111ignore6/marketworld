@@ -970,7 +970,7 @@ def _projection_from_stages(report: dict[str, Any]) -> dict[str, Any]:
             arm.get("v8_source_sha256") == source_sha for arm in arms.values()
         ),
         "same_v8_head_and_state": all(
-            verified[name].get("source_head_hash") == generated.get("source_head_hash")
+            arm_reproduces_v8_head(name, verified[name], generated)
             and verified[name].get("live_state_fingerprint")
             == generated.get("live_state_fingerprint")
             for name in arms
@@ -1133,6 +1133,27 @@ def _validate_report_evidence(report: dict[str, Any], request: dict[str, Any]) -
             raise ValueError(f"million report arm {name} fails its required evidence comparison")
         if name == "v14-default" and arm["source_head_hash"] != workload["source_head_hash"]:
             raise ValueError("default V14 raw evidence head differs from the V8 source")
+
+
+def arm_reproduces_v8_head(name: str, verified: dict[str, Any], generated: dict[str, Any]) -> bool:
+    """Whether an arm must reproduce the V8 chain head exactly.
+
+    The default writer has no reason to differ, so it must match byte for byte.
+    The reservation-history layout deliberately changes checkpoint marker
+    payloads, so once it actually writes a checkpoint its chain head differs by
+    design; it is accepted when the evidence is semantically equal and the source
+    is unchanged, which is the same rule the per-arm evidence gate applies. Before
+    this rule existed the lab arm failed the moment it used the feature it exists
+    to test, and passed only when the checkpoint was skipped.
+    """
+    if verified.get("source_head_hash") == generated.get("source_head_hash"):
+        return True
+    if name != "v14-lab":
+        return False
+    return (
+        verified.get("exact_semantic_evidence_match") is True
+        and verified.get("source_bytes_unchanged") is True
+    )
 
 
 def certify_pair(
@@ -1328,7 +1349,7 @@ def _certify_attested_pair(
         for name in arms
     )
     same_head = all(
-        verified[name]["source_head_hash"] == generated["source_head_hash"] for name in arms
+        arm_reproduces_v8_head(name, verified[name], generated) for name in arms
     )
     v8_bytes = int(generated["file_family_bytes"])
     reductions = {

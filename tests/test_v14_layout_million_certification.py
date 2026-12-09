@@ -1256,3 +1256,48 @@ def test_gate_failure_description_handles_an_empty_gate_map() -> None:
     )
 
     assert describe_gate_failures({"gates": {}}, {"a"}) == "no gates recorded"
+
+
+def test_the_head_gate_requires_the_default_writer_to_match_exactly() -> None:
+    from marketworld.benchmarks.v14_layout_million_certification import (
+        arm_reproduces_v8_head,
+    )
+
+    generated = {"source_head_hash": "aaa"}
+
+    assert arm_reproduces_v8_head("v14-default", {"source_head_hash": "aaa"}, generated)
+    assert not arm_reproduces_v8_head(
+        "v14-default",
+        {
+            "source_head_hash": "bbb",
+            "exact_semantic_evidence_match": True,
+            "source_bytes_unchanged": True,
+        },
+        generated,
+    )
+
+
+def test_the_lab_head_may_differ_only_with_semantic_evidence() -> None:
+    from marketworld.benchmarks.v14_layout_million_certification import (
+        arm_reproduces_v8_head,
+    )
+
+    generated = {"source_head_hash": "aaa"}
+    differing = {"source_head_hash": "bbb"}
+
+    assert arm_reproduces_v8_head("v14-lab", {"source_head_hash": "aaa"}, generated)
+    assert arm_reproduces_v8_head(
+        "v14-lab",
+        {**differing, "exact_semantic_evidence_match": True, "source_bytes_unchanged": True},
+        generated,
+    )
+    assert not arm_reproduces_v8_head(
+        "v14-lab",
+        {**differing, "exact_semantic_evidence_match": False, "source_bytes_unchanged": True},
+        generated,
+    )
+    assert not arm_reproduces_v8_head(
+        "v14-lab",
+        {**differing, "exact_semantic_evidence_match": True, "source_bytes_unchanged": False},
+        generated,
+    )
