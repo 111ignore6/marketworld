@@ -387,6 +387,28 @@ manager, so the harness adds about 1 KB per action on top of the state. Projecte
 to one million that is 430 MB of state plus about 1 GB of harness, roughly **1.4 GB**,
 still above the gate. The harness overhead, not the engine, is what remains.
 
+## The peak is in the seal phases, not the write
+
+Sampling RSS every three seconds through a 100k `resting` arm with the compact
+structures:
+
+```
+t=12-33s  write phase        61-76 MB, then a seal drops it to 59
+t=39-42s  advance            69-82 MB
+t=45s     first seal        173 MB
+t=51s                       100 MB
+t=54-70s  later seals       161-171 MB
+```
+
+The write phase is not the problem. Each seal phase opens a `GroupWriter`, and
+`open_group_writer` calls `manager.get_run(run_id)`, which recovers a full run state
+before the writer can do any work. That recovery alone costs about twice what the
+plain run needs for the same state, and the seal phases run after the write, so
+their peaks stack onto a high-water mark the write already set.
+
+The next reduction is therefore in the storage layer, not the engine: a seal writer
+needs the run head, not the whole run state.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
