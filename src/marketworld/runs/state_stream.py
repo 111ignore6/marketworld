@@ -532,8 +532,15 @@ def stream_state_chunks(
 def stream_state_fingerprint(
     run: ExperimentRun, *, include_journal: bool = False
 ) -> str:
-    """Hash ``stream_state_chunks`` incrementally without joining the chunks."""
+    """Hash ``stream_state_chunks`` incrementally without joining the chunks.
+
+    Takes the run lock for the whole walk, the same scope ``export_state`` uses:
+    the chunks are produced from live structures, so a concurrent submit must not
+    land between two of them. ``stream_state_chunks`` stays lock-free because it is
+    a generator, and holding the lock across a slow consumer would block the run.
+    """
     digest = sha256()
-    for chunk in stream_state_chunks(run, include_journal=include_journal):
-        digest.update(chunk)
+    with run._lock:
+        for chunk in stream_state_chunks(run, include_journal=include_journal):
+            digest.update(chunk)
     return digest.hexdigest()

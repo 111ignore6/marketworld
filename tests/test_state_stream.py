@@ -387,3 +387,25 @@ def test_opaque_callback_event_is_rejected_by_both_paths() -> None:
         run.export_state(include_journal=False)
     with pytest.raises(CheckpointError):
         list(stream_state_chunks(run, include_journal=False))
+
+
+def test_the_fingerprint_waits_for_a_held_run_lock() -> None:
+    """The stream reads live structures, so it must not run beside a submit."""
+    import threading
+
+    run = _build("resting", 40, 11)
+    done = threading.Event()
+    results: list[str] = []
+
+    def hasher() -> None:
+        results.append(stream_state_fingerprint(run))
+        done.set()
+
+    with run._lock:
+        thread = threading.Thread(target=hasher, daemon=True)
+        thread.start()
+        assert not done.wait(0.3), "fingerprint ran while the run lock was held"
+
+    thread.join(timeout=10)
+    assert done.is_set()
+    assert results and results[0] == _new_fingerprint(run, include_journal=False)
