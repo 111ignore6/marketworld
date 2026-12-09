@@ -1,8 +1,9 @@
 """Multi-instrument market engine with shared participant portfolios."""
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from threading import RLock
+from typing import Any, cast
 
 from marketworld.market.accounting import (
     AccountState,
@@ -21,6 +22,32 @@ class Cancellation:
     released_cash_minor: int
 
 
+_default_book_factory: Callable[[str, set[str] | None], Any] = OrderBook
+_default_ledger_factory: Callable[[int], Any] = PortfolioLedger
+
+
+def use_compact_backends(enabled: bool) -> None:
+    """Select the columnar order book for every Exchange built afterwards.
+
+    A process-wide switch rather than a config field: a recovered run has to be
+    rebuilt with the same classes, and adding a field to the config would change
+    the config fingerprint and every checkpoint stored with it.
+
+    Both the book and the ledger switch: the checkpoint serializer now asks each of
+    them for a view instead of reading private attributes.
+    """
+    global _default_book_factory, _default_ledger_factory
+    if enabled:
+        from marketworld.market.compact_book import CompactOrderBook
+        from marketworld.market.compact_ledger import CompactLedger
+
+        _default_book_factory = CompactOrderBook
+        _default_ledger_factory = CompactLedger
+    else:
+        _default_book_factory = OrderBook
+        _default_ledger_factory = PortfolioLedger
+
+
 class Exchange:
     """Multi-instrument exchange with shared cash, inventory, and fee ledger.
 
@@ -32,7 +59,14 @@ class Exchange:
     The append-only journal is never copied for each participant action.
     """
 
-    def __init__(self, instrument_ids: str | Iterable[str], fee_bps: int = 0) -> None:
+    def __init__(
+        self,
+        instrument_ids: str | Iterable[str],
+        fee_bps: int = 0,
+        *,
+        book_factory: Callable[[str, set[str] | None], Any] | None = None,
+        ledger_factory: Callable[[int], Any] | None = None,
+    ) -> None:
         identifiers = (
             (instrument_ids,)
             if isinstance(instrument_ids, str)
@@ -45,11 +79,25 @@ class Exchange:
         self.instrument_ids = identifiers
         # Share one registry across instrument books to avoid duplicate set entries.
         self._seen_order_ids: set[str] = set()
+        # The factory exists so a candidate book implementation can be measured
+        # through the whole exchange rather than in isolation. It must accept
+        # ``(instrument_id, shared_seen_ids)`` and expose the OrderBook surface.
+        book_factory = _default_book_factory if book_factory is None else book_factory
+        ledger_factory = (
+            _default_ledger_factory if ledger_factory is None else ledger_factory
+        )
+        # The default book uses the shared registry as its only id store. A book
+        # that keeps its own (the compact one keeps an id table) is given None so
+        # it does not mirror every id into a second structure; cross-book duplicate
+        # detection goes through _order_id_seen instead.
+        shared_seen = self._seen_order_ids if book_factory is OrderBook else None
         self._books = {
-            instrument_id: OrderBook(instrument_id, self._seen_order_ids)
+            instrument_id: book_factory(instrument_id, shared_seen)
             for instrument_id in identifiers
         }
-        self._ledger = PortfolioLedger(fee_bps)
+        # Same idea as book_factory: the ledger is swappable so a candidate can
+        # be measured through the whole exchange rather than in isolation.
+        self._ledger = ledger_factory(fee_bps)
         self._live_order_instrument: dict[str, str] = {}
         self._lock = RLock()
 
@@ -75,7 +123,7 @@ class Exchange:
 
     def submit_order(self, order: Order) -> list[Trade]:
         with self._lock:
-            if order.order_id in self._seen_order_ids:
+            if self._order_id_seen(order.order_id):
                 raise ValueError(f"duplicate order id: {order.order_id}")
             book = self._book_for(order.instrument_id)
             planned_trades = book.preview_trades(order)
@@ -111,7 +159,7 @@ class Exchange:
 
     def account(self, participant_id: str) -> AccountState:
         with self._lock:
-            return self._ledger.account(participant_id)
+            return cast(AccountState, self._ledger.account(participant_id))
 
     def own_order(self, participant_id: str, order_id: str) -> OrderReservation | None:
         """Read one live reservation, without disclosing another participant's order."""
@@ -119,7 +167,7 @@ class Exchange:
             reservation = self._ledger.reservation(order_id)
             if reservation is None or reservation.participant_id != participant_id:
                 return None
-            return reservation
+            return cast(OrderReservation, reservation)
 
     def best_bid_for(self, instrument_id: str) -> tuple[int, int] | None:
         with self._lock:
@@ -149,15 +197,30 @@ class Exchange:
     @property
     def journal(self) -> tuple[JournalEntry, ...]:
         with self._lock:
-            return self._ledger.journal
+            return cast(tuple[JournalEntry, ...], self._ledger.journal)
 
     @property
     def fee_revenue_minor(self) -> int:
         with self._lock:
-            return self._ledger.fee_revenue_minor
+            return cast(int, self._ledger.fee_revenue_minor)
+
+    def _order_id_seen(self, order_id: str) -> bool:
+        """Whether any book already accepted this id.
+
+        A book that keeps its own registry (the compact one keeps its id table)
+        does not have to mirror every id into a second exchange-wide set; asking
+        the books costs one lookup per instrument.
+        """
+        return any(book.has_seen(order_id) for book in self._books.values())
+
+    def _seen_ids_union(self) -> set[str]:
+        union: set[str] = set()
+        for book in self._books.values():
+            union.update(book.seen_ids())
+        return union
 
     def _book_for(self, instrument_id: str) -> OrderBook:
         try:
-            return self._books[instrument_id]
+            return cast(OrderBook, self._books[instrument_id])
         except KeyError as exc:
             raise ValueError(f"unknown instrument: {instrument_id}") from exc

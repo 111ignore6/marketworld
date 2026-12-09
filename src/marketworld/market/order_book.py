@@ -1,5 +1,6 @@
 """Deterministic price-time-priority continuous limit order book."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from heapq import heapify, heappop, heappush
 
@@ -11,6 +12,28 @@ class _RestingOrder:
     order: Order
     remaining: int
     sequence: int
+
+
+class _DefaultBookStateView:
+    """Read-only view of a book's durable state, without copying it.
+
+    The checkpoint serializer needs the resting orders in sequence order; asking the
+    book for a view lets each implementation answer in its own layout instead of the
+    serializer reaching into private attributes.
+    """
+
+    __slots__ = ("next_sequence", "next_trade_number", "_book")
+
+    def __init__(self, book: "OrderBook") -> None:
+        self.next_sequence = book._next_sequence
+        self.next_trade_number = book._next_trade_number
+        self._book = book
+
+    def iter_resting(self) -> "Iterator[tuple[Order, int, int]]":
+        for item in sorted(
+            self._book._resting.values(), key=lambda entry: entry.sequence
+        ):
+            yield item.order, item.remaining, item.sequence
 
 
 class OrderBook:
@@ -174,6 +197,17 @@ class OrderBook:
         if self._stale_count[resting.order.side]:
             self._best_resting(resting.order.side)
         return resting.order, resting.remaining
+
+    def seen_ids(self) -> "set[str]":
+        """Every order id this book has accepted, for duplicate detection."""
+        return self._seen_order_ids
+
+    def has_seen(self, order_id: str) -> bool:
+        return order_id in self._seen_order_ids
+
+    def state_view(self) -> _DefaultBookStateView:
+        """Return the durable-state view the checkpoint serializer consumes."""
+        return _DefaultBookStateView(self)
 
     def owner_for(self, order_id: str) -> str | None:
         resting = self._resting.get(order_id)

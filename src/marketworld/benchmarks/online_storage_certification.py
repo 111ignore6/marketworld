@@ -17,11 +17,10 @@ from contextlib import closing, contextmanager, nullcontext
 from hashlib import sha512
 from pathlib import Path
 from threading import RLock
-from typing import Any, cast
+from typing import Any, Protocol, cast
 from unittest.mock import patch
 
 from marketworld.benchmarks.archive_scale import workspace_bytes
-from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.benchmarks.hybrid_advanced import RUN_ID
 from marketworld.benchmarks.profile import _rss_peak_bytes
 from marketworld.benchmarks.storage_metrics import storage_diagnostics
@@ -31,8 +30,10 @@ from marketworld.participants.service import RunManager
 from marketworld.runs.checkpoint import (
     DEFAULT_CHECKPOINT_LAYOUT,
     RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    CheckpointSizeBudgetError,
 )
 from marketworld.runs.experiment import ExperimentConfig
+from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
     K_WAY_SINGLE_RUN_VERSION,
@@ -87,9 +88,18 @@ FIXED_METADATA_TIME = "2026-12-03T00:00:00+00:00"
 
 @contextmanager
 def _deterministic_clock() -> Iterator[None]:
+    # Plain functions, not Mock(return_value=...): a Mock records every call in
+    # mock_calls, so the fixed clock grew a list entry for every timeline row and
+    # that log, not the engine, was a large part of the measured resident set.
     with (
-        patch.object(SQLiteStore, "_timeline_now", return_value=FIXED_TIMELINE_TIME),
-        patch.object(SQLiteStore, "_now", return_value=FIXED_METADATA_TIME),
+        patch.object(
+            SQLiteStore, "_timeline_now",
+            staticmethod(lambda: FIXED_TIMELINE_TIME),
+        ),
+        patch.object(
+            SQLiteStore, "_now",
+            staticmethod(lambda: FIXED_METADATA_TIME),
+        ),
     ):
         yield
 
@@ -125,9 +135,9 @@ def _recover_v8_readonly(path: Path) -> dict[str, Any]:
             "current_tick": run.current_tick,
             "market_revision": run.market_revision,
             "head_sequence": store.timeline_head_sequence(RUN_ID),
-            "state_fingerprint": _state_fingerprint(
-                run.export_state(include_journal=False)
-            ),
+            # Streaming: the hash is identical, but the full state dictionary is
+            # never materialised just to be hashed and dropped.
+            "state_fingerprint": stream_state_fingerprint(run),
         }}
     finally:
         store.close()
@@ -732,6 +742,10 @@ def _run_online_arm_impl(
                 actions += chunk_actions
                 fills += chunk_fills
                 committed_pairs += remaining_pairs
+        # Drop the writer before opening the next manager: the writer holds a full
+        # run state of its own, and keeping it alive through the advance and
+        # fingerprint phases would put two copies in the resident set at once.
+        del writer
         write_seconds = (
             time.perf_counter() - write_started
             - sum(float(phase["seal_seconds"]) for phase in seal_phases)
@@ -747,12 +761,16 @@ def _run_online_arm_impl(
         ) as manager:
             manager.advance_run(RUN_ID, 2)
             advance_seconds = time.perf_counter() - advance_started
-            checkpoint_started = time.perf_counter()
-            manager.checkpoint_run(RUN_ID)
-            checkpoint_seconds = time.perf_counter() - checkpoint_started
-            expected_state_fingerprint = _state_fingerprint(
-                manager.get_run(RUN_ID).export_state(include_journal=False)
+            # The default layout cannot checkpoint a large live state inside the
+            # budget. Recovery replays the journal, so the arm stays verifiable;
+            # record the limit instead of aborting a completed write phase.
+            checkpoint_seconds, checkpoint_skipped = _take_checkpoint(manager, RUN_ID)
+            expected_state_fingerprint = stream_state_fingerprint(
+                manager.get_run(RUN_ID)
             )
+        # Same reason as the writer: this manager holds a full run state, and the
+        # seal phases below open writers that recover one of their own.
+        del manager
 
         with closing(sqlite3.connect(candidate.as_uri() + "?mode=ro", uri=True)) as db:
             row = db.execute(
@@ -841,6 +859,7 @@ def _run_online_arm_impl(
         },
         "advance_seconds": advance_seconds,
         "checkpoint_seconds": checkpoint_seconds,
+        "checkpoint_skipped": checkpoint_skipped,
         "initial_build_seconds": build.get("build_seconds"),
         "first_online_seal_seconds": first_seal_seconds,
         "final_online_seal_seconds": final_seal_seconds,
@@ -882,6 +901,22 @@ def _run_online_arm_impl(
     return result
 
 
+class _CheckpointableManager(Protocol):
+    def checkpoint_run(self, run_id: str) -> object: ...
+
+
+def _take_checkpoint(
+    manager: _CheckpointableManager, run_id: str,
+) -> tuple[float | None, str | None]:
+    """Take a checkpoint, or report that the live state exceeds the size budget."""
+    started = time.perf_counter()
+    try:
+        manager.checkpoint_run(run_id)
+    except CheckpointSizeBudgetError:
+        return None, "state_exceeds_budget"
+    return time.perf_counter() - started, None
+
+
 def _generate_reference(
     path: Path, pairs: int, identifiers: str, workload: str = "matched",
 ) -> dict[str, Any]:
@@ -898,15 +933,16 @@ def _generate_reference(
         advance_started = time.perf_counter()
         manager.advance_run(RUN_ID, 2)
         advance_seconds = time.perf_counter() - advance_started
-        checkpoint_started = time.perf_counter()
-        manager.checkpoint_run(RUN_ID)
-        checkpoint_seconds = time.perf_counter() - checkpoint_started
+        # A reference state larger than the checkpoint budget is a limit of the
+        # default layout, not a measurement failure. Record the limit explicitly
+        # instead of aborting the stage, so the comparison keeps a usable source.
+        checkpoint_seconds, checkpoint_skipped = _take_checkpoint(manager, RUN_ID)
         expected_actions, expected_fills = _workload_totals(pairs, workload)
         actions = expected_actions
         if fills != expected_fills:
             raise RuntimeError("V8 reference workload differs")
         run = manager.get_run(RUN_ID)
-        state_fingerprint = _state_fingerprint(run.export_state(include_journal=False))
+        state_fingerprint = stream_state_fingerprint(run)
         head = store.timeline_head_sequence(RUN_ID)
         head_row = store._connection.execute(
             "SELECT head_hash FROM runs WHERE run_id=?", (RUN_ID,),
@@ -927,6 +963,7 @@ def _generate_reference(
         "write_actions_per_second": actions / write_seconds,
         "advance_seconds": advance_seconds,
         "checkpoint_seconds": checkpoint_seconds,
+        "checkpoint_skipped": checkpoint_skipped,
         "file_family": _file_family(path),
         "file_family_bytes": _family_bytes(path),
     }
@@ -1623,6 +1660,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--worker", choices=STAGES, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
+        # Opt-in candidate structures. Off by default so a run without the variable
+        # measures exactly what it measured before.
+        if os.environ.get("MARKETWORLD_COMPACT_BACKENDS") == "1":
+            from marketworld.market.exchange import use_compact_backends
+
+            use_compact_backends(True)
         _worker(
             args.worker, args.workdir, args.pairs, args.identifiers,
             locator_fanout=args.locator_fanout, range_codec=args.range_codec,

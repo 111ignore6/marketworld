@@ -974,14 +974,17 @@ def test_million_workflow_pins_current_screen_artifact_and_filename() -> None:
     workflow = Path(".github/workflows/v14-layout-million-certification.yml").read_text(
         encoding="utf-8"
     )
-    assert "SCREEN_SHA: 53a8d68db6439c9acf190673758ed698596e6011" in workflow
-    assert "run-id: 47784325089" in workflow
-    assert "EXPECTED_RUN_ID: \"47784325089\"" in workflow
-    assert "EXPECTED_ARTIFACT_ID: \"16058775142\"" in workflow
-    assert (
-        "EXPECTED_ARTIFACT_DIGEST: sha256:"
-        "caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627"
-    ) in workflow
+    from marketworld.benchmarks.v14_layout_million_certification import SCREEN_PROOF
+
+    # Derived, not frozen: the workflow and the certifier are two places that must
+    # hold the same pin, and a hardcoded copy here only drifts from both.
+    assert f"SCREEN_SHA: {SCREEN_PROOF['benchmark_source_sha']}" in workflow
+    assert f"run-id: {SCREEN_PROOF['run_id']}" in workflow
+    assert f'EXPECTED_RUN_ID: "{SCREEN_PROOF["run_id"]}"' in workflow
+    assert f'EXPECTED_ARTIFACT_ID: "{SCREEN_PROOF["artifact_id"]}"' in workflow
+    assert f'EXPECTED_SCREEN_SHA: {SCREEN_PROOF["benchmark_source_sha"]}' in workflow
+    assert f'EXPECTED_SUMMARY_SHA256: {SCREEN_PROOF["summary_sha256"]}' in workflow
+    assert f"EXPECTED_ARTIFACT_DIGEST: {SCREEN_PROOF['artifact_digest']}" in workflow
     assert (
         "SUMMARY: ${{ runner.temp }}/pinned-v14-layout-screen/"
         "marketworld-v14-layout-summary.json"
@@ -1225,3 +1228,106 @@ def test_workflow_uploads_failure_diagnostics_outside_acceptance_artifacts() -> 
     assert "attempt-${{ github.run_attempt }}" in workflow[attest : attest + 150]
     assert "v14-layout-million/*-failure.json" in workflow[attest : attest + 280]
     assert "pattern: v14-layout-million-*" in workflow[attest:]
+
+
+def test_gate_failure_description_names_the_gates() -> None:
+    from marketworld.benchmarks.v14_layout_million_certification import (
+        describe_gate_failures,
+    )
+
+    described = describe_gate_failures(
+        {
+            "certification_status": "failed",
+            "gates": {"v14-default_peak_rss_le_1gb": False, "chain_ok": True},
+            "max_stage_peak_rss_bytes": 2775080960,
+        },
+        {"v14-default_peak_rss_le_1gb", "chain_ok", "workspace_ok"},
+    )
+
+    assert "failed gates: v14-default_peak_rss_le_1gb" in described
+    assert "missing gates: workspace_ok" in described
+    assert "2775080960" in described
+    assert "chain_ok" not in described.split("failed gates:")[1].split(";")[0]
+
+
+def test_gate_failure_description_handles_an_empty_gate_map() -> None:
+    from marketworld.benchmarks.v14_layout_million_certification import (
+        describe_gate_failures,
+    )
+
+    assert describe_gate_failures({"gates": {}}, {"a"}) == "no gates recorded"
+
+
+def test_the_head_gate_requires_the_default_writer_to_match_exactly() -> None:
+    from marketworld.benchmarks.v14_layout_million_certification import (
+        arm_reproduces_v8_head,
+    )
+
+    generated = {"source_head_hash": "aaa"}
+
+    assert arm_reproduces_v8_head("v14-default", {"source_head_hash": "aaa"}, generated)
+    assert not arm_reproduces_v8_head(
+        "v14-default",
+        {
+            "source_head_hash": "bbb",
+            "exact_semantic_evidence_match": True,
+            "source_bytes_unchanged": True,
+        },
+        generated,
+    )
+
+
+def test_the_lab_head_may_differ_only_with_semantic_evidence() -> None:
+    from marketworld.benchmarks.v14_layout_million_certification import (
+        arm_reproduces_v8_head,
+    )
+
+    generated = {"source_head_hash": "aaa"}
+    differing = {"source_head_hash": "bbb"}
+
+    assert arm_reproduces_v8_head("v14-lab", {"source_head_hash": "aaa"}, generated)
+    assert arm_reproduces_v8_head(
+        "v14-lab",
+        {**differing, "exact_semantic_evidence_match": True, "source_bytes_unchanged": True},
+        generated,
+    )
+    assert not arm_reproduces_v8_head(
+        "v14-lab",
+        {**differing, "exact_semantic_evidence_match": False, "source_bytes_unchanged": True},
+        generated,
+    )
+    assert not arm_reproduces_v8_head(
+        "v14-lab",
+        {**differing, "exact_semantic_evidence_match": True, "source_bytes_unchanged": False},
+        generated,
+    )
+
+
+def test_the_reference_is_reported_apart_from_the_candidates() -> None:
+    from marketworld.benchmarks.v14_layout_million_certification import (
+        separate_resource_usage,
+    )
+
+    stages = {
+        "generate-v8": {"peak_rss_bytes": 1_227_000_000},
+        "online-v14-default": {"peak_rss_bytes": 827_000_000},
+        "online-v14-lab": {"peak_rss_bytes": 833_000_000},
+        "verify-v14-default": {"peak_rss_bytes": 267_000_000},
+        "verify-v14-lab": {"peak_rss_bytes": 267_000_000},
+    }
+    arms = {
+        "v14-default": {"retained_file_family_bytes": 124_833_792},
+        "v14-lab": {"retained_file_family_bytes": 90_415_104},
+    }
+
+    separation = separate_resource_usage(
+        stages, arms, reference_file_family_bytes=669_798_400,
+        workspace_peak_bytes=1_031_000_000,
+    )
+
+    assert separation["reference_peak_rss_bytes"] == 1_227_000_000
+    assert separation["candidate_peak_rss_bytes"] == 833_000_000
+    assert separation["reference_stage_names"] == ["generate-v8"]
+    assert "generate-v8" not in separation["candidate_stage_names"]
+    assert separation["candidate_retained_file_family_bytes"]["v14-lab"] == 90_415_104
+    assert separation["workspace_peak_bytes"] == 1_031_000_000

@@ -72,6 +72,10 @@ class CheckpointError(ValueError):
     """A checkpoint is unsupported, malformed, or violates a domain invariant."""
 
 
+class CheckpointSizeBudgetError(CheckpointError):
+    """A checkpoint cannot be taken because its payload exceeds the size budget."""
+
+
 def _integer(value: object, field: str, minimum: int | None = None) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise CheckpointError(f"{field} must be an integer")
@@ -202,7 +206,7 @@ def _ledger_record(
                 "remaining_quantity": item.remaining_quantity,
                 "cash_reserved_minor": item.cash_reserved_minor,
             }
-            for item in sorted(ledger._reservations.values(), key=lambda item: item.order_id)
+            for item in ledger.reservations_view()
         ],
     }
     if include_journal:
@@ -526,25 +530,36 @@ def _restore_ledger(
 
 
 
+def _books_record(exchange: object) -> dict[str, object]:
+    """Serialise every book through its state view.
+
+    The view is what lets a candidate book implementation be used by a run at all:
+    before it existed the serializer read ``_resting`` and ``_next_sequence``
+    straight off the default book.
+    """
+    books: dict[str, object] = {}
+    for instrument_id in exchange.instrument_ids:  # type: ignore[attr-defined]
+        view = exchange._books[instrument_id].state_view()  # type: ignore[attr-defined]
+        books[instrument_id] = {
+            "next_sequence": view.next_sequence,
+            "next_trade_number": view.next_trade_number,
+            "resting_orders": [
+                {
+                    "order": _order_record(order),
+                    "remaining": remaining,
+                    "sequence": sequence,
+                }
+                for order, remaining, sequence in view.iter_resting()
+            ],
+        }
+    return books
+
+
 def _market_record(
     market: Market, *, include_journal: bool = True
 ) -> dict[str, object]:
     exchange = market._exchange
-    books: dict[str, object] = {}
-    for instrument_id in exchange.instrument_ids:
-        book = exchange._books[instrument_id]
-        books[instrument_id] = {
-            "next_sequence": book._next_sequence,
-            "next_trade_number": book._next_trade_number,
-            "resting_orders": [
-                {
-                    "order": _order_record(item.order),
-                    "remaining": item.remaining,
-                    "sequence": item.sequence,
-                }
-                for item in sorted(book._resting.values(), key=lambda item: item.sequence)
-            ],
-        }
+    books = _books_record(exchange)
     states = {
         instrument_id: {
             "last_price_ticks": state.last_price_ticks,
@@ -564,7 +579,7 @@ def _market_record(
         "instrument_states": states,
         "exchange": {
             "instrument_ids": list(exchange.instrument_ids),
-            "seen_order_ids": sorted(exchange._seen_order_ids),
+            "seen_order_ids": sorted(exchange._seen_ids_union()),
             "live_order_instrument": dict(sorted(exchange._live_order_instrument.items())),
             "books": books,
             "ledger": _ledger_record(exchange._ledger, include_journal=include_journal),
@@ -1134,8 +1149,8 @@ def _checkpoint_json_size(state: dict[str, object]) -> int:
         for chunk in _checkpoint_json_encoder().iterencode(state):
             size += len(chunk.encode("utf-8"))
             if size > MAX_CHECKPOINT_BYTES:
-                raise CheckpointError(
-                    "checkpoint exceeds the uncompressed size budget"
+                raise CheckpointSizeBudgetError(
+                    "checkpoint exceeds the uncompressed size budget",
                 )
     except (TypeError, ValueError) as exc:
         if isinstance(exc, CheckpointError):
@@ -1190,7 +1205,9 @@ def encode_checkpoint(
                 raw_chunk = chunk.encode("utf-8")
                 uncompressed_size += len(raw_chunk)
                 if uncompressed_size > MAX_CHECKPOINT_BYTES:
-                    raise CheckpointError("checkpoint exceeds the uncompressed size budget")
+                    raise CheckpointSizeBudgetError(
+                        "checkpoint exceeds the uncompressed size budget"
+                    )
                 output.write(compressor.compress(raw_chunk))
             output.write(compressor.flush())
         else:
@@ -1203,7 +1220,9 @@ def encode_checkpoint(
                     raw_chunk = chunk.encode("utf-8")
                     uncompressed_size += len(raw_chunk)
                     if uncompressed_size > MAX_CHECKPOINT_BYTES:
-                        raise CheckpointError("checkpoint exceeds the uncompressed size budget")
+                        raise CheckpointSizeBudgetError(
+                        "checkpoint exceeds the uncompressed size budget"
+                    )
                     writer.write(raw_chunk)
             if uncompressed_size != expected_size:
                 raise CheckpointError("checkpoint state changed while encoding")
@@ -1223,7 +1242,7 @@ def encode_checkpoint(
         raise
     result = output.getvalue()
     if len(result) > MAX_CHECKPOINT_BYTES:
-        raise CheckpointError("compressed checkpoint exceeds the size budget")
+        raise CheckpointSizeBudgetError("compressed checkpoint exceeds the size budget")
     return result
 
 

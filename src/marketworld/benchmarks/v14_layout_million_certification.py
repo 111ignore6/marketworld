@@ -14,7 +14,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -38,13 +38,13 @@ BATCH_SUMMARY_SCHEMA = "marketworld-v14-layout-million-batch-summary-v3"
 FULL_SUMMARY_SCHEMA = "marketworld-v14-layout-million-full-matrix-summary-v3"
 STATISTICAL_ANALYSIS_SCHEMA = "marketworld-v14-layout-million-statistics-v1"
 SCREEN_PROOF = {
-    "run_id": "47784325089",
-    "request_id": "V14-LAYOUT-WINDOWS-FULL-100K-20261207-02",
-    "benchmark_source_sha": "53a8d68db6439c9acf190673758ed698596e6011",
-    "workflow_commit_sha": "b2e113ad78f4f7d09ba8f652ec3fdc5c1b6ecd82",
-    "summary_sha256": "23ad175a54e7da114620fe89befe4d1a332089f5c07e295d5a2d42d041e311c3",
-    "artifact_id": "16058775142",
-    "artifact_digest": "sha256:caec1843f4328ea1684fff6a4824718a04512172e76212b7edfe97045e8df627",
+    "run_id": "48095947879",
+    "request_id": "V14-LAYOUT-WINDOWS-FULL-100K-20261208-02",
+    "benchmark_source_sha": "70de7579a2fedd5b3bef7f836017ebf261bae770",
+    "workflow_commit_sha": "5e1af0a3c05a1c340e619da7a9d5437b1cb42a16",
+    "summary_sha256": "4f5ac21733bacd4436ba82a578d4a90fc42c704a46697d6893e62b56497179db",
+    "artifact_id": "16201777969",
+    "artifact_digest": "sha256:599d2833186b61a5bb2b16a3f816d3e6feb1eb49536d028b8b8bf4cc39656bb9",
     "summary_schema": FULL_SCREEN_SUMMARY_SCHEMA,
 }
 WORKLOADS = ("matched", "resting", "cancel", "multi", "mixed")
@@ -970,7 +970,7 @@ def _projection_from_stages(report: dict[str, Any]) -> dict[str, Any]:
             arm.get("v8_source_sha256") == source_sha for arm in arms.values()
         ),
         "same_v8_head_and_state": all(
-            verified[name].get("source_head_hash") == generated.get("source_head_hash")
+            arm_reproduces_v8_head(name, verified[name], generated)
             and verified[name].get("live_state_fingerprint")
             == generated.get("live_state_fingerprint")
             for name in arms
@@ -1133,6 +1133,69 @@ def _validate_report_evidence(report: dict[str, Any], request: dict[str, Any]) -
             raise ValueError(f"million report arm {name} fails its required evidence comparison")
         if name == "v14-default" and arm["source_head_hash"] != workload["source_head_hash"]:
             raise ValueError("default V14 raw evidence head differs from the V8 source")
+
+
+def separate_resource_usage(
+    stages: dict[str, dict[str, Any]],
+    arms: dict[str, dict[str, Any]],
+    *,
+    reference_file_family_bytes: int,
+    workspace_peak_bytes: int,
+) -> dict[str, Any]:
+    """Report the V8 reference and the candidate engines as separate consumers.
+
+    The reference generator is part of the pipeline but not part of the storage
+    being certified; folding its resident set and file family into the candidate's
+    numbers would credit the compatibility reference's cost to the layout.
+    """
+    reference = {
+        name: int(data["peak_rss_bytes"])
+        for name, data in stages.items() if name.startswith("generate-")
+    }
+    candidate = {
+        name: int(data["peak_rss_bytes"])
+        for name, data in stages.items() if not name.startswith("generate-")
+    }
+    return {
+        "reference_peak_rss_bytes": max(reference.values(), default=0),
+        "candidate_peak_rss_bytes": max(candidate.values(), default=0),
+        "reference_stage_names": sorted(reference),
+        "candidate_stage_names": sorted(candidate),
+        "reference_file_family_bytes": int(reference_file_family_bytes),
+        "candidate_retained_file_family_bytes": {
+            name: int(arm["retained_file_family_bytes"]) for name, arm in arms.items()
+        },
+        "workspace_peak_bytes": int(workspace_peak_bytes),
+        "note": (
+            "The V8 reference generator is measured and reported separately from the "
+            "candidate engines: its RSS and file family are properties of the "
+            "compatibility reference, not of the storage being certified. Both are "
+            "still gated by the same thresholds today; this block makes the split "
+            "explicit so a reader does not attribute the reference's cost to a "
+            "candidate."
+        ),
+    }
+
+
+def arm_reproduces_v8_head(name: str, verified: dict[str, Any], generated: dict[str, Any]) -> bool:
+    """Whether an arm must reproduce the V8 chain head exactly.
+
+    The default writer has no reason to differ, so it must match byte for byte.
+    The reservation-history layout deliberately changes checkpoint marker
+    payloads, so once it actually writes a checkpoint its chain head differs by
+    design; it is accepted when the evidence is semantically equal and the source
+    is unchanged, which is the same rule the per-arm evidence gate applies. Before
+    this rule existed the lab arm failed the moment it used the feature it exists
+    to test, and passed only when the checkpoint was skipped.
+    """
+    if verified.get("source_head_hash") == generated.get("source_head_hash"):
+        return True
+    if name != "v14-lab":
+        return False
+    return (
+        verified.get("exact_semantic_evidence_match") is True
+        and verified.get("source_bytes_unchanged") is True
+    )
 
 
 def certify_pair(
@@ -1328,7 +1391,7 @@ def _certify_attested_pair(
         for name in arms
     )
     same_head = all(
-        verified[name]["source_head_hash"] == generated["source_head_hash"] for name in arms
+        arm_reproduces_v8_head(name, verified[name], generated) for name in arms
     )
     v8_bytes = int(generated["file_family_bytes"])
     reductions = {
@@ -1374,9 +1437,15 @@ def _certify_attested_pair(
         and max(cast_int(value) for value in all_worker_rss) <= online.MAX_SAMPLED_WORKSPACE_BYTES,
         "sampled_workspace_peak_le_1gb": peak_workspace <= online.MAX_SAMPLED_WORKSPACE_BYTES,
     }
+    resource_separation = separate_resource_usage(
+        stages, arms,
+        reference_file_family_bytes=v8_bytes,
+        workspace_peak_bytes=peak_workspace,
+    )
     result = {
         "schema": REPORT_SCHEMA,
         "certification_status": "passed" if all(gates.values()) else "failed",
+        "resource_separation": resource_separation,
         "mode": validated["mode"],
         "request": validated,
         "screen_proof": {
@@ -1677,6 +1746,30 @@ def _build_statistical_analysis(
     }
 
 
+def describe_gate_failures(report: dict[str, Any], required_global: Set[str]) -> str:
+    """Name what actually failed, so an operator does not have to download artifacts."""
+    gates = report.get("gates")
+    parts: list[str] = []
+    if not isinstance(gates, dict) or not gates:
+        parts.append("no gates recorded")
+    else:
+        missing = sorted(required_global - set(gates))
+        failed = sorted(key for key, value in gates.items() if value is not True)
+        if missing:
+            parts.append("missing gates: " + ", ".join(missing))
+        if failed:
+            parts.append("failed gates: " + ", ".join(failed))
+    measured_keys = (
+        "certification_status", "max_stage_peak_rss_bytes", "sampled_workspace_peak_bytes",
+    )
+    measured = {
+        key: report.get(key) for key in measured_keys if report.get(key) is not None
+    }
+    if measured:
+        parts.append("measured: " + json.dumps(measured, sort_keys=True))
+    return "; ".join(parts) if parts else "no failing gate was named"
+
+
 def aggregate_reports(
     reports: Sequence[dict[str, Any]],
     *,
@@ -1722,7 +1815,10 @@ def aggregate_reports(
             or any(gates[key] is not True for key in required_global_gates)
             or not all(gates.values())
         ):
-            raise ValueError("million report has failed or missing acceptance gates")
+            raise ValueError(
+                "million report has failed or missing acceptance gates ("
+                + describe_gate_failures(report, required_global_gates) + ")"
+            )
         request = validate_request(report.get("request"))
         if report.get("mode") != request["mode"]:
             raise ValueError("million report mode differs from its request")
