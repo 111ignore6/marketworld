@@ -313,7 +313,10 @@ remaining terms, and they are now the only ones left to measure.
 ## The certification path holds more than one state
 
 With the clock fixed, the online arm at 200k `resting` peaked at 571.6 MB while the
-same work through a plain `RunManager` peaked at 183.4 MB. The gap is the harness,
+same work through a plain `RunManager` peaked at 183.4 MB. Releasing both retained
+managers, the writer and the one opened for advance and fingerprinting, takes the
+same arm to **377.4 MB** (100k: 238 -> 210 MB, with the live `Order` count falling
+from 200,000 to exactly 100,000). The gap is the harness,
 not the engine. Releasing the group writer before the next manager is opened took
 the arm to 432.5 MB, and a traced run shows no live `Order` object at the moment
 the next manager recovers, so the writer's copy is gone.
