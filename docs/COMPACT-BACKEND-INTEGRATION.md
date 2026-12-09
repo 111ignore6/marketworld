@@ -50,3 +50,31 @@ whichever implementation wrote them, and the checkpoint format must stay
 byte-compatible for existing files, so the protocol has to reproduce the current
 JSON exactly — the same differential approach used for the streaming fingerprint,
 with a byte comparison against the current export on real runs.
+
+## Open: the compact live state and its replay disagree inside the harness
+
+The compact backends pass every unit-level differential test, and a whole run with
+them produces identical trades, identical exported state and identical recovery. In
+the certification harness they do not: at 300 pairs on `matched` the online arm's
+pre-seal fingerprint and the independently recovered fingerprint differ.
+
+```
+live pre-seal: 593e9848146cc0a4
+recovered    : 0c6ce1ed0e394b62
+```
+
+What is established:
+
+- the default structures pass all three workloads at 1000 pairs, so this is
+  compact-specific;
+- recovering the same candidate twice gives the same fingerprint, so recovery is
+  deterministic;
+- the recovered state equals the V8 reference's, so the durable rows are right and
+  the live state is the one that differs;
+- the harness runs four instruments, a hybrid candidate and the lab checkpoint
+  layout; a single-instrument run with a checkpoint replays correctly, so one of
+  those three is the trigger.
+
+The next step is to bisect those three, not to guess. Until this is fixed the
+compact backends stay behind `MARKETWORLD_COMPACT_BACKENDS=1` and out of any
+certification claim.
