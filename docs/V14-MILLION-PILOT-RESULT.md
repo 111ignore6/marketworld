@@ -365,6 +365,24 @@ releasing the two retained managers, and 325.9 MB with the columnar book and led
 A linear projection puts one million actions near 1.6 GB, still above the gate; the
 remaining term is the harness holding one state after another, not the engine.
 
+## Where the compact structures end up
+
+Through a plain manager, resting, with the export out of the way:
+
+| Scale | Reference structures | Compact book + ledger | Change |
+|---|---:|---:|---:|
+| 100k | 112.4 MB | 79.4 MB | -29.4% |
+| 200k | 183.7 MB | **118.5 MB** | **-35.5%** |
+
+The last step was the duplicate-id registry: the exchange kept a second copy of
+every order id for the compact book, which already stores them in its own table.
+Dropping that copy moved 200k from 127.5 to 118.5 MB.
+
+Fitting the 200k point gives about 0.43 KB per action, roughly **430 MB at one
+million actions**, against 792 MB for the reference structures. Two sequential
+states, which is what the certification arm holds, land near 900 MB-1 GB: at the
+gate rather than far above it.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
