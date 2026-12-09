@@ -518,7 +518,9 @@ def test_both_books_serialise_to_the_same_state() -> None:
     # absolute numbers. Compare what must already agree.
     compact_books = _books_record(compact)
     reference_books = _books_record(reference)
-    assert compact_books["ACME"]["next_trade_number"] == reference_books["ACME"]["next_trade_number"]
-    compact_orders = [item["order"]["order_id"] for item in compact_books["ACME"]["resting_orders"]]
-    reference_orders = [item["order"]["order_id"] for item in reference_books["ACME"]["resting_orders"]]
+    compact_acme = compact_books["ACME"]
+    reference_acme = reference_books["ACME"]
+    assert compact_acme["next_trade_number"] == reference_acme["next_trade_number"]
+    compact_orders = [item["order"]["order_id"] for item in compact_acme["resting_orders"]]
+    reference_orders = [item["order"]["order_id"] for item in reference_acme["resting_orders"]]
     assert compact_orders == reference_orders
