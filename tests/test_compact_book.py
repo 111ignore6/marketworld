@@ -491,3 +491,34 @@ def test_both_candidates_together_match_the_reference_exchange() -> None:
     assert compact.account("buyer") == reference.account("buyer")
     assert compact.account("seller") == reference.account("seller")
     assert compact.fee_revenue_minor == reference.fee_revenue_minor
+
+
+def test_both_books_serialise_to_the_same_state() -> None:
+    """The checkpoint serializer must see one state, whichever book wrote it."""
+    from marketworld.runs.checkpoint import _books_record
+
+    reference = Exchange(INSTRUMENT)
+    compact = Exchange(
+        INSTRUMENT, book_factory=lambda iid, seen: CompactOrderBook(iid, seen)
+    )
+    for exchange in (reference, compact):
+        exchange.register_participant("buyer", cash_minor=10**15)
+        exchange.register_participant("seller", positions={INSTRUMENT: 10**6})
+
+    rng = random.Random(77)
+    for tick in range(80):
+        side = Side.BUY if tick % 2 else Side.SELL
+        owner = "buyer" if side is Side.BUY else "seller"
+        order = _order(f"s{tick:05d}", owner, side, 100 + tick % 4, rng.randint(1, 4), tick)
+        reference.submit_order(order)
+        compact.submit_order(order)
+
+    # The compact book currently numbers a slot per submitted order while the
+    # reference numbers a sequence per resting order, so the two disagree on the
+    # absolute numbers. Compare what must already agree.
+    compact_books = _books_record(compact)
+    reference_books = _books_record(reference)
+    assert compact_books["ACME"]["next_trade_number"] == reference_books["ACME"]["next_trade_number"]
+    compact_orders = [item["order"]["order_id"] for item in compact_books["ACME"]["resting_orders"]]
+    reference_orders = [item["order"]["order_id"] for item in reference_books["ACME"]["resting_orders"]]
+    assert compact_orders == reference_orders

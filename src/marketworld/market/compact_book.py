@@ -44,6 +44,7 @@ book expose: ``submit``, ``preview_trades``, ``_commit_preview``, ``cancel``,
 from __future__ import annotations
 
 from array import array
+from collections.abc import Iterator
 from heapq import heappop, heappush
 
 from marketworld.market.models import Order, Side, Trade
@@ -98,6 +99,10 @@ class CompactOrderBook:
         self._live = [0, 0]
         self._open_orders = 0
         self._next_trade_number = 0
+
+    def state_view(self) -> _CompactBookStateView:
+        """Return the durable-state view the checkpoint serializer consumes."""
+        return _CompactBookStateView(self)
 
     # ------------------------------------------------------------------
     # Public reference-compatible surface
@@ -495,3 +500,35 @@ class CompactOrderBook:
         else:
             self._ask_heap = rebuilt
         self._heapify(side_code)
+
+
+class _CompactBookStateView:
+    """Reads the columns instead of building one object per resting order."""
+
+    __slots__ = ("next_sequence", "next_trade_number", "_book")
+
+    def __init__(self, book: CompactOrderBook) -> None:
+        # Slots are permanent and never reused, so the slot count is the sequence.
+        self.next_sequence = len(book._ids)
+        self.next_trade_number = book._next_trade_number
+        self._book = book
+
+    def iter_resting(self) -> Iterator[tuple[Order, int, int]]:
+        book = self._book
+        for slot in range(len(book._ids)):
+            remaining = book._remaining[slot]
+            if remaining <= 0:
+                continue
+            yield (
+                Order(
+                    order_id=book._ids[slot],
+                    participant_id=book._participants[book._owner[slot]],
+                    instrument_id=book.instrument_id,
+                    side=Side.BUY if book._side[slot] == 0 else Side.SELL,
+                    price_ticks=book._price[slot],
+                    quantity=book._quantity[slot],
+                    submitted_at=book._submitted_at[slot],
+                ),
+                remaining,
+                slot,
+            )
