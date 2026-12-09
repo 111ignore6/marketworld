@@ -1,8 +1,9 @@
 """Multi-instrument market engine with shared participant portfolios."""
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from threading import RLock
+from typing import Any, cast
 
 from marketworld.market.accounting import (
     AccountState,
@@ -32,7 +33,13 @@ class Exchange:
     The append-only journal is never copied for each participant action.
     """
 
-    def __init__(self, instrument_ids: str | Iterable[str], fee_bps: int = 0) -> None:
+    def __init__(
+        self,
+        instrument_ids: str | Iterable[str],
+        fee_bps: int = 0,
+        *,
+        book_factory: Callable[[str, set[str]], Any] = OrderBook,
+    ) -> None:
         identifiers = (
             (instrument_ids,)
             if isinstance(instrument_ids, str)
@@ -45,8 +52,11 @@ class Exchange:
         self.instrument_ids = identifiers
         # Share one registry across instrument books to avoid duplicate set entries.
         self._seen_order_ids: set[str] = set()
+        # The factory exists so a candidate book implementation can be measured
+        # through the whole exchange rather than in isolation. It must accept
+        # ``(instrument_id, shared_seen_ids)`` and expose the OrderBook surface.
         self._books = {
-            instrument_id: OrderBook(instrument_id, self._seen_order_ids)
+            instrument_id: book_factory(instrument_id, self._seen_order_ids)
             for instrument_id in identifiers
         }
         self._ledger = PortfolioLedger(fee_bps)
@@ -158,6 +168,6 @@ class Exchange:
 
     def _book_for(self, instrument_id: str) -> OrderBook:
         try:
-            return self._books[instrument_id]
+            return cast(OrderBook, self._books[instrument_id])
         except KeyError as exc:
             raise ValueError(f"unknown instrument: {instrument_id}") from exc

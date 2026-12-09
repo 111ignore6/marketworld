@@ -64,6 +64,18 @@ def _build_exchange(orders: int, id_length: int) -> tuple[Any, int]:
     return exchange, exchange.open_order_count
 
 
+def _build_compact_exchange(orders: int, id_length: int) -> tuple[Any, int]:
+    from marketworld.market.compact_book import CompactOrderBook
+
+    exchange = Exchange(
+        "ACME", book_factory=lambda iid, seen: CompactOrderBook(iid, seen)
+    )
+    exchange.register_participant("measure-buyer", cash_minor=10 ** 18)
+    for index in range(orders):
+        exchange.submit_order(_order(index, id_length))
+    return exchange, exchange.open_order_count
+
+
 def _build_run_manager(orders: int, id_length: int) -> tuple[Any, int]:
     """The whole run: book, ledger, journal, participant state and the store."""
     import tempfile

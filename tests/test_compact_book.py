@@ -419,3 +419,27 @@ def test_values_outside_signed_64_bit_storage_are_rejected() -> None:
         compact.submit(order)
     assert compact.open_order_count == 0
     assert compact.remaining_for("huge") is None
+
+
+def test_the_exchange_book_factory_swaps_the_book_without_changing_observables() -> None:
+    """The factory is the supported route; it must not change what the exchange does."""
+    reference = Exchange(INSTRUMENT)
+    compact = Exchange(
+        INSTRUMENT, book_factory=lambda iid, seen: CompactOrderBook(iid, seen)
+    )
+    for exchange in (reference, compact):
+        exchange.register_participant("buyer", cash_minor=10**15)
+        exchange.register_participant("seller", positions={INSTRUMENT: 10**6})
+
+    for tick in range(60):
+        side = Side.BUY if tick % 2 else Side.SELL
+        owner = "buyer" if side is Side.BUY else "seller"
+        order = _order(f"f{tick:05d}", owner, side, 100 + (tick % 3), 2, tick)
+        assert _views(compact.submit_order(order)) == _views(reference.submit_order(order))
+
+    assert compact.open_order_count == reference.open_order_count
+    assert compact.best_bid == reference.best_bid
+    assert compact.best_ask == reference.best_ask
+    assert compact.journal == reference.journal
+    assert compact.account("buyer") == reference.account("buyer")
+    assert compact.account("seller") == reference.account("seller")
