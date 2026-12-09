@@ -72,9 +72,24 @@ What is established:
 - the recovered state equals the V8 reference's, so the durable rows are right and
   the live state is the one that differs;
 - the harness runs four instruments, a hybrid candidate and the lab checkpoint
-  layout; a single-instrument run with a checkpoint replays correctly, so one of
-  those three is the trigger.
+  layout.
 
-The next step is to bisect those three, not to guess. Until this is fixed the
+Bisected, all eight combinations of those three replay correctly:
+
+```
+advance=False instruments=1 hybrid=False match=True
+advance=False instruments=1 hybrid=True  match=True
+advance=False instruments=4 hybrid=False match=True
+advance=False instruments=4 hybrid=True  match=True
+advance=True  instruments=1 hybrid=False match=True
+advance=True  instruments=1 hybrid=True  match=True
+advance=True  instruments=4 hybrid=False match=True
+advance=True  instruments=4 hybrid=True  match=True
+```
+
+So instruments, the hybrid conversion, the checkpoint and `advance_run` are all
+eliminated. What remains is the part of the harness this matrix does not exercise:
+the group writer's command path and the seal phases, which rewrite the durable
+blocks and then re-read the run. Until this is fixed the
 compact backends stay behind `MARKETWORLD_COMPACT_BACKENDS=1` and out of any
 certification claim.
