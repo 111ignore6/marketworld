@@ -21,6 +21,23 @@ FAIL v14-default_peak_rss_le_1gb      = False
 FAIL v14-lab_peak_rss_le_1gb          = False
 ```
 
+## Corrections: four measurements were measuring the instrument
+
+Sections below were written as the investigation went. Four of the numbers in them
+turned out to include the measuring apparatus, and the later sections supersede the
+earlier ones. Read this table first.
+
+| # | What was wrong | Effect | Superseded by |
+|---|---|---|---|
+| 1 | `_profile_persistent` starts `tracemalloc`, whose overhead grows with allocations | the 2.40 KB/action curve; the real plain write path is **0.76 KB/action** | "The engine's own write path fits" |
+| 2 | `_deterministic_clock` patched the clock with a `Mock`, which logs every call | generate-v8 **-75%**, online **-52%** at 200k | "The harness was recording every clock call" |
+| 3 | `GroupWriter` stayed referenced after its block, holding a full run state | online 50k **178 -> 142 MB** | "The certification path holds more than one state" |
+| 4 | the manager opened for advance/fingerprint stayed referenced | online 100k **238 -> 210 MB**, live orders 200k -> 100k | same |
+
+The engine's own cost is now known: about 0.76 KB per action, roughly 792 MB at one
+million. What is still open is the certification harness, which holds two states
+one after the other and therefore peaks near twice the engine's footprint.
+
 ## The numbers
 
 | Stage | peak RSS | sampled workspace | wall seconds |
