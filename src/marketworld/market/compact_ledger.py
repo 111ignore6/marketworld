@@ -187,6 +187,21 @@ class CompactLedger:
         except KeyError as exc:
             raise LedgerError(f"unknown account: {account_id}") from exc
 
+    def reservations_view(self) -> list[OrderReservation]:
+        """Reservations in order-id order, for the checkpoint serializer.
+
+        The reference keeps them in a dictionary and sorts it; here they are read
+        from the columns, so this is the one place where a compact ledger pays for
+        the same shape the checkpoint format expects.
+        """
+        items = [
+            self._materialize(slot)
+            for slot in range(len(self._order_ids))
+            if self._alive[slot]
+        ]
+        items.sort(key=lambda item: item.order_id)
+        return items
+
     def reservation(self, order_id: str) -> OrderReservation | None:
         slot = self._slot_of(order_id)
         return None if slot is None else self._materialize(slot)

@@ -23,6 +23,7 @@ class Cancellation:
 
 
 _default_book_factory: Callable[[str, set[str]], Any] = OrderBook
+_default_ledger_factory: Callable[[int], Any] = PortfolioLedger
 
 
 def use_compact_backends(enabled: bool) -> None:
@@ -32,17 +33,19 @@ def use_compact_backends(enabled: bool) -> None:
     rebuilt with the same classes, and adding a field to the config would change
     the config fingerprint and every checkpoint stored with it.
 
-    The ledger is not switched here: the checkpoint serializer still reads its
-    reservations directly, so a compact ledger cannot yet be exported. Its book
-    counterpart is switched because the serializer now goes through a state view.
+    Both the book and the ledger switch: the checkpoint serializer now asks each of
+    them for a view instead of reading private attributes.
     """
-    global _default_book_factory
+    global _default_book_factory, _default_ledger_factory
     if enabled:
         from marketworld.market.compact_book import CompactOrderBook
+        from marketworld.market.compact_ledger import CompactLedger
 
         _default_book_factory = CompactOrderBook
+        _default_ledger_factory = CompactLedger
     else:
         _default_book_factory = OrderBook
+        _default_ledger_factory = PortfolioLedger
 
 
 class Exchange:
@@ -80,7 +83,9 @@ class Exchange:
         # through the whole exchange rather than in isolation. It must accept
         # ``(instrument_id, shared_seen_ids)`` and expose the OrderBook surface.
         book_factory = _default_book_factory if book_factory is None else book_factory
-        ledger_factory = PortfolioLedger if ledger_factory is None else ledger_factory
+        ledger_factory = (
+            _default_ledger_factory if ledger_factory is None else ledger_factory
+        )
         self._books = {
             instrument_id: book_factory(instrument_id, self._seen_order_ids)
             for instrument_id in identifiers

@@ -83,7 +83,7 @@ def test_the_switch_is_visible_on_the_built_exchange() -> None:
     use_compact_backends(True)
     exchange = Exchange("ACME")
     assert isinstance(next(iter(exchange._books.values())), CompactOrderBook)
-    assert not isinstance(exchange._ledger, CompactLedger)
+    assert isinstance(exchange._ledger, CompactLedger)
 
     use_compact_backends(False)
     exchange = Exchange("ACME")

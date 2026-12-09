@@ -715,3 +715,32 @@ def test_stream_fails_when_columnar_writeback_is_corrupted(
     monkeypatch.setattr(CompactLedger, "_write_slot", corrupted)
     with pytest.raises(AssertionError):
         _drive_stream(seed=0, steps=60)
+
+
+def test_both_ledgers_serialise_the_same_reservations() -> None:
+    """The checkpoint serializer must see one reservation list, whichever ledger wrote it."""
+    import random as _random
+
+    from marketworld.market.accounting import PortfolioLedger
+    from marketworld.market.compact_ledger import CompactLedger
+    from marketworld.market.models import Order, Side
+
+    reference = PortfolioLedger(0)
+    compact = CompactLedger(0)
+    for ledger in (reference, compact):
+        ledger.register_account("buyer", 10**15, {})
+        ledger.register_account("seller", 0, {"ACME": 10**6})
+
+    rng = _random.Random(31)
+    for tick in range(60):
+        side = Side.BUY if tick % 2 else Side.SELL
+        owner = "buyer" if side is Side.BUY else "seller"
+        order = Order(
+            f"r{tick:05d}", owner, "ACME", side, 100 + tick % 3, rng.randint(1, 4), tick,
+        )
+        for ledger in (reference, compact):
+            plan = ledger._prepare_order(order, ())
+            ledger._check_prepared(plan)
+            ledger._commit_prepared(plan)
+
+    assert compact.reservations_view() == reference.reservations_view()

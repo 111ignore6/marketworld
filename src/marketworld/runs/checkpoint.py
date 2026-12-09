@@ -206,7 +206,7 @@ def _ledger_record(
                 "remaining_quantity": item.remaining_quantity,
                 "cash_reserved_minor": item.cash_reserved_minor,
             }
-            for item in sorted(ledger._reservations.values(), key=lambda item: item.order_id)
+            for item in ledger.reservations_view()
         ],
     }
     if include_journal:
