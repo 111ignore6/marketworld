@@ -267,6 +267,31 @@ accepted it at 200k. That points at the lab checkpoint round-trip at large sizes
 not at memory. Confirming it needs the failing run's message, which the stage
 runner deliberately does not surface.
 
+## The harness was recording every clock call
+
+`_deterministic_clock()` patched the store's two clock methods with
+`Mock(return_value=...)`. A `Mock` appends a `_Call` to `mock_calls` on every
+invocation, and the certification writes one timeline row per action, so that log
+grew with the workload and was counted in the resident set the gate measures.
+
+Measured at two scales, before and after replacing the mocks with plain functions:
+
+| Stage (mixed, 200k pairs) | Before | After | Change |
+|---|---:|---:|---:|
+| generate-v8 | 924.9 MB | 230.9 MB | **-75.0%** |
+| online-v14 | 660.2 MB | 313.8 MB | **-52.5%** |
+| verify-v14 | 218.9 MB | 218.3 MB | -0.3% |
+
+At 20k pairs the same change takes the online arm from 116 MB to 81 MB and the
+reference from 151.8 MB to 81.7 MB; the peak held 70,301 `_Call` objects and now
+holds none.
+
+Two consequences. First, the `all_worker_stage_peak_rss_le_1gb` failure in the
+matched batch was driven by a 1227 MB reference peak, and most of that was the
+call log, so the reference may not have been over the budget at all. Second, every
+RSS number recorded before this fix measures the harness plus the engine, so those
+runs cannot be compared with later ones.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
