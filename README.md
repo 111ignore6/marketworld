@@ -4,21 +4,55 @@ MarketWorld is a reproducible benchmark for complete AI systems operating inside
 
 Participants may use any internal architecture, tools, Harnesses, or sub-agents. MarketWorld standardizes the external protocol, permissions, market rules, experiment conditions, evidence, and scoring—not how a participant thinks or computes.
 
-## Current engineering status (updated 2026-12-07)
+## Current engineering status (updated 2026-12-10)
 
-**Active development line:** `work/next-stage-observatory`. The local Backend Preview remains a V10 single-run, trusted-local workflow: it can run a scenario through the loopback HTTP service, persist SQLite evidence, independently recover it, restart, and compare results. It is not a hosted multi-run competition service or an OS sandbox.
+**Active development line:** `work/compact-order-book`, integrated locally with the
+control plane and the Windows product work. `main` has not been changed.
 
-**Platform priority:** Windows is the primary user-facing and storage-acceptance platform. The V14 focused and full layout screens run Windows-only. The general quality suite still runs Linux as secondary compatibility coverage, but that job is non-blocking; Windows remains the required quality gate. GitHub Windows Server 2025 measurements are CI-runner evidence, not a direct benchmark of the user's local PC.
+**What a user can run today.** `marketworld-doctor` checks the environment (python,
+packages, codecs, worker, sqlite, data, space). `marketworld-smoke` writes a small
+run, checkpoints it, builds a hybrid candidate, recovers it independently, reopens
+it and compares the three state fingerprints. `marketworld-benchmark-suite` runs the
+certification stages at laptop scale and prints one table per workload. All three
+are documented in [docs/WINDOWS-PRODUCT.md](docs/WINDOWS-PRODUCT.md).
 
-**Storage terminology matters:** V14 is the K-way single-run locator candidate; V16 is the single-run row-locator candidate. `lab-reservation-history-v1` is a checkpoint codec/layout option, not a separate complete engine. “V14 Lab” means the V14 locator candidate using the reservation-history checkpoint layout. These dimensions must not be conflated.
+**Multi-run control plane.** Registry with compare-and-set lifecycle, append-only
+hash-chained events, subprocess supervisor with process-tree control, workspace
+locks, artifact manifests, retention pruning, a FastAPI router and a
+`marketworld-control` CLI. 110 tests, green on Windows and Ubuntu. It is a control
+plane, not an OS sandbox: resource sampling is observation, there are no hard
+quotas.
 
-**Native V14 Lab integration:** PR #8 added explicit opt-in selection through `RunManager` and `open_hybrid_manager`, format-driven decoding, and recovery of historical order IDs from the verified timeline. The V14 certification worker now uses that same API rather than monkeypatching service functions. The Windows-prioritized workflow and Windows-only storage aggregate passed Quality CI on both runners (run [#47779141386](https://github.com/111ignore6/marketworld/actions/runs/47779141386)); Windows reported 1,135 passed and 47 skipped, with Ruff, Mypy, installed Preview Demo and independent recovery passing. The default checkpoint layout is unchanged, and Lab has not been promoted.
+**Storage candidates.** The reservation-history checkpoint codec wins wherever a
+checkpoint exists (86.5% against 81.4% file-family reduction at 1M matched, 20/20
+screen groups against 13/20). At 1M resting neither layout can checkpoint inside the
+64 MiB budget. Columnar in-memory candidates are implemented and interchangeable:
+120.1 B/order for the book against 535.8, 116.0 for the ledger against 231.2, and a
+whole run uses them behind `use_compact_backends` with identical trades, identical
+exported state and identical recovery. See
+[docs/STORAGE-ARCHITECTURE-DECISION.md](docs/STORAGE-ARCHITECTURE-DECISION.md).
 
-**Storage evidence:** the earlier V14 100k screen on source SHA `ff9987e` is historical evidence for the old benchmark path, not the native selection path. The native-path Windows-only full screen ([#47784325089](https://github.com/111ignore6/marketworld/actions/runs/47784325089)) completed 20/20 configurations, with two repetitions per configuration, 40 paired comparisons and 80 raw certifications. Lab cleared the 80% V8 file-family reduction screen in 20/20 groups; Default cleared it in 13/20. All 80 certifications retained semantic equivalence, independent V8-state match and unchanged source bytes. Across the 40 paired observations, Lab's retained file family was smaller in every pair; the equal-weight mean relative reduction was 15.6% (median 10.9%). Write throughput showed no robust advantage, and recovery was broadly similar. These are descriptive screening results, not million-scale certification or a promotion decision. The million-action Windows pilot remains the next gate.
+**The million-action certification is not complete.** The engine's own write path
+fits the 1 GB budget: 0.76 KB per action on the reference structures and about
+0.43 KB with the columnar ones, so roughly 430-790 MB at one million actions. The
+certification harness does not fit, because each seal phase recovers a full run
+state by design and the phases run one after another in one process. At 200k
+resting the harness peaks at 319.8 MB against 118.5 MB for the same work through a
+plain manager, which projects to about 1.4 GB at one million. Getting under the gate
+needs a decision about what the gate is scoped to, not more engine work.
 
-**Delivery boundary:** the V10 local Preview is usable for a trusted single run. Multi-run orchestration, public participant hosting, OS-level isolation and quotas, a complete leaderboard/scoring service, and production promotion of V14/V16 remain unfinished. `main` has not been changed.
+**Four measurements were counting the instrument.** `_profile_persistent` runs
+`tracemalloc`, whose overhead turned 0.76 KB/action into a reported 2.40 KB/action;
+`_deterministic_clock` used a `Mock` that logged every call (75% of the reference
+generator's peak at 200k); the group writer and the manager opened for the advance
+each stayed referenced and held an extra run state. All four are fixed, and no RSS
+number recorded before them is comparable with one recorded after. The full account
+is in [docs/V14-MILLION-PILOT-RESULT.md](docs/V14-MILLION-PILOT-RESULT.md).
 
-Use [the canonical project status and acceptance gates](docs/PROJECT_STATUS.md) for the current milestone breakdown. The [next-stage baseline](docs/NEXT_STAGE_BASELINE.md), [statistical observatory](docs/STATISTICAL_PERFORMANCE_OBSERVATORY.md), [experiment protocol](docs/PERFORMANCE_EXPERIMENT_PROTOCOL.md), [Frontend Integration Contract](docs/frontend-integration.md), and [scenario guide](docs/scenario-events.md) provide implementation detail.
+**Delivery boundary:** trusted single-run and multi-run local operation, on Windows
+first. No installer, no OS-level isolation or hard quotas, no hosted participant
+service, no leaderboard service. The V14/V16 promotion decision is still open.
+
 ## Historical engineering status snapshot (earlier 2026-12-04; superseded)
 
 **V8 is the correctness and performance reference baseline. V10 is the only normal CLI/HTTP backend on `work/storage-next`.** V10 is the active development-branch route; it is not a release certification or a merge to `main`. V14 and V16 are measured storage candidates, not promoted formats. Legacy V8 tools and V9 comparison code remain isolated for migration/export and regression work. There is no automatic conversion, deletion, dual write or implicit V8 fallback.
