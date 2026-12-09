@@ -88,3 +88,21 @@ def test_the_switch_is_visible_on_the_built_exchange() -> None:
     use_compact_backends(False)
     exchange = Exchange("ACME")
     assert not isinstance(next(iter(exchange._books.values())), CompactOrderBook)
+
+
+def test_duplicate_ids_are_rejected_across_instruments_without_the_shared_set() -> None:
+    """The compact book keeps no exchange-wide set, so the check must ask the books."""
+    from marketworld.market.compact_book import CompactOrderBook
+    from marketworld.market.exchange import Exchange
+    from marketworld.market.models import Order, Side
+
+    exchange = Exchange(
+        ["ACME", "BETA"], book_factory=lambda iid, seen: CompactOrderBook(iid, seen)
+    )
+    exchange.register_participant("seller", positions={"ACME": 10**6, "BETA": 10**6})
+    first = Order("dup", "seller", "ACME", Side.SELL, 100, 1, 0)
+    second = Order("dup", "seller", "BETA", Side.SELL, 100, 1, 0)
+    exchange.submit_order(first)
+
+    with pytest.raises(ValueError, match="duplicate order id"):
+        exchange.submit_order(second)

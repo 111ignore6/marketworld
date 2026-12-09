@@ -198,6 +198,13 @@ class OrderBook:
             self._best_resting(resting.order.side)
         return resting.order, resting.remaining
 
+    def seen_ids(self) -> "set[str]":
+        """Every order id this book has accepted, for duplicate detection."""
+        return self._seen_order_ids
+
+    def has_seen(self, order_id: str) -> bool:
+        return order_id in self._seen_order_ids
+
     def state_view(self) -> _DefaultBookStateView:
         """Return the durable-state view the checkpoint serializer consumes."""
         return _DefaultBookStateView(self)

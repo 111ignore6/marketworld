@@ -105,6 +105,17 @@ class CompactOrderBook:
         self._open_orders = 0
         self._next_trade_number = 0
 
+    def seen_ids(self) -> list[str]:
+        """Every order id this book has accepted, for duplicate detection.
+
+        The id table already holds them, so a compact book needs no second
+        registry; the reference book keeps a set because that is its only one.
+        """
+        return self._ids
+
+    def has_seen(self, order_id: str) -> bool:
+        return self._lookup(order_id) >= 0
+
     def state_view(self) -> _CompactBookStateView:
         """Return the durable-state view the checkpoint serializer consumes."""
         return _CompactBookStateView(self)
@@ -364,13 +375,13 @@ class CompactOrderBook:
         self._owner.append(self._intern_participant(order.participant_id))
         self._side.append(_side_code(order.side))
         self._remaining.append(remaining)
+        if self._seen_order_ids is not None:
+            self._seen_order_ids.add(order.order_id)
         if remaining:
             self._sequences.append(self._next_sequence)
             self._next_sequence += 1
         else:
             self._sequences.append(0)
-        if self._seen_order_ids is not None:
-            self._seen_order_ids.add(order.order_id)
         return slot
 
     def _intern_participant(self, participant_id: str) -> int:

@@ -22,7 +22,7 @@ class Cancellation:
     released_cash_minor: int
 
 
-_default_book_factory: Callable[[str, set[str]], Any] = OrderBook
+_default_book_factory: Callable[[str, set[str] | None], Any] = OrderBook
 _default_ledger_factory: Callable[[int], Any] = PortfolioLedger
 
 
@@ -64,7 +64,7 @@ class Exchange:
         instrument_ids: str | Iterable[str],
         fee_bps: int = 0,
         *,
-        book_factory: Callable[[str, set[str]], Any] | None = None,
+        book_factory: Callable[[str, set[str] | None], Any] | None = None,
         ledger_factory: Callable[[int], Any] | None = None,
     ) -> None:
         identifiers = (
@@ -86,8 +86,13 @@ class Exchange:
         ledger_factory = (
             _default_ledger_factory if ledger_factory is None else ledger_factory
         )
+        # The default book uses the shared registry as its only id store. A book
+        # that keeps its own (the compact one keeps an id table) is given None so
+        # it does not mirror every id into a second structure; cross-book duplicate
+        # detection goes through _order_id_seen instead.
+        shared_seen = self._seen_order_ids if book_factory is OrderBook else None
         self._books = {
-            instrument_id: book_factory(instrument_id, self._seen_order_ids)
+            instrument_id: book_factory(instrument_id, shared_seen)
             for instrument_id in identifiers
         }
         # Same idea as book_factory: the ledger is swappable so a candidate can
@@ -118,7 +123,7 @@ class Exchange:
 
     def submit_order(self, order: Order) -> list[Trade]:
         with self._lock:
-            if order.order_id in self._seen_order_ids:
+            if self._order_id_seen(order.order_id):
                 raise ValueError(f"duplicate order id: {order.order_id}")
             book = self._book_for(order.instrument_id)
             planned_trades = book.preview_trades(order)
@@ -198,6 +203,21 @@ class Exchange:
     def fee_revenue_minor(self) -> int:
         with self._lock:
             return cast(int, self._ledger.fee_revenue_minor)
+
+    def _order_id_seen(self, order_id: str) -> bool:
+        """Whether any book already accepted this id.
+
+        A book that keeps its own registry (the compact one keeps its id table)
+        does not have to mirror every id into a second exchange-wide set; asking
+        the books costs one lookup per instrument.
+        """
+        return any(book.has_seen(order_id) for book in self._books.values())
+
+    def _seen_ids_union(self) -> set[str]:
+        union: set[str] = set()
+        for book in self._books.values():
+            union.update(book.seen_ids())
+        return union
 
     def _book_for(self, instrument_id: str) -> OrderBook:
         try:
