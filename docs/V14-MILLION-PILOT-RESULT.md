@@ -225,6 +225,32 @@ repetition for independence; sharing it across repetitions would cut a quarter o
 the cost and weaken exactly the property the certification exists to show, so it
 is not a free optimisation.
 
+## Where the write path spends its peak (50k, measured)
+
+Sampling RSS and the traced Python heap together through a 50,000-action `resting`
+run, with `tracemalloc` running but no snapshots taken (snapshots themselves cost
+tens of MB):
+
+| Quantity | Value |
+|---|---:|
+| baseline RSS | 26 MB |
+| peak RSS | 187 MB |
+| peak traced Python heap | 63 MB |
+| remainder (native, allocator, SQLite) | 98 MB |
+| SQLite's own allocator after the actions | 14 MB |
+
+The same run without `tracemalloc` peaks at 150 MB, so tracing costs about 35 MB
+here; correcting for it leaves roughly **63 MB Python heap and 61 MB native** at
+50,000 actions. Both halves scale, which is why the 1M online arm lands at 2.6 GB:
+about 1.26 GB of Python objects and about 1.2 GB that Python's allocator and
+SQLite hold.
+
+The Python half is not the order book. The book is 536 B/order and the whole run
+state is 749 B/order, i.e. about 37 MB at 50k; the remaining ~26 MB is transient
+per-action material - batch rows, trade lists and journal entries built before
+they are flushed. That transient churn is the third lever, alongside the state
+(compact book) and the verification copy (streaming fingerprint).
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
