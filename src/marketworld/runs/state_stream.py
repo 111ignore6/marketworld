@@ -59,7 +59,7 @@ from marketworld.market.accounting import (
 )
 from marketworld.market.market import Market, _InstrumentState
 from marketworld.market.models import Order
-from marketworld.market.order_book import OrderBook, _RestingOrder
+from marketworld.market.order_book import OrderBook
 from marketworld.runs.checkpoint import (
     CHECKPOINT_SCHEMA_VERSION,
     CheckpointError,
@@ -265,12 +265,13 @@ def _stream_order(order: Order) -> Iterator[str]:
     )
 
 
-def _stream_resting_order(resting: _RestingOrder) -> Iterator[str]:
+def _stream_resting_order(item: tuple[Order, int, int]) -> Iterator[str]:
+    order, remaining, sequence = item
     yield from _object(
         (
-            ("order", _stream_order(resting.order)),
-            ("remaining", _scalar(resting.remaining)),
-            ("sequence", _scalar(resting.sequence)),
+            ("order", _stream_order(order)),
+            ("remaining", _scalar(remaining)),
+            ("sequence", _scalar(sequence)),
         )
     )
 
@@ -284,27 +285,17 @@ def _resting_order_items(book: OrderBook) -> Iterator[Iterator[str]]:
     pass verifies that, and only a non-monotonic mapping pays for a sort. The
     sorted fallback allocates a pointer list, not a state copy.
     """
-    values = book._resting.values()
-    ordered = True
-    previous = -1
-    for resting in values:
-        if resting.sequence <= previous:
-            ordered = False
-            break
-        previous = resting.sequence
-    if ordered:
-        for resting in book._resting.values():
-            yield _stream_resting_order(resting)
-        return
-    for resting in sorted(values, key=lambda item: item.sequence):
-        yield _stream_resting_order(resting)
+    # The book's own view yields resting orders in sequence order; asking for it
+    # keeps this path independent of whether the book is a dict or a column store.
+    for item in book.state_view().iter_resting():
+        yield _stream_resting_order(item)
 
 
 def _stream_book(book: OrderBook) -> Iterator[str]:
     yield from _object(
         (
-            ("next_sequence", _scalar(book._next_sequence)),
-            ("next_trade_number", _scalar(book._next_trade_number)),
+            ("next_sequence", _scalar(book.state_view().next_sequence)),
+            ("next_trade_number", _scalar(book.state_view().next_trade_number)),
             ("resting_orders", _array(_resting_order_items(book))),
         )
     )
@@ -388,9 +379,7 @@ def _stream_ledger(ledger: PortfolioLedger, *, include_journal: bool) -> Iterato
             "reservations",
             _array(
                 _stream_reservation(reservation)
-                for reservation in sorted(
-                    ledger._reservations.values(), key=lambda item: item.order_id
-                )
+                for reservation in ledger.reservations_view()
             ),
         ),
     ]

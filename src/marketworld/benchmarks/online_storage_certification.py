@@ -1660,6 +1660,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--worker", choices=STAGES, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
+        # Opt-in candidate structures. Off by default so a run without the variable
+        # measures exactly what it measured before.
+        if os.environ.get("MARKETWORLD_COMPACT_BACKENDS") == "1":
+            from marketworld.market.exchange import use_compact_backends
+
+            use_compact_backends(True)
         _worker(
             args.worker, args.workdir, args.pairs, args.identifiers,
             locator_fanout=args.locator_fanout, range_codec=args.range_codec,
