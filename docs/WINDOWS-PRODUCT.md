@@ -141,3 +141,22 @@ prints the three fingerprints so a mismatch is visible rather than inferred.
 each workload and reports actions, fills, the reference and candidate peaks, the
 retained file family, the reduction, the write rate and whether verification
 passed. Two workloads at 1000 pairs take about fifteen seconds.
+
+## Multi-run control plane
+
+`marketworld-control` registers, supervises and archives independent runs. A cycle
+that has been verified end to end on this checkout:
+
+```
+marketworld-control --root R create --request-id demo-1 --label "first run"
+marketworld-control --root R list
+marketworld-control --root R events <run_id>      # the id printed by create
+marketworld-control --root R act <run_id> start
+marketworld-control --root R status               # includes the audit head
+marketworld-control --root R audit                # verifies the append-only chain
+```
+
+`--request-id` names the request; the run gets its own id, and the event log and
+`act` take that id. `status` reports the audit chain head and whether it is intact,
+`audit` recomputes it. Resource sampling in this plane is observation: there are no
+hard quotas and no OS sandbox.
