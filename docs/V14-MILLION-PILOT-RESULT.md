@@ -310,6 +310,20 @@ What remains real: the certification's online arm still has the hybrid writer, t
 seal phases and, until the streaming change, a full state copy. Those are the
 remaining terms, and they are now the only ones left to measure.
 
+## The certification path holds more than one state
+
+With the clock fixed, the online arm at 200k `resting` peaked at 571.6 MB while the
+same work through a plain `RunManager` peaked at 183.4 MB. The gap is the harness,
+not the engine. Releasing the group writer before the next manager is opened took
+the arm to 432.5 MB, and a traced run shows no live `Order` object at the moment
+the next manager recovers, so the writer's copy is gone.
+
+What is left is mostly the high-water mark: the write phase builds a state, then
+the advance and fingerprint phases recover a second one, and freed memory does not
+return to the operating system. Doing the advance and checkpoint through the
+writer's own manager, instead of closing it and recovering, would remove that
+second state; that change is not made yet.
+
 ## What this does not mean
 
 - It does not show that the lab layout is worse. On size it is identical here,
