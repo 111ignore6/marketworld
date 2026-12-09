@@ -1,0 +1,111 @@
+# MarketWorld — 开发交接与 AI 工程规范
+
+本文件是人类维护者和本地 AI/Harness 的统一入口。先阅读本文件，再根据任务读取对应的源码、测试和设计文档。不要把本文件当作已经通过验收的证明；以当前分支代码、实际测试结果和提交记录为准。
+
+## 1. 项目目标与不可变约束
+
+MarketWorld 是用于比较完整 AI 系统在受控模拟金融市场中表现的 Benchmark，而不是投资建议工具、真实证券交易系统或单纯的历史回测程序。
+- 参赛者可自由使用模型、Harness、子代理、外部搜索及其他工具。只统一外部协议、权限、市场规则、实验条件和评测；不按参赛系统内部架构分赛道。
+- 结果必须保留独立指标；综合分仅可选，权重和版本必须公开。
+- 从零实现，不引入原项目的代码、数据、虚拟环境或生成物。当前阶段后端优先，未经用户授权不要重做前端。
+- 存储与性能是持续约束：干净项目和常规运行初始预算目标低于 1 GB；长期增长必须测量并管理。30 个模拟交易日约 1 小时是目标，不是验收事实。加速实验不得改变相同逻辑时间下的市场规则。
+- 不为假想规模引入 Redis、Kafka、Kubernetes、分布式服务。新增依赖需要实际证据；默认 Python 3.12、FastAPI、Pydantic、SQLite WAL。
+
+## 2. 本地接管
+
+仓库：111ignore6/marketworld；开发分支：work/clean-foundation。main 不代表最新开发状态。先检查远端 HEAD、未提交修改及已有 PR，避免覆盖用户的本地工作。
+
+在 Windows PowerShell 中，从用户指定的工作目录执行（不要覆盖原有项目文件）：
+
+    git fetch origin
+    git switch work/clean-foundation
+    git pull --ff-only
+    py -3.12 -m venv .venv
+    .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+    .\.venv\Scripts\python.exe -m pytest -q
+    .\.venv\Scripts\python.exe -m ruff check .
+    .\.venv\Scripts\python.exe -m mypy
+
+首次克隆时使用 GitHub 账户已有访问权限，不要把 PAT 写入代码、文档或日志。不要把 .venv、runtime、测试库、性能结果或参赛 token 提交。运行前使用临时 SQLite 路径，避免污染真实实验。Windows 路径由操作者确认，所有测试使用 tmp_path 或内存库。
+
+## 3. 代码导航
+
+| 路径 | 职责 | 改动时重点检查 |
+|---|---|---|
+| src/marketworld/simulation/ | 整数时钟、稳定事件排序 | test_clock.py、test_kernel.py |
+| src/marketworld/market/ | 订单簿、撮合、账本、冻结资产、市场估值 | test_order_book.py、test_accounting.py、test_exchange.py、test_market.py、test_multi_instrument.py、test_valuation.py |
+| src/marketworld/runs/experiment.py | 实验生命周期、场景事件调度、权益采样 | test_experiment.py、test_equity_sampling.py |
+| src/marketworld/runs/checkpoint.py | 版本化快照、增量压缩、低峰消耗式恢复、状态不变量校验 | test_checkpoints.py、test_checkpoint_persistence.py |
+| src/marketworld/scenarios/ | 版本化事件定义、处理器、随机数流 | test_randomness.py、test_scenario_events.py |
+| src/marketworld/participants/service.py | 参赛凭证、观察、订单、幂等、写入保护、恢复、自动检查点安全边界 | test_persistence.py、test_write_fencing.py、test_replay_certification.py、test_checkpoints.py、test_checkpoint_persistence.py、test_checkpoint_schedule.py、test_api.py |
+| src/marketworld/storage/sqlite.py | 数据库、事务、证据链、规范化成交、单 blob 检查点读取与保留 | test_storage.py、test_persistence.py、test_write_fencing.py、test_checkpoint_persistence.py |
+| src/marketworld/evaluation/metrics.py | 独立收益与风险指标 | test_evaluation.py、test_equity_sampling.py |
+| src/marketworld/api/app.py | 参赛 HTTP 接口 | test_api.py |
+| src/marketworld/cli.py | 本地操作者命令与检查点进度状态 | test_cli.py |
+| src/marketworld/settings.py | API/CLI 共享运行设置与检查点调度环境变量 | test_settings.py |
+| src/marketworld/benchmarks/profile.py | 撮合吞吐和基础存储基线 | test_benchmark_profile.py |
+| src/marketworld/benchmarks/checkpoints.py | 检查点创建、压缩、完整重放与后缀恢复对比 | test_checkpoint_benchmark.py |
+| docs/ | 设计、规则、路线、基线数据 | 与源代码同步 |
+
+数据流：参赛请求 -> RunManager -> ExperimentRun -> Market/Exchange/PortfolioLedger -> 持久化时间线和回执 -> 重放/评价。API 不是业务逻辑的归宿。运行中的状态所有权属于 RunManager；get_run 返回的是内部对象，不可绕开 RunManager 直接变更持久化实验。
+
+## 4. 当前完成度与已知风险
+
+代码已经实现整数时钟、价格时间优先撮合、多资产账本、冻结和费用、交易接口、幂等回执、SQLite 证据链和重启重放、类型化场景事件及停牌、初始估值、可选等间隔权益采样和五项独立指标。
+
+最近的事务保护采用持久化 head_sequence 作为乐观写入栅栏。RunManager 从恢复时的持久化头开始，每次提交在同一个 BEGIN IMMEDIATE 事务内验证预期头。过期写入回滚；失败后隔离本地推测状态，不允许继续操作。此机制不是自动多进程所有权调度或完整的 Plan–Record–Apply。启动、暂停和恢复已改为先验证、持久化、再应用；启动使用不可变 StartPlan。重放复用在线指令执行器，比较完整回执、成交顺序、撤单结果、拒绝信息、推进结果，并按原始时间线恢复注册顺序。意外执行失败采用 last-committed-prefix-v1：记录最后提交的 tick 与尝试 tick，隔离本地推测状态，重启后仅恢复已提交前缀并标记失败。单个数据库目前仍只允许一个业务写入进程，禁止让 API 多 worker 与离线 CLI 同时写入。详见 docs/architecture.md。
+
+已知未完成：
+- Plan–Record–Apply 尚未覆盖交易、撤单、推进和场景应用。生命周期提交前/后故障、完整回执重放、部分事件失败与注册顺序的故障注入测试已通过 CI；交易路径仍需分阶段迁移。
+- 检查点 v1 已实现 JSON/zlib 状态编解码、市场/订单簿/账本/随机流/事件队列/权益曲线恢复、SQLite 时间线锚定，以及只重放快照后缀。恢复使用消耗式 JSON 转换逐条释放原始账本/订单/采样记录；checkpoint blob 单个读取，编码增量送入 zlib。恢复后的账本仍保留完整会计 journal，但内部使用列式紧凑存储：账户/资产 ID 字典编码，posting 索引与常见 64 位 delta 使用数组，公共 JournalEntry 视图按需物化；超出 64 位的金额走溢出路径，不改变 Python 整数精度。耐久 SQLite 检查点不再嵌入历史 journal JSON，而是保存当前账户/预约状态与增量 SHA-256 摘要；恢复时从原始注册分配记录和规范化成交行流式重建分录，必须通过摘要、分录平衡和账户余额核对后才接受快照。公开内存 export_state 默认仍是自包含快照。存储事务默认只保留最新两个检查点 blob，旧 blob 在新检查点写入的同一事务内清理，时间线 marker 永久保留；恢复先试最新快照，再尝试前一个有效快照，均不可用才完整重放。SQLite 删除页先进入 freelist，需在无其他写入进程时运行 `marketworld optimize-db` 做增量回收。新增 checkpoint benchmark，比较有效检查点恢复与同一时间线的完整重放，并记录快照体积、创建时间、完整哈希链验证耗时和状态等价性。自动检查点现已按默认 1,000 条持久化时间线记录调度，但只在已提交的 `advance_run` 安全边界执行，绝不在参赛者下单/撤单请求中同步生成；可通过 `MARKETWORLD_CHECKPOINT_INTERVAL_EVENTS` 配置，设为 `0` 禁用。耐久快照已改为外置历史 journal，快照不再因历史成交分录本身线性膨胀；仍包含账户/订单簿/权益采样等当前状态，摘要重建尚待 100k 长周期压力测试确认内存收益。独立归档与外部签名锚定仍未实现。
+- 多进程 lease、fencing epoch、调度及接管还未实现；本轮保护仅避免基于旧序号的追加。
+- 最后成交价/初始价的估值容易受薄流动性与操纵影响；排行榜最终估值策略未认证。
+- 权益曲线是从原始日志重建的派生数据，不额外写入样本表。单 run 有 100 万参与者样本上限，但整体多 run 内存上限尚无。
+- 尚无完整情景库、背景交易主体、信息不对称机制、统一批量运行器、正式排行榜或前端。
+- 已有历史性能样本只代表特定合成负载。新的提交若未取得 CI 或本地测试报告，不得宣称全部通过。最近一次代码验收：产品代码提交 `a350f6d20b639d212b86756faa92f0acd5a28337`，Python 3.12，Ruff 与 mypy 通过，pytest 165 passed、1 warning；push 与 PR quality workflows 均通过。此前 `c211f14` 的两项失败来自 SQLite 内存数据库对 `PRAGMA mmap_size` 返回无结果行，`a350f6d` 已修复。当前分支最新文档提交不改变产品代码。耐久检查点历史 journal 外置与流式重建已通过单元和持久化恢复测试；100k 长周期压力测试在多个独立 CI 运行中通过，最新当前代码提交 `a350f6d` 的 100k 运行亦通过，检查点恢复与完整重放状态完全一致。profile-v5 的 1m durable-action 运行已在前一产品代码版本 `3eefb7e` 成功（单 run、单标的、双参赛者；数据库约 628 MB、恢复峰值 RSS 约 423 MB、检查点与完整重放状态一致）；当前修复后的 `a350f6d` 同规模复跑仍在进行，完成前不要将 1m 结果标为当前 HEAD 认证。性能工作流已在 `a350f6d` 复跑 1k/5k 基准，SQLite gateway 约 1.92k–1.96k actions/s，增量数据库增长约 616–620 bytes/action；自动调度安全边界另有功能测试覆盖，尚未对新 cadence 做真实市场延迟/内存基准。两次历史 CI 样本显示检查点使合成撮合负载启动时间平均降低约 26–29%，但 Python 峰值分配更高；数据见 docs/performance-baseline.md。两个最新检查点 blob 现已在事务中保留，较旧 blob 清理但时间线 marker 保留；损坏最新快照时可回退到前一个有效快照。尚未完成 Windows 目标机器本地验收。后续提交仍必须重新验收；尤其关注 valuation、sampling、write_fencing、replay_certification、checkpoint_persistence。
+
+## 5. 必须遵守的工程不变量
+
+1. 逻辑时间只能单调前进。事件排序依赖 tick 与稳定序号；每个随机子系统使用稳定命名空间和固定种子，禁止 wall-clock 或随机化 hash 影响市场状态。
+2. 价格、现金、数量、手续费、成交金额用整数。冻结资产仍属于账户，不能重复扣除；每笔账本分录按资产平衡，不允许跨标的超额承诺资金。
+3. 所有持久化的市场变更都经过 RunManager；数据库头验证必须和写入发生于同一事务。幂等命中不能重复成交。失败状态不得伪造新的成功回执。
+4. 场景版本、估值版本、采样及评价版本语义不能悄悄变化。未知版本显式失败。事件处理器不执行网络或不可重放的外部副作用。
+5. 参赛者只能取得公开信息和自己的私有信息；不要把事件未来安排、随机种子、其他账户、隐藏状态或评委数据暴露给参赛端。
+6. 不以性能为理由关闭审计、取消验证、删除原始证据、绕过权限或牺牲经济正确性。
+7. 变更数据格式必须测试迁移和拒绝未知版本；无需维持旧原项目兼容，但不得默默改变当前开发分支已经记录的实验语义。
+
+## 6. 续开发优先级和验收门槛
+
+### P0 — 可靠性
+
+A. 先执行完整测试/静态检查，修复真实失败。重点执行 tests/test_replay_certification.py：回执差异、成交、撤单、拒绝、推进、生命周期提交前后故障、应用失败、部分场景失败及注册顺序。检查 last-committed-prefix-v1 的失败恢复语义。
+
+B. Plan–Record–Apply：设计不可变 command plan、版本前置条件、预期结果及 apply 边界。禁止通过复制整个市场和历史日志来获得原子性。简单生命周期命令及其故障注入测试已实现并通过 CI；下一步分阶段纳入订单、撤单、场景和采样。提交前/后异常、重复请求、接管与恢复均需有可复现测试。
+
+C. 检查点 v1 已完成基础实现：`checkpoint-run` 通过 RunManager 生成版本化 JSON/zlib 快照，覆盖订单簿优先级、历史订单 ID、账户/预约/账本 journal、市场指标、逻辑时钟、待执行类型化事件、随机流、权益采样。SQLite 在同一事务中追加 `checkpoint_created` 锚点并保存 blob，锚点绑定前序时间线 hash 与 blob hash。恢复仍先验证完整 hash 链，再验证注册前缀、加载最近有效快照并重放后缀；快照损坏时回退完整重放。新增 `marketworld-checkpoint-benchmark`：在相同时间线副本上对比有效快照恢复与损坏快照触发的完整重放，记录创建耗时、压缩前后大小、哈希链验证时间、恢复时间和实际重放动作数，并要求导出状态完全一致。自动周期已初步实现，默认 1,000 条时间线记录，并在 `advance_run` 已持久化后触发；参赛下单/撤单路径只累计待处理事件，不同步快照。恢复优化已加入消耗式 JSON 转换、单 blob 读取、增量 JSON/zlib 编码；新增隔离进程峰值 RSS 指标。下一步用 100k durable action 负载测量恢复内存和 advance 边界延迟，再逐步扩展更大规模，不能为了加速而弱化证据验证。禁止 pickle。
+
+D. 多进程运行：先明确每 run 的所有权、续租、超时和接管协议，事务内验证 fencing epoch；不同 run 可独立执行。不要用简单 PID 文件作为可靠分布式租约。运行服务与 CLI 通过同一控制入口，避免并发直接写 DB。
+
+### P1 — 可玩的市场世界
+
+E. 版本化 scenario manifest、背景交易主体、确定性噪声及基本流动性供给；测量价格形成、成交率、冲击恢复。增加制度/市场事件与信息渠道，先确保隐藏真值和公开观察隔离，再加入可控噪声、可靠性和错误信息。
+
+F. 确定公平实验协议：同样的初始资产、种子、决策窗口、事件排序与时间预算；明确独立世界和多参赛者同一市场的区别。对不同系统的工具使用不额外限制。明确低流动性估值、最终持仓、公平基线和多种随机种子的统计汇总。
+
+### P2 — 可正式测评
+
+G. 统一运行器支持实验创建、接入、进度、完成、失败、恢复、结果导出。批次、随机种子、配置版本与环境记录必须可审计。独立评分、多维排行榜及可选综合分须等评估规则认证后再落地。
+
+H. 扩展性能基准到挂单、撤单、跨标的、事件密集、长运行、多 run。记录 P50/P95/P99 延迟、吞吐、RSS、数据库/WAL/SHM 文件大小、增量增长、恢复耗时。以相同机器和负载比较多次样本。不要仅凭 Python traced memory 断言进程总内存。历史基准见 docs/performance-baseline.md。
+
+## 7. 验收与交付方式
+
+每轮选一个完整可验收的工程主题，不要只罗列大量未完成的功能，也不要在无关模块上扩大改动。
+- 实现前读取当前文件和相关测试；保留原有未提交修改。
+- 测试包含正常路径、边界、异常、重启、回放一致性；若涉及存储/并发，包含独立 SQLite 连接与故障注入。
+- 运行 pytest、ruff、mypy；性能改动还需对照基线实验。无法执行时清楚写明未验证，禁止编造结果。
+- 文档随着代码更新，尤其是 docs/roadmap.md 与对应契约。README 应可在全新环境指导使用。
+- 提交代码、测试、文档；不要自动合并 main，不要提交环境/数据库/密钥。
+- 每次交接报告只需一个文档：实际变更、提交号、测试结果（命令/环境/通过失败数量）、性能数据、仍有的问题及下一步最优任务。不要把规划写成已经实现。
+
+推荐先读 docs/architecture.md、docs/roadmap.md、docs/market-rules.md、docs/scenario-events.md、docs/evaluation.md、docs/performance-baseline.md，以及最新的 docs/iteration-checkpoint-scheduler-2026-12-01.md。若存在与当前代码冲突的旧报告，以实际实现为准，并修正文档。

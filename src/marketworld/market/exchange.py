@@ -1,0 +1,150 @@
+"""Multi-instrument market engine with shared participant portfolios."""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from threading import RLock
+
+from marketworld.market.accounting import AccountState, JournalEntry, PortfolioLedger
+from marketworld.market.models import Order, Trade
+from marketworld.market.order_book import OrderBook
+
+
+@dataclass(frozen=True, slots=True)
+class Cancellation:
+    order: Order
+    remaining_quantity: int
+    released_cash_minor: int
+
+
+class Exchange:
+    """Multi-instrument exchange with shared cash, inventory, and fee ledger.
+
+    Each instrument has its own order book, but all books share one participant
+    ledger. Matching is previewed without mutation. The ledger simulates the
+    action using copies of only touched accounts and reservations; after
+    successful preflight, book and ledger changes are committed under one lock.
+    The append-only journal is never copied for each participant action.
+    """
+
+    def __init__(self, instrument_ids: str | Iterable[str], fee_bps: int = 0) -> None:
+        identifiers = (
+            (instrument_ids,)
+            if isinstance(instrument_ids, str)
+            else tuple(instrument_ids)
+        )
+        if not identifiers or any(not item for item in identifiers):
+            raise ValueError("at least one non-empty instrument id is required")
+        if len(set(identifiers)) != len(identifiers):
+            raise ValueError("instrument ids must be unique")
+        self.instrument_ids = identifiers
+        # Share one registry across instrument books to avoid duplicate set entries.
+        self._seen_order_ids: set[str] = set()
+        self._books = {
+            instrument_id: OrderBook(instrument_id, self._seen_order_ids)
+            for instrument_id in identifiers
+        }
+        self._ledger = PortfolioLedger(fee_bps)
+        self._live_order_instrument: dict[str, str] = {}
+        self._lock = RLock()
+
+    @property
+    def instrument_id(self) -> str:
+        """Compatibility convenience for a single-instrument exchange."""
+        if len(self.instrument_ids) != 1:
+            raise ValueError("exchange has multiple instruments; use instrument_ids")
+        return self.instrument_ids[0]
+
+    def register_participant(
+        self,
+        participant_id: str,
+        cash_minor: int = 0,
+        positions: dict[str, int] | None = None,
+    ) -> None:
+        with self._lock:
+            initial_positions = positions or {}
+            unknown = set(initial_positions).difference(self._books)
+            if unknown:
+                raise ValueError(f"positions reference unknown instruments: {sorted(unknown)}")
+            self._ledger.register_account(participant_id, cash_minor, initial_positions)
+
+    def submit_order(self, order: Order) -> list[Trade]:
+        with self._lock:
+            if order.order_id in self._seen_order_ids:
+                raise ValueError(f"duplicate order id: {order.order_id}")
+            book = self._book_for(order.instrument_id)
+            planned_trades = book.preview_trades(order)
+            self._ledger.validate_order_and_trades(order, planned_trades)
+
+            self._ledger.reserve_order(order)
+            book._commit_preview(order, planned_trades)
+            for trade in planned_trades:
+                self._ledger.settle_trade(trade)
+                for matched_id in (trade.buy_order_id, trade.sell_order_id):
+                    if book.remaining_for(matched_id) is None:
+                        self._live_order_instrument.pop(matched_id, None)
+
+            if book.remaining_for(order.order_id) is not None:
+                self._live_order_instrument[order.order_id] = order.instrument_id
+            return list(planned_trades)
+
+    def cancel_order(
+        self, order_id: str, *, participant_id: str | None = None
+    ) -> Cancellation:
+        with self._lock:
+            instrument_id = self._live_order_instrument.get(order_id)
+            if instrument_id is None:
+                raise KeyError(f"no live order with id {order_id}")
+            book = self._books[instrument_id]
+            if participant_id is not None and book.owner_for(order_id) != participant_id:
+                # Use the same error as a missing order; do not disclose another seat's order.
+                raise KeyError(f"no live order with id {order_id}")
+            self._ledger.validate_release_order(order_id)
+            order, remaining = book.cancel(order_id)
+            released_cash = self._ledger.release_order(order_id)
+            del self._live_order_instrument[order_id]
+            return Cancellation(order, remaining, released_cash)
+
+    def account(self, participant_id: str) -> AccountState:
+        with self._lock:
+            return self._ledger.account(participant_id)
+
+    def best_bid_for(self, instrument_id: str) -> tuple[int, int] | None:
+        with self._lock:
+            return self._book_for(instrument_id).best_bid
+
+    def best_ask_for(self, instrument_id: str) -> tuple[int, int] | None:
+        with self._lock:
+            return self._book_for(instrument_id).best_ask
+
+    def open_order_count_for(self, instrument_id: str) -> int:
+        with self._lock:
+            return self._book_for(instrument_id).open_order_count
+
+    @property
+    def best_bid(self) -> tuple[int, int] | None:
+        return self.best_bid_for(self.instrument_id)
+
+    @property
+    def best_ask(self) -> tuple[int, int] | None:
+        return self.best_ask_for(self.instrument_id)
+
+    @property
+    def open_order_count(self) -> int:
+        with self._lock:
+            return sum(book.open_order_count for book in self._books.values())
+
+    @property
+    def journal(self) -> tuple[JournalEntry, ...]:
+        with self._lock:
+            return self._ledger.journal
+
+    @property
+    def fee_revenue_minor(self) -> int:
+        with self._lock:
+            return self._ledger.fee_revenue_minor
+
+    def _book_for(self, instrument_id: str) -> OrderBook:
+        try:
+            return self._books[instrument_id]
+        except KeyError as exc:
+            raise ValueError(f"unknown instrument: {instrument_id}") from exc

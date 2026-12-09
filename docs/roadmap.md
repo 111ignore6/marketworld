@@ -1,0 +1,88 @@
+# Engineering roadmap
+
+## M0 — clean foundation
+- [x] Private repository and package skeleton.
+- [x] Integer-tick simulation clock.
+- [x] Stable discrete-event kernel with event-limit time semantics.
+- [x] Heap-backed price-time-priority order book with bounded stale-entry compaction.
+- [x] CI and executable test certification.
+
+## M1 — economic correctness
+- [x] Account ledger in integer minor units.
+- [x] Shared cash and inventory reservations across instrument books.
+- [x] Order validation, cancellation, fees and settlement.
+- [x] Balanced accounting journal and adversarial matching tests.
+- [x] Columnar compact in-memory journal storage with lazy public record materialization.
+- [x] Multi-instrument portfolio and cross-instrument overcommit tests.
+
+## M2 — participant contract
+- [x] Run-scoped identity and permission scopes.
+- [x] Revision-bound, permission-filtered observations.
+- [x] Typed actions and receipts.
+- [x] Request fingerprint and idempotency semantics.
+- [x] Versioned HTTP participant API.
+
+## M3 — evidence and persistence
+- [x] SQLite schema and versioned migration baseline.
+- [x] Atomic database transaction for action, receipt, and normalized trade records.
+- [x] Hash-chained run timeline.
+- [x] Process-restart recovery by deterministic replay.
+- [x] Plan-record-apply boundary for start, pause and resume; immutable start preflight.
+- [x] Last-committed-prefix failure policy and quarantine of partially applied commands.
+- [ ] Extend plan-record-apply to orders, cancellations, scenario application and clock advance.
+- [x] Versioned JSON/zlib checkpoint export/import for complete run state.
+- [x] Hash-anchored SQLite checkpoint marker and suffix-only simulation replay.
+- [x] Corrupt checkpoint fallback to verified full replay; opaque callback refusal.
+- [x] Bounded checkpoint blob retention (two newest) and fallback to the previous valid snapshot; preserve all timeline markers.
+- [x] Offline `optimize-db` command for SQLite incremental page reclamation after checkpoint pruning.
+- [x] Deterministic 1k/5k checkpoint profile comparing creation cost, snapshot size, full-chain verification, suffix replay and exact restored-state equivalence.
+- [x] Configurable automatic checkpoint cadence at committed advance boundaries; no snapshot work on participant action paths.
+- [x] Consuming JSON restore, one-blob checkpoint reads, and incremental JSON-to-zlib checkpoint encoding.
+- [x] Durable checkpoint journal externalization: persist current ledger state plus an incremental digest; reconstruct historical postings from streamed registration and normalized trade evidence during restore.
+- [x] Certify externalized-journal recovery with three 100k durable-action stress runs; exact state equality and repeatable startup improvement confirmed.
+- [ ] Certify 1m durable-action storage, memory and recovery profile on the exact current branch head (a profile-v5 run passed on the preceding code revision; the post-fix rerun is in progress).
+- [x] Isolated-process recovery peak-RSS measurement and manually triggered long-cycle stress workflow.
+- [ ] Independent archive restore and external checkpoint certification.
+- [x] Certify 100k durable-action long-cycle profile on the current branch; the first 1m profile-v5 run measured a 6.28 MB uncompressed checkpoint, below the 64 MiB limit.
+- [ ] Expand checkpoint profiles to resting-book-heavy, cancellation-heavy, multi-instrument and scenario-heavy workloads; repeat on Windows.
+- [x] Streaming hash-chain verification and bounded-batch timeline replay.
+- [x] On-demand historical receipt loading instead of recovery-time receipt caching.
+- [x] Transactional expected-head write fencing and stale-manager quarantine.
+- [ ] Multi-process run ownership and lease enforcement (fencing epoch, renewals, takeover).
+- [x] Compare replayed full receipts, ordered fills, cancellation and advance results against durable evidence.
+- [x] Preserve original registration order during replay.
+- [x] Execute and certify replay fault-injection tests in a clean Python 3.12 environment (Python 3.12 CI: 141 passed, 1 dependency deprecation warning).
+- [x] Transactional local timeline-head anchor and suffix truncation detection.
+- [x] Durable receipt cache elimination and uncertain-write quarantine.
+- [ ] Independently anchored exported run manifest.
+
+## M4 — scenarios, valuation and evaluation
+- [x] Seeded, domain-isolated RNG streams.
+- [x] Initial versioned independent equity-curve metric calculator, connected to completed sampled runs.
+- [ ] Versioned scenario manifests and declarative scenario packs.
+- [x] Versioned typed event envelope and explicit handler registry.
+- [x] Persistent event scheduling, dispatch and deterministic restart replay.
+- [x] Instrument-level trading halt event with observable state and order enforcement.
+- [ ] Explicit action-arbitration mode for concurrent participants.
+- [x] Initial versioned price-unit and portfolio mark policy (not leaderboard-certified).
+- [x] Optional fixed-cadence equity curves reconstructed from the verified run timeline.
+- [ ] Certified valuation and independently verifiable equity export; manipulation resistance.
+- [ ] Sampling resource certification and scalable multi-run memory budget.
+- [ ] Scenario information asymmetry, source reliability and noisy reports.
+- [ ] Manipulation, liquidity stress, regime changes and extreme-event families.
+- [ ] Optional composite score and scenario-family robustness aggregation.
+
+## M5 — benchmark operations
+- [ ] Reproducible benchmark packs and participant protocol documentation.
+- [ ] Reference participant clients / SDKs.
+- [ ] Multi-dimensional leaderboard data contract.
+- [x] Reproducible performance/storage profiler for matched-order gateway workloads.
+- [ ] Expand profiling to resting-book, cancellation, multi-instrument and scenario-heavy workloads.
+- [ ] Storage, memory, throughput and recovery certification.
+- [ ] Documented reference performance run.
+
+## Scope note
+
+Read [AGENTS.md](../AGENTS.md) for the development handoff, invariants, Windows commands and acceptance criteria. Recent work requires executable verification before certification.
+
+The current development phase is backend-only. No frontend or operator UI work is planned until the simulation, evidence, valuation and evaluation contracts are stable.

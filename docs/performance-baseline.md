@@ -1,0 +1,204 @@
+# Performance and storage baseline
+
+## Purpose
+
+The baseline profiler measures the same deterministic matched-order workload through:
+
+1. the in-memory `ExperimentRun` market path; and
+2. the durable `RunManager` + SQLite participant gateway.
+
+The difference helps separate matching/ledger cost from gateway and persistence cost. The profile also measures hash-chain verification, full restart recovery, Python-traced peak allocations, process peak RSS where available, and the main database/WAL/SHM file sizes.
+
+## Run locally
+
+Requires the project's normal Python 3.12 environment.
+
+```bash
+python -m marketworld.benchmarks.profile --pairs 1000
+```
+
+To retain the database for inspection, supply a path that does not already exist:
+
+```bash
+python -m marketworld.benchmarks.profile --pairs 10000 --database ./profile.sqlite3 --json-output ./profile.json
+```
+
+The profiler refuses to overwrite an existing database.
+
+## Workload
+
+Each matched pair consists of:
+- one resting sell order from the seller participant;
+- one crossing buy order from the buyer participant;
+- one resulting trade.
+
+The profile uses one instrument, two participants, integer price units, zero fees, one logical tick, and deterministic identifiers. It records per-action latency samples and reports nearest-rank P50/P95/P99/max.
+
+## Automated baseline
+
+The `performance-baseline` GitHub Actions workflow runs 1,000 matched pairs on a fixed GitHub-hosted Ubuntu runner for pushes to `work/**`. It prints the JSON report and uploads it as a workflow artifact.
+
+GitHub-hosted measurements are useful for comparing commits on the same runner class, but are not a substitute for a local Windows profile on the target deployment machine. Always compare like-for-like environments and workload sizes.
+
+## Storage interpretation
+
+The report distinguishes:
+- SQLite allocated pages;
+- main database, WAL, and SHM file sizes while the connection is open;
+- file sizes after passive WAL checkpoint;
+- file sizes after the store closes and truncates WAL;
+- incremental main-database bytes per action and per trade.
+
+The per-action figure is a workload-specific average, not a universal fixed record size. Schema/index overhead is included in the baseline database allocation and excluded from the incremental delta.
+
+## Measurement limits
+
+- Python `tracemalloc` does not include native SQLite allocations.
+- Process peak RSS is platform-dependent and is omitted when the standard library cannot report it.
+- This is a synthetic matched-order workload; resting-book-heavy, cancellation-heavy, multi-instrument, event-heavy, and long-duration scenarios need separate profiles.
+- The profiler measures the current implementation; it does not claim that any performance target has been achieved.
+
+
+## First measured sample and streaming-recovery comparison
+
+A 1,000 matched-pair run (2,000 participant actions and 1,000 trades) was executed on GitHub-hosted Ubuntu, 2 vCPUs, Python 3.12.16, SQLite 3.46.1. The first sample used commit `b3a7993905525e0e2b21699c6bc13ab219f56743`; the streaming implementation used commit `c092f3d954049523690af66aad2479d387438a5b`.
+
+| Measurement | Before streaming | After streaming |
+|---|---:|---:|
+| Hash verification time | 86.8 ms | 109.9 ms |
+| Hash verification Python peak | 2,654,314 B | 6,930 B |
+| Full recovery time | 961.8 ms | 1,244.7 ms |
+| Recovery Python peak | 9,280,299 B | 2,069,855 B |
+| Durable gateway throughput | 1,115 actions/s | 1,042 actions/s |
+
+The streaming change reduced traced auxiliary memory during hash verification by approximately 99.7%, and recovery traced peak by approximately 77.7%. It also removed the full-history trade map, the recovery-time timeline tuple, the per-action receipt lookup, and the in-memory cache of every historical receipt.
+
+**Important:** this sample demonstrates a substantial memory reduction, not a speed improvement. The single-run timings were slower after the change and are not sufficient to distinguish implementation overhead from shared-runner variance. Larger repeated profiles are being added before making throughput claims. The market's actual reconstructed state, active orders, participants, reservations, and accounting state still consume memory proportional to the simulated world.
+
+For this workload, the main database grew by approximately 1,794,048 bytes across 2,000 actions (about 897 bytes/action). The WAL reached approximately 4.17 MB while the connection was open and was truncated on store close. This is a workload-specific observation, not a universal storage rate or a proof of the 1 GB project budget.
+
+
+## Schema v3 storage correction
+
+The initial schema declared `UNIQUE(run_id, participant_id, action_id)` on the timeline and also created an explicit non-unique `timeline_by_action` index over the exact same columns. SQLite already creates a unique index for the constraint, so the explicit index duplicated index storage and imposed redundant write maintenance on every timeline action.
+
+Schema v3 removes the redundant index. Existing schema-v2 databases are migrated by dropping it; the unique constraint remains the authoritative idempotency index. The migration runs incremental vacuum after dropping the index so free pages can be reclaimed when the database was created with incremental auto-vacuum enabled.
+
+This is a safe physical-layout optimization: it does not remove timeline records, alter event payloads, change hash calculations, or weaken the uniqueness constraint. The profiler will measure the resulting per-action storage delta.
+
+
+## Timeline append query reduction
+
+Timeline append previously read the next sequence with a `MAX(sequence)` query and then read the previous hash with a second descending lookup. The append path now reads both values in one descending primary-key lookup. This removes one database read per timeline append without changing sequence assignment, hash-chain inputs, transaction boundaries, or evidence format.
+
+
+## Compact receipt serialization
+
+The participant gateway no longer calls recursive `dataclasses.asdict` on every action receipt and then discards fields already stored in timeline columns. It constructs the compact response directly and converts only the normalized fill fields that must be written to `action_trades`. This avoids recursively copying the receipt's trade tuple and omits null optional fields from response JSON.
+
+The 1,000-pair / 2,000-action profile measured approximately 749.6 incremental database bytes per action after schema-v3 index removal and compact receipt storage, compared with approximately 845.8 bytes/action before receipt compaction. The 5,000-pair / 10,000-action profile measured approximately 752.4 bytes/action, compared with approximately 865.9 bytes/action before compaction. These correspond to roughly 11–13% lower incremental database growth in these workloads; broader workload families still need measurement.
+
+
+## Live SQLite storage telemetry
+
+`SQLiteStore.database_stats()` now reports both logical page allocation and actual filesystem sizes for the main database, WAL and SHM files, plus total live bytes and freelist bytes. This prevents the main database page count from being mistaken for the full live disk footprint while WAL is active. In-memory databases explicitly report zero filesystem bytes.
+
+
+## Hash-chain predecessor storage
+
+The predecessor digest for timeline row `n` is exactly the event digest of row `n-1`. Storing both values duplicates 32 bytes per timeline row without adding independent evidence. New timeline writes therefore leave the legacy `previous_hash` column NULL. Readers derive the predecessor from the preceding row's `event_hash`; the hash calculation itself is unchanged.
+
+For compatibility, verification still checks the stored predecessor on older rows where it is non-NULL. It also explicitly requires contiguous sequence numbers, so deleting a row is detected even when new rows no longer persist the redundant predecessor field. The schema column remains temporarily for backwards compatibility; a future schema migration may remove it after all consumers have moved to the derived representation.
+
+
+## Integrity boundary after receipt compaction
+
+New action records use hash version 3, binding the run, participant, action ID and request fingerprint to the existing v2 event digest without increasing the digest size or duplicating receipt identity fields. Version 1 and 2 remain readable with their original verification semantics. Old hashes do not retroactively acquire v3 coverage; an independently anchored timeline head is still required to detect suffix truncation or an attacker rewriting the entire chain.
+
+Participant cancellation now checks live order ownership at the exchange boundary under the existing lock. Trusted internal callers can still cancel without a participant principal. Recovery enforces participant ownership for recorded cancellation commands; a legacy accepted unauthorized cancellation fails closed rather than being certified as valid.
+
+## Checkpoint creation and recovery profile
+
+Run a matched workload that writes a checkpoint halfway through the action history and compares two recoveries of the same timeline:
+
+```bash
+python -m marketworld.benchmarks.checkpoints --pairs 1000
+```
+
+The benchmark creates a valid checkpoint database and a disposable copy. It deliberately corrupts only the checkpoint blob in the copy, forcing that copy to use verified full replay. Both copies retain identical timeline evidence and both recovery paths verify the complete hash chain. The report includes:
+
+- checkpoint creation wall time and Python-traced peak allocation;
+- compressed and uncompressed snapshot sizes and compression ratio;
+- database file growth around checkpoint creation;
+- total recovery time and full hash-chain verification time;
+- the number of simulation actions actually replayed;
+- exact exported-state equality between checkpoint recovery and full replay.
+
+To retain both databases and write a JSON report:
+
+```bash
+python -m marketworld.benchmarks.checkpoints --pairs 10000 --workdir ./checkpoint-profile --json-output ./checkpoint-profile/report.json
+```
+
+The work directory must be empty or not yet exist. The full-replay copy is intentionally corrupted and must never be used as a real experiment database.
+
+**Interpretation:** checkpoint recovery still performs a full hash-chain verification and validates the prefix timeline's registration/status envelope. The measured action replay reduction therefore does not imply the same reduction in total startup time. Checkpoints also serialize the complete accounting journal, so their size grows with settled history. Use measurements from the target workload to select a cadence; do not infer a universal interval from one synthetic profile. No historical timeline or journal evidence is deleted by this benchmark.
+
+## Checkpoint profile sample — 2026-12-01
+
+Two consecutive GitHub-hosted CI samples were collected on Ubuntu, 2 vCPUs, Python 3.12.16 and SQLite 3.46.1 (performance-baseline runs [#108](https://github.com/111ignore6/marketworld/actions/runs/46468957972) and [#109](https://github.com/111ignore6/marketworld/actions/runs/46468994846)). The second commit changed tests only; the benchmark implementation and workload were unchanged.
+
+Each profile checkpoints halfway through the matched-order history. Its full-replay copy contains the identical timeline but has only the checkpoint blob deliberately corrupted, forcing verified full replay. All four recovery comparisons produced exactly equal exported run state.
+
+| Workload | Mean checkpoint recovery | Mean full replay | Mean startup reduction | Simulation actions replayed |
+|---|---:|---:|---:|---:|
+| 1,000 matched pairs (2,000 actions) | 0.634 s | 0.863 s | 26.5% | 1,000 vs 2,000 |
+| 5,000 matched pairs (10,000 actions) | 3.436 s | 4.822 s | 28.8% | 5,000 vs 10,000 |
+
+The two individual runs varied: 1,000-pair checkpoint recovery was 0.582–0.685 s (full replay 0.812–0.913 s); 5,000-pair checkpoint recovery was 3.135–3.736 s (full replay 4.479–5.165 s). These are small-sample shared-runner measurements, so the mean is descriptive rather than a performance guarantee.
+
+| Checkpoint cost | 500-pair prefix | 2,500-pair prefix |
+|---|---:|---:|
+| Creation time across runs | 25.5–33.5 ms | 122.9–208.5 ms |
+| Uncompressed JSON | 211,567 B | 1,054,076 B |
+| Compressed blob | 6,797–6,800 B | 29,235–29,236 B |
+| Compression ratio | 31.1× | 36.1× |
+| Allocated SQLite page growth | 8,192 B | 28,672 B |
+
+The database page-growth measurement flushes the WAL before and after checkpoint creation, so an already allocated WAL file cannot hide the additional pages. The snapshot's compressed size is much smaller than its uncompressed state because the accounting journal contains highly repetitive structured records.
+
+The complete hash-chain verification still runs on both paths. It took 0.115–0.141 s for the 1,000-pair case and 0.586–0.756 s for the 5,000-pair case. Checkpoint recovery also scans the prefix timeline to validate registration, scenario, lifecycle and action envelopes. Therefore, skipping half of simulation action replay reduced total startup time by approximately 26–29%, not 50%.
+
+Checkpoint recovery used more Python-traced peak memory than full replay: approximately 2.11 MB versus 1.40 MB at 1,000 pairs, and 7.52 MB versus 5.22 MB at 5,000 pairs. Snapshot decompression and reconstruction temporarily coexist with the restored market and journal. This is a real trade-off, not a measurement to hide.
+
+The profile demonstrates a useful recovery improvement for this workload, but two CI samples are not enough to set a universal automatic interval. Repeat profiles and more realistic event/order-book workloads are still required. Full-chain verification and prefix validation remain explicit optimization targets; do not weaken evidence checks to improve these numbers.
+
+
+## 100k durable-action checkpoint with externalized accounting journal
+
+A 50,000 matched-pair run (100,000 durable participant actions and 50,000 trades) was executed on GitHub-hosted Ubuntu, 2 vCPUs, Python 3.12.16 and SQLite 3.46.1 at commit `578024b18fc46f2169f4b9592923183e6f27a96f`. The checkpoint was created after 50,000 prefix actions; recovery replayed the remaining 50,000 actions. The competing full-replay database contained identical timeline evidence and differed only in its deliberately corrupted checkpoint blob.
+
+| Measurement | Externalized checkpoint | Full replay |
+|---|---:|---:|
+| Recovery time | 27.69 s | 35.19 s |
+| Simulation actions replayed | 50,000 | 100,000 |
+| Process peak RSS | 153.8 MB | 153.8 MB |
+| Python traced peak | 18.81 MB | 18.44 MB |
+| Database files | 62.62 MB | 62.75 MB |
+
+The checkpoint was created in 3.045 s with a 1.24 MB Python-traced peak. Its compressed blob was 115,557 bytes (579,843 bytes uncompressed), compared with the pre-externalization 100k-action sample's 272,436 compressed bytes (10,594,093 bytes uncompressed). In those two single-run samples, the durable snapshot's uncompressed representation was approximately 94.5% smaller, compressed blob approximately 57.6% smaller, and creation time approximately 68.4% lower. The earlier and later runs were not repeated as a controlled benchmark series, so these ratios are indicative rather than guaranteed.
+
+Within the externalized run, checkpoint recovery was approximately 21.3% faster than full replay and skipped 50% of simulation actions, while both recovery paths reported the same process peak RSS. The exact exported state matched, including the fully reconstructed accounting journal. The result demonstrates that journal JSON no longer dominates checkpoint size or Python object-tree construction; it does not mean the full history is free. SQLite still stores the timeline and normalized trades, and recovery still verifies the complete hash chain and checkpoint prefix.
+
+The 100k-action workload is intentionally narrow: one instrument and two participants. Multi-instrument, cancellation-heavy, resting-book-heavy, event-heavy, high-participant-count, repeated-run and Windows profiles remain outstanding. Do not extrapolate the measured database growth or RSS to those workload families.
+
+
+The same 100k-action profile was repeated at commit `86a7739506199bce738fd649df01b77636483287` on the same runner class. The compressed/uncompressed checkpoint sizes remained 115,566 / 579,843 bytes; checkpoint creation took 3.219 s. Checkpoint recovery took 30.50 s versus 38.16 s for full replay, with 153.96 MB process peak RSS on both paths and exact exported-state equality. Across these two post-change runs, checkpoint recovery took 27.69–30.50 s versus 35.19–38.16 s for full replay. This supports repeatability of the relative startup benefit for this narrow workload, while absolute timings still vary between runner instances.
+
+
+## Benchmark memory-accounting correction
+
+Checkpoint profile v4 fingerprints the compact exported state (include_journal=False) in both the prepared run and each recovery subprocess. The fingerprint includes the canonical digest of the complete journal, but the profiler no longer materializes a second Python object tree for every historical journal entry merely to compare final states. Exact entry-by-entry journal equivalence remains covered by the durable checkpoint persistence tests. This keeps benchmark overhead from dominating the memory profile at million-action scale.
+
+
+A third run at commit `ecd9644fea0fe7627d98558e53aad3484fd2004f` produced a 115,558-byte compressed / 579,843-byte uncompressed snapshot in 2.964 s. Checkpoint recovery took 28.64 s versus 35.02 s for full replay; it replayed 50,000 rather than 100,000 actions and produced the exact same compact exported state and journal digest. Process peak RSS was 100.46 MB for checkpoint recovery and 99.21 MB for full replay on this runner. Across the three post-change runs, checkpoint recovery was 27.69–30.50 s and full replay 35.02–38.16 s. Peak RSS varied from roughly 100 to 154 MB across runner instances, so use repeated same-run comparisons rather than a single absolute RSS value.
