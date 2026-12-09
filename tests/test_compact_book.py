@@ -513,14 +513,6 @@ def test_both_books_serialise_to_the_same_state() -> None:
         reference.submit_order(order)
         compact.submit_order(order)
 
-    # The compact book currently numbers a slot per submitted order while the
-    # reference numbers a sequence per resting order, so the two disagree on the
-    # absolute numbers. Compare what must already agree.
-    compact_books = _books_record(compact)
-    reference_books = _books_record(reference)
-    compact_acme = compact_books["ACME"]
-    reference_acme = reference_books["ACME"]
-    assert compact_acme["next_trade_number"] == reference_acme["next_trade_number"]
-    compact_orders = [item["order"]["order_id"] for item in compact_acme["resting_orders"]]
-    reference_orders = [item["order"]["order_id"] for item in reference_acme["resting_orders"]]
-    assert compact_orders == reference_orders
+    # Both books must serialise to exactly the same state, sequence numbers
+    # included: the checkpoint format carries them and recovery orders by them.
+    assert _books_record(compact) == _books_record(reference)

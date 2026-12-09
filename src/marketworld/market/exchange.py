@@ -22,6 +22,29 @@ class Cancellation:
     released_cash_minor: int
 
 
+_default_book_factory: Callable[[str, set[str]], Any] = OrderBook
+
+
+def use_compact_backends(enabled: bool) -> None:
+    """Select the columnar order book for every Exchange built afterwards.
+
+    A process-wide switch rather than a config field: a recovered run has to be
+    rebuilt with the same classes, and adding a field to the config would change
+    the config fingerprint and every checkpoint stored with it.
+
+    The ledger is not switched here: the checkpoint serializer still reads its
+    reservations directly, so a compact ledger cannot yet be exported. Its book
+    counterpart is switched because the serializer now goes through a state view.
+    """
+    global _default_book_factory
+    if enabled:
+        from marketworld.market.compact_book import CompactOrderBook
+
+        _default_book_factory = CompactOrderBook
+    else:
+        _default_book_factory = OrderBook
+
+
 class Exchange:
     """Multi-instrument exchange with shared cash, inventory, and fee ledger.
 
@@ -38,8 +61,8 @@ class Exchange:
         instrument_ids: str | Iterable[str],
         fee_bps: int = 0,
         *,
-        book_factory: Callable[[str, set[str]], Any] = OrderBook,
-        ledger_factory: Callable[[int], Any] = PortfolioLedger,
+        book_factory: Callable[[str, set[str]], Any] | None = None,
+        ledger_factory: Callable[[int], Any] | None = None,
     ) -> None:
         identifiers = (
             (instrument_ids,)
@@ -56,6 +79,8 @@ class Exchange:
         # The factory exists so a candidate book implementation can be measured
         # through the whole exchange rather than in isolation. It must accept
         # ``(instrument_id, shared_seen_ids)`` and expose the OrderBook surface.
+        book_factory = _default_book_factory if book_factory is None else book_factory
+        ledger_factory = PortfolioLedger if ledger_factory is None else ledger_factory
         self._books = {
             instrument_id: book_factory(instrument_id, self._seen_order_ids)
             for instrument_id in identifiers

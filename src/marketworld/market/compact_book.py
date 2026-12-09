@@ -84,6 +84,11 @@ class CompactOrderBook:
         self._side = bytearray()
         # Mutable liveness column: zero means filled or cancelled.
         self._remaining = array("q")
+        # Time-priority number, assigned only when an order actually rests, so the
+        # exported state matches the reference book's numbering. Slots are handed
+        # out per submission and are not the same thing.
+        self._sequences = array("q")
+        self._next_sequence = 0
 
         # Slot order ids (slot -> exact string) and the id -> slot hash table.
         self._ids: list[str] = []
@@ -359,6 +364,11 @@ class CompactOrderBook:
         self._owner.append(self._intern_participant(order.participant_id))
         self._side.append(_side_code(order.side))
         self._remaining.append(remaining)
+        if remaining:
+            self._sequences.append(self._next_sequence)
+            self._next_sequence += 1
+        else:
+            self._sequences.append(0)
         if self._seen_order_ids is not None:
             self._seen_order_ids.add(order.order_id)
         return slot
@@ -508,8 +518,9 @@ class _CompactBookStateView:
     __slots__ = ("next_sequence", "next_trade_number", "_book")
 
     def __init__(self, book: CompactOrderBook) -> None:
-        # Slots are permanent and never reused, so the slot count is the sequence.
-        self.next_sequence = len(book._ids)
+        # The resting-order counter, not the slot count: slots are handed out per
+        # submission, and the checkpoint format numbers resting orders.
+        self.next_sequence = book._next_sequence
         self.next_trade_number = book._next_trade_number
         self._book = book
 
@@ -530,5 +541,5 @@ class _CompactBookStateView:
                     submitted_at=book._submitted_at[slot],
                 ),
                 remaining,
-                slot,
+                book._sequences[slot],
             )
