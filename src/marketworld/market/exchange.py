@@ -39,6 +39,7 @@ class Exchange:
         fee_bps: int = 0,
         *,
         book_factory: Callable[[str, set[str]], Any] = OrderBook,
+        ledger_factory: Callable[[int], Any] = PortfolioLedger,
     ) -> None:
         identifiers = (
             (instrument_ids,)
@@ -59,7 +60,9 @@ class Exchange:
             instrument_id: book_factory(instrument_id, self._seen_order_ids)
             for instrument_id in identifiers
         }
-        self._ledger = PortfolioLedger(fee_bps)
+        # Same idea as book_factory: the ledger is swappable so a candidate can
+        # be measured through the whole exchange rather than in isolation.
+        self._ledger = ledger_factory(fee_bps)
         self._live_order_instrument: dict[str, str] = {}
         self._lock = RLock()
 
@@ -121,7 +124,7 @@ class Exchange:
 
     def account(self, participant_id: str) -> AccountState:
         with self._lock:
-            return self._ledger.account(participant_id)
+            return cast(AccountState, self._ledger.account(participant_id))
 
     def own_order(self, participant_id: str, order_id: str) -> OrderReservation | None:
         """Read one live reservation, without disclosing another participant's order."""
@@ -129,7 +132,7 @@ class Exchange:
             reservation = self._ledger.reservation(order_id)
             if reservation is None or reservation.participant_id != participant_id:
                 return None
-            return reservation
+            return cast(OrderReservation, reservation)
 
     def best_bid_for(self, instrument_id: str) -> tuple[int, int] | None:
         with self._lock:
@@ -159,12 +162,12 @@ class Exchange:
     @property
     def journal(self) -> tuple[JournalEntry, ...]:
         with self._lock:
-            return self._ledger.journal
+            return cast(tuple[JournalEntry, ...], self._ledger.journal)
 
     @property
     def fee_revenue_minor(self) -> int:
         with self._lock:
-            return self._ledger.fee_revenue_minor
+            return cast(int, self._ledger.fee_revenue_minor)
 
     def _book_for(self, instrument_id: str) -> OrderBook:
         try:

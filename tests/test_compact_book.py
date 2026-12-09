@@ -443,3 +443,51 @@ def test_the_exchange_book_factory_swaps_the_book_without_changing_observables()
     assert compact.journal == reference.journal
     assert compact.account("buyer") == reference.account("buyer")
     assert compact.account("seller") == reference.account("seller")
+
+
+def test_both_candidates_together_match_the_reference_exchange() -> None:
+    """Columnar book plus columnar ledger must be indistinguishable from the reference."""
+    from marketworld.market.compact_ledger import CompactLedger
+
+    reference = Exchange(INSTRUMENT)
+    compact = Exchange(
+        INSTRUMENT,
+        book_factory=lambda iid, seen: CompactOrderBook(iid, seen),
+        ledger_factory=CompactLedger,
+    )
+    for exchange in (reference, compact):
+        exchange.register_participant("buyer", cash_minor=10**15)
+        exchange.register_participant("seller", positions={INSTRUMENT: 10**6})
+
+    rng = random.Random(2024)
+    live: dict[str, str] = {}
+    trades = cancels = 0
+    for tick in range(300):
+        if tick and tick % 7 == 0 and live:
+            still_live = [key for key in live if key in compact._live_order_instrument]
+            if not still_live:
+                live.clear()
+                continue
+            order_id = still_live[0]
+            owner = live.pop(order_id)
+            assert compact.cancel_order(order_id, participant_id=owner) == reference.cancel_order(
+                order_id, participant_id=owner
+            )
+            cancels += 1
+            continue
+        side = rng.choice([Side.BUY, Side.SELL])
+        owner = "buyer" if side is Side.BUY else "seller"
+        order = _order(f"b{tick:06d}", owner, side, rng.randint(98, 102), rng.randint(1, 6), tick)
+        actual = compact.submit_order(order)
+        expected = reference.submit_order(order)
+        assert _views(actual) == _views(expected)
+        trades += len(actual)
+        if order.order_id in compact._live_order_instrument:
+            live[order.order_id] = owner
+
+    assert trades > 0 and cancels > 0
+    assert compact.open_order_count == reference.open_order_count
+    assert compact.journal == reference.journal
+    assert compact.account("buyer") == reference.account("buyer")
+    assert compact.account("seller") == reference.account("seller")
+    assert compact.fee_revenue_minor == reference.fee_revenue_minor
