@@ -56,7 +56,16 @@ The completed million runs used the `matched` workload: 500,000 pairs with 500,0
 
 ## The same limit applies to the candidate arms
 
-`_run_online_arm` also calls `manager.checkpoint_run`, so the **default** V14 arm hits the same budget at 1M `resting`. Recovery replays the journal (`recover_hybrid`), so a missing checkpoint does not invalidate the arm; the fix therefore records `checkpoint_skipped` there too. The Lab arm keeps its own compact checkpoint codec and is unaffected in principle, which is exactly the property this comparison is meant to measure.
+`_run_online_arm` also calls `manager.checkpoint_run`, so both V14 arms hit the same budget at 1M `resting`. Recovery replays the journal (`recover_hybrid`), so a missing checkpoint does not invalidate an arm; the code therefore records `checkpoint_skipped` there too.
+
+**Correction (2026-12-09):** this section previously said the Lab arm "keeps its own compact checkpoint codec and is unaffected in principle". The million pilot contradicts that. Both arms reported `checkpoint_skipped: "state_exceeds_budget"` at 1,000,000 actions:
+
+```
+v14-default  {'checkpoint_layout': 'default',                  'checkpoint_seconds': None, 'checkpoint_skipped': 'state_exceeds_budget'}
+v14-lab      {'checkpoint_layout': 'lab-reservation-history-v1', 'checkpoint_seconds': None, 'checkpoint_skipped': 'state_exceeds_budget'}
+```
+
+So at that scale the reservation-history layout did **not** demonstrate that it fits the budget. Its advantage is measured at 100k (it clears the 80% family screen in 20 of 20 groups) and is unproven at 1M, where neither layout retained a checkpoint.
 
 ## Options
 
@@ -73,7 +82,7 @@ Take **B**, and record the measured limit as a property of the default layout:
 
 - The V8 reference still writes every action and still measures write throughput, file family and independent state equality.
 - Where the projected checkpoint exceeds the budget, it reports `checkpoint_skipped: "state_exceeds_budget"` with the projected size instead of aborting the run. Nothing is silently dropped: the report says exactly what was not measured and why.
-- The million matrix then proceeds, and the `resting` cell carries a documented statement that the default JSON checkpoint cannot be taken at 1M within the 64 MiB budget, while the Lab reservation-history layout is precisely the candidate that can.
+- The million matrix then proceeds, and the `resting` cell carries a documented statement that neither layout retained a checkpoint at 1M within the 64 MiB budget. The Lab layout is the better writer wherever a checkpoint does fit (100k), and that advantage is not yet demonstrated at 1M.
 
 This does not relax durability, evidence or resource gates. It stops a format limit from being reported as an unexplained worker crash.
 
@@ -93,3 +102,14 @@ marketworld.runs.checkpoint.CheckpointError: checkpoint exceeds the uncompressed
 `_maybe_checkpoint_after_advance` treats a `CheckpointError` as a deferrable condition and only logs it, so the automatic path is silent apart from that warning. The explicit `manager.checkpoint_run` in `_generate_reference` propagates it, `_worker` catches it as `BaseException`, writes the sanitised failure record (`OtherError`) and exits 1. In CI the worker's stderr is `subprocess.DEVNULL`, so the warning and the traceback never reach the log.
 
 The chain is therefore closed end to end: 100k passes, 300k fails at the checkpoint, 1M cannot get past it, and the only visible symptom in CI is an opaque `OtherError`.
+
+## What this document must not be cited for
+
+- **Not for a checkpoint-memory claim.** A later local A/B compared peak RSS with
+  and without automatic checkpoints at 25k actions and saw no difference
+  (91.7 MB vs 92.0 MB). That comparison is worthless: the profiler harness used
+  there never calls `checkpoint_run` (it only runs `checkpoint_wal("PASSIVE")`),
+  so both arms did the same work. See `docs/V14-MILLION-PILOT-RESULT.md`.
+- **Not for a Lab advantage at million scale.** At 1M both layouts skipped the
+  checkpoint; the 100k screen is where the Lab advantage is measured, and 100k is
+  one tenth of the certified action count.
