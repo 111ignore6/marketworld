@@ -37,21 +37,55 @@ def _order(index: int, id_length: int) -> Order:
     )
 
 
-def _build_book(orders: int, id_length: int) -> Any:
+def _build_book(orders: int, id_length: int) -> tuple[Any, int]:
     from marketworld.market.order_book import OrderBook
 
     book = OrderBook("ACME")
     for index in range(orders):
         book.submit(_order(index, id_length))
-    return book
+    return book, book.open_order_count
 
 
-def _build_exchange(orders: int, id_length: int) -> Any:
+def _build_exchange(orders: int, id_length: int) -> tuple[Any, int]:
     exchange = Exchange("ACME")
     exchange.register_participant("measure-buyer", cash_minor=10 ** 18)
     for index in range(orders):
         exchange.submit_order(_order(index, id_length))
-    return exchange
+    return exchange, exchange.open_order_count
+
+
+def _build_run_manager(orders: int, id_length: int) -> tuple[Any, int]:
+    """The whole run: book, ledger, journal, participant state and the store."""
+    import tempfile
+    from pathlib import Path
+
+    from marketworld.benchmarks.profile import _config, _instrument_ids
+    from marketworld.market.models import Side
+    from marketworld.participants.service import RunManager
+    from marketworld.storage.sqlite import SQLiteStore
+
+    instrument_ids = _instrument_ids("resting")
+    workdir = Path(tempfile.mkdtemp(prefix="mw-run-memory-"))
+    store = SQLiteStore(workdir / "market.sqlite3")
+    manager = RunManager(store)
+    manager.create_run(_config("memory-probe", instrument_ids))
+    seller_token = manager.register_participant(
+        "memory-probe", "seller", positions={ids: 10 ** 9 for ids in instrument_ids},
+    )
+    seller = manager.authenticate("memory-probe", seller_token)
+    manager.start_run("memory-probe")
+    for index in range(orders):
+        manager.submit_order(
+            seller,
+            f"rest-action-{index}",
+            f"rest-order-{index}".ljust(id_length, "0"),
+            instrument_ids[index % len(instrument_ids)],
+            Side.SELL,
+            10_000,
+            1,
+        )
+    run = next(iter(manager._runs.values()))
+    return manager, run._market.open_order_count
 
 
 def measure(
@@ -65,20 +99,23 @@ def measure(
     gc.collect()
     tracemalloc.start()
     try:
-        holder = builder(orders, id_length)
+        holder, resting = builder(orders, id_length)
         retained, peak = tracemalloc.get_traced_memory()
-        count = getattr(holder, "open_order_count", None)
     finally:
         tracemalloc.stop()
+    if resting <= 0:
+        raise RuntimeError("measurement produced no resting orders")
     del holder
     gc.collect()
     return {
         "orders": orders,
+        "resting_orders": resting,
         "id_length": id_length,
-        "open_order_count": count,
         "retained_bytes": retained,
         "peak_bytes": peak,
-        "bytes_per_order": retained / orders,
+        # Divided by what actually rested, not by what was requested: some
+        # scenarios fill the first orders before the book starts accumulating.
+        "bytes_per_order": retained / resting,
     }
 
 
