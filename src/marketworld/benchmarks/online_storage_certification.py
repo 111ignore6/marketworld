@@ -88,9 +88,18 @@ FIXED_METADATA_TIME = "2026-12-03T00:00:00+00:00"
 
 @contextmanager
 def _deterministic_clock() -> Iterator[None]:
+    # Plain functions, not Mock(return_value=...): a Mock records every call in
+    # mock_calls, so the fixed clock grew a list entry for every timeline row and
+    # that log, not the engine, was a large part of the measured resident set.
     with (
-        patch.object(SQLiteStore, "_timeline_now", return_value=FIXED_TIMELINE_TIME),
-        patch.object(SQLiteStore, "_now", return_value=FIXED_METADATA_TIME),
+        patch.object(
+            SQLiteStore, "_timeline_now",
+            staticmethod(lambda: FIXED_TIMELINE_TIME),
+        ),
+        patch.object(
+            SQLiteStore, "_now",
+            staticmethod(lambda: FIXED_METADATA_TIME),
+        ),
     ):
         yield
 
