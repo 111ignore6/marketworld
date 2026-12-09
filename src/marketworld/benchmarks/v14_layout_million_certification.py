@@ -1135,6 +1135,48 @@ def _validate_report_evidence(report: dict[str, Any], request: dict[str, Any]) -
             raise ValueError("default V14 raw evidence head differs from the V8 source")
 
 
+def separate_resource_usage(
+    stages: dict[str, dict[str, Any]],
+    arms: dict[str, dict[str, Any]],
+    *,
+    reference_file_family_bytes: int,
+    workspace_peak_bytes: int,
+) -> dict[str, Any]:
+    """Report the V8 reference and the candidate engines as separate consumers.
+
+    The reference generator is part of the pipeline but not part of the storage
+    being certified; folding its resident set and file family into the candidate's
+    numbers would credit the compatibility reference's cost to the layout.
+    """
+    reference = {
+        name: int(data["peak_rss_bytes"])
+        for name, data in stages.items() if name.startswith("generate-")
+    }
+    candidate = {
+        name: int(data["peak_rss_bytes"])
+        for name, data in stages.items() if not name.startswith("generate-")
+    }
+    return {
+        "reference_peak_rss_bytes": max(reference.values(), default=0),
+        "candidate_peak_rss_bytes": max(candidate.values(), default=0),
+        "reference_stage_names": sorted(reference),
+        "candidate_stage_names": sorted(candidate),
+        "reference_file_family_bytes": int(reference_file_family_bytes),
+        "candidate_retained_file_family_bytes": {
+            name: int(arm["retained_file_family_bytes"]) for name, arm in arms.items()
+        },
+        "workspace_peak_bytes": int(workspace_peak_bytes),
+        "note": (
+            "The V8 reference generator is measured and reported separately from the "
+            "candidate engines: its RSS and file family are properties of the "
+            "compatibility reference, not of the storage being certified. Both are "
+            "still gated by the same thresholds today; this block makes the split "
+            "explicit so a reader does not attribute the reference's cost to a "
+            "candidate."
+        ),
+    }
+
+
 def arm_reproduces_v8_head(name: str, verified: dict[str, Any], generated: dict[str, Any]) -> bool:
     """Whether an arm must reproduce the V8 chain head exactly.
 
@@ -1395,9 +1437,15 @@ def _certify_attested_pair(
         and max(cast_int(value) for value in all_worker_rss) <= online.MAX_SAMPLED_WORKSPACE_BYTES,
         "sampled_workspace_peak_le_1gb": peak_workspace <= online.MAX_SAMPLED_WORKSPACE_BYTES,
     }
+    resource_separation = separate_resource_usage(
+        stages, arms,
+        reference_file_family_bytes=v8_bytes,
+        workspace_peak_bytes=peak_workspace,
+    )
     result = {
         "schema": REPORT_SCHEMA,
         "certification_status": "passed" if all(gates.values()) else "failed",
+        "resource_separation": resource_separation,
         "mode": validated["mode"],
         "request": validated,
         "screen_proof": {
