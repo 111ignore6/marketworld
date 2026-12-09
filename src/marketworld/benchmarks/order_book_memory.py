@@ -77,6 +77,19 @@ def _build_ledger(orders: int, id_length: int) -> tuple[Any, int]:
     return ledger, len(ledger._reservations)
 
 
+def _build_compact_ledger(orders: int, id_length: int) -> tuple[Any, int]:
+    """The same accounting workload with columnar reservation storage."""
+    from marketworld.market.compact_ledger import CompactLedger
+
+    ledger = CompactLedger(0)
+    ledger.register_account("measure-buyer", 10 ** 18, {})
+    for index in range(orders):
+        order = _order(index, id_length)
+        plan = ledger._prepare_order(order, ())
+        ledger._commit_prepared(plan)
+    return ledger, ledger.open_reservation_count
+
+
 def _build_compact_exchange(orders: int, id_length: int) -> tuple[Any, int]:
     from marketworld.market.compact_book import CompactOrderBook
 
