@@ -34,6 +34,12 @@ does not, because it holds one full state after another and peaks near twice the
 engine. At 200k that is 325.9 MB against 183.4 MB for the same work through a plain
 manager.
 
+The seal phases are why. `open_group_writer` recovers a full run state, and
+`GroupWriter.seal` re-reads the run after sealing as an integrity check. Both are
+deliberate: the seal verification is part of what the certification certifies.
+Removing them would weaken the check, so the harness peak cannot be brought down by
+loading less - only by not holding two phases' worth of state in one process.
+
 Getting the arm under 1 GB at one million needs one of:
 
 - split the online stage into a write process and a finalize process, so each holds
