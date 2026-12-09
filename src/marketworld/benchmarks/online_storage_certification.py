@@ -768,6 +768,9 @@ def _run_online_arm_impl(
             expected_state_fingerprint = stream_state_fingerprint(
                 manager.get_run(RUN_ID)
             )
+        # Same reason as the writer: this manager holds a full run state, and the
+        # seal phases below open writers that recover one of their own.
+        del manager
 
         with closing(sqlite3.connect(candidate.as_uri() + "?mode=ro", uri=True)) as db:
             row = db.execute(
