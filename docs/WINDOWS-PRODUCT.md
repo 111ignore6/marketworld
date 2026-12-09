@@ -121,3 +121,23 @@ create_app(RunManager(), control_root=Path("data/control"), control_operator_tok
 - Certification runs are not driven from a desktop session. They run in CI on
   GitHub-hosted runners, because the screen and the million-action matrix need a
   clean, reproducible machine.
+
+## First run
+
+Three commands, in order, tell you whether the installation works and how the
+storage behaves:
+
+```
+marketworld-doctor            # environment: python, packages, codecs, worker, sqlite, data, space
+marketworld-smoke             # writes a run, checkpoints it, recovers it, compares state
+marketworld-benchmark-suite   # the certification stages at laptop scale, one table
+```
+
+`marketworld-doctor` exits 0 when the installation is usable, 1 when a check fails
+and 2 when the check itself could not run. `marketworld-smoke` exits 0 only when the
+independently recovered state and the reopened state both match the written one; it
+prints the three fingerprints so a mismatch is visible rather than inferred.
+`marketworld-benchmark-suite` runs `generate-v8`, `online-v14` and `verify-v14` for
+each workload and reports actions, fills, the reference and candidate peaks, the
+retained file family, the reduction, the write rate and whether verification
+passed. Two workloads at 1000 pairs take about fifteen seconds.
