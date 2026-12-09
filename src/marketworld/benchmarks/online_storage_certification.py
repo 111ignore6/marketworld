@@ -21,7 +21,6 @@ from typing import Any, Protocol, cast
 from unittest.mock import patch
 
 from marketworld.benchmarks.archive_scale import workspace_bytes
-from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.benchmarks.hybrid_advanced import RUN_ID
 from marketworld.benchmarks.profile import _rss_peak_bytes
 from marketworld.benchmarks.storage_metrics import storage_diagnostics
@@ -34,6 +33,7 @@ from marketworld.runs.checkpoint import (
     CheckpointSizeBudgetError,
 )
 from marketworld.runs.experiment import ExperimentConfig
+from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
     K_WAY_SINGLE_RUN_VERSION,
@@ -126,9 +126,9 @@ def _recover_v8_readonly(path: Path) -> dict[str, Any]:
             "current_tick": run.current_tick,
             "market_revision": run.market_revision,
             "head_sequence": store.timeline_head_sequence(RUN_ID),
-            "state_fingerprint": _state_fingerprint(
-                run.export_state(include_journal=False)
-            ),
+            # Streaming: the hash is identical, but the full state dictionary is
+            # never materialised just to be hashed and dropped.
+            "state_fingerprint": stream_state_fingerprint(run),
         }}
     finally:
         store.close()
@@ -752,8 +752,8 @@ def _run_online_arm_impl(
             # budget. Recovery replays the journal, so the arm stays verifiable;
             # record the limit instead of aborting a completed write phase.
             checkpoint_seconds, checkpoint_skipped = _take_checkpoint(manager, RUN_ID)
-            expected_state_fingerprint = _state_fingerprint(
-                manager.get_run(RUN_ID).export_state(include_journal=False)
+            expected_state_fingerprint = stream_state_fingerprint(
+                manager.get_run(RUN_ID)
             )
 
         with closing(sqlite3.connect(candidate.as_uri() + "?mode=ro", uri=True)) as db:
@@ -926,7 +926,7 @@ def _generate_reference(
         if fills != expected_fills:
             raise RuntimeError("V8 reference workload differs")
         run = manager.get_run(RUN_ID)
-        state_fingerprint = _state_fingerprint(run.export_state(include_journal=False))
+        state_fingerprint = stream_state_fingerprint(run)
         head = store.timeline_head_sequence(RUN_ID)
         head_row = store._connection.execute(
             "SELECT head_hash FROM runs WHERE run_id=?", (RUN_ID,),
