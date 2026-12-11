@@ -579,7 +579,7 @@ def _market_record(
         "instrument_states": states,
         "exchange": {
             "instrument_ids": list(exchange.instrument_ids),
-            "seen_order_ids": sorted(exchange._seen_ids_union()),
+            "seen_order_ids": exchange._sorted_seen_ids(),
             "live_order_instrument": dict(sorted(exchange._live_order_instrument.items())),
             "books": books,
             "ledger": _ledger_record(exchange._ledger, include_journal=include_journal),

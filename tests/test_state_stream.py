@@ -409,3 +409,21 @@ def test_the_fingerprint_waits_for_a_held_run_lock() -> None:
     thread.join(timeout=10)
     assert done.is_set()
     assert results and results[0] == _new_fingerprint(run, include_journal=False)
+
+
+@pytest.mark.parametrize("workload", ["matched", "resting", "multi-cancel"])
+@pytest.mark.parametrize("include_journal", [False, True])
+def test_compact_stream_preserves_order_history(workload: str, include_journal: bool) -> None:
+    from marketworld.market.exchange import use_compact_backends
+
+    def build() -> ExperimentRun:
+        return _build_rich(17) if workload == "multi-cancel" else _build(workload, 20, 17)
+
+    expected = _stream(build(), include_journal=include_journal)
+    use_compact_backends(True)
+    try:
+        run = build()
+    finally:
+        use_compact_backends(False)
+    assert _reference(run, include_journal=include_journal)[1] == expected
+    assert _stream(run, include_journal=include_journal) == expected

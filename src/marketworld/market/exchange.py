@@ -213,11 +213,13 @@ class Exchange:
         """
         return any(book.has_seen(order_id) for book in self._books.values())
 
-    def _seen_ids_union(self) -> set[str]:
-        union: set[str] = set()
-        for book in self._books.values():
-            union.update(book.seen_ids())
-        return union
+    def _sorted_seen_ids(self) -> list[str]:
+        """Read the shared registry once or merge disjoint per-book histories."""
+        books = tuple(self._books.values())
+        if all(book.seen_ids() is self._seen_order_ids for book in books):
+            return sorted(self._seen_order_ids)
+        # submit_order rejects duplicate IDs across instruments before insertion.
+        return sorted(order_id for book in books for order_id in book.seen_ids())
 
     def _book_for(self, instrument_id: str) -> OrderBook:
         try:

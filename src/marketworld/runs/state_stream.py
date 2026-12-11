@@ -447,7 +447,7 @@ def _stream_market(market: Market, *, include_journal: bool) -> Iterator[str]:
                         ),
                         (
                             "seen_order_ids",
-                            _text_array(sorted(exchange._seen_order_ids)),
+                            _text_array(exchange._sorted_seen_ids()),
                         ),
                     )
                 ),
