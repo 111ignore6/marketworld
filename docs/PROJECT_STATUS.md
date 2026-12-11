@@ -1,7 +1,15 @@
 # MarketWorld project status and delivery gates
 
-**Updated:** 2026-12-08 (Asia/Shanghai)  
-**Integration branch:** `work/next-stage-observatory`  
+**Updated:** 2026-12-12 (Asia/Shanghai)
+**Integration branch:** `work/product-integration`
+
+The [compact backend recovery update](COMPACT-BACKEND-INTEGRATION.md) covers
+order-history fingerprints and restoring compact books. Five small V14
+workloads passed independent recovery on Windows. The million-action memory
+gate remains open.
+
+## Earlier Windows certification runs
+
 **Active engine source for focused run:** `d4a303429515f266582ce3c47dac844ac6ef668a`  
 **Windows-only acceptance workflow code:** `3312d38e31531bcae2211f1690a33ef3524c578f`  
 **Platform policy:** Windows is the mandatory acceptance target. V14 focused/full storage screens are Windows-only; Linux remains secondary compatibility coverage in the general quality suite.  

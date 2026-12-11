@@ -29,11 +29,29 @@ With MARKETWORLD_COMPACT_BACKENDS=1, the Windows V14 harness passed independent
 recovery at 300 pairs each for matched, resting, cancel, multi and mixed using
 short IDs and lab-reservation-history-v1.
 
-Checkpoint restoration still constructs reference OrderBook objects. Matching
-fingerprints establish logical equivalence, not compact memory use after
-restart. Keep compact backends opt-in pending scale and resource validation.
+## Compact checkpoint recovery (2026-12-12)
 
-## Windows correctness screen
+With the switch enabled, recovery now loads live orders directly into compact
+columns in sequence order. Slot order breaks equal-price ties. Both the next
+order sequence and next trade number come from the checkpoint. Original
+quantity and remaining quantity stay distinct. Consuming restore may sort
+the decoded list in place. Ordinary restore leaves the input untouched.
+
+Only live orders carry instrument information in the snapshot. The exchange
+keeps the IDs of closed orders, while compact books retain their live IDs
+and subsequent submissions. For lab-reservation-history-v1 the recovery
+audit requires the accepted prefix to cover every live ID before storing
+the remaining historical IDs. This avoids both missing duplicate checks
+and double-counting live IDs in the fingerprint.
+
+The five 300-pair scenarios above passed again after this change. Independent
+state and semantic evidence matched V8, and the audit left source bytes
+unchanged. Tests cover shuffled rows, continued matching, cancellation,
+cross-instrument ID reuse, missing history and reopening with the default
+backend. The checkpoint reader still restores the reference portfolio ledger.
+Keep the compact option disabled by default pending larger resource tests.
+
+## Earlier Windows correctness screen (76c9571, before compact recovery)
 
 The same configuration at 50,000 matched pairs (100,000 durable actions)
 retained 4,284,416 bytes for V14 versus 32,247,808 bytes for V8 (86.71% less).

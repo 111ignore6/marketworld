@@ -427,3 +427,53 @@ def test_compact_stream_preserves_order_history(workload: str, include_journal: 
         use_compact_backends(False)
     assert _reference(run, include_journal=include_journal)[1] == expected
     assert _stream(run, include_journal=include_journal) == expected
+
+
+@pytest.mark.parametrize("consume", [True, False])
+def test_compact_checkpoint_continuation(consume: bool) -> None:
+    from marketworld.market.compact_book import CompactOrderBook
+    from marketworld.market.exchange import use_compact_backends
+    from marketworld.runs.checkpoint import restore_run_state
+
+    reference = ExperimentRun(_config(9, rich=True))
+    reference.register_participant("buyer", cash_minor=10**9)
+    reference.register_participant("seller", positions={INSTRUMENT: 100})
+    reference.start()
+    for key in ("filled", "cancelled", "first", "second"):
+        _submit(reference, key, "seller", Side.SELL, 100)
+    _submit(reference, "take", "buyer", Side.BUY, 100)
+    reference.cancel_order("cancelled")
+    state = reference.export_state()
+    rows = state["market"]["exchange"]["books"][INSTRUMENT]["resting_orders"]
+    rows.reverse()
+    use_compact_backends(True)
+    try:
+        restored = restore_run_state(
+            ExperimentRun, reference.config, state, default_scenario_event_registry(),
+            consume_state=consume,
+        )
+    finally:
+        use_compact_backends(False)
+    if not consume:
+        assert rows[0]["order"]["order_id"] == "second"
+    assert all(
+        isinstance(book, CompactOrderBook)
+        for book in restored._market._exchange._books.values()
+    )
+    assert restored.export_state() == reference.export_state()
+    exchange = restored._market._exchange
+    assert not exchange._restore_id_history({"filled", "cancelled", "first", "take"})
+    assert restored.export_state() == reference.export_state()
+    for key in ("filled", "cancelled", "first", "take"):
+        with pytest.raises(ValueError, match="duplicate order id"):
+            _submit(restored, key, "buyer", Side.BUY, 100, SECOND_INSTRUMENT)
+    for run in (reference, restored):
+        _submit(run, "third", "seller", Side.SELL, 100)
+        _submit(run, "next", "buyer", Side.BUY, 100)
+        run.cancel_order("second")
+    assert restored.export_state() == reference.export_state()
+    assert _stream(restored, include_journal=True) == _stream(reference, include_journal=True)
+    reopened = ExperimentRun.from_state(
+        reference.config, restored.export_state(), default_scenario_event_registry()
+    )
+    assert reopened.export_state() == reference.export_state()

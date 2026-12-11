@@ -105,6 +105,18 @@ class CompactOrderBook:
         self._open_orders = 0
         self._next_trade_number = 0
 
+    def _restore_resting(self, order: Order, remaining: int, sequence: int) -> None:
+        """Append a validated checkpoint row in increasing priority order."""
+        self._validate_order(order)
+        if sequence > _INT64_MAX:
+            raise ValueError("resting sequence exceeds compact storage")
+        self._next_sequence = sequence
+        slot = self._append_order(order, remaining)
+        side = self._side[slot]
+        self._open_orders += 1
+        self._live[side] += 1
+        self._push(side, slot)
+
     def seen_ids(self) -> list[str]:
         """Every order id this book has accepted, for duplicate detection.
 

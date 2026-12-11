@@ -1433,12 +1433,8 @@ class RunManager:
                 return None
             if reconstructed_seen_order_ids is not None:
                 exchange = run._market._exchange
-                if not exchange._seen_order_ids.issubset(
-                    reconstructed_seen_order_ids
-                ):
+                if not exchange._restore_id_history(reconstructed_seen_order_ids):
                     return None
-                exchange._seen_order_ids.clear()
-                exchange._seen_order_ids.update(reconstructed_seen_order_ids)
             return run, sequence, registered, principals
         except StorageError:
             if verify_chain and chain_verified[0]:

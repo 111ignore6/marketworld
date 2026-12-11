@@ -28,6 +28,7 @@ from marketworld.market.accounting import (
     PortfolioLedger,
     _CompactJournal,
 )
+from marketworld.market.compact_book import CompactOrderBook
 from marketworld.market.exchange import Exchange
 from marketworld.market.journal_digest import JournalDigest as _JournalDigest
 from marketworld.market.journal_digest import journal_entry_record as _journal_entry_record
@@ -687,7 +688,7 @@ def _restore_market(
         raise CheckpointError("checkpoint order-book set does not match exchange")
     exchange = Exchange(instrument_ids, fee_bps=config.fee_bps)
     exchange._seen_order_ids = seen_set
-    restored_books: dict[str, OrderBook] = {}
+    restored_books = exchange._books
     for instrument_id in instrument_ids:
         raw_book = (
             books_raw.pop(instrument_id)
@@ -695,20 +696,32 @@ def _restore_market(
             else books_raw[instrument_id]
         )
         book_data = _mapping(raw_book, "order book")
-        book = OrderBook(instrument_id, seen_set)
-        book._next_sequence = _integer(
+        book = exchange._books[instrument_id]
+        if isinstance(book, OrderBook):
+            book._seen_order_ids = seen_set
+        next_sequence = _integer(
             book_data.get("next_sequence"), "book.next_sequence", 0
         )
         book._next_trade_number = _integer(
             book_data.get("next_trade_number"), "book.next_trade_number", 0
         )
         sequences: set[int] = set()
+        last_sequence = -1
         resting_value = (
             book_data.pop("resting_orders")
             if consume
             else book_data.get("resting_orders")
         )
         resting_orders = _sequence(resting_value, "book.resting_orders")
+        if isinstance(book, CompactOrderBook):
+            # Compact heaps break price ties by slot. Accept shuffled checkpoint
+            # rows without changing caller-owned lists in non-consuming mode.
+            def priority(row: object) -> int:
+                return _integer(_mapping(row, "resting order").get("sequence"), "sequence", 0)
+
+            if not consume:
+                resting_orders = resting_orders.copy()
+            resting_orders.sort(key=priority)
         for raw in _drain_records(resting_orders, consume):
             item = _mapping(raw, "resting order")
             order_value = item.pop("order") if consume else item.get("order")
@@ -717,25 +730,34 @@ def _restore_market(
             sequence = _integer(item.get("sequence"), "resting.sequence", 0)
             if order.instrument_id != instrument_id or order.order_id not in seen_set:
                 raise CheckpointError("resting order does not belong to this order book")
-            if remaining > order.quantity or sequence >= book._next_sequence:
+            if remaining > order.quantity or sequence >= next_sequence:
                 raise CheckpointError("resting order has invalid remaining quantity or sequence")
-            if sequence in sequences or order.order_id in book._resting:
+            if sequence in sequences or book.remaining_for(order.order_id) is not None:
                 raise CheckpointError("duplicate resting order sequence or id")
             if order.submitted_at > current_tick:
                 raise CheckpointError("resting order is dated after simulation time")
-            sequences.add(sequence)
-            resting = _RestingOrder(order, remaining, sequence)
-            book._resting[order.order_id] = resting
-            book._active_count[order.side] += 1
-            book._push(resting)
+            if isinstance(book, CompactOrderBook):
+                if sequence <= last_sequence:
+                    raise CheckpointError('duplicate resting order sequence or id')
+                last_sequence = sequence
+                try:
+                    book._restore_resting(order, remaining, sequence)
+                except ValueError as exc:
+                    raise CheckpointError(str(exc)) from exc
+                seen_set.remove(order.order_id)
+            else:
+                sequences.add(sequence)
+                resting = _RestingOrder(order, remaining, sequence)
+                book._resting[order.order_id] = resting
+                book._active_count[order.side] += 1
+                book._push(resting)
             if consume:
                 item.clear()
-        restored_books[instrument_id] = book
+        book._next_sequence = next_sequence
         if consume:
             book_data.clear()
     if consume:
         books_raw.clear()
-    exchange._books = restored_books
 
     live_value = (
         exchange_data.pop("live_order_instrument")
@@ -757,13 +779,15 @@ def _restore_market(
             )
             for order_id, instrument_id in live_raw.items()
         }
-    resting_count = sum(len(book._resting) for book in restored_books.values())
+    resting_count = sum(book.open_order_count for book in restored_books.values())
     if len(live_map) != resting_count or any(
-        live_map.get(order_id) != instrument_id
-        for instrument_id, book in restored_books.items()
-        for order_id in book._resting
+        instrument_id not in restored_books
+        or restored_books[instrument_id].remaining_for(order_id) is None
+        for order_id, instrument_id in live_map.items()
     ):
         raise CheckpointError("live-order index does not match resting orders")
+    if not seen_set:
+        seen_set.clear()  # Release the table when all historical IDs are live.
     exchange._live_order_instrument = live_map
     ledger_value = (
         exchange_data.pop("ledger") if consume else exchange_data.get("ledger")
@@ -782,14 +806,20 @@ def _restore_market(
         ):
             raise CheckpointError("ledger reservations do not match resting orders")
         for instrument_id, book in restored_books.items():
-            for order_id, resting in book._resting.items():
+            rows = (
+                book.state_view().iter_resting()
+                if isinstance(book, CompactOrderBook)
+                else ((r.order, r.remaining, r.sequence) for r in book._resting.values())
+            )
+            for order, remaining, _ in rows:
+                order_id = order.order_id
                 reservation = ledger._reservations[order_id]
                 if (
-                    reservation.participant_id != resting.order.participant_id
-                    or reservation.side is not resting.order.side
+                    reservation.participant_id != order.participant_id
+                    or reservation.side is not order.side
                     or reservation.instrument_id != instrument_id
-                    or reservation.limit_price_ticks != resting.order.price_ticks
-                    or reservation.remaining_quantity != resting.remaining
+                    or reservation.limit_price_ticks != order.price_ticks
+                    or reservation.remaining_quantity != remaining
                 ):
                     raise CheckpointError(
                         f"reservation does not match resting order {order_id}"

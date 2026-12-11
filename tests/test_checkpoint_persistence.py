@@ -909,8 +909,9 @@ def test_tampered_normalized_trade_invalidates_externalized_checkpoint_evidence(
         reopened.close()
 
 
+@pytest.mark.parametrize("compact", [False, True])
 def test_native_reservation_history_checkpoint_layout_survives_restart_and_keeps_idempotency(
-    tmp_path: Path,
+    tmp_path: Path, compact: bool,
 ) -> None:
     pytest.importorskip("zstandard")
     from marketworld.runs.checkpoint import (
@@ -938,6 +939,10 @@ def test_native_reservation_history_checkpoint_layout_survives_restart_and_keeps
     )
     assert cancelled.accepted is True
 
+    assert manager.submit_order(
+        seller, "live-submit", "live-order", "ACME", Side.SELL, 101, 1,
+    ).accepted
+    expected = manager.get_run("checkpoint-durable").export_state()
     checkpoint_sequence = manager.checkpoint_run("checkpoint-durable")
     checkpoint = store.checkpoint_record("checkpoint-durable", checkpoint_sequence)
     assert checkpoint is not None and checkpoint["valid"] is True
@@ -957,7 +962,16 @@ def test_native_reservation_history_checkpoint_layout_survives_restart_and_keeps
     # writer layout, without rewriting or migrating the historical blob.
     reopened = SQLiteStore(path)
     try:
-        recovered = RunManager(reopened)
+        from marketworld.market.exchange import use_compact_backends
+
+        use_compact_backends(compact)
+        try:
+            recovered = RunManager(reopened)
+        finally:
+            use_compact_backends(False)
+        run = recovered.get_run("checkpoint-durable")
+        assert run.export_state() == expected
+        assert run._market._exchange._sorted_seen_ids() == ["historical-order", "live-order"]
         seller = recovered.authenticate("checkpoint-durable", token)
         assert "historical-order" in (
             recovered.get_run("checkpoint-durable")._market._exchange._seen_order_ids

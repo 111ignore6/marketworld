@@ -211,7 +211,27 @@ class Exchange:
         does not have to mirror every id into a second exchange-wide set; asking
         the books costs one lookup per instrument.
         """
-        return any(book.has_seen(order_id) for book in self._books.values())
+        # Closed pre-checkpoint IDs have no instrument in the durable format.
+        return order_id in self._seen_order_ids or any(
+            book.has_seen(order_id) for book in self._books.values()
+        )
+
+    def _restore_id_history(self, accepted: set[str]) -> bool:
+        """Consume the audited prefix only if it covers every checkpoint ID."""
+        if not self._seen_order_ids.issubset(accepted):
+            return False
+        for book in self._books.values():
+            ids = book.seen_ids()
+            if ids is self._seen_order_ids:
+                continue
+            for order_id in ids:
+                if order_id not in accepted:
+                    return False
+                accepted.remove(order_id)
+        # Reference books share this set. Compact books already own live IDs.
+        self._seen_order_ids.clear()
+        self._seen_order_ids.update(accepted)
+        return True
 
     def _sorted_seen_ids(self) -> list[str]:
         """Read the shared registry once or merge disjoint per-book histories."""
@@ -219,7 +239,8 @@ class Exchange:
         if all(book.seen_ids() is self._seen_order_ids for book in books):
             return sorted(self._seen_order_ids)
         # submit_order rejects duplicate IDs across instruments before insertion.
-        return sorted(order_id for book in books for order_id in book.seen_ids())
+        histories = [self._seen_order_ids, *(book.seen_ids() for book in books)]
+        return sorted(order_id for history in histories for order_id in history)
 
     def _book_for(self, instrument_id: str) -> OrderBook:
         try:
