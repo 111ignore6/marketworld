@@ -61,3 +61,18 @@ runs live and independently recovered states matched the reference, semantic
 evidence matched, raw representation differed and source bytes were unchanged.
 This run overlapped tests. It is neither a latency baseline nor million-scale
 certification. Local pytest reported 1,395 passed, 49 skipped and 2 warnings.
+
+### Recovery allocation probe at 6e2d25c
+
+Windows, CPython 3.14, one pre-decoded snapshot from the state-stream test
+builder (resting, 10,000 submissions, seed 17). Each non-consuming restore
+exported exactly the input state. With tracemalloc started immediately before
+from_state and stopped before export, reference / compact / compact / reference
+retained 4,447,713 / 1,958,415 / 1,958,287 / 4,446,433 bytes respectively.
+Peaks were 4,981,899 / 2,054,185 / 2,053,833 / 4,980,275 bytes. This measures
+incremental Python allocations and excludes the input, not process RSS.
+
+In a separate untimed-GC, untraced comparison (eight pairs alternating order),
+median restore time rose from 77.69 ms to 123.51 ms. The 56% reduction in
+retained allocations comes with a 59% restore-time regression on this sample.
+This excludes SQLite reads, decoding, prefix auditing, and suffix replay.
