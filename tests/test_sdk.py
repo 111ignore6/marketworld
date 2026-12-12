@@ -233,7 +233,10 @@ def test_sdk_limits_and_json_response_validation(monkeypatch: pytest.MonkeyPatch
         client.protocol()
 
 
-def test_sdk_rejects_redirects_without_forwarding_bearer() -> None:
+def test_sdk_rejects_redirects_without_forwarding_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+    monkeypatch.setenv("no_proxy", "")
+    monkeypatch.setattr("marketworld.sdk.build_opener", lambda *_: pytest.fail("proxy/TLS opener"))
     target_authorization: list[str | None] = []
     target_url = ""
 

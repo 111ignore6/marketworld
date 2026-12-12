@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import cast
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request
 
 from marketworld import __version__
 from marketworld.market.models import Side
@@ -28,27 +28,13 @@ from marketworld.scenarios.manifest import (
     ScenarioManifest,
 )
 from marketworld.scenarios.randomness import SeededRandomStreams
-from marketworld.sdk import MarketWorldClient
+from marketworld.sdk import MarketWorldClient, _open_without_redirect
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.v10_init import InitManifest, initialize_v10
 
 DEFAULT_SCENARIO = "reference-liquidity-halt-v1.json"
 PARTICIPANTS = ("reference-provider", "reference-taker")
 MAX_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024
-
-
-class _RejectRedirectHandler(HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: Request,
-        fp: object,
-        code: int,
-        msg: str,
-        headers: object,
-        newurl: str,
-    ) -> None:
-        """Do not forward the operator bearer token to a redirect target."""
-        return None
 
 
 def _canonical_json(value: object) -> bytes:
@@ -174,9 +160,8 @@ def _http_json(
         headers=headers,
         method="POST" if body is not None else "GET",
     )
-    opener = build_opener(_RejectRedirectHandler())
     try:
-        with opener.open(request, timeout=10.0) as response:
+        with _open_without_redirect(request, timeout=10.0) as response:
             raw = response.read(MAX_HTTP_RESPONSE_BYTES + 1)
             status = response.status
     except HTTPError as exc:

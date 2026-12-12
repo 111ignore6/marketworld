@@ -8,7 +8,15 @@ from collections.abc import Mapping
 from typing import Any, Literal, cast
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import (
+    HTTPDefaultErrorHandler,
+    HTTPErrorProcessor,
+    HTTPHandler,
+    HTTPRedirectHandler,
+    OpenerDirector,
+    Request,
+    build_opener,
+)
 
 from marketworld.market.models import Side
 
@@ -58,7 +66,17 @@ class _RejectRedirectHandler(HTTPRedirectHandler):
 
 
 def _open_without_redirect(request: Request, *, timeout: float) -> Any:
-    return build_opener(_RejectRedirectHandler()).open(request, timeout=timeout)
+    parsed = urlsplit(request.full_url)
+    if parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}:
+        # Never send loopback credentials to an environment proxy. A plain
+        # HTTP transport also avoids loading system TLS roots per local call.
+        opener = OpenerDirector()
+        opener.add_handler(HTTPHandler())
+        opener.add_handler(HTTPDefaultErrorHandler())
+        opener.add_handler(HTTPErrorProcessor())
+    else:
+        opener = build_opener(_RejectRedirectHandler())
+    return opener.open(request, timeout=timeout)
 
 
 class MarketWorldClient:
