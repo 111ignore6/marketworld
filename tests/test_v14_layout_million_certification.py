@@ -609,7 +609,7 @@ def test_pair_runner_generates_one_v8_then_sequentially_runs_both_layouts(
                             "candidate_bytes_unchanged": True,
                             "independent_recovery_seconds": 1.0,
                             "live_state_fingerprint": "state-fingerprint",
-                            "source_head_hash": "source-head",
+                            "source_head_hash": "source-head" if is_default else "lab-head",
                         },
                     },
                 },
@@ -630,6 +630,7 @@ def test_pair_runner_generates_one_v8_then_sequentially_runs_both_layouts(
         ("online-v14", "lab-reservation-history-v1"),
         ("verify-v14", "lab-reservation-history-v1"),
     ]
+    assert report["gates"]["same_v8_head_and_state"] is True
     assert report["same_v8_source_used_for_both_layouts"] is True
     assert report["arms"]["v14-default"]["v8_source_sha256"] == report["v8_source_sha256"]
     assert report["arms"]["v14-lab"]["v8_source_sha256"] == report["v8_source_sha256"]

@@ -665,6 +665,41 @@ def _run_online_arm(
         raise
 
 
+def _seal_pair_limit(pairs: int, workload: str) -> int:
+    """Bound the live trade suffix and its WAL without changing commit groups."""
+    target = max(1, min(pairs - 1, pairs * SEAL_CHUNK_PERCENT // 100)) if pairs >= 2 else pairs
+    if workload in {"matched", "multi"}:
+        # 100,000 long-ID pairs plus the V8 source exceeded the workspace gate.
+        # Keep boundaries on complete 128-pair groups.
+        return min(target, 60_032)
+    return target
+
+
+def _reference_skipped_checkpoint(root: Path) -> bool:
+    """A paired lab must never introduce markers absent from the V8 workload."""
+    evidence = root / "generate-v8.json"
+    if not evidence.is_file():
+        return False
+    reference = json.loads(evidence.read_bytes())["result"]
+    if reference.get("checkpoint_skipped") != "state_exceeds_budget":
+        return False
+    source = (root / "v8.sqlite3").resolve(strict=True)
+    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute(
+            "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (RUN_ID,),
+        ).fetchone()
+        marker = db.execute(
+            "SELECT 1 FROM timeline WHERE run_id=? AND event_type='checkpoint_created' LIMIT 1",
+            (RUN_ID,),
+        ).fetchone()
+    if (
+        row is None or row[0] != reference["head_sequence"]
+        or row[1].hex() != reference["source_head_hash"] or marker is not None
+    ):
+        raise RuntimeError("V8 checkpoint skip evidence does not match the source")
+    return True
+
+
 def _run_online_arm_impl(
     root: Path, pairs: int, identifiers: str, *, version: int,
     omit_locator_run_id: bool, segmented_locator: bool = False,
@@ -707,10 +742,7 @@ def _run_online_arm_impl(
         seal_phases: list[dict[str, Any]] = []
         group_commit_latencies_ms: list[float] = []
         actions = fills = committed_pairs = 0
-        seal_chunk_pairs = (
-            max(1, min(pairs - 1, pairs * SEAL_CHUNK_PERCENT // 100))
-            if pairs >= 2 else pairs
-        )
+        seal_chunk_pairs = _seal_pair_limit(pairs, workload)
         with open_group_writer(candidate, RUN_ID, required_version=version) as writer:
             writer._batch_absence = True
             remaining_pairs = pairs
@@ -764,7 +796,14 @@ def _run_online_arm_impl(
             # The default layout cannot checkpoint a large live state inside the
             # budget. Recovery replays the journal, so the arm stays verifiable;
             # record the limit instead of aborting a completed write phase.
-            checkpoint_seconds, checkpoint_skipped = _take_checkpoint(manager, RUN_ID)
+            checkpoint_skipped: str | None
+            if (
+                checkpoint_layout == "lab-reservation-history-v1"
+                and _reference_skipped_checkpoint(root)
+            ):
+                checkpoint_seconds, checkpoint_skipped = None, "reference_exceeds_budget"
+            else:
+                checkpoint_seconds, checkpoint_skipped = _take_checkpoint(manager, RUN_ID)
             expected_state_fingerprint = stream_state_fingerprint(
                 manager.get_run(RUN_ID)
             )
