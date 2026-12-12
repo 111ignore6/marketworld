@@ -5,6 +5,10 @@ Only Windows is in scope for P1–P5 as of 2026-12-13. Other platforms are defer
 
 **Integration branch:** `work/product-integration`
 
+The [Windows portable ZIP](windows-portable.md) now launches verified trials via Start.cmd.
+The bundled 30-session workload took 142.33 s on local Windows with identical
+results to the development run. Clean offline system acceptance remains open.
+
 The [private seed workflow](scenario-events.md#private-seed-splits) locks the
 batch before execution. Windows scored all eight example trials after fixing
 interpreter selection. This covers trusted subprocesses only. Independent

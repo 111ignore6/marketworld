@@ -646,3 +646,24 @@ and reports the current projection alongside the original gates. For
 48976019347 both repeats terminated at verify-v14-lab. No performance
 measurements were inferred from those incomplete runs. Only the pinned
 workflow can establish certification.
+
+## 2026-12-13 — Windows x64 portable 30-session trial
+
+ZIP built from 9b47627, 20,818,409 bytes, SHA256
+`bcbad5e92b8fc2028eeb856e229956e6666cb566dd89d8bed3c38865749427c3`.
+Used the bundled runtime from the extracted app, system-only PATH, invalid
+PYTHONHOME and an external data directory containing Chinese characters
+and spaces. Local Windows, no whole-machine network isolation. The launcher
+smoke verified 212 receipts and 53 fills, generated HTML, restored a backup,
+checked the database digest and ran independent recovery. Two separate
+launches of ce3486f kept the earlier report unchanged. The 9b47627 change
+selects UTF-8 for redirected CLI output. Smoke tests used --no-open.
+
+The separate bundled thirty_sessions workload took 142.3293 s wall and
+19.03125 s CPU. Process peak working set was 291,868,672 bytes. Across 299
+samples, workspace peaked at 10,495,851 bytes. 480 rounds, 3,840 receipts,
+960 trades and 1,920 private records passed the workload checks. The state
+and deterministic result fingerprints matched the 228 s development run.
+Reopened the database read-only and independently checked five metrics per
+participant from 482 samples each. Database hash unchanged. No inference,
+overnight simulation or claim of a causal speedup between hosts or runs.
