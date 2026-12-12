@@ -163,3 +163,13 @@ threshold is not among them.
 - [Backend release readiness](BACKEND_RELEASE_READINESS.md)
 - [Checkpoint layout selection](checkpoint-layout-selection.md)
 - [Next-stage baseline](NEXT_STAGE_BASELINE.md)
+
+## Portable preview
+
+Build from a clean Windows CPython installation with uv on PATH using
+`python tools/build_windows.py --output MarketWorld.zip`. Add `--offline`
+when the required wheels and build tools are cached. The ZIP includes
+[operator instructions](windows-portable.md). Run
+`./tools/test_windows.ps1 -Archive MarketWorld.zip` in PowerShell.
+This developer preview does not pin the full dependency set. Review
+redistribution notices and verify on a disconnected clean host before release.

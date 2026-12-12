@@ -375,3 +375,15 @@ source bytes. The largest reported RSS was 105,529,344 bytes and the
 largest sampled workspace was 48,533,887 bytes. In zstd-19 repetition 2,
 group commit P99 rose from 57.27 ms to 87.28 ms. Retain the regression for
 review with the complete matrix. No million-action conclusion follows.
+
+## 2026-12-12 — Local portable smoke
+
+CPython 3.14.4, Windows, i5-13500H. The first archive incorrectly excluded
+anyio._core._testing. Restricting that filter to CPython test DLLs fixed
+preflight. The second ZIP (20,800,129 bytes, SHA-256
+8ea5801ac7c14242d63945dae8e85250212e2135140fb7347080e0edcb6d229f)
+ran with only System32 and Windows on PATH and an invalid PYTHONHOME.
+Doctor passed, two HTTP clients produced 53 fills and 212 verified receipts.
+Closed trial, backup and restored database SHA-256 all matched. Direct V10
+verification returned completed at head 249. The host has other interpreters
+installed. No clean-machine or network-disconnected claim is made.
