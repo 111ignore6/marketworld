@@ -387,3 +387,15 @@ Doctor passed, two HTTP clients produced 53 fills and 212 verified receipts.
 Closed trial, backup and restored database SHA-256 all matched. Direct V10
 verification returned completed at head 249. The host has other interpreters
 installed. No clean-machine or network-disconnected claim is made.
+
+## 2026-12-12 — Thirty-session workload definition
+
+The first 7,201-tick input was rejected before trading because 15-minute
+equity sampling must divide the duration. The corrected scenario uses 7,200
+active minutes plus one 15-minute terminal interval for a final sample.
+Run the V10 demo with `--scenario scenarios/thirty-sessions-15m-v1.json`.
+The workload concatenates 30 four-hour sessions, 16 decisions per session,
+two HTTP agents and two instruments. It excludes overnight transitions,
+auctions, external model inference and exchange calendar rules. No decision
+is made in the terminal interval. Include the restart and recovery audit
+in elapsed time. A single synthetic workload cannot establish general capacity.

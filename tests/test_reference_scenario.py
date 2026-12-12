@@ -55,3 +55,12 @@ def test_manifest_rejects_oversize(tmp_path: Path) -> None:
     path.write_bytes(b" " * (1_048_576 + 1))
     with pytest.raises(ValueError, match="budget"):
         load_manifest(path)
+
+
+def test_thirty_session_schedule_has_all_decisions_and_terminal_sample() -> None:
+    manifest = load_manifest(PACK.with_name("thirty-sessions-15m-v1.json"))
+    interval = manifest.reference_policy.interval_ticks
+    assert interval == manifest.equity_sample_interval_ticks == 15
+    assert manifest.rounds == 30 * 4 * 60 // interval
+    assert manifest.duration_ticks == 30 * 240 + interval
+    assert len(manifest.instruments) == 2

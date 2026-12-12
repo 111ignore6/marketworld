@@ -2,7 +2,7 @@
   "schema_version": 1,
   "scenario_id": "thirty-sessions-15m-v1",
   "seed": 20261201,
-  "duration_ticks": 7201,
+  "duration_ticks": 7215,
   "equity_sample_interval_ticks": 15,
   "fee_bps": 10,
   "instruments": [
