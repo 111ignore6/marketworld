@@ -22,6 +22,7 @@ from marketworld.runs.checkpoint import (
     SUPPORTED_CHECKPOINT_COMPRESSIONS,
     SUPPORTED_CHECKPOINT_LAYOUTS,
     CheckpointError,
+    check_checkpoint_capacity,
     checkpoint_compression,
     checkpoint_compression_for_layout,
     decode_checkpoint,
@@ -458,6 +459,7 @@ class RunManager:
             if base_record is None:
                 raise StorageError(f"missing timeline head for checkpoint: {run_id}")
             base_hash = cast(bytes, base_record["event_hash"]).hex()
+            check_checkpoint_capacity(run)
             envelope = {
                 "format": "marketworld-run-checkpoint-v1",
                 "base_sequence": base_sequence,
@@ -1433,12 +1435,8 @@ class RunManager:
                 return None
             if reconstructed_seen_order_ids is not None:
                 exchange = run._market._exchange
-                if not exchange._seen_order_ids.issubset(
-                    reconstructed_seen_order_ids
-                ):
+                if not exchange._restore_id_history(reconstructed_seen_order_ids):
                     return None
-                exchange._seen_order_ids.clear()
-                exchange._seen_order_ids.update(reconstructed_seen_order_ids)
             return run, sequence, registered, principals
         except StorageError:
             if verify_chain and chain_verified[0]:

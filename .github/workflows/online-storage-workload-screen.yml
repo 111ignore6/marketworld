@@ -407,6 +407,7 @@ jobs:
           -k "v14_only_lab or pair_summary or compare_layout_reports or pair_rejects or repeat_summary or platform_aggregate or runner_binds or runner_rejects_wrong_commit_parent or focused_cases or multi_case or full_screen"
       - name: Run paired V14 layout comparison
         env:
+          MARKETWORLD_COMPACT_BACKENDS: "1"
           PYTHONPATH: src
           BENCHMARK_SOURCE_SHA: ${{ needs.route-request.outputs.benchmark_source_sha }}
           REQUEST_ID: ${{ needs.route-request.outputs.request_id }}

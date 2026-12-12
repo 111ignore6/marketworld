@@ -12,8 +12,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, cast
 
-from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.participants.service import RunManager
+from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.storage.event_blocks import Row
 from marketworld.storage.evidence_reader import (
     LOCATOR_BATCH_ROWS,
@@ -451,7 +451,7 @@ def _recover_hybrid(
                 "current_tick": run.current_tick,
                 "market_revision": run.market_revision,
                 "head_sequence": store.timeline_head_sequence(run_id),
-                "state_fingerprint": _state_fingerprint(run.export_state(include_journal=False)),
+                "state_fingerprint": stream_state_fingerprint(run),
             }
         if not runs:
             raise StorageError("no runs in hybrid candidate")

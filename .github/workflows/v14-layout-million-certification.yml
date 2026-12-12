@@ -200,6 +200,7 @@ jobs:
           PY
       - name: Certify V14 default and lab against one V8 source
         env:
+          MARKETWORLD_COMPACT_BACKENDS: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           python -u -m marketworld.benchmarks.v14_layout_million_certification
@@ -219,6 +220,13 @@ jobs:
           name: v14-layout-diagnostics-${{ matrix.os }}-r${{ matrix.repetition }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/v14-layout-million/*-failure.json
           if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: v14-layout-stage-json-${{ matrix.os }}-r${{ matrix.repetition }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/v14-layout-million/*.json
+          if-no-files-found: warn
           retention-days: 14
 
   summarize:
