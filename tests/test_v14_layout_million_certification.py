@@ -1038,7 +1038,8 @@ def test_million_certification_performance_matrix_is_windows_only() -> None:
         encoding="utf-8"
     )
     assert "os: [windows-latest]" in workflow
-    assert "os: [windows-latest, ubuntu-latest]" not in workflow
+    assert "ubuntu-latest" not in workflow
+    assert "runs-on: windows-latest" in workflow
 
 
 def test_full_aggregate_request_requires_exact_20_unique_batches() -> None:
