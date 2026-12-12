@@ -543,3 +543,23 @@ bytes and sampled workspace maxima were 856,759,738 / 856,760,311 bytes.
 No change to the 64 MiB budget, durability or same-attempt aggregation.
 A fresh paired [pilot](https://github.com/111ignore6/marketworld/actions/runs/48966282445)
 uses the same source.
+
+## 2026-12-12 — Paired million pilot passed
+
+[Run 48966282445](https://github.com/111ignore6/marketworld/actions/runs/48966282445)
+at 2d10d91 passed both repetitions and the aggregate in one attempt.
+Windows, 1,000,000 resting actions, long identifiers, zstd-5. All source,
+recovery, evidence, chain, storage and resource gates passed per repetition.
+File family reduction 83.835% for both arms. Maximum process peak working
+set 354,775,040 bytes. Maximum sampled workspace 856,760,410 bytes.
+
+| Repetition | Layout | Write actions/s | Commit P95 ms | P99 ms | Recovery s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Default | 2573.89 | 115.84 | 166.51 | 239.44 |
+| 1 | Lab | 2562.26 | 118.74 | 168.41 | 239.83 |
+| 2 | Default | 4189.97 | 70.94 | 110.32 | 165.89 |
+| 2 | Lab | 4175.11 | 70.80 | 111.59 | 167.08 |
+
+Both layouts skipped the oversized checkpoint. This does not distinguish
+their checkpoint encodings, demonstrate a sub-60-second recovery or establish
+5,000 actions/s. Pilot coverage does not count towards the 20 batch IDs.

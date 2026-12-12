@@ -189,3 +189,7 @@ space threshold in all 20 lab configurations. The raw chain head differs
 under the alternative checkpoint encoding. The million pilot is separate.
 [Integration quality](https://github.com/111ignore6/marketworld/actions/runs/48934241070)
 passed Windows and Ubuntu at ebc1462 including the portable smoke.
+
+[Million pilot 48966282445](https://github.com/111ignore6/marketworld/actions/runs/48966282445)
+passed the paired Windows long resting zstd-5 gates. The full matrix has
+started on 2d10d91. No storage default or main branch change.
