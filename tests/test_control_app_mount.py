@@ -63,3 +63,26 @@ def test_control_mount_requires_both_arguments(tmp_path: Path) -> None:
         create_app(RunManager(), control_root=tmp_path / "control")
     with pytest.raises(ValueError):
         create_app(RunManager(), control_operator_token=TOKEN)
+
+
+def test_service_restart_marks_stale_paused_and_running_experiments(tmp_path: Path) -> None:
+    import os
+
+    from marketworld.control.registry import RunRegistry
+
+    root = tmp_path / "control"
+    with RunRegistry(root, clock=lambda: 10.0) as registry:
+        for name in ("paused", "running", "live"):
+            record = registry.create(request_id=name, config={})
+            registry.transition(
+                record.run_id, "start", owner_pid=os.getpid() if name == "live" else None,
+            )
+            if name == "paused":
+                registry.transition(record.run_id, "pause")
+    app = create_app(RunManager(), control_root=root, control_operator_token=TOKEN)
+    with TestClient(app) as client:
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        records = client.get("/control/runs", headers=headers).json()
+    assert {r["request_id"]: r["state"] for r in records} == {
+        "paused": "interrupted", "running": "interrupted", "live": "running",
+    }

@@ -2,7 +2,7 @@
 
 The CLI is a thin shell over :mod:`marketworld.control`. Every command prints
 JSON so scripts and the future local UI can consume the same shapes the HTTP
-router returns, and no command needs to import the market or storage engine.
+router returns, and only evaluation loads the market recovery engine.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import os
 import shlex
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from marketworld.control.registry import (
     RunRegistry,
     RunState,
 )
+from marketworld.control.resources import ResourceLimits
 from marketworld.control.worker import Supervisor, WorkerError, WorkerSpec
 
 DEFAULT_ROOT_ENV: str = "MARKETWORLD_CONTROL_ROOT"
@@ -83,13 +85,21 @@ def _worker_spec(command: str | None) -> Callable[[RunRecord], WorkerSpec]:
             isinstance(configured, list) and configured
             and all(isinstance(item, str) for item in configured)
         ):
-            return WorkerSpec(command=tuple(configured))
-        if parts is None:
+            selected = tuple(configured)
+        elif parts is None:
             raise WorkerError(
                 f"run {record.run_id} has no command; "
                 "set config.command or pass --worker-command"
             )
-        return WorkerSpec(command=parts)
+        else:
+            selected = parts
+        limits = record.config.get("limits", {})
+        if not isinstance(limits, dict):
+            raise WorkerError("limits must be a JSON object")
+        return WorkerSpec(
+            command=selected, timeout_seconds=record.config.get("timeout_seconds"),
+            limits=ResourceLimits(**limits),
+        )
 
     return spec_for
 
@@ -171,6 +181,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    serve = sub.add_parser("serve", help="serve trusted operator requests on loopback")
+    serve.add_argument("--port", type=int, default=8766)
+    sub.add_parser("openapi", help="print the runtime control OpenAPI document")
+
     create = sub.add_parser("create", help="register a run")
     create.add_argument("--request-id", required=True)
     create.add_argument("--label")
@@ -185,9 +199,13 @@ def build_parser() -> argparse.ArgumentParser:
     show = sub.add_parser("show", help="print one run")
     show.add_argument("run_id")
 
+    evaluate = sub.add_parser("evaluate", help="recompute metrics from a completed market")
+    evaluate.add_argument("run_id")
+
     act = sub.add_parser("act", help="apply one lifecycle action")
     act.add_argument("run_id")
     act.add_argument("action", choices=list(ACTIONS))
+    act.add_argument("--request-id")
 
     events = sub.add_parser("events", help="print the run event log")
     events.add_argument("run_id")
@@ -203,6 +221,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--apply", action="store_true",
         help="delete the candidates (default: list them only)",
     )
+
+    recover = sub.add_parser("recover", help="mark stale workers interrupted")
+    recover.add_argument("--stale-seconds", type=float, default=300.0)
 
     status = sub.add_parser("status", help="summarise the control root")
     status.add_argument("--stale-seconds", type=float, default=300.0)
@@ -235,6 +256,31 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) -> int:
+    if arguments.command in {"serve", "openapi"}:
+        import secrets
+
+        from marketworld.control.api import MIN_OPERATOR_TOKEN_LENGTH, control_app
+
+        if arguments.command == "openapi":
+            app = control_app(registry, token=secrets.token_urlsafe(32))
+            print(json.dumps(app.openapi(), sort_keys=True, allow_nan=False))
+            return 0
+        import uvicorn
+
+        token = os.environ.get("MARKETWORLD_CONTROL_TOKEN", "")
+        if len(token) < MIN_OPERATOR_TOKEN_LENGTH or not token.isascii() or any(
+            not 33 <= ord(c) <= 126 for c in token
+        ):
+            raise ControlError("set MARKETWORLD_CONTROL_TOKEN to 16+ printable non-space ASCII")
+        if not 1 <= arguments.port <= 65535:
+            raise ControlError("port must be in 1..65535")
+        registry.recover(stale_after_seconds=300.0)
+        uvicorn.run(
+            control_app(registry, token=token), host="127.0.0.1", port=arguments.port,
+            proxy_headers=False, access_log=False,
+        )
+        return 0
+
     if arguments.command == "create":
         record = registry.create(
             request_id=arguments.request_id,
@@ -261,8 +307,16 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
         ))
         return 0
 
+    if arguments.command == "evaluate":
+        from marketworld.control.evaluation import evaluate_run
+
+        print(json.dumps(asdict(evaluate_run(registry, arguments.run_id)), allow_nan=False))
+        return 0
+
     if arguments.command == "act":
-        record = registry.transition(arguments.run_id, arguments.action)
+        record = registry.transition(
+            arguments.run_id, arguments.action, request_id=arguments.request_id,
+        )
         print(json.dumps(_record_payload(record), sort_keys=True, indent=2, ensure_ascii=False))
         return 0
 
@@ -295,6 +349,11 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
             registry, older_than_seconds=arguments.older_than_seconds,
             apply=arguments.apply,
         )
+
+    if arguments.command == "recover":
+        recovered = registry.recover(stale_after_seconds=arguments.stale_seconds)
+        print(json.dumps({"interrupted": [run.run_id for run in recovered]}))
+        return 0
 
     if arguments.command == "status":
         print(json.dumps(

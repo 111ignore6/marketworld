@@ -200,3 +200,71 @@ def test_completed_run_releases_its_workspace_lock(registry: RunRegistry) -> Non
 
     workspace = Path(registry.get(run_id).workspace)
     assert not (workspace / ".control-lock").exists()
+
+
+@pytest.mark.parametrize(
+    ("options", "script", "failure"),
+    [
+        ({"limits": {"rss_bytes": 1}}, "import time; time.sleep(30)", "worker_rss_limit"),
+        ({"limits": {"cpu_seconds": 0.01}}, "while True: pass", "worker_cpu_limit"),
+        (
+            {"limits": {"workspace_bytes": 100}},
+            "from pathlib import Path; Path('data').write_bytes(bytes(1024))",
+            "worker_workspace_limit",
+        ),
+        ({"timeout_seconds": 0.2}, "import time; time.sleep(30)", "worker_timeout"),
+        ({"limits": {"cpu_seconds": True}}, "pass", "worker_spec_invalid"),
+        ({"limits": {"disk": 1}}, "pass", "worker_spec_invalid"),
+        ({"limits": {"workspace_bytes": -1}}, "pass", "worker_spec_invalid"),
+    ],
+)
+def test_worker_limits_isolate_failures(
+    registry: RunRegistry, options: dict[str, object], script: str, failure: str,
+) -> None:
+    from marketworld.control.cli import _worker_spec
+
+    limited = registry.create(
+        request_id="limited", config={"command": [sys.executable, "-c", script], **options},
+    )
+    healthy = registry.create(
+        request_id="healthy", config={"command": [sys.executable, "-c", "print(42)"]},
+    )
+    supervisor = Supervisor(registry, spec_for=_worker_spec(None), max_parallel=2)
+    try:
+        assert supervisor.run_until_idle(max_seconds=12)
+    finally:
+        supervisor.shutdown()
+    assert registry.get(limited.run_id).failure_code == failure
+    assert registry.get(healthy.run_id).state is RunState.COMPLETED
+    assert not (Path(limited.workspace) / ".control-lock").exists()
+    if failure == "worker_workspace_limit":
+        events = [e for e in registry.events(limited.run_id) if e.kind == "resources"]
+        assert events[0].detail["peak_workspace_bytes"] >= 1024
+
+
+def test_registry_cancel_stops_worker_and_drains_queue(registry: RunRegistry) -> None:
+    target = _register(registry, "cancel-via-api", "import time; time.sleep(30)")
+    supervisor = Supervisor(registry, spec_for=_spec_for)
+    try:
+        supervisor.tick()
+        registry.transition(target, "cancel")
+        healthy = _register(registry, "after-cancel", "print(42)")
+        assert supervisor.run_until_idle(max_seconds=10)
+    finally:
+        supervisor.shutdown()
+    assert registry.get(target).state is RunState.CANCELLED
+    assert registry.get(healthy).state is RunState.COMPLETED
+
+
+def test_spawn_failure_does_not_abort_queue(registry: RunRegistry) -> None:
+    from marketworld.control.cli import _worker_spec
+
+    bad = registry.create(request_id="broken", config={"command": ["missing-mw-worker-9821"]})
+    good = registry.create(request_id="good", config={"command": [sys.executable, "-c", "pass"]})
+    supervisor = Supervisor(registry, spec_for=_worker_spec(None))
+    try:
+        assert supervisor.run_until_idle(max_seconds=10)
+    finally:
+        supervisor.shutdown()
+    assert registry.get(bad.run_id).failure_code == "worker_spawn_failed"
+    assert registry.get(good.run_id).state is RunState.COMPLETED

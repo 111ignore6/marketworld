@@ -143,3 +143,59 @@ def test_event_log_is_exposed(client: TestClient) -> None:
     kinds = [event["kind"] for event in response.json()]
     assert kinds == ["created", "transition:start"]
     assert response.json()[-1]["detail"] == {"from": "queued", "to": "running"}
+
+
+def test_http_action_request_id_replays_and_rejects_conflicts(client: TestClient) -> None:
+    run_id = _create(client)["run_id"]
+    path = f"/control/runs/{run_id}/actions"
+    request = {"action": "start", "request_id": "act-start"}
+    first = client.post(path, json=request)
+    assert first.status_code == 200
+    assert client.post(path, json={"action": "pause"}).status_code == 200
+    assert client.post(path, json=request).json() == first.json()
+    assert client.post(path, json={**request, "action": "resume"}).status_code == 409
+    assert client.get(f"/control/runs/{run_id}").json()["state"] == "paused"
+    assert len(client.get(f"/control/runs/{run_id}/events").json()) == 3
+
+
+def test_evaluation_replays_completed_database_and_ignores_report(
+    registry: RunRegistry, client: TestClient,
+) -> None:
+    import hashlib
+    import json
+
+    from marketworld.demo import run_demo
+
+    record = registry.create(
+        request_id="verified-demo", config={"result_database": "output/market.sqlite3"},
+    )
+    path = f"/control/runs/{record.run_id}/evaluation"
+    assert client.get(path).status_code == 409
+    registry.transition(record.run_id, "start")
+    output = Path(record.workspace) / "output"
+    scenario = json.loads(
+        Path("scenarios/reference-liquidity-halt-v1.json").read_text(encoding="utf-8")
+    )
+    scenario.update(duration_ticks=4, events=[])
+    scenario_path = output.parent / "short.json"
+    scenario_path.write_text(json.dumps(scenario), encoding="utf-8")
+    report = run_demo(output, scenario_path=scenario_path)
+    registry.transition(record.run_id, "complete")
+    (output / "metrics.json").write_text("{}", encoding="utf-8")
+    (output / "report.json").write_text("{}", encoding="utf-8")
+    database = output / "market.sqlite3"
+    before = hashlib.sha256(database.read_bytes()).digest()
+    response = client.get(path)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["head_sequence"] == report["head_sequence"]
+    assert result["state_fingerprint"] == report["state_fingerprint"]
+    metrics = report["independent_metrics"]
+    assert isinstance(metrics, dict)
+    assert result["metrics"] == {key: value["metrics"] for key, value in metrics.items()}
+    assert hashlib.sha256(database.read_bytes()).digest() == before
+    schema = client.get("/openapi.json").json()["components"]["schemas"]
+    assert "maximum_drawdown" in schema["EvaluationResult"]["properties"]
+    assert "total_return" in schema["EvaluationResult"]["properties"]
+    database.write_bytes(b"invalid database")
+    assert client.get(path).status_code == 409

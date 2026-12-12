@@ -48,13 +48,14 @@ def test_lock_is_exclusive_and_released(tmp_path: Path) -> None:
 
 
 def test_stale_lock_is_replaced(tmp_path: Path, clock: FakeClock) -> None:
-    stale = WorkspaceLock(tmp_path, clock=clock, stale_seconds=60.0)
+    stale = WorkspaceLock(tmp_path, clock=clock, stale_seconds=60.0, owner_pid=2147483647)
     stale.acquire()
     clock.advance(120)
 
     fresh = WorkspaceLock(tmp_path, clock=clock, stale_seconds=60.0)
     fresh.acquire()
     try:
+        stale.release()
         assert fresh.path.exists()
     finally:
         fresh.release()
@@ -91,3 +92,10 @@ def test_free_space_helpers(tmp_path: Path) -> None:
 
 def test_run_database_path_is_inside_the_workspace(tmp_path: Path) -> None:
     assert run_database_path(tmp_path).parent == tmp_path
+
+
+def test_live_lock_survives_age_limit(tmp_path: Path, clock: FakeClock) -> None:
+    with WorkspaceLock(tmp_path, clock=clock, stale_seconds=60):
+        clock.advance(7200)
+        with pytest.raises(WorkspaceBusy):
+            WorkspaceLock(tmp_path, clock=clock, stale_seconds=60).acquire()

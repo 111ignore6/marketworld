@@ -13,8 +13,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from marketworld.control.artifacts import (
@@ -23,6 +24,7 @@ from marketworld.control.artifacts import (
     ArtifactMismatch,
     ArtifactNotFound,
 )
+from marketworld.control.evaluation import EvaluationUnavailable, RunEvaluation, evaluate_run
 from marketworld.control.registry import (
     ACTIONS,
     AuditChainBroken,
@@ -42,6 +44,7 @@ MIN_OPERATOR_TOKEN_LENGTH = 16
 
 _ERROR_STATUS: tuple[tuple[type[ControlError], int], ...] = (
     (RunNotFound, status.HTTP_404_NOT_FOUND),
+    (EvaluationUnavailable, status.HTTP_409_CONFLICT),
     (RequestConflict, status.HTTP_409_CONFLICT),
     (UnknownTransition, status.HTTP_409_CONFLICT),
     (InvalidRequest, status.HTTP_400_BAD_REQUEST),
@@ -71,6 +74,7 @@ class TransitionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     action: TransitionAction
+    request_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class RunView(BaseModel):
@@ -142,19 +146,22 @@ def _translate(exc: ControlError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
+_BEARER = HTTPBearer(auto_error=False, scheme_name="ControlOperator")
+
+
 def operator_guard(token: str) -> Callable[..., None]:
     """Build a dependency that requires the exact operator bearer token."""
 
     def require_operator(
-        authorization: Annotated[str | None, Header()] = None,
+        authorization: Annotated[HTTPAuthorizationCredentials | None, Depends(_BEARER)],
     ) -> None:
-        if authorization is None or not authorization.startswith("Bearer "):
+        if authorization is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="operator bearer token required",
             )
-        presented = authorization.removeprefix("Bearer ").strip()
-        if not hmac.compare_digest(presented, token):
+        presented = authorization.credentials
+        if not hmac.compare_digest(presented.encode(), token.encode()):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="operator bearer token is invalid",
@@ -252,6 +259,16 @@ def build_control_router(
             raise _translate(exc) from exc
         return [RunEventView.from_event(event) for event in events]
 
+    @router.get(
+        "/{run_id}/evaluation", response_model=RunEvaluation,
+        summary="Replay a completed market and recompute each participant's five metrics",
+    )
+    def evaluation(run_id: str) -> RunEvaluation:
+        try:
+            return evaluate_run(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
     @router.post(
         "/{run_id}/artifacts",
         response_model=dict[str, Any],
@@ -306,9 +323,16 @@ def build_control_router(
         if payload.action not in ACTIONS:
             raise HTTPException(status_code=400, detail=f"unknown action: {payload.action}")
         try:
-            record = registry.transition(run_id, payload.action)
+            record = registry.transition(run_id, payload.action, request_id=payload.request_id)
         except ControlError as exc:
             raise _translate(exc) from exc
         return RunView.from_record(record)
 
     return router
+
+
+def control_app(registry: RunRegistry, *, token: str) -> FastAPI:
+    """Expose only operator routes. The CLI owns the registry lifetime."""
+    app = FastAPI(title="MarketWorld control", version="1.0.0")
+    app.include_router(build_control_router(registry, operator_token=token))
+    return app

@@ -147,3 +147,5 @@ P5 补充完整的 30 个模拟交易日约 1 小时实测，报告交易日长�
 | 2026-12-08 | P1 | 修复 `9413e21`：`CheckpointSizeBudgetError` + 参考生成记录 `checkpoint_skipped` 而非中止；其余 `CheckpointError` 仍然中止 | 107 个检查点/认证相关测试通过；ruff 与 strict mypy 干净 |
 | 2026-12-08 | P1 | 以 `9413e21` 为底座重发 Windows 100k screen（`V14-LAYOUT-WINDOWS-FULL-100K-20261208-01`） | Run `48093313136`，完成前无法重钉百万认证 |
 | 2026-12-08 | P3 | 控制面首批：注册表/生命周期、子进程监督、产物管理、工作区锁、CLI、HTTP 路由，分支 `work/backend-p0`，PR #13 | 控制面 70 passed；全量（排除 `test_batch.py`）1153 passed / 49 skipped；ruff 与 strict mypy 通过 |
+| 2026-12-12 | P1 | 产品代码 `92c54e1`，认证代码 `a0008b4`，请求 `3d26865`，Windows 100k 筛查已启动 | [Run 48928463053](https://github.com/111ignore6/marketworld/actions/runs/48928463053) |
+| 2026-12-12 | P3 | 控制面新增动作幂等、进程树采样限制、暂停态恢复、独立评分、运行时 OpenAPI 与 TypeScript 类型 | Windows 真机回环验证见 NEXT_STAGE_BASELINE.md |

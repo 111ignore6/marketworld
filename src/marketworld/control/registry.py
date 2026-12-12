@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -23,15 +24,17 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 
+from marketworld.control.process import process_alive
+
 CONTROL_DB_NAME: Final = "control.sqlite3"
 GENESIS_HASH: Final = "0" * 64
 RUNS_DIR_NAME: Final = "runs"
-REGISTRY_SCHEMA_VERSION: Final = 2
+REGISTRY_SCHEMA_VERSION: Final = 3
 MAX_REQUEST_ID_LENGTH: Final = 128
 _REQUEST_ID_RE: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 
@@ -203,7 +206,11 @@ class RunRegistry:
         self._db.execute("PRAGMA journal_mode = WAL")
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.execute("PRAGMA busy_timeout = 10000")
-        self._migrate()
+        try:
+            self._migrate()
+        except BaseException:
+            self._db.close()
+            raise
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -249,6 +256,14 @@ class RunRegistry:
         with self._lock:
             rows = self._db.execute(query, parameters).fetchall()
         return [_row_to_record(row) for row in rows]
+
+    def next_queued(self) -> RunRecord | None:
+        """Use insertion order even when timestamps tie or the queue exceeds 1000."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM runs WHERE state = 'queued' ORDER BY rowid LIMIT 1"
+            ).fetchone()
+        return None if row is None else _row_to_record(row)
 
     def events(self, run_id: str) -> list[RunEvent]:
         with self._lock:
@@ -331,8 +346,13 @@ class RunRegistry:
         *,
         owner_pid: int | None = None,
         failure_code: str | None = None,
+        request_id: str | None = None,
     ) -> RunRecord:
         """Apply one guarded lifecycle action."""
+        if owner_pid is not None and (type(owner_pid) is not int or owner_pid <= 0):
+            raise InvalidRequest("owner_pid must be positive")
+        if request_id is not None:
+            _require_request_id(request_id)
         if action not in ACTION_TRANSITIONS:
             raise UnknownTransition(f"unknown action: {action}")
         if failure_code is not None and not isinstance(failure_code, str):
@@ -344,6 +364,21 @@ class RunRegistry:
             row = db.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
             if row is None:
                 raise RunNotFound(f"unknown run: {run_id}")
+            if request_id is not None:
+                prior = db.execute(
+                    "SELECT kind, detail_json FROM run_events WHERE run_id = ?"
+                    " AND json_extract(detail_json, '$.action_request_id') = ?",
+                    (run_id, request_id),
+                ).fetchone()
+                if prior is not None:
+                    saved = json.loads(prior["detail_json"])
+                    if prior["kind"] != f"transition:{action}" or saved["arguments"] != [
+                        owner_pid, failure_code,
+                    ]:
+                        raise RequestConflict("action request_id was reused with other arguments")
+                    return replace(
+                        _row_to_record(row), state=RunState(saved["to"]), **saved["receipt"],
+                    )
             current = RunState(str(row["state"]))
             target = ACTION_TRANSITIONS[action].get(current)
             if target is None:
@@ -359,24 +394,34 @@ class RunRegistry:
                 heartbeat_at = now
             if target in TERMINAL_STATES:
                 finished_at = now
+            next_owner = owner_pid if owner_pid is not None else row["owner_pid"]
+            next_failure = failure_code if failure_code is not None else row["failure_code"]
+            if target is RunState.QUEUED:
+                next_owner = next_failure = heartbeat_at = None
             updated = db.execute(
                 "UPDATE runs SET state = ?, updated_at = ?, started_at = ?, finished_at = ?,"
                 " heartbeat_at = ?, owner_pid = ?, failure_code = ?"
                 " WHERE run_id = ? AND state = ?",
                 (
                     target.value, now, started_at, finished_at, heartbeat_at,
-                    owner_pid if owner_pid is not None else row["owner_pid"],
-                    failure_code if failure_code is not None else row["failure_code"],
+                    next_owner, next_failure,
                     run_id, current.value,
                 ),
             )
             if updated.rowcount != 1:
                 raise UnknownTransition(f"run {run_id} changed state during the transition")
-            self._append_event(
-                db, run_id, now, f"transition:{action}",
-                {"from": current.value, "to": target.value},
-            )
             row = db.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            detail: dict[str, Any] = {"from": current.value, "to": target.value}
+            if request_id is not None:
+                detail["action_request_id"] = request_id
+                detail["arguments"] = [owner_pid, failure_code]
+                detail["receipt"] = {
+                    key: row[key] for key in (
+                        "owner_pid", "updated_at", "started_at", "finished_at",
+                        "heartbeat_at", "failure_code",
+                    )
+                }
+            self._append_event(db, run_id, now, f"transition:{action}", detail)
         assert row is not None
         return _row_to_record(row)
 
@@ -387,11 +432,16 @@ class RunRegistry:
         peak_rss_bytes: int,
         cpu_seconds: float,
         samples: int,
+        peak_workspace_bytes: int | None = None,
     ) -> None:
         """Append one resource observation for a run to the audit chain."""
         for name, value in (("peak_rss_bytes", peak_rss_bytes), ("samples", samples)):
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise InvalidRequest(f"{name} must be a non-negative integer")
+        if peak_workspace_bytes is not None and (
+            type(peak_workspace_bytes) is not int or peak_workspace_bytes < 0
+        ):
+            raise InvalidRequest("peak_workspace_bytes must be a non-negative integer")
         if cpu_seconds < 0:
             raise InvalidRequest("cpu_seconds must not be negative")
         with self._write() as db:
@@ -404,6 +454,8 @@ class RunRegistry:
                     "peak_rss_bytes": peak_rss_bytes,
                     "cpu_seconds": round(float(cpu_seconds), 6),
                     "samples": samples,
+                    **({"peak_workspace_bytes": peak_workspace_bytes}
+                       if peak_workspace_bytes is not None else {}),
                 },
             )
 
@@ -445,12 +497,13 @@ class RunRegistry:
 
     def stale_runs(self, *, stale_after_seconds: float) -> list[RunRecord]:
         """List running runs that recovery would mark interrupted (read-only)."""
-        if stale_after_seconds <= 0:
+        if not math.isfinite(stale_after_seconds) or stale_after_seconds <= 0:
             raise InvalidRequest("stale_after_seconds must be positive")
         cutoff = self._clock() - stale_after_seconds
         with self._lock:
             rows = self._db.execute(
-                "SELECT * FROM runs WHERE state = ?", (RunState.RUNNING.value,)
+                "SELECT * FROM runs WHERE state IN (?, ?)",
+                (RunState.RUNNING.value, RunState.PAUSED.value),
             ).fetchall()
         stale: list[RunRecord] = []
         for row in rows:
@@ -459,7 +512,7 @@ class RunRegistry:
                 float(heartbeat) if heartbeat is not None
                 else float(row["started_at"] or row["updated_at"])
             )
-            if last_seen <= cutoff:
+            if last_seen <= cutoff and not (row["owner_pid"] and process_alive(row["owner_pid"])):
                 stale.append(_row_to_record(row))
         return stale
 
@@ -494,14 +547,15 @@ class RunRegistry:
 
     def recover(self, *, stale_after_seconds: float) -> list[RunRecord]:
         """Mark runs whose worker stopped heartbeating as interrupted."""
-        if stale_after_seconds <= 0:
+        if not math.isfinite(stale_after_seconds) or stale_after_seconds <= 0:
             raise InvalidRequest("stale_after_seconds must be positive")
         now = self._clock()
         cutoff = now - stale_after_seconds
         recovered: list[RunRecord] = []
         with self._write() as db:
             rows = db.execute(
-                "SELECT * FROM runs WHERE state = ?", (RunState.RUNNING.value,)
+                "SELECT * FROM runs WHERE state IN (?, ?)",
+                (RunState.RUNNING.value, RunState.PAUSED.value),
             ).fetchall()
             for row in rows:
                 heartbeat = row["heartbeat_at"]
@@ -509,21 +563,21 @@ class RunRegistry:
                     last_seen = float(heartbeat)
                 else:
                     last_seen = float(row["started_at"] or row["updated_at"])
-                if last_seen > cutoff:
+                if last_seen > cutoff or (row["owner_pid"] and process_alive(row["owner_pid"])):
                     continue
                 updated = db.execute(
                     "UPDATE runs SET state = ?, updated_at = ?, failure_code = ?"
                     " WHERE run_id = ? AND state = ?",
                     (
                         RunState.INTERRUPTED.value, now, "worker_heartbeat_lost",
-                        row["run_id"], RunState.RUNNING.value,
+                        row["run_id"], row["state"],
                     ),
                 )
                 if updated.rowcount != 1:
                     continue
                 self._append_event(
                     db, str(row["run_id"]), now, "recovered",
-                    {"from": RunState.RUNNING.value, "to": RunState.INTERRUPTED.value,
+                    {"from": row["state"], "to": RunState.INTERRUPTED.value,
                      "stale_seconds": round(now - last_seen, 3)},
                 )
                 refreshed = db.execute(
@@ -537,6 +591,9 @@ class RunRegistry:
 
     def _migrate(self) -> None:
         with self._lock:
+            version = int(self._db.execute("PRAGMA user_version").fetchone()[0])
+            if version > REGISTRY_SCHEMA_VERSION:
+                raise ControlError(f"unsupported registry version {version}")
             self._db.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS runs (
@@ -567,9 +624,14 @@ class RunRegistry:
                     entry_hash TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS run_events_by_run ON run_events(run_id, sequence);
+                CREATE UNIQUE INDEX IF NOT EXISTS action_requests
+                    ON run_events(run_id, json_extract(detail_json, '$.action_request_id'))
+                    WHERE json_extract(detail_json, '$.action_request_id') IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS runs_queue ON runs(state);
                 """
             )
-            self._backfill_audit_chain()
+            if version < 2:
+                self._backfill_audit_chain()
             self._db.execute(f"PRAGMA user_version = {REGISTRY_SCHEMA_VERSION}")
 
     def _backfill_audit_chain(self) -> None:

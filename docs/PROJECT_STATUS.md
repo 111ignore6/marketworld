@@ -16,6 +16,13 @@ tests locally. See the [measurement notes](NEXT_STAGE_BASELINE.md) and
 [long-term acceptance criteria](NEXT_STAGE_MASTER_PLAN.md). The earlier pilot
 still fails its RSS gate. Product and certification branches remain separate.
 
+The [control service](CONTROL-PLANE.md) now supports authenticated loopback
+access, sampled worker limits, action receipts, startup recovery and scores
+recomputed from the completed market database. Its first two-worker Windows
+smoke test isolated a timeout and verified all five metrics for both
+participants. This leaves hard quotas and in-process worker resume outside the
+verified scope.
+
 ## Earlier Windows certification runs
 
 **Active engine source for focused run:** `d4a303429515f266582ce3c47dac844ac6ef668a`  

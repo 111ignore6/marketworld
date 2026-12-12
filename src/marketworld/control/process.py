@@ -119,8 +119,8 @@ def _posix_pairs() -> list[tuple[int, int]]:
             continue
         try:
             with open(f"/proc/{entry}/stat", "rb") as handle:
-                fields = handle.read().split()
-            pairs.append((int(entry), int(fields[3])))
+                fields = handle.read().rsplit(b")", 1)[1].split()
+            pairs.append((int(entry), int(fields[1])))
         except (OSError, IndexError, ValueError):
             continue
     return pairs

@@ -14,11 +14,13 @@ system sandbox and must not be described as one.
 
 from __future__ import annotations
 
+import math
 import os
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
@@ -42,8 +44,9 @@ from marketworld.control.registry import (
     RunRecord,
     RunRegistry,
     RunState,
+    UnknownTransition,
 )
-from marketworld.control.resources import ResourceTracker
+from marketworld.control.resources import ResourceLimits, ResourceTracker, workspace_size
 
 BASE_ENVIRONMENT_KEYS: Final[tuple[str, ...]] = (
     "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP",
@@ -64,11 +67,16 @@ class WorkerSpec:
     command: tuple[str, ...]
     environment: Mapping[str, str] = field(default_factory=dict)
     timeout_seconds: float | None = None
+    limits: ResourceLimits = field(default_factory=ResourceLimits)
 
     def __post_init__(self) -> None:
         if not self.command or not all(isinstance(part, str) and part for part in self.command):
             raise InvalidRequest("worker command must be a non-empty sequence of strings")
-        if self.timeout_seconds is not None and self.timeout_seconds <= 0:
+        if self.timeout_seconds is not None and (
+            type(self.timeout_seconds) not in (float, int)
+            or not math.isfinite(self.timeout_seconds)
+            or self.timeout_seconds <= 0
+        ):
             raise InvalidRequest("worker timeout must be positive")
 
 
@@ -82,6 +90,9 @@ class _ActiveWorker:
     started_at: float
     lock: WorkspaceLock
     tracker: ResourceTracker
+    workspace: Path
+    next_heartbeat: float
+    peak_workspace: int = 0
     suspended: bool = False
 
 
@@ -136,8 +147,8 @@ class Supervisor:
         """Advance every active worker once and start queued runs if there is room."""
         with self._lock:
             self._reap()
-            self._heartbeat()
             self._reconcile_suspension()
+            self._heartbeat()
             self._dispatch()
 
     def run_until_idle(self, *, poll_seconds: float = 0.05, max_seconds: float = 600.0) -> bool:
@@ -145,7 +156,7 @@ class Supervisor:
         deadline = self._clock() + max_seconds
         while True:
             self.tick()
-            if not self.active_run_ids and not self._queued_ids():
+            if not self.active_run_ids and self._registry.next_queued() is None:
                 return True
             if self._clock() >= deadline:
                 return False
@@ -154,11 +165,12 @@ class Supervisor:
     def cancel(self, run_id: str) -> RunRecord:
         """Terminate an active worker and cancel its run."""
         with self._lock:
-            active = self._active.pop(run_id, None)
+            active = self._active.get(run_id)
+            result = self._registry.transition(run_id, "cancel")
             if active is not None:
                 self._terminate(active)
-                active.lock.release()
-            return self._registry.transition(run_id, "cancel")
+                self._finish(run_id, active, failure_code=None)
+            return result
 
     def shutdown(self, *, grace_seconds: float = TERMINATE_GRACE_SECONDS) -> None:
         """Stop every active worker and mark its run interrupted.
@@ -172,6 +184,8 @@ class Supervisor:
             self._active.clear()
             for worker in active:
                 self._terminate(worker, grace_seconds=grace_seconds)
+                worker.stdout.close()
+                worker.stderr.close()
                 worker.lock.release()
                 try:
                     self._registry.mark_interrupted(
@@ -183,17 +197,12 @@ class Supervisor:
 
     # -- internals ---------------------------------------------------------
 
-    def _queued_ids(self) -> list[str]:
-        records = self._registry.list_runs(states=frozenset({RunState.QUEUED}), limit=1000)
-        return [record.run_id for record in reversed(records)]
-
     def _dispatch(self) -> None:
         while len(self._active) < self._max_parallel:
-            queued = [run_id for run_id in self._queued_ids() if run_id not in self._active]
-            if not queued:
+            record = self._registry.next_queued()
+            if record is None or record.run_id in self._active:
                 return
-            run_id = queued[0]
-            record = self._registry.get(run_id)
+            run_id = record.run_id
             try:
                 spec = self._spec_for(record)
             except Exception:  # noqa: BLE001 - one bad run must not stop the queue
@@ -206,7 +215,7 @@ class Supervisor:
         if not workspace.is_dir():
             self._registry.transition(record.run_id, "fail", failure_code="workspace_missing")
             return
-        lock = WorkspaceLock(workspace)
+        lock = WorkspaceLock(workspace, reclaim_dead_owner=record.started_at is not None)
         try:
             lock.acquire()
             require_free_space(workspace, minimum_bytes=self._min_free_bytes)
@@ -219,39 +228,40 @@ class Supervisor:
         except IsolationError:
             self._registry.transition(record.run_id, "fail", failure_code="workspace_busy")
             return
-        stdout = (workspace / "worker.stdout.log").open("wb")
-        stderr = (workspace / "worker.stderr.log").open("wb")
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-        try:
-            process = subprocess.Popen(
-                list(spec.command),
-                cwd=workspace,
-                env=worker_environment(spec.environment),
-                stdin=subprocess.DEVNULL,
-                stdout=stdout,
-                stderr=stderr,
-                shell=False,
-                creationflags=creationflags,
+        with ExitStack() as cleanup:
+            cleanup.callback(lock.release)
+            try:
+                self._registry.transition(record.run_id, "start")
+            except UnknownTransition:
+                # The queued selection became stale before the workspace claim.
+                return
+            try:
+                stdout = cleanup.enter_context((workspace / "worker.stdout.log").open("wb"))
+                stderr = cleanup.enter_context((workspace / "worker.stderr.log").open("wb"))
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+                process = subprocess.Popen(
+                    list(spec.command), cwd=workspace, env=worker_environment(spec.environment),
+                    stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, shell=False,
+                    creationflags=flags,
+                )
+            except (OSError, ValueError):
+                if not self._registry.get(record.run_id).terminal:
+                    self._registry.transition(
+                        record.run_id, "fail", failure_code="worker_spawn_failed",
+                    )
+                return
+            worker = _ActiveWorker(
+                run_id=record.run_id, spec=spec, process=process, stdout=stdout, stderr=stderr,
+                started_at=self._clock(), lock=lock, tracker=ResourceTracker(process.pid),
+                workspace=workspace, next_heartbeat=self._clock() + self._heartbeat_seconds,
             )
-        except OSError as exc:
-            stdout.close()
-            stderr.close()
-            lock.release()
-            self._registry.transition(
-                record.run_id, "fail", failure_code="worker_spawn_failed",
-            )
-            raise WorkerError(f"could not start worker for {record.run_id}") from exc
-        self._registry.transition(record.run_id, "start", owner_pid=process.pid)
-        self._active[record.run_id] = _ActiveWorker(
-            run_id=record.run_id,
-            spec=spec,
-            process=process,
-            stdout=stdout,
-            stderr=stderr,
-            started_at=self._clock(),
-            lock=lock,
-            tracker=ResourceTracker(process.pid),
-        )
+            cleanup.callback(self._terminate, worker)
+            try:
+                self._registry.heartbeat(record.run_id, owner_pid=process.pid)
+            except UnknownTransition:
+                return
+            self._active[record.run_id] = worker
+            cleanup.pop_all()
 
     def _reconcile_suspension(self) -> None:
         """Make the process match the persisted state: paused means stopped."""
@@ -259,25 +269,61 @@ class Supervisor:
             if worker.process.poll() is not None:
                 continue
             state = self._registry.get(run_id).state
+            if state not in (RunState.RUNNING, RunState.PAUSED):
+                self._terminate(worker)
+                self._finish(run_id, worker, failure_code=None)
+                continue
             if state is RunState.PAUSED and not worker.suspended:
                 try:
                     suspend_process(worker.process.pid)
                 except ProcessControlError:
-                    self._registry.transition(run_id, "fail", failure_code="suspend_failed")
+                    self._terminate(worker)
+                    self._finish(run_id, worker, failure_code="suspend_failed")
                     continue
                 worker.suspended = True
             elif state is RunState.RUNNING and worker.suspended:
                 try:
                     resume_process(worker.process.pid)
                 except ProcessControlError:
-                    self._registry.transition(run_id, "fail", failure_code="resume_failed")
+                    self._terminate(worker)
+                    self._finish(run_id, worker, failure_code="resume_failed")
                     continue
                 worker.suspended = False
 
     def _heartbeat(self) -> None:
-        for worker in self._active.values():
-            self._registry.heartbeat(worker.run_id, owner_pid=worker.process.pid)
-            worker.tracker.sample()
+        now = self._clock()
+        for run_id, worker in list(self._active.items()):
+            if now >= worker.next_heartbeat:
+                try:
+                    self._registry.heartbeat(run_id, owner_pid=worker.process.pid)
+                except UnknownTransition:
+                    # A concurrent operator ended this run after reconciliation.
+                    self._terminate(worker)
+                    self._finish(run_id, worker, failure_code=None)
+                    continue
+                worker.next_heartbeat = now + self._heartbeat_seconds
+            sample = worker.tracker.sample()
+            limits = worker.spec.limits
+            if sample is None and (
+                limits.rss_bytes is not None or limits.cpu_seconds is not None
+            ) and worker.process.poll() is None:
+                self._terminate(worker)
+                self._finish(run_id, worker, failure_code="worker_sample_unavailable")
+                continue
+            failure = self._limit_failure(worker)
+            if failure:
+                self._terminate(worker)
+                self._finish(run_id, worker, failure_code=failure)
+
+    @staticmethod
+    def _limit_failure(worker: _ActiveWorker) -> str | None:
+        limits = worker.spec.limits
+        if limits.workspace_bytes is not None:
+            try:
+                worker.peak_workspace = max(worker.peak_workspace, workspace_size(worker.workspace))
+            except OSError:
+                return "worker_workspace_unreadable"
+        return limits.exceeded(worker.tracker, worker.peak_workspace)
 
     def _reap(self) -> None:
         for run_id, worker in list(self._active.items()):
@@ -287,7 +333,7 @@ class Supervisor:
                     self._terminate(worker)
                     self._finish(run_id, worker, failure_code="worker_timeout")
                 continue
-            failure_code = None if code == 0 else f"worker_exit_{code}"
+            failure_code = self._limit_failure(worker) if code == 0 else f"worker_exit_{code}"
             self._finish(run_id, worker, failure_code=failure_code)
 
     def _finish(self, run_id: str, worker: _ActiveWorker, *, failure_code: str | None) -> None:
@@ -295,17 +341,22 @@ class Supervisor:
         worker.stdout.close()
         worker.stderr.close()
         worker.lock.release()
-        worker.tracker.sample()
-        if worker.tracker.peak_rss_bytes or worker.tracker.sample_count:
+        if worker.tracker.sample_count or worker.spec.limits.workspace_bytes is not None:
             self._registry.record_resources(
                 run_id,
                 peak_rss_bytes=worker.tracker.peak_rss_bytes,
                 cpu_seconds=worker.tracker.last_cpu_seconds,
                 samples=worker.tracker.sample_count,
+                peak_workspace_bytes=(
+                    worker.peak_workspace
+                    if worker.spec.limits.workspace_bytes is not None else None
+                ),
             )
         current = self._registry.get(run_id).state
-        if current is RunState.CANCELLED:
+        if current not in (RunState.RUNNING, RunState.PAUSED):
             return
+        if current is RunState.PAUSED and failure_code is None:
+            failure_code = "worker_exited_while_paused"
         if failure_code is None:
             self._registry.transition(run_id, "complete")
         else:

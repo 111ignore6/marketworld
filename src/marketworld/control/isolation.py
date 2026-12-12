@@ -18,6 +18,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Final
 
+from marketworld.control.process import process_alive
+
 LOCK_NAME: Final = ".control-lock"
 DATABASE_NAME: Final = "market.sqlite3"
 DEFAULT_STALE_SECONDS: Final = 3600.0
@@ -70,6 +72,7 @@ class WorkspaceLock:
         stale_seconds: float = DEFAULT_STALE_SECONDS,
         clock: Callable[[], float] = time.time,
         owner_pid: int | None = None,
+        reclaim_dead_owner: bool = False,
     ) -> None:
         if stale_seconds <= 0:
             raise ValueError("stale_seconds must be positive")
@@ -78,7 +81,9 @@ class WorkspaceLock:
         self._stale_seconds = stale_seconds
         self._clock = clock
         self._owner_pid = os.getpid() if owner_pid is None else owner_pid
+        self._reclaim_dead_owner = reclaim_dead_owner
         self._held = False
+        self._payload = ""
 
     @property
     def path(self) -> Path:
@@ -91,7 +96,7 @@ class WorkspaceLock:
             try:
                 descriptor = os.open(self._path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
-                if not self._replace_if_stale(payload):
+                if not self._replace_if_stale():
                     raise WorkspaceBusy(
                         f"workspace is locked by another supervisor: {self._path}"
                     ) from None
@@ -100,6 +105,7 @@ class WorkspaceLock:
                 os.write(descriptor, payload.encode("utf-8"))
             finally:
                 os.close(descriptor)
+            self._payload = payload
             self._held = True
             return
         raise WorkspaceBusy(f"workspace lock could not be acquired: {self._path}")
@@ -109,7 +115,8 @@ class WorkspaceLock:
             return
         self._held = False
         try:
-            self._path.unlink()
+            if self._path.read_text(encoding="utf-8") == self._payload:
+                self._path.unlink()
         except FileNotFoundError:
             pass
 
@@ -125,13 +132,21 @@ class WorkspaceLock:
     ) -> None:
         self.release()
 
-    def _replace_if_stale(self, payload: str) -> bool:
+    def _replace_if_stale(self) -> bool:
+        dead_owner = False
         try:
             recorded = json.loads(self._path.read_text(encoding="utf-8"))
             stamp = float(recorded["at"])
+            owner = recorded.get("pid")
+            if type(owner) is int and owner > 0:
+                if process_alive(owner):
+                    return False
+                dead_owner = True
         except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             stamp = self._path.stat().st_mtime if self._path.exists() else self._clock()
-        if self._clock() - stamp <= self._stale_seconds:
+        if not (dead_owner and self._reclaim_dead_owner) and (
+            self._clock() - stamp <= self._stale_seconds
+        ):
             return False
         try:
             self._path.unlink()

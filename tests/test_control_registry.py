@@ -276,3 +276,64 @@ def test_registry_state_survives_reopen(tmp_path: Path, clock: FakeClock) -> Non
         assert [event.kind for event in second_session.events(run_id)] == [
             "created", "transition:start",
         ]
+
+
+def test_action_retry_returns_original_receipt_after_restart(tmp_path: Path) -> None:
+    with RunRegistry(tmp_path) as registry:
+        run_id = _create(registry)
+        started = registry.transition(run_id, "start", request_id="start-1")
+        registry.transition(run_id, "pause", request_id="pause-1")
+        head = registry.verify_audit_chain()
+    with RunRegistry(tmp_path) as reopened:
+        assert reopened.transition(run_id, "start", request_id="start-1") == started
+        assert reopened.get(run_id).state is RunState.PAUSED
+        with pytest.raises(RequestConflict):
+            reopened.transition(run_id, "resume", request_id="start-1")
+        assert reopened.verify_audit_chain() == head
+
+
+def test_paused_worker_without_heartbeat_is_recoverable(
+    registry: RunRegistry, clock: FakeClock,
+) -> None:
+    run_id = _create(registry)
+    registry.transition(run_id, "start")
+    registry.transition(run_id, "pause")
+    clock.advance(20)
+    assert [r.run_id for r in registry.stale_runs(stale_after_seconds=10)] == [run_id]
+    assert registry.recover(stale_after_seconds=10)[0].state is RunState.INTERRUPTED
+    assert registry.events(run_id)[-1].detail["from"] == "paused"
+    assert registry.transition(run_id, "resume").state is RunState.QUEUED
+
+
+def test_dispatch_order_uses_creation_order_for_ties(registry: RunRegistry) -> None:
+    records = [registry.create(request_id=f"q{i}", config={}) for i in range(8)]
+    for record in records:
+        assert registry.next_queued() == record
+        registry.transition(record.run_id, "cancel")
+    assert registry.next_queued() is None
+
+
+def test_action_index_migration_preserves_audit_and_rejects_future_versions(
+    tmp_path: Path,
+) -> None:
+    import sqlite3
+
+    from marketworld.control.registry import ControlError
+
+    with RunRegistry(tmp_path) as registry:
+        run_id = _create(registry)
+        head = registry.verify_audit_chain()
+    db = sqlite3.connect(tmp_path / "control.sqlite3", isolation_level=None)
+    try:
+        db.execute("DROP INDEX action_requests")
+        db.execute("PRAGMA user_version = 2")
+        with RunRegistry(tmp_path) as upgraded:
+            assert upgraded.verify_audit_chain() == head
+            first = upgraded.transition(run_id, "start", request_id="request")
+            assert upgraded.transition(run_id, "start", request_id="request") == first
+        db.execute("PRAGMA user_version = 99")
+        with pytest.raises(ControlError, match="unsupported registry"):
+            RunRegistry(tmp_path)
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 99
+    finally:
+        db.close()

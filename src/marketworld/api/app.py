@@ -264,6 +264,8 @@ def create_app(
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         try:
             async with _inner_lifespan(application):
+                if control_registry is not None:
+                    control_registry.recover(stale_after_seconds=300.0)
                 yield
         finally:
             if control_registry is not None:

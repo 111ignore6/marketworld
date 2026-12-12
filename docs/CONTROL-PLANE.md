@@ -1,8 +1,28 @@
 # Control plane contract (multi-run)
 
-Status: first implementation on `work/backend-p0`. This document is the contract
-for the frontend and for CLI clients. It describes what exists in code today, not
-what is planned.
+The integration branch is `work/product-integration`. Use the runtime OpenAPI
+document for client types. Only trusted operators may register commands.
+
+## Local operator service
+
+Set `MARKETWORLD_CONTROL_TOKEN` to a fresh high-entropy secret in the server
+environment and run `marketworld-control --root ./data serve --port 8766`.
+The server binds to 127.0.0.1 and requires a bearer token on all control routes.
+The token grants command registration privileges. Never share it with entrants.
+The HTTP process does not launch commands. To drain the queue separately, run
+`marketworld-control --root ./data supervise --until-idle --max-parallel 2`.
+A worker receives the documented environment allowlist without the control token.
+
+The [TypeScript declarations](../examples/control-api.d.ts) come from this
+service's OpenAPI schema. Generate them in PowerShell with the development
+environment active. Generation uses Node only on the developer machine.
+
+```powershell
+$schema = Join-Path $env:TEMP "marketworld-control-openapi.json"
+marketworld-control --root ./data openapi | Set-Content -Encoding utf8 $schema
+npx --yes openapi-typescript@7.13.0 $schema -o examples/control-api.d.ts
+npx --yes --package typescript@5.9.3 tsc --noEmit --strict examples/control-api.d.ts
+```
 
 ## 1. Resource model
 
@@ -37,6 +57,13 @@ interrupted ─cancel─▶ cancelled
 `completed`, `failed` and `cancelled` are terminal. Transitions are
 compare-and-set on the persisted state, so two clients racing on `start` produce
 exactly one `running` run and one rejection.
+
+Lifecycle requests can carry a `request_id` scoped to the run. An exact retry
+returns the first transition receipt even after another transition or restart.
+Reusing the ID for another action returns HTTP 409. Use a fresh GET for current
+state. CLI example: `marketworld-control act RUN_ID pause --request-id pause-1`.
+Registry v3 indexes these receipts in the existing audit events. Opening v2
+preserves its event hashes and adds the index. Unknown future versions fail.
 
 ## 3. HTTP endpoints
 
@@ -95,14 +122,14 @@ generate their types from it rather than hard-coding shapes.
 
 ## 5. Recovery
 
-A worker heartbeats through the registry. If the supervisor disappears, the next
-registry open (or a supervisor tick) calls recovery with a stale window; every
-`running` row whose last heartbeat is older than the window becomes
-`interrupted` with `failure_code = worker_heartbeat_lost`. Interrupted runs can be
-resumed, re-queued or cancelled, never completed silently. A clean `shutdown()`
-does not wait for the stale window: it terminates its workers and then moves
-each run to `interrupted` with `failure_code = supervisor_shutdown`, because a
-run that keeps saying `running` after its process is gone is a lie. Events record every change with
+A supervisor writes heartbeats every five seconds by default. HTTP service
+startup checks running and paused records older than 300 seconds. The CLI
+equivalent is `marketworld-control recover --stale-seconds 300`. A stale run
+whose recorded process is still alive is left alone. Otherwise recovery marks
+it interrupted. Explicit resume requeues it. A new supervisor starts the
+configured command again, so workers must handle their own prior output.
+A clean shutdown terminates active workers and marks them interrupted.
+Events record every change with
 `created`, `transition:<action>`, and `recovered` kinds, and every event carries
 `prev_hash` and `entry_hash` so the log is a hash chain. `verify_audit_chain()`
 recomputes it and reports the first broken sequence instead of trusting the
@@ -224,14 +251,48 @@ A run's own `config.command` (list of strings) takes precedence; `--worker-comma
 is the fallback used when a run does not declare one. The command runs with the
 run workspace as its working directory.
 
-## 8. Current limits
+## 8. Resource limits and independent evaluation
+
+The CLI supervisor accepts these optional per-run configuration fields.
+
+```json
+{
+  "timeout_seconds": 600,
+  "limits": {
+    "rss_bytes": 1000000000,
+    "cpu_seconds": 300,
+    "workspace_bytes": 1000000000
+  },
+  "result_database": "output/market.sqlite3"
+}
+```
+
+The timeout covers elapsed time including pauses. Each polling cycle samples
+the visible process tree. CPU time sums live processes, so children that exit
+between samples can be missed. Shared pages can appear in multiple working
+sets. Workspace usage counts regular files, including logs, without the
+supervisor lock. Disk usage is checked again on successful worker exit.
+Limit violations stop that worker and report `worker_rss_limit`,
+`worker_cpu_limit` or `worker_workspace_limit`. Unreadable samples can produce
+`worker_sample_unavailable` or `worker_workspace_unreadable`. These are sampled
+limits and transient overruns are possible. No limits are enabled by default.
+
+For a completed V10 run, `GET /control/runs/{run_id}/evaluation` or
+`marketworld-control evaluate RUN_ID` opens the workspace database read-only,
+recovers its single completed market, then recomputes the five metrics for
+each participant. The response includes the configuration and state fingerprints
+and timeline head sequence. The default database is `market.sqlite3` in the
+workspace. Set `result_database` to the relative path in the example for a
+worker running `marketworld demo --output output`. The evaluator ignores
+worker-provided score files. An incomplete or invalid database returns HTTP 409.
+
+## 9. Current limits
 
 - Single operator, single machine. `build_control_router(operator_token=...)` can require
   `Authorization: Bearer <token>` on every route (compared in constant time, tokens
   shorter than 16 characters are refused at construction); without a token the router
   assumes a trusted local operator. There are still no sessions, no roles and no TLS.
-- No CPU, memory or disk quotas per run; the only resource gate is a free-space
-  preflight before launch.
+- Sampling cannot enforce an operating-system-level hard quota.
 - Process isolation is a separate process, a separate workspace, an explicit
   environment and no shell. It is not an OS sandbox.
 - One supervisor per root; a second supervisor cannot start a run whose

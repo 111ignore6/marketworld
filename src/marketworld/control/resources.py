@@ -3,8 +3,7 @@
 The supervisor needs a cheap, dependency-free view of what a child is actually
 costing. This module reads the child's resident set and CPU time directly from
 the operating system: ``GetProcessMemoryInfo``/``GetProcessTimes`` on Windows and
-``/proc/<pid>/stat`` on Linux. It samples one process, not the whole tree, and it
-says so instead of inflating the number with children it did not measure.
+``/proc/<pid>/stat`` on Linux. The tracker aggregates the live descendants visible at each sample.
 
 A sample is advisory measurement, not a hard quota: nothing here throttles,
 pauses or kills a worker.
@@ -13,10 +12,16 @@ pauses or kills a worker.
 from __future__ import annotations
 
 import ctypes
+import math
 import mmap
+import os
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final
+
+from marketworld.control.isolation import LOCK_NAME
+from marketworld.control.registry import InvalidRequest
 
 PROCESS_UNIT: Final = "single-process-working-set"
 TREE_UNIT: Final = "process-tree-working-set"
@@ -117,19 +122,19 @@ if sys.platform == "win32":  # pragma: no branch - platform split
 
 
 def _sample_linux(pid: int) -> ResourceSample | None:
-    """Read RSS from /proc/<pid>/stat and CPU nanoseconds from /proc/<pid>/schedstat."""
+    """Read RSS and the sum of user and system CPU time across threads."""
     try:
         with open(f"/proc/{pid}/stat", "rb") as handle:
-            fields = handle.read().split()
-        if len(fields) < 24:
+            # comm (field 2) can contain whitespace and closing parentheses.
+            fields = handle.read().rsplit(b")", 1)[1].split()
+        rss_bytes = int(fields[21]) * mmap.PAGESIZE
+        if not hasattr(os, "sysconf"):
             return None
-        rss_bytes = int(fields[23]) * mmap.PAGESIZE
-        with open(f"/proc/{pid}/schedstat", "rb") as handle:
-            cpu_nanoseconds = int(handle.read().split()[0])
+        cpu = (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
     except (OSError, ValueError, IndexError):
         return None
     return ResourceSample(
-        pid=pid, rss_bytes=rss_bytes, cpu_seconds=cpu_nanoseconds / 1_000_000_000.0,
+        pid=pid, rss_bytes=rss_bytes, cpu_seconds=cpu,
     )
 
 
@@ -198,3 +203,54 @@ class ResourceTracker:
             "peak_rss_bytes": self.peak_rss_bytes,
             "cpu_seconds": round(self.last_cpu_seconds, 6),
         }
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceLimits:
+    """Optional sampled limits for one supervised workspace and process tree."""
+
+    rss_bytes: int | None = None
+    cpu_seconds: float | None = None
+    workspace_bytes: int | None = None
+
+    def __post_init__(self) -> None:
+        for field in ("rss_bytes", "workspace_bytes"):
+            value = getattr(self, field)
+            if value is not None and (type(value) is not int or value <= 0):
+                raise InvalidRequest(f"{field} must be a positive integer")
+        cpu = self.cpu_seconds
+        if cpu is not None and (
+            type(cpu) not in (int, float) or not math.isfinite(cpu) or cpu <= 0
+        ):
+            raise InvalidRequest("cpu_seconds must be finite and positive")
+
+    def exceeded(self, tracker: ResourceTracker, workspace_bytes: int) -> str | None:
+        if self.rss_bytes is not None and tracker.peak_rss_bytes > self.rss_bytes:
+            return "worker_rss_limit"
+        if self.cpu_seconds is not None and tracker.last_cpu_seconds > self.cpu_seconds:
+            return "worker_cpu_limit"
+        if self.workspace_bytes is not None and workspace_bytes > self.workspace_bytes:
+            return "worker_workspace_limit"
+        return None
+
+
+def workspace_size(root: Path) -> int:
+    """Count logical file bytes, excluding the supervisor lock and linked paths."""
+    total = 0
+    pending = [root]
+    while pending:
+        directory = pending.pop()
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if directory == root and entry.name == LOCK_NAME:
+                    continue
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        path = Path(entry.path)
+                        if not path.is_junction():
+                            pending.append(path)
+                    elif entry.is_file(follow_symlinks=False):
+                        total += entry.stat(follow_symlinks=False).st_size
+                except FileNotFoundError:
+                    continue  # transient SQLite journal or temporary output
+    return total

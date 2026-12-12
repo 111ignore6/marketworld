@@ -119,7 +119,16 @@ def test_a_killed_supervisor_leaves_a_recoverable_run(root: Path) -> None:
         try:
             resumed = registry.transition(run_id, "resume")
             assert resumed.state is RunState.QUEUED
-            assert registry.transition(run_id, "cancel").state is RunState.CANCELLED
+            from marketworld.control.worker import Supervisor, WorkerSpec
+
+            restarted = Supervisor(
+                registry, spec_for=lambda _: WorkerSpec(command=(sys.executable, "-c", "pass")),
+            )
+            try:
+                assert restarted.run_until_idle(max_seconds=15)
+                assert registry.get(run_id).state is RunState.COMPLETED
+            finally:
+                restarted.shutdown()
         finally:
             registry.close()
     finally:

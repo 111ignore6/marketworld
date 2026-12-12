@@ -224,3 +224,32 @@ def test_a_run_without_any_command_fails_alone(
     failed = _run(capsys, *root, "show", second["run_id"])[1]
     assert failed["state"] == "failed"
     assert failed["failure_code"] == "worker_spec_invalid"
+
+
+def test_recover_and_idempotent_resume(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from marketworld.control.registry import RunRegistry
+
+    args = _root_argument(tmp_path)
+    with RunRegistry(args[1], clock=lambda: 10.0) as registry:
+        record = registry.create(request_id="stale", config={})
+        registry.transition(record.run_id, "start")
+    assert _run(capsys, *args, "recover") == (0, {"interrupted": [record.run_id]})
+    action = [*args, "act", record.run_id, "resume", "--request-id", "retry"]
+    code, receipt = _run(capsys, *action)
+    assert code == 0 and receipt["state"] == "queued"
+    assert receipt["failure_code"] is None
+    assert _run(capsys, *action) == (0, receipt)
+
+
+def test_runtime_contract_and_missing_server_token(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    args = _root_argument(tmp_path)
+    monkeypatch.delenv("MARKETWORLD_CONTROL_TOKEN", raising=False)
+    code, _ = _run(capsys, *args, "serve")
+    assert code == 2
+    code, schema = _run(capsys, *args, "openapi")
+    assert code == 0
+    route = schema["paths"]["/control/runs/{run_id}/evaluation"]["get"]
+    assert route["security"] == [{"ControlOperator": []}]
+    assert "request_id" in schema["components"]["schemas"]["TransitionRequest"]["properties"]
