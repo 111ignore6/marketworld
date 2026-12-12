@@ -35,7 +35,7 @@ from marketworld.scenarios.manifest import (
 )
 from marketworld.scenarios.process_decider import DecisionTimeout, ProcessDecider
 from marketworld.scenarios.reference import load_manifest
-from marketworld.scenarios.windows import MAX_ACTIONS, run_windows
+from marketworld.scenarios.windows import MAX_ACTIONS, PROTOCOL, PROTOCOL_V2, run_windows
 from marketworld.storage.stage_profile import StageProfiler
 
 MAX_TRIALS = 128
@@ -293,19 +293,10 @@ def _validate_saved_trial(
             raise ValueError("invalid saved trial resource usage")
 
 
-def run_batch(
-    plan: BatchPlan, base: Path, root: Path, *, resume: bool = False,
-) -> dict[str, Any]:
-    """Run independent trials with explicit restart boundaries and no silent retry.
-
-    Each command must be operator-trusted or separately OS-sandboxed.
-    No secret values or command arguments are copied to public reports.
-    """
-    plan = BatchPlan.model_validate_json(plan.model_dump_json())
-    entrant_environments = {
-        entrant.entrant_id: _allowlisted_environment(entrant)
-        for entrant in plan.entrants
-    }
+def prepare_catalog(
+    plan: BatchPlan, base: Path,
+) -> tuple[list[tuple[Case, int, ScenarioManifest, InformationPlan | None]], dict[str, Any]]:
+    """Resolve and fingerprint the same inputs used for execution."""
     prepared: list[tuple[Case, int, ScenarioManifest, InformationPlan | None]] = []
     for case in plan.cases:
         manifest = load_manifest((base / case.manifest).resolve(strict=True))
@@ -330,6 +321,7 @@ def run_batch(
         for entrant in plan.entrants:
             descriptors.append({
                 "trial": len(descriptors) + 1,
+                "decision_protocol": PROTOCOL_V2 if information is not None else PROTOCOL,
                 "case_id": case.case_id, "scenario_id": manifest.scenario_id,
                 "seed": seed, "entrant_id": entrant.entrant_id,
                 "timeout_seconds_per_window": entrant.timeout_seconds,
@@ -341,8 +333,7 @@ def run_batch(
                 ).hexdigest() if information is not None else None,
             })
     plan_identity = plan.model_dump(mode="json")
-    # Keep the schema-v1 fingerprint byte-for-byte compatible for existing
-    # workspaces that did not declare an environment allowlist.
+    # Normalize omitted environment settings within this protocol revision.
     for entrant_identity in plan_identity["entrants"]:
         if not entrant_identity.get("environment_allowlist"):
             entrant_identity.pop("environment_allowlist", None)
@@ -354,6 +345,27 @@ def run_batch(
         }).encode("utf-8")).hexdigest(),
         "trials": descriptors,
     }
+    return prepared, identity
+
+
+def run_batch(
+    plan: BatchPlan, base: Path, root: Path, *, resume: bool = False,
+    expected_fingerprint: str | None = None,
+) -> dict[str, Any]:
+    """Run independent trials with explicit restart boundaries and no silent retry.
+
+    Each command must be operator-trusted or separately OS-sandboxed.
+    No secret values or command arguments are copied to public reports.
+    """
+    plan = BatchPlan.model_validate_json(plan.model_dump_json())
+    entrant_environments = {
+        entrant.entrant_id: _allowlisted_environment(entrant)
+        for entrant in plan.entrants
+    }
+    prepared, identity = prepare_catalog(plan, base)
+    if expected_fingerprint is not None and identity["plan_fingerprint"] != expected_fingerprint:
+        raise ValueError("batch differs from the published commitment")
+    descriptors = identity["trials"]
     root = root.expanduser().resolve()
     trials: list[dict[str, Any]] = []
     started = time.perf_counter()
@@ -389,6 +401,7 @@ def run_batch(
                         saved_report = read_control(world / "report.json")
                         if (
                             not (world / "market.sqlite3").is_file()
+                            or saved_report.get("protocol") != descriptor["decision_protocol"]
                             or saved_report.get("state_fingerprint") != completed.get(
                                 "state_fingerprint"
                             )

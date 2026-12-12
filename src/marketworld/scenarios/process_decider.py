@@ -11,6 +11,7 @@ import math
 import os
 import queue
 import subprocess
+import sys
 import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -52,8 +53,12 @@ class ProcessDecider:
         self._closed = False
         self._lock = threading.Lock()
         self._worker: threading.Thread | None = None
+        # Windows can resolve bare python to the base interpreter before PATH.
+        argv = list(command)
+        if argv[0] == "python":
+            argv[0] = sys.executable
         self._process = subprocess.Popen(
-            list(command), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            argv, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, bufsize=0, shell=False,
             env=dict(env) if env is not None else None,
         )

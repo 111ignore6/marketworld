@@ -8,7 +8,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any
 
-PROTOCOLS = {"marketworld-decision-window-v1", "marketworld-decision-window-v2"}
+PROTOCOLS = {"marketworld-decision-window-v1.1", "marketworld-decision-window-v2.1"}
 
 
 def choose(request: dict[str, Any], policy: str) -> list[dict[str, Any]]:

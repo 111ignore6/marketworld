@@ -493,3 +493,33 @@ def test_batch_missing_allowlisted_environment_fails_before_workspace_creation(
     with pytest.raises(ValueError, match="is unset"):
         run_batch(plan, tmp_path, root)
     assert not root.exists()
+
+
+def test_holdout_commitment_and_public_boundary(tmp_path: Path) -> None:
+    from marketworld.scenarios.holdout import prepare_holdout, run_holdout
+
+    template = _plan(tmp_path, [
+        {"entrant_id": "hold", "command": ["python", "-m", "marketworld.scenarios.reference_agent"],
+         "timeout_seconds": 5.0},
+        {"entrant_id": "broken", "command": _command("pass"), "timeout_seconds": 5.0},
+    ], [11])
+    private = tmp_path / "secret"
+    commitment = prepare_holdout(template, tmp_path, private)
+    with pytest.raises(FileExistsError):
+        prepare_holdout(template, tmp_path, private)
+    with pytest.raises(ValueError, match="commitment"):
+        run_holdout(private, tmp_path, "wrong")
+    assert not (private / "batch").exists()
+    public = run_holdout(private, tmp_path, commitment)
+    raw = json.dumps(public)
+    report = json.loads((private / "batch/batch-report.json").read_text(encoding="utf8"))
+    seed, paired = [trial["seed"] for trial in report["trials"]]
+    assert seed == paired and seed != 11
+    assert all(value not in raw for value in (
+        str(seed), "scenario.json", "test", "state_fingerprint", "secret", "command",
+    ))
+    assert public["commitment"] == commitment
+    good, bad = public["groups"]
+    assert good["scored"] == 1 and len(good["metrics"]) == 5
+    assert bad["failed_including_timeouts"] == 1 and bad["scored"] == 0
+    assert all(metric["mean"] is None for metric in bad["metrics"].values())

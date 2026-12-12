@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-PROTOCOL = "marketworld-decision-window-v1"
+PROTOCOL = "marketworld-decision-window-v1.1"
 
 
 def choose(request: dict[str, Any]) -> list[dict[str, Any]]:

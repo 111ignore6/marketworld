@@ -65,12 +65,12 @@ This runner is not yet an interactive external AI session, a shared-market arbit
 
 The standalone `scenarios.windows` runner owns one isolated market with one entrant and one funded quote provider. Each round advances the logical clock, dispatches due typed events, updates the seeded bounded integer midpoint, posts bid/ask lots on nonhalted instruments, exposes a participant-filtered observation, executes the entrant's ordered batch, and cancels remaining provider quotes through ordinary gateway calls. A provider cancellation of an already filled quote produces an ordinary rejected receipt. Entrant resting orders persist between rounds. The interactive policy is distinct from the two-scripted-participant reference market (quote-window-v1); no claim of realism or fairness certification.
 
-Request JSONL fields: protocol (`marketworld-decision-window-v1`), round (one-based), tick, max_actions (16), observation (existing participant observation), previous_receipts (only entrant's own prior decision receipts). The operator must keep seed, future event definitions, provider credentials/private account, manifest and durable DB outside the contestant's access. The transport itself does not sandbox local processes. No credentials are sent.
+Request JSONL fields: protocol (`marketworld-decision-window-v1.1`), round (one-based), tick, max_actions (16), observation (existing participant observation), previous_receipts (only entrant's own prior decision receipts). The operator must keep seed, future event definitions, provider credentials/private account, manifest and durable DB outside the contestant's access. The transport itself does not sandbox local processes. No credentials are sent.
 
 Reply JSONL example:
 
 ```json
-{"protocol":"marketworld-decision-window-v1","round":1,"observed_revision":4,"actions":[{"kind":"submit","order_id":"my-buy","instrument_id":"ACME","side":"buy","price_ticks":10002,"quantity":1}]}
+{"protocol":"marketworld-decision-window-v1.1","round":1,"observed_revision":4,"actions":[{"kind":"submit","order_id":"my-buy","instrument_id":"ACME","side":"buy","price_ticks":10002,"quantity":1}]}
 ```
 
 Cancel uses {"kind":"cancel","order_id":"my-buy"}. Empty actions means hold. The exact current round/revision must match; strict schema, integer bounds, action count and 65,536-character reply limit are enforced before any entrant actions in the batch. Entrant order IDs are mapped to the reserved entrant namespace; original gateway semantics apply, including durable rejections and existing order-ID uniqueness. Action IDs are deterministic round/slot keys. No new database tables or duplicated raw request transcript; durable actions record actual commands and receipts. Batch execution is sequential, not all-or-nothing. A malformed response aborts without executing its entrant actions, retaining the partial committed DB and manifest; no success report is published. Unrecoverable storage failure also aborts. At completion verify full chain and restart-equivalent state, report independent metrics or explicit undefined-evaluation error. Final previous receipts appear in the private final report.
@@ -117,3 +117,39 @@ Each trial samples the coordinator process RSS/working set and workspace file le
 A cooperative exclusive .operator-lock directory prevents concurrent batch operators. On hard termination it can remain; remove only after verifying prior operator/agent descendants are stopped. No automatic stale-lock break. Private trusted workspace required; fingerprints are not signatures, actual model/binary/dependency/environment versions are not pinned by the plan hash, and OS isolation remains external. Old batches lacking a catalog do not silently migrate. batch_status CLI reports pending, started_without_result, and each terminal state without writing files or executing agents; concurrent reads are not a globally consistent snapshot.
 
 Case comparisons in evaluation/comparison.py require identical seed matrices and scenario/manifest/information/time budget for each seed. Finite verified equity-v1 metrics only. Rank each independent metric by arithmetic mean across the common seeds only if every entrant has every seed scored, respecting direction and exact competition ties. Incomplete cohorts suppress all rankings, preserve coverage, and report signed favorable paired differences and win/tie/loss counts on jointly scored seeds only, with planned and actual pair counts. No composite, cross-case aggregation, missing-score imputation or statistical inference. These are descriptive case comparisons, not an official cross-batch leaderboard. Tests cover interrupted trial, no retries, repeated resume, lock, changed scenario, world-report mismatch, status and ranking direction/ties/coverage.
+
+## Private seed splits
+
+JSONL v1.1 and v2.1 replace v1 and v2. Update the echoed protocol and
+start a new workspace. Trade receipts expose the entrant's side and local
+order ID only. Rejections use a generic message. V2.1 reports fill counts
+and sends private fills separately. The operator retains complete evidence.
+Bare `python` selects the coordinator interpreter. Use an absolute executable
+path for a separate environment.
+
+From the repository root in PowerShell, with the package installed, use a
+fresh operator-only directory. The sample agents are trusted.
+
+```powershell
+$private = Join-Path $env:TEMP ([guid]::NewGuid())
+$hash = python -m marketworld.scenarios.holdout --base examples --private $private --prepare examples/batch-plan.json
+if ($LASTEXITCODE) { throw "Preparation failed" }
+$hash
+```
+
+Record the printed SHA-256 digest before starting. The plan includes fresh
+256-bit seeds shared across entrants, excluding public template and manifest
+seeds. The digest binds the plan, resolved seeded manifests, information
+schedules and protocol. Archive the exact inputs and agent builds privately.
+The digest does not bind executable contents or environment values.
+
+```powershell
+python -m marketworld.scenarios.holdout --base examples --private $private --run $hash
+```
+
+Only the successful command's JSON output is designed for publication.
+Use public entrant IDs. Failed trials have no invented score and cause
+a nonzero exit. Keep stderr, plans, trial reports, databases and credentials
+private. Small cohorts may reveal individual scores. This holds out seeds
+only. For untrusted entrants use an isolated host with a JSONL relay and
+restrict filesystem and network access before running any private trials.

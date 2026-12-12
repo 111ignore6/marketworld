@@ -346,3 +346,14 @@ V14 筛查和认证任务显式开启。历史百万级失败仍计入项目状�
 原 SQLite 文件 SHA-256 不变。损坏测试副本后评估请求返回 409。资源限制是轮询采样，
 未测到的瞬时峰值和已退出子进程的 CPU 消耗可能遗漏。实验恢复会重新执行配置的命令，
 进程内部状态能否续跑取决于具体 worker。
+
+## 2026-12-12 — Windows private seed split
+
+Two example plans × two paired entrants × two seeds. The initial eight
+trials failed with DecisionProcessError before scoring. Windows resolved
+python to the base installation outside the virtual environment. Pinning
+the bare python command to the running interpreter gave 8/8 scored in fresh
+directories, with recovery verified. Each attempt generated fresh seeds.
+These are functional checks, not paired performance measurements.
+Targeted batch, SDK, window and API tests passed (44). No private inputs
+or trial evidence are published.

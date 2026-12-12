@@ -61,6 +61,15 @@ def test_entrant_sees_only_own_observation_and_durable_receipts(tmp_path: Path) 
     assert len(receipts) == 2
     assert receipts[0]["accepted"] is True
     assert receipts[1]["accepted"] is False
+    assert receipts[1]["error_message"] == "Action was rejected"
+    trade = receipts[0]["trades"][0]
+    assert set(trade) == {
+        "order_id", "side", "trade_id", "instrument_id", "price_ticks", "quantity", "executed_at",
+    }
+    assert trade["order_id"] == "buy-one"
+    assert trade["side"] == "buy"
+    assert "window-provider" not in json.dumps(requests)
+    assert "entrant:" not in json.dumps(requests)
     assert all(receipt["participant_id"] == "entrant" for receipt in receipts)
     assert requests[2]["previous_receipts"] == []
     store = SQLiteStore(tmp_path / "run" / "market.sqlite3")

@@ -27,6 +27,7 @@ from marketworld.api.local_control import (
     create_local_control_router,
 )
 from marketworld.api.local_run_backend import LocalRunBackend
+from marketworld.api.receipts import participant_receipt
 from marketworld.api.request_observations import (
     BoundedObservationWriter,
     RequestObservationMiddleware,
@@ -41,7 +42,6 @@ from marketworld.api.schemas import (
     HealthResponse,
     OperatorStateResponse,
     OperatorStatusResponse,
-    ParticipantTradeView,
     ProtocolResponse,
     SealResponse,
 )
@@ -55,7 +55,6 @@ from marketworld.control.api import build_control_router
 from marketworld.control.registry import RunRegistry
 from marketworld.market.models import Side
 from marketworld.participants.service import (
-    ActionReceipt,
     AuthenticationError,
     AuthorizationError,
     FillFeedUnavailableError,
@@ -119,7 +118,6 @@ _ERROR_DESCRIPTIONS = {
     429: "The bounded action admission queue is full; the request was not executed.",
     503: "The service cannot safely serve this request until operator recovery.",
 }
-_REJECTED_ACTION_MESSAGE = "Action was rejected"
 _INVALID_ACTION_DETAIL = "Invalid action"
 
 
@@ -144,54 +142,6 @@ def _default_error_code(status_code: int) -> ErrorCode:
         503: "service_unavailable",
     }
     return codes.get(status_code, "http_error")
-
-
-def _participant_receipt(receipt: ActionReceipt) -> ActionReceiptResponse:
-    """Remove counterparty identifiers from the public receipt representation."""
-    participant_id = receipt.participant_id
-    trades: list[ParticipantTradeView] = []
-    for trade in receipt.trades:
-        is_buyer = trade.buyer_id == participant_id
-        is_seller = trade.seller_id == participant_id
-        if not is_buyer and not is_seller:
-            raise StorageError("action receipt trade does not belong to its participant")
-        if is_buyer:
-            trades.append(ParticipantTradeView(
-                trade_id=trade.trade_id,
-                instrument_id=trade.instrument_id,
-                side=Side.BUY,
-                order_id=trade.buy_order_id,
-                price_ticks=trade.price_ticks,
-                quantity=trade.quantity,
-                executed_at=trade.executed_at,
-            ))
-        if is_seller:
-            trades.append(ParticipantTradeView(
-                trade_id=trade.trade_id,
-                instrument_id=trade.instrument_id,
-                side=Side.SELL,
-                order_id=trade.sell_order_id,
-                price_ticks=trade.price_ticks,
-                quantity=trade.quantity,
-                executed_at=trade.executed_at,
-            ))
-    return ActionReceiptResponse(
-        action_id=receipt.action_id,
-        run_id=receipt.run_id,
-        participant_id=receipt.participant_id,
-        action_type=receipt.action_type,
-        accepted=receipt.accepted,
-        accepted_tick=receipt.accepted_tick,
-        market_revision=receipt.market_revision,
-        trades=trades,
-        cancelled_order_id=receipt.cancelled_order_id,
-        remaining_quantity=receipt.remaining_quantity,
-        released_cash_minor=receipt.released_cash_minor,
-        error_code=receipt.error_code,
-        error_message=(
-            receipt.error_message if receipt.accepted else _REJECTED_ACTION_MESSAGE
-        ),
-    )
 
 
 def create_app(
@@ -541,7 +491,7 @@ def create_app(
                     body.quantity,
                     body.expected_revision,
                 )
-            return _participant_receipt(receipt)
+            return participant_receipt(receipt)
         except AuthenticationError as exc:
             raise ApiHTTPException(
                 401, "participant_authentication_failed", str(exc),
@@ -607,7 +557,7 @@ def create_app(
                     selected.cancel_order,
                     principal, idempotency_key, order_id, body.expected_revision
                 )
-            return _participant_receipt(receipt)
+            return participant_receipt(receipt)
         except AuthenticationError as exc:
             raise ApiHTTPException(
                 401, "participant_authentication_failed", str(exc),
@@ -634,7 +584,7 @@ def create_app(
         principal: Annotated[ParticipantPrincipal, Depends(principal_for_run)],
     ) -> ActionReceiptResponse:
         try:
-            return _participant_receipt(gateway().receipt(principal, action_id))
+            return participant_receipt(gateway().receipt(principal, action_id))
         except AuthorizationError as exc:
             raise ApiHTTPException(403, "participant_scope_denied", str(exc)) from exc
         except ReceiptNotFoundError as exc:

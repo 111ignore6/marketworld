@@ -14,6 +14,7 @@ from typing import Annotated, Any, Literal, TextIO
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from marketworld.api.receipts import participant_receipt
 from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.evaluation.metrics import EvaluationInputError
 from marketworld.market.models import Side
@@ -29,8 +30,8 @@ from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.scenarios.reference import load_manifest
 from marketworld.storage.sqlite import SQLiteStore
 
-PROTOCOL = "marketworld-decision-window-v1"
-PROTOCOL_V2 = "marketworld-decision-window-v2"
+PROTOCOL = "marketworld-decision-window-v1.1"
+PROTOCOL_V2 = "marketworld-decision-window-v2.1"
 ENTRANT = "entrant"
 PROVIDER = "window-provider"
 MAX_ACTIONS = 16
@@ -60,7 +61,7 @@ WindowAction = Annotated[Submit | Cancel, Field(discriminator="kind")]
 
 
 class Decision(WindowModel):
-    protocol: Literal["marketworld-decision-window-v1", "marketworld-decision-window-v2"]
+    protocol: Literal["marketworld-decision-window-v1.1", "marketworld-decision-window-v2.1"]
     round: Annotated[int, Field(gt=0)]
     observed_revision: Annotated[int, Field(ge=0)]
     actions: Annotated[tuple[WindowAction, ...], Field(max_length=MAX_ACTIONS)]
@@ -70,8 +71,14 @@ DecisionProvider = Callable[[dict[str, Any]], str]
 
 
 def _public_receipt(receipt: ActionReceipt) -> dict[str, Any]:
-    # Only the entrant's own receipts are sent, never background credentials.
-    return asdict(receipt)
+    if receipt.participant_id != ENTRANT:
+        raise ValueError("unexpected participant in decision receipt")
+    view = participant_receipt(receipt).model_dump(mode="json")
+    for fill in view["trades"]:
+        fill["order_id"] = fill["order_id"].removeprefix("entrant:")
+    if view["cancelled_order_id"] is not None:
+        view["cancelled_order_id"] = view["cancelled_order_id"].removeprefix("entrant:")
+    return view
 
 
 def run_windows(

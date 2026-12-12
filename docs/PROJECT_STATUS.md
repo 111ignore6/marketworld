@@ -3,6 +3,11 @@
 **Updated:** 2026-12-12 (Asia/Shanghai)
 **Integration branch:** `work/product-integration`
 
+The [private seed workflow](scenario-events.md#private-seed-splits) locks the
+batch before execution. Windows scored all eight example trials after fixing
+interpreter selection. This covers trusted subprocesses only. Independent
+external participant acceptance and OS isolation remain open.
+
 The [compact backend recovery update](COMPACT-BACKEND-INTEGRATION.md) covers
 order-history fingerprints and restoring compact books. Five small V14
 workloads passed independent recovery on Windows. The million-action memory
