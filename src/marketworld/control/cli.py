@@ -1,0 +1,337 @@
+"""Command-line access to the multi-run control plane.
+
+The CLI is a thin shell over :mod:`marketworld.control`. Every command prints
+JSON so scripts and the future local UI can consume the same shapes the HTTP
+router returns, and no command needs to import the market or storage engine.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+from marketworld.control.artifacts import ArtifactError, ArtifactManager
+from marketworld.control.isolation import free_bytes
+from marketworld.control.registry import (
+    ACTIONS,
+    ControlError,
+    RunRecord,
+    RunRegistry,
+    RunState,
+)
+from marketworld.control.worker import Supervisor, WorkerError, WorkerSpec
+
+DEFAULT_ROOT_ENV: str = "MARKETWORLD_CONTROL_ROOT"
+DEFAULT_ROOT: str = ".marketworld-control"
+
+
+def _record_payload(record: RunRecord) -> dict[str, Any]:
+    return {
+        "run_id": record.run_id,
+        "request_id": record.request_id,
+        "label": record.label,
+        "seed": record.seed,
+        "state": record.state.value,
+        "config": record.config,
+        "config_fingerprint": record.config_fingerprint,
+        "workspace": record.workspace,
+        "owner_pid": record.owner_pid,
+        "created_at": record.created_at,
+        "updated_at": record.updated_at,
+        "started_at": record.started_at,
+        "finished_at": record.finished_at,
+        "heartbeat_at": record.heartbeat_at,
+        "failure_code": record.failure_code,
+    }
+
+
+def _load_config(document: str | None, path: str | None) -> dict[str, Any]:
+    if document is not None and path is not None:
+        raise SystemExit("pass either --config or --config-file, not both")
+    raw = document
+    if path is not None:
+        raw = Path(path).read_text(encoding="utf-8")
+    if raw is None:
+        return {}
+    payload = json.loads(raw)
+    if not isinstance(payload, dict):
+        raise SystemExit("run configuration must be a JSON object")
+    return payload
+
+
+def _worker_spec(command: str | None) -> Callable[[RunRecord], WorkerSpec]:
+    """Resolve the command for each run: per-run config first, then --worker-command.
+
+    Without either, the run fails on its own with ``worker_spec_invalid`` instead of
+    the supervisor refusing to start, so one misconfigured run cannot block the rest.
+    """
+    parts: tuple[str, ...] | None = None
+    if command is not None:
+        parts = tuple(shlex.split(command, posix=os.name != "nt"))
+        if not parts:
+            raise SystemExit("--worker-command must contain at least one token")
+
+    def spec_for(record: RunRecord) -> WorkerSpec:
+        configured = record.config.get("command")
+        if (
+            isinstance(configured, list) and configured
+            and all(isinstance(item, str) for item in configured)
+        ):
+            return WorkerSpec(command=tuple(configured))
+        if parts is None:
+            raise WorkerError(
+                f"run {record.run_id} has no command; "
+                "set config.command or pass --worker-command"
+            )
+        return WorkerSpec(command=parts)
+
+    return spec_for
+
+
+def _prune(registry: RunRegistry, *, older_than_seconds: float, apply: bool) -> int:
+    artifacts = ArtifactManager(registry)
+    candidates = artifacts.cleanup_candidates(older_than_seconds=older_than_seconds)
+    results: list[dict[str, Any]] = []
+    for run_id in candidates:
+        try:
+            freed = artifacts.workspace_bytes(run_id)
+        except ArtifactError:
+            freed = 0
+        if not apply:
+            results.append({"run_id": run_id, "freed_bytes": freed, "removed": False})
+            continue
+        try:
+            results.append(artifacts.prune(run_id))
+        except (ArtifactError, ControlError) as exc:
+            results.append({"run_id": run_id, "removed": False, "error": str(exc)})
+    print(json.dumps(
+        {
+            "applied": apply,
+            "older_than_seconds": older_than_seconds,
+            "candidates": len(candidates),
+            "freed_bytes": sum(int(item["freed_bytes"]) for item in results),
+            "runs": results,
+        },
+        sort_keys=True, indent=2, ensure_ascii=False,
+    ))
+    return 0
+
+
+def _status_payload(
+    registry: RunRegistry,
+    root: Path,
+    *,
+    stale_seconds: float,
+    retention_seconds: float,
+) -> dict[str, Any]:
+    counts = registry.counts()
+    active = [
+        _record_payload(record)
+        for state in (RunState.RUNNING, RunState.PAUSED, RunState.INTERRUPTED)
+        for record in registry.list_runs(states=frozenset({state}), limit=200)
+    ]
+    try:
+        audit: dict[str, Any] = registry.audit_summary()
+    except ControlError as exc:
+        audit = {"intact": False, "error": str(exc)}
+    try:
+        free = free_bytes(root)
+    except OSError:
+        free = 0
+    return {
+        "root": str(root),
+        "counts": counts,
+        "active": active,
+        "audit": audit,
+        "free_bytes": free,
+        "stale_candidates": [
+            record.run_id for record in registry.stale_runs(stale_after_seconds=stale_seconds)
+        ],
+        "cleanup_candidates": ArtifactManager(registry).cleanup_candidates(
+            older_than_seconds=retention_seconds,
+        ),
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="marketworld-control",
+        description="Register, supervise and archive independent MarketWorld runs.",
+    )
+    parser.add_argument(
+        "--root",
+        default=os.environ.get(DEFAULT_ROOT_ENV, DEFAULT_ROOT),
+        help=f"control-plane data directory (default: ${DEFAULT_ROOT_ENV} or {DEFAULT_ROOT})",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    create = sub.add_parser("create", help="register a run")
+    create.add_argument("--request-id", required=True)
+    create.add_argument("--label")
+    create.add_argument("--seed", type=int)
+    create.add_argument("--config", help="JSON object")
+    create.add_argument("--config-file", help="path to a JSON object")
+
+    listing = sub.add_parser("list", help="list registered runs")
+    listing.add_argument("--state", action="append", choices=[state.value for state in RunState])
+    listing.add_argument("--limit", type=int, default=100)
+
+    show = sub.add_parser("show", help="print one run")
+    show.add_argument("run_id")
+
+    act = sub.add_parser("act", help="apply one lifecycle action")
+    act.add_argument("run_id")
+    act.add_argument("action", choices=list(ACTIONS))
+
+    events = sub.add_parser("events", help="print the run event log")
+    events.add_argument("run_id")
+
+    artifacts = sub.add_parser("artifacts", help="collect, show or verify run artifacts")
+    artifacts.add_argument("run_id")
+    artifacts.add_argument("--collect", action="store_true")
+    artifacts.add_argument("--verify", action="store_true")
+
+    prune = sub.add_parser("prune", help="delete old finished workspaces")
+    prune.add_argument("--older-than-seconds", type=float, default=30 * 24 * 3600.0)
+    prune.add_argument(
+        "--apply", action="store_true",
+        help="delete the candidates (default: list them only)",
+    )
+
+    status = sub.add_parser("status", help="summarise the control root")
+    status.add_argument("--stale-seconds", type=float, default=300.0)
+    status.add_argument("--retention-seconds", type=float, default=30 * 24 * 3600.0)
+
+    audit = sub.add_parser("audit", help="verify the append-only audit chain")
+    audit.add_argument("--show-chain", action="store_true", help="include the event chain")
+
+    supervise = sub.add_parser("supervise", help="run queued experiments")
+    supervise.add_argument("--max-parallel", type=int, default=1)
+    supervise.add_argument(
+        "--worker-command", dest="worker_command",
+        help="worker command used when a run config has none",
+    )
+    supervise.add_argument("--until-idle", action="store_true", help="exit when the queue drains")
+    supervise.add_argument("--timeout", type=float, default=600.0)
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    arguments = build_parser().parse_args(argv)
+    root = Path(arguments.root)
+    try:
+        with RunRegistry(root) as registry:
+            return _dispatch(arguments, registry, root)
+    except (ControlError, ArtifactError, WorkerError) as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 2
+
+
+def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) -> int:
+    if arguments.command == "create":
+        record = registry.create(
+            request_id=arguments.request_id,
+            config=_load_config(arguments.config, arguments.config_file),
+            label=arguments.label,
+            seed=arguments.seed,
+        )
+        print(json.dumps(_record_payload(record), sort_keys=True, indent=2, ensure_ascii=False))
+        return 0
+
+    if arguments.command == "list":
+        states = None if not arguments.state else frozenset(RunState(s) for s in arguments.state)
+        records = registry.list_runs(states=states, limit=arguments.limit)
+        print(json.dumps(
+            [_record_payload(record) for record in records],
+            sort_keys=True, indent=2, ensure_ascii=False,
+        ))
+        return 0
+
+    if arguments.command == "show":
+        print(json.dumps(
+            _record_payload(registry.get(arguments.run_id)),
+            sort_keys=True, indent=2, ensure_ascii=False,
+        ))
+        return 0
+
+    if arguments.command == "act":
+        record = registry.transition(arguments.run_id, arguments.action)
+        print(json.dumps(_record_payload(record), sort_keys=True, indent=2, ensure_ascii=False))
+        return 0
+
+    if arguments.command == "events":
+        events = registry.events(arguments.run_id)
+        print(json.dumps(
+            [
+                {"sequence": event.sequence, "kind": event.kind, "at": event.at,
+                 "detail": event.detail}
+                for event in events
+            ],
+            sort_keys=True, indent=2, ensure_ascii=False,
+        ))
+        return 0
+
+    if arguments.command == "artifacts":
+        manager = ArtifactManager(registry)
+        if arguments.collect:
+            manifest = manager.collect(arguments.run_id)
+        else:
+            manifest = manager.read_manifest(arguments.run_id)
+        payload: dict[str, Any] = dict(manifest)
+        if arguments.verify:
+            payload["problems"] = manager.verify(arguments.run_id)
+        print(json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False))
+        return 0
+
+    if arguments.command == "prune":
+        return _prune(
+            registry, older_than_seconds=arguments.older_than_seconds,
+            apply=arguments.apply,
+        )
+
+    if arguments.command == "status":
+        print(json.dumps(
+            _status_payload(
+                registry, root,
+                stale_seconds=arguments.stale_seconds,
+                retention_seconds=arguments.retention_seconds,
+            ),
+            sort_keys=True, indent=2, ensure_ascii=False,
+        ))
+        return 0
+
+    if arguments.command == "audit":
+        try:
+            summary = registry.audit_summary()
+        except ControlError as exc:
+            print(json.dumps({"intact": False, "error": str(exc)}, ensure_ascii=False))
+            return 2
+        print(json.dumps(summary, sort_keys=True, indent=2, ensure_ascii=False))
+        return 0
+
+    if arguments.command == "supervise":
+        spec_for = _worker_spec(arguments.worker_command)
+        supervisor = Supervisor(registry, spec_for=spec_for, max_parallel=arguments.max_parallel)
+        try:
+            if arguments.until_idle:
+                drained = supervisor.run_until_idle(max_seconds=arguments.timeout)
+            else:
+                supervisor.tick()
+                drained = False
+        finally:
+            supervisor.shutdown()
+        print(json.dumps({"drained": bool(drained), "counts": registry.counts()}, sort_keys=True))
+        return 0
+
+    raise SystemExit(f"unsupported command: {arguments.command}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
