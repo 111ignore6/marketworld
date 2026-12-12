@@ -429,3 +429,48 @@ is suspended. Job Object teardown removed the worker, stale recovery marked
 the run interrupted and audit validation succeeded. The 130 control tests
 passed locally. Relaunch starts a new command and does not reconstruct a
 worker instruction pointer.
+
+## 2026-12-12 — Thirty-session V10 HTTP measurement
+
+Local Windows 10 19045, i5-13500H, CPython 3.14.4 portable interpreter,
+system-only PATH. Fixed scenario SHA-256
+`63d0a9e842a6381daccb85fa26aad657430e9aad480a8c93138a3dc915c1c813`.
+Two serial runs, one measurement per build. Both processed 480 decisions
+per participant on two instruments with 3,840 verified action receipts,
+960 trades and 1,920 private fills. Timing includes HTTP, storage, both
+snapshots, service restart and independent recovery. One final sampling
+interval follows 7,200 active minutes. No model inference or overnight events.
+
+| Measurement | Before (5aef7b3 engine) | After (ca21893 engine) |
+| --- | ---: | ---: |
+| Wall seconds | 981.094 | 228.002 |
+| Peak sampled working set, bytes | 1,916,817,408 | 286,199,808 |
+| Process high water, bytes | unavailable | 286,203,904 |
+| Peak sampled workspace, bytes | 10,495,851 | 10,504,917 |
+| Samples at 500 ms nominal interval | 1,857 | 467 |
+
+Local HTTP now avoids constructing TLS contexts and proxy handlers on each
+call. HTTPS verification remains enabled. Both SDK and operator reject
+redirects. Observed wall time ratio 4.30x. Other integration changes and
+concurrent local test activity prevent attributing the exact ratio to one
+change. Workspace sampling can miss transients. The before run exceeded
+the 1 GB memory budget. The after run meets this workload's hour and memory
+targets. This is separate from million-action certification.
+
+Both runs had identical deterministic result SHA-256
+`a75d16e3f0a53226fac3905a72247f5aab2a1bf33b643bc28a8cd9ed449ab093`
+and state fingerprint
+`d7d1bab22749dcb19748730176c59646b989b9e305d6de7c7c6dfe384ec0d78b`.
+Read-only replay of each database independently checked five metrics from
+482 observations per participant using decimal arithmetic. The eight saved
+holdout trials passed the same cross-check. Database hashes were unchanged.
+
+Reproduce with the [portable instructions](windows-portable.md) or
+`python -m marketworld.benchmarks.thirty_sessions --scenario scenarios/thirty-sessions-15m-v1.json --workdir scratch/month-new`.
+Read measurement.json and world/evidence-summary.json. CPU seconds in the
+stage profile cover the calling thread only.
+
+[Quality run 48931152758](https://github.com/111ignore6/marketworld/actions/runs/48931152758)
+passed on both platforms at 0296e56, including the hosted Windows
+portable smoke. The hosted machine has Python installed. The local Windows
+Home machine does not provide Windows Sandbox.

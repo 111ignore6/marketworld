@@ -61,6 +61,8 @@ def build(output: Path, offline: bool) -> None:
                     f'@echo off\r\n"%~dp0runtime\\python.exe" -IB -m marketworld.{module} %*\r\n'
                     "exit /b %errorlevel%\r\n",
                 )
+            scenario = "thirty-sessions-15m-v1.json"
+            archive.write(ROOT / "scenarios" / scenario, scenario)
             archive.write(ROOT / "docs/windows-portable.md", "START.md")
     with output.open("rb") as stream:
         print(hashlib.file_digest(stream, "sha256").hexdigest(), output)

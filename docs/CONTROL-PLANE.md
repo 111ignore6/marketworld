@@ -292,6 +292,14 @@ workspace. Set `result_database` to the relative path in the example for a
 worker running `marketworld demo --output output`. The evaluator ignores
 worker-provided score files. An incomplete or invalid database returns HTTP 409.
 
+The evaluator checks the five ratios separately from integer equity samples
+using 50-digit decimal arithmetic and online population variance. Timing,
+counts and endpoints must match exactly. Ratios use a relative tolerance
+of 1e-12 and an absolute tolerance of 2e-16 for floating-point rounding.
+The same check runs on JSONL world replay. This validates the scoring
+formulas against recovered samples, without independently reconstructing
+the matching engine or the equity valuation rules.
+
 ## 9. Current limits
 
 - Single operator, single machine. `build_control_router(operator_token=...)` can require

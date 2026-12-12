@@ -178,3 +178,8 @@ The Windows supervisor now owns its worker tree via Job Objects. Local
 forced exit while paused passed interruption and audit checks. The separate
 compact ledger restoration candidate reduces traced allocations and retains
 a measured recovery slowdown. See [baseline](NEXT_STAGE_BASELINE.md).
+
+The [30-session V10 measurement](NEXT_STAGE_BASELINE.md#2026-12-12--thirty-session-v10-http-measurement)
+took 228 seconds for a two-agent synthetic market including recovery.
+Production throughput, external model latency and the million-action
+storage gates remain separate questions.

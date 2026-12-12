@@ -68,3 +68,30 @@ def test_rejects_return_after_zero_equity() -> None:
         evaluate_equity_curve(
             [EquityPoint(0, 100), EquityPoint(1, 0), EquityPoint(2, 10)]
         )
+
+
+@pytest.mark.parametrize("field", [
+    "total_return", "maximum_drawdown", "period_volatility",
+    "downside_deviation", "positive_period_ratio", "period_count",
+])
+def test_decimal_audit_detects_individual_score_changes(field: str) -> None:
+    from dataclasses import replace
+
+    from marketworld.evaluation.audit import audit_metrics
+
+    points = [EquityPoint(i * 15, n) for i, n in enumerate((100, 130, 95, 101, 0))]
+    score = evaluate_equity_curve(points)
+    audit_metrics(points, score)
+    with pytest.raises(ValueError, match="differs|metadata"):
+        audit_metrics(points, replace(score, **{field: getattr(score, field) + 1}))
+
+
+def test_decimal_audit_rejects_invalid_grids_and_undefined_returns() -> None:
+    from marketworld.evaluation.audit import audit_metrics
+
+    points = [EquityPoint(i, n) for i, n in enumerate((100, 90, 120))]
+    score = evaluate_equity_curve(points)
+    with pytest.raises(ValueError, match="grid"):
+        audit_metrics([*points[:2], EquityPoint(4, 120)], score)
+    with pytest.raises(ValueError, match="undefined"):
+        audit_metrics([points[0], EquityPoint(1, 0), points[2]], score)

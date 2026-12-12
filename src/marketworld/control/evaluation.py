@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from marketworld.control.artifacts import ArtifactError, ArtifactManager
 from marketworld.control.registry import ControlError, RunRegistry, RunState
+from marketworld.evaluation.audit import audit_metrics
 from marketworld.evaluation.metrics import EvaluationResult
 from marketworld.participants.service import RunManager
 from marketworld.runs.experiment import RunStatus
@@ -55,6 +56,8 @@ def evaluate_run(registry: RunRegistry, run_id: str) -> RunEvaluation:
                 participant: run.evaluate_participant(participant)
                 for participant in sorted(run._participant_ids)
             }
+            for participant, score in metrics.items():
+                audit_metrics([s.point for s in run.equity_samples(participant)], score)
             if not metrics:
                 raise EvaluationUnavailable("no participants to evaluate")
             return RunEvaluation(

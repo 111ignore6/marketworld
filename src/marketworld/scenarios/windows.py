@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from marketworld.api.receipts import participant_receipt
 from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.evaluation.audit import audit_metrics
 from marketworld.evaluation.metrics import EvaluationInputError
 from marketworld.market.models import Side
 from marketworld.participants.service import ActionReceipt, RunManager
@@ -98,7 +99,9 @@ def replay_scores(
             raise ValueError("saved world does not match the completed scenario")
         fingerprint = _state_fingerprint(recovered.export_state(include_journal=False))
         try:
-            return fingerprint, asdict(recovered.evaluate_participant(ENTRANT)), None
+            metrics = recovered.evaluate_participant(ENTRANT)
+            audit_metrics([s.point for s in recovered.equity_samples(ENTRANT)], metrics)
+            return fingerprint, asdict(metrics), None
         except EvaluationInputError as exc:
             return fingerprint, None, str(exc)
 
