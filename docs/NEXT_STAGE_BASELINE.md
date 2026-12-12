@@ -587,3 +587,15 @@ are unchanged. Local targeted tests passed 136/136. The replacement
 [Windows screen](https://github.com/111ignore6/marketworld/actions/runs/48988017560)
 is required before a new paired pilot. Results from different sources cannot
 be combined into a single matrix.
+
+## 2026-12-13 — Verified offline copy and projection regression
+
+The CLI copied all nine files of the saved 30-session world into a fresh
+backup and restored to a separate path. Both verified at sequence 4,326,
+tick 7,215 and state fingerprint
+`d7d1bab22749dcb19748730176c59646b989b9e305d6de7c7c6dfe384ec0d78b`.
+A wrong external digest, altered agent log, live sidecar, invalid database,
+nested output or existing target failed without publishing a new result.
+The 38 million certification tests include a reconstruction of the two
+independent gates in failed run 48976024604. Verified alternate checkpoint
+encoding cannot clear the workspace failure or a changed source.

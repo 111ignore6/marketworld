@@ -1332,3 +1332,33 @@ def test_the_reference_is_reported_apart_from_the_candidates() -> None:
     assert "generate-v8" not in separation["candidate_stage_names"]
     assert separation["candidate_retained_file_family_bytes"]["v14-lab"] == 90_415_104
     assert separation["workspace_peak_bytes"] == 1_031_000_000
+
+
+@pytest.mark.parametrize("unchanged,semantic,expected", [
+    (True, True, True), (False, True, False), (True, False, False),
+])
+def test_long_matched_projection_keeps_source_check_and_workspace_failure(
+    unchanged: bool, semantic: bool, expected: bool,
+) -> None:
+    # Reproduce the independent failures in Windows batch 48976024604.
+    report = _report(
+        workload="matched", identifiers="long", codec="zstd-5",
+        platform="Windows", repetition=1,
+    )
+    stages = report["stages"]
+    stages["online-v14-default"]["sampled_workspace_peak_bytes"] = 1_031_210_251
+    verify = stages["verify-v14-lab"]["result"]
+    verify["source_bytes_unchanged"] = unchanged
+    verify["arms"]["v14"].update(
+        source_head_hash="different-checkpoint-head",
+        exact_raw_evidence_match=False,
+        exact_semantic_evidence_match=semantic,
+    )
+    stages["online-v14-lab"]["result"]["source_head_hash"] = "different-checkpoint-head"
+    gates = _projection_from_stages(report)["gates"]
+    assert gates["same_v8_head_and_state"] is expected
+    assert gates["v14-lab_source_unchanged"] is unchanged
+    assert gates["sampled_workspace_peak_le_1gb"] is False
+    assert gates["v14-default_sampled_workspace_le_1gb"] is False
+    stages["verify-v14-default"]["result"]["arms"]["v14"]["source_head_hash"] = "wrong"
+    assert not _projection_from_stages(report)["gates"]["same_v8_head_and_state"]

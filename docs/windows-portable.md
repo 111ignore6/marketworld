@@ -16,9 +16,35 @@ Expect a zero exit code after each command, positive fills and recovery_verified
 set to true. On failure inspect failure.json in the trial folder if present.
 Use another new name for each attempt. Keep the entire data folder private.
 
-After all writers and services stop, copy the complete trial directory to a
-separate backup location. Restore to a new folder and repeat verify against
-its database before use. Never replace an active workspace.
+## Back up and restore one trial
+
+Stop all writers and services. Keep the trial directory private and unchanged
+until backup finishes. Choose a fresh backup directory outside the trial.
+For disaster recovery choose a separate physical device.
+
+```powershell
+$archive = Join-Path $data "backup-01"
+$receipt = .\marketworld.cmd backup --source "$data\demo-01" --output $archive
+if ($LASTEXITCODE) { throw "Backup failed" }
+$digest = ($receipt | ConvertFrom-Json).index_sha256
+$digest
+```
+
+Keep the printed digest separately from the backup. Supply that original
+value as $digest when restoring into a new directory.
+
+```powershell
+.\marketworld.cmd restore --source $archive --output "$data\restored-01" --index-sha256 $digest
+if ($LASTEXITCODE) { throw "Restore failed" }
+.\marketworld.cmd verify --database "$data\restored-01\market.sqlite3"
+```
+
+Both operations check file contents and independently recover the staged
+database before publishing. Existing targets, linked entries and SQLite
+sidecars are rejected. Never remove a WAL manually. Use a clean shutdown.
+The backup covers one workspace including reports and agent logs. It does
+not include the control registry, host permissions or external credentials.
+Protect backups as sensitive data. The checksum provides no encryption.
 
 ## Optional longer workload
 

@@ -18,8 +18,11 @@ try {
     if ($report.fills -le 0 -or $report.recovery_verified -ne $true) {
         throw 'Missing fills or recovery proof'
     }
-    Copy-Item -Recurse -LiteralPath "$data\trial" -Destination "$root\backup"
-    Copy-Item -Recurse -LiteralPath "$root\backup" -Destination "$data\restored"
+    $backup = & "$app\marketworld.cmd" backup --source "$data\trial" --output "$root\backup"
+    if ($LASTEXITCODE) { throw 'Backup failed' }
+    $digest = ($backup | ConvertFrom-Json).index_sha256
+    & "$app\marketworld.cmd" restore --source "$root\backup" --output "$data\restored" --index-sha256 $digest
+    if ($LASTEXITCODE) { throw 'Restore failed' }
     $result = & "$app\marketworld.cmd" verify --database "$data\restored\market.sqlite3"
     if ($LASTEXITCODE -or ($result | ConvertFrom-Json).recovery.verified -ne $true) {
         throw 'Restore verification failed'

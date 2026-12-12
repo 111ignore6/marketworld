@@ -80,3 +80,55 @@ def test_v10_schema_fence(tmp_path: Path) -> None:
         with open_group_writer(path, RUN, required_version=10):
             pytest.fail("V9 must not enter V10 writer")
     assert recover_hybrid(path) == before
+
+
+def test_offline_workspace_roundtrip_and_corruption(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from shutil import copyfile
+
+    path, _, _ = candidate(tmp_path)
+    source = tmp_path / "source"
+    source.mkdir()
+    copyfile(path, source / "market.sqlite3")
+    (source / "agents").mkdir()
+    (source / "agents/a.jsonl").write_bytes(b"test")
+    (source / "empty").mkdir()
+    archive, restored = tmp_path / "backup", tmp_path / "restored"
+    main(["backup", "--source", str(source), "--output", str(archive)])
+    backup = json.loads(capsys.readouterr().out)
+    args = ["restore", "--source", str(archive), "--output", str(restored)]
+    with pytest.raises(SystemExit):
+        main([*args, "--index-sha256", "wrong"])
+    assert not restored.exists()
+    capsys.readouterr()
+    main([*args, "--index-sha256", backup["index_sha256"]])
+    assert json.loads(capsys.readouterr().out)["recovery"] == recover_hybrid(path)
+    assert (restored / "agents/a.jsonl").read_bytes() == b"test"
+    assert (restored / "empty").is_dir()
+    with pytest.raises(SystemExit):
+        main(args)
+    assert (restored / "market.sqlite3").read_bytes() == path.read_bytes()
+    (archive / "world/agents/a.jsonl").write_bytes(b"changed")
+    with pytest.raises(SystemExit):
+        main(["restore", "--source", str(archive), "--output", str(tmp_path / "bad")])
+    assert not (tmp_path / "bad").exists()
+
+
+def test_backup_rejects_unsafe_or_inconsistent_input(tmp_path: Path) -> None:
+    from marketworld.storage.workspace_copy import copy_workspace
+
+    source, output = tmp_path / "source", tmp_path / "archive"
+    source.mkdir()
+    (source / "market.sqlite3").write_bytes(b"invalid")
+    with pytest.raises(ValueError, match="outside"):
+        copy_workspace(source, source / "copy", restore=False)
+    (source / "market.sqlite3-wal").write_bytes(b"pending")
+    with pytest.raises(ValueError, match="writers"):
+        copy_workspace(source, output, restore=False)
+    assert not output.exists()
+    (source / "market.sqlite3-wal").unlink()
+    with pytest.raises(SystemExit):
+        main(["backup", "--source", str(source), "--output", str(output)])
+    assert not output.exists()
+    assert not list(tmp_path.glob(".mw-copy-*"))

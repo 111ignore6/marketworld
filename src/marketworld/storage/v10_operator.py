@@ -98,6 +98,12 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     migrate_packed.add_argument(
         "--output", type=Path, required=True, help="new read-only V12 candidate path",
     )
+    for operation in ("backup", "restore"):
+        sub = commands.add_parser(operation, help=f"{operation} an offline V10 workspace")
+        sub.add_argument("--source", type=Path, required=True)
+        sub.add_argument("--output", type=Path, required=True)
+        if operation == "restore":
+            sub.add_argument("--index-sha256", help="check against a separately retained digest")
     for command in ("inspect", "verify", "checkpoint", "seal", "export-v8"):
         sub = commands.add_parser(command)
         sub.add_argument("--database", type=Path, required=True)
@@ -162,6 +168,13 @@ def inspect_v10(path: Path) -> dict[str, object]:
 
 def execute_v10(args: argparse.Namespace) -> dict[str, object]:
     command = args.v10_command
+    if command in ("backup", "restore"):
+        from marketworld.storage.workspace_copy import copy_workspace
+
+        return copy_workspace(
+            args.source, args.output, restore=command == "restore",
+            expected_sha256=getattr(args, "index_sha256", None),
+        )
     if command == "demo":
         from marketworld.demo import run_demo
 
