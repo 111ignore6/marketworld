@@ -667,3 +667,21 @@ and deterministic result fingerprints matched the 228 s development run.
 Reopened the database read-only and independently checked five metrics per
 participant from 482 samples each. Database hash unchanged. No inference,
 overnight simulation or claim of a causal speedup between hosts or runs.
+
+## 2026-12-13 — Windows screen 48988017560 and pause
+
+[80 observations](windows-100k-48988017560.csv) from 3626380, marker d8a28a5,
+pinned on 1f235a7. Lab cleared the space gate 40/40, default 26/40.
+All independent states, semantic comparisons and source/candidate integrity
+checks passed. Default raw evidence matched 40/40. Lab raw evidence differed
+40/40 with alternate checkpoint encoding. Lab median savings 85.139%,
+6,119.684 actions/s, group P95/P99 medians 53.349/61.757 ms, recovery
+10.336 s. Lab maximum RSS 296,701,952 bytes and sampled workspace
+106,832,363 bytes. The local archive SHA256 is
+`d39a0ec7dee03e90352b63cfa5c573a97537ff3d9cce5475d072f6afc679a701`.
+
+Windows quality 49006142239 at 516fd0a passed 1,453 tests with 47 skips
+and one warning. The packaged runtime received WSAEACCES 10013 before
+the successful demo and restore. This covers application-scoped denial.
+Certification branch quality is deferred to the Windows pilot workflow.
+No pilot was dispatched at pause.

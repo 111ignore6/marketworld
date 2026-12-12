@@ -3,6 +3,10 @@
 **Updated:** 2026-12-13 (Asia/Shanghai)
 Only Windows is in scope for P1–P5 as of 2026-12-13. Other platforms are deferred.
 
+Paused at user request after [Windows 100k](windows-100k-48988017560.csv).
+The new million pilot on 1f235a7 is pending. Recheck artifact availability
+before dispatch. Windows quality passed on product code 516fd0a.
+
 **Integration branch:** `work/product-integration`
 
 The [Windows portable ZIP](windows-portable.md) now launches verified trials via Start.cmd.
