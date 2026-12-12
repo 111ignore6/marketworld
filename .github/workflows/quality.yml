@@ -56,7 +56,7 @@ jobs:
           $archive = Join-Path $env:RUNNER_TEMP "MarketWorld.zip"
           python tools/build_windows.py --output $archive
           if ($LASTEXITCODE) { throw "Portable build failed" }
-          ./tools/test_windows.ps1 -Archive $archive
+          ./tools/test_windows.ps1 -Archive $archive -OfflineCI
       - name: Publish diagnostic run pointer
         if: always() && github.event_name == 'push'
         env:

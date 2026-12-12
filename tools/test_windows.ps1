@@ -1,4 +1,7 @@
-param([Parameter(Mandatory)][string]$Archive)
+param(
+    [Parameter(Mandatory)][string]$Archive,
+    [switch]$OfflineCI
+)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:TEMP ("MarketWorld smoke " + [guid]::NewGuid())
 $app = Join-Path $root 'app'
@@ -6,8 +9,30 @@ $data = Join-Path $root 'data'
 Expand-Archive -LiteralPath $Archive -DestinationPath $app
 $oldPath = $env:PATH
 $oldHome = $env:PYTHONHOME
+$rule = $null
 Push-Location $root
 try {
+    if ($OfflineCI) {
+        if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+            throw 'OfflineCI requires a disposable GitHub-hosted runner'
+        }
+        $runtime = (Resolve-Path -LiteralPath "$app\runtime\python.exe").Path
+        $name = "MarketWorld-smoke-$([guid]::NewGuid())"
+        $rule = New-NetFirewallRule -Name $name -DisplayName $name -Profile Any `
+            -Direction Outbound -Action Block -Program $runtime -Enabled True
+        # Documentation-only address. A timeout or routing error is not proof of denial.
+        $probe = @"
+import socket
+import sys
+with socket.socket() as s:
+    s.settimeout(2)
+    code = s.connect_ex(("192.0.2.1", 443))
+    print("Outbound denial probe:", code)
+    sys.exit(0 if code == 10013 else 1)
+"@
+        & $runtime -IB -c $probe
+        if ($LASTEXITCODE) { throw 'Expected WSAEACCES from the packaged runtime' }
+    }
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
     $env:PYTHONHOME = Join-Path $root 'missing'
     & "$app\doctor.cmd" --data-root $data
@@ -38,4 +63,5 @@ try {
     $env:PATH = $oldPath
     $env:PYTHONHOME = $oldHome
     Pop-Location
+    if ($null -ne $rule) { Remove-NetFirewallRule -Name $name }
 }
