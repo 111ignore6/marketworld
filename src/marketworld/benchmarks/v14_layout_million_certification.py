@@ -931,7 +931,10 @@ def _projection_from_stages(report: dict[str, Any]) -> dict[str, Any]:
             }
         )
         arms[name] = arm
-        verified[name] = verify_arm
+        verified[name] = {
+            **verify_arm,
+            "source_bytes_unchanged": verify_result.get("source_bytes_unchanged"),
+        }
     reductions = {
         name: 100.0 * (v8_bytes - cast_int(arm["retained_file_family_bytes"])) / v8_bytes
         for name, arm in arms.items()

@@ -1037,3 +1037,40 @@ def test_million_actions_require_all_storage_arms_before_workdir_creation(
             arm_names=("v14",),
         )
     assert not root.exists()
+
+
+def test_trade_suffix_limit_preserves_small_schedule_and_whole_groups() -> None:
+    for workload in ("matched", "multi"):
+        assert certification._seal_pair_limit(50_000, workload) == 10_000
+        cap = certification._seal_pair_limit(500_000, workload)
+        assert cap < 100_000
+        assert 2 * cap % certification.MAX_GROUP_ACTIONS == 0
+    assert certification._seal_pair_limit(1_000_000, "resting") == 200_000
+
+
+def test_lab_skip_requires_matching_v8_head_and_absent_marker(tmp_path: Path) -> None:
+    assert not certification._reference_skipped_checkpoint(tmp_path)
+    source = tmp_path / "v8.sqlite3"
+    with sqlite3.connect(source) as db:
+        db.execute("CREATE TABLE runs(run_id,head_sequence,head_hash)")
+        db.execute("CREATE TABLE timeline(run_id,event_type)")
+        db.execute("INSERT INTO runs VALUES(?,7,?)", (certification.RUN_ID, b"test"))
+    db.close()
+    reference = {
+        "head_sequence": 7, "source_head_hash": b"test".hex(),
+        "checkpoint_skipped": "state_exceeds_budget",
+    }
+    evidence = tmp_path / "generate-v8.json"
+    evidence.write_text(json.dumps({"result": reference}), encoding="utf8")
+    before = source.read_bytes()
+    assert certification._reference_skipped_checkpoint(tmp_path)
+    assert source.read_bytes() == before
+    evidence.write_text(json.dumps({"result": dict(reference, head_sequence=8)}))
+    with pytest.raises(RuntimeError, match="skip evidence"):
+        certification._reference_skipped_checkpoint(tmp_path)
+    evidence.write_text(json.dumps({"result": reference}))
+    with sqlite3.connect(source) as db:
+        db.execute("INSERT INTO timeline VALUES(?, 'checkpoint_created')", (certification.RUN_ID,))
+    db.close()
+    with pytest.raises(RuntimeError, match="skip evidence"):
+        certification._reference_skipped_checkpoint(tmp_path)
