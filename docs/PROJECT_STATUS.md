@@ -183,3 +183,9 @@ The [30-session V10 measurement](NEXT_STAGE_BASELINE.md#2026-12-12--thirty-sessi
 took 228 seconds for a two-agent synthetic market including recovery.
 Production throughput, external model latency and the million-action
 storage gates remain separate questions.
+
+The [complete Windows screen](windows-100k-48928463053.csv) met the
+space threshold in all 20 lab configurations. The raw chain head differs
+under the alternative checkpoint encoding. The million pilot is separate.
+[Integration quality](https://github.com/111ignore6/marketworld/actions/runs/48934241070)
+passed Windows and Ubuntu at ebc1462 including the portable smoke.

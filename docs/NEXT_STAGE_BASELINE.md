@@ -483,3 +483,40 @@ two seeds each). Each trial accepted one order. The local interactive example
 completed 29 rounds and one fill. The final JSONL response now excludes
 operator-side hashes and paths. Targeted tests passed 32/32. This is a local
 external process test, not an independently operated remote deployment.
+
+## 2026-12-12 — Complete Windows 100k screen
+
+[Run 48928463053](https://github.com/111ignore6/marketworld/actions/runs/48928463053)
+used request V14-LAYOUT-WINDOWS-FULL-100K-20261212-01 at 3d26865,
+source a0008b4. Artifact 16604492598, digest
+`sha256:189037a1f1f29e3f31767d98d02fd8afdeab57c08d69ed87d64b4f188c9dc6a8`.
+Summary SHA-256 `84e3d46c929c082198927b4af93b196e38709fc66898389d06387f09896527f7`.
+[All 80 measurements](windows-100k-48928463053.csv) include both arms,
+two repetitions per configuration, each with its own V8 reference.
+The local archive includes request, raw pairs, summary and the CSV.
+
+| Windows 100k measure | Default | Lab |
+| --- | ---: | ---: |
+| Configurations meeting 80% reduction twice | 13/20 | 20/20 |
+| Reduction range | 64.955–86.494% | 80.847–86.714% |
+| Maximum process peak RSS in bytes | 307,519,488 | 296,673,280 |
+| Maximum sampled workspace in bytes | 123,522,393 | 106,832,362 |
+| Median write actions/s | 6,348 | 6,311 |
+| Median within-run group commit P95 in ms | 51.23 | 49.72 |
+| Median within-run group commit P99 in ms | 59.55 | 58.55 |
+| Median independent recovery in seconds | 10.73 | 10.62 |
+
+State, business evidence and unchanged input/output bytes during verification
+passed 80/80. The raw V8 chain head matched 40/40 default and 0/40 lab runs.
+Lab checkpoint encoding differs and triggers the separate business evidence
+comparison. Do not claim identical raw chains. Group percentiles refer to
+commit batches, not individual actions. Summary medians describe this mix
+only. Two repeats do not establish a performance ranking.
+
+Long multi zstd-5 repeat 1 P99 rose from 89.87 to 1,082.11 ms, with SQLite
+commit sync wall time increasing from 7.6 to 17.3 s. Repeat 2 measured
+89.80 vs 87.07 ms. Attribution remains unresolved. The long resting
+zstd-19 second repeat took 11.56 vs 10.56 s to recover. Retain both
+regressions. Pilot [48945211894](https://github.com/111ignore6/marketworld/actions/runs/48945211894)
+passed the screen provenance check on 2d10d91. The subsequent compact
+ledger candidate is outside that proof.
