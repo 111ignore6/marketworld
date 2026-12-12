@@ -1,6 +1,15 @@
 # MarketWorld Windows portable preview
 
-Extract the whole ZIP. From PowerShell in the extracted directory run the
+解压到普通目录后双击 Start.cmd。自检通过后，程序会运行两名本地参赛者，
+核验回执和恢复结果，最后打开离线报告。每次启动都会新建实验目录，保存在
+`%LOCALAPPDATA%\MarketWorld\Trials`。目录内含 doctor.json、trial 和 report.html。
+若启动失败，请先检查 doctor.json 和 trial 中的 failure.json。不要公开实验目录。
+
+Extract the whole ZIP. Double-click Start.cmd for a fresh verified trial
+and an offline report in the default browser. Use `Start.cmd --no-open`
+for unattended operation. For manual operation, follow the steps below.
+
+From PowerShell in the extracted directory run the
 following commands. Use a new data directory outside the program directory.
 The demo starts two local HTTP clients, verifies receipts and exits.
 

@@ -61,6 +61,14 @@ def build(output: Path, offline: bool) -> None:
                     f'@echo off\r\n"%~dp0runtime\\python.exe" -IB -m marketworld.{module} %*\r\n'
                     "exit /b %errorlevel%\r\n",
                 )
+            archive.write(ROOT / "tools" / "portable_demo.py", "portable_demo.py")
+            archive.writestr(
+                "Start.cmd",
+                '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
+                '"%~dp0runtime\\python.exe" -IB -X utf8 "%~dp0portable_demo.py" %*\r\n'
+                'set "rc=%errorlevel%"\r\n'
+                'if "%~1"=="" if not "%rc%"=="0" pause\r\nexit /b %rc%\r\n',
+            )
             scenario = "thirty-sessions-15m-v1.json"
             archive.write(ROOT / "scenarios" / scenario, scenario)
             archive.write(ROOT / "examples/decision_client.py", "decision_client.py")

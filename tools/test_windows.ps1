@@ -9,6 +9,7 @@ $data = Join-Path $root 'data'
 Expand-Archive -LiteralPath $Archive -DestinationPath $app
 $oldPath = $env:PATH
 $oldHome = $env:PYTHONHOME
+$oldLocal = $env:LOCALAPPDATA
 $rule = $null
 Push-Location $root
 try {
@@ -35,10 +36,15 @@ with socket.socket() as s:
     }
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
     $env:PYTHONHOME = Join-Path $root 'missing'
+    $env:LOCALAPPDATA = Join-Path $root '本地 数据'
+    & "$app\Start.cmd" --no-open
+    if ($LASTEXITCODE) { throw "Demo failed. See $root" }
+    $runs = @(Get-ChildItem -Directory -LiteralPath "$env:LOCALAPPDATA\MarketWorld\Trials")
+    if ($runs.Count -ne 1) { throw 'Expected a single new experiment' }
+    $data = $runs[0].FullName
+    if (!(Test-Path -LiteralPath "$data\report.html")) { throw 'Missing launch report' }
     & "$app\doctor.cmd" --data-root $data
     if ($LASTEXITCODE) { throw 'Portable preflight failed' }
-    & "$app\marketworld.cmd" demo --output "$data\trial" > "$root\demo.log"
-    if ($LASTEXITCODE) { throw "Demo failed. See $root" }
     $report = Get-Content -Raw -LiteralPath "$data\trial\report.json" | ConvertFrom-Json
     if ($report.fills -le 0 -or $report.recovery_verified -ne $true) {
         throw 'Missing fills or recovery proof'
@@ -62,6 +68,7 @@ with socket.socket() as s:
 } finally {
     $env:PATH = $oldPath
     $env:PYTHONHOME = $oldHome
+    $env:LOCALAPPDATA = $oldLocal
     Pop-Location
     if ($null -ne $rule) { Remove-NetFirewallRule -Name $name }
 }
