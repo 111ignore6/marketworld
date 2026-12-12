@@ -609,3 +609,32 @@ reported 47 supervisor samples and 98,852,864 bytes peak tree working set.
 Final CLI and HTTP resources agreed, both evaluations agreed, and the
 eight-event audit chain was intact. All 131 local control tests passed.
 The updated OpenAPI types passed TypeScript strict checking.
+
+## 2026-12-13 — Independent head binding and recovery timing
+
+Product be47bf2 and certification c7b6106 separate the immutable V8 head
+from the independent reader's candidate head. Writer and reader must agree,
+and the online sequence must match V8. The default arm still needs the
+original head. Both old pilot reports (48966282445) pass the projected
+gates. Both matched failures (48976024604) retain the default and overall
+workspace violations. This is a diagnostic replay only. The frozen reports
+were left untouched.
+
+Product-only checkpoint experiment against ed5a693, Windows CPython 3.14.
+Use test_state_stream._build("resting", 10000, 17), include the journal,
+restore without consuming the input and check each full export outside the
+timer. After two warmups, alternate forward and reverse order for 12 rounds,
+collecting garbage before each restore. Changed string-key validation and
+skipped heap construction for already ordered single-price queues.
+
+| Implementation | Median ms | Peak incremental Python bytes |
+|---|---:|---:|
+| Updated reference | 75.91 | 4,978,067 |
+| Previous compact | 91.71 | 1,584,127 |
+| Updated compact | 82.83 | 1,583,887 |
+
+Median paired ratios were 0.916 vs previous compact and 1.103 vs updated
+reference. Separate tracemalloc passes exclude input and interpreter memory.
+A trial change to reservation overflow reads showed no consistent benefit
+and was dropped. Compact selection remains opt-in. These changes are outside
+the frozen Windows screen and require fresh measurements before promotion.

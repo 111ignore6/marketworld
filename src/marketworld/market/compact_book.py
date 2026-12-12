@@ -134,8 +134,14 @@ class CompactOrderBook:
     def _finish_restore(self) -> None:
         self._open_orders = len(self._ids)
         self._live = [len(self._bid_heap), len(self._ask_heap)]
-        self._heapify(0)
-        self._heapify(1)
+        # Rows arrive in increasing sequence order. A single price level
+        # already satisfies the slot tie-break on every parent-child edge.
+        prices = self._price
+        for code, heap in enumerate((self._bid_heap, self._ask_heap)):
+            if len(heap) > 1:
+                first = prices[heap[0]]
+                if any(prices[slot] != first for slot in heap):
+                    self._heapify(code)
 
     def _reservation_fields(self) -> Iterator[tuple[str, str, Side, int, int]]:
         """Reconcile freshly restored columns without rebuilding Order objects."""

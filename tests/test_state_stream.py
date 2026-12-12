@@ -480,3 +480,40 @@ def test_compact_checkpoint_continuation(consume: bool) -> None:
         reference.config, restored.export_state(), default_scenario_event_registry()
     )
     assert reopened.export_state() == reference.export_state()
+
+
+def test_compact_mixed_price_recovery_keeps_price_then_time_priority() -> None:
+    from marketworld.market.exchange import use_compact_backends
+
+    reference = ExperimentRun(_config(9))
+    reference.register_participant("buyer", cash_minor=10**9)
+    reference.register_participant("seller", positions={INSTRUMENT: 100})
+    reference.start()
+    for i, price in enumerate((106, 105, 105, 104)):
+        _submit(reference, f"sell-{i}", "seller", Side.SELL, price)
+        _submit(reference, f"buy-{i}", "buyer", Side.BUY, 200 - price)
+    state = reference.export_state()
+    state["market"]["exchange"]["books"][INSTRUMENT]["resting_orders"].reverse()
+    use_compact_backends(True)
+    try:
+        restored = ExperimentRun.from_state(
+            reference.config, state, default_scenario_event_registry()
+        )
+    finally:
+        use_compact_backends(False)
+    for i in range(4):
+        for run in (reference, restored):
+            _submit(run, f"take-ask-{i}", "buyer", Side.BUY, 106)
+            _submit(run, f"take-bid-{i}", "seller", Side.SELL, 94)
+        assert restored.export_state() == reference.export_state()
+
+
+def test_recovery_rejects_non_text_extra_keys() -> None:
+    from marketworld.runs.checkpoint import CheckpointError
+
+    run = _build("resting", 2, 17)
+    state = run.export_state()
+    row = state["market"]["exchange"]["books"][INSTRUMENT]["resting_orders"][0]
+    row[42] = "extra"
+    with pytest.raises(CheckpointError, match="resting order must be an object"):
+        ExperimentRun.from_state(run.config, state, default_scenario_event_registry())

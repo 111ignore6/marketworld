@@ -94,8 +94,12 @@ def _text(value: object, field: str) -> str:
 
 
 def _mapping(value: object, field: str) -> dict[str, object]:
-    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
+    if not isinstance(value, dict):
         raise CheckpointError(f"{field} must be an object")
+    # Called several times per live order. Avoid a generator per record.
+    for key in value:
+        if not isinstance(key, str):
+            raise CheckpointError(f"{field} must be an object")
     return cast(dict[str, object], value)
 
 
