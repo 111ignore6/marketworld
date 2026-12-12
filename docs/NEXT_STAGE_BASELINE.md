@@ -357,3 +357,21 @@ directories, with recovery verified. Each attempt generated fresh seeds.
 These are functional checks, not paired performance measurements.
 Targeted batch, SDK, window and API tests passed (44). No private inputs
 or trial evidence are published.
+
+Read-only RunManager replay reproduced the state fingerprint and all five
+metrics from each of the eight saved databases. Main-file SHA-256 remained
+unchanged. A test that modified total return in both result.json and
+world/report.json rejected resume. The scorer uses the same formula
+implementation against recovered data. The expanded test selection passed
+86 tests including online storage certification tests.
+
+## 2026-12-12 — Partial Windows 100k screen
+
+[Run 48928463053](https://github.com/111ignore6/marketworld/actions/runs/48928463053)
+at source a0008b4. Both short matched cases completed two repetitions each.
+Lab file family reductions were 85.507% (zstd-5) and 86.714% (zstd-19).
+All eight arms reported state and semantic evidence agreement and unchanged
+source bytes. The largest reported RSS was 105,529,344 bytes and the
+largest sampled workspace was 48,533,887 bytes. In zstd-19 repetition 2,
+group commit P99 rose from 57.27 ms to 87.28 ms. Retain the regression for
+review with the complete matrix. No million-action conclusion follows.

@@ -16,7 +16,6 @@ from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager, nullcontext
 from hashlib import sha512
 from pathlib import Path
-from threading import RLock
 from typing import Any, Protocol, cast
 from unittest.mock import patch
 
@@ -54,6 +53,7 @@ from marketworld.storage.group_commit import (
 from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.hybrid_writer import open_hybrid_manager
+from marketworld.storage.readonly import ReadOnlyV8Store
 from marketworld.storage.sqlite import SQLiteStore
 from marketworld.storage.stage_profile import StageProfiler, profile_stage
 
@@ -104,29 +104,8 @@ def _deterministic_clock() -> Iterator[None]:
         yield
 
 
-class _ReadOnlyV8Store(SQLiteStore):
-    """SQLiteStore read API without WAL/configuration writes to the source file."""
-
-    def __init__(self, path: Path) -> None:
-        resolved = path.resolve(strict=True)
-        self.path = str(resolved)
-        self._lock = RLock()
-        self._closed = False
-        self._connection = sqlite3.connect(
-            resolved.as_uri() + "?mode=ro", uri=True, isolation_level=None,
-            check_same_thread=False,
-        )
-        self._connection.row_factory = sqlite3.Row
-
-    def close(self) -> None:
-        with self._lock:
-            if not self._closed:
-                self._connection.close()
-                self._closed = True
-
-
 def _recover_v8_readonly(path: Path) -> dict[str, Any]:
-    store = _ReadOnlyV8Store(path)
+    store = ReadOnlyV8Store(path)
     try:
         manager = RunManager(store)
         run = manager.get_run(RUN_ID)

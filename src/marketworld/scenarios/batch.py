@@ -35,7 +35,13 @@ from marketworld.scenarios.manifest import (
 )
 from marketworld.scenarios.process_decider import DecisionTimeout, ProcessDecider
 from marketworld.scenarios.reference import load_manifest
-from marketworld.scenarios.windows import MAX_ACTIONS, PROTOCOL, PROTOCOL_V2, run_windows
+from marketworld.scenarios.windows import (
+    MAX_ACTIONS,
+    PROTOCOL,
+    PROTOCOL_V2,
+    replay_scores,
+    run_windows,
+)
 from marketworld.storage.stage_profile import StageProfiler
 
 MAX_TRIALS = 128
@@ -413,6 +419,13 @@ def run_batch(
                             or saved_report.get("recovery_verified") is not True
                         ):
                             raise ValueError("saved world report differs from trial record")
+                        state, metrics, error = replay_scores(world / "market.sqlite3", manifest)
+                        if (
+                            state != completed["state_fingerprint"]
+                            or canonical(metrics) != canonical(completed["metrics"])
+                            or error != completed.get("evaluation_error")
+                        ):
+                            raise ValueError("saved scores differ from database replay")
                     trials.append(completed)
                     continue
                 if trial_root.exists():

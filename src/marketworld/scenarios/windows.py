@@ -7,6 +7,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Sequence
+from contextlib import closing
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
@@ -28,6 +29,7 @@ from marketworld.scenarios.information import (
 from marketworld.scenarios.manifest import MAX_REFERENCE_ACTIONS, ScenarioManifest
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.scenarios.reference import load_manifest
+from marketworld.storage.readonly import ReadOnlyV8Store
 from marketworld.storage.sqlite import SQLiteStore
 
 PROTOCOL = "marketworld-decision-window-v1.1"
@@ -79,6 +81,26 @@ def _public_receipt(receipt: ActionReceipt) -> dict[str, Any]:
     if view["cancelled_order_id"] is not None:
         view["cancelled_order_id"] = view["cancelled_order_id"].removeprefix("entrant:")
     return view
+
+
+def replay_scores(
+    db: Path, manifest: ScenarioManifest, run_id: str = "interactive",
+) -> tuple[str, dict[str, Any] | None, str | None]:
+    """Recover and score a closed decision world without reading any report."""
+    with closing(ReadOnlyV8Store(db)) as store:
+        if len(store.list_runs()) != 1:
+            raise ValueError("expected a single decision world")
+        recovered = RunManager(store).get_run(run_id)
+        if (
+            recovered.config != manifest.experiment(run_id)
+            or recovered.status is not RunStatus.COMPLETED
+        ):
+            raise ValueError("saved world does not match the completed scenario")
+        fingerprint = _state_fingerprint(recovered.export_state(include_journal=False))
+        try:
+            return fingerprint, asdict(recovered.evaluate_participant(ENTRANT)), None
+        except EvaluationInputError as exc:
+            return fingerprint, None, str(exc)
 
 
 def run_windows(
@@ -256,13 +278,8 @@ def run_windows(
         market = [asdict(run.snapshot(item.instrument_id)) for item in manifest.instruments]
     finally:
         store.close()
-    reopened = SQLiteStore(db)
-    try:
-        recovered = RunManager(reopened).get_run(run_id)
-        if _state_fingerprint(recovered.export_state(include_journal=False)) != state:
-            raise RuntimeError("interactive experiment recovery differs")
-    finally:
-        reopened.close()
+    if replay_scores(db, manifest, run_id) != (state, metrics, evaluation_error):
+        raise RuntimeError("interactive experiment recovery or scoring differs")
     report = {
         "protocol": protocol, "report_version": 1, "run_id": run_id,
         "scenario_id": manifest.scenario_id,

@@ -523,3 +523,24 @@ def test_holdout_commitment_and_public_boundary(tmp_path: Path) -> None:
     assert good["scored"] == 1 and len(good["metrics"]) == 5
     assert bad["failed_including_timeouts"] == 1 and bad["scored"] == 0
     assert all(metric["mean"] is None for metric in bad["metrics"].values())
+
+
+def test_resume_rejects_matching_forged_scores_without_changing_database(tmp_path: Path) -> None:
+    plan = _plan(tmp_path, [
+        {"entrant_id": "buy", "command": _command(BUY), "timeout_seconds": 5.0},
+    ], [11])
+    root = tmp_path / "batch"
+    run_batch(plan, tmp_path, root)
+    trial = root / "trial-0001"
+    database = trial / "world/market.sqlite3"
+    before = sha256(database.read_bytes()).digest()
+    for path, key in (
+        (trial / "result.json", "metrics"),
+        (trial / "world/report.json", "independent_metrics"),
+    ):
+        row = json.loads(path.read_text(encoding="utf8"))
+        row[key]["total_return"] += 0.25
+        path.write_text(canonical(row), encoding="utf8")
+    with pytest.raises(ValueError, match="database replay"):
+        run_batch(plan, tmp_path, root, resume=True)
+    assert sha256(database.read_bytes()).digest() == before
