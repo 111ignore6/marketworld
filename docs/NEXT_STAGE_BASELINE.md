@@ -563,3 +563,27 @@ set 354,775,040 bytes. Maximum sampled workspace 856,760,410 bytes.
 Both layouts skipped the oversized checkpoint. This does not distinguish
 their checkpoint encodings, demonstrate a sub-60-second recovery or establish
 5,000 actions/s. Pilot coverage does not count towards the 20 batch IDs.
+
+## 2026-12-12 — First matrix failures at 2d10d91
+
+[Long mixed zstd-5](https://github.com/111ignore6/marketworld/actions/runs/48976019347)
+failed lab verification twice. The reference and default skipped the
+over-budget checkpoint at head 1,000,006. Lab wrote a checkpoint and
+finished at 1,000,008. A new paired run checks a skipped reference against
+the actual V8 head and absence of checkpoint markers before matching that
+schedule. No skipped checkpoint is counted as an encoding success.
+
+[Long matched zstd-5](https://github.com/111ignore6/marketworld/actions/runs/48976024604)
+failed both repetitions at 1,031,210,251 and 1,031,210,246 workspace bytes.
+The additional same-head failure was a projection bug. The verifier's
+source-unchanged result was stored outside the individual arm and dropped by
+the summary. Recomputing the projection restores the evidence check and
+still rejects both workspace overruns. Original failures remain failures.
+
+3626380 caps matched and multi seal prefixes at 60,032 pairs (469 groups of
+256 actions) instead of 100,000 pairs at million scale. The smaller workload
+screen does not exercise the cap. Commit group size and durability settings
+are unchanged. Local targeted tests passed 136/136. The replacement
+[Windows screen](https://github.com/111ignore6/marketworld/actions/runs/48988017560)
+is required before a new paired pilot. Results from different sources cannot
+be combined into a single matrix.
