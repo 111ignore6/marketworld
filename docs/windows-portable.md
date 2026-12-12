@@ -75,7 +75,7 @@ sampling interval, use a new directory. Leave the window open during the
 run and the full receipt and restart audit.
 
 ```powershell
-.\runtime\python.exe -IB -m marketworld.benchmarks.thirty_sessions --scenario .\thirty-sessions-15m-v1.json --workdir "$data\month-01"
+.\runtime\python.exe -IB -X utf8 -m marketworld.benchmarks.thirty_sessions --scenario .\thirty-sessions-15m-v1.json --workdir "$data\month-01"
 ```
 
 Read measurement.json for elapsed seconds, process peak RSS and sampled
