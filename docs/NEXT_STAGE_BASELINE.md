@@ -599,3 +599,13 @@ nested output or existing target failed without publishing a new result.
 The 38 million certification tests include a reconstruction of the two
 independent gates in failed run 48976024604. Verified alternate checkpoint
 encoding cannot clear the workspace failure or a changed source.
+
+## 2026-12-13 — Live operator resource readout
+
+Local Windows HTTP service and separate supervisor, two concurrent workers.
+The short two-agent V10 run completed while the other worker timed out.
+The operator collected 11 live HTTP samples. The final registry observation
+reported 47 supervisor samples and 98,852,864 bytes peak tree working set.
+Final CLI and HTTP resources agreed, both evaluations agreed, and the
+eight-event audit chain was intact. All 131 local control tests passed.
+The updated OpenAPI types passed TypeScript strict checking.

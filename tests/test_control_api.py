@@ -199,3 +199,35 @@ def test_evaluation_replays_completed_database_and_ignores_report(
     assert "total_return" in schema["EvaluationResult"]["properties"]
     database.write_bytes(b"invalid database")
     assert client.get(path).status_code == 409
+
+
+def test_resources_do_not_heartbeat_or_reuse_terminal_pid(
+    registry: RunRegistry, client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.control.resources import TREE_UNIT, ResourceSample
+
+    run = registry.create(request_id="usage", config={})
+    route = f"/control/runs/{run.run_id}/resources"
+    assert client.get("/control/runs/unknown/resources").status_code == 404
+    assert client.get(route).json()["current"] is None
+    (Path(run.workspace) / "output").write_bytes(b"demo")
+    registry.transition(run.run_id, "start")
+    record = registry.heartbeat(run.run_id, owner_pid=4567)
+    head = registry.audit_head()
+    monkeypatch.setattr(
+        "marketworld.control.resources.sample_tree",
+        lambda pid: ResourceSample(pid, 128, 0.25, TREE_UNIT),
+    )
+    payload = client.get(route).json()
+    assert payload["heartbeat_at"] == record.heartbeat_at
+    assert payload["workspace_bytes"] == 4
+    assert payload["current"]["pid"] == 4567
+    assert payload["current"]["rss_bytes"] == 128
+    assert payload["last_recorded"] is None
+    assert registry.audit_head() == head
+    registry.record_resources(run.run_id, peak_rss_bytes=512, cpu_seconds=1.0, samples=5)
+    registry.transition(run.run_id, "complete")
+    payload = client.get(route).json()
+    assert payload["current"] is None
+    assert payload["last_recorded"]["peak_rss_bytes"] == 512
+    assert payload["last_recorded"]["peak_workspace_bytes"] is None

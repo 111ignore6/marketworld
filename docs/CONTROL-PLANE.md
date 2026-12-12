@@ -300,6 +300,21 @@ The same check runs on JSONL world replay. This validates the scoring
 formulas against recovered samples, without independently reconstructing
 the matching engine or the equity valuation rules.
 
+## Resource inspection
+
+Use `GET /control/runs/{run_id}/resources` or
+`marketworld-control --root ./data resources RUN_ID`. Both read the same
+registry and process-tree counters. The service does not extend a lease,
+write an audit event or hold a database transaction during the file scan.
+Use `current.rss_bytes` for the instantaneous tree working set and
+`current.cpu_seconds` for CPU time of the currently visible processes.
+The latter can decrease when a child exits. A null current sample means
+no live measurement is available. Workspace bytes exclude links and the
+supervisor lock. A missing workspace returns null. The latest persisted
+summary can describe a previous attempt. Its timestamp and the heartbeat
+are Unix seconds. Reads are best-effort snapshots across OS and SQLite.
+Avoid frequent scans of large workspaces.
+
 ## 9. Current limits
 
 - Single operator, single machine. `build_control_router(operator_token=...)` can require

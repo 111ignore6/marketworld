@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Final
 
 from marketworld.control.isolation import LOCK_NAME
-from marketworld.control.registry import InvalidRequest
+from marketworld.control.registry import InvalidRequest, RunRegistry, RunState
 
 PROCESS_UNIT: Final = "single-process-working-set"
 TREE_UNIT: Final = "process-tree-working-set"
@@ -254,3 +254,62 @@ def workspace_size(root: Path) -> int:
                 except FileNotFoundError:
                     continue  # transient SQLite journal or temporary output
     return total
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceSummary:
+    at: float
+    peak_rss_bytes: int
+    cpu_seconds: float
+    samples: int
+    peak_workspace_bytes: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class RunResources:
+    run_id: str
+    state: RunState
+    heartbeat_at: float | None
+    current: ResourceSample | None
+    workspace_bytes: int | None
+    last_recorded: ResourceSummary | None
+
+
+def read_resources(registry: RunRegistry, run_id: str) -> RunResources:
+    """Read live usage and the latest persisted observation without heartbeating."""
+    from marketworld.control.process import ProcessControlError
+
+    record = registry.get(run_id)
+    workspace = Path(record.workspace)
+    size = None
+    try:
+        if (
+            not workspace.is_symlink() and not workspace.is_junction()
+            and workspace.resolve() == registry.runs_dir.resolve() / record.run_id
+        ):
+            size = workspace_size(workspace)
+    except OSError:
+        pass  # A pruned or inaccessible workspace is not an empty workspace.
+    live = None
+    if record.state in (RunState.RUNNING, RunState.PAUSED) and record.owner_pid:
+        try:
+            live = sample_tree(record.owner_pid)
+        except (OSError, ProcessControlError):
+            pass
+        latest = registry.get(run_id)
+        if latest.owner_pid != record.owner_pid or latest.state != record.state:
+            live = None
+        record = latest
+    last = None
+    observation = registry.latest_resources(run_id)
+    if observation is not None:
+        at, detail = observation
+        last = ResourceSummary(
+            at=at, peak_rss_bytes=detail["peak_rss_bytes"],
+            cpu_seconds=detail["cpu_seconds"], samples=detail["samples"],
+            peak_workspace_bytes=detail.get("peak_workspace_bytes"),
+        )
+    return RunResources(
+        run_id=record.run_id, state=record.state, heartbeat_at=record.heartbeat_at,
+        current=live, workspace_bytes=size, last_recorded=last,
+    )

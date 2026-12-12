@@ -265,6 +265,17 @@ class RunRegistry:
             ).fetchone()
         return None if row is None else _row_to_record(row)
 
+    def latest_resources(self, run_id: str) -> tuple[float, dict[str, Any]] | None:
+        """Read one resource observation without materializing the full audit history."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT at,detail_json FROM run_events WHERE run_id=? AND kind='resources' "
+                "ORDER BY sequence DESC LIMIT 1", (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return float(row["at"]), json.loads(row["detail_json"])
+
     def events(self, run_id: str) -> list[RunEvent]:
         with self._lock:
             rows = self._db.execute(

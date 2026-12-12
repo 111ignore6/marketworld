@@ -159,6 +159,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/control/runs/{run_id}/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read live worker usage, workspace bytes and last recorded resources */
+        get: operations["resources_control_runs__run_id__resources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -213,6 +230,36 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * ResourceSample
+         * @description One point-in-time measurement of a worker process.
+         */
+        ResourceSample: {
+            /** Cpu Seconds */
+            cpu_seconds: number;
+            /** Pid */
+            pid: number;
+            /** Rss Bytes */
+            rss_bytes: number;
+            /**
+             * Unit
+             * @default single-process-working-set
+             */
+            unit: string;
+        };
+        /** ResourceSummary */
+        ResourceSummary: {
+            /** At */
+            at: number;
+            /** Cpu Seconds */
+            cpu_seconds: number;
+            /** Peak Rss Bytes */
+            peak_rss_bytes: number;
+            /** Peak Workspace Bytes */
+            peak_workspace_bytes: number | null;
+            /** Samples */
+            samples: number;
+        };
         /** RunEvaluation */
         RunEvaluation: {
             /** Config Fingerprint */
@@ -245,6 +292,18 @@ export interface components {
             kind: string;
             /** Sequence */
             sequence: number;
+        };
+        /** RunResources */
+        RunResources: {
+            current: components["schemas"]["ResourceSample"] | null;
+            /** Heartbeat At */
+            heartbeat_at: number | null;
+            last_recorded: components["schemas"]["ResourceSummary"] | null;
+            /** Run Id */
+            run_id: string;
+            state: components["schemas"]["RunState"];
+            /** Workspace Bytes */
+            workspace_bytes: number | null;
         };
         /**
          * RunState
@@ -644,6 +703,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunEventView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resources_control_runs__run_id__resources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunResources"];
                 };
             };
             /** @description Validation Error */

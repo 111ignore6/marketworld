@@ -26,7 +26,7 @@ from marketworld.control.registry import (
     RunRegistry,
     RunState,
 )
-from marketworld.control.resources import ResourceLimits
+from marketworld.control.resources import ResourceLimits, read_resources
 from marketworld.control.worker import Supervisor, WorkerError, WorkerSpec
 
 DEFAULT_ROOT_ENV: str = "MARKETWORLD_CONTROL_ROOT"
@@ -199,6 +199,9 @@ def build_parser() -> argparse.ArgumentParser:
     show = sub.add_parser("show", help="print one run")
     show.add_argument("run_id")
 
+    resources = sub.add_parser("resources", help="inspect live and last recorded usage")
+    resources.add_argument("run_id")
+
     evaluate = sub.add_parser("evaluate", help="recompute metrics from a completed market")
     evaluate.add_argument("run_id")
 
@@ -305,6 +308,10 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
             _record_payload(registry.get(arguments.run_id)),
             sort_keys=True, indent=2, ensure_ascii=False,
         ))
+        return 0
+
+    if arguments.command == "resources":
+        print(json.dumps(asdict(read_resources(registry, arguments.run_id)), allow_nan=False))
         return 0
 
     if arguments.command == "evaluate":

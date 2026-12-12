@@ -38,6 +38,7 @@ from marketworld.control.registry import (
     RunState,
     UnknownTransition,
 )
+from marketworld.control.resources import RunResources, read_resources
 
 TransitionAction = Literal["start", "pause", "resume", "cancel", "complete", "fail"]
 MIN_OPERATOR_TOKEN_LENGTH = 16
@@ -258,6 +259,16 @@ def build_control_router(
         except ControlError as exc:
             raise _translate(exc) from exc
         return [RunEventView.from_event(event) for event in events]
+
+    @router.get(
+        "/{run_id}/resources", response_model=RunResources,
+        summary="Read live worker usage, workspace bytes and last recorded resources",
+    )
+    def resources(run_id: str) -> RunResources:
+        try:
+            return read_resources(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
 
     @router.get(
         "/{run_id}/evaluation", response_model=RunEvaluation,
