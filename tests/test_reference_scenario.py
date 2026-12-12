@@ -64,3 +64,21 @@ def test_thirty_session_schedule_has_all_decisions_and_terminal_sample() -> None
     assert manifest.rounds == 30 * 4 * 60 // interval
     assert manifest.duration_ticks == 30 * 240 + interval
     assert len(manifest.instruments) == 2
+
+
+def test_thirty_session_profile_rejects_wrong_input_and_incomplete_output(tmp_path: Path) -> None:
+    from hashlib import sha256
+
+    from marketworld.benchmarks.thirty_sessions import SCENARIO_SHA256, check_workload, measure
+    from marketworld.demo import _read_scenario
+
+    scenario = PACK.with_name("thirty-sessions-15m-v1.json")
+    assert sha256(_read_scenario(scenario)[1]).hexdigest() == SCENARIO_SHA256
+    with pytest.raises(ValueError, match="unexpected thirty-session"):
+        measure(PACK, tmp_path / "wrong")
+    assert not (tmp_path / "wrong").exists()
+    with pytest.raises(ValueError, match="reference_rounds"):
+        check_workload({
+            "scenario_sha256": SCENARIO_SHA256, "scenario_id": "thirty-sessions-15m-v1",
+            "duration_ticks": 7215, "scenario_rounds": 480, "reference_rounds": [15, 7200],
+        })
