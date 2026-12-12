@@ -58,7 +58,8 @@ def build(output: Path, offline: bool) -> None:
             ):
                 archive.writestr(
                     name + ".cmd",
-                    f'@echo off\r\n"%~dp0runtime\\python.exe" -IB -X utf8 -m marketworld.{module} %*\r\n'
+                    '@echo off\r\n'
+                    f'"%~dp0runtime\\python.exe" -IB -X utf8 -m marketworld.{module} %*\r\n'
                     "exit /b %errorlevel%\r\n",
                 )
             archive.write(ROOT / "tools" / "portable_demo.py", "portable_demo.py")

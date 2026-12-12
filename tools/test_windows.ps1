@@ -3,7 +3,10 @@ param(
     [switch]$OfflineCI
 )
 $ErrorActionPreference = 'Stop'
-$root = Join-Path $env:TEMP ("MarketWorld smoke " + [guid]::NewGuid())
+# Firewall application paths must use the full executable path. TEMP can
+# contain a short (8.3) user name on hosted Windows images.
+$base = if ($OfflineCI) { $env:RUNNER_TEMP } else { $env:TEMP }
+$root = Join-Path $base ("MarketWorld smoke " + [guid]::NewGuid())
 $app = Join-Path $root 'app'
 $data = Join-Path $root 'data'
 Expand-Archive -LiteralPath $Archive -DestinationPath $app
@@ -19,8 +22,15 @@ try {
         }
         $runtime = (Resolve-Path -LiteralPath "$app\runtime\python.exe").Path
         $name = "MarketWorld-smoke-$([guid]::NewGuid())"
-        $rule = New-NetFirewallRule -Name $name -DisplayName $name -Profile Any `
-            -Direction Outbound -Action Block -Program $runtime -Enabled True
+        $policy = New-Object -ComObject HNetCfg.FwPolicy2
+        $block = New-Object -ComObject HNetCfg.FWRule
+        $block.Name = $name
+        $block.ApplicationName = $runtime
+        $block.Direction = 2  # NET_FW_RULE_DIR_OUT
+        $block.Action = 0     # NET_FW_ACTION_BLOCK
+        $block.Enabled = $true
+        $policy.Rules.Add($block)
+        $rule = $name
         # Documentation-only address. A timeout or routing error is not proof of denial.
         $probe = @"
 import socket
@@ -70,5 +80,5 @@ with socket.socket() as s:
     $env:PYTHONHOME = $oldHome
     $env:LOCALAPPDATA = $oldLocal
     Pop-Location
-    if ($null -ne $rule) { Remove-NetFirewallRule -Name $name }
+    if ($null -ne $rule) { $policy.Rules.Remove($rule) }
 }
