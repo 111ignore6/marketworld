@@ -68,7 +68,7 @@ jobs:
       - name: Preserve the measured screen code boundary
         env:
           GITHUB_SHA: ${{ github.sha }}
-          SCREEN_SHA: 70de7579a2fedd5b3bef7f836017ebf261bae770
+          SCREEN_SHA: a0008b49aa1f45de9f043ea17642618763a6ce1d
         run: |
           git fetch --no-tags --depth=1 origin "$SCREEN_SHA"
           python - <<'PY'
@@ -91,20 +91,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: v14-checkpoint-layout-cases-summary
-          run-id: 48095947879
+          run-id: 48928463053
           repository: ${{ github.repository }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: ${{ runner.temp }}/pinned-v14-layout-screen
       - name: Verify pinned screen run and full-layout summary
         env:
           SUMMARY: ${{ runner.temp }}/pinned-v14-layout-screen/marketworld-v14-layout-summary.json
-          EXPECTED_RUN_ID: "48095947879"
-          EXPECTED_REQUEST_ID: V14-LAYOUT-WINDOWS-FULL-100K-20261208-02
-          EXPECTED_SCREEN_SHA: 70de7579a2fedd5b3bef7f836017ebf261bae770
-          EXPECTED_WORKFLOW_SHA: 5e1af0a3c05a1c340e619da7a9d5437b1cb42a16
-          EXPECTED_SUMMARY_SHA256: 4f5ac21733bacd4436ba82a578d4a90fc42c704a46697d6893e62b56497179db
-          EXPECTED_ARTIFACT_ID: "16201777969"
-          EXPECTED_ARTIFACT_DIGEST: sha256:599d2833186b61a5bb2b16a3f816d3e6feb1eb49536d028b8b8bf4cc39656bb9
+          EXPECTED_RUN_ID: "48928463053"
+          EXPECTED_REQUEST_ID: V14-LAYOUT-WINDOWS-FULL-100K-20261212-01
+          EXPECTED_SCREEN_SHA: a0008b49aa1f45de9f043ea17642618763a6ce1d
+          EXPECTED_WORKFLOW_SHA: 3d268659211851d86569fbbcd4f3438b0dd5e814
+          EXPECTED_SUMMARY_SHA256: 84e3d46c929c082198927b4af93b196e38709fc66898389d06387f09896527f7
+          EXPECTED_ARTIFACT_ID: "16604492598"
+          EXPECTED_ARTIFACT_DIGEST: sha256:189037a1f1f29e3f31767d98d02fd8afdeab57c08d69ed87d64b4f188c9dc6a8
         run: |
           python - <<'PY'
           import hashlib

@@ -38,13 +38,13 @@ BATCH_SUMMARY_SCHEMA = "marketworld-v14-layout-million-batch-summary-v3"
 FULL_SUMMARY_SCHEMA = "marketworld-v14-layout-million-full-matrix-summary-v3"
 STATISTICAL_ANALYSIS_SCHEMA = "marketworld-v14-layout-million-statistics-v1"
 SCREEN_PROOF = {
-    "run_id": "48095947879",
-    "request_id": "V14-LAYOUT-WINDOWS-FULL-100K-20261208-02",
-    "benchmark_source_sha": "70de7579a2fedd5b3bef7f836017ebf261bae770",
-    "workflow_commit_sha": "5e1af0a3c05a1c340e619da7a9d5437b1cb42a16",
-    "summary_sha256": "4f5ac21733bacd4436ba82a578d4a90fc42c704a46697d6893e62b56497179db",
-    "artifact_id": "16201777969",
-    "artifact_digest": "sha256:599d2833186b61a5bb2b16a3f816d3e6feb1eb49536d028b8b8bf4cc39656bb9",
+    "run_id": "48928463053",
+    "request_id": "V14-LAYOUT-WINDOWS-FULL-100K-20261212-01",
+    "benchmark_source_sha": "a0008b49aa1f45de9f043ea17642618763a6ce1d",
+    "workflow_commit_sha": "3d268659211851d86569fbbcd4f3438b0dd5e814",
+    "summary_sha256": "84e3d46c929c082198927b4af93b196e38709fc66898389d06387f09896527f7",
+    "artifact_id": "16604492598",
+    "artifact_digest": "sha256:189037a1f1f29e3f31767d98d02fd8afdeab57c08d69ed87d64b4f188c9dc6a8",
     "summary_schema": FULL_SCREEN_SUMMARY_SCHEMA,
 }
 WORKLOADS = ("matched", "resting", "cancel", "multi", "mixed")
