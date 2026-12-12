@@ -245,7 +245,11 @@ def _report(
             "checkpoint_layout": layout,
             "peak_rss_bytes": 1000,
             "sampled_workspace_peak_bytes": 2000,
-            "result": {"retained_file_family_bytes": 200, "source_head_hash": "source-head"},
+            "result": {
+                "retained_file_family_bytes": 200,
+                "source_head_hash": "source-head",
+                "head_sequence": actions + 3,
+            },
             "post_restore_sqlite_storage_diagnostics": {"file_family_bytes": 200},
         }
         stages[stage_verify] = {
@@ -582,6 +586,7 @@ def test_pair_runner_generates_one_v8_then_sequentially_runs_both_layouts(
                 "sampled_workspace_peak_bytes": 2000,
                 "result": {
                     "retained_file_family_bytes": 200,
+                    "head_sequence": pairs + 3,
                     "source_head_hash": (
                         "source-head" if checkpoint_layout == "default" else "lab-head"
                     ),
@@ -792,6 +797,35 @@ def test_pilot_and_batch_aggregators_fail_closed_on_missing_or_duplicate_cells()
     assert batch_summary["full_matrix_certified"] is False
     with pytest.raises(ValueError, match="full million matrix incomplete"):
         aggregate_reports(batch_reports, pilot=False)
+
+
+def test_batch_binds_lab_checkpoint_to_independent_reader() -> None:
+    reports = [
+        _report(
+            workload="matched", identifiers="long", codec="zstd-5",
+            platform="Windows", repetition=rep,
+        )
+        for rep in (1, 2)
+    ]
+    for report in reports:
+        stages = report["stages"]
+        writer = stages["online-v14-lab"]["result"]
+        reader = stages["verify-v14-lab"]["result"]["arms"]["v14"]
+        writer["source_head_hash"] = reader["source_head_hash"] = "checkpoint-head"
+        reader["exact_raw_evidence_match"] = False
+        _refresh_report_projection(report)
+        arm = report["arms"]["v14-lab"]
+        assert arm["v8_source_head_hash"] == "source-head"
+        assert arm["verified_candidate_head_hash"] == "checkpoint-head"
+    aggregate_reports(reports, pilot=None)
+    writer["head_sequence"] += 1
+    assert not _projection_from_stages(report)["gates"]["same_v8_head_and_state"]
+    writer["head_sequence"] -= 1
+    reader["source_head_hash"] = "unrelated"
+    _refresh_report_projection(report)
+    assert not report["gates"]["same_v8_head_and_state"]
+    with pytest.raises(ValueError):
+        aggregate_reports(reports, pilot=None)
 
 
 def test_million_aggregator_rejects_linux_reports() -> None:

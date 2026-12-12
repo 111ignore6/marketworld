@@ -920,7 +920,8 @@ def _projection_from_stages(report: dict[str, Any]) -> dict[str, Any]:
                 "candidate_bytes_unchanged": verify_arm.get("candidate_bytes_unchanged"),
                 "independent_recovery_seconds": verify_arm.get("independent_recovery_seconds"),
                 "live_state_fingerprint": verify_arm.get("live_state_fingerprint"),
-                "v8_source_head_hash": verify_arm.get("source_head_hash"),
+                "v8_source_head_hash": generated.get("source_head_hash"),
+                "verified_candidate_head_hash": verify_arm.get("source_head_hash"),
                 "source_bytes_unchanged": verify_result.get("source_bytes_unchanged"),
                 "checkpoint_layout": layout,
                 "candidate_database": f"online-{name}.sqlite3",
@@ -973,7 +974,7 @@ def _projection_from_stages(report: dict[str, Any]) -> dict[str, Any]:
             arm.get("v8_source_sha256") == source_sha for arm in arms.values()
         ),
         "same_v8_head_and_state": all(
-            arm_reproduces_v8_head(name, verified[name], generated)
+            _heads_match(name, arms[name], verified[name], generated)
             and verified[name].get("live_state_fingerprint")
             == generated.get("live_state_fingerprint")
             for name in arms
@@ -1180,6 +1181,23 @@ def separate_resource_usage(
     }
 
 
+def _heads_match(
+    name: str, arm: dict[str, Any], verified: dict[str, Any], generated: dict[str, Any]
+) -> bool:
+    # The independent reader reports the candidate chain, including its own marker.
+    head = arm.get("source_head_hash")
+    return (
+        isinstance(head, str)
+        and bool(head)
+        and isinstance(generated.get("source_head_hash"), str)
+        and bool(generated.get("source_head_hash"))
+        and head == verified.get("source_head_hash")
+        and type(arm.get("head_sequence")) is int
+        and arm["head_sequence"] == generated.get("head_sequence")
+        and arm_reproduces_v8_head(name, verified, generated)
+    )
+
+
 def arm_reproduces_v8_head(name: str, verified: dict[str, Any], generated: dict[str, Any]) -> bool:
     """Whether an arm must reproduce the V8 chain head exactly.
 
@@ -1346,7 +1364,8 @@ def _certify_attested_pair(
                 "candidate_bytes_unchanged": check["candidate_bytes_unchanged"],
                 "independent_recovery_seconds": check["independent_recovery_seconds"],
                 "live_state_fingerprint": check["live_state_fingerprint"],
-                "v8_source_head_hash": check["source_head_hash"],
+                "v8_source_head_hash": generated["source_head_hash"],
+                "verified_candidate_head_hash": check["source_head_hash"],
                 "source_bytes_unchanged": stages[verify_stage]["result"]["source_bytes_unchanged"],
                 "checkpoint_layout": layout,
                 "candidate_database": candidate.name,
@@ -1394,7 +1413,7 @@ def _certify_attested_pair(
         for name in arms
     )
     same_head = all(
-        arm_reproduces_v8_head(name, verified[name], generated) for name in arms
+        _heads_match(name, arms[name], verified[name], generated) for name in arms
     )
     v8_bytes = int(generated["file_family_bytes"])
     reductions = {
