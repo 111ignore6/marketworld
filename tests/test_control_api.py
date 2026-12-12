@@ -193,6 +193,17 @@ def test_evaluation_replays_completed_database_and_ignores_report(
     metrics = report["independent_metrics"]
     assert isinstance(metrics, dict)
     assert result["metrics"] == {key: value["metrics"] for key, value in metrics.items()}
+    from marketworld.evaluation.html_report import write_report
+
+    html = output / "analysis.html"
+    audit = write_report(database, html)
+    assert audit["state_fingerprint"] == result["state_fingerprint"]
+    content = html.read_text(encoding="utf8")
+    assert content.count("<polyline") == 2
+    assert content.count("<dd>") == 10
+    assert "<script" not in content
+    with pytest.raises(FileExistsError):
+        write_report(database, html)
     assert hashlib.sha256(database.read_bytes()).digest() == before
     schema = client.get("/openapi.json").json()["components"]["schemas"]
     assert "maximum_drawdown" in schema["EvaluationResult"]["properties"]

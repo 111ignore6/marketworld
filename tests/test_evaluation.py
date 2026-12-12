@@ -95,3 +95,19 @@ def test_decimal_audit_rejects_invalid_grids_and_undefined_returns() -> None:
         audit_metrics([*points[:2], EquityPoint(4, 120)], score)
     with pytest.raises(ValueError, match="undefined"):
         audit_metrics([points[0], EquityPoint(1, 0), points[2]], score)
+
+
+def test_offline_equity_plot_preserves_extremes_and_escapes_labels() -> None:
+    from marketworld.evaluation.html_report import _indices, _panel
+
+    points = [EquityPoint(i, 100) for i in range(5000)]
+    points[101] = EquityPoint(101, 50)
+    points[102] = EquityPoint(102, 200)
+    indexes = _indices(points)
+    assert {0, 101, 102, 4999} <= set(indexes)
+    assert len(indexes) <= 1024
+    assert indexes == sorted(set(indexes))
+    panel = _panel("<script>", points, evaluate_equity_curve(points))
+    assert "&lt;script&gt;" in panel and "<script>" not in panel
+    flat = [EquityPoint(0, 1), EquityPoint(1, 1)]
+    assert "0.0000%" in _panel("flat", flat, evaluate_equity_curve(flat))

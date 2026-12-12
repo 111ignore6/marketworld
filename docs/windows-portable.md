@@ -46,6 +46,19 @@ The backup covers one workspace including reports and agent logs. It does
 not include the control registry, host permissions or external credentials.
 Protect backups as sensitive data. The checksum provides no encryption.
 
+## View the verified report
+
+For a completed trial with equity samples, generate an offline HTML file.
+It contains operator-only information about every participant. Each chart
+has its own scale. All five metrics use the full observation series.
+
+```powershell
+.\marketworld.cmd report --database "$data\restored-01\market.sqlite3" --output "$data\verified.html"
+```
+
+Open verified.html in your browser. The report requires no local service.
+It reads the database directly and ignores scores in previously exported JSON.
+
 ## Optional longer workload
 
 For 30 four-hour sessions with one decision every 15 minutes and a final

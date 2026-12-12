@@ -1,6 +1,6 @@
 # MarketWorld project status and delivery gates
 
-**Updated:** 2026-12-12 (Asia/Shanghai)
+**Updated:** 2026-12-13 (Asia/Shanghai)
 **Integration branch:** `work/product-integration`
 
 The [private seed workflow](scenario-events.md#private-seed-splits) locks the
@@ -197,3 +197,8 @@ started on 2d10d91. No storage default or main branch change.
 The first two million batches failed on checkpoint scheduling, result
 projection and workspace. See [the failed measurements](NEXT_STAGE_BASELINE.md#2026-12-12--first-matrix-failures-at-2d10d91).
 A new screen at 3626380 supersedes that matrix for further certification.
+
+[Portable operator instructions](windows-portable.md) cover offline backup,
+restore and the self-contained HTML report. The report reads the recovered
+database and independently checks equity metrics. The control service now
+exposes live usage and the latest recorded resources through its OpenAPI.

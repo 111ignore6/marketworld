@@ -27,6 +27,9 @@ try {
     if ($LASTEXITCODE -or ($result | ConvertFrom-Json).recovery.verified -ne $true) {
         throw 'Restore verification failed'
     }
+    $html = Join-Path $data 'verified.html'
+    & "$app\marketworld.cmd" report --database "$data\restored\market.sqlite3" --output $html
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $html)) { throw 'Offline report failed' }
     $original = Get-FileHash -LiteralPath "$data\trial\market.sqlite3"
     $restored = Get-FileHash -LiteralPath "$data\restored\market.sqlite3"
     if ($original.Hash -ne $restored.Hash) { throw 'Database digest mismatch' }

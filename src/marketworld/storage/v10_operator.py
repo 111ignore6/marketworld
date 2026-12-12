@@ -98,6 +98,9 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     migrate_packed.add_argument(
         "--output", type=Path, required=True, help="new read-only V12 candidate path",
     )
+    report = commands.add_parser("report", help="create a self-contained verified HTML report")
+    report.add_argument("--database", type=Path, required=True)
+    report.add_argument("--output", type=Path, required=True)
     for operation in ("backup", "restore"):
         sub = commands.add_parser(operation, help=f"{operation} an offline V10 workspace")
         sub.add_argument("--source", type=Path, required=True)
@@ -168,6 +171,10 @@ def inspect_v10(path: Path) -> dict[str, object]:
 
 def execute_v10(args: argparse.Namespace) -> dict[str, object]:
     command = args.v10_command
+    if command == "report":
+        from marketworld.evaluation.html_report import write_report
+
+        return write_report(args.database, args.output)
     if command in ("backup", "restore"):
         from marketworld.storage.workspace_copy import copy_workspace
 
