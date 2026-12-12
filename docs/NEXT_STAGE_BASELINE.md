@@ -520,3 +520,26 @@ zstd-19 second repeat took 11.56 vs 10.56 s to recover. Retain both
 regressions. Pilot [48945211894](https://github.com/111ignore6/marketworld/actions/runs/48945211894)
 passed the screen provenance check on 2d10d91. The subsequent compact
 ledger candidate is outside that proof.
+
+## 2026-12-12 — Million long resting pilot, mixed attempts rejected
+
+[Run 48945211894](https://github.com/111ignore6/marketworld/actions/runs/48945211894)
+used 2d10d91 and zstd-5. In attempt 1 the second Windows job exited
+during V8 generation. Runner file commands then reported a missing device
+and diagnostics could not upload. Root cause remains undetermined.
+Retrying only repetition 2 produced a passing cell, but the aggregator
+correctly rejected combining attempts. These figures are diagnostics only.
+
+| Repeat / attempt | Layout | Write actions/s | Commit P95 ms | P99 ms | Recovery s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 / 1 | Default | 2660.23 | 111.29 | 164.22 | 236.18 |
+| 1 / 1 | Lab | 2656.06 | 113.16 | 166.52 | 237.15 |
+| 2 / 2 | Default | 2570.42 | 124.39 | 166.95 | 239.51 |
+| 2 / 2 | Lab | 2563.71 | 123.17 | 170.06 | 239.60 |
+
+Both layouts skipped the over-budget checkpoint and reduced storage by
+83.835%. Maximum stage peak working sets were 347,246,592 / 349,458,432
+bytes and sampled workspace maxima were 856,759,738 / 856,760,311 bytes.
+No change to the 64 MiB budget, durability or same-attempt aggregation.
+A fresh paired [pilot](https://github.com/111ignore6/marketworld/actions/runs/48966282445)
+uses the same source.

@@ -40,7 +40,7 @@ P5 补充完整的 30 个模拟交易日约 1 小时实测，报告交易日长�
 
 | 出口条件 | 现状 |
 |---|---|
-| Pilot 通过（resting / long / zstd-5 / 2 重复 / Windows） | 历史 Run `48135936271` 超 RSS，紧凑版 [48945211894](https://github.com/111ignore6/marketworld/actions/runs/48945211894) 已启动 |
+| Pilot 通过（resting / long / zstd-5 / 2 重复 / Windows） | 紧凑版 `48945211894` 两次单测通过但跨尝试汇总失败，已启动 [48966282445](https://github.com/111ignore6/marketworld/actions/runs/48966282445) |
 | 20 配置矩阵完成（5 workload × 2 ID × 2 codec，每配置 2 重复） | 未开始 |
 | 汇总报告含 Correctness、恢复、文件族、RSS、workspace、写入性能 | 未开始 |
 | 全部配置与门限的逐项通过 / 失败清单 | 未开始 |
