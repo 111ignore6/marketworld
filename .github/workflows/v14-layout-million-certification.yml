@@ -41,9 +41,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.workload }}-${{ inputs.identifiers }}-${{ inputs.range_codec }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   branch-guard:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - name: Require the certified development branch
         env:
@@ -56,7 +60,7 @@ jobs:
 
   verify-pinned-screen:
     needs: branch-guard
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -232,7 +236,7 @@ jobs:
   summarize:
     if: always() && inputs.mode != 'full-aggregate'
     needs: [verify-pinned-screen, certify]
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -266,7 +270,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

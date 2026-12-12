@@ -1,6 +1,8 @@
 # MarketWorld project status and delivery gates
 
 **Updated:** 2026-12-13 (Asia/Shanghai)
+Only Windows is in scope for P1–P5 as of 2026-12-13. Other platforms are deferred.
+
 **Integration branch:** `work/product-integration`
 
 The [private seed workflow](scenario-events.md#private-seed-splits) locks the
