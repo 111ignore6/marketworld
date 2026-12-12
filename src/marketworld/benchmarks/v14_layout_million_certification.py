@@ -950,6 +950,7 @@ def _projection_from_stages(report: dict[str, Any]) -> dict[str, Any]:
             else arm["exact_semantic_evidence_match"] is True,
             "candidate_chain_verified": arm["candidate_chain_verified"] is True,
             "source_unchanged": arm["source_bytes_unchanged"] is True,
+            "candidate_unchanged": arm["candidate_bytes_unchanged"] is True,
             "peak_rss_le_1gb": cast_int(arm["peak_rss_bytes"])
             <= online.MAX_SAMPLED_WORKSPACE_BYTES,
             "sampled_workspace_le_1gb": cast_int(arm["sampled_workspace_peak_bytes"])
@@ -1079,6 +1080,7 @@ def _validate_report_evidence(report: dict[str, Any], request: dict[str, Any]) -
         "evidence_equivalent",
         "candidate_chain_verified",
         "source_unchanged",
+        "candidate_unchanged",
         "peak_rss_le_1gb",
         "sampled_workspace_le_1gb",
     }
@@ -1116,6 +1118,7 @@ def _validate_report_evidence(report: dict[str, Any], request: dict[str, Any]) -
             or arm.get("exact_independent_v8_state_match") is not True
             or arm.get("candidate_chain_verified") is not True
             or arm.get("source_bytes_unchanged") is not True
+            or arm.get("candidate_bytes_unchanged") is not True
             or arm.get("live_state_fingerprint") != workload["live_state_fingerprint"]
             or arm.get("v8_source_head_hash") != workload["source_head_hash"]
             or not isinstance(arm.get("source_head_hash"), str)
@@ -1436,6 +1439,7 @@ def _certify_attested_pair(
             ),
             "candidate_chain_verified": arm["candidate_chain_verified"] is True,
             "source_unchanged": arm["source_bytes_unchanged"] is True,
+            "candidate_unchanged": arm["candidate_bytes_unchanged"] is True,
             "peak_rss_le_1gb": int(arm["peak_rss_bytes"]) <= online.MAX_SAMPLED_WORKSPACE_BYTES,
             "sampled_workspace_le_1gb": (
                 int(arm["sampled_workspace_peak_bytes"]) <= online.MAX_SAMPLED_WORKSPACE_BYTES

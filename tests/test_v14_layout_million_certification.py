@@ -131,6 +131,7 @@ def _report(
         "evidence_equivalent": True,
         "candidate_chain_verified": True,
         "source_unchanged": True,
+        "candidate_unchanged": True,
         "peak_rss_le_1gb": True,
         "sampled_workspace_le_1gb": True,
     }
@@ -825,6 +826,30 @@ def test_batch_binds_lab_checkpoint_to_independent_reader() -> None:
     _refresh_report_projection(report)
     assert not report["gates"]["same_v8_head_and_state"]
     with pytest.raises(ValueError):
+        aggregate_reports(reports, pilot=None)
+
+
+@pytest.mark.parametrize("name", ["v14-default", "v14-lab"])
+@pytest.mark.parametrize("unchanged", [False, None])
+def test_aggregation_rechecks_candidate_bytes(name: str, unchanged: bool | None) -> None:
+    reports = [
+        _report(
+            workload="matched", identifiers="long", codec="zstd-5",
+            platform="Windows", repetition=rep,
+        )
+        for rep in (1, 2)
+    ]
+    report = reports[0]
+    verify = report["stages"][f"verify-{name}"]["result"]
+    assert verify["verified"] is True
+    arm = verify["arms"]["v14"]
+    if unchanged is None:
+        del arm["candidate_bytes_unchanged"]
+    else:
+        arm["candidate_bytes_unchanged"] = unchanged
+    _refresh_report_projection(report)
+    assert report["gates"][f"{name}_candidate_unchanged"] is False
+    with pytest.raises(ValueError, match="failed or missing acceptance gates"):
         aggregate_reports(reports, pilot=None)
 
 
