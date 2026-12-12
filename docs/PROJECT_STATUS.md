@@ -173,3 +173,8 @@ when the required wheels and build tools are cached. The ZIP includes
 `./tools/test_windows.ps1 -Archive MarketWorld.zip` in PowerShell.
 This developer preview does not pin the full dependency set. Review
 redistribution notices and verify on a disconnected clean host before release.
+
+The Windows supervisor now owns its worker tree via Job Objects. Local
+forced exit while paused passed interruption and audit checks. The separate
+compact ledger restoration candidate reduces traced allocations and retains
+a measured recovery slowdown. See [baseline](NEXT_STAGE_BASELINE.md).

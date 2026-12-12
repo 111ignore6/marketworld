@@ -744,3 +744,23 @@ def test_both_ledgers_serialise_the_same_reservations() -> None:
             ledger._commit_prepared(plan)
 
     assert compact.reservations_view() == reference.reservations_view()
+
+
+def test_checkpoint_reservations_preserve_overflow_and_reject_duplicates() -> None:
+    ledger = CompactLedger()
+    ledger._reserve_capacity(130)
+    for index in range(130):
+        key = f"row-{index}"
+        price = 2**80 if index == 0 else 10
+        quantity = 2**70 if index == 1 else 1
+        cash = price * quantity
+        args = (key, "owner", "ACME", Side.BUY, price, quantity)
+        assert ledger._restore_reservation(*args, cash)
+        assert not ledger._restore_reservation(*args, cash)
+        assert ledger._matches_order(*args)
+        assert not ledger._matches_order(key, "other", "ACME", Side.BUY, price, quantity)
+        row = ledger.reservation(key)
+        assert row is not None and row.cash_reserved_minor == cash
+    assert ledger.open_reservation_count == 130
+    with pytest.raises(ValueError, match="populated"):
+        ledger._reserve_capacity(200)

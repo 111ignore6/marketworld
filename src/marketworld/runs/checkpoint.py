@@ -30,6 +30,7 @@ from marketworld.market.accounting import (
     _CompactJournal,
 )
 from marketworld.market.compact_book import CompactOrderBook
+from marketworld.market.compact_ledger import CompactLedger
 from marketworld.market.exchange import Exchange
 from marketworld.market.journal_digest import JournalDigest as _JournalDigest
 from marketworld.market.journal_digest import journal_entry_record as _journal_entry_record
@@ -264,13 +265,14 @@ def _restore_ledger(
     *,
     consume: bool = False,
     journal_source: Iterable[JournalEntry] | None = None,
-) -> PortfolioLedger:
+    compact: bool = False,
+) -> PortfolioLedger | CompactLedger:
     """Rebuild the ledger, optionally consuming decoded JSON to cap peak memory."""
     data = _mapping(value, "ledger")
     fee_bps = _integer(data.get("fee_bps"), "ledger.fee_bps", 0)
     if fee_bps > 10_000:
         raise CheckpointError("ledger.fee_bps exceeds 10000")
-    ledger = PortfolioLedger(fee_bps)
+    ledger = CompactLedger(fee_bps) if compact else PortfolioLedger(fee_bps)
 
     accounts_value = data.pop("accounts") if consume else data.get("accounts")
     accounts_raw = _sequence(accounts_value, "ledger.accounts")
@@ -333,7 +335,10 @@ def _restore_ledger(
         data.pop("reservations") if consume else data.get("reservations")
     )
     reservations_raw = _sequence(reservations_value, "ledger.reservations")
-    reservations: dict[str, OrderReservation] = {}
+    reserved_cash: dict[str, int] = defaultdict(int)
+    reserved_positions: dict[tuple[str, str], int] = defaultdict(int)
+    if isinstance(ledger, CompactLedger):
+        ledger._reserve_capacity(len(reservations_raw))
     for raw in _drain_records(reservations_raw, consume):
         item = _mapping(raw, "reservation")
         order_id = _text(item.get("order_id"), "reservation.order_id")
@@ -352,21 +357,25 @@ def _restore_ledger(
         )
         if side is Side.SELL and cash_reserved != 0:
             raise CheckpointError(f"sell reservation {order_id} cannot reserve cash")
-        if order_id in reservations:
-            raise CheckpointError(f"duplicate reservation {order_id}")
-        reservations[order_id] = OrderReservation(
-            order_id=order_id,
-            participant_id=participant_id,
-            side=side,
-            instrument_id=instrument_id,
-            limit_price_ticks=_integer(
-                item.get("limit_price_ticks"), "reservation.limit_price_ticks", 1
-            ),
-            remaining_quantity=_integer(
-                item.get("remaining_quantity"), "reservation.remaining_quantity", 1
-            ),
-            cash_reserved_minor=cash_reserved,
-        )
+        limit_price = _integer(item.get("limit_price_ticks"), "reservation.limit_price_ticks", 1)
+        quantity = _integer(item.get("remaining_quantity"), "reservation.remaining_quantity", 1)
+        if isinstance(ledger, CompactLedger):
+            if not ledger._restore_reservation(
+                order_id, participant_id, instrument_id, side, limit_price, quantity, cash_reserved,
+            ):
+                raise CheckpointError(f"duplicate reservation {order_id}")
+        else:
+            if order_id in ledger._reservations:
+                raise CheckpointError(f"duplicate reservation {order_id}")
+            ledger._reservations[order_id] = OrderReservation(
+                order_id=order_id, participant_id=participant_id, side=side,
+                instrument_id=instrument_id, limit_price_ticks=limit_price,
+                remaining_quantity=quantity, cash_reserved_minor=cash_reserved,
+            )
+        if side is Side.BUY:
+            reserved_cash[participant_id] += cash_reserved
+        else:
+            reserved_positions[(participant_id, instrument_id)] += quantity
         if consume:
             item.clear()
 
@@ -497,15 +506,6 @@ def _restore_ledger(
                     )
 
     with profile_stage("account_reservation_balance_reconcile"):
-        reserved_cash: dict[str, int] = defaultdict(int)
-        reserved_positions: dict[tuple[str, str], int] = defaultdict(int)
-        for reservation in reservations.values():
-            if reservation.side is Side.BUY:
-                reserved_cash[reservation.participant_id] += reservation.cash_reserved_minor
-            else:
-                reserved_positions[
-                    (reservation.participant_id, reservation.instrument_id)
-                ] += reservation.remaining_quantity
         reserved_instruments: dict[str, set[str]] = defaultdict(set)
         for owner, instrument_id in reserved_positions:
             reserved_instruments[owner].add(instrument_id)
@@ -524,7 +524,6 @@ def _restore_ledger(
                     )
 
     ledger._accounts = accounts
-    ledger._reservations = reservations
     ledger._journal = journal
     ledger._entry_sequence = entry_sequence
     if consume:
@@ -808,13 +807,16 @@ def _restore_market(
         set(instrument_ids),
         consume=consume,
         journal_source=journal_source,
+        compact=isinstance(exchange._ledger, CompactLedger),
     )
     if ledger.fee_bps != config.fee_bps:
         raise CheckpointError("ledger fee rate does not match experiment configuration")
     with profile_stage("live_order_reservation_reconcile"):
-        if len(ledger._reservations) != len(live_map) or any(
-            order_id not in live_map for order_id in ledger._reservations
-        ):
+        count = (
+            ledger.open_reservation_count if isinstance(ledger, CompactLedger)
+            else len(ledger._reservations)
+        )
+        if count != len(live_map):
             raise CheckpointError("ledger reservations do not match resting orders")
         for instrument_id, book in restored_books.items():
             rows = (
@@ -826,7 +828,17 @@ def _restore_market(
                 )
             )
             for order_id, owner, side, price, remaining in rows:
-                reservation = ledger._reservations[order_id]
+                if isinstance(ledger, CompactLedger):
+                    if not ledger._matches_order(
+                        order_id, owner, instrument_id, side, price, remaining,
+                    ):
+                        raise CheckpointError(
+                            f"reservation does not match resting order {order_id}"
+                        )
+                    continue
+                reservation = ledger._reservations.get(order_id)
+                if reservation is None:
+                    raise CheckpointError("ledger reservations do not match resting orders")
                 if (
                     reservation.participant_id != owner
                     or reservation.side is not side

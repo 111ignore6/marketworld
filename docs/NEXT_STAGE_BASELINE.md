@@ -399,3 +399,33 @@ two HTTP agents and two instruments. It excludes overnight transitions,
 auctions, external model inference and exchange calendar rules. No decision
 is made in the terminal interval. Include the restart and recovery audit
 in elapsed time. A single synthetic workload cannot establish general capacity.
+
+## 2026-12-12 — Resting evidence and ledger candidate
+
+The same Windows screen's short resting zstd-5 pair reduced file family
+bytes by 79.810% for default and 81.451% for lab in both repetitions.
+Default misses the space target. Lab recovery took 8.606 and 8.602 s.
+Lab peak RSS reached 261,836,800 bytes. Neither repetition proves a
+million-action bound.
+
+Separate integration experiment, outside the frozen screen. Previously
+compact book recovery silently reinstated a reference ledger. First-pass
+compact ledger reconstruction took 118.44 ms vs 86.55 ms reference on
+10k resting orders. Direct insertion of validated fields into presized
+columns and inline account reconciliation reduced the medians to 89.68 ms
+compact vs 80.18 ms reference over 12 alternating pairs. Median paired
+ratio 1.124. Each export matched the original. Separate tracemalloc runs
+reported 1,584,647 vs 4,978,467 bytes peak incremental Python allocations.
+These exclude the prebuilt input and are not RSS. Local Windows CPython
+3.14.4 under concurrent demo load, seed 17 via test_state_stream._build,
+non-consuming ExperimentRun.from_state. The remaining slowdown rules out
+a blanket speed claim. 115 targeted tests passed. Keep opt-in and require
+new screening before applying to certification.
+
+## 2026-12-12 — Supervisor crash boundary
+
+The Windows-only supervisor test exits without shutdown while its worker
+is suspended. Job Object teardown removed the worker, stale recovery marked
+the run interrupted and audit validation succeeded. The 130 control tests
+passed locally. Relaunch starts a new command and does not reconstruct a
+worker instruction pointer.

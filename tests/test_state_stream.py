@@ -461,7 +461,10 @@ def test_compact_checkpoint_continuation(consume: bool) -> None:
         for book in restored._market._exchange._books.values()
     )
     assert restored.export_state() == reference.export_state()
+    from marketworld.market.compact_ledger import CompactLedger
+
     exchange = restored._market._exchange
+    assert isinstance(exchange._ledger, CompactLedger)
     assert not exchange._restore_id_history({"filled", "cancelled", "first", "take"})
     assert restored.export_state() == reference.export_state()
     for key in ("filled", "cancelled", "first", "take"):

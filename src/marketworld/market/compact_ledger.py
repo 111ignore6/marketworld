@@ -344,6 +344,65 @@ class CompactLedger:
     # Columnar slot storage
     # ------------------------------------------------------------------
 
+    def _reserve_capacity(self, count: int) -> None:
+        """Size an empty checkpoint index once before inserting any reservations."""
+        if self._live:
+            raise ValueError("cannot replace a populated reservation index")
+        capacity = len(self._table)
+        while count * _TABLE_LOAD_DENOMINATOR > capacity * _TABLE_LOAD_NUMERATOR:
+            capacity *= 2
+        if capacity > len(self._table):
+            self._table = array("q", [_EMPTY_SLOT]) * capacity
+
+    def _restore_reservation(
+        self, order_id: str, participant: str, instrument: str, side: Side,
+        price: int, remaining: int, cash: int,
+    ) -> bool:
+        """Append a validated checkpoint row, detecting duplicates in one probe."""
+        slots = self._table
+        mask = len(slots) - 1
+        position = hash(order_id) & mask
+        while slots[position] != _EMPTY_SLOT:
+            if self._order_ids[slots[position]] == order_id:
+                return False
+            position = (position + 1) & mask
+        if price > _INT64_MAX or remaining > _INT64_MAX or cash > _INT64_MAX:
+            self._append_reservation(OrderReservation(
+                order_id=order_id, participant_id=participant, instrument_id=instrument,
+                side=side, limit_price_ticks=price, remaining_quantity=remaining,
+                cash_reserved_minor=cash,
+            ))
+            return True
+        slots[position] = len(self._order_ids)
+        self._order_ids.append(order_id)
+        self._prices.append(price)
+        self._remaining.append(remaining)
+        self._cash.append(cash)
+        self._sides.append(_BUY if side is Side.BUY else _SELL)
+        self._participant_indexes.append(self._intern(
+            participant, self._participant_ids, self._participant_lookup,
+        ))
+        self._instrument_indexes.append(self._intern(
+            instrument, self._instrument_ids, self._instrument_lookup,
+        ))
+        self._alive.append(1)
+        self._live += 1
+        return True
+
+    def _matches_order(
+        self, order_id: str, participant: str, instrument: str, side: Side,
+        price: int, remaining: int,
+    ) -> bool:
+        slot = self._slot_of(order_id)
+        return (
+            slot is not None
+            and self._participant_ids[self._participant_indexes[slot]] == participant
+            and self._instrument_ids[self._instrument_indexes[slot]] == instrument
+            and self._sides[slot] == (_BUY if side is Side.BUY else _SELL)
+            and self._int64(self._prices, self._price_overflow, slot) == price
+            and self._int64(self._remaining, self._remaining_overflow, slot) == remaining
+        )
+
     def _append_reservation(self, reservation: OrderReservation) -> None:
         if (
             self._live + 1
