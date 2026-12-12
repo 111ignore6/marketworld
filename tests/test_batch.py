@@ -544,3 +544,19 @@ def test_resume_rejects_matching_forged_scores_without_changing_database(tmp_pat
     with pytest.raises(ValueError, match="database replay"):
         run_batch(plan, tmp_path, root, resume=True)
     assert sha256(database.read_bytes()).digest() == before
+
+
+def test_external_stdlib_agent_needs_no_operator_package_or_files(tmp_path: Path) -> None:
+    source = PACK.parents[1] / "examples/decision_client.py"
+    script = tmp_path / "independent client.py"
+    script.write_bytes(source.read_bytes())
+    plan = _plan(tmp_path, [{
+        "entrant_id": "stdlib",
+        "command": [sys.executable, "-I", "-S", str(script), "--agent"],
+        "timeout_seconds": 5.0,
+    }], [11])
+    result = run_batch(plan, tmp_path, tmp_path / "batch")
+    trial, = result["trials"]
+    assert trial["status"] == "scored"
+    assert trial["entrant_accepted"] == 1
+    assert trial["recovery_verified"] is True

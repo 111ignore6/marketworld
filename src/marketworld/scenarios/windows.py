@@ -323,6 +323,14 @@ def stdio_decider(reader: TextIO, writer: TextIO) -> DecisionProvider:
     return decide
 
 
+def participant_summary(report: dict[str, Any]) -> dict[str, Any]:
+    """Only send the entrant's own outcome on the interactive stdout channel."""
+    return {key: report[key] for key in (
+        "protocol", "rounds", "entrant_actions", "entrant_accepted", "entrant_action_fills",
+        "independent_metrics", "final_receipts", "final_execution_updates",
+    ) if key in report}
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
@@ -336,7 +344,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             stdio_decider(sys.stdin, sys.stdout), args.run_id,
             information=load_information(args.information) if args.information else None,
         )
-        print(json.dumps({"type": "completed", "report": report}, allow_nan=False), flush=True)
+        completed = {"type": "completed", "report": participant_summary(report)}
+        print(json.dumps(completed, allow_nan=False), flush=True)
     except Exception as exc:
         parser.exit(2, f"marketworld: {type(exc).__name__}: {exc}\n")
 

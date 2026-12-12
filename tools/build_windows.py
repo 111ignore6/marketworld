@@ -63,6 +63,7 @@ def build(output: Path, offline: bool) -> None:
                 )
             scenario = "thirty-sessions-15m-v1.json"
             archive.write(ROOT / "scenarios" / scenario, scenario)
+            archive.write(ROOT / "examples/decision_client.py", "decision_client.py")
             archive.write(ROOT / "docs/windows-portable.md", "START.md")
     with output.open("rb") as stream:
         print(hashlib.file_digest(stream, "sha256").hexdigest(), output)

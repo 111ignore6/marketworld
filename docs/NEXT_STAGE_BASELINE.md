@@ -474,3 +474,12 @@ stage profile cover the calling thread only.
 passed on both platforms at 0296e56, including the hosted Windows
 portable smoke. The hosted machine has Python installed. The local Windows
 Home machine does not provide Windows Sandbox.
+
+## 2026-12-12 — External process integration
+
+With only the copied decision_client.py and CPython -I -S, the standard
+library example scored 4/4 trials across both example plans (v1.1 and v2.1,
+two seeds each). Each trial accepted one order. The local interactive example
+completed 29 rounds and one fill. The final JSONL response now excludes
+operator-side hashes and paths. Targeted tests passed 32/32. This is a local
+external process test, not an independently operated remote deployment.

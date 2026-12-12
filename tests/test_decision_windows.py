@@ -118,3 +118,23 @@ def test_stdio_transport_bounds_and_flush() -> None:
     for invalid in ("", "{}", "x" * (MAX_REPLY_CHARS + 1) + "\n"):
         with pytest.raises(ValueError, match="decision line"):
             stdio_decider(StringIO(invalid), StringIO())({"round": 1})
+
+
+def test_completion_projects_own_outcome_only(tmp_path: Path) -> None:
+    from marketworld.scenarios.windows import participant_summary
+
+    def hold(request):
+        return json.dumps({
+            "protocol": request["protocol"], "round": request["round"],
+            "observed_revision": request["observation"]["market_revision"], "actions": [],
+        })
+
+    report = run_windows(_small(), tmp_path / "private", hold)
+    assert "manifest_sha256" in report and "state_fingerprint" in report
+    report["future_private_field"] = "sentinel"
+    outcome = participant_summary(report)
+    assert set(outcome) == {
+        "protocol", "rounds", "entrant_actions", "entrant_accepted", "entrant_action_fills",
+        "independent_metrics", "final_receipts",
+    }
+    assert outcome["independent_metrics"] == report["independent_metrics"]

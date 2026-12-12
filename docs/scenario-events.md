@@ -101,7 +101,7 @@ Batch case optional information path uses same plan across entrants/seeds, prefl
 
 ## Trial-boundary recovery and operator status
 
-Batch catalog v1 stores the ordered trial descriptors, canonical seeded scenario/information SHA-256 values and a plan fingerprint covering the configured argv, budgets and descriptors (no raw argv saved). Each attempted trial directory receives one atomically published result.json with file flush/fsync and replace, using the existing market DB and world report; trials.jsonl is a bounded derived view rebuilt from the terminal records. Final batch-report.json is also replaced atomically. Resume rejects plan or descriptor changes, invalid metrics, mismatched world-report state/metrics/hashes and missing DB files for completed trials; it does not independently replay each completed market. Existing trial directory with no result becomes a terminal interrupted failure with null wall_seconds/metrics and retains all evidence; even a completed world without the final trial record is counted interrupted conservatively. No silent retry, no mid-trial process or model context restoration. Resume of an already completed batch regenerates the derived report without invoking entrants. Timing fields wall_seconds and known_trial_wall_seconds sum known trial durations, wall_seconds_this_invocation reports current invocation; interruption durations are unknown. This is process-interruption recovery, not a claim of full power-loss durability.
+Batch catalog v1 stores the ordered trial descriptors, canonical seeded scenario/information SHA-256 values and a plan fingerprint covering the configured argv, budgets and descriptors (no raw argv saved). Each attempted trial directory receives one atomically published result.json with file flush/fsync and replace, using the existing market DB and world report; trials.jsonl is a bounded derived view rebuilt from the terminal records. Final batch-report.json is also replaced atomically. Resume rejects plan or descriptor changes, invalid metrics, mismatched world-report state/metrics/hashes and missing DB files for completed trials; it also replays each completed database read-only and compares state and independently checked scores. Existing trial directory with no result becomes a terminal interrupted failure with null wall_seconds/metrics and retains all evidence; even a completed world without the final trial record is counted interrupted conservatively. No silent retry, no mid-trial process or model context restoration. Resume of an already completed batch regenerates the derived report without invoking entrants. Timing fields wall_seconds and known_trial_wall_seconds sum known trial durations, wall_seconds_this_invocation reports current invocation; interruption durations are unknown. This is process-interruption recovery, not a claim of full power-loss durability.
 Batch operators can inspect status, request a cooperative stop, and explicitly resume pending trials:
 
 ```bash
@@ -153,3 +153,21 @@ a nonzero exit. Keep stderr, plans, trial reports, databases and credentials
 private. Small cohorts may reveal individual scores. This holds out seeds
 only. For untrusted entrants use an isolated host with a JSONL relay and
 restrict filesystem and network access before running any private trials.
+
+## Standard-library entrant
+
+Copy only `examples/decision_client.py` to the entrant machine. Replace
+`choose` to implement the strategy. Run `python -I -S decision_client.py --agent`
+with UTF-8 JSONL on stdin. Write one reply per decision to stdout. Log to
+stderr only. The agent accepts v1.1 and v2.1 and does not need the package,
+database, seed or operator files. Terminate on EOF or a completed message.
+For a trusted local batch, use the absolute path to the script in the plan's
+command array, for example
+`["python", "-I", "-S", "D:/entrant/decision_client.py", "--agent"]`.
+For untrusted code place a relay at the operator end of an isolated channel.
+Python import isolation alone does not prevent access to host files.
+
+The interactive completed message exposes protocol, rounds, entrant action
+counts, own receipts, optional own fill updates and independent metrics.
+The operator retains the complete report in the work directory. Keep the
+operator's stderr and all local paths outside the participant channel.

@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-PROTOCOL = "marketworld-decision-window-v1.1"
+PROTOCOLS = {"marketworld-decision-window-v1.1", "marketworld-decision-window-v2.1"}
 
 
 def choose(request: dict[str, Any]) -> list[dict[str, Any]]:
@@ -32,11 +32,33 @@ def choose(request: dict[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
+def respond(message: dict[str, Any]) -> str:
+    if message["protocol"] not in PROTOCOLS:
+        raise RuntimeError("unsupported decision protocol")
+    return json.dumps({
+        "protocol": message["protocol"], "round": message["round"],
+        "observed_revision": message["observation"]["market_revision"],
+        "actions": choose(message),
+    }, allow_nan=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manifest", type=Path, required=True)
-    parser.add_argument("--workdir", type=Path, required=True)
+    parser.add_argument("--agent", action="store_true", help="read only JSONL on stdin")
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--workdir", type=Path)
     args = parser.parse_args()
+    if args.agent:
+        if args.manifest or args.workdir:
+            parser.error("agent mode accepts no operator files")
+        for line in sys.stdin.buffer:
+            message = json.loads(line)
+            if message.get("type") == "completed":
+                break
+            print(respond(message), flush=True)
+        return
+    if not args.manifest or not args.workdir:
+        parser.error("the local demo requires --manifest and --workdir")
     with subprocess.Popen(
         [
             sys.executable, "-m", "marketworld.scenarios.windows",
@@ -53,14 +75,7 @@ def main() -> None:
                 if message.get("type") == "completed":
                     print(json.dumps(message["report"], indent=2, ensure_ascii=False))
                     break
-                if message["protocol"] != PROTOCOL:
-                    raise RuntimeError("unsupported decision protocol")
-                reply = {
-                    "protocol": PROTOCOL, "round": message["round"],
-                    "observed_revision": message["observation"]["market_revision"],
-                    "actions": choose(message),
-                }
-                process.stdin.write(json.dumps(reply, allow_nan=False) + "\n")
+                process.stdin.write(respond(message) + "\n")
                 process.stdin.flush()
         finally:
             if process.stdin is not None:
