@@ -638,3 +638,11 @@ reference. Separate tracemalloc passes exclude input and interpreter memory.
 A trial change to reservation overflow reads showed no consistent benefit
 and was dropped. Compact selection remains opt-in. These changes are outside
 the frozen Windows screen and require fresh measurements before promotion.
+
+Offline triage of downloaded Windows artifacts is available with
+`python -m marketworld.benchmarks.million_diagnostics <run-directory> ...`.
+It separates run attempts, retains the recorded failure stage and status,
+and reports the current projection alongside the original gates. For
+48976019347 both repeats terminated at verify-v14-lab. No performance
+measurements were inferred from those incomplete runs. Only the pinned
+workflow can establish certification.

@@ -1397,3 +1397,50 @@ def test_long_matched_projection_keeps_source_check_and_workspace_failure(
     assert gates["v14-default_sampled_workspace_le_1gb"] is False
     stages["verify-v14-default"]["result"]["arms"]["v14"]["source_head_hash"] = "wrong"
     assert not _projection_from_stages(report)["gates"]["same_v8_head_and_state"]
+
+
+def test_diagnostic_replay_preserves_failed_attempts(tmp_path: Path) -> None:
+    from marketworld.benchmarks.million_diagnostics import diagnose
+    from marketworld.benchmarks.v14_layout_million_certification import FAILURE_SCHEMA
+
+    report = _report(
+        workload="matched", identifiers="long", codec="zstd-5",
+        platform="Windows", repetition=1,
+    )
+    report["certification_status"] = "failed"
+    report["gates"]["historical_failure"] = False
+    for name in ("v14-default", "v14-lab"):
+        report["stages"][f"online-{name}"]["result"].update(
+            group_commit_latency_ms={"p95": 10, "p99": 20}, write_actions_per_second=9000,
+        )
+    report["stages"]["online-v14-default"]["sampled_workspace_peak_bytes"] = 1_000_000_001
+    payload = json.dumps(report)
+    path = tmp_path / "v14-layout-million-report.json"
+    path.write_text(payload)
+    failure = {
+        "schema": FAILURE_SCHEMA,
+        "stage": "acceptance-gates",
+        "request": report["request"],
+        "certification_source_sha": report["certification_source_sha"],
+        "certification_run_id": report["certification_run_id"],
+        "certification_run_attempt": "1",
+    }
+    marker = tmp_path / "v14-layout-million-failure.json"
+    marker.write_text(json.dumps(failure))
+    row, = diagnose([tmp_path])
+    assert row["original_failed_gates"] == ["historical_failure"]
+    assert "sampled_workspace_peak_le_1gb" in row["recomputed_failed_gates"]
+    assert row["failure_stage"] == "acceptance-gates"
+    assert row["measurements"]["v14-lab"]["p99_ms"] == 20
+    assert path.read_text() == payload
+    failure["certification_run_attempt"] = "2"
+    marker.write_text(json.dumps(failure))
+    first, second = diagnose([tmp_path])
+    assert "failure_stage" not in first and "measurements" not in second
+    with pytest.raises(ValueError, match="duplicate"):
+        diagnose([tmp_path, tmp_path])
+    failure["certification_run_attempt"] = "1"
+    failure["certification_source_sha"] = "f" * 40
+    marker.write_text(json.dumps(failure))
+    with pytest.raises(ValueError, match="inconsistent"):
+        diagnose([tmp_path])
