@@ -88,3 +88,28 @@ def test_take_checkpoint_still_raises_other_errors() -> None:
 
     with pytest.raises(CheckpointError):
         online._take_checkpoint(Broken(), "run-1")
+
+
+def test_impossible_checkpoint_rejected_before_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, manager, buyer, seller, _ = online._create_market(tmp_path / "capacity.db", 2)
+    try:
+        online._submit_pair(manager, buyer, seller, 0, "long", "resting")
+        run = manager.get_run(online.RUN_ID)
+        head = store.timeline_head_sequence(online.RUN_ID)
+        limit = checkpoint_module._MIN_RESTING_ROW_BYTES
+        monkeypatch.setattr(checkpoint_module, "MAX_CHECKPOINT_BYTES", limit)
+        checkpoint_module.check_checkpoint_capacity(run)
+        # The ordinary encoder remains the authority for borderline inputs.
+        with pytest.raises(CheckpointSizeBudgetError):
+            manager.checkpoint_run(online.RUN_ID)
+        monkeypatch.setattr(checkpoint_module, "MAX_CHECKPOINT_BYTES", limit - 1)
+        with patch.object(type(run), "export_state", side_effect=AssertionError):
+            assert online._take_checkpoint(manager, online.RUN_ID) == (
+                None, "state_exceeds_budget",
+            )
+        assert store.timeline_head_sequence(online.RUN_ID) == head
+        online._submit_pair(manager, buyer, seller, 1, "long", "resting")
+    finally:
+        store.close()

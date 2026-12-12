@@ -105,17 +105,46 @@ class CompactOrderBook:
         self._open_orders = 0
         self._next_trade_number = 0
 
-    def _restore_resting(self, order: Order, remaining: int, sequence: int) -> None:
-        """Append a validated checkpoint row in increasing priority order."""
-        self._validate_order(order)
-        if sequence > _INT64_MAX:
-            raise ValueError("resting sequence exceeds compact storage")
-        self._next_sequence = sequence
-        slot = self._append_order(order, remaining)
-        side = self._side[slot]
-        self._open_orders += 1
-        self._live[side] += 1
-        self._push(side, slot)
+    def _prepare_restore(self, count: int) -> None:
+        """Reserve the same capacity as incremental growth, without rehashes."""
+        capacity = _INITIAL_TABLE_CAPACITY
+        while count * _TABLE_LOAD_DENOMINATOR > capacity * _TABLE_LOAD_NUMERATOR:
+            capacity *= 2
+        if capacity > len(self._table_slots):
+            self._table_slots = array("i", [_EMPTY_SLOT]) * capacity
+
+    def _restore_resting(
+        self, order_id: str, owner: str, side: Side, price: int, quantity: int,
+        submitted: int, remaining: int, sequence: int,
+    ) -> None:
+        """The checkpoint reader consumes each unique ID from the seen set."""
+        if max(price, quantity, submitted, sequence) > _INT64_MAX:
+            raise ValueError("resting order exceeds compact storage")
+        slot = self._reserve_slot(order_id)
+        code = _side_code(side)
+        self._price.append(price)
+        self._quantity.append(quantity)
+        self._submitted_at.append(submitted)
+        self._owner.append(self._intern_participant(owner))
+        self._side.append(code)
+        self._remaining.append(remaining)
+        self._sequences.append(sequence)
+        self._heap_for(code).append(slot)
+
+    def _finish_restore(self) -> None:
+        self._open_orders = len(self._ids)
+        self._live = [len(self._bid_heap), len(self._ask_heap)]
+        self._heapify(0)
+        self._heapify(1)
+
+    def _reservation_fields(self) -> Iterator[tuple[str, str, Side, int, int]]:
+        """Reconcile freshly restored columns without rebuilding Order objects."""
+        for slot, order_id in enumerate(self._ids):
+            yield (
+                order_id, self._participants[self._owner[slot]],
+                Side.BUY if self._side[slot] == 0 else Side.SELL,
+                self._price[slot], self._remaining[slot],
+            )
 
     def seen_ids(self) -> list[str]:
         """Every order id this book has accepted, for duplicate detection.

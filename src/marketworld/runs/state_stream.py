@@ -39,8 +39,8 @@ Design notes:
   path acquires the run lock for the duration of ``export_run_state`` only, and
   the hash itself is computed outside that lock as well.
 
-This is a prototype for measurement: it is deliberately not wired into
-``runs/checkpoint.py`` or any restore/verify pipeline.
+Hybrid recovery and the online storage harness both use the streaming hash.
+The full checkpoint export remains the independent byte-level test oracle.
 """
 
 from __future__ import annotations
@@ -379,7 +379,7 @@ def _stream_ledger(ledger: PortfolioLedger, *, include_journal: bool) -> Iterato
             "reservations",
             _array(
                 _stream_reservation(reservation)
-                for reservation in ledger.reservations_view()
+                for reservation in ledger.iter_reservations()
             ),
         ),
     ]

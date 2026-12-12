@@ -44,6 +44,7 @@ The public surface mirrors what ``Exchange`` uses (plus ``reservation`` for
 from __future__ import annotations
 
 from array import array
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from marketworld.market.accounting import (
@@ -187,20 +188,16 @@ class CompactLedger:
         except KeyError as exc:
             raise LedgerError(f"unknown account: {account_id}") from exc
 
-    def reservations_view(self) -> list[OrderReservation]:
-        """Reservations in order-id order, for the checkpoint serializer.
+    def iter_reservations(self) -> Iterator[OrderReservation]:
+        """Sort references only, then materialize one reservation at a time."""
+        for order_id in sorted(key for key in self._order_ids if key is not None):
+            slot = self._slot_of(order_id)
+            if slot is None:
+                raise RuntimeError("reservation index does not cover a live slot")
+            yield self._materialize(slot)
 
-        The reference keeps them in a dictionary and sorts it; here they are read
-        from the columns, so this is the one place where a compact ledger pays for
-        the same shape the checkpoint format expects.
-        """
-        items = [
-            self._materialize(slot)
-            for slot in range(len(self._order_ids))
-            if self._alive[slot]
-        ]
-        items.sort(key=lambda item: item.order_id)
-        return items
+    def reservations_view(self) -> list[OrderReservation]:
+        return list(self.iter_reservations())
 
     def reservation(self, order_id: str) -> OrderReservation | None:
         slot = self._slot_of(order_id)

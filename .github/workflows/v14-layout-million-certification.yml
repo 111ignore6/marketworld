@@ -200,6 +200,7 @@ jobs:
           PY
       - name: Certify V14 default and lab against one V8 source
         env:
+          MARKETWORLD_COMPACT_BACKENDS: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           python -u -m marketworld.benchmarks.v14_layout_million_certification

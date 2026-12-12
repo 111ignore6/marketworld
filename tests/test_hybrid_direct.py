@@ -348,3 +348,26 @@ def test_v4_trade_order_references_are_exact_and_smaller(tmp_path: Path) -> None
             "SELECT COUNT(*) FROM sealed_blocks WHERE version=4",
         ).fetchone()[0] == referenced["range_block_version_counts"]["4"]
     assert v4_payload < v3_payload
+
+
+def test_hybrid_recovery_hashes_without_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marketworld.benchmarks.checkpoints import _state_fingerprint
+    from marketworld.participants.service import RunManager
+    from marketworld.runs.experiment import ExperimentRun
+
+    source = tmp_path / "reference.sqlite3"
+    direct = tmp_path / "direct.sqlite3"
+    run_profile(source, pairs=32, workload="resting")
+    with closing(SQLiteStore(source)) as store:
+        run = RunManager(store).get_run(RUN_ID)
+        expected = _state_fingerprint(run.export_state(include_journal=False))
+        head = store.timeline_head_sequence(RUN_ID)
+    build_hybrid_direct(source, direct, RUN_ID, through_sequence=head, block_rows=4)
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        raise AssertionError("independent recovery must not duplicate the entire state")
+
+    monkeypatch.setattr(ExperimentRun, "export_state", forbidden)
+    assert recover_hybrid(direct)["runs"][RUN_ID]["state_fingerprint"] == expected

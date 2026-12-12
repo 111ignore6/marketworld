@@ -1162,6 +1162,7 @@ def _worker(
         raise
     print(json.dumps({
         "stage": stage,
+        "compact_backends": os.environ.get("MARKETWORLD_COMPACT_BACKENDS") == "1",
         "worker_seconds": time.perf_counter() - started,
         "peak_rss_bytes": _rss_peak_bytes(),
         "profile_stages": profiler.report(),
@@ -1332,6 +1333,8 @@ def _run_stage(
     data = cast(dict[str, Any], json.loads(report_path.read_text(encoding="utf-8")))
     if data.get("stage") != stage:
         raise RuntimeError("online storage stage report mismatch")
+    if env.get("MARKETWORLD_COMPACT_BACKENDS") == "1" and data.get("compact_backends") is not True:
+        raise RuntimeError("worker did not confirm compact backend selection")
     data["sampled_workspace_peak_bytes"] = max(peak, workspace_bytes(root))
     data["disk_samples"] = samples
     data["subprocess_wall_seconds"] = time.perf_counter() - started

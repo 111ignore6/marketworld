@@ -16,6 +16,7 @@ from collections.abc import Iterable, Iterator
 from hashlib import sha256
 from heapq import heapify
 from io import BytesIO
+from operator import itemgetter
 from random import Random
 from typing import Any, cast
 
@@ -152,17 +153,18 @@ def _order_record(order: Order) -> dict[str, object]:
     }
 
 
-def _order_from_record(value: object) -> Order:
+def _order_fields(value: object) -> tuple[str, str, str, Side, int, int, int]:
+    """Validate order fields once for both object and columnar restore."""
     data = _mapping(value, "order")
     try:
-        return Order(
-            order_id=_text(data["order_id"], "order.order_id"),
-            participant_id=_text(data["participant_id"], "order.participant_id"),
-            instrument_id=_text(data["instrument_id"], "order.instrument_id"),
-            side=Side(_text(data["side"], "order.side")),
-            price_ticks=_integer(data["price_ticks"], "order.price_ticks", 1),
-            quantity=_integer(data["quantity"], "order.quantity", 1),
-            submitted_at=_integer(data["submitted_at"], "order.submitted_at", 0),
+        return (
+            _text(data["order_id"], "order.order_id"),
+            _text(data["participant_id"], "order.participant_id"),
+            _text(data["instrument_id"], "order.instrument_id"),
+            Side(_text(data["side"], "order.side")),
+            _integer(data["price_ticks"], "order.price_ticks", 1),
+            _integer(data["quantity"], "order.quantity", 1),
+            _integer(data["submitted_at"], "order.submitted_at", 0),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise CheckpointError("invalid order in checkpoint") from exc
@@ -207,7 +209,7 @@ def _ledger_record(
                 "remaining_quantity": item.remaining_quantity,
                 "cash_reserved_minor": item.cash_reserved_minor,
             }
-            for item in ledger.reservations_view()
+            for item in ledger.iter_reservations()
         ],
     }
     if include_journal:
@@ -716,36 +718,41 @@ def _restore_market(
         if isinstance(book, CompactOrderBook):
             # Compact heaps break price ties by slot. Accept shuffled checkpoint
             # rows without changing caller-owned lists in non-consuming mode.
-            def priority(row: object) -> int:
-                return _integer(_mapping(row, "resting order").get("sequence"), "sequence", 0)
-
+            book._prepare_restore(len(resting_orders))
             if not consume:
                 resting_orders = resting_orders.copy()
-            resting_orders.sort(key=priority)
+            try:
+                cast(list[Any], resting_orders).sort(key=itemgetter("sequence"))
+            except (KeyError, TypeError, IndexError) as exc:
+                raise CheckpointError("invalid resting sequence") from exc
         for raw in _drain_records(resting_orders, consume):
             item = _mapping(raw, "resting order")
             order_value = item.pop("order") if consume else item.get("order")
-            order = _order_from_record(order_value)
+            fields = _order_fields(order_value)
+            order_id, owner, instrument, side, price, quantity, submitted = fields
             remaining = _integer(item.get("remaining"), "resting.remaining", 1)
             sequence = _integer(item.get("sequence"), "resting.sequence", 0)
-            if order.instrument_id != instrument_id or order.order_id not in seen_set:
+            if instrument != instrument_id or order_id not in seen_set:
                 raise CheckpointError("resting order does not belong to this order book")
-            if remaining > order.quantity or sequence >= next_sequence:
+            if remaining > quantity or sequence >= next_sequence:
                 raise CheckpointError("resting order has invalid remaining quantity or sequence")
-            if sequence in sequences or book.remaining_for(order.order_id) is not None:
-                raise CheckpointError("duplicate resting order sequence or id")
-            if order.submitted_at > current_tick:
+            if submitted > current_tick:
                 raise CheckpointError("resting order is dated after simulation time")
             if isinstance(book, CompactOrderBook):
                 if sequence <= last_sequence:
-                    raise CheckpointError('duplicate resting order sequence or id')
+                    raise CheckpointError("duplicate resting order sequence or id")
                 last_sequence = sequence
                 try:
-                    book._restore_resting(order, remaining, sequence)
+                    book._restore_resting(
+                        order_id, owner, side, price, quantity, submitted, remaining, sequence,
+                    )
                 except ValueError as exc:
                     raise CheckpointError(str(exc)) from exc
-                seen_set.remove(order.order_id)
+                seen_set.remove(order_id)
             else:
+                order = Order(*fields)
+                if sequence in sequences or order_id in book._resting:
+                    raise CheckpointError("duplicate resting order sequence or id")
                 sequences.add(sequence)
                 resting = _RestingOrder(order, remaining, sequence)
                 book._resting[order.order_id] = resting
@@ -753,6 +760,8 @@ def _restore_market(
                 book._push(resting)
             if consume:
                 item.clear()
+        if isinstance(book, CompactOrderBook):
+            book._finish_restore()
         book._next_sequence = next_sequence
         if consume:
             book_data.clear()
@@ -781,9 +790,11 @@ def _restore_market(
         }
     resting_count = sum(book.open_order_count for book in restored_books.values())
     if len(live_map) != resting_count or any(
-        instrument_id not in restored_books
-        or restored_books[instrument_id].remaining_for(order_id) is None
-        for order_id, instrument_id in live_map.items()
+        live_map.get(order_id) != instrument_id
+        for instrument_id, book in restored_books.items()
+        for order_id in (
+            book.seen_ids() if isinstance(book, CompactOrderBook) else book._resting
+        )
     ):
         raise CheckpointError("live-order index does not match resting orders")
     if not seen_set:
@@ -807,18 +818,20 @@ def _restore_market(
             raise CheckpointError("ledger reservations do not match resting orders")
         for instrument_id, book in restored_books.items():
             rows = (
-                book.state_view().iter_resting()
+                book._reservation_fields()
                 if isinstance(book, CompactOrderBook)
-                else ((r.order, r.remaining, r.sequence) for r in book._resting.values())
+                else (
+                    (key, r.order.participant_id, r.order.side, r.order.price_ticks, r.remaining)
+                    for key, r in book._resting.items()
+                )
             )
-            for order, remaining, _ in rows:
-                order_id = order.order_id
+            for order_id, owner, side, price, remaining in rows:
                 reservation = ledger._reservations[order_id]
                 if (
-                    reservation.participant_id != order.participant_id
-                    or reservation.side is not order.side
+                    reservation.participant_id != owner
+                    or reservation.side is not side
                     or reservation.instrument_id != instrument_id
-                    or reservation.limit_price_ticks != order.price_ticks
+                    or reservation.limit_price_ticks != price
                     or reservation.remaining_quantity != remaining
                 ):
                     raise CheckpointError(
@@ -1171,6 +1184,20 @@ def _checkpoint_json_encoder() -> json.JSONEncoder:
         ensure_ascii=False,
         allow_nan=False,
     )
+
+
+# Both v1 layouts retain the entire resting row. Even empty string values
+# and single-digit numbers need these bytes; no separators or envelope counted.
+_MIN_RESTING_ROW_BYTES = len(
+    b'{"order":{"order_id":"","participant_id":"","instrument_id":"","side":"",'
+    b'"price_ticks":0,"quantity":0,"submitted_at":0},"remaining":0,"sequence":0}'
+)
+
+
+def check_checkpoint_capacity(run: ExperimentRun) -> None:
+    """Reject only provably oversized snapshots before copying the market."""
+    if run._market.open_order_count * _MIN_RESTING_ROW_BYTES > MAX_CHECKPOINT_BYTES:
+        raise CheckpointSizeBudgetError("checkpoint exceeds the uncompressed size budget")
 
 
 def _checkpoint_json_size(state: dict[str, object]) -> int:

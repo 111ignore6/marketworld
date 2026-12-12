@@ -514,6 +514,9 @@ class PortfolioLedger:
     def fee_revenue_minor(self) -> int:
         return self._accounts["SYSTEM:FEES"].cash_minor
 
+    def iter_reservations(self) -> Iterator[OrderReservation]:
+        return iter(self.reservations_view())
+
     def reservations_view(self) -> list[OrderReservation]:
         """Reservations in order-id order, for the checkpoint serializer."""
         return sorted(self._reservations.values(), key=lambda item: item.order_id)

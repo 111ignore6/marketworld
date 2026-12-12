@@ -8,6 +8,14 @@ order-history fingerprints and restoring compact books. Five small V14
 workloads passed independent recovery on Windows. The million-action memory
 gate remains open.
 
+## Current acceptance work
+
+The compact recovery and checkpoint capacity changes require a fresh Windows
+100k screen before a new million-action pilot. The targeted suite passed 300
+tests locally. See the [measurement notes](NEXT_STAGE_BASELINE.md) and
+[long-term acceptance criteria](NEXT_STAGE_MASTER_PLAN.md). The earlier pilot
+still fails its RSS gate. Product and certification branches remain separate.
+
 ## Earlier Windows certification runs
 
 **Active engine source for focused run:** `d4a303429515f266582ce3c47dac844ac6ef668a`  
