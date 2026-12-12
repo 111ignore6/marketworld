@@ -153,3 +153,40 @@ def test_the_audit_chain_survives_the_kill(root: Path) -> None:
         assert connection.execute("SELECT count(*) FROM run_events").fetchone()[0] >= 1
     finally:
         connection.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object lifetime")
+def test_supervisor_only_crash_cleans_up_paused_worker(root: Path) -> None:
+    # Exit without calling shutdown or terminating the process tree externally.
+    script = """
+import os, sys, time
+from pathlib import Path
+from marketworld.control.registry import RunRegistry
+from marketworld.control.worker import Supervisor, WorkerSpec
+
+registry = RunRegistry(Path(sys.argv[1]))
+record = registry.create(request_id="job-crash", config={})
+command = (sys.executable, "-c", "import time; time.sleep(60)")
+supervisor = Supervisor(registry, spec_for=lambda _: WorkerSpec(command=command))
+supervisor.tick()
+registry.transition(record.run_id, "pause")
+supervisor.tick()
+assert record.run_id in supervisor.suspended_run_ids
+os._exit(17)
+"""
+    result = subprocess.run([sys.executable, "-c", script, str(root)], timeout=30)
+    assert result.returncode == 17
+    registry = RunRegistry(root)
+    try:
+        record, = registry.list_runs()
+        assert record.state is RunState.PAUSED
+        assert record.owner_pid is not None
+        deadline = time.monotonic() + 10
+        while process_alive(record.owner_pid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not process_alive(record.owner_pid)
+        recovered, = registry.recover(stale_after_seconds=0.001)
+        assert recovered.state is RunState.INTERRUPTED
+        assert registry.audit_summary()["intact"] is True
+    finally:
+        registry.close()

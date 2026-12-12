@@ -20,6 +20,7 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from typing import Any, Final
 
 WINDOWS_PROCESS_SUSPEND_RESUME: Final = 0x0800
@@ -106,6 +107,62 @@ if sys.platform == "win32":  # pragma: no branch - platform split
                 raise ProcessControlError(f"{name} on process {pid} returned status {status}")
         finally:
             kernel32.CloseHandle(ctypes.c_void_p(handle))
+
+
+else:
+    def _kernel32() -> Any:
+        raise ProcessControlError("Windows jobs are unavailable")
+
+
+class _JobLimits(ctypes.Structure):
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION with native pointer alignment."""
+
+    _fields_ = [
+        ("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64),
+        ("flags", ctypes.c_uint32),
+        ("minimum_working_set", ctypes.c_size_t), ("maximum_working_set", ctypes.c_size_t),
+        ("active_process_limit", ctypes.c_uint32), ("affinity", ctypes.c_size_t),
+        ("priority_class", ctypes.c_uint32), ("scheduling_class", ctypes.c_uint32),
+        ("io_counters", ctypes.c_uint64 * 6), ("memory_limits_and_peaks", ctypes.c_size_t * 4),
+    ]
+
+
+def bind_windows_job(pid: int) -> Callable[[], None]:
+    """Bind a newly suspended Windows worker before any descendants can start."""
+    if sys.platform != "win32":
+        raise ProcessControlError("Windows jobs are unavailable")
+    kernel = _kernel32()
+    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+    kernel.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel.SetInformationJobObject.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32,
+    ]
+    kernel.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    job = kernel.CreateJobObjectW(None, None)
+    if not job:
+        raise ProcessControlError("could not create a worker job")
+
+    def close() -> None:
+        kernel.CloseHandle(job)
+
+    try:
+        limits = _JobLimits()
+        limits.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+            raise ProcessControlError("could not configure worker cleanup")
+        process = kernel.OpenProcess(0x0100 | 0x0001, False, pid)  # SET_QUOTA | TERMINATE
+        if not process:
+            raise ProcessControlError("could not open suspended worker")
+        try:
+            if not kernel.AssignProcessToJobObject(job, process):
+                raise ProcessControlError("could not bind worker to supervisor lifetime")
+        finally:
+            kernel.CloseHandle(process)
+        _windows_call(pid, "NtResumeProcess")
+    except BaseException:
+        close()
+        raise
+    return close
 
 
 def _posix_pairs() -> list[tuple[int, int]]:

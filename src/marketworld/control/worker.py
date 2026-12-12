@@ -34,6 +34,7 @@ from marketworld.control.isolation import (
 )
 from marketworld.control.process import (
     ProcessControlError,
+    bind_windows_job,
     resume_process,
     suspend_process,
     terminate_tree,
@@ -92,6 +93,7 @@ class _ActiveWorker:
     tracker: ResourceTracker
     workspace: Path
     next_heartbeat: float
+    close_job: Callable[[], None] | None = None
     peak_workspace: int = 0
     suspended: bool = False
 
@@ -184,6 +186,8 @@ class Supervisor:
             self._active.clear()
             for worker in active:
                 self._terminate(worker, grace_seconds=grace_seconds)
+                if worker.close_job:
+                    worker.close_job()
                 worker.stdout.close()
                 worker.stderr.close()
                 worker.lock.release()
@@ -238,13 +242,24 @@ class Supervisor:
             try:
                 stdout = cleanup.enter_context((workspace / "worker.stdout.log").open("wb"))
                 stderr = cleanup.enter_context((workspace / "worker.stderr.log").open("wb"))
-                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+                flags = 0
+                if sys.platform == "win32":
+                    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | 0x00000004  # SUSPENDED
                 process = subprocess.Popen(
                     list(spec.command), cwd=workspace, env=worker_environment(spec.environment),
                     stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, shell=False,
                     creationflags=flags,
                 )
-            except (OSError, ValueError):
+                close_job = None
+                if sys.platform == "win32":
+                    try:
+                        close_job = bind_windows_job(process.pid)
+                    except (ProcessControlError, OSError):
+                        process.kill()
+                        process.wait()
+                        raise
+                    cleanup.callback(close_job)
+            except (OSError, ValueError, ProcessControlError):
                 if not self._registry.get(record.run_id).terminal:
                     self._registry.transition(
                         record.run_id, "fail", failure_code="worker_spawn_failed",
@@ -252,7 +267,8 @@ class Supervisor:
                 return
             worker = _ActiveWorker(
                 run_id=record.run_id, spec=spec, process=process, stdout=stdout, stderr=stderr,
-                started_at=self._clock(), lock=lock, tracker=ResourceTracker(process.pid),
+                close_job=close_job, started_at=self._clock(), lock=lock,
+                tracker=ResourceTracker(process.pid),
                 workspace=workspace, next_heartbeat=self._clock() + self._heartbeat_seconds,
             )
             cleanup.callback(self._terminate, worker)
@@ -338,6 +354,8 @@ class Supervisor:
 
     def _finish(self, run_id: str, worker: _ActiveWorker, *, failure_code: str | None) -> None:
         self._active.pop(run_id, None)
+        if worker.close_job:
+            worker.close_job()
         worker.stdout.close()
         worker.stderr.close()
         worker.lock.release()

@@ -129,6 +129,12 @@ whose recorded process is still alive is left alone. Otherwise recovery marks
 it interrupted. Explicit resume requeues it. A new supervisor starts the
 configured command again, so workers must handle their own prior output.
 A clean shutdown terminates active workers and marks them interrupted.
+On Windows the supervisor starts the worker suspended and binds it to a
+private kill-on-close Job Object before resuming execution. A supervisor
+crash closes the handle, including for paused runs. Registry recovery still
+requires a stale heartbeat and a dead worker. A host that disallows nested
+jobs fails the launch. This does not provide a filesystem or network sandbox.
+On other platforms verify the worker has exited before recovering a run.
 Events record every change with
 `created`, `transition:<action>`, and `recovered` kinds, and every event carries
 `prev_hash` and `entry_hash` so the log is a hash chain. `verify_audit_chain()`
