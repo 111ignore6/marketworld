@@ -4,7 +4,7 @@
 Only Windows is in scope for P1–P5 as of 2026-12-13. Other platforms are deferred.
 
 [Windows pilot 49072870185](https://github.com/111ignore6/marketworld/actions/runs/49072870185)
-started on 1f235a7 after rechecking the pinned [100k screen](windows-100k-48988017560.csv).
+passed on 1f235a7 after rechecking the pinned [100k screen](windows-100k-48988017560.csv).
 Windows quality passed on product code 516fd0a.
 
 **Integration branch:** `work/product-integration`
@@ -122,7 +122,7 @@ Keep the original million-action workload and 1,000,000,000-byte limits.
 | Historical V14 Lab 100k screen | **Passed on old source SHA** | Run #47594940234; 40/40 groups met the 80% file-family target; not evidence for the new native path |
 | Native-path focused 100k comparison | **Passed** | Run #47774596609; all six cells passed, including all three Windows workloads. Long Cancel: Lab 13.09% smaller than Default; Long Mixed: 26.61% smaller. Semantic and independent recovery passed |
 | Native-path full 100k matrix | **Passed** | Run #47784325089; Windows-only, 20 fixed cases × 2 repeats, 40 paired comparisons and 80 raw certifications. Lab cleared the 80% V8 file-family screen in 20/20 groups; Default in 13/20. All 80 retained semantic equivalence, independent state match and unchanged source bytes |
-| Million-action V14 Lab pilot | **Revalidation** | See current pilot and historical failures above. |
+| Million-action V14 Lab pilot | **Pilot passed** | Full matrix pending. See [pilot evidence](NEXT_STAGE_BASELINE.md). |
 | Final V14/V16 storage decision | **Open** | Compare correctness, file family, write/seal, P95/P99, RSS, workspace and independent recovery |
 | V14/V16 integration into the user-facing Preview | **Not delivered** | Current Preview still uses V10; requires a separately reviewed runtime integration |
 | Multi-run Benchmark product | **Not delivered** | Run registry/scheduling, SDK, scoring, leaderboard and resource isolation remain |

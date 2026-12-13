@@ -685,3 +685,28 @@ and one warning. The packaged runtime received WSAEACCES 10013 before
 the successful demo and restore. This covers application-scoped denial.
 Certification branch quality is deferred to the Windows pilot workflow.
 No pilot was dispatched at pause.
+
+## 2026-12-13 — Windows million pilot on 1f235a7
+
+[Run 49072870185](https://github.com/111ignore6/marketworld/actions/runs/49072870185)
+passed Windows quality, pinned proof, both repetitions in attempt 1 and
+aggregation. Reprojecting the downloaded stages found zero failed gates.
+The local ZIP containing both raw reports and the summary has SHA256
+`a5b18cf592de24518547903de80796c572160b0dc303a2152604353f020d2b3f`.
+
+Resting, long IDs, zstd-5, one million actions. Each file family used
+90,460,160 of 559,611,904 V8 bytes (83.835% reduction). Both repetitions
+skipped checkpoint creation because the reference exceeded its budget.
+These observations cannot distinguish checkpoint encodings.
+
+| Repeat | Layout | Actions/s | Recovery s | Group P95 ms | Group P99 ms |
+|---|---|---:|---:|---:|---:|
+| 1 | Default | 2832.09 | 215.21 | 121.76 | 237.47 |
+| 1 | Lab | 2686.58 | 213.36 | 129.23 | 230.88 |
+| 2 | Default | 2609.18 | 236.60 | 117.79 | 166.69 |
+| 2 | Lab | 2543.06 | 236.26 | 122.06 | 168.08 |
+
+Maximum stage RSS and sampled workspace in bytes were 350,765,056 and
+856,759,007 in repeat 1, then 349,839,360 and 856,760,094 in repeat 2.
+Neither the 5,000 actions/s nor the 60 s recovery stretch target was met.
+This pilot contributes no batch cells toward the 40 required repetitions.
