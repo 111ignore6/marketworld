@@ -21,6 +21,7 @@ marketworld-checkpoint-benchmark = "marketworld.benchmarks.checkpoints:main"
 marketworld-observatory = "marketworld.benchmarks.observatory_report:main"
 marketworld-resource-growth = "marketworld.benchmarks.resource_growth:main"
 marketworld-request-observations = "marketworld.benchmarks.request_observations:main"
+marketworld-control = "marketworld.control.cli:main"
 
 [project.optional-dependencies]
 storage-next = [

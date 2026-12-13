@@ -1,0 +1,57 @@
+name: v8-generate-diagnostic
+
+on:
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: Pair count passed to the reference generator
+        type: string
+        default: "1000000"
+      identifiers:
+        description: Identifier profile
+        type: choice
+        options: [long, short]
+        default: long
+      workload:
+        description: Workload shape
+        type: choice
+        options: [resting, matched, cancel, multi, mixed]
+        default: resting
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[storage-next]"
+      - name: Generate the V8 reference at the requested scale
+        env:
+          PAIRS: ${{ inputs.pairs }}
+          IDENTIFIERS: ${{ inputs.identifiers }}
+          WORKLOAD: ${{ inputs.workload }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/v8diag"
+          set -o pipefail
+          python -u -m marketworld.benchmarks.online_storage_certification \
+            --workdir "$RUNNER_TEMP/v8diag" \
+            --pairs "$PAIRS" --identifiers "$IDENTIFIERS" --workload "$WORKLOAD" \
+            --worker generate-v8 2>&1 | tee "$RUNNER_TEMP/v8diag/worker.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v8-generate-diagnostic-${{ inputs.workload }}-${{ inputs.pairs }}
+          path: |
+            ${{ runner.temp }}/v8diag/worker.log
+            ${{ runner.temp }}/v8diag/*-failure.json
+          if-no-files-found: warn
+          retention-days: 7
