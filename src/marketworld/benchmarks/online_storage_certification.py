@@ -28,6 +28,7 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.runs.checkpoint import (
+    DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
     DEFAULT_CHECKPOINT_LAYOUT,
     RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     CheckpointSizeBudgetError,
@@ -788,8 +789,15 @@ def _run_online_arm_impl(
             raise RuntimeError("online V10 workload shape differs")
 
         advance_started = time.perf_counter()
+        # advance_run can emit a checkpoint before the explicit request below.
+        # Match both decisions only when the immutable V8 has no checkpoint marker.
+        skip_lab = (
+            checkpoint_layout == "lab-reservation-history-v1"
+            and _reference_skipped_checkpoint(root)
+        )
         with open_hybrid_manager(
             candidate, checkpoint_layout=checkpoint_layout,
+            checkpoint_interval_events=None if skip_lab else DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
         ) as manager:
             manager.advance_run(RUN_ID, 2)
             advance_seconds = time.perf_counter() - advance_started
@@ -797,10 +805,7 @@ def _run_online_arm_impl(
             # budget. Recovery replays the journal, so the arm stays verifiable;
             # record the limit instead of aborting a completed write phase.
             checkpoint_skipped: str | None
-            if (
-                checkpoint_layout == "lab-reservation-history-v1"
-                and _reference_skipped_checkpoint(root)
-            ):
+            if skip_lab:
                 checkpoint_seconds, checkpoint_skipped = None, "reference_exceeds_budget"
             else:
                 checkpoint_seconds, checkpoint_skipped = _take_checkpoint(manager, RUN_ID)

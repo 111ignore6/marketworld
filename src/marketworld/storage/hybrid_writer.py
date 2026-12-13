@@ -11,7 +11,10 @@ from threading import RLock
 from typing import cast
 
 from marketworld.participants.service import RunManager
-from marketworld.runs.checkpoint import DEFAULT_CHECKPOINT_LAYOUT
+from marketworld.runs.checkpoint import (
+    DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
+    DEFAULT_CHECKPOINT_LAYOUT,
+)
 from marketworld.storage import action_locator
 from marketworld.storage.event_blocks import Row, row_input_bytes
 from marketworld.storage.evidence_reader import (
@@ -601,6 +604,7 @@ def _operator_store(path: Path) -> Iterator[_HybridWriteStore]:
 @contextmanager
 def open_hybrid_manager(
     path: Path, *, checkpoint_layout: str = DEFAULT_CHECKPOINT_LAYOUT,
+    checkpoint_interval_events: int | None = DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
 ) -> Iterator[RunManager]:
     """Recover once, then accept writes without a V8 source or replica sync.
 
@@ -612,7 +616,10 @@ def open_hybrid_manager(
     """
     with _operator_store(path) as store:
         with store.snapshot():
-            manager = RunManager(store, checkpoint_layout=checkpoint_layout)
+            manager = RunManager(
+                store, checkpoint_layout=checkpoint_layout,
+                checkpoint_interval_events=checkpoint_interval_events,
+            )
         yield manager
 
 
