@@ -38,12 +38,12 @@ P5 补充完整的 30 个模拟交易日约 1 小时实测，报告交易日长�
 
 ### P1 — 百万级存储认证（进行中）
 
-**入口**　[Windows 100k 全矩阵](windows-100k-48988017560.csv) 已完成，候选 20/20、默认 13/20。认证提交 `1f235a7` 已绑定 `3626380` 的筛查证据。已复核制品有效期和摘要，已通过 [Windows pilot 49072870185](https://github.com/111ignore6/marketworld/actions/runs/49072870185)。
+**入口**　[Windows 100k 全矩阵](windows-100k-49092073346.csv) 已完成，候选 20/20、默认 13/20。认证提交 `ad196f6` 已绑定 `5941d58` 的筛查证据。
 
 | 出口条件 | 现状 |
 |---|---|
-| Pilot 通过（resting / long / zstd-5 / 2 重复 / Windows） | [48966282445](https://github.com/111ignore6/marketworld/actions/runs/48966282445) 旧版同轮双重复及汇总通过，当前版本双重复和汇总均通过 |
-| 20 配置矩阵完成（5 workload × 2 ID × 2 codec，每配置 2 重复） | 首轮长 ID mixed 和 matched 均失败，修复后 [重新筛查](https://github.com/111ignore6/marketworld/actions/runs/48988017560)，已通过。matched 49081520765 通过，mixed 49081524086 两次多写自动检查点。修复后重跑 [筛查 49092073346](https://github.com/111ignore6/marketworld/actions/runs/49092073346)，须重新认证 |
+| Pilot 通过（resting / long / zstd-5 / 2 重复 / Windows） | [49110221214](https://github.com/111ignore6/marketworld/actions/runs/49110221214) 两次重复、汇总和质量检查通过 |
+| 20 配置矩阵完成（5 workload × 2 ID × 2 codec，每配置 2 重复） | 已启动 mixed 49120497854 与 matched 49120502079，均为 long / zstd-5 |
 | 汇总报告含 Correctness、恢复、文件族、RSS、workspace、写入性能 | 未开始 |
 | 全部配置与门限的逐项通过 / 失败清单 | 未开始 |
 

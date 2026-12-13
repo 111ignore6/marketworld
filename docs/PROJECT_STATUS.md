@@ -3,13 +3,10 @@
 **Updated:** 2026-12-13 (Asia/Shanghai)
 Only Windows is in scope for P1–P5 as of 2026-12-13. Other platforms are deferred.
 
-[Windows pilot 49072870185](https://github.com/111ignore6/marketworld/actions/runs/49072870185)
-passed on 1f235a7 after rechecking the pinned [100k screen](windows-100k-48988017560.csv).
-Windows quality passed on product code 516fd0a.
-
-Matched passed on 1f235a7. Mixed failed twice on an extra automatic
-checkpoint. [Screen 49092073346](https://github.com/111ignore6/marketworld/actions/runs/49092073346)
-covers the fix on 5941d58. A new pilot and all batches are required.
+[Windows screen 49092073346](windows-100k-49092073346.csv) passed on 5941d58.
+[Pilot 49110221214](https://github.com/111ignore6/marketworld/actions/runs/49110221214)
+passed on ad196f6, including independent verification of both repetitions.
+Matrix runs are separate. Earlier runs on 1f235a7 remain historical evidence.
 
 **Integration branch:** `work/product-integration`
 

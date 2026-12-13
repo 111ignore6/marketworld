@@ -740,3 +740,26 @@ unchanged. Product 9e86472 passed 149 targeted tests and Windows CI 49092001739.
 Certification source 5941d58, marker 7aa91e9, Windows CI 49092073348.
 The new screen 49092073346 must pass before repinning. No older pilot or
 batch counts toward the new source.
+
+## 2026-12-13 — Post-fix screen and pilot
+
+[80 observations](windows-100k-49092073346.csv), source 5941d58,
+marker 7aa91e9, screen 49092073346. Default cleared the size gate 26/40
+and Lab 40/40. State, semantic evidence and source and candidate byte
+integrity passed for all 80. Lab medians were 85.139% savings, 6,285.54
+actions/s, 51.523 ms P95, 64.190 ms P99 and 9.947 s recovery. Lab peak
+RSS reached 296,370,176 bytes and sampled workspace 106,832,365 bytes.
+Local ZIP SHA256 `b36d0af02c5b125487f7c6ba282d656534bd3eecb2aa0c9a7fa4b0887f2fb9f9`.
+
+[Windows pilot 49110221214](https://github.com/111ignore6/marketworld/actions/runs/49110221214)
+at ad196f6 passed Windows quality, provenance, both repetitions in attempt 1,
+and aggregation. Recomputed stage gates passed. Each layout saved 83.835%.
+Maximum stage RSS 351,191,040 bytes, sampled workspace 856,760,532 bytes.
+The 60 s recovery and 5,000 actions/s stretch goals remain unmet.
+
+| Repeat | Layout | Actions/s | Recovery s | Group P95 ms | Group P99 ms |
+|---|---|---:|---:|---:|---:|
+| 1 | Default | 2538.13 | 240.84 | 123.15 | 169.61 |
+| 1 | Lab | 2548.12 | 240.90 | 125.92 | 173.59 |
+| 2 | Default | 2910.81 | 222.16 | 104.78 | 152.97 |
+| 2 | Lab | 2909.21 | 218.58 | 103.96 | 155.05 |
