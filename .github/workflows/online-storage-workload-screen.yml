@@ -34,7 +34,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   route-request:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     outputs:
       mode: ${{ steps.route.outputs.mode || steps.push-route.outputs.mode }}
       benchmark_source_sha: ${{ steps.push-route.outputs.benchmark_source_sha }}
@@ -431,7 +434,10 @@ jobs:
   summarize-v14-layout-cases:
     needs: [route-request, focused-v14-layout-pair]
     if: ${{ always() && (needs.route-request.outputs.mode == 'focused-cases' || needs.route-request.outputs.mode == 'full-v14-layout') }}
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:

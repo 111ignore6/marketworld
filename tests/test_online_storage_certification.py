@@ -1074,3 +1074,33 @@ def test_lab_skip_requires_matching_v8_head_and_absent_marker(tmp_path: Path) ->
     db.close()
     with pytest.raises(RuntimeError, match="skip evidence"):
         certification._reference_skipped_checkpoint(tmp_path)
+
+
+
+def test_lab_skips_due_automatic_checkpoint_when_v8_has_no_marker(
+    tmp_path: Path,
+) -> None:
+    from unittest.mock import patch
+
+    layout = "lab-reservation-history-v1"
+    pairs = 576  # mixed exceeds the 1,000-event automatic checkpoint interval
+    with patch.object(
+        certification.RunManager, "checkpoint_run",
+        side_effect=certification.CheckpointSizeBudgetError("test reference budget"),
+    ):
+        ref = certification._generate_reference(tmp_path / "v8.sqlite3", pairs, "long", "mixed")
+    assert ref["checkpoint_skipped"] == "state_exceeds_budget"
+    (tmp_path / "generate-v8.json").write_text(json.dumps({"result": ref}))
+    arm = certification._run_online_arm(
+        tmp_path, pairs, "long", version=certification.K_WAY_SINGLE_RUN_VERSION,
+        omit_locator_run_id=False, kway_locator_fanout=4,
+        workload="mixed", range_codec="zstd-5", checkpoint_layout=layout,
+    )
+    assert arm["checkpoint_skipped"] == "reference_exceeds_budget"
+    assert arm["head_sequence"] == ref["head_sequence"]
+    assert arm["source_head_hash"] == ref["source_head_hash"]
+    (tmp_path / "online-v14.json").write_text(json.dumps({"result": arm}))
+    result = certification._verify_reference(
+        tmp_path, pairs, "long", ("v14",), checkpoint_layout=layout,
+    )
+    assert result["verified"] and result["arms"]["v14"]["exact_raw_evidence_match"]
