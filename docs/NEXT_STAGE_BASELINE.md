@@ -763,3 +763,15 @@ The 60 s recovery and 5,000 actions/s stretch goals remain unmet.
 | 1 | Lab | 2548.12 | 240.90 | 125.92 | 173.59 |
 | 2 | Default | 2910.81 | 222.16 | 104.78 | 152.97 |
 | 2 | Lab | 2909.21 | 218.58 | 103.96 | 155.05 |
+
+## 2026-12-14 — Windows million matrix ad196f6
+
+[Per-arm measurements](windows-million-ad196f6.csv) include the peak across
+all stages of each repetition in both arm rows. Mixed long zstd-5
+[49120497854](https://github.com/111ignore6/marketworld/actions/runs/49120497854)
+passed twice with identical raw heads at sequence 1,000,006. Both Lab
+runs skipped checkpoints to match the reference. Matched long zstd-5
+[49120502079](https://github.com/111ignore6/marketworld/actions/runs/49120502079)
+passed twice with actual alternate checkpoints at sequence 1,000,007,
+different raw heads but equivalent semantic evidence. Both batch summaries
+passed. Recomputed stage checks agreed. The pilot is excluded from this CSV.
