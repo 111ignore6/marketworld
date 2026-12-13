@@ -1,12 +1,12 @@
 # MarketWorld project status and delivery gates
 
-**Updated:** 2026-12-13 (Asia/Shanghai)
+**Updated:** 2026-12-14 (Asia/Shanghai)
 Only Windows is in scope for P1–P5 as of 2026-12-13. Other platforms are deferred.
 
 [Windows screen 49092073346](windows-100k-49092073346.csv) passed on 5941d58.
 [Pilot 49110221214](https://github.com/111ignore6/marketworld/actions/runs/49110221214)
 passed on ad196f6, including independent verification of both repetitions.
-Matrix runs are separate. Earlier runs on 1f235a7 remain historical evidence.
+Paused with [3 of 20 batches verified](windows-million-ad196f6.csv). Two batches were still running at pause. Earlier runs on 1f235a7 remain historical evidence.
 
 **Integration branch:** `work/product-integration`
 

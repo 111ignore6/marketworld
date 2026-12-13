@@ -775,3 +775,9 @@ runs skipped checkpoints to match the reference. Matched long zstd-5
 passed twice with actual alternate checkpoints at sequence 1,000,007,
 different raw heads but equivalent semantic evidence. Both batch summaries
 passed. Recomputed stage checks agreed. The pilot is excluded from this CSV.
+
+Resting short zstd-5 [49132707572](https://github.com/111ignore6/marketworld/actions/runs/49132707572)
+passed both repetitions and aggregation. Both layouts saved 82.919%.
+Independent recovery took 140.06–165.73 seconds. At pause, multi long
+zstd-5 (49134930745) and cancel long zstd-5 (49139879606) were running.
+Check their results and pinned artifact validity before resuming.
