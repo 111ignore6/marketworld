@@ -710,3 +710,33 @@ Maximum stage RSS and sampled workspace in bytes were 350,765,056 and
 856,759,007 in repeat 1, then 349,839,360 and 856,760,094 in repeat 2.
 Neither the 5,000 actions/s nor the 60 s recovery stretch target was met.
 This pilot contributes no batch cells toward the 40 required repetitions.
+
+## 2026-12-13 — Long IDs, zstd-5, source 1f235a7
+
+[Matched 49081520765](https://github.com/111ignore6/marketworld/actions/runs/49081520765)
+passed both repeats and aggregation. The default and Lab file families saved
+81.381% and 86.520% respectively. Reprojection found no gate failures.
+Maximum stage RSS was 359,407,616 bytes. Sampled workspace was 899,478,446
+and 899,478,197 bytes, down from the earlier failure at 1,031,210,251 bytes.
+
+| Repeat | Layout | Actions/s | Recovery s | Group P95 ms | Group P99 ms |
+|---|---|---:|---:|---:|---:|
+| 1 | Default | 1520.60 | 205.69 | 229.57 | 289.00 |
+| 1 | Lab | 1471.30 | 206.12 | 243.50 | 368.34 |
+| 2 | Default | 1856.99 | 158.31 | 182.49 | 264.42 |
+| 2 | Lab | 1904.55 | 158.65 | 182.89 | 258.76 |
+
+[Mixed 49081524086](https://github.com/111ignore6/marketworld/actions/runs/49081524086)
+failed both Lab verifications. Both V8 and Default ended at sequence 1,000,006.
+Lab skipped the explicit checkpoint but advance_run had already appended
+one at 1,000,007. The archive of matched reports and mixed failure stages
+has SHA256 `ae7ba7269a6567944729cf7e9a5e0729757b7c8b0cb516f16fd53122757ff96d`.
+
+576 mixed pairs reproduced 1,014 vs 1,013 under a simulated V8 budget
+failure. The fix checks V8 head and marker absence before advancing, aligning
+automatic and explicit checkpoint decisions. The reproducer now verifies
+identical raw heads and independent recovery. Normal manager defaults remain
+unchanged. Product 9e86472 passed 149 targeted tests and Windows CI 49092001739.
+Certification source 5941d58, marker 7aa91e9, Windows CI 49092073348.
+The new screen 49092073346 must pass before repinning. No older pilot or
+batch counts toward the new source.

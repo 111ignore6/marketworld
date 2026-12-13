@@ -7,6 +7,10 @@ Only Windows is in scope for P1–P5 as of 2026-12-13. Other platforms are defer
 passed on 1f235a7 after rechecking the pinned [100k screen](windows-100k-48988017560.csv).
 Windows quality passed on product code 516fd0a.
 
+Matched passed on 1f235a7. Mixed failed twice on an extra automatic
+checkpoint. [Screen 49092073346](https://github.com/111ignore6/marketworld/actions/runs/49092073346)
+covers the fix on 5941d58. A new pilot and all batches are required.
+
 **Integration branch:** `work/product-integration`
 
 Do not report one overall completion percentage. The milestones below are independent acceptance gates.

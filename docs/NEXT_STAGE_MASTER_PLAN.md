@@ -43,7 +43,7 @@ P5 补充完整的 30 个模拟交易日约 1 小时实测，报告交易日长�
 | 出口条件 | 现状 |
 |---|---|
 | Pilot 通过（resting / long / zstd-5 / 2 重复 / Windows） | [48966282445](https://github.com/111ignore6/marketworld/actions/runs/48966282445) 旧版同轮双重复及汇总通过，当前版本双重复和汇总均通过 |
-| 20 配置矩阵完成（5 workload × 2 ID × 2 codec，每配置 2 重复） | 首轮长 ID mixed 和 matched 均失败，修复后 [重新筛查](https://github.com/111ignore6/marketworld/actions/runs/48988017560)，已通过。新版本正在复测 matched 49081520765 和 mixed 49081524086 |
+| 20 配置矩阵完成（5 workload × 2 ID × 2 codec，每配置 2 重复） | 首轮长 ID mixed 和 matched 均失败，修复后 [重新筛查](https://github.com/111ignore6/marketworld/actions/runs/48988017560)，已通过。matched 49081520765 通过，mixed 49081524086 两次多写自动检查点。修复后重跑 [筛查 49092073346](https://github.com/111ignore6/marketworld/actions/runs/49092073346)，须重新认证 |
 | 汇总报告含 Correctness、恢复、文件族、RSS、workspace、写入性能 | 未开始 |
 | 全部配置与门限的逐项通过 / 失败清单 | 未开始 |
 
