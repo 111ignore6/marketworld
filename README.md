@@ -60,3 +60,7 @@ The initial performance target is to support an accelerated 30-simulated-day exp
 ## Repository hygiene
 
 Never commit credentials, local databases, run archives, caches, virtual environments, or generated benchmark outputs. Use `.env.example` for configuration templates and keep real secrets outside Git.
+
+## License
+
+Original project material is licensed under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE). Third-party materials retain their own licenses.
