@@ -455,3 +455,62 @@ def test_checkpoint_size_prepass_preserves_exact_cap_and_invalid_json(monkeypatc
     for invalid in ({"x": circular}, {"x": float("inf")}, {"x": object()}, {"x": "\ud800"}):
         with pytest.raises(checkpoint.CheckpointError):
             checkpoint._checkpoint_json_size(invalid)
+
+
+@pytest.mark.parametrize("level", [1, 3, 9, 19, 22])
+def test_grouped_zstd_writes_preserve_exact_bytes_against_legacy_stream(monkeypatch, level):
+    from random import Random
+
+    import zstandard
+
+    import marketworld.runs.checkpoint as checkpoint
+
+    if not checkpoint._checkpoint_grouped_writes_supported(zstandard):
+        pytest.skip("unknown checkpoint codec/runtime uses the legacy writer")
+    rng = Random(21)
+    states = (
+        {},
+        {"unicode": "中文\n\t\x00🐉\\\"", "finite": [-0.0, 1e-20, 1e20], "key": {1: "x"}},
+        {
+            "samples": [{"tick": i, "equity_minor": rng.randrange(10**9),
+                         "market_revision": i * 10} for i in range(8000)],
+            "entropy": rng.randbytes(131091).hex(),
+            "large_unicode": "数据🐉" * 32769,
+        },
+    )
+    for state in states:
+        optimized = checkpoint.encode_checkpoint(
+            state, checkpoint.ZSTD_CHECKPOINT_COMPRESSION, zstd_level=level,
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(checkpoint, "_checkpoint_grouped_writes_supported", lambda _: False)
+            legacy = checkpoint.encode_checkpoint(
+                state, checkpoint.ZSTD_CHECKPOINT_COMPRESSION, zstd_level=level,
+            )
+        assert optimized == legacy
+        assert checkpoint.checkpoint_uncompressed_size(optimized) == (
+            checkpoint._checkpoint_json_size(state)
+        )
+
+
+def test_grouped_zstd_unknown_codec_falls_back_and_budget_is_unchanged(monkeypatch):
+    from types import SimpleNamespace
+
+    import marketworld.runs.checkpoint as checkpoint
+
+    assert not checkpoint._checkpoint_grouped_writes_supported(SimpleNamespace(
+        __version__="future", ZSTD_VERSION=(1, 6, 0), backend="cext",
+    ))
+    assert not checkpoint._checkpoint_grouped_writes_supported(SimpleNamespace(
+        __version__="0.26.0", ZSTD_VERSION=(1, 6, 0), backend="cffi",
+    ))
+    value = {"samples": [{"tick": i, "equity_minor": 10} for i in range(1024)]}
+    count = checkpoint._checkpoint_json_size(value)
+    monkeypatch.setattr(checkpoint, "MAX_CHECKPOINT_BYTES", count)
+    actual = checkpoint.encode_checkpoint(value, checkpoint.ZSTD_CHECKPOINT_COMPRESSION)
+    with monkeypatch.context() as patch:
+        patch.setattr(checkpoint, "_checkpoint_grouped_writes_supported", lambda _: False)
+        assert checkpoint.encode_checkpoint(value, checkpoint.ZSTD_CHECKPOINT_COMPRESSION) == actual
+    monkeypatch.setattr(checkpoint, "MAX_CHECKPOINT_BYTES", count - 1)
+    with pytest.raises(checkpoint.CheckpointSizeBudgetError):
+        checkpoint.encode_checkpoint(value, checkpoint.ZSTD_CHECKPOINT_COMPRESSION)

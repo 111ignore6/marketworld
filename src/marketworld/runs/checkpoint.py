@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib
 import json
 import struct
+import sys
 import zlib
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
@@ -1341,6 +1342,22 @@ def checkpoint_uncompressed_size(
     return _checkpoint_json_size(decode_checkpoint(blob, compression))
 
 
+def _checkpoint_grouped_writes_supported(codec: Any) -> bool:
+    """Narrow codec/runtime compatibility gate for identical compressed bytes.
+
+    Tested against the legacy tiny-fragment writer on actual checkpoints and
+    representative canonical JSON inputs. Unknown encoders keep the original
+    stream segmentation; native Windows CI must verify parity for this gate.
+    """
+    return (
+        sys.implementation.name == "cpython"
+        and sys.version_info[:2] == (3, 12)
+        and getattr(codec, "__version__", None) == "0.26.0"
+        and getattr(codec, "ZSTD_VERSION", None) == (1, 6, 0)
+        and getattr(codec, "backend", None) == "cext"
+    )
+
+
 def encode_checkpoint(
     state: dict[str, object], compression: str = CHECKPOINT_COMPRESSION, *,
     zstd_level: int = DEFAULT_ZSTD_CHECKPOINT_LEVEL,
@@ -1391,8 +1408,12 @@ def encode_checkpoint(
             ).stream_writer(
                 output, size=expected_size, closefd=False,
             ) as writer:
-                for chunk in encoder.iterencode(state):
-                    raw_chunk = chunk.encode("utf-8")
+                chunks = (
+                    _checkpoint_json_chunks(state, encoder)
+                    if _checkpoint_grouped_writes_supported(zstd_module)
+                    else (chunk.encode("utf-8") for chunk in encoder.iterencode(state))
+                )
+                for raw_chunk in chunks:
                     uncompressed_size += len(raw_chunk)
                     if uncompressed_size > MAX_CHECKPOINT_BYTES:
                         raise CheckpointSizeBudgetError(
