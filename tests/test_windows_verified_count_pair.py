@@ -67,3 +67,22 @@ def test_limits_and_partial_arms_never_pass(change: dict) -> None:
     fixture, arms = fixture_and_arms()
     arms[2]["status"] = "partial"
     assert not pair.compare(fixture, arms, pair.NATIVE_ORDER)["all_arms_verified"]
+
+
+def test_journal_pair_requires_live_digest_full_hash_verification_and_counts() -> None:
+    fixture, arms = fixture_and_arms()
+    fixture["live_journal_entry_count"] = 31_001
+    fixture["live_journal_digest"] = "journal"
+    for arm, mode in zip(arms, pair.JOURNAL_ORDER, strict=True):
+        arm.update(mode=mode, journal_entry_count=31_001, journal_digest="journal")
+        arm["resource_samples"] = {
+            "hash_verification": {"calls": 1},
+            "journal_source_apply": {"calls": 1},
+        }
+    assert all(pair.compare(fixture, arms, pair.JOURNAL_ORDER).values())
+    changed = copy.deepcopy(arms)
+    changed[1]["journal_digest"] = "changed"
+    assert not pair.compare(fixture, changed, pair.JOURNAL_ORDER)["journal_digest"]
+    changed = copy.deepcopy(arms)
+    changed[2]["resource_samples"]["hash_verification"]["calls"] = 0
+    assert not pair.compare(fixture, changed, pair.JOURNAL_ORDER)["all_complete_hash_verification"]

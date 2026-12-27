@@ -10,7 +10,7 @@ import sys
 import time
 from base64 import urlsafe_b64encode
 from collections import Counter
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
@@ -21,7 +21,10 @@ from typing import Any
 import zstandard
 
 from marketworld.control.resources import sample_process, workspace_size
-from marketworld.participants.service import RunManager
+from marketworld.participants.service import (
+    RunManager,
+    experimental_checkpoint_registration_projection,
+)
 from marketworld.runs.checkpoint import DEFAULT_CHECKPOINT_INTERVAL_EVENTS
 from marketworld.runs.checkpoint import EQUITY_HISTORY_CHECKPOINT_COMPRESSION as LAYOUT
 from marketworld.runs.state_stream import stream_state_fingerprint
@@ -46,6 +49,9 @@ ARM_SECONDS = 180
 BYTE_CAP = 1024**3
 POLL_SECONDS = 0.25
 NATIVE_ORDER = ("reference", "fused", "fused", "reference")
+JOURNAL_ORDER = (
+    "journal-reference", "journal-projection", "journal-projection", "journal-reference",
+)
 PARITY_FIELDS = (
     "database_sha256", "sample_count", "tick", "run_status", "state_fingerprint",
     "participant_count", "action_count", "accepted_count", "fill_count",
@@ -85,7 +91,7 @@ def _observe(root: Path, started: float, budget: TrialBudget,
     )
 
 
-def _fixture(root: Path, report: Path, windows: int) -> int:
+def _fixture(root: Path, report: Path, windows: int, *, journal_proof: bool = False) -> int:
     started = time.perf_counter()
     budget = TrialBudget(wall_seconds=FIXTURE_SECONDS)
     public: dict[str, Any] = {
@@ -170,6 +176,11 @@ def _fixture(root: Path, report: Path, windows: int) -> int:
             manager.checkpoint_run(RUN_ID)
             run = manager.get_run(RUN_ID)
             public["live_state_fingerprint"] = stream_state_fingerprint(run)
+            if journal_proof:
+                journal = run._market._exchange._ledger._journal
+                public["live_journal_entry_count"] = len(journal)
+                public["live_journal_digest"] = journal.fingerprint()
+                del journal
             public["live_sample_count"] = sum(len(curve) for curve in run._equity_samples.values())
             public["head_sequence"] = store.timeline_head_sequence(RUN_ID)
             if (
@@ -239,17 +250,23 @@ def _arm(root: Path, report: Path, mode: str) -> int:
             _write(report, public)
             wall, cpu = time.perf_counter(), time.process_time()
             with profiler.measure("independent_restore_and_count"):
-                if mode == "fused":
+                if mode != "reference":
                     store.arm_verified_action_counts(RUN_ID, participants, "entrant")
-                manager = RunManager(store)
-                run = manager.get_run(RUN_ID)
+                # Both journal experiment arms already enable identical count fusion.
+                # Restrict the one new opt-in to checkpoint registration projection.
+                with (
+                    experimental_checkpoint_registration_projection()
+                    if mode == "journal-projection" else nullcontext()
+                ):
+                    manager = RunManager(store)
+                    run = manager.get_run(RUN_ID)
                 public["recovery_wall_seconds"] = time.perf_counter() - wall
                 public["recovery_cpu_seconds"] = time.process_time() - cpu
                 public["phase"] = "verified_count_summary"
                 _observe(root, started, budget, public)
                 _write(report, public)
                 count_wall, count_cpu = time.perf_counter(), time.process_time()
-                if mode == "fused":
+                if mode != "reference":
                     raw = store.take_verified_action_counts(RUN_ID)
                     counts = {pid: list(count) for pid, count in raw.items()}
                 else:
@@ -285,6 +302,11 @@ def _arm(root: Path, report: Path, mode: str) -> int:
                 ).encode()).hexdigest(),
                 head_sequence=store.timeline_head_sequence(RUN_ID),
             )
+            if mode.startswith("journal-"):
+                journal = run._market._exchange._ledger._journal
+                public["journal_entry_count"] = len(journal)
+                public["journal_digest"] = journal.fingerprint()
+                del journal
             del manager, run
         if _digest(db) != before:
             raise RuntimeError("read-only proof changed source database")
@@ -317,12 +339,14 @@ def _arm(root: Path, report: Path, mode: str) -> int:
 
 def _execute_child(
     root: Path, report: Path, mode: str, seconds: int, local_smoke: bool,
+    *, journal_proof: bool = False,
 ) -> dict[str, Any]:
     """Monitor the actual child during long blocking recovery/seal calls."""
     command = [
         sys.executable, str(Path(__file__).resolve()), "--worker", mode,
         "--root", str(root), "--output", str(report),
         *(["--local-smoke"] if local_smoke else []),
+        *(["--journal-projection-pair"] if journal_proof else []),
     ]
     start = time.perf_counter()
     monitor: dict[str, Any] = {
@@ -401,16 +425,21 @@ def compare(
 ) -> dict[str, bool]:
     if len(arms) != len(order) or tuple(arm.get("mode") for arm in arms) != order:
         return {"all_arms_verified": False}
+    journal_proof = order[0].startswith("journal-")
+    fields = (
+        (*PARITY_FIELDS, "journal_entry_count", "journal_digest")
+        if journal_proof else PARITY_FIELDS
+    )
     if not all(
         _passed(arm, "independent_restore_count_verified")
-        and all(key in arm for key in PARITY_FIELDS)
+        and all(key in arm for key in fields)
         for arm in arms
     ):
         return {"all_arms_verified": False}
     reference = arms[0]
     flags: dict[str, bool] = {
         "all_arms_verified": True,
-        **{key: all(arm[key] == reference[key] for arm in arms) for key in PARITY_FIELDS},
+        **{key: all(arm[key] == reference[key] for arm in arms) for key in fields},
         "same_fixture_and_source_unchanged": all(
             arm["database_sha256"] == fixture["database_sha256"] and arm["source_unchanged"] is True
             for arm in arms
@@ -431,6 +460,17 @@ def compare(
             and reference["action_count"] > 0 and reference["fill_count"] > 0
         ),
     }
+    if journal_proof:
+        flags["live_journal_and_recovery"] = (
+            reference["journal_entry_count"] == fixture["live_journal_entry_count"]
+            and reference["journal_digest"] == fixture["live_journal_digest"]
+            and reference["journal_entry_count"] > 0
+        )
+        flags["all_complete_hash_verification"] = all(
+            arm.get("resource_samples", {}).get("hash_verification", {}).get("calls", 0) > 0
+            and arm.get("resource_samples", {}).get("journal_source_apply", {}).get("calls", 0) > 0
+            for arm in arms
+        )
     return flags
 
 
@@ -438,8 +478,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--local-smoke", action="store_true")
+    parser.add_argument("--journal-projection-pair", action="store_true")
     parser.add_argument(
-        "--worker", choices=("fixture", "reference", "fused"), help=argparse.SUPPRESS,
+        "--worker", choices=("fixture", "reference", "fused", *JOURNAL_ORDER[:2]),
+        help=argparse.SUPPRESS,
     )
     parser.add_argument("--root", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -448,15 +490,19 @@ def main() -> int:
         if args.root is None:
             parser.error("child worker requires private root")
         if args.worker == "fixture":
-            return _fixture(args.root, args.output, windows)
+            return _fixture(
+                args.root, args.output, windows, journal_proof=args.journal_projection_pair,
+            )
         return _arm(args.root, args.output, args.worker)
 
     args.output.mkdir(parents=True, exist_ok=False)
     output = args.output / "summary.json"
-    order = ("reference", "fused") if args.local_smoke else NATIVE_ORDER
+    native_order = JOURNAL_ORDER if args.journal_projection_pair else NATIVE_ORDER
+    order = native_order[:2] if args.local_smoke else native_order
     result: dict[str, Any] = {
         "status": "partial", "runtime": _runtime(), "target_windows": windows,
         "scope": "real sealed running prefix and exact read-only counts; no formal score",
+        "registration_projection_experiment": args.journal_projection_pair,
         "arm_order": list(order), "fixture_limit_seconds": FIXTURE_SECONDS,
         "arm_limit_seconds": ARM_SECONDS, "rss_limit_bytes": BYTE_CAP,
         "workspace_limit_bytes": BYTE_CAP, "arms": [],
@@ -470,6 +516,7 @@ def main() -> int:
         root = Path(private)
         fixture = _execute_child(
             root, root / "fixture.json", "fixture", FIXTURE_SECONDS, args.local_smoke,
+            journal_proof=args.journal_projection_pair,
         )
         result["fixture"] = fixture
         _write(output, result)
@@ -480,6 +527,7 @@ def main() -> int:
         for index, name in enumerate(order):
             arm = _execute_child(
                 root, root / f"arm-{index+1}.json", name, ARM_SECONDS, args.local_smoke,
+                journal_proof=args.journal_projection_pair,
             )
             result["arms"].append(arm)
             _write(output, result)
@@ -501,8 +549,16 @@ def main() -> int:
                         "restore_count_wall_seconds", "restore_count_cpu_seconds",
                     )
                 }
-                for mode in ("reference", "fused")
+                for mode in native_order[:2]
             }
+            if args.journal_projection_pair:
+                for mode in native_order[:2]:
+                    for stage in ("journal_source_apply", "hash_verification"):
+                        for field in ("wall_seconds", "cpu_seconds"):
+                            result["medians"][mode][f"{stage}_{field}"] = median(
+                                arm["resource_samples"][stage][field]
+                                for arm in result["arms"] if arm["mode"] == mode
+                            )
         else:
             result["status"] = "arm_or_parity_failed"
         _write(output, result)
