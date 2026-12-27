@@ -1,0 +1,8 @@
+import json,sys
+from pathlib import Path
+from marketworld.scenarios.economic_trial import run_economic_trial,cash_baseline
+from marketworld.scenarios.economic_world import WorldConfig
+report=run_economic_trial(WorldConfig(42,'normal',firms=20,background_traders=100),Path(sys.argv[1]),cash_baseline)
+assert report["status"]=="completed" and report["recovery_verified"] and (Path(sys.argv[1])/"report.json").is_file()
+assert not (Path(sys.argv[1])/"research-report.json").exists()
+print(json.dumps({k:report.get(k) for k in ("status","state_fingerprint","public_projection_sha256","recovery_verified","background_submitted","background_fills_on_actions","background_rejected","independent_metrics","terminal_liquidation","database_bytes")},sort_keys=True))

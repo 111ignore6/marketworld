@@ -1,0 +1,2346 @@
+diff --git a/.gitattributes b/.gitattributes
+index 3a049fb6..f45a5ac2 100644
+--- a/.gitattributes
++++ b/.gitattributes
+@@ -28,3 +28,26 @@ tools/service_market_factorial_manifest.json text eol=lf
+ .gitattributes text eol=lf
+ docs/research/service-cost/linux-composition/linux-composition-proof-manifest.json text eol=lf
+ docs/research/service-cost/linux-composition/format-only-semantics.json text eol=lf
++src/marketworld/scenarios/research_edition_contract.py text eol=lf
++src/marketworld/evaluation/unified_research_scoring.py text eol=lf
++src/marketworld/evaluation/research_scoring.py text eol=lf
++src/marketworld/scenarios/run_unified_research.py text eol=lf
++src/marketworld/scenarios/unified_research_profiles.py text eol=lf
++src/marketworld/scenarios/process_decider.py text eol=lf
++src/marketworld/market/models.py text eol=lf
++src/marketworld/market/market.py text eol=lf
++src/marketworld/market/exchange.py text eol=lf
++src/marketworld/market/order_book.py text eol=lf
++src/marketworld/market/compact_book.py text eol=lf
++src/marketworld/runs/state_stream.py text eol=lf
++src/marketworld/storage/hybrid_recovery.py text eol=lf
++src/marketworld/storage/hybrid_writer.py text eol=lf
++src/marketworld/participants/service.py text eol=lf
++src/marketworld/evaluation/liquidation.py text eol=lf
++src/marketworld/evaluation/metrics.py text eol=lf
++tools/unified_native_qualification.py text eol=lf
++tools/unified_research_native_manifest.json text eol=lf
++tests/test_research_edition_contract.py text eol=lf
++.github/workflows/windows-unified-research-qualification.yml text eol=lf
++
++tests/test_unified_native_qualification.py text eol=lf
+diff --git a/.github/workflows/windows-unified-research-qualification.yml b/.github/workflows/windows-unified-research-qualification.yml
+new file mode 100644
+index 00000000..ed5fb6c3
+--- /dev/null
++++ b/.github/workflows/windows-unified-research-qualification.yml
+@@ -0,0 +1,84 @@
++name: Windows unified research edition qualification
++on:
++  workflow_dispatch:
++  push:
++    branches: ["experiment/unified-marketworld-research-v1"]
++permissions:
++  contents: read
++jobs:
++  focused:
++    runs-on: windows-latest
++    timeout-minutes: 12
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++          cache: pip
++      - run: python -m pip install ".[dev,storage-next]"
++      - name: Existing merged scientific policies and new admission gates
++        run: python -m pytest -q tests/test_research_service_world.py tests/test_stochastic_joint_research.py tests/test_stochastic_schedule_research.py tests/test_service_market_composition.py tests/test_background_market.py tests/test_research_edition_contract.py tests/test_unified_native_qualification.py
++  profile:
++    needs: focused
++    runs-on: windows-latest
++    timeout-minutes: 20
++    strategy:
++      fail-fast: false
++      max-parallel: 3
++      matrix:
++        profile: [canonical-normal-v1, canonical-normal-v2, stochastic-v1, stochastic-v2, service-cost-v2]
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++          cache: pip
++      - run: python -m pip install ".[dev,storage-next]"
++      - name: Exact source and profile gates
++        run: python -m pytest -q tests/test_research_edition_contract.py tests/test_unified_native_qualification.py
++      - name: Actual world, independent valuation, negative evidence
++        shell: pwsh
++        env:
++          PROFILE: ${{ matrix.profile }}
++          EXACT_SOURCE: ${{ github.sha }}
++        run: |
++          $tree = git rev-parse 'HEAD^{tree}'
++          $world = Join-Path $env:RUNNER_TEMP 'unified-private-world'
++          $out = Join-Path $env:RUNNER_TEMP 'unified-public-evidence'
++          python tools/unified_native_qualification.py --source $env:EXACT_SOURCE --tree $tree --profile $env:PROFILE --world $world --evidence $out
++          if ($LASTEXITCODE) { throw 'native profile rejected' }
++      - uses: actions/upload-artifact@v4
++        with:
++          name: unified-${{ matrix.profile }}
++          path: ${{ runner.temp }}/unified-public-evidence/
++          if-no-files-found: error
++  qualified:
++    needs: profile
++    runs-on: windows-latest
++    timeout-minutes: 10
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++          cache: pip
++      - run: python -m pip install ".[dev,storage-next]"
++      - uses: actions/download-artifact@v4
++        with:
++          pattern: unified-*
++          path: ${{ runner.temp }}/unified-native-arm-evidence
++      - name: All five exact native arms gate
++        shell: pwsh
++        env:
++          EXACT_SOURCE: ${{ github.sha }}
++        run: |
++          $tree = git rev-parse 'HEAD^{tree}'
++          $in = Join-Path $env:RUNNER_TEMP 'unified-native-arm-evidence'
++          $out = Join-Path $env:RUNNER_TEMP 'unified-qualified/result.json'
++          python tools/unified_native_qualification.py --source $env:EXACT_SOURCE --tree $tree --aggregate $in --evidence $out
++          if ($LASTEXITCODE) { throw 'unified native qualification rejected' }
++      - uses: actions/upload-artifact@v4
++        with:
++          name: unified-native-qualification
++          path: ${{ runner.temp }}/unified-qualified/
++          if-no-files-found: error
+diff --git a/src/marketworld/control/economics.py b/src/marketworld/control/economics.py
+index f072738f..406854d0 100644
+--- a/src/marketworld/control/economics.py
++++ b/src/marketworld/control/economics.py
+@@ -538,9 +538,9 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
+             raise ValueError("report exceeds budget")
+         report_hash = sha256(raw).hexdigest()
+         report = json.loads(raw)
++        _reject_research_report(report)
+         if any(name.startswith("research_") for name in report):
+             raise ValueError("standalone research evidence is not a typed control result")
+-        _reject_research_report(report)
+         if "experimental_terminal_copy_seal" in report or "terminal_copy_seal" in report:
+             raise ValueError("standalone terminal copy evidence is not a typed control result")
+         config_path = artifacts.open_artifact(run_id, "world/world-config.json")
+diff --git a/src/marketworld/evaluation/unified_research_scoring.py b/src/marketworld/evaluation/unified_research_scoring.py
+new file mode 100644
+index 00000000..0dfd2e88
+--- /dev/null
++++ b/src/marketworld/evaluation/unified_research_scoring.py
+@@ -0,0 +1,636 @@
++"""Source-only common independent research valuation boundary; never ranks/dispatches.
++
++Trusted profile-specific regeneration is distinct from common market replay.
++Do not promote old reports, trust report verification booleans or treat this
++module as a competition qualification certificate.
++"""
++
++from __future__ import annotations
++
++from collections.abc import Callable, Iterator, Mapping
++from contextlib import closing
++from dataclasses import asdict, dataclass
++from hashlib import sha256
++from pathlib import Path
++from typing import TYPE_CHECKING, Any, Final, cast
++
++from marketworld.evaluation.research_scoring import research_score
++from marketworld.market.models import Trade
++from marketworld.participants.service import RunManager
++from marketworld.runs.checkpoint import RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
++from marketworld.scenarios.continuous_history import verify_continuous_history
++from marketworld.scenarios.economic_world import EconomicWorld, WorldConfig, generate_world
++from marketworld.scenarios.network_world import (
++    NetworkWorld,
++    generate_network_world,
++    verify_network_ledger,
++)
++from marketworld.scenarios.windows import ENTRANT
++from marketworld.storage.hybrid_recovery import _HybridReadStore
++from marketworld.storage.v10_init import InitManifest
++
++if TYPE_CHECKING:
++    from marketworld.scenarios.research_edition_contract import ResearchEditionPlan
++
++MAX_JSON: Final = 8 * 1024**2
++MAX_DB: Final = 1024**3
++SCHEMA: Final = "marketworld-unified-independent-research-valuation-v1"
++RESEARCH_REPORT: Final = "research-report.json"
++COMMON_FILES: Final = frozenset(
++    {
++        "market.sqlite3",
++        RESEARCH_REPORT,
++        "world-config.json",
++        "market-manifest.json",
++        "private-unified-edition.json",
++        "public-window-evidence.jsonl",
++        "public-traded-history.json",
++    }
++)
++LEDGER_FILE: Final = "private-network-ledger.jsonl"
++SCHEDULE_FILE: Final = "private-research-schedule.json"
++JOINT_FILE: Final = "private-research-joint.json"
++SCHEDULE_VERSION: Final = "stochastic-shock-v1-research"
++JOINT_VERSION: Final = "joint-schedule-anchor-role-willingness-v2-research"
++SERVICE_VERSION: Final = "service-cost-market-composition-v1"
++EXTRA_FILES: Final = {
++    "canonical-normal-v1": frozenset(),
++    "canonical-normal-v2": frozenset({LEDGER_FILE}),
++    "stochastic-v1": frozenset({SCHEDULE_FILE, JOINT_FILE}),
++    "stochastic-v2": frozenset({SCHEDULE_FILE, JOINT_FILE, LEDGER_FILE}),
++    "service-cost-v2": frozenset({LEDGER_FILE}),
++}
++PROOF_VERSIONS: Final = {
++    "stochastic-v1": JOINT_VERSION,
++    "stochastic-v2": JOINT_VERSION,
++    "service-cost-v2": SERVICE_VERSION,
++}
++ACTION_NAMES: Final = (
++    "background_submitted",
++    "background_accepted",
++    "background_cancelled",
++    "background_cancelled_accepted",
++    "background_rejected",
++    "background_fills_on_actions",
++    "entrant_actions",
++    "entrant_accepted",
++    "entrant_fills_on_actions",
++)
++
++World = EconomicWorld | NetworkWorld
++
++
++@dataclass(frozen=True, slots=True)
++class RegeneratedProfile:
++    """Actual regenerated projection and independently recomputed report fields.
++
++    Not a capability token; returned only by trusted, source-reviewed code. A
++    caller-supplied verification bool, opaque digest or report dict alone is not
++    sufficient. For service V2 world is the service-specific NetworkWorld
++    projection; the service-ledger verifier must separately prove its header.
++    """
++
++    world: World
++    report_fields: Mapping[str, Any]
++
++
++@dataclass(frozen=True, slots=True)
++class VersionProof:
++    """Explicit trusted code hook for currently unintegrated research profiles."""
++
++    profile: str
++    version: str
++    regenerate: Callable[[ResearchEditionPlan, WorldConfig, Path], RegeneratedProfile]
++
++
++def _canonical(value: Any) -> bytes:
++    # Keep old canonical encoding instead of inventing another score/tape identity.
++    from marketworld.scenarios.economic_trial import _canonical as encode
++
++    return encode(value)
++
++
++def _file(root: Path, name: str) -> Path:
++    from marketworld.evaluation.research_durable import _file as read_file
++
++    return read_file(root, name)
++
++
++def _read(root: Path, name: str) -> Any:
++    from marketworld.evaluation.research_durable import _read as read_json
++
++    return read_json(root, name)
++
++
++def _parse(value: bytes) -> Any:
++    from marketworld.evaluation.research_durable import _parse as parse_json
++
++    return parse_json(value)
++
++
++def _count(value: Any) -> int:
++    if type(value) is not int or value < 0:
++        raise ValueError("invalid independent action count")
++    return value
++
++
++def _same(a: Any, b: Any, reason: str) -> None:
++    if _canonical(a) != _canonical(b):
++        raise ValueError(reason)
++
++
++def _hash(path: Path, limit: int) -> str:
++    count = 0
++    digest = sha256()
++    with path.open("rb") as source:
++        while block := source.read(1024**2):
++            count += len(block)
++            if count > limit:
++                raise ValueError("unified research evidence exceeds byte budget")
++            digest.update(block)
++    return digest.hexdigest()
++
++
++def unified_artifact_commitment(root: Path, profile: str) -> dict[str, str]:
++    """Freeze exact retained artifacts; never treat it as an external signature."""
++    if profile not in EXTRA_FILES:
++        raise ValueError("unknown unified profile")
++    if root.is_symlink() or not root.is_dir():
++        raise ValueError("regular research directory required")
++    for name in (
++        "report.json",
++        "failure.json",
++        "market.sqlite3-wal",
++        "market.sqlite3-shm",
++        "market.sqlite3-journal",
++    ):
++        path = root / name
++        if path.exists() or path.is_symlink():
++            raise ValueError("official, failed or unsealed evidence forbidden")
++    extras = EXTRA_FILES[profile]
++    for name in {LEDGER_FILE, SCHEDULE_FILE, JOINT_FILE} - extras:
++        path = root / name
++        if path.exists() or path.is_symlink():
++            raise ValueError("unexpected cross-profile evidence")
++    return {
++        name: _hash(
++            _file(root, name), MAX_DB if name in ("market.sqlite3", LEDGER_FILE) else MAX_JSON
++        )
++        for name in sorted(COMMON_FILES | extras)
++    }
++
++
++def audit_market_snapshot(
++    root: Path,
++    world: World,
++    expected_manifest: InitManifest,
++    report: Mapping[str, Any],
++) -> dict[str, Any]:
++    """Common read-only valuation core for actual, sealed completed market.
++
++    Caller owns independent exogenous world/version regeneration and input hash
++    freeze. This core does not admit a profile or assert policy reproduction.
++    It can also be used by the research-only writer before serializing its
++    draft report, and by old archived research tests for invariance.
++    """
++    # Lazy import prevents circular dependency in future economic_trial writer.
++    from marketworld.evaluation.research_durable import _public_reference
++    from marketworld.scenarios.economic_trial import RUN_ID, _audit_recovered_economic
++
++    if (
++        report.get("storage_engine") != "v14-lab"
++        or report.get("history_mode") != "continuous-v1"
++        or report.get("formal_tick_offset") != 120
++        or report.get("decision_windows") != 180
++        or report.get("paced") is not False
++        or world.config.history_days != 120
++        or world.config.trading_days != 30
++        or world.config.windows_per_day != 6
++        or len(world.history) != 120
++        or len(world.trading) != 180
++    ):
++        raise ValueError("unsupported independent market cadence or evidence")
++    if any(key not in report for key in ACTION_NAMES):
++        raise ValueError("missing formal action counters")
++    actions = {key: _count(report[key]) for key in ACTION_NAMES}
++    history = report.get("traded_prehistory")
++    storage = report.get("storage_profile")
++    if not isinstance(history, dict) or not isinstance(storage, dict):
++        raise ValueError("missing history or durable action evidence")
++    required_actions = _count(storage.get("durable_submit_cancel_actions"))
++    manifest = InitManifest.model_validate(_read(root, "market-manifest.json"))
++    if manifest != expected_manifest:
++        raise ValueError("retained genesis differs from independently regenerated manifest")
++    # Existing reference helper is structural: both EconomicWorld and NetworkWorld
++    # have the same config/history/trading PublicWindow projection. Do not
++    # substitute canonical V1 public evidence for a network/research projection.
++    refs = _public_reference(root, cast(EconomicWorld, world), dict(report))
++    with closing(_HybridReadStore(_file(root, "market.sqlite3"))) as store:
++        if store._connection.execute("PRAGMA user_version").fetchone()[0] != 14:
++            raise ValueError("unified market requires V14")
++        manager = RunManager(store)
++        score = _audit_recovered_economic(
++            store,
++            manager,
++            world,
++            expected_manifest,
++            "continuous-v1",
++            120,
++            actions,
++            RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
++            False,
++        )
++        if report.get("state_fingerprint") != score[0]:
++            raise ValueError("independently replayed state differs")
++        if not store.verify_hash_chain(RUN_ID):
++            raise ValueError("complete durable market chain invalid")
++        reader = store._reader(RUN_ID)
++        if reader.prefix != reader.head or reader.prefix_hash != reader.head_hash:
++            raise ValueError("market evidence not fully sealed")
++        head, head_hash = reader.head, reader.head_hash.hex()
++        action_count = trade_count = 0
++        tape_sha = sha256()
++
++        def tape() -> Iterator[Trade]:
++            nonlocal action_count, trade_count
++            for row in store.iter_timeline(RUN_ID, include_trades=True):
++                if row["event_type"] in ("submit_order", "cancel_order"):
++                    action_count += 1
++                    tape_sha.update(
++                        _canonical(
++                            {
++                                key: row[key]
++                                for key in (
++                                    "event_type",
++                                    "tick",
++                                    "participant_id",
++                                    "action_id",
++                                    "accepted",
++                                    "payload",
++                                    "trades",
++                                )
++                            }
++                        )
++                        + b"\n"
++                    )
++                for trade in cast(list[dict[str, Any]], row["trades"]):
++                    trade_count += 1
++                    yield Trade(**trade)
++
++        research = research_score(
++            manager.get_run(RUN_ID),
++            ENTRANT,
++            formal_start_tick=120,
++            authenticated_ordered_tape=tape(),
++            tape_provenance=(
++                f"complete chain/locator and ledger replay verified, sealed head {head}:{head_hash}"
++            ),
++            published_reference=refs,
++            reference_provenance=(
++                "180 regenerated public windows matched sequential release digests"
++            ),
++        )
++        if action_count != required_actions:
++            raise ValueError("durable action count differs")
++        verify_continuous_history(store, expected_manifest, ENTRANT, history)
++        if sha256(_canonical(_read(root, "public-traded-history.json"))).hexdigest() != history.get(
++            "public_bars_sha256"
++        ):
++            raise ValueError("retained public history differs")
++    return {
++        "legacy_marked_curve_diagnostic": score[1],
++        "legacy_evaluation_error": score[2],
++        "legacy_liquidation_diagnostic": score[3],
++        "research_report": research,
++        "provenance": {
++            "complete_sealed_head_sequence": head,
++            "complete_sealed_head_sha256": head_hash,
++            "complete_tape_trade_count": trade_count,
++            "durable_action_count": action_count,
++            "ordered_actions_and_trades_sha256": tape_sha.hexdigest(),
++            "public_projection_sha256": report["public_projection_sha256"],
++            "ledger_and_tape_replayed": True,
++        },
++    }
++
++
++def _canonical_profile(root: Path, profile: str, config: WorldConfig) -> RegeneratedProfile:
++    if profile == "canonical-normal-v1":
++        return RegeneratedProfile(generate_world(config), {})
++    if profile != "canonical-normal-v2":
++        raise ValueError("not a canonical profile")
++    world = generate_network_world(config)
++    ledger_sha, recovered = verify_network_ledger(world, _file(root, LEDGER_FILE))
++    if recovered != world:
++        raise ValueError("independent network world differs")
++    return RegeneratedProfile(
++        recovered,
++        {
++            "network_accounting": {
++                **recovered.summary,
++                "ledger_sha256": ledger_sha,
++                "independent_recovery_verified": True,
++            },
++        },
++    )
++
++
++def _verify_service_projection(world: NetworkWorld, plan: ResearchEditionPlan, path: Path) -> None:
++    """Check actual service ledger rows against the regenerated projection.
++
++    The trusted service callback still must regenerate the private schedule and
++    verify the service-specific ledger header/bytes with the versioned source.
++    This cross-check prevents substitution of an unrelated canonical projection.
++    """
++    lines = world.ledger_chunks()
++    canonical_header = _parse(next(lines))
++    with path.open("rb") as source:
++        first = source.readline(MAX_JSON + 1)
++        if len(first) > MAX_JSON:
++            raise ValueError("service header exceeds evidence budget")
++        header = _parse(first)
++        if not isinstance(header, dict):
++            raise ValueError("invalid service ledger header")
++        research = header.pop("research", None)
++        if (
++            header.get("version") != plan.actual_world_model
++            or not isinstance(research, dict)
++            or research.get("severity") != plan.severity
++            or research.get("schedule_rule") != "daily-uniform-integer-bps-v1"
++            or research.get("public_notice_rule") != "realized-daily-rate-T+2-no-sentiment-v1"
++        ):
++            raise ValueError("service ledger model/severity/notice evidence differs")
++        header["version"] = canonical_header["version"]
++        _same(header, canonical_header, "service projection opening or config differs")
++        for expected in lines:
++            if source.readline(len(expected) + 1) != expected:
++                raise ValueError("service ledger row differs from regenerated projection")
++        if source.read(1):
++            raise ValueError("unexpected trailing service ledger evidence")
++
++
++def _regenerate(
++    root: Path,
++    plan: ResearchEditionPlan,
++    config: WorldConfig,
++    report: Mapping[str, Any],
++    committed: Mapping[str, str],
++    version_proof: VersionProof | None,
++) -> RegeneratedProfile:
++    profile = plan.profile
++    if profile not in EXTRA_FILES:
++        raise ValueError("unknown unified profile")
++    if profile in PROOF_VERSIONS:
++        version = PROOF_VERSIONS[profile]
++        if (
++            version_proof is None
++            or version_proof.profile != profile
++            or version_proof.version != version
++        ):
++            raise ValueError("missing matching source-reviewed version-specific proof callback")
++        regenerated = version_proof.regenerate(plan, config, root)
++    else:
++        if version_proof is not None:
++            raise ValueError("canonical world regenerators cannot be overridden")
++        regenerated = _canonical_profile(root, profile, config)
++    if not isinstance(regenerated, RegeneratedProfile):
++        raise ValueError("version proof returned no regenerated world")
++    world = regenerated.world
++    expected_type: type[World]
++    if profile == "service-cost-v2":
++        # Service projection deliberately cannot enter ordinary V2 ledgers.
++        # Identity is the exact trusted source class, never a class-name match,
++        # broad isinstance() or a report-provided type. Older sources without
++        # the isolated subtype fail closed until integrated.
++        from marketworld.scenarios import network_world
++
++        service_type = getattr(network_world, "_ResearchServiceProjection", None)
++        if (
++            not isinstance(service_type, type)
++            or service_type is NetworkWorld
++            or not issubclass(service_type, NetworkWorld)
++        ):
++            raise ValueError("isolated service projection type is not integrated")
++        expected_type = service_type
++    else:
++        expected_type = EconomicWorld if profile.endswith("-v1") else NetworkWorld
++    if type(world) is not expected_type or world.config != config:
++        raise ValueError("regenerated actual world type or configuration differs")
++
++    fields = regenerated.report_fields
++    expected_fields = set()
++    if isinstance(world, NetworkWorld):
++        expected_fields.add("network_accounting")
++        ledger = fields.get("network_accounting")
++        expected_network = {
++            **world.summary,
++            "ledger_sha256": committed[LEDGER_FILE],
++            "independent_recovery_verified": True,
++        }
++        _same(ledger, expected_network, "recomputed network/ledger proof differs")
++        if profile == "service-cost-v2":
++            _verify_service_projection(world, plan, _file(root, LEDGER_FILE))
++        elif world.ledger_sha256 != committed[LEDGER_FILE]:
++            raise ValueError("regenerated network ledger bytes differ from frozen ledger")
++    if profile.startswith("stochastic-"):
++        expected_fields |= {"research_schedule_commitment", "research_joint_manifest"}
++        if getattr(world, "schedule_version", None) != SCHEDULE_VERSION:
++            raise ValueError("regenerated stochastic schedule version differs")
++        schedule = fields.get("research_schedule_commitment")
++        joint = fields.get("research_joint_manifest")
++        if not isinstance(schedule, Mapping) or not isinstance(joint, Mapping):
++            raise ValueError("missing regenerated stochastic commitments")
++        _same(schedule, _read(root, SCHEDULE_FILE), "retained schedule differs")
++        _same(joint, _read(root, JOINT_FILE), "retained joint manifest differs")
++        if (
++            schedule.get("schedule_version") != SCHEDULE_VERSION
++            or joint.get("joint_version") != JOINT_VERSION
++            or joint.get("schedule") != schedule
++        ):
++            raise ValueError("stochastic proof version differs")
++        # Verify what the regenerated world actually exposes, not a supplied
++        # canonical comparator. The version-specific callback must additionally
++        # regenerate private truth/events and exact source/joint/ledger evidence.
++        projection = {
++            "history": [asdict(v) for v in world.history],
++            "trading": [asdict(v) for v in world.trading],
++        }
++        actual_schedule_facts = {
++            "world_model": plan.world_model,
++            "world_config_sha256": sha256(_canonical(asdict(config))).hexdigest(),
++            "public_projection_sha256": sha256(_canonical(projection)).hexdigest(),
++            "private_events_sha256": sha256(
++                _canonical([asdict(e) for e in world.private_events])
++            ).hexdigest(),
++            "private_truth_sha256": sha256(
++                _canonical([asdict(d) for d in world.truth])
++            ).hexdigest(),
++        }
++        if any(schedule.get(k) != v for k, v in actual_schedule_facts.items()):
++            raise ValueError(
++                "stochastic regenerated config, events, truth or public projection differs"
++            )
++        source_hashes = joint.get("source_module_sha256")
++        required_sources = {
++            "research_joint.py",
++            "research_schedule.py",
++            "stochastic_schedule.py",
++            "economic_trial.py",
++            "economic_world.py",
++            "network_world.py",
++            "background_market.py",
++            "continuous_history.py",
++            "randomness.py",
++        }
++        if not isinstance(source_hashes, Mapping) or not required_sources <= source_hashes.keys():
++            raise ValueError("stochastic joint source commitments incomplete")
++        source_root = Path(__file__).resolve().parent.parent / "scenarios"
++        for name, digest in source_hashes.items():
++            if not isinstance(name, str) or Path(name).name != name or not name.endswith(".py"):
++                raise ValueError("invalid stochastic source module identity")
++            if _hash(_file(source_root, name), MAX_JSON) != digest:
++                raise ValueError("stochastic joint source module bytes differ")
++        settings = joint.get("market_policy_settings")
++        if not isinstance(settings, Mapping) or any(
++            settings.get(key) != plan.options()[key]
++            for key in (
++                "maker_policy",
++                "maker_quote_anchor_policy",
++                "background_role_allocation_policy",
++                "willingness_policy",
++                "liquidity_profile",
++                "history_mode",
++                "background_group_traders",
++                "maker_depth_multiplier",
++                "range_codec",
++                "enable_public_sentiment",
++                "compact_terminal_storage",
++            )
++        ):
++            raise ValueError("stochastic joint model and willingness settings differ")
++    if set(fields) != expected_fields:
++        raise ValueError("unknown or incomplete independently regenerated profile proof")
++    for key in expected_fields:
++        _same(fields[key], report.get(key), f"reported profile proof differs: {key}")
++    for key in {
++        "network_accounting",
++        "research_schedule_commitment",
++        "research_joint_manifest",
++    } - expected_fields:
++        if key in report:
++            raise ValueError("cross-profile report evidence forbidden")
++    return regenerated
++
++
++def verify_unified_edition(
++    root: Path,
++    plan: ResearchEditionPlan,
++    expected_sha256: Mapping[str, str],
++    *,
++    version_proof: VersionProof | None = None,
++) -> dict[str, Any]:
++    """Independent common research valuation; fail closed before qualification.
++
++    Requires a trusted, independently retained artifact commitment and the
++    versioned edition contract. External profile hooks must be reviewed source
++    code, not results from participants, files, or report-supplied callbacks.
++    """
++    # This module intentionally depends on the separately reviewed edition
++    # contract only for the new entry point, not historical market audits.
++    from marketworld.scenarios.economic_trial import _init_manifest
++    from marketworld.scenarios.research_edition_contract import (
++        ResearchEditionPlan,
++        edition_manifest,
++        validate_quarantined_payload,
++    )
++
++    if type(plan) is not ResearchEditionPlan:
++        raise ValueError("exact validated unified edition plan required")
++    frozen = dict(expected_sha256)
++    if unified_artifact_commitment(root, plan.profile) != frozen:
++        raise ValueError("unified artifact commitment differs")
++    report = _read(root, RESEARCH_REPORT)
++    if not isinstance(report, dict):
++        raise ValueError("research report object required")
++    validate_quarantined_payload(plan, report)
++    config = WorldConfig(**_read(root, "world-config.json"))
++    _same(
++        asdict(config), plan.config(), "private world configuration differs from committed edition"
++    )
++    regenerated = _regenerate(root, plan, config, report, frozen, version_proof)
++    options = plan.options()
++    expected = _init_manifest(
++        regenerated.world,
++        options["maker_depth_multiplier"],
++        options["liquidity_profile"],
++        options["history_mode"],
++        background_role_allocation_policy=options["background_role_allocation_policy"],
++    )
++    if plan.profile.startswith("stochastic-"):
++        joint = regenerated.report_fields["research_joint_manifest"]
++        if (
++            joint["market_genesis_manifest_sha256"]
++            != sha256(_canonical(expected.model_dump(mode="json"))).hexdigest()
++        ):
++            raise ValueError("stochastic regenerated market genesis commitment differs")
++    public_projection = sha256(
++        _canonical(
++            {
++                "history": [asdict(v) for v in regenerated.world.history],
++                "trading": [asdict(v) for v in regenerated.world.trading],
++            }
++        )
++    ).hexdigest()
++    edition = edition_manifest(
++        plan,
++        expected.model_dump(mode="json"),
++        public_projection,
++    )
++    _same(
++        edition,
++        _read(root, "private-unified-edition.json"),
++        "regenerated unified edition manifest differs from retained bytes",
++    )
++    _same(
++        edition,
++        report.get("research_edition_manifest"),
++        "regenerated unified edition manifest differs from report",
++    )
++    audited = audit_market_snapshot(root, regenerated.world, expected, report)
++    research = audited["research_report"]
++    _same(
++        report["research_metrics"],
++        research["marked_curve_diagnostic"],
++        "unified reported 180-period curve differs from actual evidence",
++    )
++    _same(
++        report["research_terminal_liquidation"],
++        research["terminal_execution"],
++        "unified reported settlement differs from actual evidence",
++    )
++    _same(
++        report.get("research_evaluation_error"),
++        research["marked_curve_error"],
++        "unified reported evaluation error differs",
++    )
++    if unified_artifact_commitment(root, plan.profile) != frozen:
++        raise ValueError("unified source evidence changed during audit")
++    return {
++        "schema": SCHEMA,
++        "scope": "research valuation integrity only; not model quality, sandbox or ranking proof",
++        "ranking_eligible": False,
++        "score_eligible": False,
++        "research_edition_plan_sha256": plan.commitment,
++        "profile": plan.profile,
++        "artifact_commitment": frozen,
++        "regenerated_profile_fields": dict(regenerated.report_fields),
++        "research_report": research,
++        "legacy_marked_curve_diagnostic_not_official": audited["legacy_marked_curve_diagnostic"],
++        "provenance": {
++            **audited["provenance"],
++            "all_artifact_hashes_unchanged": True,
++            "external_signature_verified": False,
++            "policy_action_generation_certified": False,
++            "sandbox_certified": False,
++        },
++    }
+diff --git a/src/marketworld/scenarios/economic_matrix_dispatch.py b/src/marketworld/scenarios/economic_matrix_dispatch.py
+index 566340f6..452597e7 100644
+--- a/src/marketworld/scenarios/economic_matrix_dispatch.py
++++ b/src/marketworld/scenarios/economic_matrix_dispatch.py
+@@ -305,6 +305,8 @@ def _root_file(root: Path, name: str) -> Path:
+ def _validate_report(
+     report: dict[str, Any], row: dict[str, Any], settings: dict[str, Any],
+ ) -> str:
++    if report.get("research_only") is True or report.get("score_eligible") is False:
++        raise ValueError("research-only trial evidence cannot enter official matrix")
+     if any(name.startswith("research_") for name in report):
+         raise ValueError("standalone research evidence is not a matrix result")
+     if any(name in report for name in (
+@@ -314,8 +316,6 @@ def _validate_report(
+         "experimental_terminal_copy_seal", "terminal_copy_seal",
+     )):
+         raise ValueError("uncommitted experimental storage settings")
+-    if report.get("research_only") is True or report.get("score_eligible") is False:
+-        raise ValueError("research-only trial evidence cannot enter official matrix")
+     cfg = row["world_config"]
+     expected = {
+         "protocol": PROTOCOL, "storage_engine": "v14-lab", "scenario": cfg["scenario"],
+diff --git a/src/marketworld/scenarios/economic_trial.py b/src/marketworld/scenarios/economic_trial.py
+index 4a31fd12..17db555f 100644
+--- a/src/marketworld/scenarios/economic_trial.py
++++ b/src/marketworld/scenarios/economic_trial.py
+@@ -103,6 +103,7 @@ from marketworld.scenarios.pacing import (
+ )
+ from marketworld.scenarios.process_decider import DecisionTimeout, ProcessDecider
+ from marketworld.scenarios.public_catalog import PublicCompany
++from marketworld.scenarios.research_edition_contract import ResearchEditionPlan
+ from marketworld.scenarios.research_service_world import RESEARCH_VERSION as SERVICE_RESEARCH_MODEL
+ from marketworld.scenarios.research_service_world import Severity as ServiceResearchSeverity
+ from marketworld.scenarios.research_service_world import (
+@@ -486,6 +487,7 @@ def run_economic_trial(
+     public_statements_http: bool = False,
+     http_ready_timeout: float = 30.0,
+     world_model: str = DEFAULT_WORLD_MODEL,
++    research_edition_plan: ResearchEditionPlan | None = None,
+     research_schedule_version: str | None = None,
+     research_joint_version: str | None = None,
+     service_cost_research: ServiceResearchSeverity | None = None,
+@@ -503,10 +505,35 @@ def run_economic_trial(
+         raise ValueError("invalid operator progress option")
+     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
+         raise ValueError("unsupported economic world model")
++    if research_edition_plan is not None:
++        from marketworld.scenarios.research_edition_contract import validate_unified_entry
++        validate_unified_entry(
++            research_edition_plan, config=asdict(config), runtime=locals(),
++            process_decider=isinstance(decide, ProcessDecider),
++            decision_timeout=(
++                decide.timeout_seconds if isinstance(decide, ProcessDecider) else None
++            ),
++            timing_mode=timing.mode,
++        )
++    if research_schedule_version is not None and any(
++        value is not None for value in (
++            service_cost_research, service_market_composition, service_market_factorial
++        )
++    ):
++        raise ValueError("stochastic and service-cost research cannot compose")
+     if research_joint_version is not None:
+-        from marketworld.scenarios.research_joint import JOINT_ANCHOR, JOINT_ROLES, JOINT_VERSION
++        from marketworld.scenarios.research_joint import (
++            JOINT_ANCHOR,
++            JOINT_ROLES,
++            JOINT_VERSION,
++            JOINT_WILLINGNESS_VERSION,
++        )
++        expected_joint_version = (
++            JOINT_WILLINGNESS_VERSION if research_edition_plan is not None else JOINT_VERSION
++        )
+         if (
+-            research_joint_version != JOINT_VERSION or research_schedule_version is None
++            research_joint_version != expected_joint_version or research_schedule_version is None
++            or (research_edition_plan is None and willingness_policy != DEFAULT_WILLINGNESS_POLICY)
+             or maker_quote_anchor_policy != JOINT_ANCHOR
+             or background_role_allocation_policy != JOINT_ROLES
+             or history_mode != HISTORY_MODE or not isinstance(decide, ProcessDecider)
+@@ -524,6 +551,7 @@ def run_economic_trial(
+             (research_joint_version is None and (
+                 maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
+                 or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
++                or willingness_policy != DEFAULT_WILLINGNESS_POLICY
+             ))
+             or timing.mode != "fast-forward"
+             or public_information_http or public_statements_http
+@@ -826,7 +854,7 @@ def run_economic_trial(
+                 _write_private(root / "market-manifest.json", manifest.model_dump(mode="json"))
+                 if research_joint_version is not None:
+                     from marketworld.scenarios.research_joint import joint_manifest
+-                    joint_settings = {
++                    joint_settings: dict[str, Any] = {
+                         "maker_quote_anchor_policy": maker_quote_anchor_policy,
+                         "background_role_allocation_policy": background_role_allocation_policy,
+                         "maker_policy": maker_policy, "liquidity_profile": liquidity_profile,
+@@ -838,14 +866,26 @@ def run_economic_trial(
+                         "compact_terminal_storage": compact_terminal_storage,
+                         "decision_timeout_seconds": decision_limit,
+                     }
++                    if research_edition_plan is not None:
++                        joint_settings.update(
++                            willingness_policy=willingness_policy,
++                            research_edition_plan_sha256=research_edition_plan.commitment,
++                        )
+                     joint_proof = joint_manifest(
+                         world, joint_settings, manifest.model_dump(mode="json"),
++                        joint_version=research_joint_version,
+                     )
+                     _write_private(root / "private-research-joint.json", joint_proof)
+                 public_digest = sha256(_canonical({
+                     "history": [asdict(view) for view in world.history],
+                     "trading": [asdict(view) for view in world.trading],
+                 })).hexdigest()
++                if research_edition_plan is not None:
++                    from marketworld.scenarios.research_edition_contract import edition_manifest
++                    unified_manifest = edition_manifest(
++                        research_edition_plan, manifest.model_dump(mode="json"), public_digest,
++                    )
++                    _write_private(root / "private-unified-edition.json", unified_manifest)
+                 initialized = initialize_v10(
+                     db, manifest, engine="v14-lab", codec=range_codec,
+                     checkpoint_layout=checkpoint_layout if experimental_history else None,
+@@ -1383,6 +1423,7 @@ def run_economic_trial(
+                         verified_joint = verify_joint_manifest(
+                             replay_world, joint_settings, replay_manifest.model_dump(mode="json"),
+                             root / "private-research-joint.json", root / "market-manifest.json",
++                            joint_version=research_joint_version,
+                         )
+                         if verified_joint != joint_proof:
+                             raise RuntimeError("joint research commitment differs")
+@@ -1565,7 +1606,60 @@ def run_economic_trial(
+         if experimental_phase_progress:
+             _check_budget(root, construction_started, budget)
+             report["wall_seconds"] = time.perf_counter() - construction_started
+-        if research_schedule_version is not None:
++        if research_edition_plan is not None:
++            from marketworld.evaluation.unified_research_scoring import audit_market_snapshot
++            from marketworld.scenarios.research_edition_contract import (
++                EDITION_VERSION,
++                REPORT_SCHEMA,
++                edition_manifest,
++                validate_quarantined_payload,
++            )
++            # The runtime independently replayed retained market and economic
++            # evidence above. Bind its sealed state to the new research scorer,
++            # not the old 181-period diagnostic or legacy liquidation view.
++            proof = audit_market_snapshot(root, world, manifest, report)
++            diagnostic = proof["research_report"]
++            report.pop("independent_metrics", None)
++            report.pop("terminal_liquidation", None)
++            report.pop("research_diagnostic_metrics", None)
++            report.pop("evaluation_error", None)
++            report.update({
++                "status": "research-completed", "research_only": True,
++                "score_eligible": False, "ranking_eligible": False,
++                "research_edition_version": EDITION_VERSION,
++                "research_edition_profile": research_edition_plan.profile,
++                "research_report_schema": REPORT_SCHEMA,
++                "research_edition_plan": research_edition_plan.identity(),
++                "research_edition_plan_sha256": research_edition_plan.commitment,
++                "world_model": actual_world_model,
++                "research_metrics": diagnostic["marked_curve_diagnostic"],
++                "research_terminal_liquidation": diagnostic["terminal_execution"],
++                "research_evaluation_error": diagnostic.get("marked_curve_error"),
++            })
++            if research_schedule_version is not None:
++                from marketworld.scenarios.research_schedule import eligibility_diagnostic
++                report.update(
++                    research_schedule_version=research_schedule_version,
++                    research_schedule_commitment=schedule_proof,
++                    research_schedule_regeneration_verified=True,
++                    research_eligibility=eligibility_diagnostic(world),
++                    research_joint_version=research_joint_version,
++                    research_joint_manifest=verified_joint,
++                    research_joint_manifest_verified=True,
++                )
++            manifest_path = root / "private-unified-edition.json"
++            if json.loads(manifest_path.read_text(encoding="utf-8")) != unified_manifest:
++                raise RuntimeError("unified edition commitment modified")
++            if edition_manifest(
++                research_edition_plan, manifest.model_dump(mode="json"), public_digest,
++            ) != unified_manifest:
++                raise RuntimeError("unified edition source or market provenance differs")
++            report["research_edition_manifest"] = unified_manifest
++            validate_quarantined_payload(research_edition_plan, report)
++            if (root / "report.json").exists() or (root / "report.json").is_symlink():
++                raise ValueError("official report forbidden in unified research edition")
++            _write_private(root / "research-report.json", report)
++        elif research_schedule_version is not None:
+             from marketworld.scenarios.research_schedule import eligibility_diagnostic
+             report["status"] = "research-completed"
+             report["research_schedule_version"] = research_schedule_version
+@@ -1610,6 +1704,9 @@ def run_economic_trial(
+                 information_host.public_summary() if information_host is not None else None
+             ),
+         }
++        if research_edition_plan is not None:
++            failure.update(research_only=True, score_eligible=False, ranking_eligible=False,
++                           research_edition_plan_sha256=research_edition_plan.commitment)
+         if experimental_terminal_copy_seal:
+             failure["experimental_terminal_copy_seal"] = True
+         if experimental_verified_count_fusion:
+diff --git a/src/marketworld/scenarios/research_edition_contract.py b/src/marketworld/scenarios/research_edition_contract.py
+new file mode 100644
+index 00000000..fd4d7f0d
+--- /dev/null
++++ b/src/marketworld/scenarios/research_edition_contract.py
+@@ -0,0 +1,369 @@
++"""Source-only proposed unified research edition admission.
++
++This module describes and validates a versioned contract. It does not itself launch
++trials or reinterpret pre-existing research/official reports. The local source-only
++runner invokes the actual economic trial with this explicit fail-closed contract.
++"""
++
++from __future__ import annotations
++
++import argparse
++import inspect
++import json
++from collections.abc import Callable, Mapping, Sequence
++from dataclasses import dataclass
++from hashlib import sha256
++from pathlib import Path
++from typing import Any, Final
++
++EDITION_VERSION: Final = "marketworld-unified-research-v1"
++REPORT_SCHEMA: Final = "marketworld-unified-research-report-v1"
++QUARANTINE_FILE: Final = "research-report.json"
++V1: Final = "economic-world-v1"
++V2: Final = "economic-network-accounting-v2"
++SERVICE_MODEL: Final = "economic-network-accounting-v2-service-cost-research-v2"
++SCHEDULE: Final = "stochastic-shock-v1-research"
++# New version required: PR31's old joint manifest did not bind willingness.
++JOINT: Final = "joint-schedule-anchor-role-willingness-v2-research"
++SERVICE_COMPOSITION: Final = "service-cost-market-composition-v1"
++PROFILES: Final = (
++    "canonical-normal-v1",
++    "canonical-normal-v2",
++    "stochastic-v1",
++    "stochastic-v2",
++    "service-cost-v2",
++)
++SCENARIOS: Final = ("normal", "speculation", "supply_crisis", "information_noise", "transition")
++BASE_POLICIES: Final = (
++    ("maker_policy", "inventory-v1"),
++    ("maker_quote_anchor_policy", "reference-on-untraded-v1"),
++    ("background_role_allocation_policy", "seeded-stratified-v1"),
++    ("willingness_policy", "bounded-willingness-v1"),
++    ("liquidity_profile", "notional-v1"),
++    ("history_mode", "continuous-v1"),
++)
++
++
++def _digest(payload: object) -> str:
++    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
++    return sha256(raw.encode("utf-8")).hexdigest()
++
++
++@dataclass(frozen=True, slots=True)
++class ResearchEditionPlan:
++    profile: str
++    seed: int
++    scenario: str
++    severity: str | None = None
++
++    def __post_init__(self) -> None:
++        if self.profile not in PROFILES or self.scenario not in SCENARIOS:
++            raise ValueError("unsupported research edition profile/scenario")
++        if type(self.seed) is not int or not 0 <= self.seed < 2**256:
++            raise ValueError("invalid seed")
++        if not self.profile.startswith("stochastic-") and self.scenario != "normal":
++            raise ValueError("canonical and service-cost profiles require normal comparator")
++        if self.profile == "service-cost-v2":
++            if self.severity not in ("elevated", "severe"):
++                raise ValueError("explicit service cost severity required")
++        elif self.severity is not None:
++            raise ValueError("service cost cannot compose with stochastic/canonical profile")
++
++    @property
++    def world_model(self) -> str:
++        return V1 if self.profile.endswith("-v1") else V2
++
++    @property
++    def actual_world_model(self) -> str:
++        return SERVICE_MODEL if self.profile == "service-cost-v2" else self.world_model
++
++    def config(self) -> dict[str, Any]:
++        # Standard engineering scale only, not a future pressure-mode claim.
++        return {
++            "seed": self.seed,
++            "scenario": self.scenario,
++            "firms": 20,
++            "background_traders": 100,
++            "history_days": 120,
++            "trading_days": 30,
++            "windows_per_day": 6,
++            "initial_participant_cash_minor": 100_000_000,
++            "fee_bps": 5,
++            "real_seconds": 3600,
++            "settlement": "T+0",
++        }
++
++    def options(self) -> dict[str, Any]:
++        settings = dict(BASE_POLICIES)
++        result: dict[str, Any] = {
++            **settings,
++            "world_model": self.world_model,
++            "maker_depth_multiplier": 1,
++            "background_group_traders": 16,
++            "range_codec": "zstd-19",
++            "enable_public_sentiment": True,
++            "compact_terminal_storage": True,
++            "public_information_http": False,
++            "public_statements_http": False,
++            "experimental_large_background_groups": False,
++            "experimental_verified_count_fusion": False,
++            "experimental_phase_progress": False,
++            "experimental_terminal_copy_seal": False,
++        }
++        if self.profile.startswith("stochastic-"):
++            result.update(research_schedule_version=SCHEDULE, research_joint_version=JOINT)
++        if self.profile == "service-cost-v2":
++            result.update(
++                service_cost_research=self.severity, service_market_composition=SERVICE_COMPOSITION
++            )
++        return result
++
++    def identity(self) -> dict[str, Any]:
++        return {
++            "edition_version": EDITION_VERSION,
++            "report_schema": REPORT_SCHEMA,
++            "profile": self.profile,
++            "world_config": self.config(),
++            "options": self.options(),
++            "timing_mode": "fast-forward",
++            "required_transport": "independent-process",
++            "ranking_eligible": False,
++            "qualification": "local-source-research-only-native-unqualified",
++        }
++
++    @property
++    def commitment(self) -> str:
++        return _digest(self.identity())
++
++
++def resolve_profile(
++    profile: str,
++    *,
++    seed: int,
++    scenario: str = "normal",
++    severity: str | None = None,
++) -> ResearchEditionPlan:
++    """Direct entry shares exactly the CLI's validation."""
++    return ResearchEditionPlan(profile, seed, scenario, severity)
++
++
++def validate_runner_contract(plan: ResearchEditionPlan, runner: Callable[..., Any]) -> None:
++    """Structural check only; never launches or claims native qualification."""
++    required = set(plan.options()) | {"research_edition_plan", "timing"}
++    params = inspect.signature(runner).parameters
++    missing = sorted(required - params.keys())
++    if missing:
++        raise ValueError(f"research edition runner not integrated/quarantined: {missing}")
++
++
++def validate_unified_entry(
++    plan: ResearchEditionPlan,
++    *,
++    config: Mapping[str, Any],
++    runtime: Mapping[str, Any],
++    process_decider: bool,
++    decision_timeout: float | None,
++    timing_mode: str,
++) -> None:
++    """Run before world directory creation. No extra research knobs allowed."""
++    if not isinstance(plan, ResearchEditionPlan) or dict(config) != plan.config():
++        raise ValueError("research edition config differs from exact committed profile")
++    if not process_decider or decision_timeout != 30.0 or timing_mode != "fast-forward":
++        raise ValueError("research edition requires independent 30s process and six-window clock")
++    expected = plan.options()
++    for key, v in expected.items():
++        actual = runtime.get(key)
++        if type(actual) is not type(v) or actual != v:
++            raise ValueError(f"research edition policy mismatch: {key}")
++    for key in (
++        "research_schedule_version",
++        "research_joint_version",
++        "service_cost_research",
++        "service_market_composition",
++        "service_market_factorial",
++    ):
++        if key not in expected and runtime.get(key) is not None:
++            raise ValueError(f"unsupported research edition cross-composition: {key}")
++    if runtime.get("checkpoint_layout") != "lab-reservation-history-v1":
++        raise ValueError("research edition requires standard checkpoint layout")
++    if runtime.get("operator_progress") is not False:
++        raise ValueError("research edition admission excludes extra progress mode")
++
++
++SOURCE_HEADS: Final = (
++    "7499191d297dc031ef07d41f7595c9461d870083",
++    "119540bf33ecb3981f93c7c3851066298eb6e583",
++    "f954e4ad16809e992b684d7beb8bfda09c67987b",
++)
++SOURCE_FILES: Final = (
++    "scenarios/research_edition_contract.py",
++    "scenarios/economic_trial.py",
++    "scenarios/economic_world.py",
++    "scenarios/network_world.py",
++    "scenarios/network_accounting.py",
++    "scenarios/research_service_world.py",
++    "scenarios/stochastic_schedule.py",
++    "scenarios/research_schedule.py",
++    "scenarios/research_joint.py",
++    "scenarios/background_market.py",
++    "scenarios/continuous_history.py",
++    "scenarios/randomness.py",
++    "evaluation/unified_research_scoring.py",
++    "evaluation/research_scoring.py",
++    "scenarios/run_unified_research.py",
++    "scenarios/unified_research_profiles.py",
++    "scenarios/traded_history.py",
++    "scenarios/network_statements.py",
++    "scenarios/process_decider.py",
++    "market/models.py",
++    "market/market.py",
++    "market/exchange.py",
++    "market/order_book.py",
++    "market/compact_book.py",
++    "runs/state_stream.py",
++    "storage/hybrid_recovery.py",
++    "storage/hybrid_writer.py",
++    "participants/service.py",
++    "evaluation/liquidation.py",
++    "evaluation/metrics.py",
++    "control/economics.py",
++    "scenarios/economic_matrix_dispatch.py",
++)
++
++
++def edition_manifest(
++    plan: ResearchEditionPlan,
++    market_manifest: Mapping[str, Any],
++    public_digest: str,
++) -> dict[str, Any]:
++    package = Path(__file__).resolve().parent.parent
++    return {
++        "edition_plan": plan.identity(),
++        "edition_plan_sha256": plan.commitment,
++        "source_parent_heads": list(SOURCE_HEADS),
++        "source_file_sha256": {
++            name: sha256((package / name).read_bytes()).hexdigest() for name in SOURCE_FILES
++        },
++        "market_genesis_manifest_sha256": _digest(dict(market_manifest)),
++        "public_projection_sha256": public_digest,
++    }
++
++
++def validate_quarantined_payload(plan: ResearchEditionPlan, report: Mapping[str, Any]) -> None:
++    """Structural guard for future writer before any research report is emitted.
++
++    Provenance claims still require independent ledger/manifest replay; this
++    does not certify a completed report or trust caller-supplied metrics.
++    """
++    expected = {
++        "status": "research-completed",
++        "research_only": True,
++        "score_eligible": False,
++        "ranking_eligible": False,
++        "research_edition_version": EDITION_VERSION,
++        "research_edition_profile": plan.profile,
++        "research_report_schema": REPORT_SCHEMA,
++        "research_edition_plan_sha256": plan.commitment,
++        "research_edition_plan": plan.identity(),
++        "world_model": plan.actual_world_model,
++        "scenario": plan.scenario,
++        "companies": 20,
++        "background_traders": 100,
++        "decision_windows": 180,
++        "trade_days": 30,
++        "formal_tick_offset": 120,
++        "background_group_traders": 16,
++        "maker_depth_multiplier": 1,
++        "background_uses_public_sentiment": True,
++        "paced": False,
++        "recovery_verified": True,
++        **dict(BASE_POLICIES),
++    }
++    for k, v in expected.items():
++        actual = report.get(k)
++        if type(actual) is not type(v) or actual != v:
++            raise ValueError(f"research report identity mismatch: {k}")
++    # Even null legacy metrics under official names are prohibited in the new schema.
++    if {"independent_metrics", "terminal_liquidation", "official_score"} & report.keys():
++        raise ValueError("official metric fields forbidden in research quarantine")
++    if not {"research_metrics", "research_terminal_liquidation"} <= report.keys():
++        raise ValueError("research diagnostics must be explicit (possibly unavailable)")
++    if plan.world_model == V2:
++        ledger = report.get("network_accounting")
++        if (
++            not isinstance(ledger, Mapping)
++            or ledger.get("independent_recovery_verified") is not True
++        ):
++            raise ValueError("missing V2 independent ledger evidence")
++    if plan.profile.startswith("stochastic-"):
++        if (
++            report.get("research_schedule_version") != SCHEDULE
++            or report.get("research_schedule_regeneration_verified") is not True
++            or report.get("research_joint_version") != JOINT
++            or report.get("research_joint_manifest_verified") is not True
++        ):
++            raise ValueError("missing versioned stochastic joint evidence")
++        manifest = report.get("research_joint_manifest")
++        settings = manifest.get("market_policy_settings") if isinstance(manifest, Mapping) else None
++        if not isinstance(settings, Mapping) or any(settings.get(k) != v for k, v in BASE_POLICIES):
++            raise ValueError("joint commitment must bind all market policies including willingness")
++    elif (
++        report.get("research_schedule_version") is not None
++        or report.get("research_joint_version") is not None
++    ):
++        raise ValueError("stochastic evidence not admitted to non-stochastic profile")
++    if report.get("service_market_factorial") is not None:
++        raise ValueError("legacy factorial labels forbidden in unified research edition")
++    if plan.profile == "service-cost-v2":
++        if (
++            report.get("service_cost_research") != plan.severity
++            or report.get("service_market_composition") != SERVICE_COMPOSITION
++        ):
++            raise ValueError("service-cost research identity mismatch")
++    elif (
++        report.get("service_cost_research") is not None
++        or report.get("service_market_composition") is not None
++    ):
++        raise ValueError("service-cost evidence not admitted to other profiles")
++
++
++def verify_quarantine_location(plan: ResearchEditionPlan, root: Path) -> None:
++    """Guard against misleading official artifacts; no file writes."""
++    if (root / "report.json").exists() or (root / "report.json").is_symlink():
++        raise ValueError("official report.json forbidden in research edition")
++    path = root / QUARANTINE_FILE
++    if path.is_symlink() or not path.is_file():
++        raise ValueError("missing research-report.json")
++    payload = json.loads(path.read_text(encoding="utf-8"))
++    if not isinstance(payload, dict):
++        raise ValueError("invalid research report")
++    validate_quarantined_payload(plan, payload)
++
++
++def main(argv: Sequence[str] | None = None) -> None:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--profile", required=True, choices=PROFILES)
++    parser.add_argument("--seed", required=True, type=int)
++    parser.add_argument("--scenario", choices=SCENARIOS, default="normal")
++    parser.add_argument("--severity", choices=("elevated", "severe"))
++    parser.add_argument(
++        "--check-runner",
++        action="store_true",
++        help="validate existing runner contract; never launches",
++    )
++    args = parser.parse_args(argv)
++    try:
++        plan = resolve_profile(
++            args.profile, seed=args.seed, scenario=args.scenario, severity=args.severity
++        )
++        if args.check_runner:
++            from marketworld.scenarios.economic_trial import run_economic_trial
++
++            validate_runner_contract(plan, run_economic_trial)
++    except ValueError as exc:
++        parser.error(str(exc))
++    print(json.dumps({**plan.identity(), "plan_sha256": plan.commitment}, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/src/marketworld/scenarios/research_joint.py b/src/marketworld/scenarios/research_joint.py
+index 2c961d3f..d9357447 100644
+--- a/src/marketworld/scenarios/research_joint.py
++++ b/src/marketworld/scenarios/research_joint.py
+@@ -8,6 +8,7 @@ from typing import Any
+ from marketworld.scenarios.research_schedule import ResearchWorld, hash_bytes, schedule_commitment
+ 
+ JOINT_VERSION = "joint-schedule-anchor-role-v1-research"
++JOINT_WILLINGNESS_VERSION = "joint-schedule-anchor-role-willingness-v2-research"
+ JOINT_ANCHOR = "reference-on-untraded-v1"
+ JOINT_ROLES = "seeded-stratified-v1"
+ SOURCE_MODULES = (
+@@ -27,15 +28,27 @@ def joint_manifest(
+     world: ResearchWorld,
+     settings: dict[str, Any],
+     market_manifest: dict[str, Any],
++    *, joint_version: str = JOINT_VERSION,
+ ) -> dict[str, Any]:
+     if settings["maker_quote_anchor_policy"] != JOINT_ANCHOR:
+         raise ValueError("joint research anchor policy mismatch")
+     if settings["background_role_allocation_policy"] != JOINT_ROLES:
+         raise ValueError("joint research roles policy mismatch")
++    if joint_version not in (JOINT_VERSION, JOINT_WILLINGNESS_VERSION):
++        raise ValueError("unsupported joint commitment")
++    if joint_version == JOINT_WILLINGNESS_VERSION:
++        if settings.get("willingness_policy") != "bounded-willingness-v1":
++            raise ValueError("joint willingness policy must be committed")
++        if not isinstance(settings.get("research_edition_plan_sha256"), str):
++            raise ValueError("joint edition plan commitment required")
+     local = Path(__file__).parent
+-    sources = {name: sha256((local / name).read_bytes()).hexdigest() for name in SOURCE_MODULES}
++    modules = SOURCE_MODULES + (
++        ("research_edition_contract.py", "network_accounting.py", "research_service_world.py")
++        if joint_version == JOINT_WILLINGNESS_VERSION else ()
++    )
++    sources = {name: sha256((local / name).read_bytes()).hexdigest() for name in modules}
+     return {
+-        "joint_version": JOINT_VERSION,
++        "joint_version": joint_version,
+         "schedule": schedule_commitment(world),
+         "market_policy_settings": settings,
+         "market_genesis_manifest_sha256": hash_bytes(market_manifest),
+@@ -49,12 +62,13 @@ def verify_joint_manifest(
+     market_manifest: dict[str, Any],
+     joint_path: Path,
+     retained_market_path: Path,
++    *, joint_version: str = JOINT_VERSION,
+ ) -> dict[str, Any]:
+     raw = joint_path.read_bytes()
+     market_raw = retained_market_path.read_bytes()
+     if json.loads(market_raw) != market_manifest:
+         raise ValueError("joint research retained market manifest differs")
+-    expected = joint_manifest(world, settings, market_manifest)
++    expected = joint_manifest(world, settings, market_manifest, joint_version=joint_version)
+     if json.loads(raw) != expected:
+         raise ValueError("joint research manifest differs")
+     if joint_path.read_bytes() != raw or retained_market_path.read_bytes() != market_raw:
+diff --git a/src/marketworld/scenarios/run_unified_research.py b/src/marketworld/scenarios/run_unified_research.py
+new file mode 100644
+index 00000000..7b92d9a7
+--- /dev/null
++++ b/src/marketworld/scenarios/run_unified_research.py
+@@ -0,0 +1,80 @@
++"""Explicit local source-only research edition runner; no official admission."""
++
++from __future__ import annotations
++
++import argparse
++import json
++from collections.abc import Sequence
++from pathlib import Path
++from tempfile import TemporaryDirectory
++from typing import Any
++
++from marketworld.scenarios.batch import _agent_environment
++from marketworld.scenarios.economic_trial import (
++    TrialBudget,
++    run_economic_trial,
++)
++from marketworld.scenarios.economic_world import WorldConfig
++from marketworld.scenarios.process_decider import ProcessDecider
++from marketworld.scenarios.research_edition_contract import (
++    PROFILES,
++    SCENARIOS,
++    ResearchEditionPlan,
++    resolve_profile,
++    validate_runner_contract,
++)
++
++
++def run_unified_research(
++    plan: ResearchEditionPlan,
++    output: Path,
++    command: Sequence[str],
++) -> dict[str, Any]:
++    """A single isolated independent process world, standard six-window scope."""
++    validate_runner_contract(plan, run_economic_trial)
++    if not command or any(not isinstance(s, str) or not s for s in command):
++        raise ValueError("invalid explicit entrant command")
++    # Reject before subprocess or output directory creation.
++    if output.exists() or output.is_symlink():
++        raise ValueError("research output must be fresh")
++    output.parent.mkdir(parents=True, exist_ok=True)
++    with TemporaryDirectory(prefix="unified-entrant-", dir=output.parent) as agent:
++        with ProcessDecider(
++            command, Path(agent), 30.0, env=_agent_environment(Path(agent), {})
++        ) as decide:
++            return run_economic_trial(
++                WorldConfig(**plan.config()),
++                output,
++                decide,
++                research_edition_plan=plan,
++                budget=TrialBudget(wall_seconds=600),
++                **plan.options(),
++            )
++
++
++def main(argv: Sequence[str] | None = None) -> None:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--profile", choices=PROFILES, required=True)
++    parser.add_argument("--seed", type=int, required=True)
++    parser.add_argument("--scenario", choices=SCENARIOS, default="normal")
++    parser.add_argument("--severity", choices=("elevated", "severe"))
++    parser.add_argument("--output", type=Path, required=True)
++    parser.add_argument(
++        "--entrant-command", required=True, help="trusted JSON token array, no shell"
++    )
++    args = parser.parse_args(argv)
++    try:
++        plan = resolve_profile(
++            args.profile, seed=args.seed, scenario=args.scenario, severity=args.severity
++        )
++        cmd = json.loads(args.entrant_command)
++        if not isinstance(cmd, list):
++            raise ValueError("entrant command must be a JSON array")
++        report = run_unified_research(plan, args.output, cmd)
++    except ValueError as exc:
++        parser.error(str(exc))
++    print(json.dumps(report, indent=2, allow_nan=False))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/src/marketworld/scenarios/unified_research_profiles.py b/src/marketworld/scenarios/unified_research_profiles.py
+new file mode 100644
+index 00000000..16b6c45d
+--- /dev/null
++++ b/src/marketworld/scenarios/unified_research_profiles.py
+@@ -0,0 +1,120 @@
++"""Version-specific independent reconstruction for unified research adapter."""
++
++from __future__ import annotations
++
++from pathlib import Path
++from typing import Any, Literal, cast
++
++from marketworld.evaluation.unified_research_scoring import RegeneratedProfile, VersionProof
++from marketworld.scenarios.economic_trial import _init_manifest
++from marketworld.scenarios.economic_world import EconomicWorld, WorldConfig, generate_world
++from marketworld.scenarios.network_world import (
++    NetworkWorld,
++    generate_network_world,
++    verify_network_ledger,
++)
++from marketworld.scenarios.research_edition_contract import (
++    JOINT,
++    SCHEDULE,
++    SERVICE_COMPOSITION,
++    V2,
++    ResearchEditionPlan,
++)
++from marketworld.scenarios.research_joint import verify_joint_manifest
++from marketworld.scenarios.research_schedule import independently_regenerate, schedule_commitment
++from marketworld.scenarios.research_service_world import verify_research_service_ledger
++
++
++def regenerate_profile(
++    plan: ResearchEditionPlan,
++    config: WorldConfig,
++    root: Path,
++) -> RegeneratedProfile:
++    """Rebuild committed scenario using authoritative version-specific verifier."""
++    if config != WorldConfig(**plan.config()):
++        raise ValueError("unified profile configuration differs")
++    fields: dict[str, Any] = {}
++    if plan.profile == "service-cost-v2":
++        if plan.severity not in ("elevated", "severe"):
++            raise ValueError("service cost regime absent")
++        digest, service = verify_research_service_ledger(
++            config,
++            cast(Literal["elevated", "severe"], plan.severity),
++            root / "private-network-ledger.jsonl",
++        )
++        projection = service._projection
++        fields["network_accounting"] = {
++            **projection.summary,
++            "ledger_sha256": digest,
++            "independent_recovery_verified": True,
++        }
++        return RegeneratedProfile(projection, fields)
++    if not plan.profile.startswith("stochastic-"):
++        raise ValueError("canonical profile uses common verifier")
++    world: EconomicWorld | NetworkWorld
++    if plan.world_model == V2:
++        original_network = generate_network_world(config, schedule_version=SCHEDULE)
++        world = original_network
++        digest, network = verify_network_ledger(
++            original_network, root / "private-network-ledger.jsonl"
++        )
++        fields["network_accounting"] = {
++            **network.summary,
++            "ledger_sha256": digest,
++            "independent_recovery_verified": True,
++        }
++    else:
++        world = generate_world(config, schedule_version=SCHEDULE)
++    rebuilt = independently_regenerate(
++        world,
++        root / "world-config.json",
++        root / "private-research-schedule.json",
++    )
++    manifest = _init_manifest(
++        rebuilt,
++        1,
++        "notional-v1",
++        "continuous-v1",
++        background_role_allocation_policy="seeded-stratified-v1",
++    )
++    settings = {
++        key: plan.options()[key]
++        for key in (
++            "maker_quote_anchor_policy",
++            "background_role_allocation_policy",
++            "maker_policy",
++            "liquidity_profile",
++            "background_group_traders",
++            "maker_depth_multiplier",
++            "enable_public_sentiment",
++            "history_mode",
++            "range_codec",
++            "compact_terminal_storage",
++            "willingness_policy",
++        )
++    }
++    settings.update(
++        timing_mode="fast-forward",
++        decision_timeout_seconds=30.0,
++        research_edition_plan_sha256=plan.commitment,
++    )
++    joint = verify_joint_manifest(
++        rebuilt,
++        settings,
++        manifest.model_dump(mode="json"),
++        root / "private-research-joint.json",
++        root / "market-manifest.json",
++        joint_version=JOINT,
++    )
++    fields.update(
++        research_schedule_commitment=schedule_commitment(rebuilt), research_joint_manifest=joint
++    )
++    return RegeneratedProfile(rebuilt, fields)
++
++
++def profile_version_proof(plan: ResearchEditionPlan) -> VersionProof | None:
++    if plan.profile.startswith("stochastic-"):
++        return VersionProof(plan.profile, JOINT, regenerate_profile)
++    if plan.profile == "service-cost-v2":
++        return VersionProof(plan.profile, SERVICE_COMPOSITION, regenerate_profile)
++    return None
+diff --git a/tests/test_research_edition_contract.py b/tests/test_research_edition_contract.py
+new file mode 100644
+index 00000000..de7d346f
+--- /dev/null
++++ b/tests/test_research_edition_contract.py
+@@ -0,0 +1,231 @@
++import json
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++
++from marketworld.scenarios.research_edition_contract import (
++    BASE_POLICIES,
++    EDITION_VERSION,
++    JOINT,
++    PROFILES,
++    REPORT_SCHEMA,
++    SCHEDULE,
++    SERVICE_COMPOSITION,
++    SERVICE_MODEL,
++    V1,
++    V2,
++    resolve_profile,
++    validate_quarantined_payload,
++    validate_runner_contract,
++    verify_quarantine_location,
++)
++
++
++@pytest.mark.parametrize(
++    "profile,world,actual,scenario,severity",
++    [
++        ("canonical-normal-v1", V1, V1, "normal", None),
++        ("canonical-normal-v2", V2, V2, "normal", None),
++        ("stochastic-v1", V1, V1, "supply_crisis", None),
++        ("stochastic-v2", V2, V2, "information_noise", None),
++        ("service-cost-v2", V2, SERVICE_MODEL, "normal", "elevated"),
++    ],
++)
++def test_profiles_fixed_common_policy(profile, world, actual, scenario, severity):
++    plan = resolve_profile(profile, seed=42, scenario=scenario, severity=severity)
++    from marketworld.scenarios.economic_world import WorldConfig
++
++    assert WorldConfig(**plan.config()).seed == 42
++    assert plan.world_model == world and plan.actual_world_model == actual
++    assert all(plan.options()[k] == v for k, v in BASE_POLICIES)
++    assert plan.identity()["ranking_eligible"] is False
++    assert (
++        plan.commitment
++        == resolve_profile(profile, seed=42, scenario=scenario, severity=severity).commitment
++    )
++    assert (
++        plan.commitment
++        != resolve_profile(profile, seed=43, scenario=scenario, severity=severity).commitment
++    )
++    opts = plan.options()
++    assert ("research_schedule_version" in opts) == profile.startswith("stochastic-")
++    assert ("service_cost_research" in opts) == (profile == "service-cost-v2")
++
++
++@pytest.mark.parametrize(
++    "profile,scenario,severity",
++    [
++        ("canonical-normal-v1", "supply_crisis", None),
++        ("canonical-normal-v2", "normal", "elevated"),
++        ("stochastic-v2", "normal", "elevated"),
++        ("service-cost-v2", "normal", None),
++        ("service-cost-v2", "supply_crisis", "severe"),
++        ("invalid", "normal", None),
++    ],
++)
++def test_invalid_combinations(profile, scenario, severity):
++    with pytest.raises(ValueError):
++        resolve_profile(profile, seed=42, scenario=scenario, severity=severity)
++
++
++def payload(plan):
++    p = dict(
++        status="research-completed",
++        research_only=True,
++        score_eligible=False,
++        ranking_eligible=False,
++        research_edition_version=EDITION_VERSION,
++        research_edition_profile=plan.profile,
++        research_report_schema=REPORT_SCHEMA,
++        research_edition_plan_sha256=plan.commitment,
++        research_edition_plan=plan.identity(),
++        world_model=plan.actual_world_model,
++        scenario=plan.scenario,
++        companies=20,
++        background_traders=100,
++        decision_windows=180,
++        trade_days=30,
++        formal_tick_offset=120,
++        background_group_traders=16,
++        maker_depth_multiplier=1,
++        background_uses_public_sentiment=True,
++        paced=False,
++        recovery_verified=True,
++        research_metrics=None,
++        research_terminal_liquidation=None,
++        **dict(BASE_POLICIES),
++    )
++    if plan.world_model == V2:
++        p["network_accounting"] = {"independent_recovery_verified": True}
++    if plan.profile.startswith("stochastic-"):
++        p.update(
++            research_schedule_version=SCHEDULE,
++            research_schedule_regeneration_verified=True,
++            research_joint_version=JOINT,
++            research_joint_manifest_verified=True,
++            research_joint_manifest={"market_policy_settings": dict(BASE_POLICIES)},
++        )
++    if plan.profile == "service-cost-v2":
++        p.update(
++            service_cost_research=plan.severity, service_market_composition=SERVICE_COMPOSITION
++        )
++    return p
++
++
++@pytest.mark.parametrize("profile", PROFILES)
++def test_only_exact_quarantined_payload_admitted(profile, tmp_path: Path):
++    plan = resolve_profile(
++        profile, seed=42, severity="severe" if profile == "service-cost-v2" else None
++    )
++    good = payload(plan)
++    validate_quarantined_payload(plan, good)
++    (tmp_path / "research-report.json").write_text(json.dumps(good), encoding="utf-8")
++    verify_quarantine_location(plan, tmp_path)
++    (tmp_path / "report.json").write_text("{}", encoding="utf-8")
++    with pytest.raises(ValueError, match="official report"):
++        verify_quarantine_location(plan, tmp_path)
++    for field, value in (
++        ("status", "completed"),
++        ("ranking_eligible", True),
++        ("score_eligible", True),
++        ("willingness_policy", "unbounded"),
++        ("research_edition_plan_sha256", "x"),
++        ("research_edition_plan", {}),
++        ("background_group_traders", 4),
++        ("formal_tick_offset", 0),
++        ("service_market_factorial", "service-cost-market-factorial-v1"),
++        ("independent_metrics", None),
++        ("terminal_liquidation", None),
++    ):
++        with pytest.raises(ValueError):
++            validate_quarantined_payload(plan, {**good, field: value})
++
++
++def test_stochastic_commitment_must_bind_willingness_and_no_service():
++    plan = resolve_profile("stochastic-v2", seed=42)
++    good = payload(plan)
++    del good["research_joint_manifest"]["market_policy_settings"]["willingness_policy"]
++    with pytest.raises(ValueError, match="willingness"):
++        validate_quarantined_payload(plan, good)
++    with pytest.raises(ValueError, match="service-cost"):
++        validate_quarantined_payload(plan, {**payload(plan), "service_cost_research": "severe"})
++
++
++def test_service_cannot_admit_stochastic_or_unverified_ledger():
++    plan = resolve_profile("service-cost-v2", seed=42, severity="elevated")
++    good = payload(plan)
++    with pytest.raises(ValueError, match="stochastic"):
++        validate_quarantined_payload(plan, {**good, "research_schedule_version": SCHEDULE})
++    with pytest.raises(ValueError, match="ledger"):
++        validate_quarantined_payload(plan, {**good, "network_accounting": {}})
++
++
++def test_cli_direct_identity_and_no_launch(tmp_path):
++    base = [
++        sys.executable,
++        "-m",
++        "marketworld.scenarios.research_edition_contract",
++        "--profile",
++        "stochastic-v2",
++        "--seed",
++        "42",
++        "--scenario",
++        "supply_crisis",
++    ]
++    result = subprocess.run(base, capture_output=True, text=True, check=True, cwd=tmp_path)
++    plan = resolve_profile("stochastic-v2", seed=42, scenario="supply_crisis")
++    assert json.loads(result.stdout) == {**plan.identity(), "plan_sha256": plan.commitment}
++    checked = subprocess.run(
++        base + ["--check-runner"], capture_output=True, text=True, cwd=tmp_path
++    )
++    assert checked.returncode == 0 and json.loads(checked.stdout) == json.loads(result.stdout)
++    assert not list(tmp_path.iterdir())
++    with pytest.raises(ValueError, match="not integrated/quarantined"):
++        validate_runner_contract(plan, lambda **kwargs: None)
++    denied_combo = subprocess.run(
++        base + ["--severity", "elevated"], capture_output=True, text=True, cwd=tmp_path
++    )
++    assert denied_combo.returncode != 0
++
++
++def test_direct_trial_rejects_untrusted_transport_before_output(tmp_path):
++    from marketworld.scenarios.economic_trial import cash_baseline, run_economic_trial
++    from marketworld.scenarios.economic_world import WorldConfig
++
++    plan = resolve_profile("canonical-normal-v2", seed=42)
++    output = tmp_path / "must-not-exist"
++    with pytest.raises(ValueError, match="independent"):
++        run_economic_trial(
++            WorldConfig(**plan.config()),
++            output,
++            cash_baseline,
++            research_edition_plan=plan,
++            **plan.options(),
++        )
++    assert not output.exists()
++
++
++def test_profile_actual_cli_refuses_mixed_scenario_and_service(tmp_path):
++    path = tmp_path / "no-world"
++    p = subprocess.run(
++        [
++            sys.executable,
++            "-m",
++            "marketworld.scenarios.run_unified_research",
++            "--profile",
++            "stochastic-v2",
++            "--seed",
++            "42",
++            "--severity",
++            "elevated",
++            "--output",
++            str(path),
++            "--entrant-command",
++            '["python","-c","pass"]',
++        ],
++        capture_output=True,
++        text=True,
++    )
++    assert p.returncode != 0 and not path.exists()
+diff --git a/tests/test_unified_native_qualification.py b/tests/test_unified_native_qualification.py
+new file mode 100644
+index 00000000..d8b5d044
+--- /dev/null
++++ b/tests/test_unified_native_qualification.py
+@@ -0,0 +1,113 @@
++"""Source-only reducer structural tests; native process checks are external."""
++
++from __future__ import annotations
++
++import importlib.util
++import json
++from pathlib import Path
++
++import pytest
++
++FILE = Path(__file__).resolve().parent.parent / "tools/unified_native_qualification.py"
++SPEC = importlib.util.spec_from_file_location("unified_native_qualification_test_module", FILE)
++assert SPEC is not None and SPEC.loader is not None
++mod = importlib.util.module_from_spec(SPEC)
++SPEC.loader.exec_module(mod)
++
++H = "a" * 64
++SRC = "a" * 40
++TREE = "b" * 40
++
++
++def fixture_record(profile, inp):
++    plan = mod.plan_for(profile)
++    proof = {key: H for key in mod.COMMON_FILES | mod.EXTRA_FILES[profile]}
++    return {
++        "qualification_schema": "unified-research-native-arm-v1",
++        "input": inp,
++        "profile": profile,
++        "plan": plan.identity(),
++        "plan_sha256": plan.commitment,
++        "world": mod.M["world"],
++        "ranking_eligible": False,
++        "score_eligible": False,
++        "independent_proof_sha256": H,
++        "artifact_commitment": proof,
++        "native_research_completed": True,
++        "negative_checks": {
++            key: "rejected"
++            for key in (
++                "control",
++                "matrix",
++                "trusted_hash",
++                "semantic_manifest",
++                "semantic_curve",
++                "official_file",
++            )
++        },
++        "marked_period_count": 180,
++        "actual_tape": {
++            "ledger_and_tape_replayed": True,
++            "all_artifact_hashes_unchanged": True,
++            "durable_action_count": 1,
++            "complete_tape_trade_count": 1,
++            "ordered_actions_and_trades_sha256": H,
++            "complete_sealed_head_sha256": H,
++        },
++        "state_fingerprint": H,
++        "official_report_present": False,
++        "research_report_sha256": H,
++    }
++
++
++@pytest.fixture
++def evidence(tmp_path, monkeypatch):
++    inp = {
++        "source": SRC,
++        "tree": TREE,
++        "manifest_sha256": H,
++        "qualification_tool_sha256": H,
++        "loaded_modules": {},
++        "entrant_sha256": H,
++        "platform": "Windows",
++        "machine": "AMD64",
++        "pointer_bits": 8 * 8,
++    }
++    monkeypatch.setattr(mod, "attest", lambda source, tree: inp)
++    for profile in mod.PROFILES:
++        path = tmp_path / profile
++        path.mkdir()
++        (path / "arm.json").write_text(json.dumps(fixture_record(profile, inp)), encoding="utf8")
++    return tmp_path
++
++
++def test_complete_exact_five_profiles(evidence):
++    out = evidence / "aggregate.json"
++    mod.aggregate(SRC, TREE, evidence, out)
++    assert json.loads(out.read_text())["status"] == "native-engineering-qualified-research-only"
++
++
++@pytest.mark.parametrize(
++    "field,value,reason",
++    [
++        ("ranking_eligible", True, "unqualified"),
++        ("marked_period_count", 181, "unqualified"),
++        ("artifact_commitment", {}, "artifact commitment"),
++        ("negative_checks", {}, "negative evidence"),
++        ("official_report_present", True, "unqualified"),
++        ("state_fingerprint", "bad", "unqualified"),
++    ],
++)
++def test_malformed_arm_fails(evidence, field, value, reason):
++    path = evidence / "stochastic-v2" / "arm.json"
++    r = json.loads(path.read_text())
++    r[field] = value
++    path.write_text(json.dumps(r), encoding="utf8")
++    with pytest.raises(ValueError, match=reason):
++        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json")
++
++
++def test_missing_profile_fails(evidence):
++    (evidence / "service-cost-v2" / "arm.json").unlink()
++    with pytest.raises(ValueError, match="missing"):
++        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json")
+diff --git a/tools/unified_native_qualification.py b/tools/unified_native_qualification.py
+new file mode 100644
+index 00000000..4e37e638
+--- /dev/null
++++ b/tools/unified_native_qualification.py
+@@ -0,0 +1,339 @@
++"""Qualification of exact Windows installed research edition; no official rank."""
++
++from __future__ import annotations
++
++import argparse
++import hashlib
++import importlib
++import json
++import platform
++import shutil
++import struct
++import subprocess
++import sys
++from pathlib import Path
++from tempfile import TemporaryDirectory
++from typing import Any
++
++from marketworld.control.economics import _reject_research_report
++from marketworld.evaluation.unified_research_scoring import (
++    COMMON_FILES,
++    EXTRA_FILES,
++    unified_artifact_commitment,
++    verify_unified_edition,
++)
++from marketworld.scenarios.economic_matrix_dispatch import _validate_report
++from marketworld.scenarios.research_edition_contract import (
++    PROFILES,
++    SOURCE_FILES,
++    ResearchEditionPlan,
++    resolve_profile,
++    verify_quarantine_location,
++)
++from marketworld.scenarios.run_unified_research import run_unified_research
++from marketworld.scenarios.unified_research_profiles import profile_version_proof
++
++REPO = Path(__file__).resolve().parent.parent
++MANIFEST = REPO / "tools/unified_research_native_manifest.json"
++M = json.loads(MANIFEST.read_text(encoding="utf-8"))
++MODULES = SOURCE_FILES + (
++    "evaluation/research_durable.py",
++    "evaluation/liquidation.py",
++    "scenarios/process_decider.py",
++    "runs/state_stream.py",
++    "market/order_book.py",
++    "market/compact_book.py",
++    "participants/service.py",
++    "storage/hybrid_recovery.py",
++)
++
++
++def digest(raw: bytes) -> str:
++    return hashlib.sha256(raw).hexdigest()
++
++
++def canonical(value: Any) -> bytes:
++    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
++
++
++def require(value: bool, reason: str) -> None:
++    if not value:
++        raise ValueError(reason)
++
++
++def sha(value: object, length: int = 64) -> bool:
++    return (
++        isinstance(value, str)
++        and len(value) == length
++        and all(c in "0123456789abcdef" for c in value)
++    )
++
++
++def git(*args: str) -> str:
++    return subprocess.check_output(["git", *args], cwd=REPO, text=True).strip()
++
++
++def attest(source: str, tree: str) -> dict[str, Any]:
++    require(
++        platform.system() == "Windows"
++        and platform.machine().lower() in ("amd64", "x86_64")
++        and struct.calcsize("P") == 8,
++        "native Windows x64 required",
++    )
++    require(
++        sha(source, 40)
++        and sha(tree, 40)
++        and git("rev-parse", "HEAD") == source
++        and git("rev-parse", "HEAD^{tree}") == tree,
++        "checkout source/tree differs",
++    )
++    require(
++        subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=REPO, check=False).returncode
++        == 0,
++        "tracked checkout modified",
++    )
++    mods = {}
++    for rel in MODULES:
++        module = importlib.import_module("marketworld." + rel[:-3].replace("/", "."))
++        require(isinstance(module.__file__, str), "loaded module unavailable")
++        loaded = Path(str(module.__file__)).resolve()
++        checked = (REPO / "src/marketworld" / rel).resolve()
++        require(not loaded.is_relative_to(REPO.resolve()), "expected installed package")
++        expected, actual = digest(checked.read_bytes()), digest(loaded.read_bytes())
++        require(actual == expected, f"installed source bytes differ: {rel}")
++        mods[rel] = {"checkout_sha256": expected, "loaded_sha256": actual}
++    entrant = REPO / M["entrant"]["path"]
++    require(digest(entrant.read_bytes()) == M["entrant"]["sha256"], "predeclared entrant changed")
++    return {
++        "source": source,
++        "tree": tree,
++        "manifest_sha256": digest(MANIFEST.read_bytes()),
++        "qualification_tool_sha256": digest(Path(__file__).read_bytes()),
++        "loaded_modules": mods,
++        "entrant_sha256": M["entrant"]["sha256"],
++        "platform": platform.system(),
++        "machine": platform.machine(),
++        "pointer_bits": struct.calcsize("P") * 8,
++        "python": platform.python_version(),
++    }
++
++
++def plan_for(profile: str) -> ResearchEditionPlan:
++    if profile not in PROFILES or tuple(M["profiles"]) != PROFILES:
++        raise ValueError("unexpected qualification profiles")
++    return resolve_profile(profile, **M["profiles"][profile])
++
++
++def expect_rejected(call: Any, reason: str | None = None) -> str:
++    try:
++        call()
++    except ValueError as exc:
++        if reason is not None and reason not in str(exc):
++            raise
++        return str(exc)
++    raise ValueError("negative evidence was admitted")
++
++
++def negative_checks(root: Path, plan: ResearchEditionPlan) -> dict[str, str]:
++    """Never mutate authoritative run. Refreshed hashes don't bypass semantics."""
++    report = json.loads((root / "research-report.json").read_text(encoding="utf-8"))
++    result = {
++        "control": expect_rejected(lambda: _reject_research_report(report), "research-only"),
++        "matrix": expect_rejected(lambda: _validate_report(report, {}, {}), "research-only"),
++    }
++    with TemporaryDirectory(prefix="unified-negative-", dir=root.parent) as temp:
++        dest = Path(temp) / "copy"
++        shutil.copytree(root, dest)
++        frozen = unified_artifact_commitment(dest, plan.profile)
++        path = dest / "private-unified-edition.json"
++        original = path.read_bytes()
++        value = json.loads(original)
++        value["edition_plan_sha256"] = "0" * 64
++        path.write_bytes(canonical(value))
++        result["trusted_hash"] = expect_rejected(
++            lambda: verify_unified_edition(
++                dest, plan, frozen, version_proof=profile_version_proof(plan)
++            ),
++            "commitment differs",
++        )
++        tampered = unified_artifact_commitment(dest, plan.profile)
++        result["semantic_manifest"] = expect_rejected(
++            lambda: verify_unified_edition(
++                dest, plan, tampered, version_proof=profile_version_proof(plan)
++            ),
++            "manifest differs",
++        )
++        path.write_bytes(original)
++        p = dest / "research-report.json"
++        value = json.loads(p.read_bytes())
++        value["research_metrics"]["period_count"] = 181
++        p.write_bytes(canonical(value))
++        tampered = unified_artifact_commitment(dest, plan.profile)
++        result["semantic_curve"] = expect_rejected(
++            lambda: verify_unified_edition(
++                dest, plan, tampered, version_proof=profile_version_proof(plan)
++            ),
++            "180-period",
++        )
++        (dest / "report.json").write_text("{}", encoding="utf-8")
++        result["official_file"] = expect_rejected(
++            lambda: unified_artifact_commitment(dest, plan.profile), "official"
++        )
++    return result
++
++
++def produce(source: str, tree: str, profile: str, out: Path, evidence: Path) -> None:
++    inp = attest(source, tree)
++    plan = plan_for(profile)
++    cmd = [
++        sys.executable,
++        str(REPO / M["entrant"]["path"]),
++        "--strategy",
++        M["entrant"]["strategy"],
++        "--policy-seed",
++        str(M["entrant"]["policy_seed"]),
++    ]
++    report = run_unified_research(plan, out, cmd)
++    verify_quarantine_location(plan, out)
++    frozen = unified_artifact_commitment(out, profile)
++    proof = verify_unified_edition(out, plan, frozen, version_proof=profile_version_proof(plan))
++    negatives = negative_checks(out, plan)
++    require(unified_artifact_commitment(out, profile) == frozen, "original proof changed")
++    require(attest(source, tree) == inp, "source identity changed during run")
++    p = proof["provenance"]
++    metrics = proof["research_report"]["marked_curve_diagnostic"]
++    require(
++        proof["ranking_eligible"] is False
++        and proof["score_eligible"] is False
++        and p["ledger_and_tape_replayed"] is True
++        and p["all_artifact_hashes_unchanged"] is True
++        and metrics is not None
++        and metrics["period_count"] == 180,
++        "unqualified research result",
++    )
++    result = {
++        "qualification_schema": "unified-research-native-arm-v1",
++        "input": inp,
++        "profile": profile,
++        "plan": plan.identity(),
++        "plan_sha256": plan.commitment,
++        "world": M["world"],
++        "ranking_eligible": False,
++        "score_eligible": False,
++        "independent_proof_sha256": digest(canonical(proof)),
++        "artifact_commitment": frozen,
++        "native_research_completed": True,
++        "negative_checks": negatives,
++        "marked_period_count": metrics["period_count"],
++        "actual_tape": p,
++        "state_fingerprint": report["state_fingerprint"],
++        "official_report_present": False,
++        "research_report_sha256": frozen["research-report.json"],
++    }
++    evidence.mkdir(parents=True, exist_ok=False)
++    (evidence / "arm.json").write_bytes(canonical(result) + b"\n")
++
++
++def aggregate(source: str, tree: str, directory: Path, output: Path) -> None:
++    inp = attest(source, tree)
++    rows = {}
++    for path in directory.rglob("arm.json"):
++        r = json.loads(path.read_text(encoding="utf-8"))
++        profile = r.get("profile")
++        require(profile in PROFILES and profile not in rows, "unknown or duplicate native arm")
++        plan = plan_for(profile)
++        # Different Windows runners can use slightly different Python patch versions;
++        # all checkout/module/manifest/input facts must be exact.
++        comparable = (
++            "source",
++            "tree",
++            "manifest_sha256",
++            "qualification_tool_sha256",
++            "loaded_modules",
++            "entrant_sha256",
++            "platform",
++            "pointer_bits",
++        )
++        require(all(r["input"].get(k) == inp[k] for k in comparable), "arm source differs")
++        require(r["input"]["machine"].lower() in ("amd64", "x86_64"), "arm architecture differs")
++        require(
++            r["qualification_schema"] == "unified-research-native-arm-v1"
++            and r["plan"] == plan.identity()
++            and r["plan_sha256"] == plan.commitment
++            and r["world"] == M["world"]
++            and r["ranking_eligible"] is False
++            and r["score_eligible"] is False
++            and r["official_report_present"] is False
++            and r["native_research_completed"] is True
++            and r["marked_period_count"] == 180
++            and sha(r["independent_proof_sha256"])
++            and sha(r["state_fingerprint"]),
++            "unqualified native record",
++        )
++        require(
++            set(r["negative_checks"])
++            == {
++                "control",
++                "matrix",
++                "trusted_hash",
++                "semantic_manifest",
++                "semantic_curve",
++                "official_file",
++            }
++            and all(r["negative_checks"].values()),
++            "negative evidence missing",
++        )
++        tape = r["actual_tape"]
++        require(
++            tape["ledger_and_tape_replayed"] is True
++            and tape["all_artifact_hashes_unchanged"] is True
++            and type(tape["durable_action_count"]) is int
++            and tape["durable_action_count"] > 0
++            and type(tape["complete_tape_trade_count"]) is int
++            and sha(tape["ordered_actions_and_trades_sha256"])
++            and sha(tape["complete_sealed_head_sha256"]),
++            "actual sealed tape proof missing",
++        )
++        require(
++            set(r["artifact_commitment"]) == COMMON_FILES | EXTRA_FILES[profile]
++            and all(sha(x) for x in r["artifact_commitment"].values())
++            and r["research_report_sha256"] == r["artifact_commitment"]["research-report.json"],
++            "artifact commitment incomplete",
++        )
++        rows[profile] = r
++    require(set(rows) == set(PROFILES), "missing one or more native profile arms")
++    output.parent.mkdir(parents=True, exist_ok=True)
++    output.write_bytes(
++        canonical(
++            {
++                "status": "native-engineering-qualified-research-only",
++                "source": source,
++                "tree": tree,
++                "profiles": rows,
++                "ranking_eligible": False,
++                "score_eligible": False,
++            }
++        )
++        + b"\n"
++    )
++
++
++def main() -> None:
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("--source", required=True)
++    p.add_argument("--tree", required=True)
++    p.add_argument("--profile", choices=PROFILES)
++    p.add_argument("--world", type=Path)
++    p.add_argument("--evidence", type=Path, required=True)
++    p.add_argument("--aggregate", type=Path, help="directory of all native arm artifacts")
++    a = p.parse_args()
++    if a.aggregate is not None:
++        aggregate(a.source, a.tree, a.aggregate, a.evidence)
++    elif a.profile is not None and a.world is not None:
++        produce(a.source, a.tree, a.profile, a.world, a.evidence)
++    else:
++        p.error("profile and world required for native production")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/unified_research_native_manifest.json b/tools/unified_research_native_manifest.json
+new file mode 100644
+index 00000000..84614200
+--- /dev/null
++++ b/tools/unified_research_native_manifest.json
+@@ -0,0 +1,13 @@
++{
++  "version": "unified-research-native-qualification-v1",
++  "scope": "prospective Windows engineering qualification; research-only no payoff or ranking gate",
++  "world": {"firms":20,"background_traders":100,"history_days":120,"trade_days":30,"windows_per_day":6,"formal_market_windows":180,"decisions":180},
++  "entrant": {"path":"examples/entrants/economic_baseline.py","sha256":"32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74","strategy":"buy-hold","policy_seed":42},
++  "profiles": {
++    "canonical-normal-v1":{"seed":42,"scenario":"normal","severity":null},
++    "canonical-normal-v2":{"seed":42,"scenario":"normal","severity":null},
++    "stochastic-v1":{"seed":42,"scenario":"supply_crisis","severity":null},
++    "stochastic-v2":{"seed":43,"scenario":"information_noise","severity":null},
++    "service-cost-v2":{"seed":42,"scenario":"normal","severity":"elevated"}
++  }
++}

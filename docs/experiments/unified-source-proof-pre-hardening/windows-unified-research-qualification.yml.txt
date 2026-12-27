@@ -1,0 +1,84 @@
+name: Windows unified research edition qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/unified-marketworld-research-v1"]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Existing merged scientific policies and new admission gates
+        run: python -m pytest -q tests/test_research_service_world.py tests/test_stochastic_joint_research.py tests/test_stochastic_schedule_research.py tests/test_service_market_composition.py tests/test_background_market.py tests/test_research_edition_contract.py tests/test_unified_native_qualification.py
+  profile:
+    needs: focused
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        profile: [canonical-normal-v1, canonical-normal-v2, stochastic-v1, stochastic-v2, service-cost-v2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Exact source and profile gates
+        run: python -m pytest -q tests/test_research_edition_contract.py tests/test_unified_native_qualification.py
+      - name: Actual world, independent valuation, negative evidence
+        shell: pwsh
+        env:
+          PROFILE: ${{ matrix.profile }}
+          EXACT_SOURCE: ${{ github.sha }}
+        run: |
+          $tree = git rev-parse 'HEAD^{tree}'
+          $world = Join-Path $env:RUNNER_TEMP 'unified-private-world'
+          $out = Join-Path $env:RUNNER_TEMP 'unified-public-evidence'
+          python tools/unified_native_qualification.py --source $env:EXACT_SOURCE --tree $tree --profile $env:PROFILE --world $world --evidence $out
+          if ($LASTEXITCODE) { throw 'native profile rejected' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unified-${{ matrix.profile }}
+          path: ${{ runner.temp }}/unified-public-evidence/
+          if-no-files-found: error
+  qualified:
+    needs: profile
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unified-*
+          path: ${{ runner.temp }}/unified-native-arm-evidence
+      - name: All five exact native arms gate
+        shell: pwsh
+        env:
+          EXACT_SOURCE: ${{ github.sha }}
+        run: |
+          $tree = git rev-parse 'HEAD^{tree}'
+          $in = Join-Path $env:RUNNER_TEMP 'unified-native-arm-evidence'
+          $out = Join-Path $env:RUNNER_TEMP 'unified-qualified/result.json'
+          python tools/unified_native_qualification.py --source $env:EXACT_SOURCE --tree $tree --aggregate $in --evidence $out
+          if ($LASTEXITCODE) { throw 'unified native qualification rejected' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unified-native-qualification
+          path: ${{ runner.temp }}/unified-qualified/
+          if-no-files-found: error
