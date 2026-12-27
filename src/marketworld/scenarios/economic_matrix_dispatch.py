@@ -311,6 +311,8 @@ def _validate_report(
         "experimental_terminal_copy_seal", "terminal_copy_seal",
     )):
         raise ValueError("uncommitted experimental storage settings")
+    if report.get("research_only") is True or report.get("score_eligible") is False:
+        raise ValueError("research-only trial evidence cannot enter official matrix")
     cfg = row["world_config"]
     expected = {
         "protocol": PROTOCOL, "storage_engine": "v14-lab", "scenario": cfg["scenario"],

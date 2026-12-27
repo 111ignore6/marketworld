@@ -1,3 +1,7 @@
 # Preserve the exact independently precommitted experimental-input bytes on Windows.
 examples/entrants/independent_agent_one.py text eol=lf
 examples/entrants/independent_agent_two.py text eol=lf
+
+# Preserve exact prospective service-cost comparator and manifest bytes on Windows.
+examples/entrants/economic_baseline.py text eol=lf
+tools/service_cost_research_manifest.json text eol=lf
