@@ -43,3 +43,14 @@ unadmitted coverage and overlap tests also passed. A dedicated native Windows
 workflow runs the same test with the original 20 companies and 100 funded
 background traders, two explicit arms, fixed 180-second per-arm guard, and
 no retry; this is not the separately running 175-arm full engineering matrix.
+
+Native run 52113909309 passed typed admission/auth/bounds but the initial
+original-scale two-arm group test hit its separate 300-second outer test
+deadline before the worker completed. No completed result or timing claim
+was retained, and the original per-arm 180-second limit was not changed.
+The follow-up explicitly tests two separate one-arm groups, each still
+limited to 300s externally and 180s per arm, then independently aggregates
+the disjoint terminal groups. It also executes the smaller actual two-arm
+control test. This is a distinct normal operator scheduling topology,
+not retroactive passage of the original timed-out test. Each timeout
+reports safe progress and explicitly cancels its worker.

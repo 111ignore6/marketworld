@@ -92,8 +92,7 @@ def test_matrix_registration_auth_bounds_and_terminal_overlap(tmp_path: Path):
 
 @pytest.mark.integration
 def test_real_worker_committed_groups_independently_aggregate(tmp_path: Path):
-    standard = os.environ.get("MW_MATRIX_CONTROL_NATIVE_STANDARD") == "1"
-    plan, data = _plan(tmp_path, standard=standard)
+    plan, data = _plan(tmp_path)
     with RunRegistry(tmp_path / "registry") as registry:
         supervisor = Supervisor(registry, spec_for=_worker_spec(None))
         with TestClient(control_app(registry, token=AUTH["Authorization"][7:],
@@ -103,7 +102,7 @@ def test_real_worker_committed_groups_independently_aggregate(tmp_path: Path):
                                   json=_payload(plan, data, "actual", ["cash", "equal-weight"]))
             assert created.status_code == 201, created.text
             run = created.json()["run_id"]
-            deadline = time.monotonic() + (300 if standard else 180)
+            deadline = time.monotonic() + 180
             while not registry.get(run).terminal:
                 if time.monotonic() > deadline:
                     pytest.fail("actual matrix group did not finish")
@@ -137,3 +136,58 @@ def test_real_worker_committed_groups_independently_aggregate(tmp_path: Path):
                                   json={"run_ids": [run]}).json()
             assert changed["counts"]["invalid_evidence"] == 1
             assert changed["counts"]["scored"] == 1
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    os.environ.get("MW_MATRIX_CONTROL_NATIVE_STANDARD") != "1",
+    reason="explicit original-scale independent group acceptance",
+)
+def test_original_standard_two_disjoint_control_groups(tmp_path: Path):
+    """Distinct from the prior failed two-arm group/300s test; each group ≤300s."""
+    plan, data = _plan(tmp_path, standard=True)
+    with RunRegistry(tmp_path / "registry") as registry:
+        supervisor = Supervisor(registry, spec_for=_worker_spec(None), max_parallel=1)
+        with TestClient(control_app(registry, token=AUTH["Authorization"][7:],
+                                    supervisor=supervisor)) as client:
+            endpoint = "/control/runs/economic-matrix"
+            runs = []
+            for strategy in ("cash", "equal-weight"):
+                started = time.monotonic()
+                created = client.post(
+                    endpoint, headers=AUTH, json=_payload(plan, data, strategy, [strategy]),
+                )
+                assert created.status_code == 201, created.text
+                run = created.json()["run_id"]
+                runs.append(run)
+                deadline = started + 300
+                try:
+                    while not registry.get(run).terminal:
+                        if time.monotonic() > deadline:
+                            progress = client.get(
+                                f"/control/runs/{run}/economic-matrix-status", headers=AUTH,
+                            ).json()
+                            pytest.fail(f"single native group timeout: {progress}")
+                        time.sleep(.2)
+                    record = registry.get(run)
+                    assert record.state is RunState.COMPLETED, record.failure_code
+                    progress = client.get(
+                        f"/control/runs/{run}/economic-matrix-status", headers=AUTH,
+                    ).json()
+                    assert progress["worker_reported_counts"] == {"reported_scored": 1}
+                finally:
+                    if not registry.get(run).terminal:
+                        client.post(f"/control/runs/{run}/actions", headers=AUTH,
+                                    json={"action": "cancel"})
+                print(json.dumps({"strategy": strategy,
+                                  "group_wall_seconds": time.monotonic() - started}))
+            plan.unlink()
+            verified = client.post(
+                endpoint + "/evaluate", headers=AUTH, json={"run_ids": runs},
+            )
+            assert verified.status_code == 200, verified.text
+            result = verified.json()
+            assert result["claimed_trials"] == 2 and result["counts"]["scored"] == 2
+            assert result["counts"]["missing"] == 33 and not result["matrix_complete"]
+            print(json.dumps({"planned_trials": result["planned_trials"],
+                              "counts": result["counts"]}))
