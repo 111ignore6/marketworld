@@ -127,3 +127,49 @@ def test_control_cli_supervised_service_real_loopback(tmp_path: Path) -> None:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+
+
+def test_host_replayed_break_unwinds_root_lock_and_restores_handler(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    """Reproduce Uvicorn's signal replay without needing an actual console."""
+    import signal
+
+    import pytest
+    import uvicorn
+
+    root = tmp_path / "replayed-break"
+    # Use a harmless substitute on POSIX; Windows uses the real signal.
+    replay = getattr(signal, "SIGBREAK", signal.SIGTERM)
+    monkeypatch.setattr(signal, "SIGBREAK", replay, raising=False)
+    monkeypatch.setenv("MARKETWORLD_CONTROL_TOKEN", TOKEN)
+    original = signal.getsignal(replay)
+
+    def simulate_uvicorn(app, **kwargs):
+        assert (root / ".control-lock").is_file()
+        # Uvicorn restores its original handler before replaying the signal.
+        assert signal.getsignal(replay) is signal.default_int_handler
+        signal.raise_signal(replay)
+        pytest.fail("replayed break did not unwind Python frames")
+
+    monkeypatch.setattr(uvicorn, "run", simulate_uvicorn)
+    assert main(["--root", str(root), "serve", "--supervise"]) == 0
+    assert not (root / ".control-lock").exists()
+    assert signal.getsignal(replay) is original
+
+
+def test_host_startup_failure_is_not_reported_as_clean_stop(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+    import uvicorn
+
+    root = tmp_path / "startup-failure"
+    monkeypatch.setenv("MARKETWORLD_CONTROL_TOKEN", TOKEN)
+
+    def fail(app, **kwargs):
+        raise SystemExit(3)
+
+    monkeypatch.setattr(uvicorn, "run", fail)
+    with pytest.raises(SystemExit) as caught:
+        main(["--root", str(root), "serve", "--supervise"])
+    assert caught.value.code == 3
+    assert not (root / ".control-lock").exists()

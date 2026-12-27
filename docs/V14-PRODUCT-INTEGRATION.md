@@ -56,3 +56,16 @@ Windows console entry point. The Windows acceptance now runs the extracted
 `ControlServer.cmd` using its bundled interpreter and exercises those same six
 checks with bounded waits. This is an acceptance-only extension; no engine or
 scoring production code changes.
+
+Windows exact-artifact acceptance initially failed at the foreground control
+host's Ctrl+Break: the CMD process returned exit code 3 before root-lock and
+restart assertions. The packaged Uvicorn restores the Windows SIGBREAK
+handler and replays the signal after ASGI graceful shutdown. A default CRT
+termination may bypass Python context cleanup. The control CLI now temporarily
+installs Python's interrupt handler for SIGBREAK so the outer root-lock and
+registry scopes unwind, then restores the caller's previous handler. The
+acceptance requires both ASGI shutdown messages, normal lock release,
+interrupted worker evidence, restart and fresh dispatch; it still rejects
+exit code 3. The precise fixed Windows candidate is rebuilt and tested before
+publishing the portable archive. The prior #21 ZIP is a provisional build,
+not the final delivery.

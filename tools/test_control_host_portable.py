@@ -161,12 +161,16 @@ def main():
             if host.poll() is None:
                 host.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
                 host.wait(timeout=20)
-            assert host.returncode in (0, 130, 3221225786, -1073741510, -2), host.returncode
             # CMD may exit before its Python child completes lifespan cleanup.
+            # Root ownership must be released normally, not reclaimed on restart.
             deadline = time.monotonic() + 15
             while (root / ".control-lock").exists() and time.monotonic() < deadline:
                 time.sleep(0.1)
             assert not (root / ".control-lock").exists(), "host root lock not released"
+            captured = Path(log.name).read_bytes()
+            assert b"Application shutdown complete" in captured, "ASGI shutdown not completed"
+            assert b"Finished server process" in captured, "Uvicorn process shutdown not completed"
+            assert host.returncode in (0, 130, 3221225786, -1073741510, -2), host.returncode
         finally:
             try:
                 if host.poll() is None:

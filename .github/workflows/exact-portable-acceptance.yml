@@ -1,52 +1,38 @@
 name: Exact Windows portable acceptance
 
-# One scoped follow-up verifies the already-produced candidate archive, in
-# parallel with quality. No rebuild is substituted for that archive.
+# Scoped fast product acceptance; the complete unit quality workflow still
+# runs in parallel. Publish only the archive actually exercised.
 on:
   push:
     branches: ["work/windows-independent-acceptance"]
 
 permissions:
-  actions: read
   contents: read
 
 jobs:
   exact-candidate:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Await exact successful candidate quality run
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $deadline = (Get-Date).AddMinutes(5)
-          do {
-            $raw = gh api "repos/${{ github.repository }}/actions/runs/52093141977"
-            if ($LASTEXITCODE) { throw "Cannot read candidate workflow run" }
-            $run = $raw | ConvertFrom-Json
-            if ($run.head_sha -ne '87f6d6b7057fbef0e6c01d5469f05e65f96df657') {
-              throw 'Candidate source mismatch'
-            }
-            if ($run.status -eq 'completed') {
-              if ($run.conclusion -ne 'success') { throw 'Candidate quality did not pass' }
-              break
-            }
-            if ((Get-Date) -ge $deadline) { throw 'Candidate quality did not finish in time' }
-            Start-Sleep -Seconds 15
-          } while ($true)
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-python@v5
         with:
-          name: MarketWorld-windows-x64-87f6d6b7057fbef0e6c01d5469f05e65f96df657
-          run-id: 52093141977
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/exact-candidate
-      - name: Verify exact portable archive and exercise actual ControlServer entry
+          python-version: "3.12"
+          cache: pip
+      - name: Build the precise Windows candidate archive
         shell: pwsh
         run: |
-          $directory = Join-Path $env:RUNNER_TEMP 'exact-candidate'
-          $archive = Join-Path $directory 'MarketWorld.zip'
+          python -m pip install uv
+          if ($LASTEXITCODE) { throw "Cannot install build tool" }
+          $archive = Join-Path $env:RUNNER_TEMP 'MarketWorld.zip'
+          python tools/build_windows.py --output $archive
+          if ($LASTEXITCODE) { throw 'Portable build failed' }
+          $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLower()
+          "$digest  MarketWorld.zip" | Set-Content -Encoding ascii "$archive.sha256"
+      - name: Exercise exact archive and actual ControlServer entry
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'MarketWorld.zip'
           $expected = ((Get-Content -Raw -LiteralPath "$archive.sha256").Trim() -split '\s+')[0]
           $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLower()
           if ($actual -ne $expected -or $expected -notmatch '^[0-9a-f]{64}$') {
@@ -54,3 +40,15 @@ jobs:
           }
           Write-Output "Verified candidate archive SHA-256: $actual"
           ./tools/test_windows.ps1 -Archive $archive -OfflineCI
+          $after = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLower()
+          if ($after -ne $actual) { throw 'Smoke changed archive bytes' }
+      - name: Retain exact tested Windows archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: MarketWorld-windows-x64-verified-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld.zip
+            ${{ runner.temp }}/MarketWorld.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
