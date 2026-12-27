@@ -5,6 +5,7 @@ import os
 import shutil
 import sqlite3
 import unittest
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -83,7 +84,7 @@ class ActualEvidenceTests(unittest.TestCase):
             durable_research(self.root, artifact_commitment(self.root))
 
     def test_recommitted_corrupt_sealed_head_rejected(self):
-        with sqlite3.connect(self.root / "market.sqlite3") as db:
+        with closing(sqlite3.connect(self.root / "market.sqlite3")) as db:
             db.execute("UPDATE runs SET head_hash=?", (b"x" * 32,))
             db.commit()
         with self.assertRaises((ValueError, RuntimeError)):
