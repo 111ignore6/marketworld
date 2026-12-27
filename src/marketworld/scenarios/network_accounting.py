@@ -26,6 +26,13 @@ from marketworld.scenarios.economic_network import (
 
 ACCOUNTING_VERSION: Final = "economic-network-accounting-v2"
 EXTERNAL: Final = "@external-final-demand"
+MIN_SERVICE_BPS: Final = 5000
+MAX_SERVICE_BPS: Final = 20000
+
+
+def _validate_service_bps(value: int) -> None:
+    if type(value) is not int or not MIN_SERVICE_BPS <= value <= MAX_SERVICE_BPS:
+        raise ValueError("service cost multiplier outside research bounds")
 
 
 def _bounded(value: int, upper: int = MAX_CASH_MINOR) -> None:
@@ -349,9 +356,11 @@ class AccountedNetwork:
         final_demand: Mapping[str, int],
         *,
         capacity_limits: Mapping[str, int] | None = None,
+        service_bps: int = 10000,
     ) -> AccountedDay:
         if type(day) is not int or day != self._day or not 0 <= day < MAX_DAYS:
             raise ValueError("network accounting clock must advance one day")
+        _validate_service_bps(service_bps)
         limits = dict(capacity_limits or {})
         if any(s not in self._firms for s in (*limits, *final_demand)):
             raise ValueError("unknown capacity or final demand")
@@ -445,6 +454,8 @@ class AccountedNetwork:
         for s, spec in self._firms.items():
             a = opening[s]
             physical = spec.physical
+            conversion_cost = max(1, spec.conversion_cost_minor * service_bps // 10000)
+            operating_cost = spec.operating_cost_minor * service_bps // 10000
             primary = physical.input_supplier is None
             if a.in_transit != Inventory(arrived_units[s], arrived_cost[s]):
                 raise ValueError("opening transit does not reconcile")
@@ -455,13 +466,13 @@ class AccountedNetwork:
             max_production = min(
                 limits.get(s, physical.capacity_units),
                 material.units // physical.input_units_per_output,
-                max(0, production_cash - spec.operating_cost_minor) // spec.conversion_cost_minor,
+                max(0, production_cash - operating_cost) // conversion_cost,
             )
             # An operating service is purchased only when production actually
             # occurs; unpurchased service is not an accrued payable.
             production = max_production
-            operating = spec.operating_cost_minor if production else 0
-            conversion = production * spec.conversion_cost_minor
+            operating = operating_cost if production else 0
+            conversion = production * conversion_cost
             used = production * physical.input_units_per_output
             material_after, used_cost = material.take(used)
             sold_units = internal_sold[s] + final_sold[s]
@@ -573,8 +584,15 @@ def audit_accounted_days(
     opening: Sequence[CompanyAccount],
     external_opening_cash: int,
     records: Sequence[AccountedDay],
+    *,
+    service_schedule: Mapping[int, int] | None = None,
 ) -> dict[str, int]:
     """Independent chronological evidence audit, not a call to the live allocator."""
+    schedule = dict(service_schedule or {})
+    for schedule_day, multiplier in schedule.items():
+        if type(schedule_day) is not int or not 0 <= schedule_day < len(records):
+            raise ValueError("service schedule outside audited days")
+        _validate_service_bps(multiplier)
     specs = {f.symbol: f for f in firms}
     accounts = {a.symbol: a for a in opening}
     pending: tuple[PaidShipment, ...] = ()
@@ -725,19 +743,22 @@ def audit_accounted_days(
                 raise ValueError("audit receipts, purchases or arrivals differ")
             _bounded(limits[symbol], spec.physical.capacity_units)
             available = a.raw.units if primary else a.input.units + arrivals_u[symbol]
+            multiplier = schedule.get(day.day, 10000)
+            conversion_cost = max(1, spec.conversion_cost_minor * multiplier // 10000)
+            operating_cost = spec.operating_cost_minor * multiplier // 10000
             expected_output = min(
                 limits[symbol],
                 available // spec.physical.input_units_per_output,
-                max(0, a.cash_minor - intermediate_paid[symbol] - spec.operating_cost_minor)
-                // spec.conversion_cost_minor,
+                max(0, a.cash_minor - intermediate_paid[symbol] - operating_cost)
+                // conversion_cost,
             )
             if (
                 row.output_produced_units != expected_output
                 or row.input_consumed_units
                 != expected_output * spec.physical.input_units_per_output
-                or row.conversion_payments_minor != expected_output * spec.conversion_cost_minor
+                or row.conversion_payments_minor != expected_output * conversion_cost
                 or row.operating_payments_minor
-                != (spec.operating_cost_minor if expected_output else 0)
+                != (operating_cost if expected_output else 0)
             ):
                 raise ValueError("audit physical production or service payment differs")
             row.validate(primary=primary)

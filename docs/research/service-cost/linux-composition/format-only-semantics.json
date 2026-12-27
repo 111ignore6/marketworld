@@ -1,0 +1,9 @@
+{
+  "tested_commit": "2e444d56ff543efa8434174ff8bdfc4644725a81",
+  "formatted_commit": "267ff19a6019f41a5ea3e47c24a25fd55f296f4b",
+  "file": "src/marketworld/scenarios/economic_trial.py",
+  "tested_sha256": "b6ebbf5f7dc0ae900a4aa8e9a1e4c0640a19608f8e7733b4fb45a5ae3d699cb8",
+  "formatted_sha256": "464d35fe00c786a2351cac110199a7fd9cc116941338fa321aae42cbf7ceb424",
+  "ast_equal_ignoring_locations": true,
+  "scope": "Format-only guard-message wrapping verified; subsequent explicit factorial admission/report change versioned separately, actual module bytes pinned in native manifest."
+}

@@ -1,0 +1,76 @@
+name: Windows joint stochastic schedule and market policy research
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/stochastic-joint-qualification"]
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        scene: [information_noise, supply_crisis]
+        model: [v1, v2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact checkout
+        run: python -m pip install ".[dev,storage-next]"
+      - name: Run joint and isolated fail-closed gates
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          python -m pytest -q tests/test_stochastic_joint_harness.py tests/test_stochastic_joint_research.py tests/test_stochastic_schedule_research.py tests/test_maker_quote_anchor.py tests/test_background_role_allocation.py
+          if ($LASTEXITCODE) { throw 'Joint or isolated gates failed' }
+      - name: Run exact-source native 20/100 joint research cell
+        shell: pwsh
+        env:
+          SCENE: ${{ matrix.scene }}
+          MODEL: ${{ matrix.model }}
+          SOURCE: ${{ github.sha }}
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          python -B -X utf8 tools/stochastic_joint_research_probe.py --scene $env:SCENE --model $env:MODEL --source $env:SOURCE --work (Join-Path $env:RUNNER_TEMP "joint-private") --output (Join-Path $env:RUNNER_TEMP "joint-evidence")
+          if ($LASTEXITCODE) { throw 'Actual research cell failed' }
+      - name: Archive sanitized research outcome
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: joint-${{ github.sha }}-${{ matrix.scene }}-${{ matrix.model }}
+          path: ${{ runner.temp }}/joint-evidence/*.json
+          if-no-files-found: error
+          retention-days: 14
+  aggregate:
+    needs: research
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: joint-${{ github.sha }}-*
+          path: ${{ runner.temp }}/joint-inputs
+          merge-multiple: false
+      - name: Require all four joint cells and exact prior PR29 exogenous comparator
+        shell: pwsh
+        env:
+          SOURCE: ${{ github.sha }}
+        run: |
+          python -B -X utf8 tools/stochastic_joint_research_aggregate.py --input (Join-Path $env:RUNNER_TEMP 'joint-inputs') --source $env:SOURCE --output (Join-Path $env:RUNNER_TEMP 'joint-aggregate/result.json')
+          if ($LASTEXITCODE) { throw 'Incomplete or mismatched paired evidence' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: joint-aggregate-${{ github.sha }}
+          path: ${{ runner.temp }}/joint-aggregate/result.json
+          if-no-files-found: error
+          retention-days: 14
