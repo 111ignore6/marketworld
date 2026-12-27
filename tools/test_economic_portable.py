@@ -18,6 +18,7 @@ def main() -> None:
     parser.add_argument("--profile", choices=("phase4", "standard"), default="standard")
     parser.add_argument("--history-mode", choices=("reference", "traded-v1"), default="reference")
     parser.add_argument("--entrant", choices=("probe", "equal-weight"), default="probe")
+    parser.add_argument("--liquidity-profile", choices=("legacy", "notional-v1"), default="legacy")
     args = parser.parse_args()
     if os.name != "nt":
         raise SystemExit("This test requires the extracted Windows package on Windows")
@@ -50,8 +51,10 @@ def main() -> None:
     result = subprocess.run([
         str(runtime), "-IB", "-X", "utf8", "-m", "marketworld.scenarios.economic_trial",
         "--output", str(world), "--profile", args.profile, "--scenario", "information_noise",
-        "--seed", "42", "--background-group-traders", "16", "--maker-depth-multiplier", "4",
+        "--seed", "42", "--background-group-traders", "16", "--maker-depth-multiplier",
+        "1" if args.liquidity_profile == "notional-v1" else "4",
         "--maker-policy", "inventory-v1", "--range-codec", "zstd-9",
+        "--liquidity-profile", args.liquidity_profile,
         "--history-mode", args.history_mode,
         "--entrant-command", command, "--max-wall-seconds", "600",
         "--max-rss-mib", "1024", "--max-workspace-mib", "1024",
@@ -77,6 +80,7 @@ def main() -> None:
     assert report["status"] == "completed" and report["recovery_verified"] is True
     assert report["maker_policy"] == "inventory-v1" and report["range_codec"] == "zstd-9"
     assert report["history_mode"] == args.history_mode
+    assert report["liquidity_profile"] == args.liquidity_profile
     assert report["entrant_actions"] > 0 and report["entrant_fills_on_actions"] > 0
     assert report["background_submitted"] > population
     storage = report["storage_profile"]
@@ -125,11 +129,19 @@ def main() -> None:
         "entrant_accepted", "entrant_fills_on_actions", "wall_seconds", "database_bytes",
         "window_p95_ms", "window_p99_ms", "instrument_windows", "two_sided_instrument_windows",
         "resource_samples", "observed_resource_budget", "storage_profile", "terminal_compaction",
-        "maker_policy", "range_codec", "history_mode", "traded_prehistory",
+        "maker_policy", "range_codec", "history_mode", "traded_prehistory", "liquidity_profile",
         "recovery_verified",
     )}
     public["database_sha256"] = digest
     public["entrant"] = args.entrant
+    liquidation = report["terminal_liquidation"]
+    equity = liquidation["terminal_marked_equity_minor"]
+    public["terminal_marked_stock_exposure"] = (
+        (equity - liquidation["settled_cash_minor"]) / equity if equity else None
+    )
+    public["terminal_executable_inventory_fraction"] = (
+        liquidation["marked_inventory_executable_fraction"]
+    )
     public["status"] = "passed"
     (output / "acceptance.json").write_text(json.dumps(public, indent=2), encoding="utf-8")
     print(json.dumps(public, indent=2))

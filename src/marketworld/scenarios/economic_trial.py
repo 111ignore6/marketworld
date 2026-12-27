@@ -36,6 +36,7 @@ from marketworld.runs.checkpoint import (
 from marketworld.runs.experiment import RunStatus
 from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.scenarios.background_market import (
+    LiquidityProfile,
     MakerPolicy,
     build_roster,
     execute_background_window,
@@ -135,12 +136,16 @@ def _specs(world: EconomicWorld) -> tuple[InstrumentSpec, ...]:
     ) for firm in world.firms)
 
 
-def _init_manifest(world: EconomicWorld, maker_depth_multiplier: int = 1) -> InitManifest:
+def _init_manifest(
+    world: EconomicWorld, maker_depth_multiplier: int = 1,
+    liquidity_profile: LiquidityProfile = "legacy",
+) -> InitManifest:
     specs = _specs(world)
     config = world.config
     roster = build_roster(
         specs, config.background_traders, config.seed,
-        maker_depth_multiplier=maker_depth_multiplier,
+        maker_depth_multiplier=maker_depth_multiplier, liquidity_profile=liquidity_profile,
+        listed_shares={firm.symbol: firm.shares for firm in world.firms},
     )
     return InitManifest.model_validate({
         "run_id": RUN_ID, "seed": config.seed, "duration_ticks": len(world.trading) + 1,
@@ -172,13 +177,14 @@ def _score(
 def _replay(
     db: Path, world: EconomicWorld, maker_depth_multiplier: int = 1,
     expected_actions: Mapping[str, int] | None = None,
+    liquidity_profile: LiquidityProfile = "legacy",
 ) -> tuple[str, dict[str, Any] | None, str | None, dict[str, Any]]:
     with closing(_HybridReadStore(db)) as store:
         if store._connection.execute("PRAGMA user_version").fetchone()[0] != 14:
             raise ValueError("economic world must use V14")
         manager = RunManager(store)
         run = manager.get_run(RUN_ID)
-        expected = _init_manifest(world, maker_depth_multiplier)
+        expected = _init_manifest(world, maker_depth_multiplier, liquidity_profile)
         if (
             run.config.seed != expected.seed
             or run.config.instruments != _specs(world)
@@ -239,6 +245,7 @@ def run_economic_trial(
     background_group_traders: int = 16, budget: TrialBudget = TrialBudget(),
     maker_depth_multiplier: int = 1, enable_public_sentiment: bool = True,
     maker_policy: MakerPolicy = "legacy",
+    liquidity_profile: LiquidityProfile = "legacy",
     compact_terminal_storage: bool = True,
     history_mode: HistoryMode = "reference",
     range_codec: Literal["zstd-3", "zstd-5", "zstd-9", "zstd-19"] = "zstd-19",
@@ -248,6 +255,12 @@ def run_economic_trial(
         raise ValueError("invalid maker policy")
     if history_mode not in ("reference", "traded-v1"):
         raise ValueError("invalid history mode")
+    if liquidity_profile not in ("legacy", "notional-v1") or (
+        liquidity_profile == "notional-v1" and (
+            maker_policy != "inventory-v1" or maker_depth_multiplier != 1
+        )
+    ):
+        raise ValueError("notional-v1 requires inventory-v1 and depth multiplier 1")
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=False)
     construction_started = time.perf_counter()
@@ -271,7 +284,7 @@ def run_economic_trial(
             _check_budget(root, construction_started, budget)
             with profiler.measure("world_and_genesis"):
                 world = generate_world(config)
-                manifest = _init_manifest(world, maker_depth_multiplier)
+                manifest = _init_manifest(world, maker_depth_multiplier, liquidity_profile)
                 _write_private(root / "world-config.json", asdict(config))
                 _write_private(root / "market-manifest.json", manifest.model_dump(mode="json"))
                 public_digest = sha256(_canonical({
@@ -284,6 +297,8 @@ def run_economic_trial(
                 roster = build_roster(
                     _specs(world), config.background_traders, config.seed,
                     maker_depth_multiplier=maker_depth_multiplier,
+                    liquidity_profile=liquidity_profile,
+                    listed_shares={firm.symbol: firm.shares for firm in world.firms},
                 )
                 sentiment = PublicSentiment(config.windows_per_day)
                 industries = {firm.symbol: firm.industry for firm in world.firms}
@@ -296,6 +311,8 @@ def run_economic_trial(
                         root, world.history, seed=config.seed,
                         background_traders=config.background_traders, fee_bps=config.fee_bps,
                         maker_depth_multiplier=maker_depth_multiplier, maker_policy=maker_policy,
+                        liquidity_profile=liquidity_profile,
+                        listed_shares={firm.symbol: firm.shares for firm in world.firms},
                         group_traders=background_group_traders, codec=range_codec,
                         check_budget=lambda: _check_budget(root, construction_started, budget),
                         compact=compact_terminal_storage,
@@ -447,7 +464,7 @@ def run_economic_trial(
                         db, RUN_ID, expected_head=head,
                         check_budget=lambda: _check_budget(root, construction_started, budget),
                     ))
-                if _replay(db, world, maker_depth_multiplier, totals) != (
+                if _replay(db, world, maker_depth_multiplier, totals, liquidity_profile) != (
                     fingerprint, scores, evaluation_error, liquidation,
                 ):
                     raise RuntimeError("economic trial independent replay differs")
@@ -474,6 +491,7 @@ def run_economic_trial(
             "background_group_traders": background_group_traders,
             "maker_depth_multiplier": maker_depth_multiplier,
             "maker_policy": maker_policy,
+            "liquidity_profile": liquidity_profile,
             "background_uses_public_sentiment": enable_public_sentiment,
             "trade_days": config.trading_days, "decision_windows": len(latencies),
             "history_basis": (
@@ -538,6 +556,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--maker-depth-multiplier", type=int, default=1, choices=range(1, 17))
     parser.add_argument("--maker-policy", choices=("legacy", "inventory-v1"), default="legacy")
     parser.add_argument("--history-mode", choices=("reference", "traded-v1"), default="reference")
+    parser.add_argument("--liquidity-profile", choices=("legacy", "notional-v1"), default="legacy")
     parser.add_argument("--no-public-sentiment", action="store_true")
     parser.add_argument("--no-terminal-compaction", action="store_true",
                         help="retain reusable SQLite pages for a paired diagnostic run")
@@ -578,6 +597,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                     background_group_traders=args.background_group_traders, budget=budget,
                     maker_depth_multiplier=args.maker_depth_multiplier,
                     maker_policy=args.maker_policy,
+                    liquidity_profile=args.liquidity_profile,
                     history_mode=args.history_mode,
                     enable_public_sentiment=not args.no_public_sentiment,
                     compact_terminal_storage=not args.no_terminal_compaction,
@@ -589,6 +609,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             background_group_traders=args.background_group_traders, budget=budget,
             maker_depth_multiplier=args.maker_depth_multiplier,
             maker_policy=args.maker_policy,
+            liquidity_profile=args.liquidity_profile,
             history_mode=args.history_mode,
             enable_public_sentiment=not args.no_public_sentiment,
             compact_terminal_storage=not args.no_terminal_compaction,

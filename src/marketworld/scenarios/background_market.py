@@ -8,9 +8,10 @@ or future events are passed here.
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from marketworld.market.accounting import AccountState
@@ -27,6 +28,7 @@ from marketworld.storage.hybrid_writer import _HybridWriteStore
 from marketworld.storage.v10_init import ParticipantInput
 
 MakerPolicy = Literal["legacy", "inventory-v1"]
+LiquidityProfile = Literal["legacy", "notional-v1"]
 Role = Literal["maker", "value", "momentum", "noise", "liquidity"]
 ROLES: tuple[Role, ...] = ("maker", "value", "momentum", "noise", "liquidity")
 MAX_BACKGROUND_TRADERS = 1000
@@ -71,6 +73,8 @@ def build_roster(
     instruments: Sequence[InstrumentSpec], count: int, seed: int,
     *, cash_minor: int = 100_000_000, inventory_lots: int = 256,
     maker_depth_multiplier: int = 1,
+    liquidity_profile: LiquidityProfile = "legacy",
+    listed_shares: Mapping[str, int] | None = None,
 ) -> tuple[BackgroundTrader, ...]:
     """Provision each instrument with a maker, then distribute strategies.
 
@@ -84,6 +88,8 @@ def build_roster(
         or type(cash_minor) is not int or not 0 <= cash_minor <= 2**63 - 1
         or type(inventory_lots) is not int or not 1 <= inventory_lots <= 10000
         or type(maker_depth_multiplier) is not int or not 1 <= maker_depth_multiplier <= 16
+        or liquidity_profile not in ("legacy", "notional-v1")
+        or (liquidity_profile == "notional-v1" and maker_depth_multiplier != 1)
     ):
         raise ValueError("invalid background roster or capital")
     streams = SeededRandomStreams(seed)
@@ -104,6 +110,41 @@ def build_roster(
             f"bg-{index+1:04d}", spec.instrument_id, role,
             rng.randint(1, 4) * depth, cash_minor, inventory,
         ))
+    if liquidity_profile == "notional-v1":
+        if listed_shares is None or set(listed_shares) != {s.instrument_id for s in specs}:
+            raise ValueError("notional liquidity requires declared listed shares")
+        for spec in specs:
+            mark = spec.initial_price_ticks
+            shares = listed_shares[spec.instrument_id]
+            if (mark is None or type(shares) is not int or shares <= 0
+                or cash_minor < mark * spec.lot_size):
+                raise ValueError("invalid listed shares or opening valuation")
+            makers = [i for i, trader in enumerate(roster)
+                      if trader.symbol == spec.instrument_id and trader.role == "maker"]
+            other_shares = sum(t.initial_quantity for t in roster
+                               if t.symbol == spec.instrument_id and t.role != "maker")
+            # At most 80% of listed shares are held by active simulated accounts.
+            # The unmodeled remainder never enters the trading ledger.
+            allowance = (shares * 8 // 10 - other_shares) // len(makers)
+            inventory = min(allowance, cash_minor // mark) // spec.lot_size * spec.lot_size
+            lot_cap = (2**31 - 1) // (2 * spec.lot_size)
+            if inventory < spec.lot_size or not lot_cap:
+                raise ValueError("insufficient declared float or bounded lot size")
+            lots = min(lot_cap, max(1, min(
+                cash_minor // (10 * mark * spec.lot_size), inventory // (10 * spec.lot_size),
+            )))
+            for index in makers:
+                roster[index] = replace(roster[index], initial_quantity=inventory, lots=lots)
+    if listed_shares is not None:
+        if set(listed_shares) != {spec.instrument_id for spec in specs} or any(
+            type(shares) is not int or shares <= 0 for shares in listed_shares.values()
+        ):
+            raise ValueError("invalid listed share universe")
+        totals: Counter[str] = Counter()
+        for trader in roster:
+            totals[trader.symbol] += trader.initial_quantity
+        if any(quantity > listed_shares[symbol] for symbol, quantity in totals.items()):
+            raise ValueError("genesis roster exceeds declared listed shares")
     return tuple(roster)
 
 

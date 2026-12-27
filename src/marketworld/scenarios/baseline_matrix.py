@@ -9,7 +9,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any, Final
 
-from marketworld.scenarios.background_market import MakerPolicy
+from marketworld.scenarios.background_market import LiquidityProfile, MakerPolicy
 from marketworld.scenarios.economic_world import Scenario, WorldConfig
 
 SCENARIOS: Final[tuple[Scenario, ...]] = (
@@ -25,6 +25,7 @@ def plan_baseline_matrix(
     world_seeds: Sequence[int], *, policy_seed_root: int, entrant_script: Path,
     interpreter: str = "python", firms: int = 12, background_traders: int = 50,
     trading_days: int = 30, maker_policy: MakerPolicy = "legacy",
+    liquidity_profile: LiquidityProfile = "legacy",
 ) -> dict[str, Any]:
     """Commit 5 scenarios × 7 baselines × paired exogenous seeds; no dispatch.
 
@@ -39,6 +40,8 @@ def plan_baseline_matrix(
         or type(policy_seed_root) is not int or not 0 <= policy_seed_root < 2**256
         or not isinstance(interpreter, str) or not interpreter
         or maker_policy not in ("legacy", "inventory-v1")
+        or liquidity_profile not in ("legacy", "notional-v1")
+        or (liquidity_profile == "notional-v1" and maker_policy != "inventory-v1")
     ):
         raise ValueError("invalid paired matrix or policy RNG seed")
     script = entrant_script.resolve(strict=True)
@@ -68,7 +71,7 @@ def plan_baseline_matrix(
                     "entrant_sha256": artifact_hash,
                     "state": "planned",
                 })
-    identity = {
+    identity: dict[str, Any] = {
         "plan_version": 1, "protocol": "marketworld-economic-window-v1",
         "scope": "operator-private planning manifest, no execution or ranking",
         "pairing_basis": "same scenario and private exogenous world seed; separate exchange",
@@ -83,6 +86,11 @@ def plan_baseline_matrix(
         },
         "trials": trials,
     }
+    # Preserve the v1 commitment schema and meaning. A new explicit calibrated
+    # supply profile is v2, never silently reinterpreted under a v1 digest.
+    if liquidity_profile != "legacy":
+        identity["plan_version"] = 2
+        identity["trial_settings"]["liquidity_profile"] = liquidity_profile
     data = json.dumps(identity, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return {**identity, "plan_sha256": sha256(data.encode()).hexdigest()}
 
@@ -97,6 +105,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--background-traders", type=int, default=50)
     parser.add_argument("--trading-days", type=int, choices=(30, 60), default=30)
     parser.add_argument("--maker-policy", choices=("legacy", "inventory-v1"), default="legacy")
+    parser.add_argument("--liquidity-profile", choices=("legacy", "notional-v1"), default="legacy")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     result = plan_baseline_matrix(
@@ -104,6 +113,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         entrant_script=args.entrant_script, interpreter=args.interpreter,
         firms=args.firms, background_traders=args.background_traders,
         trading_days=args.trading_days, maker_policy=args.maker_policy,
+        liquidity_profile=args.liquidity_profile,
     )
     # The file contains private operator seeds, never send it to a contestant.
     # Never overwrite existing commitments or automatically run the plan.

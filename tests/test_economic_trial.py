@@ -71,3 +71,34 @@ def test_completed_trial_reports_compaction_and_independent_recovery(tmp_path: P
         report["background_submitted"] + report["background_cancelled"] + report["entrant_actions"]
     )
     assert report["independent_metrics"] is not None
+
+
+def test_oversubscribed_custom_profile_fails_before_market_and_score(tmp_path: Path) -> None:
+    root = tmp_path / "oversubscribed"
+    with pytest.raises(ValueError, match="exceeds declared listed shares"):
+        run_economic_trial(WorldConfig(42, firms=5, background_traders=1000), root, cash_baseline,
+                           maker_depth_multiplier=4)
+    assert json.loads((root / "failure.json").read_text())["completed_windows"] == 0
+    assert not (root / "market.sqlite3").exists()
+    assert not (root / "report.json").exists()
+
+
+def test_notional_trial_replays_capped_genesis_and_prehistory(tmp_path: Path) -> None:
+    from collections import Counter
+
+    root = tmp_path / "notional"
+    report = run_economic_trial(
+        WorldConfig(42, firms=5, background_traders=10), root, cash_baseline,
+        liquidity_profile="notional-v1", maker_policy="inventory-v1", history_mode="traded-v1",
+    )
+    assert report["liquidity_profile"] == "notional-v1"
+    assert report["recovery_verified"]
+    assert report["entrant_actions"] == 0
+    assert report["traded_prehistory"]["liquidity_profile"] == "notional-v1"
+    assert report["traded_prehistory"]["recovery_verified"]
+    for filename in ("market-manifest.json", "prehistory-manifest.json"):
+        manifest = json.loads((root / filename).read_text())
+        totals = Counter()
+        for participant in manifest["participants"]:
+            totals.update(participant["positions"])
+        assert all(0 < total <= 80_000 for total in totals.values())

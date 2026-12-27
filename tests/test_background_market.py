@@ -46,13 +46,16 @@ def test_halted_market_and_bounded_intents() -> None:
     assert background_intents(trader, spec, public, 1000, 0, 1) == ()
 
 
-@pytest.mark.parametrize(("group_traders", "maker_policy"), [(1, "legacy"), (16, "legacy"),
-                                                       (16, "inventory-v1")])
+@pytest.mark.parametrize(("group_traders", "maker_policy", "liquidity_profile"), [
+    (1, "legacy", "legacy"), (16, "legacy", "legacy"),
+    (16, "inventory-v1", "legacy"), (16, "inventory-v1", "notional-v1"),
+])
 def test_v14_background_orders_real_matching_and_independent_recovery(
-    tmp_path: Path, group_traders: int, maker_policy: str,
+    tmp_path: Path, group_traders: int, maker_policy: str, liquidity_profile: str,
 ) -> None:
     instruments = specs(12)
-    roster = build_roster(instruments, 50, 7)
+    roster = build_roster(instruments, 50, 7, liquidity_profile=liquidity_profile,
+                          listed_shares={i.instrument_id: 100_000 for i in instruments})
     manifest = InitManifest.model_validate({
         "run_id": "market", "seed": 7, "duration_ticks": 4,
         "fee_bps": 5, "equity_sample_interval_ticks": 1,
@@ -181,3 +184,48 @@ def test_inventory_maker_limits_quotes_using_own_finite_capital() -> None:
                                maker_policy="inventory-v1", account=excess, fee_bps=5)
     assert items[0].quantity < neutral[0].quantity
     assert items[1].quantity > neutral[1].quantity
+
+
+@pytest.mark.parametrize(("firms", "count"), [(12, 50), (20, 100), (50, 500), (100, 1000)])
+def test_notional_roster_respects_finite_listed_float(firms: int, count: int) -> None:
+    from collections import Counter
+
+    instruments = tuple(InstrumentSpec(f"F{i:03}", f"Firm {i}", initial_price_ticks=100)
+                        for i in range(firms))
+    shares = {s.instrument_id: 100_000 for s in instruments}
+    original = build_roster(instruments, count, 7)
+    roster = build_roster(instruments, count, 7, liquidity_profile="notional-v1",
+                          listed_shares=shares)
+    totals = Counter()
+    for previous, item in zip(original, roster, strict=True):
+        assert previous.initial_cash_minor == item.initial_cash_minor
+        assert previous.role == item.role
+        totals[item.symbol] += item.initial_quantity
+        if item.role == "maker":
+            assert item.initial_quantity * 100 <= item.initial_cash_minor
+            assert 2 * item.lots <= 2**31 - 1
+            assert item.lots <= max(1, item.initial_quantity // 10)
+        else:
+            assert item == previous
+    assert all(0 < total <= shares[symbol] * 8 // 10 for symbol, total in totals.items())
+
+
+def test_notional_roster_rejects_undeclared_float_and_compounded_depth() -> None:
+    with pytest.raises(ValueError, match="listed shares"):
+        build_roster(specs(1), 1, 7, liquidity_profile="notional-v1")
+    with pytest.raises(ValueError):
+        build_roster(specs(1), 1, 7, liquidity_profile="notional-v1",
+                     listed_shares={"F000": 100_000}, maker_depth_multiplier=4)
+    with pytest.raises(ValueError, match="insufficient"):
+        build_roster(specs(1), 5, 7, liquidity_profile="notional-v1",
+                     listed_shares={"F000": 1})
+
+
+def test_custom_legacy_genesis_rejects_oversubscribed_shares() -> None:
+    instruments = specs(5)
+    shares = {s.instrument_id: 100_000 for s in instruments}
+    with pytest.raises(ValueError, match="exceeds declared listed shares"):
+        build_roster(instruments, 1000, 42, maker_depth_multiplier=4, listed_shares=shares)
+    assert len(build_roster(instruments, 1000, 42, listed_shares=shares)) == 1000
+    assert len(build_roster(instruments, 1000, 42, liquidity_profile="notional-v1",
+                            listed_shares=shares)) == 1000

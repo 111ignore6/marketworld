@@ -147,5 +147,13 @@ manifest exist; seven separate small-world external strategy trials recovered,
 not the full multi-seed matrix. The first low-depth sample could acquire only
 3.18% terminal equity in inventory for a nominal 90% allocation strategy, and
 only 1.61% of that inventory could be immediately liquidated. Calibrate actual
-investability, not just quote presence. An operational local backend is not a
+investability, not just quote presence. An explicit finite-stock
+[notional liquidity profile](notional-liquidity-v1.md) caps genesis shares at
+declared listed supply and has reproduced the equal-weight pair on recovered
+source: 41.93% to 89.99% terminal exposure, 2.23% to 100% immediate executable
+coverage, exact read-only trade and share conservation. It remains opt-in;
+the active stock supply changes and the evidence is single-seed/single-scenario.
+The [bounded paired dispatcher](economic-matrix-dispatch.md) admits at most 14
+explicit arms per execution, independently reopens scores, and retains missing
+and failed trials in the denominator. An operational local backend is not a
 formal benchmark release.

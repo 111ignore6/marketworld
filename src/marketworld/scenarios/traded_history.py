@@ -5,7 +5,7 @@ or a participant backtest. Only daily public economic views enter its orders.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
@@ -21,6 +21,7 @@ from marketworld.runs.checkpoint import (
 from marketworld.runs.experiment import RunStatus
 from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.scenarios.background_market import (
+    LiquidityProfile,
     MakerPolicy,
     build_roster,
     execute_background_window,
@@ -109,6 +110,8 @@ def build_traded_history(
     fee_bps: int, maker_depth_multiplier: int, maker_policy: MakerPolicy,
     group_traders: int, codec: Literal["zstd-3", "zstd-5", "zstd-9", "zstd-19"],
     check_budget: Callable[[], None], compact: bool,
+    liquidity_profile: LiquidityProfile = "legacy",
+    listed_shares: Mapping[str, int],
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     days = [view.day for view in history]
     if days != list(range(-120, 0)) or any(view.window != 0 for view in history):
@@ -119,7 +122,8 @@ def build_traded_history(
     specs = tuple(InstrumentSpec(symbol, symbol, initial_price_ticks=mark)
                   for symbol, mark in history[0].reference_ticks)
     roster = build_roster(specs, background_traders, history_seed,
-                          maker_depth_multiplier=maker_depth_multiplier)
+                          maker_depth_multiplier=maker_depth_multiplier,
+                          liquidity_profile=liquidity_profile, listed_shares=listed_shares)
     manifest = InitManifest.model_validate({
         "run_id": HISTORY_RUN, "seed": history_seed, "duration_ticks": len(days) + 1,
         "fee_bps": fee_bps, "equity_sample_interval_ticks": len(days) + 1,
@@ -168,7 +172,8 @@ def build_traded_history(
         raise RuntimeError("live prehistory differs from durable recovery")
     check_budget()
     return bars, {
-        "mode": "traded-v1", "continuous_with_formal_exchange": False,
+        "mode": "traded-v1", "liquidity_profile": liquidity_profile,
+        "continuous_with_formal_exchange": False,
         "sessions_per_day": 1, "history_days": len(days),
         "missing_bars_are_null": True,
         "formal_genesis_basis": "day-0 public reference valuation; fresh exchange and accounts",
