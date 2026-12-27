@@ -30,6 +30,8 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.runs.checkpoint import (
+    DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
+    EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
     RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     CheckpointSizeBudgetError,
 )
@@ -338,8 +340,26 @@ def run_economic_trial(
     public_information_http: bool = False,
     public_statements_http: bool = False,
     http_ready_timeout: float = 30.0,
+    checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    experimental_large_background_groups: bool = False,
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
+    if type(experimental_large_background_groups) is not bool or (
+        type(background_group_traders) is not int
+        or not 1 <= background_group_traders <= (
+            256 if experimental_large_background_groups else 64
+        )
+    ):
+        raise ValueError("invalid background transaction group size")
+    if experimental_large_background_groups and history_mode != "reference":
+        raise ValueError("large background transaction experiment requires reference history")
+    if checkpoint_layout not in (
+        RESERVATION_HISTORY_CHECKPOINT_COMPRESSION, EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
+    ):
+        raise ValueError("unsupported economic trial checkpoint layout")
+    experimental_history = checkpoint_layout == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+    if experimental_history and history_mode == "traded-v1":
+        raise ValueError("external equity checkpoint lab requires a single exchange")
     if public_statements_http and not public_information_http:
         raise ValueError("public statements require the public information HTTP service")
     if maker_policy not in ("legacy", "inventory-v1"):
@@ -382,6 +402,9 @@ def run_economic_trial(
         "missing_bid_windows": 0, "missing_ask_windows": 0,
         "empty_book_windows": 0, "halted_instrument_windows": 0,
     }
+    checkpoint_committed_count = 0
+    checkpoint_expected_count = 0
+    checkpoint_terminal_written = False
     prior: list[dict[str, Any]] = []
     fill_sequence, fill_index = 1, 0
     profiler = StageProfiler(root, sample_interval_seconds=0.2)
@@ -440,7 +463,10 @@ def run_economic_trial(
                     "history": [asdict(view) for view in world.history],
                     "trading": [asdict(view) for view in world.trading],
                 })).hexdigest()
-                initialized = initialize_v10(db, manifest, engine="v14-lab", codec=range_codec)
+                initialized = initialize_v10(
+                    db, manifest, engine="v14-lab", codec=range_codec,
+                    checkpoint_layout=checkpoint_layout if experimental_history else None,
+                )
                 tokens = initialized["participant_tokens"]
                 assert isinstance(tokens, dict)
                 roster = build_roster(
@@ -473,7 +499,7 @@ def run_economic_trial(
             with profiler.measure("matching_and_decisions"):
                 with (
                     open_hybrid_manager(
-                        db, checkpoint_layout=RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+                        db, checkpoint_layout=checkpoint_layout,
                     ) as manager,
                     (root / "public-window-evidence.jsonl").open("x", encoding="utf-8") as log,
                     ExitStack() as services,
@@ -485,6 +511,12 @@ def run_economic_trial(
                     entrant = manager.authenticate(RUN_ID, tokens[ENTRANT])
                     run = manager.get_run(RUN_ID)
                     assert manager._store is not None
+                    if experimental_large_background_groups and (
+                        manager._store._connection.execute("PRAGMA synchronous").fetchone()[0] != 2
+                        or manager._store._connection.execute("PRAGMA journal_mode").fetchone()[0]
+                        != "delete"
+                    ):
+                        raise RuntimeError("large-group diagnostic requires FULL DELETE durability")
                     if history_mode == HISTORY_MODE:
                         with profiler.measure("continuous_traded_prehistory"):
                             traded_bars, history_report = execute_continuous_history(
@@ -505,6 +537,27 @@ def run_economic_trial(
                     def require_idle_transaction(current: RunManager) -> None:
                         if current._store is None or current._store._connection.in_transaction:
                             raise RuntimeError("timed or network wait must not hold a transaction")
+
+                    def advance_verified(current: RunManager, tick: int) -> None:
+                        nonlocal checkpoint_expected_count, checkpoint_committed_count
+                        if not experimental_history:
+                            current.advance_run(RUN_ID, tick)
+                            return
+                        # Same committed advance and checkpoint policy; fail
+                        # closed rather than silently defer a due snapshot.
+                        last = current._checkpoint_sequences.get(RUN_ID)
+                        assert current._store is not None
+                        due = current._store.timeline_head_sequence(RUN_ID) + 1 - (last or 1) >= (
+                            DEFAULT_CHECKPOINT_INTERVAL_EVENTS
+                        )
+                        checkpoint_expected_count += int(due)
+                        current.advance_run(RUN_ID, tick)
+                        wrote = current._checkpoint_sequences.get(RUN_ID) != last
+                        checkpoint_committed_count += int(wrote)
+                        if wrote != due or RUN_ID in current._checkpoint_errors:
+                            raise CheckpointSizeBudgetError(
+                                "experimental equity checkpoint cadence differed",
+                            )
 
                     if public_information_http:
                         with profiler.measure("public_information_catalog_setup"):
@@ -536,7 +589,7 @@ def run_economic_trial(
                         _check_budget(root, construction_started, budget)
                         before = time.perf_counter()
                         absolute_tick = formal_tick_offset + number
-                        manager.advance_run(RUN_ID, absolute_tick)
+                        advance_verified(manager, absolute_tick)
                         public_sentiment = dict(sentiment.update(public))
                         signals = {
                             symbol: public_sentiment[industry] if enable_public_sentiment else 0
@@ -546,6 +599,7 @@ def run_economic_trial(
                             manager, RUN_ID, roster, principals, dict(public.reference_ticks),
                             config.seed, absolute_tick, group_traders=background_group_traders,
                             sentiments=signals, maker_policy=maker_policy,
+                            experimental_large_groups=experimental_large_background_groups,
                         )
                         for key, value in asdict(background).items():
                             totals["background_" + key] += value
@@ -692,7 +746,7 @@ def run_economic_trial(
                     formal_finished = time.perf_counter()
                     formal_seconds = formal_finished - started
                     active_window = None
-                    manager.advance_run(RUN_ID, manifest.duration_ticks)
+                    advance_verified(manager, manifest.duration_ticks)
                     fingerprint, scores, evaluation_error, liquidation = _score(
                         manager, formal_tick_offset,
                     )
@@ -700,7 +754,10 @@ def run_economic_trial(
                     checkpoint_skipped = False
                     try:
                         manager.checkpoint_run(RUN_ID)
+                        checkpoint_terminal_written = True
                     except CheckpointSizeBudgetError:
+                        if experimental_history:
+                            raise
                         checkpoint_skipped = True
                     head = manager._store.timeline_head_sequence(RUN_ID)
                 del manager, run
@@ -791,6 +848,19 @@ def run_economic_trial(
             "public_projection_sha256": public_digest,
             "state_fingerprint": fingerprint, "recovery_verified": True,
             "checkpoint_skipped": checkpoint_skipped, "independent_metrics": scores,
+            **({
+                "checkpoint_layout": checkpoint_layout,
+                "experimental_checkpoint_cadence": {
+                    "scope": "formal_advances_and_terminal",
+                    "due_automatic": checkpoint_expected_count,
+                    "committed_automatic": checkpoint_committed_count,
+                    "terminal_written": checkpoint_terminal_written,
+                },
+            } if experimental_history else {}),
+            **({
+                "experimental_large_background_groups": True,
+                "experimental_durability": {"synchronous": "FULL", "journal_mode": "delete"},
+            } if experimental_large_background_groups else {}),
             "evaluation_error": evaluation_error, "terminal_liquidation": liquidation,
             "database_bytes": db.stat().st_size,
             "storage_profile": storage,
@@ -831,6 +901,15 @@ def run_economic_trial(
                 information_host.public_summary() if information_host is not None else None
             ),
         }
+        if experimental_history:
+            failure["experimental_checkpoint_cadence"] = {
+                "scope": "formal_advances_and_terminal",
+                "due_automatic": checkpoint_expected_count,
+                "committed_automatic": checkpoint_committed_count,
+                "terminal_written": checkpoint_terminal_written,
+            }
+        if experimental_large_background_groups:
+            failure["experimental_large_background_groups"] = True
         if isinstance(exc, PacingBoundaryMissed):
             failure["timing_failure"] = exc.detail()
         elif isinstance(exc, PacingClockError):
@@ -886,7 +965,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--timing-mode", choices=(
         "fast-forward", "paced-standard", "paced-accelerated", "budgeted",
     ), default="fast-forward")
-    parser.add_argument("--background-group-traders", type=int, default=16, choices=range(1, 65))
+    groups = parser.add_mutually_exclusive_group()
+    groups.add_argument("--background-group-traders", type=int, default=16, choices=range(1, 65))
+    groups.add_argument(
+        "--experimental-background-group-traders", type=int, choices=(128, 256),
+        help="unpromoted reference-history background transaction experiment",
+    )
     parser.add_argument("--maker-depth-multiplier", type=int, default=1, choices=range(1, 17))
     parser.add_argument("--maker-policy", choices=("legacy", "inventory-v1"), default="legacy")
     parser.add_argument("--history-mode", choices=("reference", "traded-v1", HISTORY_MODE),
@@ -899,6 +983,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--no-public-sentiment", action="store_true")
     parser.add_argument("--no-terminal-compaction", action="store_true",
                         help="retain reusable SQLite pages for a paired diagnostic run")
+    parser.add_argument("--experimental-equity-checkpoints", action="store_true",
+                        help="opt in to the unpromoted append-only equity checkpoint layout")
     parser.add_argument("--range-codec", choices=("zstd-3", "zstd-5", "zstd-9", "zstd-19"),
                         default="zstd-19")
     parser.add_argument("--max-wall-seconds", type=int)
@@ -935,7 +1021,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     def execute(decide: DecisionProvider) -> dict[str, Any]:
         return run_economic_trial(
             config, args.output, decide,
-            background_group_traders=args.background_group_traders, budget=budget,
+            background_group_traders=(args.experimental_background_group_traders
+                                      or args.background_group_traders), budget=budget,
+            experimental_large_background_groups=args.experimental_background_group_traders
+            is not None,
             maker_depth_multiplier=args.maker_depth_multiplier,
             maker_policy=args.maker_policy, liquidity_profile=args.liquidity_profile,
             history_mode=args.history_mode, enable_public_sentiment=not args.no_public_sentiment,
@@ -944,6 +1033,9 @@ def main(argv: Sequence[str] | None = None) -> None:
             public_information_http=args.public_info_http,
             public_statements_http=args.public_statements_http,
             http_ready_timeout=args.http_ready_timeout,
+            checkpoint_layout=(EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+                               if args.experimental_equity_checkpoints
+                               else RESERVATION_HISTORY_CHECKPOINT_COMPRESSION),
         )
 
     if args.http_entrant_session is not None:

@@ -54,17 +54,21 @@ DEFAULT_CHECKPOINT_INTERVAL_EVENTS = 1_000
 DEFAULT_CHECKPOINT_LAYOUT = "default"
 RESERVATION_HISTORY_CHECKPOINT_COMPRESSION = "lab-reservation-history-v1"
 RESERVATION_HISTORY_CHECKPOINT_MAGIC = b"MWIDX03\x00"
+EQUITY_HISTORY_CHECKPOINT_COMPRESSION = "lab-equity-history-v1"
+EQUITY_HISTORY_CHECKPOINT_MAGIC = b"MWEQCP1\x00"
 CHECKPOINT_COMPRESSION = "zlib-json-v1"
 ZSTD_CHECKPOINT_COMPRESSION = "zstd-json-v1"
 DEFAULT_ZSTD_CHECKPOINT_LEVEL = 3
 SUPPORTED_CHECKPOINT_LAYOUTS = frozenset({
     DEFAULT_CHECKPOINT_LAYOUT,
     RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
 })
 SUPPORTED_CHECKPOINT_COMPRESSIONS = frozenset({
     CHECKPOINT_COMPRESSION,
     ZSTD_CHECKPOINT_COMPRESSION,
     RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
 })
 _ZSTD_CHECKPOINT_MAGIC = b"MWCPZ1\x00\x00"
 _ZSTD_CHECKPOINT_HEADER = struct.Struct(">8sI")
@@ -883,7 +887,8 @@ def _tuple_state(value: object) -> object:
 
 
 def export_run_state(
-    run: ExperimentRun, *, include_journal: bool = True
+    run: ExperimentRun, *, include_journal: bool = True,
+    equity_history_prefix: dict[str, object] | None = None,
 ) -> dict[str, object]:
     if run.status is RunStatus.FAILED:
         raise CheckpointError("failed or quarantined runs cannot create checkpoints")
@@ -912,7 +917,7 @@ def export_run_state(
         namespace: _json_state(run._random._streams[namespace].getstate())
         for namespace in run._random.namespaces
     }
-    equity_samples = {
+    equity_samples = None if equity_history_prefix is not None else {
         participant_id: [
             {
                 "tick": sample.point.tick,
@@ -942,7 +947,8 @@ def export_run_state(
             "python_state_version": Random.VERSION,
             "streams": rng_streams,
         },
-        "equity_samples": equity_samples,
+        **({"equity_samples": equity_samples} if equity_history_prefix is None else
+           {"equity_history_prefix": equity_history_prefix}),
         "next_equity_tick": run._next_equity_tick,
     }
 
@@ -955,6 +961,7 @@ def restore_run_state(
     *,
     consume_state: bool = False,
     journal_source: Iterable[JournalEntry] | None = None,
+    equity_source: dict[str, list[EquitySample]] | None = None,
 ) -> ExperimentRun:
     """Restore a run; consume_state releases decoded JSON records in place.
 
@@ -1106,50 +1113,70 @@ def restore_run_state(
         random_data.clear()
 
     interval = config.equity_sample_interval_ticks
-    samples_value = (
-        data.pop("equity_samples")
-        if consume_state
-        else data.get("equity_samples")
-    )
-    samples_raw = _mapping(samples_value, "checkpoint.equity_samples")
-    samples: dict[str, list[EquitySample]] = {}
-    if interval is None and samples_raw:
-        raise CheckpointError("checkpoint contains equity samples while sampling is disabled")
-    for participant_id, raw_samples in _drain_mapping(samples_raw, consume_state):
-        if participant_id not in run._participant_ids:
-            raise CheckpointError("equity samples reference an unknown participant")
-        participant_samples: list[EquitySample] = []
-        previous_tick = -1
-        raw_sample_values = _sequence(raw_samples, "participant equity samples")
-        for raw in _drain_records(raw_sample_values, consume_state):
-            item = _mapping(raw, "equity sample")
-            tick = _integer(item.get("tick"), "equity sample tick", 0)
-            if (
-                interval is None
-                or tick > now
-                or tick % interval != 0
-                or tick <= previous_tick
-            ):
-                raise CheckpointError("equity sample ticks are invalid")
-            revision = _integer(
-                item.get("market_revision"), "equity sample market revision", 0
-            )
-            if revision > run._market.revision:
-                raise CheckpointError("equity sample market revision is ahead of the market")
-            participant_samples.append(
-                EquitySample(
-                    EquityPoint(
-                        tick, _integer(item.get("equity_minor"), "equity sample value")
-                    ),
-                    revision,
+    samples: dict[str, list[EquitySample]]
+    if equity_source is not None:
+        if "equity_samples" in data or "equity_history_prefix" not in data:
+            raise CheckpointError("equity history source format differs")
+        samples = equity_source
+        if interval is None or status is RunStatus.CREATED or set(samples) != run._participant_ids:
+            raise CheckpointError("external equity history roster differs")
+        for source_curve in samples.values():
+            if not source_curve:
+                raise CheckpointError("external equity history curve is empty")
+            for index, sample in enumerate(source_curve):
+                if (
+                    sample.point.tick != index * interval
+                    or sample.point.tick > now
+                    or sample.market_revision > run._market.revision
+                ):
+                    raise CheckpointError("external equity history sample differs")
+    else:
+        if "equity_history_prefix" in data:
+            raise CheckpointError("external equity history requires a verified source")
+        samples_value = (
+            data.pop("equity_samples")
+            if consume_state
+            else data.get("equity_samples")
+        )
+        samples_raw = _mapping(samples_value, "checkpoint.equity_samples")
+        samples = {}
+        if interval is None and samples_raw:
+            raise CheckpointError("checkpoint contains equity samples while sampling is disabled")
+        for participant_id, raw_samples in _drain_mapping(samples_raw, consume_state):
+            if participant_id not in run._participant_ids:
+                raise CheckpointError("equity samples reference an unknown participant")
+            participant_samples: list[EquitySample] = []
+            previous_tick = -1
+            raw_sample_values = _sequence(raw_samples, "participant equity samples")
+            for raw in _drain_records(raw_sample_values, consume_state):
+                item = _mapping(raw, "equity sample")
+                tick = _integer(item.get("tick"), "equity sample tick", 0)
+                if (
+                    interval is None
+                    or tick > now
+                    or tick % interval != 0
+                    or tick <= previous_tick
+                ):
+                    raise CheckpointError("equity sample ticks are invalid")
+                revision = _integer(
+                    item.get("market_revision"), "equity sample market revision", 0
                 )
-            )
-            previous_tick = tick
-            if consume_state:
-                item.clear()
-        if participant_samples and participant_samples[0].point.tick != 0:
-            raise CheckpointError("equity curve must begin at tick zero")
-        samples[participant_id] = participant_samples
+                if revision > run._market.revision:
+                    raise CheckpointError("equity sample market revision is ahead of the market")
+                participant_samples.append(
+                    EquitySample(
+                        EquityPoint(
+                            tick, _integer(item.get("equity_minor"), "equity sample value")
+                        ),
+                        revision,
+                    )
+                )
+                previous_tick = tick
+                if consume_state:
+                    item.clear()
+            if participant_samples and participant_samples[0].point.tick != 0:
+                raise CheckpointError("equity curve must begin at tick zero")
+            samples[participant_id] = participant_samples
     if status is RunStatus.CREATED and samples:
         raise CheckpointError("created run cannot contain equity samples")
     if interval is not None and status is not RunStatus.CREATED:
@@ -1162,6 +1189,10 @@ def restore_run_state(
         raise CheckpointError("disabled equity sampling must have a zero cursor")
     if interval is not None and status is RunStatus.CREATED and next_equity_tick != 0:
         raise CheckpointError("created run must not have an equity sampling cursor")
+    if equity_source is not None and any(
+        len(curve) * cast(int, interval) != next_equity_tick for curve in samples.values()
+    ):
+        raise CheckpointError("external equity history cursor differs")
     run._equity_samples = samples
     run._next_equity_tick = next_equity_tick
     if consume_state:
@@ -1182,14 +1213,16 @@ def checkpoint_compression_for_layout(layout: str) -> str:
     """Return the persisted codec identifier for an explicitly selected layout."""
     if layout == DEFAULT_CHECKPOINT_LAYOUT:
         return checkpoint_compression()
-    if layout == RESERVATION_HISTORY_CHECKPOINT_COMPRESSION:
+    if layout in (
+        RESERVATION_HISTORY_CHECKPOINT_COMPRESSION, EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
+    ):
         try:
             importlib.import_module("zstandard")
         except ImportError as exc:
             raise CheckpointError(
                 "reservation-history checkpoint layout requires Zstandard support"
             ) from exc
-        return RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+        return layout
     raise CheckpointError("unsupported checkpoint layout")
 
 
@@ -1351,6 +1384,13 @@ def encode_checkpoint(
         raise CheckpointError("unsupported checkpoint compression")
     if type(zstd_level) is not int or not 1 <= zstd_level <= 22:
         raise CheckpointError("invalid Zstandard checkpoint level")
+    if compression == EQUITY_HISTORY_CHECKPOINT_COMPRESSION:
+        _check_equity_envelope(state)
+        inner = encode_checkpoint(state, RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+                                  zstd_level=zstd_level)
+        if len(inner) + len(EQUITY_HISTORY_CHECKPOINT_MAGIC) > MAX_CHECKPOINT_BYTES:
+            raise CheckpointSizeBudgetError("equity history checkpoint exceeds size budget")
+        return EQUITY_HISTORY_CHECKPOINT_MAGIC + inner
     if compression == RESERVATION_HISTORY_CHECKPOINT_COMPRESSION:
         from marketworld.runs.checkpoint_reservation_lab import (
             encode_compact_reservation_checkpoint,
@@ -1421,6 +1461,16 @@ def encode_checkpoint(
     return result
 
 
+def _check_equity_envelope(state: dict[str, object]) -> None:
+    run_state = state.get("run_state")
+    if (
+        state.get("format") != "marketworld-run-checkpoint-equity-v1"
+        or not isinstance(run_state, dict) or "equity_samples" in run_state
+        or not isinstance(run_state.get("equity_history_prefix"), dict)
+    ):
+        raise CheckpointError("invalid external equity checkpoint envelope")
+
+
 def decode_checkpoint(
     blob: bytes, compression: str | None = None,
 ) -> dict[str, object]:
@@ -1428,7 +1478,9 @@ def decode_checkpoint(
     if not isinstance(blob, bytes) or len(blob) > MAX_CHECKPOINT_BYTES:
         raise CheckpointError("checkpoint blob is invalid or exceeds the size budget")
     selected = compression or (
-        RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+        EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+        if blob.startswith(EQUITY_HISTORY_CHECKPOINT_MAGIC)
+        else RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
         if blob.startswith(RESERVATION_HISTORY_CHECKPOINT_MAGIC)
         else ZSTD_CHECKPOINT_COMPRESSION
         if blob.startswith(_ZSTD_CHECKPOINT_MAGIC)
@@ -1437,6 +1489,14 @@ def decode_checkpoint(
     if (not isinstance(selected, str)
             or selected not in SUPPORTED_CHECKPOINT_COMPRESSIONS):
         raise CheckpointError("unsupported checkpoint compression")
+    if selected == EQUITY_HISTORY_CHECKPOINT_COMPRESSION:
+        if not blob.startswith(EQUITY_HISTORY_CHECKPOINT_MAGIC):
+            raise CheckpointError("external equity checkpoint header differs")
+        envelope = decode_checkpoint(
+            blob[len(EQUITY_HISTORY_CHECKPOINT_MAGIC):], RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+        )
+        _check_equity_envelope(envelope)
+        return envelope
     if selected == RESERVATION_HISTORY_CHECKPOINT_COMPRESSION:
         from marketworld.runs.checkpoint_reservation_lab import (
             decode_compact_reservation_checkpoint,
