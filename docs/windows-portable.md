@@ -25,6 +25,42 @@ Expect a zero exit code after each command, positive fills and recovery_verified
 set to true. On failure inspect failure.json in the trial folder if present.
 Use another new name for each attempt. Keep the entire data folder private.
 
+## Run the independent entrant batch offline
+
+双击 `Batch.cmd` 运行一个可信的外部参赛演示：两个独立编写的 Python 策略、
+两种场景、每种场景两个新保留种子，共八场独立世界。使用便携包自身的解释器，
+不调用真实模型或联网服务；不是投资模拟效果的评判，也不是不可信代码沙箱。
+默认新建 `%LOCALAPPDATA%\MarketWorld\Batches\<随机目录>`。
+
+For an explicit fresh output folder, run from the extracted Windows package:
+
+```powershell
+.\Batch.cmd --output "$data\external-batch-01"
+```
+
+The operator privately commits fresh seeds before executing the typed batch
+through the actual supervisor. The bundled standard-library entrants communicate
+via JSONL only. On success `verified-scores.json` contains eight independently
+replayed scores plus separate descriptive comparisons; `commitment.txt` pins
+the input commitment. Intermediate private plan, registry, and all market DBs
+stay in the output folder. No secret seed or command paths are present in the
+score view. The full batch workspace is operator-private; never publish it to
+entrants. Use a new output directory for another run.
+
+The score report contains `run_id`. To independently check it again without
+rerunning entrants or changing database bytes:
+
+```powershell
+$batch = "$data\external-batch-01"
+$run = (Get-Content -Raw "$batch\verified-scores.json" | ConvertFrom-Json).run_id
+.\control.cmd --root "$batch\control" batch-evaluate $run
+```
+
+This does not prove real model inference, hard resource quotas, or isolated
+untrusted-code operation. The Windows CI smoke also exercises this path under
+an application-scoped network-denial rule and checks all eight DB file hashes
+before and after a second evaluation.
+
 ## Back up and restore one trial
 
 Stop all writers and services. Keep the trial directory private and unchanged

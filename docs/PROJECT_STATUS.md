@@ -44,6 +44,18 @@ through replay. 77 targeted regression tests, Ruff/Mypy, generated TypeScript
 strict checking passed in Linux development. Final Windows quality and clean
 portable acceptance remain open; no other OS adaptation is a delivery target.
 
+## Windows portable external entrant flow
+
+The Windows ZIP now includes `Batch.cmd`, two independent example entrants,
+and both scenario inputs. A fresh offline batch commits private seeds, queues
+through the same typed supervisor, and independently replays eight worlds to
+produce a seed-free score file. The Windows portable CI smoke exercises the
+bundled interpreter with application-scoped network denial and checks database
+hashes after a second read-only verification; hosted Windows evidence awaits
+this commit's quality workflow. The local extracted-layout development check
+passed along with 29 batch/score tests, Ruff and mypy. No external model inference
+or claim of untrusted sandboxing. Full clean target-machine acceptance remains open.
+
 ## Current acceptance work
 
 The current screen covers 20 Windows configurations. Lab passed the space

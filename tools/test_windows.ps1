@@ -75,6 +75,31 @@ with socket.socket() as s:
     $restored = Get-FileHash -LiteralPath "$data\restored\market.sqlite3"
     if ($original.Hash -ne $restored.Hash) { throw 'Database digest mismatch' }
     Write-Output "Verified $($report.receipt_count_verified) receipts, $($report.fills) fills and restored database $($restored.Hash)"
+    # Full external entrant flow from bundled interpreter, same network-denial
+    # rule and system-only PATH. Separate data root with non-ASCII and spaces.
+    $batch = Join-Path $root '独立 参赛'
+    & "$app\Batch.cmd" --output $batch
+    if ($LASTEXITCODE) { throw 'Portable external entrant batch failed' }
+    $scores = Get-Content -Raw -LiteralPath "$batch\verified-scores.json" | ConvertFrom-Json
+    if ($scores.planned_trials -ne 8 -or $scores.scored_trials -ne 8 -or
+        $scores.independently_replayed_trials -ne 8 -or $scores.failed_trials -ne 0 -or
+        $scores.timeout_trials -ne 0 -or $scores.unscored_trials -ne 0) {
+        throw 'Expected all eight independently replayed external entrant trials'
+    }
+    if ($scores.commitment -ne (Get-Content -Raw "$batch\commitment.txt").Trim()) {
+        throw 'Batch commitment differs'
+    }
+    $dbs = @(Get-ChildItem -Recurse -File -LiteralPath "$batch\control\runs" -Filter 'market.sqlite3')
+    if ($dbs.Count -ne 8) { throw 'Independent entrant database evidence missing' }
+    $first = @($dbs | Sort-Object FullName | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+    $again = & "$app\control.cmd" --root "$batch\control" batch-evaluate $scores.run_id
+    if ($LASTEXITCODE -or ($again | ConvertFrom-Json).scored_trials -ne 8) {
+        throw 'Offline independent batch evaluation failed'
+    }
+    $second = @($dbs | Sort-Object FullName | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+    if (($first -join "|") -ne ($second -join "|")) { throw 'Batch replay altered DB hashes' }
+    Write-Output "Verified external entrant batch: $($scores.scored_trials) worlds, unchanged databases"
+
 } finally {
     $env:PATH = $oldPath
     $env:PYTHONHOME = $oldHome
