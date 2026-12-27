@@ -1,0 +1,82 @@
+{
+  "scope": "Linux local source composition and genuine 2x2 engineering experiment; no native Windows acceptance, no calibration/ranking or promotion. Entire tested source patch retained inside docs evidence archive, not an executable branch. Raw DB/ledger bytes retained locally, their regenerated verified hashes in verification.json.",
+  "tested_source_commit": "2e444d56ff543efa8434174ff8bdfc4644725a81",
+  "tested_source_tree": "50c77ba3cccc1e0d31af6f30568e19accbc51293",
+  "format_only_local_followup_commit": "267ff19a6019f41a5ea3e47c24a25fd55f296f4b",
+  "format_only_local_followup_tree": "e6f78540080909cd9d5ed4d630d24db3d63ca4eb",
+  "archive_sha256": "fe7c4745e1b01bf017a97d229262bdbeb794fe2fff6df3267ee5115535703b6e",
+  "members": {
+    "composition-plan.md": {
+      "bytes": 2455,
+      "sha256": "366b629d0a525ad138c8a64af2699949133722059b7f9977285748cda0042948"
+    },
+    "exits.json": {
+      "bytes": 646,
+      "sha256": "141ed11e92fbc4d0ab06290b3634082fbfab0f0607abcef3761042bc54f9371e"
+    },
+    "manifest.json": {
+      "bytes": 1232,
+      "sha256": "9861d93ec3bcf5cb7fd1837d609b2130eacfe5e131544b10a814f752f7dbc335"
+    },
+    "patches/complete-from-pr27-tested.patch": {
+      "bytes": 90814,
+      "sha256": "1be422cae48b134a7714d3280cb3415ec76271824f89a855960589e76a67f4a2"
+    },
+    "patches/exact-pr30.patch": {
+      "bytes": 77894,
+      "sha256": "8f413e1d1f2192fb93bca1af3924058557f020e98fbe1b9a4065623e66354463"
+    },
+    "patches/format-only-followup.patch": {
+      "bytes": 797,
+      "sha256": "14d23c255790f7b080d52a88888ff51c8d1a5aa3563caaf31a2fd7aff3a015fb"
+    },
+    "patches/optin-tested.patch": {
+      "bytes": 13403,
+      "sha256": "3f9264c88f1894c5b2202bddcd452d4e8c0db4d5b75c5cc9360ca8e7f84b6ddc"
+    },
+    "reports/1509874774-canonical-normal/report.json": {
+      "bytes": 29760,
+      "sha256": "885f4b60f72d70e4957d16e94282e4482d74ecf2aa0d03130e4171ef0b0318f1"
+    },
+    "reports/1509874774-canonical-severe/report.json": {
+      "bytes": 29998,
+      "sha256": "1ebe69cfa84b9ac47eb5e92c88aba14ae81b959509031f2601a07183948f02ff"
+    },
+    "reports/1509874774-improved-normal/report.json": {
+      "bytes": 30064,
+      "sha256": "52d6e7df99a6b886966b65b5c328f8d02c99354119331c04df15e4f2159ebf7f"
+    },
+    "reports/1509874774-improved-severe/report.json": {
+      "bytes": 30093,
+      "sha256": "023b03dfccb36f9bd34648687694492c22787ce6f58d698fa85f36f14e876419"
+    },
+    "reports/771236-canonical-normal/report.json": {
+      "bytes": 29742,
+      "sha256": "c1d2d610ab724453b553e3cf8d657a933e2e329583e9c886fc695bdbae1aadea"
+    },
+    "reports/771236-canonical-severe/report.json": {
+      "bytes": 29997,
+      "sha256": "0e764625b0dfd582f77ad6f81b55a830894c014fbc00fd304b90448a66a44be9"
+    },
+    "reports/771236-improved-normal/report.json": {
+      "bytes": 30054,
+      "sha256": "f47194f060628bba9de7d1a2624f5b3f63d5972e56921b94738ca017e864fc45"
+    },
+    "reports/771236-improved-severe/report.json": {
+      "bytes": 30124,
+      "sha256": "69aa307950e8ea8d799f4b1dd95074e792354de4845bc67369602a638834ae92"
+    },
+    "run.py.txt": {
+      "bytes": 1769,
+      "sha256": "628df1f390180c94ed5c3cc29bb5ee407a6b15701aaa118dd81766e89bfddc55"
+    },
+    "verification.json": {
+      "bytes": 12646,
+      "sha256": "f6edbe824437399598b60f048c086e9bb7b934ab7ff805401843a3cbbf2638c9"
+    },
+    "verify.py.txt": {
+      "bytes": 6110,
+      "sha256": "3a8be7da3ef071fc95267ff3f5dab026434e1b92e20085b843ef4d45a065abcf"
+    }
+  }
+}
