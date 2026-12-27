@@ -1,0 +1,36 @@
+{
+  "schema": "marketworld-paired-engineering-pilot-interruption-v1",
+  "source_commit": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+  "harness_sha256": "25e2111673e9c411e092c1cd192ff7beaff0f118a7cfba644c5c903a973baf33",
+  "preregistered_opaque_sha256": "1fb010c9be758faed144008b7a1bb50d05215a2085f06613863007be24ad56ea",
+  "public_precommit": "014b9770149f2f198515f8c06358715275e52001",
+  "execution_invocations_observed": 1,
+  "started_lock_observed": true,
+  "last_verified_live_checkpoint": {
+    "planned_arms": 48,
+    "created_arm_directories": 6,
+    "completed_receipt_files_present": 3,
+    "failure_receipt_files_present": 0,
+    "created_directories_without_completed_receipts": 3,
+    "not_yet_created_arm_directories": 42,
+    "arms_workspace_mib_rounded": 52,
+    "note": "Presence count only; no completed receipt contents or metrics recovered after terminal."
+  },
+  "terminal_observation": {
+    "exit_code": 1,
+    "secret_safe_output": "Operator action failed; inspect retained private evidence locally.",
+    "subsequent_read_error": "exec-server transport disconnected; recovery timed out after 45s",
+    "reattachment_same_environment": true,
+    "private_run_root_absent": true,
+    "isolated_checkout_absent": true,
+    "environment_reverted_to_earlier_scratch_state": true,
+    "exact_terminal_counts": null,
+    "private_manifest_rehash_after_terminal": null,
+    "precise_failure_cause": null
+  },
+  "status": "interrupted-unrecoverable-private-evidence",
+  "score_eligible": false,
+  "ranking_eligible": false,
+  "no_rerun_authorized": true,
+  "interpretation": "Environment interruption/reset observed. Exact cause of generic executor exit and final arm statuses cannot be established. No quality, performance, liquidity, paired-policy contrast, or completed competition claim is supported. The original seed commitment is preserved; do not regenerate, retry, or replace the cohort. This note contains no raw seed, private plan, account data or private result values."
+}
