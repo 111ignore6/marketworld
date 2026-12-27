@@ -111,6 +111,19 @@ seconds. This is a longer diagnostic than the initial six windows, but not a
 formal score or evidence of complete Windows extreme success. See
 [sustained diagnostic](economic-cpu-sustained-30-window-2026-12-27.json).
 
+The subsequent native Windows grouped-checkpoint experiment
+([52109725415](https://github.com/111ignore6/marketworld/actions/runs/52109725415))
+passed six exact compressed-byte codec parity tests on CPython 3.12.10 /
+python-zstandard 0.26.0 / native zstd 1.6.0 cext. Its reference arm hit the
+unchanged 300-second screen guard at 51/60 windows (306.624s, 81,186 actual
+submit/cancel actions, 14,018 fills counted on actions, peak RSS 101,285,888 B,
+workspace 28,704,768 B). The grouped candidate arm was not dispatched after
+that reference failure; this is not a paired performance result. Native
+background wall latency varied widely relative to thread CPU, indicating host
+durability/I/O variation needs separate treatment from observed codec gains.
+The detailed [bounded native evidence](economic-grouped-native-screen-2026-12-27.json)
+is retained unchanged. No default promotion or relaxed wall guard.
+
 On a separate copy of that exact pressure database, bounded incremental
 compaction reclaimed 94,806,016 bytes in 12 FULL-synchronous chunks in
 1.361 seconds, leaving 17,514,496 bytes (16.70 MiB), zero free pages, and the
