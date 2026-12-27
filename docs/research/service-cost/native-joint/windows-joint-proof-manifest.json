@@ -1,0 +1,116 @@
+{
+  "scope": "Native Windows x64 balanced service-cost \u00d7 market-policy factorial engineering qualification; 12/12 actual worlds and all 8 prior source reproductions, all official report admissions rejected. Raw complete DB/ledger artifacts hash matched and remain separately retrievable; compact archive retains exact reports, cells, aggregate, prior timeout and revised source proof. No calibration or ranking.",
+  "source_commit": "119540bf33ecb3981f93c7c3851066298eb6e583",
+  "source_tree": "6dc269aa0ce023dd95aa5727223843dc94588fe6",
+  "joint_merge_anchor": "601027658b1ef9b00341768a3e7069767816bec5",
+  "direct_parents": [
+    "601027658b1ef9b00341768a3e7069767816bec5"
+  ],
+  "ordered_research_parents": [
+    "e91dffc2ed373b9d12ff6d2f8f336e42918de38a",
+    "2e1c5f0087a6bccbecf6a290f5c1bcfbf4aee671"
+  ],
+  "native_workflow_run": 52154977726,
+  "aggregate_job": 161278272683,
+  "aggregate_artifact": 17994112766,
+  "aggregate_zip_sha256": "3ec4b8e62645a1d3b43422c81059badc595b522f0b960fe94c97a60c28556912",
+  "archive_sha256": "01c1c6a6cfab86b7c7e296cf40044492a1b4162dd2498985157698015e9f1d41",
+  "members": {
+    "aggregate.json": {
+      "bytes": 47326,
+      "sha256": "fbf37d99c08b509bfb2aa90348f7ef220b1c322010fc27aa2f8f5f47d0fa2017"
+    },
+    "artifact-index.json": {
+      "bytes": 1725,
+      "sha256": "bb3a875418b37ea52d165db1770bea07eb8113ac0e67c56ae9791f9b011c8863"
+    },
+    "cells/1509874774/input.json": {
+      "bytes": 5405,
+      "sha256": "bd0b54af986088221e3e53177e68c4969db7ff106a2ef2518fd5de19e03d0e2a"
+    },
+    "cells/1509874774/result.json": {
+      "bytes": 13070,
+      "sha256": "0cc2ee679c82f1c88fb9647c7a16e6dbf2dcb961fbd2c3ddee4f540cf530750c"
+    },
+    "cells/637508283/input.json": {
+      "bytes": 5404,
+      "sha256": "b8407a6ff50b6ae2086499146e541fa31fdf56ed4725eabe66e431964508cae3"
+    },
+    "cells/637508283/result.json": {
+      "bytes": 12385,
+      "sha256": "ae539ec9d2f532861c1f4bbad2ace06731e89c93370c03f826513736da0bd25e"
+    },
+    "cells/771236/input.json": {
+      "bytes": 5401,
+      "sha256": "a1d813c95452f7d07cce689cba13892c33485be7f8bfb4421a02ca3620385481"
+    },
+    "cells/771236/result.json": {
+      "bytes": 13049,
+      "sha256": "c0e816bcaade05f092af89d7d1dd44ecd9df95753191cc18e7bbb840f7330a3d"
+    },
+    "native-joint-raw-verification.json": {
+      "bytes": 24689,
+      "sha256": "ffc36093f4146a6a48093f681acad9eca54729662ac4bb5b73ad34c62bcc33be"
+    },
+    "native-prospective-manifest.json": {
+      "bytes": 8344,
+      "sha256": "5e35aec8c929dc42ec9e9d1ef6c2dfbdcc8e4b0f0323b0672d0fb8891f497585"
+    },
+    "original-timeout/initial-focused-timeout-log.txt.gz": {
+      "bytes": 8059,
+      "sha256": "581e543fea73ad37444146fb233fd8fb78c7ca4e5349f0cd9161290222b9c9a7"
+    },
+    "original-timeout/initial-timeout-manifest.json": {
+      "bytes": 905,
+      "sha256": "65608c49b4cb40dd7653af914269c9125a076a18befd7fdc4872724fe8eef7d0"
+    },
+    "raw-reports/1509874774/canonical-normal/report.json": {
+      "bytes": 30558,
+      "sha256": "c42ccbad7fd51714a79a1ad35007e24d2e92308222de277fdd13fc522b63430b"
+    },
+    "raw-reports/1509874774/canonical-severe/report.json": {
+      "bytes": 30584,
+      "sha256": "79eb640ebf3267e9ac630dbe50405f4d92de1d0e7d7cda16e552d382086902d0"
+    },
+    "raw-reports/1509874774/improved-normal/report.json": {
+      "bytes": 30659,
+      "sha256": "ed6042fa3d31aaa8f7b1c01b56868522c5672fef04790916c13831332efa804a"
+    },
+    "raw-reports/1509874774/improved-severe/report.json": {
+      "bytes": 30700,
+      "sha256": "0213f22d5ed93bb0308f19cf485a0c02bcce86080c6a7f0f5f490e1341107fdb"
+    },
+    "raw-reports/637508283/canonical-normal/report.json": {
+      "bytes": 30535,
+      "sha256": "ad8d4ff58d735d5dfa7f83878f829047e0058684c64cd2657f18dd4e6b2170fb"
+    },
+    "raw-reports/637508283/canonical-severe/report.json": {
+      "bytes": 30585,
+      "sha256": "3d67bcadd68b488745d92ec580d5fdce9dc947b7347308708dba61bd6fc051bc"
+    },
+    "raw-reports/637508283/improved-normal/report.json": {
+      "bytes": 30628,
+      "sha256": "b09142901eaf5a4cffca77d455a7503a34fc2dc2f7e7d560d6dedfc19e3a604d"
+    },
+    "raw-reports/637508283/improved-severe/report.json": {
+      "bytes": 30735,
+      "sha256": "0f9f27c3c0d992996f6d944d3b0c875f4aad186306f5c788a16f935549d093f2"
+    },
+    "raw-reports/771236/canonical-normal/report.json": {
+      "bytes": 30547,
+      "sha256": "fdd7f43ce0dbe838a7afb496031251227b115baa643bb8067557c348b0fdd48f"
+    },
+    "raw-reports/771236/canonical-severe/report.json": {
+      "bytes": 30604,
+      "sha256": "713227dfa70498372b9ecf84ed4dbd1118802c61e79ed3fe168a2df84577b9e9"
+    },
+    "raw-reports/771236/improved-normal/report.json": {
+      "bytes": 30670,
+      "sha256": "2cc368dc2bc3a5f2650a151ea26d74ce2b06eb873f29ccc0e3ddb5a8321d982c"
+    },
+    "raw-reports/771236/improved-severe/report.json": {
+      "bytes": 30720,
+      "sha256": "87f257180e8130a8c22801e50a8b2fe256e5f491375170f048d30fd2b75ad736"
+    }
+  }
+}
