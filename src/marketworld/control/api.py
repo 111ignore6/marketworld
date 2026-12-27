@@ -25,7 +25,13 @@ from marketworld.control.artifacts import (
     ArtifactMismatch,
     ArtifactNotFound,
 )
-from marketworld.control.batches import BatchProgress, batch_progress, register_batch
+from marketworld.control.batches import (
+    BatchEvaluation,
+    BatchProgress,
+    batch_progress,
+    evaluate_batch,
+    register_batch,
+)
 from marketworld.control.evaluation import EvaluationUnavailable, RunEvaluation, evaluate_run
 from marketworld.control.registry import (
     ACTIONS,
@@ -303,6 +309,16 @@ def build_control_router(
     def read_batch_status(run_id: str) -> BatchProgress:
         try:
             return batch_progress(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/batch-evaluation", response_model=BatchEvaluation,
+        summary="Independently replay terminal batch scores and compare without exposing seeds",
+    )
+    def read_batch_evaluation(run_id: str) -> BatchEvaluation:
+        try:
+            return evaluate_batch(registry, run_id)
         except ControlError as exc:
             raise _translate(exc) from exc
 

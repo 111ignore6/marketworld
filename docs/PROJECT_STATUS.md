@@ -36,8 +36,13 @@ ran both independent entrants across two shared seeds (four scored worlds),
 verified authorization/idempotency, and rejected a changed plan before launch.
 76 targeted regression tests passed, Ruff/Mypy and generated TypeScript strict
 checking passed. Linux only development checks, Windows acceptance pending.
-The operator batch scoring/export endpoint and full Windows portable acceptance
-remain open; no other OS adaptation is a delivery target.
+A further backend slice adds independent batch scoring through a seed-free typed
+API/CLI, bound to the registered private catalog digest. Test runs include v1.1
+and v2.1 worlds, fail closed for tampered trial/world/aggregate reports and catalog,
+retain incomplete-cohort failures without ranking, and verify DB bytes unchanged
+through replay. 77 targeted regression tests, Ruff/Mypy, generated TypeScript
+strict checking passed in Linux development. Final Windows quality and clean
+portable acceptance remain open; no other OS adaptation is a delivery target.
 
 ## Current acceptance work
 

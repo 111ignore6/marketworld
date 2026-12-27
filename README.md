@@ -479,7 +479,9 @@ On Windows, `marketworld-control --root ./data create-batch --request-id test-1
 --plan examples/batch-plan.json` registers a preflighted private plan rather
 than a custom command. Start the supervisor with `--until-idle`, and inspect
 `marketworld-control --root ./data batch-status RUN_ID` or the authenticated
-HTTP batch endpoints. See [control-plane contract](docs/CONTROL-PLANE.md#registered-independent-batches).
+HTTP batch endpoints. For a terminal batch use `marketworld-control --root ./data
+batch-evaluate RUN_ID` to recompute scores from durable market evidence, not the
+entrant report. See [control-plane contract](docs/CONTROL-PLANE.md#registered-independent-batches).
 
 ### Operate, inspect and resume an independent batch
 
