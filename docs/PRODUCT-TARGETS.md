@@ -598,3 +598,32 @@ unchanged FULL durability, not weakening sync or the deadline. Preserve
 explicit existing configurations, committed baseline plans and idempotency
 of earlier registered requests. Do not infer that a larger group is safe
 solely from an unrelated workload.
+
+### Separate immutable-source copy-seal proof and current packaged scope
+
+The [native Windows immutable-source copy-seal pair](https://github.com/111ignore6/marketworld/actions/runs/52123296672)
+generated an actual completed 100/1000 market with 120 windows, terminal
+tick121, 204,755 verified operations and 39,750 fills. Independent
+in-place versus copy-seal output blocks, locator, metadata, journal and
+state were identical, output DB both12,603,392 B; all14 gates passed.
+The sampled arm workspace including its input and sidecars measured
+142,816,096 B → 87,056,384 B (-39.0%); sidecar69,865,840 B →34,304 B;
+wall52.815s →44.349s in this single same-input pair. Copy retained its
+immutable original74,452,992 B input and new output: final total87,056,384 B,
+not a 12,603,392 B total-retained claim. The separate master and whole
+diagnostic workspace were also measured. [Public proof](economic-native-terminal-copy-seal-pair-2026-12-27.json).
+This is promising storage-peak evidence, not a 512MiB claim at one million.
+No destructive publication or replacement of the original.
+The unrelated [registration projection native pair](https://github.com/111ignore6/marketworld/actions/runs/52121862295)
+failed at fixture creation after117/120 windows, 420s limit; no paired arms
+ran. [Proof](economic-native-journal-projection-fixture-failure-2026-12-27.json).
+Any shorter fixture is a distinct experiment with unchanged guards.
+
+At exact integrated 879d536 the [seven native scope tests](https://github.com/111ignore6/marketworld/actions/runs/52123059170)
+and [both optional native model packages](https://github.com/111ignore6/marketworld/actions/runs/52123059026)
+again passed. All 226 Python source paths/bytes in each package and the
+native wheel and extension hashes were checked, and both native worlds
+were independently reopened through the default Python reader.
+[Verified package/report index](economic-unified-scope-879d536-2026-12-27.json).
+Full quality remains a separate gate; the isolated typed cash deadline
+failure must not be hidden by this packaged scope.

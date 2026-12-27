@@ -1,0 +1,73 @@
+{
+  "status": "fixture_failed",
+  "runtime": {
+    "native_windows": true,
+    "python": [
+      3,
+      12,
+      10
+    ],
+    "zstandard": "0.26.0",
+    "zstd": [
+      1,
+      6,
+      0
+    ],
+    "zstd_backend": "cext"
+  },
+  "target_windows": 120,
+  "scope": "real sealed running prefix and exact read-only counts; no formal score",
+  "registration_projection_experiment": true,
+  "arm_order": [
+    "journal-reference",
+    "journal-projection",
+    "journal-projection",
+    "journal-reference"
+  ],
+  "fixture_limit_seconds": 420,
+  "arm_limit_seconds": 180,
+  "rss_limit_bytes": 1073741824,
+  "workspace_limit_bytes": 1073741824,
+  "arms": [],
+  "fixture": {
+    "child_returncode": 1,
+    "parent_monitor": {
+      "wall_limit_seconds": 420,
+      "rss_limit_bytes": 1073741824,
+      "workspace_limit_bytes": 1073741824,
+      "sampled_peak_rss_bytes": 108490752,
+      "sampled_peak_workspace_bytes": 74034485,
+      "samples": 1676,
+      "guard_failure": {
+        "resource": "wall_seconds",
+        "observed": 420.1540367000001
+      },
+      "wall_seconds": 420.2098377000001
+    },
+    "status": "partial",
+    "phase": "actual_matching_prefix",
+    "target_windows": 120,
+    "completed_windows": 117,
+    "sampled_peak_rss_bytes": 107638784,
+    "sampled_peak_workspace_bytes": 72467101,
+    "formal_score": null,
+    "resource_budget": {
+      "wall_seconds": 420,
+      "rss_bytes": 1073741824,
+      "workspace_bytes": 1073741824
+    },
+    "durability": {
+      "synchronous": "FULL",
+      "journal_mode": "delete"
+    },
+    "live_counts": {
+      "submitted": 120788,
+      "accepted": 120704,
+      "cancelled": 78635,
+      "cancelled_accepted": 78635,
+      "rejected": 84,
+      "fills_on_actions": 38682
+    },
+    "matching_wall_seconds": 413.7871558999999
+  }
+}
