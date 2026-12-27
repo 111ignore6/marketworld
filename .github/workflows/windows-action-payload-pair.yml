@@ -1,0 +1,42 @@
+name: Windows compact action payload matching pair
+on:
+  push:
+    branches: ["experiment/windows-action-payload-pair"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matching-pair:
+    runs-on: windows-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install one exact dependency environment for both sources
+        run: python -m pip install ".[dev,storage-next]"
+      - name: Verify compact payload and storage regression
+        run: python -m pytest -q tests/test_action_payload_fast_path.py tests/test_storage.py tests/test_cancel_hash_lab.py tests/test_action_probe_reuse.py tests/test_group_commit.py
+      - name: Verify exact reference parent and run fixed independent arms
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Candidate source mismatch' }
+          $reference = Join-Path $env:RUNNER_TEMP 'mw-action-reference'
+          $parent = (git rev-parse HEAD^).Trim()
+          git worktree add --detach $reference $parent
+          if ($LASTEXITCODE) { throw 'Exact parent checkout failed' }
+          $output = Join-Path $env:RUNNER_TEMP 'mw-action-pair'
+          python tools/action_payload_native_pair.py pair --reference $reference --candidate . --output $output
+          if ($LASTEXITCODE) { throw 'Paired matching/evidence failed; retain bounded aggregate' }
+      - name: Retain public matching and component evidence (no raw database)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: action-payload-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/mw-action-pair/public-evidence.json
+          if-no-files-found: error
+          retention-days: 7
