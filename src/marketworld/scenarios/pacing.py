@@ -7,7 +7,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-TimingMode = Literal["fast-forward", "paced-standard", "paced-accelerated", "budgeted"]
+TimingMode = Literal[
+    "fast-forward", "paced-standard", "paced-accelerated", "paced-intraday", "budgeted",
+]
 NANOSECONDS = 1_000_000_000
 START_TOLERANCE_SECONDS = 0.05
 
@@ -19,7 +21,9 @@ class TrialTiming:
     decision_budget_seconds: float | None = None
 
     def __post_init__(self) -> None:
-        if self.mode not in ("fast-forward", "paced-standard", "paced-accelerated", "budgeted"):
+        if self.mode not in (
+            "fast-forward", "paced-standard", "paced-accelerated", "paced-intraday", "budgeted",
+        ):
             raise ValueError("unknown economic timing mode")
         value = self.decision_budget_seconds
         if value is None:
@@ -29,6 +33,8 @@ class TrialTiming:
                 value = 10.0
             elif self.mode == "paced-accelerated":
                 value = 1.0
+            elif self.mode == "paced-intraday":
+                value = 2.0
             object.__setattr__(self, "decision_budget_seconds", value)
         if value is not None and (
             type(value) not in (float, int) or not math.isfinite(value) or not 0 < value <= 3600
@@ -46,7 +52,17 @@ class TrialTiming:
             return 20.0
         if self.mode == "paced-accelerated":
             return 2.0
+        if self.mode == "paced-intraday":
+            return 5.0
         return None
+
+    @property
+    def decision_stride(self) -> int:
+        return 4 if self.mode == "paced-intraday" else 1
+
+    @property
+    def market_windows_per_day(self) -> int:
+        return 24 if self.mode == "paced-intraday" else 6
 
     @property
     def externally_budgeted(self) -> bool:

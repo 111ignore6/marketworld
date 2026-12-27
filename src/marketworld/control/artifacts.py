@@ -69,14 +69,22 @@ def _sha256_of(path: Path) -> tuple[int, str]:
     return size, digest.hexdigest()
 
 
+def _economic_private(root: Path, path: Path) -> bool:
+    """Credential and raw future economic truth stay outside ordinary artifacts."""
+    return path in {
+        root / "operator-session.private.json",
+        root / "world" / "private-network-ledger.jsonl",
+    }
+
+
 def _iter_regular_files(root: Path, *, economic: bool = False) -> Iterator[Path]:
     for path in sorted(root.rglob("*")):
         if path.is_symlink() or not path.is_file():
             continue
         if path.name == MANIFEST_NAME:
             continue
-        if economic and path == root / "operator-session.private.json":
-            # Live scoped credential is a handoff, never an evidence artifact.
+        if economic and _economic_private(root, path):
+            # Operator-local credential and private network truth are never artifacts.
             continue
         yield path
 
@@ -144,6 +152,11 @@ class ArtifactManager:
             raise ArtifactError(f"artifact manifest for {run_id} is unreadable") from exc
         if manifest.get("schema") != MANIFEST_SCHEMA or manifest.get("run_id") != run_id:
             raise ArtifactError(f"artifact manifest for {run_id} is inconsistent")
+        if record.config.get("kind") == "economic-v1" and any(
+            _economic_private(workspace, workspace / str(entry["path"]))
+            for entry in manifest.get("artifacts", [])
+        ):
+            raise ArtifactError("economic manifest includes operator-private evidence")
         return manifest
 
     def verify(self, run_id: str) -> list[str]:
@@ -183,10 +196,14 @@ class ArtifactManager:
         record = ensure_run(self._registry, run_id)
         workspace = self._workspace(record)
         candidate = _ensure_within(workspace, workspace / name)
-        if record.config.get("kind") == "economic-v1" and candidate == (
-            workspace / "operator-session.private.json"
-        ).resolve():
-            raise ArtifactNotFound("active session credential is not an artifact")
+        if record.config.get("kind") == "economic-v1" and (
+            _economic_private(workspace, workspace / name)
+            or candidate in {
+                (workspace / "operator-session.private.json").resolve(),
+                (workspace / "world" / "private-network-ledger.jsonl").resolve(),
+            }
+        ):
+            raise ArtifactNotFound("operator-private evidence is not an artifact")
         if not candidate.is_file():
             raise ArtifactNotFound(f"run {run_id} has no artifact named {name!r}")
         return candidate

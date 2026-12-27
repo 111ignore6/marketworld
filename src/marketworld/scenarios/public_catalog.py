@@ -12,13 +12,26 @@ from dataclasses import dataclass
 from threading import RLock
 from typing import Any, Literal
 
+from marketworld.market.market import MarketSnapshot
 from marketworld.scenarios.economic_world import INDUSTRIES, PublicWindow
-from marketworld.scenarios.financial_statements import PublicFinancialStatement
+from marketworld.scenarios.financial_statements import (
+    STATEMENT_VERSION,
+    PublicFinancialStatement,
+    ReleasedStatement,
+)
+from marketworld.scenarios.network_statements import (
+    NETWORK_STATEMENT_VERSION,
+    PublicNetworkStatement,
+)
 
 RecordKind = Literal[
-    "company", "disclosure", "news", "reference", "index", "macro", "traded-bar", "statement",
+    "company", "disclosure", "news", "reference", "index", "macro",
+    "traded-bar", "statement", "market-quote",
 ]
-KINDS = ("company", "disclosure", "news", "reference", "index", "macro", "traded-bar", "statement")
+KINDS = (
+    "company", "disclosure", "news", "reference", "index", "macro",
+    "traded-bar", "statement", "market-quote",
+)
 MAX_PAGE = 128
 MAX_RECORDS = 100_000
 
@@ -47,6 +60,8 @@ class PublicInformationCatalog:
 
     def __init__(
         self, companies: Sequence[PublicCompany], *, continuous_history: bool = False,
+        statement_version: str = STATEMENT_VERSION,
+        windows_per_day: int = 6,
     ) -> None:
         if (
             not 5 <= len(companies) <= 100
@@ -55,8 +70,19 @@ class PublicInformationCatalog:
                    or type(p.shares) is not int or not 0 < p.shares < 2**63 for p in companies)
         ):
             raise ValueError("invalid public company universe")
+        if statement_version not in (STATEMENT_VERSION, NETWORK_STATEMENT_VERSION):
+            raise ValueError("unsupported public financial statement version")
+        self._statement_type = (
+            PublicFinancialStatement if statement_version == STATEMENT_VERSION
+            else PublicNetworkStatement
+        )
+        self._statement_version = statement_version
         self._companies = {p.symbol: p for p in companies}
         self._continuous_history = continuous_history
+        if windows_per_day not in (6, 24):
+            raise ValueError("invalid public cadence")
+        self._windows_per_day = windows_per_day
+        self._last_market_revision: int | None = None
         self._last: tuple[int, int] | None = None
         self._news: dict[str, tuple[str, int]] = {}
         self._corrected: set[str] = set()
@@ -72,11 +98,12 @@ class PublicInformationCatalog:
 
     def release(
         self, public: PublicWindow, *, traded_bars: Sequence[TradedBar] = (),
-        statements: Sequence[PublicFinancialStatement] = (),
+        statements: Sequence[ReleasedStatement] = (),
+        market_quotes: Sequence[MarketSnapshot] = (), market_tick: int | None = None,
     ) -> int:
         """Publish only a single next released window, atomically.
 
-        Negative days are one daily session, then six formal windows/day.
+        Negative days are one daily session, then six or 24 formal windows/day.
         Optional bars must have been independently audited against a separate
         predecessor exchange; this catalog does not manufacture or certify them.
         """
@@ -84,7 +111,7 @@ class PublicInformationCatalog:
             last = self._last
             if last is None:
                 expected = (-120, 0)
-            elif last[0] < 0 or last[1] == 5:
+            elif last[0] < 0 or last[1] == self._windows_per_day - 1:
                 expected = (last[0] + 1, 0)
             else:
                 expected = (last[0], last[1] + 1)
@@ -158,13 +185,21 @@ class PublicInformationCatalog:
                 by_disclosure = {(d.symbol, d.effective_day): d for d in public.disclosures}
                 if (
                     len(statements) != len(by_disclosure)
-                    or any(type(s) is not PublicFinancialStatement for s in statements)
+                    or any(
+                        type(s) is not self._statement_type or s.version != self._statement_version
+                        for s in statements
+                    )
                     or {(s.symbol, s.effective_day) for s in statements} != set(by_disclosure)
                 ):
                     raise ValueError("statements must match current disclosure cohort")
                 for statement in sorted(statements, key=lambda s: (s.symbol, s.effective_day)):
                     disclosure = by_disclosure[(statement.symbol, statement.effective_day)]
                     statement.validate_for(disclosure)
+                    if isinstance(statement, PublicNetworkStatement) and (
+                        statement.production.primary_raw_reserve
+                        != (symbols[statement.symbol].industry in ("materials", "energy"))
+                    ):
+                        raise ValueError("network statement raw reserve class differs")
                     add("statement", statement.public_data(), symbol=statement.symbol)
             news = self._news.copy()
             corrected = self._corrected.copy()
@@ -229,6 +264,60 @@ class PublicInformationCatalog:
                         "separate predecessor exchange; not continuous with formal exchange"
                     ),
                 }, symbol=bar.symbol)
+            # An actual exchange snapshot is required at every intraday formal
+            # market tick, after background matching and before entrant actions.
+            # Never accept an operator's account or private order identifiers.
+            revision = self._last_market_revision
+            if self._windows_per_day == 24 and public.day >= 0:
+                expected_tick = (120 if self._continuous_history else 0) + (
+                    public.day * 24 + public.window + 1
+                )
+                if (
+                    type(market_tick) is not int or market_tick != expected_tick
+                    or len(market_quotes) != len(symbols)
+                    or {q.instrument_id for q in market_quotes} != set(symbols)
+                    or len({q.revision for q in market_quotes}) != 1
+                ):
+                    raise ValueError("missing or invalid actual market quote cohort")
+                revision = market_quotes[0].revision
+                if type(revision) is not int or revision < 0 or (
+                    self._last_market_revision is not None
+                    and revision < self._last_market_revision
+                ):
+                    raise ValueError("market quote revision moved backwards")
+                for quote in sorted(market_quotes, key=lambda q: q.instrument_id):
+                    for top in (quote.best_bid, quote.best_ask):
+                        if top is not None and (
+                            len(top) != 2 or any(type(v) is not int or not 0 < v < 2**63
+                                                for v in top)
+                        ):
+                            raise ValueError("invalid market quote")
+                    if (
+                        type(quote.cumulative_volume) is not int or quote.cumulative_volume < 0
+                        or type(quote.cumulative_turnover_minor) is not int
+                        or quote.cumulative_turnover_minor < 0
+                        or quote.last_trade_tick is not None and not (
+                            type(quote.last_trade_tick) is int
+                            and 0 <= quote.last_trade_tick <= market_tick
+                        )
+                        or quote.last_price_ticks is not None and not (
+                            type(quote.last_price_ticks) is int and quote.last_price_ticks > 0
+                        )
+                    ):
+                        raise ValueError("invalid market quote counters")
+                    add("market-quote", {
+                        "logical_tick": market_tick, "market_revision": revision,
+                        "best_bid": None if quote.best_bid is None else list(quote.best_bid),
+                        "best_ask": None if quote.best_ask is None else list(quote.best_ask),
+                        "last_price_ticks": quote.last_price_ticks,
+                        "last_trade_tick": quote.last_trade_tick,
+                        "cumulative_volume": quote.cumulative_volume,
+                        "cumulative_turnover_minor": quote.cumulative_turnover_minor,
+                        "trading_halted": quote.trading_halted,
+                        "basis": "actual exchange, post-background and pre-decision",
+                    }, symbol=quote.instrument_id)
+            elif market_quotes or market_tick is not None:
+                raise ValueError("market quote cohort outside intraday formal cadence")
             if len(self._records) + len(staged) > MAX_RECORDS:
                 raise ValueError("public catalog exceeds record budget")
             self._records.extend(staged)
@@ -240,6 +329,7 @@ class PublicInformationCatalog:
             self._news = news
             self._corrected = corrected
             self._last = expected
+            self._last_market_revision = revision
             self._release_heads.add(len(self._records))
             return len(self._records)
 

@@ -56,6 +56,7 @@ from marketworld.scenarios.economic_world import (
     generate_world,
 )
 from marketworld.scenarios.financial_statements import (
+    STATEMENT_VERSION,
     FinancialStatementProjector,
     statement_release_bytes,
 )
@@ -65,6 +66,18 @@ from marketworld.scenarios.http_decider import (
     HTTPTerminalAckTimeout,
 )
 from marketworld.scenarios.information_host import InformationHost
+from marketworld.scenarios.intraday_audit import audit_market_tape
+from marketworld.scenarios.network_statements import (
+    NETWORK_STATEMENT_VERSION,
+    NetworkStatementProjector,
+)
+from marketworld.scenarios.network_world import WORLD_MODEL as NETWORK_MODEL
+from marketworld.scenarios.network_world import (
+    NetworkWorld,
+    generate_network_world,
+    verify_network_ledger,
+    write_network_ledger,
+)
 from marketworld.scenarios.pacing import (
     PacingBoundaryMissed,
     PacingClockError,
@@ -94,6 +107,8 @@ PROTOCOL = "marketworld-economic-window-v1"
 RUN_ID = "economic-trial"
 MIB = 1024 * 1024
 DEFAULT_TIMING = TrialTiming()
+DEFAULT_WORLD_MODEL = "economic-world-v1"
+TrialWorld = EconomicWorld | NetworkWorld
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,7 +186,7 @@ def _write_private(path: Path, value: object) -> None:
 
 
 def _specs(
-    world: EconomicWorld, history_mode: HistoryMode = "reference",
+    world: TrialWorld, history_mode: HistoryMode = "reference",
 ) -> tuple[InstrumentSpec, ...]:
     # Genesis valuation is public at that session, not a trade. A continuous
     # market opens at the first historical day, not at the future day-0 mark.
@@ -183,7 +198,7 @@ def _specs(
 
 
 def _init_manifest(
-    world: EconomicWorld, maker_depth_multiplier: int = 1,
+    world: TrialWorld, maker_depth_multiplier: int = 1,
     liquidity_profile: LiquidityProfile = "legacy",
     history_mode: HistoryMode = "reference",
 ) -> InitManifest:
@@ -233,11 +248,12 @@ def _score(
 
 
 def _replay(
-    db: Path, world: EconomicWorld, maker_depth_multiplier: int = 1,
+    db: Path, world: TrialWorld, maker_depth_multiplier: int = 1,
     expected_actions: Mapping[str, int] | None = None,
     liquidity_profile: LiquidityProfile = "legacy",
     *, history_mode: HistoryMode = "reference",
     expected_history: Mapping[str, Any] | None = None,
+    expected_market_tape_sha256: str | None = None,
 ) -> tuple[str, dict[str, Any] | None, str | None, dict[str, Any]]:
     offset = HISTORY_TICKS if history_mode == HISTORY_MODE else 0
     if offset and expected_history is None:
@@ -313,6 +329,17 @@ def _replay(
         # Do not retain the complete reconstructed market while independently
         # reconstructing its preformal prefix.
         del manager, run
+        if world.config.windows_per_day == 24:
+            if expected_market_tape_sha256 is None:
+                raise ValueError("intraday trial lacks committed market tape evidence")
+            audit_market_tape(
+                store, expected, ENTRANT, offset=offset,
+                path=db.parent / "public-market-tape.jsonl",
+                expected_digest=expected_market_tape_sha256,
+                market_windows=len(world.trading),
+            )
+        elif expected_market_tape_sha256 is not None:
+            raise ValueError("unexpected market tape for six-window cadence")
         if offset:
             assert expected_history is not None
             verify_continuous_history(store, expected, ENTRANT, expected_history)
@@ -338,8 +365,21 @@ def run_economic_trial(
     public_information_http: bool = False,
     public_statements_http: bool = False,
     http_ready_timeout: float = 30.0,
+    world_model: str = DEFAULT_WORLD_MODEL,
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
+    if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
+        raise ValueError("unsupported economic world model")
+    intraday = timing.mode == "paced-intraday"
+    if config.windows_per_day != timing.market_windows_per_day:
+        raise ValueError("world market cadence must match timing policy")
+    if intraday and (
+        not public_information_http or config.firms > 20
+        or config.background_traders > 100 or config.trading_days != 30
+    ):
+        raise ValueError(
+            "intraday mode requires public information and a 30-day standard-scale world"
+        )
     if public_statements_http and not public_information_http:
         raise ValueError("public statements require the public information HTTP service")
     if maker_policy not in ("legacy", "inventory-v1"):
@@ -372,6 +412,8 @@ def run_economic_trial(
     construction_started = time.perf_counter()
     db = root / "market.sqlite3"
     latencies: list[float] = []
+    completed_decisions = 0
+    quote_digest = sha256()
     totals = {
         "background_submitted": 0, "background_accepted": 0,
         "background_cancelled": 0, "background_cancelled_accepted": 0,
@@ -396,10 +438,17 @@ def run_economic_trial(
     seal_replay_seconds: float | None = None
     decision_wall_seconds = 0.0
     decision_started: float | None = None
+    network_sha: str | None = None
+    network_recovery_verified = False
 
     def timing_evidence() -> dict[str, Any]:
         return {
             "mode": timing.mode, "decision_budget_seconds": decision_limit,
+            **({
+                "market_window_period_seconds": timing.period_seconds,
+                "decision_stride": timing.decision_stride,
+                "decision_period_seconds": 20.0,
+            } if intraday else {}),
             "external_decision_enforced": isinstance(decide, (ProcessDecider, HTTPDecisionBridge)),
             "transport": (
                 "process" if isinstance(decide, ProcessDecider)
@@ -428,7 +477,13 @@ def run_economic_trial(
         with profiler:
             _check_budget(root, construction_started, budget)
             with profiler.measure("world_and_genesis"):
-                world = generate_world(config)
+                world: TrialWorld = (
+                    generate_network_world(config) if world_model == NETWORK_MODEL
+                    else generate_world(config)
+                )
+                if isinstance(world, NetworkWorld):
+                    network_sha = write_network_ledger(world, root / "private-network-ledger.jsonl")
+                    _check_budget(root, construction_started, budget)
                 if len(world.trading) != config.trading_days * config.windows_per_day:
                     raise RuntimeError("economic world omitted formal decision windows")
                 manifest = _init_manifest(
@@ -513,8 +568,17 @@ def run_economic_trial(
                                  for firm in world.firms],
                                 world.history, traded_bars,
                                 continuous_history=bool(formal_tick_offset),
-                                statement_provider=(FinancialStatementProjector(world).release
-                                                    if public_statements_http else None),
+                                windows_per_day=config.windows_per_day,
+                                statement_provider=(
+                                    (NetworkStatementProjector(world).release
+                                     if isinstance(world, NetworkWorld)
+                                     else FinancialStatementProjector(world).release)
+                                    if public_statements_http else None
+                                ),
+                                statement_version=(
+                                    NETWORK_STATEMENT_VERSION if isinstance(world, NetworkWorld)
+                                    else STATEMENT_VERSION
+                                ),
                             ))
                     if isinstance(decide, HTTPDecisionBridge):
                         require_idle_transaction(manager)
@@ -528,6 +592,11 @@ def run_economic_trial(
                     preformal_seconds = started - construction_started
                     if timing.period_seconds is not None:
                         pacer = WindowPacer(timing.period_seconds, len(world.trading))
+                    market_tape = (services.enter_context(
+                        (root / "public-market-tape.jsonl").open(
+                            "x", encoding="utf-8", newline="\n",
+                        )
+                    ) if intraday else None)
                     for number, public in enumerate(world.trading, 1):
                         active_window = number
                         if pacer is not None:
@@ -566,13 +635,58 @@ def run_economic_trial(
                             for item in observation.instruments
                         ):
                             totals["windows_without_full_two_sided_book"] += 1
+                        is_decision = (number - 1) % timing.decision_stride == 0
+                        decision_round = (number - 1) // timing.decision_stride + 1
+                        information_metadata = None
+                        if intraday:
+                            assert information_host is not None and market_tape is not None
+                            require_idle_transaction(manager)
+                            information_metadata = information_host.release(
+                                public, market_quotes=observation.instruments,
+                                market_tick=absolute_tick,
+                            )
+                            # Store a bounded, public-only tape; account/own order/credential
+                            # fields never enter it. The independent replay audits exact quotes.
+                            tape_row = {
+                                "market_window": number, "logical_tick": absolute_tick,
+                                "market_revision": observation.market_revision,
+                                "quotes": [asdict(quote) for quote in observation.instruments],
+                            }
+                            payload = _canonical(tape_row) + b"\n"
+                            quote_digest.update(payload)
+                            market_tape.write(payload.decode("utf-8"))
+                            market_tape.flush()
+                        window_evidence: dict[str, Any] = {
+                            "round": number,
+                            "public_window_sha256": sha256(_canonical(asdict(public))).hexdigest(),
+                            "background": asdict(background),
+                            "public_sentiment_bps": public_sentiment,
+                        }
+                        if formal_tick_offset:
+                            window_evidence["logical_tick"] = absolute_tick
+                        if intraday:
+                            window_evidence["decision_round"] = (
+                                decision_round if is_decision else None
+                            )
+                        if not is_decision:
+                            if public_statements_http:
+                                assert information_metadata is not None
+                                window_evidence["financial_statement_release_sha256"] = (
+                                    information_metadata["financial_statement_release_sha256"]
+                                )
+                            assert pacer is not None
+                            window_evidence["paced_window"] = pacer.window_evidence(number)
+                            log.write(json.dumps(window_evidence, separators=(",", ":")) + "\n")
+                            pacer.complete(number)
+                            latencies.append((time.perf_counter() - before) * 1000)
+                            continue
                         page = manager.fills(entrant, fill_sequence, fill_index, limit=256)
                         private_fills = [asdict(fill) for fill in page.fills]
                         for fill in private_fills:
                             fill["order_id"] = fill["order_id"].removeprefix("entrant:")
                         fill_sequence, fill_index = page.next_sequence, page.next_trade_index
                         request: dict[str, Any] = {
-                            "protocol": PROTOCOL, "round": number, "tick": absolute_tick,
+                            "protocol": PROTOCOL, "round": decision_round, "tick": absolute_tick,
                             "max_actions": MAX_ACTIONS, "observation": asdict(observation),
                             "world": asdict(public), "previous_receipts": prior,
                             "public_sentiment_bps": public_sentiment,
@@ -581,6 +695,8 @@ def run_economic_trial(
                                 "next_sequence": fill_sequence, "next_trade_index": fill_index,
                             },
                         }
+                        if isinstance(world, NetworkWorld):
+                            request["world_model"] = NETWORK_MODEL
                         request["trading_rules"] = {
                             "fee_bps": run.config.fee_bps,
                             "lot_sizes": {item.instrument_id: item.lot_size
@@ -588,7 +704,10 @@ def run_economic_trial(
                         }
                         if information_host is not None:
                             require_idle_transaction(manager)
-                            request["public_information_http"] = information_host.release(public)
+                            request["public_information_http"] = (
+                                information_metadata if intraday
+                                else information_host.release(public)
+                            )
                         if formal_tick_offset:
                             request["formal_tick_offset"] = formal_tick_offset
                         if number == 1:
@@ -626,7 +745,12 @@ def run_economic_trial(
                             request["timing"] = {
                                 "mode": timing.mode, "decision_budget_seconds": decision_limit,
                                 "window_period_seconds": timing.period_seconds,
+                                **({"market_window_period_seconds": timing.period_seconds,
+                                    "decision_stride": timing.decision_stride,
+                                    "decision_period_seconds": 20.0} if intraday else {}),
                             }
+                            if intraday:
+                                request["market_window"] = number
                         if pacer is not None:
                             assert decision_limit is not None
                             pacer.admit_decision(number, decision_limit)
@@ -643,7 +767,7 @@ def run_economic_trial(
                         if not isinstance(reply, str) or len(reply) > MAX_REPLY_CHARS:
                             raise ValueError("economic decision response exceeds budget")
                         decision = EconomicDecision.model_validate_json(reply)
-                        if number != decision.round or observation.market_revision != (
+                        if decision_round != decision.round or observation.market_revision != (
                             decision.observed_revision
                         ):
                             raise ValueError("stale economic decision")
@@ -653,7 +777,7 @@ def run_economic_trial(
                         for slot, action in enumerate(decision.actions):
                             if pacer is not None:
                                 pacer.check_active(number, "action_admission")
-                            action_id = f"world-decision:{number}:{slot}"
+                            action_id = f"world-decision:{decision_round}:{slot}"
                             order_id = "entrant:" + action.order_id
                             if isinstance(action, Submit):
                                 receipt = manager.submit_order(
@@ -666,14 +790,6 @@ def run_economic_trial(
                             totals["entrant_accepted"] += int(receipt.accepted)
                             totals["entrant_fills_on_actions"] += len(receipt.trades)
                             prior.append(_public_receipt(receipt))
-                        window_evidence: dict[str, Any] = {
-                            "round": number,
-                            "public_window_sha256": sha256(_canonical(asdict(public))).hexdigest(),
-                            "background": asdict(background),
-                            "public_sentiment_bps": public_sentiment,
-                        }
-                        if formal_tick_offset:
-                            window_evidence["logical_tick"] = absolute_tick
                         if public_statements_http:
                             window_evidence["financial_statement_release_sha256"] = request[
                                 "public_information_http"
@@ -686,6 +802,7 @@ def run_economic_trial(
                         if pacer is not None:
                             pacer.complete(number)
                         latencies.append((time.perf_counter() - before) * 1000)
+                        completed_decisions += 1
                     if pacer is not None:
                         require_idle_transaction(manager)
                         pacer.finish()
@@ -721,10 +838,19 @@ def run_economic_trial(
                         db, RUN_ID, expected_head=head,
                         check_budget=lambda: _check_budget(root, construction_started, budget),
                     ))
+                replay_world = world
+                if isinstance(world, NetworkWorld):
+                    replay_sha, replay_world = verify_network_ledger(
+                        world, root / "private-network-ledger.jsonl",
+                    )
+                    if replay_sha != network_sha:
+                        raise RuntimeError("independent network ledger commitment differs")
+                    network_recovery_verified = True
                 if _replay(
-                    db, world, maker_depth_multiplier, totals, liquidity_profile,
+                    db, replay_world, maker_depth_multiplier, totals, liquidity_profile,
                     history_mode=history_mode,
                     expected_history=history_report if formal_tick_offset else None,
+                    expected_market_tape_sha256=quote_digest.hexdigest() if intraday else None,
                 ) != (fingerprint, scores, evaluation_error, liquidation):
                     raise RuntimeError("economic trial independent replay differs")
                 if formal_tick_offset:
@@ -732,7 +858,11 @@ def run_economic_trial(
                     history_report["recovery_verified"] = True
                 if public_statements_http:
                     assert information_host is not None
-                    verify_statements = FinancialStatementProjector(world)
+                    verify_statements = (
+                        NetworkStatementProjector(replay_world)
+                        if isinstance(replay_world, NetworkWorld)
+                        else FinancialStatementProjector(replay_world)
+                    )
                     digest = sha256()
                     count = 0
                     for public in (*world.history, *world.trading):
@@ -767,6 +897,13 @@ def run_economic_trial(
         _check_budget(root, construction_started, budget)
         report = {
             "protocol": PROTOCOL, "status": "completed", "storage_engine": "v14-lab",
+            **({
+                "world_model": NETWORK_MODEL,
+                "network_accounting": {
+                    **world.summary, "ledger_sha256": network_sha,
+                    "independent_recovery_verified": network_recovery_verified,
+                },
+            } if isinstance(world, NetworkWorld) else {}),
             "scenario": config.scenario, "companies": config.firms,
             "background_traders": config.background_traders,
             "background_group_traders": background_group_traders,
@@ -774,7 +911,7 @@ def run_economic_trial(
             "maker_policy": maker_policy,
             "liquidity_profile": liquidity_profile,
             "background_uses_public_sentiment": enable_public_sentiment,
-            "trade_days": config.trading_days, "decision_windows": len(latencies),
+            "trade_days": config.trading_days, "decision_windows": completed_decisions,
             "history_basis": (
                 "120 continuous predecessor exchange days, matched OHLCV; no account reset"
                 if formal_tick_offset else
@@ -805,12 +942,15 @@ def run_economic_trial(
             "observed_resource_budget": asdict(budget),
             **totals,
         }
+        if intraday:
+            report["market_windows"] = len(latencies)
+            report["market_quote_tape_sha256"] = quote_digest.hexdigest()
         if isinstance(decide, HTTPDecisionBridge):
             # Market completion and independent retained replay are verified;
             # keep the listener open for negotiated terminal acknowledgement.
             terminal_started = time.perf_counter()
             report["http_terminal_acknowledged"] = decide.finish(
-                len(latencies),
+                completed_decisions,
                 check_ack_budget=lambda required: _check_terminal_ack_budget(
                     root, construction_started, budget, required,
                 ),
@@ -823,7 +963,10 @@ def run_economic_trial(
     except BaseException as exc:
         failure = {
             "status": "failed", "error_type": type(exc).__name__,
-            "completed_windows": len(latencies), "totals": totals,
+            "completed_windows": completed_decisions if intraday else len(latencies),
+            **({"completed_market_windows": len(latencies),
+                "completed_decisions": completed_decisions} if intraday else {}),
+            "totals": totals,
             "wall_seconds": time.perf_counter() - construction_started,
             "resource_samples": profiler.report(), "observed_resource_budget": asdict(budget),
             "timing": timing_evidence(),
@@ -876,6 +1019,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--profile", choices=("phase4", "standard", "pressure", "extreme"),
                         default="phase4")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--world-model", choices=(DEFAULT_WORLD_MODEL, NETWORK_MODEL),
+                        default=DEFAULT_WORLD_MODEL)
     transport = parser.add_mutually_exclusive_group()
     transport.add_argument("--entrant-command", help="trusted command as a JSON string array")
     transport.add_argument("--http-entrant-session", type=Path,
@@ -884,7 +1029,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--decision-timeout", type=float,
                         help="whole external decision deadline in seconds")
     parser.add_argument("--timing-mode", choices=(
-        "fast-forward", "paced-standard", "paced-accelerated", "budgeted",
+        "fast-forward", "paced-standard", "paced-accelerated", "paced-intraday", "budgeted",
     ), default="fast-forward")
     parser.add_argument("--background-group-traders", type=int, default=16, choices=range(1, 65))
     parser.add_argument("--maker-depth-multiplier", type=int, default=1, choices=range(1, 17))
@@ -912,9 +1057,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     config = WorldConfig(
         args.seed, args.scenario, firms=companies, background_traders=background,
         trading_days=days, real_seconds=days * 120,
+        windows_per_day=24 if args.timing_mode == "paced-intraday" else 6,
     )
     try:
         timing = TrialTiming(args.timing_mode, args.decision_timeout)
+        if timing.mode == "paced-intraday" and (
+            not args.public_info_http or args.profile not in ("phase4", "standard")
+        ):
+            raise ValueError("intraday mode requires --public-info-http and phase4 or standard")
         nominal = timing.nominal_formal_seconds(config.trading_days * config.windows_per_day)
         default_wall = 900
         if nominal is not None:
@@ -944,6 +1094,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             public_information_http=args.public_info_http,
             public_statements_http=args.public_statements_http,
             http_ready_timeout=args.http_ready_timeout,
+            world_model=args.world_model,
         )
 
     if args.http_entrant_session is not None:

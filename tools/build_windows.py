@@ -96,6 +96,7 @@ def build(output: Path, offline: bool) -> None:
                 "entrant_a.py", "entrant_b.py", "economic_value.py", "economic_execution_probe.py",
                 "economic_baseline.py",
                 "economic_information_probe.py",
+                "economic_intraday_probe.py",
                 "economic_http_entrant.py",
             ):
                 archive.write(ROOT / "examples/entrants" / name, f"entrants/{name}")

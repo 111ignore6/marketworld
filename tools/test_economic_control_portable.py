@@ -21,6 +21,9 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 SESSION_NAME = "operator-session.private.json"
+NETWORK_LEDGER = "world/private-network-ledger.jsonl"
+NETWORK_MODEL = "economic-network-accounting-v2"
+NETWORK_STATEMENT = "marketworld-network-financial-statement-v2"
 TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
 
 
@@ -147,7 +150,7 @@ class WorkerWatch:
         require(not self.alive(), "economic worker tree cleanup not verified")
 
 
-def verify_result(report, score, before, after, statements):
+def verify_result(report, score, before, after, statements, network=False):
     require(before == after == score["database_sha256"], "database changed during replay")
     require(report["status"] == "completed" and report["recovery_verified"] is True,
             "worker did not complete with recovery proof")
@@ -181,7 +184,27 @@ def verify_result(report, score, before, after, statements):
         require(information["published_financial_statements"] > 0
                 and len(information["financial_statement_release_sha256"]) == 64,
                 "financial disclosure release missing")
+    if network:
+        require(report.get("world_model") == score.get("world_model") == NETWORK_MODEL,
+                "typed network world differs")
+        accounting = score.get("network_accounting")
+        require(accounting == report.get("network_accounting")
+                and accounting["independent_recovery_verified"] is True,
+                "typed network independent accounting differs")
+        require(accounting["initial_money_minor"] == accounting["final_money_minor"]
+                and accounting["intercompany_paid_minor"] > 0
+                and accounting["final_paid_minor"] > 0 and accounting["service_paid_minor"] > 0,
+                "typed network actual settlement missing")
+        if statements:
+            require(information.get("financial_statement_version") == NETWORK_STATEMENT
+                    and information["published_financial_statements"] == 148 * 12,
+                    "typed network statement version/coverage differs")
+    else:
+        require("world_model" not in score and "network_accounting" not in score,
+                "v1 evaluation wire changed")
     return {
+        **({"world_model": NETWORK_MODEL, "network_accounting": accounting,
+            "state_fingerprint": score["state_fingerprint"]} if network else {}),
         "decision_windows": 180,
         "entrant_accepted": report["entrant_accepted"],
         "entrant_fills_on_actions": report["entrant_fills_on_actions"],
@@ -203,6 +226,7 @@ def main():
     mode.add_argument("--source", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--no-statements", action="store_true")
+    parser.add_argument("--network-accounting", action="store_true")
     args = parser.parse_args()
     portable = args.app is not None
     app = (args.app or args.source).resolve(strict=True)
@@ -282,6 +306,9 @@ def main():
             }}
             require(api("/control/runs/economic", payload, auth="")[0] == 401,
                     "unauthenticated typed registration exposed")
+            if args.network_accounting:
+                payload["settings"]["world_model"] = NETWORK_MODEL
+                payload["settings"]["scenario"] = "supply_crisis"
             code, _, run = api("/control/runs/economic", payload)
             require(code == 201, "typed registration rejected")
             rid = run["run_id"]
@@ -323,6 +350,11 @@ def main():
                     "active handoff enumerated")
             require(api(route + "/artifacts/" + SESSION_NAME)[0] == 404,
                     "active handoff downloadable")
+            if args.network_accounting:
+                require(all(item["path"] != NETWORK_LEDGER for item in manifest["artifacts"]),
+                        "private network truth enumerated")
+                require(api(route + "/artifacts/" + NETWORK_LEDGER)[0] == 404,
+                        "private network truth downloadable")
             session.write_text(json.dumps(handoff), encoding="utf-8")
             stage = "external HTTP entrant"
             entrant = subprocess.Popen(
@@ -353,12 +385,35 @@ def main():
             require(api(route + "/evaluation")[0] == 409, "legacy evaluator accepted typed trial")
             evidence = verify_result(
                 report, score, before, digest(database), not args.no_statements,
+                args.network_accounting,
             )
             code, _, manifest = api(route + "/artifacts", {})
             require(code == 201, "terminal artifact collection failed")
             paths = {item["path"] for item in manifest["artifacts"]}
             require("world/report.json" in paths and "world/market.sqlite3" in paths
                     and SESSION_NAME not in paths, "terminal artifact contract differs")
+            if args.network_accounting:
+                require(NETWORK_LEDGER not in paths, "terminal private network ledger enumerated")
+                require(api(route + "/artifacts/" + NETWORK_LEDGER)[0] == 404,
+                        "terminal private network ledger downloadable")
+                ledger = workspace / NETWORK_LEDGER
+                expected_ledger = score["network_accounting"]["ledger_sha256"]
+                require(digest(ledger) == expected_ledger,
+                        "typed independent ledger digest differs")
+                # The test owns this completed private fixture. A corrupt raw
+                # ledger must fail through the actual typed evaluator, not
+                # fall back to the worker's claimed result.
+                original_size = ledger.stat().st_size
+                try:
+                    with ledger.open("ab") as stream:
+                        stream.write(b"{}\n")
+                    require(api(route + "/economic-evaluation", timeout=180)[0] == 400,
+                            "typed evaluation accepted corrupted private ledger")
+                finally:
+                    with ledger.open("r+b") as stream:
+                        stream.truncate(original_size)
+                require(digest(ledger) == expected_ledger, "private ledger restore differs")
+                evidence["private_ledger_tamper_rejected"] = True
             stage = "ordinary host shutdown"
             host.send_signal(signal.CTRL_BREAK_EVENT if portable else signal.SIGINT)
             host.wait(timeout=25)

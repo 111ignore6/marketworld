@@ -68,6 +68,16 @@ def test_reject_rehashed_but_structurally_invalid_plan(tmp_path, change):
         load_matrix_plan(path, digest)
 
 
+def test_original_matrix_rejects_rehashed_intraday_cadence(tmp_path):
+    path, contents, _ = _plan(tmp_path)
+    for row in contents["trials"]:
+        row["world_config"]["windows_per_day"] = 24
+    digest = _rehash(contents)
+    _save(path, contents)
+    with pytest.raises(ValueError, match="original six-window cadence"):
+        load_matrix_plan(path, digest)
+
+
 def test_expected_digest_selection_budget_and_no_overwrite(tmp_path, monkeypatch):
     path, contents, plan = _plan(tmp_path)
     with pytest.raises(ValueError, match="commitment"):

@@ -339,3 +339,34 @@ calls. [Retained startup failure](economic-native-compact-startup-failure-2026-1
 No end-to-end performance measured; a separate harness correction uses
 short private workspaces, FULL/DELETE preflight and deterministic in-process
 orders, retaining exact output/independent recovery and unchanged budget.
+
+### Native encoder and full-durability grouping measured separately
+
+The corrected [native Windows compact pair](https://github.com/111ignore6/marketworld/actions/runs/52114812643)
+completed 58,441 actual actions per arm, 180 fills, and independent semantic
+recovery. The 24 actual blocks (26,920 rows) produced identical 4,873,466
+bytes. Native encoding wall was 0.087676s versus Python 0.192592s (2.20x);
+seal/replay wall 15.393s versus 19.647s. Whole-run wall increased
+168.241s to 177.659s, so the codec is a targeted optional experiment, not
+a whole-engine speedup. [Evidence](economic-native-compact-success-2026-12-27.json).
+
+The [100/1000 full-durability grouping screen](https://github.com/111ignore6/marketworld/actions/runs/52113454971)
+completed both 60-window arms, 97,193 actions and 17,551 fills, with identical
+35,205,120 B databases and strict semantic parity/recovery. Commits fell
+2,082 to 755; matching wall 244.307s to 224.610s. Larger groups did not relax
+FULL/DELETE. Combined 360-window and million-action acceptance remain open.
+[Evidence](economic-large-groups-native-2026-12-27.json).
+
+### Network accounting v2 and intraday integration
+
+The [separate native v2 acceptance](https://github.com/111ignore6/marketworld/actions/runs/52113966181)
+completed the 20/100 continuous supply-crisis world, 58,725 durable actions,
+180 entrant fills, 2,960 statements and 150 accounting days. Money conservation
+was exact and independent recovery passed. The separate actual packaged
+12/50 control run recorded 31,729 actions, 282 fills and 1,776 statements,
+and rejected private-ledger tampering. [Standard evidence](economic-network-v2-standard-windows-2026-12-27.json)
+and [typed evidence](economic-network-v2-typed-windows-2026-12-27.json).
+The unified optional v2 + 5-second tape test completed 720 tape windows and
+180 external HTTP decisions on a deterministic injected clock, with independent
+replay and exact accounting checks. It is not native real-hour evidence.
+Existing v1 defaults and original 175-arm matrix remain unchanged.

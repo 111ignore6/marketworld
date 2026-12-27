@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, Protocol
 
 from marketworld.scenarios.economic_world import (
     Balance,
@@ -173,8 +173,24 @@ def _balance(firm: Firm, balance: Balance) -> PublicBalanceSheet:
     )
 
 
+class ReleasedStatement(Protocol):
+    """Version-specific statement validated before it enters public catalog."""
+
+    @property
+    def symbol(self) -> str: ...
+    @property
+    def effective_day(self) -> int: ...
+    @property
+    def published_day(self) -> int: ...
+    @property
+    def version(self) -> str: ...
+
+    def validate_for(self, disclosure: Disclosure) -> None: ...
+    def public_data(self) -> dict[str, Any]: ...
+
+
 def statement_release_bytes(
-    public: PublicWindow, statements: Sequence[PublicFinancialStatement],
+    public: PublicWindow, statements: Sequence[ReleasedStatement],
 ) -> bytes:
     """Canonical public statement cohort, bound to its actual release window."""
     return json.dumps({

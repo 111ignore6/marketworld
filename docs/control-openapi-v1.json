@@ -371,6 +371,17 @@
             "title": "Database Sha256",
             "type": "string"
           },
+          "decision_windows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Windows"
+          },
           "evaluation_error": {
             "anyOf": [
               {
@@ -390,6 +401,38 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/EvaluationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "market_quote_tape_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Quote Tape Sha256"
+          },
+          "market_windows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Windows"
+          },
+          "network_accounting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NetworkAccountingEvaluation"
               },
               {
                 "type": "null"
@@ -432,6 +475,18 @@
             "additionalProperties": true,
             "title": "Worker Reported Timing",
             "type": "object"
+          },
+          "world_model": {
+            "anyOf": [
+              {
+                "const": "economic-network-accounting-v2",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "World Model"
           }
         },
         "required": [
@@ -641,9 +696,19 @@
               "fast-forward",
               "paced-standard",
               "paced-accelerated",
+              "paced-intraday",
               "budgeted"
             ],
             "title": "Timing Mode",
+            "type": "string"
+          },
+          "world_model": {
+            "default": "economic-world-v1",
+            "enum": [
+              "economic-world-v1",
+              "economic-network-accounting-v2"
+            ],
+            "title": "World Model",
             "type": "string"
           }
         },
@@ -968,6 +1033,243 @@
         "title": "InstrumentLiquidation",
         "type": "object"
       },
+      "LiveMarketView": {
+        "additionalProperties": false,
+        "description": "Bounded last public cohort, not a substitute for independent evaluation.",
+        "properties": {
+          "decision_windows": {
+            "title": "Decision Windows",
+            "type": "integer"
+          },
+          "latest_window": {
+            "title": "Latest Window",
+            "type": "integer"
+          },
+          "market_period_seconds": {
+            "title": "Market Period Seconds",
+            "type": "integer"
+          },
+          "market_windows": {
+            "title": "Market Windows",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_state": {
+            "title": "Run State",
+            "type": "string"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveMarketWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verified_completed_artifact": {
+            "title": "Verified Completed Artifact",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_state",
+          "market_windows",
+          "decision_windows",
+          "market_period_seconds",
+          "latest_window",
+          "verified_completed_artifact",
+          "snapshot"
+        ],
+        "title": "LiveMarketView",
+        "type": "object"
+      },
+      "LiveMarketWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "logical_tick": {
+            "maximum": 840.0,
+            "minimum": 1.0,
+            "title": "Logical Tick",
+            "type": "integer"
+          },
+          "market_revision": {
+            "minimum": 0.0,
+            "title": "Market Revision",
+            "type": "integer"
+          },
+          "market_window": {
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Market Window",
+            "type": "integer"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/LiveQuote"
+            },
+            "maxItems": 20,
+            "minItems": 5,
+            "title": "Quotes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "market_window",
+          "logical_tick",
+          "market_revision",
+          "quotes"
+        ],
+        "title": "LiveMarketWindow",
+        "type": "object"
+      },
+      "LiveQuote": {
+        "additionalProperties": false,
+        "description": "Public instrument state only; reject additional or private fields.",
+        "properties": {
+          "best_ask": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Ask"
+          },
+          "best_bid": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Bid"
+          },
+          "cumulative_turnover_minor": {
+            "title": "Cumulative Turnover Minor",
+            "type": "integer"
+          },
+          "cumulative_volume": {
+            "title": "Cumulative Volume",
+            "type": "integer"
+          },
+          "halt_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Halt Reason"
+          },
+          "high_price_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High Price Ticks"
+          },
+          "instrument_id": {
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "last_price_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Price Ticks"
+          },
+          "last_trade_tick": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Trade Tick"
+          },
+          "low_price_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Price Ticks"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "open_price_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Price Ticks"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "trading_halted": {
+            "title": "Trading Halted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "name",
+          "revision",
+          "best_bid",
+          "best_ask",
+          "last_price_ticks",
+          "open_price_ticks",
+          "high_price_ticks",
+          "low_price_ticks",
+          "cumulative_volume",
+          "cumulative_turnover_minor",
+          "last_trade_tick",
+          "trading_halted",
+          "halt_reason"
+        ],
+        "title": "LiveQuote",
+        "type": "object"
+      },
       "MetricRank": {
         "properties": {
           "entrant_id": {
@@ -1067,6 +1369,87 @@
           "sample_stddev"
         ],
         "title": "MetricSummary",
+        "type": "object"
+      },
+      "NetworkAccountingEvaluation": {
+        "additionalProperties": false,
+        "description": "Recomputed aggregate only, never raw firm rows, seed, or credentials.",
+        "properties": {
+          "closing_external_cash_minor": {
+            "title": "Closing External Cash Minor",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "final_consumed_units": {
+            "title": "Final Consumed Units",
+            "type": "integer"
+          },
+          "final_money_minor": {
+            "title": "Final Money Minor",
+            "type": "integer"
+          },
+          "final_paid_minor": {
+            "title": "Final Paid Minor",
+            "type": "integer"
+          },
+          "firms": {
+            "title": "Firms",
+            "type": "integer"
+          },
+          "independent_recovery_verified": {
+            "const": true,
+            "title": "Independent Recovery Verified",
+            "type": "boolean"
+          },
+          "initial_money_minor": {
+            "title": "Initial Money Minor",
+            "type": "integer"
+          },
+          "intercompany_paid_minor": {
+            "title": "Intercompany Paid Minor",
+            "type": "integer"
+          },
+          "internal_shipped_units": {
+            "title": "Internal Shipped Units",
+            "type": "integer"
+          },
+          "ledger_sha256": {
+            "title": "Ledger Sha256",
+            "type": "string"
+          },
+          "opening_external_cash_minor": {
+            "title": "Opening External Cash Minor",
+            "type": "integer"
+          },
+          "produced_units": {
+            "title": "Produced Units",
+            "type": "integer"
+          },
+          "service_paid_minor": {
+            "title": "Service Paid Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "firms",
+          "initial_money_minor",
+          "final_money_minor",
+          "opening_external_cash_minor",
+          "closing_external_cash_minor",
+          "intercompany_paid_minor",
+          "final_paid_minor",
+          "service_paid_minor",
+          "internal_shipped_units",
+          "final_consumed_units",
+          "produced_units",
+          "ledger_sha256",
+          "independent_recovery_verified"
+        ],
+        "title": "NetworkAccountingEvaluation",
         "type": "object"
       },
       "PairedComparison": {
@@ -2459,6 +2842,65 @@
           }
         ],
         "summary": "Independently verify formal economic score",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-market": {
+      "get": {
+        "operationId": "get_economic_market_control_runs__run_id__economic_market_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after_window",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 720,
+              "minimum": 0,
+              "title": "After Window",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveMarketView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read latest complete public market quote cohort",
         "tags": [
           "control"
         ]

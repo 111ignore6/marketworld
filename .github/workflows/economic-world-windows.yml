@@ -36,6 +36,12 @@ jobs:
           $controlOutput = Join-Path $env:RUNNER_TEMP 'MarketWorld economic control acceptance'
           & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_control_portable.py --app $app --output $controlOutput
           if ($LASTEXITCODE) { throw 'Typed control host and external participant acceptance failed' }
+          $networkOutput = Join-Path $env:RUNNER_TEMP 'MarketWorld network acceptance'
+          & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $networkOutput --profile standard --scenario supply_crisis --history-mode continuous-v1 --entrant information-probe --liquidity-profile notional-v1 --world-model economic-network-accounting-v2 --background-group-traders 64
+          if ($LASTEXITCODE) { throw 'Network accounting original-scale acceptance failed' }
+          $networkControlOutput = Join-Path $env:RUNNER_TEMP 'MarketWorld network control acceptance'
+          & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_control_portable.py --app $app --output $networkControlOutput --network-accounting
+          if ($LASTEXITCODE) { throw 'Typed network accounting host acceptance failed' }
           $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -LiteralPath "$archive.sha256" -Value "$hash  MarketWorld.zip" -Encoding ascii
       - name: Retain public acceptance summary
@@ -47,6 +53,8 @@ jobs:
             ${{ runner.temp }}/MarketWorld history acceptance/acceptance.json
             ${{ runner.temp }}/MarketWorld matrix acceptance/acceptance.json
             ${{ runner.temp }}/MarketWorld economic control acceptance/acceptance.json
+            ${{ runner.temp }}/MarketWorld network acceptance/acceptance.json
+            ${{ runner.temp }}/MarketWorld network control acceptance/acceptance.json
           if-no-files-found: error
           retention-days: 7
       - name: Retain exact tested economic Windows package

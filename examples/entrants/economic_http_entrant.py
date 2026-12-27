@@ -72,6 +72,8 @@ def main() -> None:
     parser.add_argument("--strategy", default="equal-weight")
     parser.add_argument("--policy-seed", type=int, default=123)
     parser.add_argument("--check-information", action="store_true")
+    parser.add_argument("--check-intraday", action="store_true",
+                        help="verify intervening actual market quote cohorts")
     parser.add_argument("--idle-timeout", type=float, default=120.0)
     args = parser.parse_args()
     baseline_class = runpy.run_path(
@@ -81,6 +83,13 @@ def main() -> None:
     verify_information = runpy.run_path(
         str(Path(__file__).with_name("economic_information_probe.py")),
     )["verify_information"]
+    quote_probe = None
+    if args.check_intraday:
+        quote_probe = runpy.run_path(
+            str(Path(__file__).with_name("economic_intraday_probe.py")),
+        )["verify_quote_cohorts"]
+    previous_cursor = 0
+    previous_tick = None
     session = json.loads(args.session.read_text(encoding="utf-8"))
     base_url = session["url"]
     base = urlsplit(base_url)
@@ -117,9 +126,12 @@ def main() -> None:
             return
         if request["round"] != completed + 1:
             raise RuntimeError("nonsequential HTTP decision request")
-        if args.check_information:
+        if args.check_information or args.check_intraday:
             _PHASE = "information"
             verify_information(request)
+        if quote_probe is not None:
+            _PHASE = "intraday"
+            previous_cursor, previous_tick = quote_probe(request, previous_cursor, previous_tick)
         decision = baseline.decide(request)
         payload = json.dumps(decision, allow_nan=False).encode()
         _PHASE = "decision"

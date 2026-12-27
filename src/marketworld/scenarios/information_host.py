@@ -12,10 +12,11 @@ from typing import Any
 
 import uvicorn
 
+from marketworld.market.market import MarketSnapshot
 from marketworld.scenarios.economic_world import PublicWindow
 from marketworld.scenarios.financial_statements import (
     STATEMENT_VERSION,
-    PublicFinancialStatement,
+    ReleasedStatement,
     statement_release_bytes,
 )
 from marketworld.scenarios.information_api import create_information_app
@@ -32,12 +33,17 @@ class InformationHost:
     def __init__(
         self, profiles: Sequence[PublicCompany], history: Sequence[PublicWindow],
         traded_bars: Sequence[Mapping[str, Any]] | None = None,
-        *, continuous_history: bool = False,
+        *, continuous_history: bool = False, windows_per_day: int = 6,
         statement_provider: (
-            Callable[[PublicWindow], Sequence[PublicFinancialStatement]] | None
+            Callable[[PublicWindow], Sequence[ReleasedStatement]] | None
         ) = None,
+        statement_version: str = STATEMENT_VERSION,
     ) -> None:
-        self.catalog = PublicInformationCatalog(profiles, continuous_history=continuous_history)
+        self.catalog = PublicInformationCatalog(
+            profiles, continuous_history=continuous_history, statement_version=statement_version,
+            windows_per_day=windows_per_day,
+        )
+        self._statement_version = statement_version
         self.token = token_urlsafe(32)
         bars: dict[int, list[TradedBar]] = {}
         for row in traded_bars or ():
@@ -113,12 +119,17 @@ class InformationHost:
             raise RuntimeError("loopback information service failed to stop")
         self.url = None
 
-    def release(self, public: PublicWindow) -> dict[str, Any]:
+    def release(
+        self, public: PublicWindow, *, market_quotes: Sequence[MarketSnapshot] = (),
+        market_tick: int | None = None,
+    ) -> dict[str, Any]:
         if self.url is None or not self._server.started:
             raise RuntimeError("information service is not active")
         provider = self._statement_provider
         statements = () if provider is None else provider(public)
-        self._head = self.catalog.release(public, statements=statements)
+        self._head = self.catalog.release(
+            public, statements=statements, market_quotes=market_quotes, market_tick=market_tick,
+        )
         self._statement_count += len(statements)
         self._published += 1
         metadata: dict[str, Any] = {
@@ -126,7 +137,7 @@ class InformationHost:
             "through": self._head,
         }
         if provider is not None:
-            metadata["financial_statement_version"] = STATEMENT_VERSION
+            metadata["financial_statement_version"] = self._statement_version
             payload = statement_release_bytes(public, statements)
             self._statement_digest.update(payload)
             self._last_statement_sha256 = sha256(payload).hexdigest()
@@ -139,6 +150,8 @@ class InformationHost:
             "published_windows": self._published, "published_records": self._head,
         }
         if self._statement_provider is not None:
+            if self._statement_version != STATEMENT_VERSION:
+                result["financial_statement_version"] = self._statement_version
             result["published_financial_statements"] = self._statement_count
             result["financial_statement_release_sha256"] = self._statement_digest.hexdigest()
         return result

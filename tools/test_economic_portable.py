@@ -17,6 +17,13 @@ def main() -> None:
     parser.add_argument("--app", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--profile", choices=("phase4", "standard"), default="standard")
+    parser.add_argument("--world-model", choices=(
+        "economic-world-v1", "economic-network-accounting-v2",
+    ), default="economic-world-v1")
+    parser.add_argument("--scenario", choices=(
+        "normal", "speculation", "supply_crisis", "information_noise", "transition",
+    ), default="information_noise")
+    parser.add_argument("--background-group-traders", type=int, choices=range(1, 65), default=16)
     parser.add_argument("--history-mode", choices=("reference", "traded-v1", "continuous-v1"),
                         default="reference")
     parser.add_argument("--entrant", choices=(
@@ -25,6 +32,9 @@ def main() -> None:
                         default="probe")
     parser.add_argument("--liquidity-profile", choices=("legacy", "notional-v1"), default="legacy")
     args = parser.parse_args()
+    network = args.world_model == "economic-network-accounting-v2"
+    if network and args.entrant not in ("information-probe", "http-equal-weight"):
+        parser.error("network acceptance requires independent statement probe")
     if os.name != "nt":
         raise SystemExit("This test requires the extracted Windows package on Windows")
     app = args.app.resolve(strict=True)
@@ -63,8 +73,9 @@ def main() -> None:
     # Direct bundled module invocation gives JSON argv without CMD re-parsing.
     trial_args = [
         str(runtime), "-IB", "-X", "utf8", "-m", "marketworld.scenarios.economic_trial",
-        "--output", str(world), "--profile", args.profile, "--scenario", "information_noise",
-        "--seed", "42", "--background-group-traders", "16", "--maker-depth-multiplier",
+        "--output", str(world), "--profile", args.profile, "--scenario", args.scenario,
+        "--seed", "42", "--background-group-traders", str(args.background_group_traders),
+        "--maker-depth-multiplier",
         "1" if args.liquidity_profile == "notional-v1" else "4",
         "--maker-policy", "inventory-v1", "--range-codec", "zstd-9",
         "--liquidity-profile", args.liquidity_profile,
@@ -73,6 +84,8 @@ def main() -> None:
         "--max-rss-mib", "1024", "--max-workspace-mib", "1024",
         *information_flags,
     ]
+    if network:
+        trial_args += ["--world-model", args.world_model]
     if args.entrant == "http-equal-weight":
         session = output / "operator-session.private.json"
         trial_args += [
@@ -199,6 +212,51 @@ def main() -> None:
         "public_information_http", "timing",
         "recovery_verified",
     )}
+    if network:
+        from hashlib import file_digest
+
+        assert report["world_model"] == args.world_model
+        assert report["public_information_http"]["financial_statement_version"] == (
+            "marketworld-network-financial-statement-v2"
+        )
+        assert (report["public_information_http"]["published_financial_statements"]
+                == 148 * companies)
+        network_summary = report["network_accounting"]
+        assert network_summary["independent_recovery_verified"] is True
+        assert network_summary["initial_money_minor"] == network_summary["final_money_minor"]
+        assert network_summary["intercompany_paid_minor"] > 0
+        assert network_summary["final_paid_minor"] > 0 and network_summary["service_paid_minor"] > 0
+        ledger = world / "private-network-ledger.jsonl"
+        with ledger.open("rb") as stream:
+            ledger_digest = file_digest(stream, "sha256").hexdigest()
+        assert ledger_digest == network_summary["ledger_sha256"]
+        # Independent packaged fresh process regenerates and compares all
+        # retained private rows. Never echo raw child stdout or stderr.
+        proof_script = (
+            "import json,sys;from pathlib import Path;"
+            "from marketworld.scenarios.economic_world import WorldConfig;"
+            "from marketworld.scenarios.network_world import "
+            "generate_network_world,verify_network_ledger;"
+            "root=Path(sys.argv[1]);"
+            "w=generate_network_world(WorldConfig(**json.loads((root/'world-config.json').read_text(encoding='utf-8'))));"
+            "d,r=verify_network_ledger(w,root/'private-network-ledger.jsonl');"
+            "print(json.dumps(dict(r.summary,ledger_sha256=d,independent_recovery_verified=True)))"
+        )
+        proof = subprocess.run(
+            [str(runtime), "-IB", "-X", "utf8", "-c", proof_script, str(world)],
+            env=env, capture_output=True, text=True, encoding="utf-8", timeout=60,
+        )
+        if proof.returncode or json.loads(proof.stdout) != network_summary:
+            raise RuntimeError("independent packaged network ledger replay differs")
+        with ledger.open("rb") as stream:
+            assert file_digest(stream, "sha256").hexdigest() == ledger_digest
+        with database.open("rb") as stream:
+            assert file_digest(stream, "sha256").hexdigest() == digest
+        public["world_model"] = args.world_model
+        public["network_accounting"] = network_summary
+        public["state_fingerprint"] = report["state_fingerprint"]
+        public["formal_observation_count"] = report["independent_metrics"]["observation_count"]
+        public["independent_packaged_network_replay"] = True
     public["database_sha256"] = digest
     public["entrant"] = args.entrant
     liquidation = report["terminal_liquidation"]

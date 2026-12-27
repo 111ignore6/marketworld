@@ -140,6 +140,7 @@ for offline frontend type generation; regenerate it on route changes.
 | `GET /{id}`, `GET /{id}/resources` | Poll active state and sample-based resources |
 | `GET /{id}/events` | Read bounded registry events |
 | `GET /{id}/economic-session` | Active scoped no-store participant handoff, not operator token |
+| `GET /{id}/economic-market` | Optional intraday latest public quote cohort; bounded cursor, no-store |
 | `POST /{id}/actions` | Guarded lifecycle action; economic pause/resume deliberately rejected |
 | `GET /{id}/economic-evaluation` | Read independently replayed formal-only result; only terminal completed runs |
 | `GET /{id}/batch-status`, `/batch-evaluation` | Batch progress and verified independent completed scores |

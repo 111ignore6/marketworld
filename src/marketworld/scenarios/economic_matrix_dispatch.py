@@ -220,6 +220,8 @@ def load_matrix_plan(
                     raise ValueError("invalid world config") from None
                 if _canonical(asdict(config)) != _canonical(cfg) or config.scenario != scenario:
                     raise ValueError("world config differs")
+                if config.windows_per_day != 6:
+                    raise ValueError("v1-v3 baseline plans require original six-window cadence")
                 for field in (
                     "seed", "firms", "background_traders", "history_days", "trading_days",
                     "windows_per_day", "initial_participant_cash_minor", "fee_bps", "real_seconds",

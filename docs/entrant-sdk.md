@@ -60,3 +60,13 @@ The token is held in the client process and sent only in the `Authorization` hea
 The API contract is versioned as `1.1` at `GET /api/v1/protocol`; the service OpenAPI document remains available at `/openapi.json`. Demo reports and database/evidence bundles are operator-private and include complete scenario inputs and market evidence; do not distribute them to entrants. This SDK is a reference implementation for the development branch. Public leaderboard readiness still depends on cross-platform process isolation, fair experiment scheduling, and full storage/service certification.
 
 Install from a repository checkout with `python -m pip install .`. The JSONL process interface remains separately documented in the [scenario guide](scenario-events.md) and `examples/decision_client.py`.
+
+For explicit intraday mode, `round` remains the consecutive decision number
+(1..180), while `market_window` identifies the actual market position
+(1, 5, …, 717). Timing metadata distinguishes the five-second market window
+period, decision stride four and 20-second decision period. The independent
+HTTP terminal acknowledgement covers completed **decisions**, not all 720
+market windows. `--check-intraday` on the bundled sample HTTP entrant
+additionally checks intervening released market quote cohorts through its
+scoped information credential. Original six-window requests and responses
+do not acquire these intraday-only fields.
