@@ -370,3 +370,29 @@ The unified optional v2 + 5-second tape test completed 720 tape windows and
 180 external HTTP decisions on a deterministic injected clock, with independent
 replay and exact accounting checks. It is not native real-hour evidence.
 Existing v1 defaults and original 175-arm matrix remain unchanged.
+
+### Original 360-window extreme completed; million-action target not yet met
+
+The [combined native Windows run](https://github.com/111ignore6/marketworld/actions/runs/52115545457)
+completed the original 100-company, 1,000-background, 360-window supply crisis
+with external entrant, fixed 900s and 1 GiB RSS/workspace maximum. There were
+637,253 actual durable submit/cancel actions and independent recovery;
+all 359 scheduled automatic checkpoints and the terminal checkpoint committed,
+with FULL/DELETE durability, no skip. Wall 512.446s; retained DB 38,252,544 B,
+sampled peak workspace 453,893,886 B and RSS 208,109,568 B.
+[Public evidence](economic-combined-extreme-native-2026-12-27.json).
+This passes the original extreme workload, not the separate million-action
+target. No extrapolation to one million is accepted. Independent replay
+is approximately 251s total, so it is now a substantial optimization target.
+
+### Native batch absence query proof, strictly component scope
+
+The [Windows locator screen](https://github.com/111ignore6/marketworld/actions/runs/52115667521)
+used a real sealed standard continuous source (58,441 durable submit/cancel
+actions, independently recovered, unchanged after query). Across five rotated
+repetitions of 4,096 actual negative queries, median reference Python wall
+0.276244s, Python bulk 0.267670s and native Rust 0.058492s (4.72x versus
+reference). 128 mixed queries were effectively unchanged, as exact positive
+recovery still costs decode/lookup. All answers exactly matched and the real
+native implementation was invoked. [Public evidence](economic-native-locator-2026-12-27.json).
+Native locator remains opt-in; no complete-engine performance claim.
