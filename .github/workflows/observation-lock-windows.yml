@@ -1,0 +1,27 @@
+name: Windows request observation lock regression
+on:
+  push:
+    branches: ["experiment/request-observation-lock"]
+permissions:
+  contents: read
+jobs:
+  lock-regression:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Exercise complete request-observation and API regressions
+        run: python -m pytest -q tests/test_request_observations.py tests/test_api.py
+      - name: Repeat the exact native lock race and cross-process append
+        shell: pwsh
+        run: |
+          foreach ($i in 1..8) {
+            Write-Host "Native Windows lock reproduction $i/8"
+            python -m pytest -q tests/test_request_observations.py -k "cross_process_appends_are_complete or windows_empty_sidecar_lock_contender_waits_instead_of_writing or exact_byte_cap_on_all_platforms"
+            if ($LASTEXITCODE) { throw 'Windows lock regression failed; no retry inside the test' }
+          }

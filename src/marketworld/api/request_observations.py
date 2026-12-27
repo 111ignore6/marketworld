@@ -33,6 +33,7 @@ _PATH_LOCKS_GUARD = threading.Lock()
 _PATH_LOCKS: dict[str, threading.RLock] = {}
 _STOP = object()
 MAX_CONCURRENT_WRITES = 8
+_BINARY_FLAG = getattr(os, "O_BINARY", 0)
 _WRITER_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_WRITES)
 _WRITER_EXECUTOR = ThreadPoolExecutor(
     max_workers=MAX_CONCURRENT_WRITES, thread_name_prefix="marketworld-observation",
@@ -237,12 +238,12 @@ class BoundedObservationWriter:
             self._counts[reason] += 1
             self._counts["dropped"] += 1
 
-    def _warn_write_error(self) -> None:
+    def _warn_write_error(self, exc: Exception | None = None) -> None:
         with self._guard:
             if self._write_error_warned:
                 return
             self._write_error_warned = True
-        _LOGGER.warning("Request observation append failed; HTTP response was unaffected")
+        _warn_append_failure(exc)
 
     def _mark_queued_as_shutdown_drops(self) -> None:
         while True:
@@ -352,7 +353,9 @@ class BoundedObservationWriter:
             with self._file_lock:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with _cross_process_lock(self.path.with_suffix(self.path.suffix + ".lock")):
-                    descriptor = os.open(self.path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
+                    descriptor = os.open(
+                        self.path, os.O_APPEND | os.O_CREAT | os.O_WRONLY | _BINARY_FLAG, 0o600,
+                    )
                     try:
                         original_size = os.fstat(descriptor).st_size
                         if original_size + len(payload) > MAX_FILE_BYTES:
@@ -383,18 +386,20 @@ class BoundedObservationWriter:
                         os.close(descriptor)
             with self._guard:
                 self._counts["written"] += len(batch)
-        except Exception:
+        except Exception as exc:
             with self._guard:
                 self._counts["write_error"] += len(batch)
                 self._counts["dropped"] += len(batch)
-            self._warn_write_error()
+            self._warn_write_error(exc)
 
     def _truncate_output(self) -> None:
         with self._file_lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             lock_path = self.path.with_suffix(self.path.suffix + ".lock")
             with _cross_process_lock(lock_path):
-                descriptor = os.open(self.path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+                descriptor = os.open(
+                    self.path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | _BINARY_FLAG, 0o600,
+                )
                 os.close(descriptor)
 
 
@@ -466,8 +471,8 @@ class SynchronousRequestObservationMiddleware:
     def _append(self, record: dict[str, object]) -> None:
         try:
             self._append_sync(record)
-        except OSError:
-            self._warn_once("write")
+        except OSError as exc:
+            self._warn_once("write", exc)
 
     def _append_sync(self, record: dict[str, object]) -> None:
         encoded = (json.dumps(record, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
@@ -477,7 +482,9 @@ class SynchronousRequestObservationMiddleware:
         with self._file_lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with _cross_process_lock(self.path.with_suffix(self.path.suffix + ".lock")):
-                descriptor = os.open(self.path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
+                descriptor = os.open(
+                    self.path, os.O_APPEND | os.O_CREAT | os.O_WRONLY | _BINARY_FLAG, 0o600,
+                )
                 try:
                     original_size = os.fstat(descriptor).st_size
                     if original_size + len(encoded) > MAX_FILE_BYTES:
@@ -496,7 +503,7 @@ class SynchronousRequestObservationMiddleware:
                 finally:
                     os.close(descriptor)
 
-    def _warn_once(self, category: str) -> None:
+    def _warn_once(self, category: str, exc: Exception | None = None) -> None:
         with self._write_lock:
             if category == "capacity":
                 if self._capacity_warning_emitted:
@@ -512,15 +519,16 @@ class SynchronousRequestObservationMiddleware:
                 if self._write_warning_emitted:
                     return
                 self._write_warning_emitted = True
-                message = "Request observation append failed; HTTP response was unaffected"
+                _warn_append_failure(exc)
+                return
             _LOGGER.warning(message)
 
     def _writer_finished(self, writer: Future[None]) -> None:
         _WRITER_SLOTS.release()
         try:
             writer.result()
-        except Exception:
-            self._warn_once("write")
+        except Exception as exc:
+            self._warn_once("write", exc)
 
 
 class RequestObservationMiddleware:
@@ -615,14 +623,28 @@ def _bounded_record_shape(record: dict[str, object]) -> bool:
     return True
 
 
+def _warn_append_failure(exc: Exception | None) -> None:
+    # No exception messages, tracebacks, paths, request metadata or contents.
+    message = "Request observation append failed; HTTP response was unaffected"
+    if exc is None:
+        _LOGGER.warning(message)
+    else:
+        errno = exc.errno if isinstance(exc, OSError) and type(exc.errno) is int else None
+        winerror = getattr(exc, "winerror", None)
+        _LOGGER.warning(
+            "%s (error_type=%s errno=%s winerror=%s)", message, type(exc).__name__, errno,
+            winerror if type(winerror) is int else None,
+        )
+
+
 @contextmanager
 def _cross_process_lock(path: Path) -> Iterator[None]:
     """Lock a sidecar byte across processes on Windows and POSIX."""
-    descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    # Windows CRT byte-range locks may extend beyond EOF. Do not initialize
+    # the sidecar byte: a stale empty-file stat followed by a pre-lock write
+    # races the other process's mandatory byte-range lock.
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | _BINARY_FLAG, 0o600)
     try:
-        if os.fstat(descriptor).st_size == 0:
-            os.lseek(descriptor, 0, os.SEEK_SET)
-            os.write(descriptor, b"\0")
         if os.name == "nt":
             msvcrt = import_module("msvcrt")
             os.lseek(descriptor, 0, os.SEEK_SET)
