@@ -1,0 +1,15 @@
+{
+  "initial_commit": "601027658b1ef9b00341768a3e7069767816bec5",
+  "initial_tree": "f94557eddef23cae258d59e3b398de04917f4ce8",
+  "workflow_run": 52152854167,
+  "job_id": 161267581189,
+  "conclusion": "cancelled",
+  "reason": "15-minute focused gate timeout; 30 passed in 858.82s, 2 interrupted, no full-market arms started",
+  "correction_commit": "119540bf33ecb3981f93c7c3851066298eb6e583",
+  "correction_tree": "6dc269aa0ce023dd95aa5727223843dc94588fe6",
+  "correction_manifest_sha256": "5e35aec8c929dc42ec9e9d1ef6c2dfbdcc8e4b0f0323b0672d0fb8891f497585",
+  "new_workflow_run": 52154977726,
+  "local_collection": "exact 32 original unique test IDs covered once across 8 shards: 4+2+15+7+1+1+1+1; no tests or market budgets changed",
+  "log_sha256": "3b8067170eb0365e46aa4f86af8f31c5176fa08482984c00f5db19687767222a",
+  "gzip_sha256": "581e543fea73ad37444146fb233fd8fb78c7ca4e5349f0cd9161290222b9c9a7"
+}
