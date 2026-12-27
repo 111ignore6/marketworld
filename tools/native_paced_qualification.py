@@ -66,8 +66,10 @@ def git(*args: str) -> str:
 
 
 def verify_preflight_continuation() -> dict[str, str]:
-    """Both failed attempts remain exact ancestors; repair scope is locked."""
+    """Exact failed attempts retained; final diagnostic correction is fixture/provenance only."""
     refs = {
+        "first_short_diagnostic_anchor": "f7b21b5cd39de4492446547339bccf37c91fdccb",
+        "first_short_diagnostic_tree": "cefecb4eb2af282d7ea7779d0f914924e0197060",
         "unqualified_real_hour_anchor": "e9f87ad8a078895a18d2c668026726a814d2f1e8",
         "unqualified_real_hour_tree": "855c7ca6c5db1f57703dac48af05d993e557b8ed",
         "original_native_anchor": "ed9084ab79e826ea57dcc4f2a5405841c9597a7f",
@@ -77,13 +79,15 @@ def verify_preflight_continuation() -> dict[str, str]:
         "research_base": "b460a541d7ad20e7b02febac245ed5e15abd117a",
     }
     for key, revision in (
-        ("unqualified_real_hour_anchor", "HEAD^1"),
-        ("unqualified_real_hour_tree", "HEAD^1^{tree}"),
-        ("original_native_anchor", "HEAD^1^1"),
-        ("original_native_tree", "HEAD^1^1^{tree}"),
-        ("remote_injected_source_parent", "HEAD^1^1^1"),
-        ("remote_injected_source_tree", "HEAD^1^1^1^{tree}"),
-        ("research_base", "HEAD^1^1^1^1"),
+        ("first_short_diagnostic_anchor", "HEAD^1"),
+        ("first_short_diagnostic_tree", "HEAD^1^{tree}"),
+        ("unqualified_real_hour_anchor", "HEAD^1^1"),
+        ("unqualified_real_hour_tree", "HEAD^1^1^{tree}"),
+        ("original_native_anchor", "HEAD^1^1^1"),
+        ("original_native_tree", "HEAD^1^1^1^{tree}"),
+        ("remote_injected_source_parent", "HEAD^1^1^1^1"),
+        ("remote_injected_source_tree", "HEAD^1^1^1^1^{tree}"),
+        ("research_base", "HEAD^1^1^1^1^1"),
     ):
         require(
             git("rev-parse", revision) == refs[key], f"exact continuation ancestry differs: {key}"
@@ -91,6 +95,15 @@ def verify_preflight_continuation() -> dict[str, str]:
     changed = set(git("diff", "--name-only", "HEAD^1", "HEAD", "--").splitlines())
     require(
         changed
+        == {
+            "tools/native_paced_qualification.py",
+            "tests/test_native_paced_research_contract.py",
+        },
+        "short fixture correction changed unexpected source/runtime/probe files",
+    )
+    repair = set(git("diff", "--name-only", "HEAD^1^1", "HEAD^1", "--").splitlines())
+    require(
+        repair
         == {
             ".github/workflows/windows-native-paced-research.yml",
             ".github/workflows/windows-native-paced-clock-diagnostic-v2.yml",

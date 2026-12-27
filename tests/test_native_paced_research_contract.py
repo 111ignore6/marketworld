@@ -268,19 +268,23 @@ def test_preflight_continuation_requires_exact_history_and_only_harness(monkeypa
     from tools import native_paced_qualification as qualification
 
     revisions = {
-        "HEAD^1": "e9f87ad8a078895a18d2c668026726a814d2f1e8",
-        "HEAD^1^{tree}": "855c7ca6c5db1f57703dac48af05d993e557b8ed",
-        "HEAD^1^1": "ed9084ab79e826ea57dcc4f2a5405841c9597a7f",
-        "HEAD^1^1^{tree}": "88a9534b5ddcf5c1d9787b07f9cf50bfb81877b0",
-        "HEAD^1^1^1": "b7e78e0528b81b5047c967042e261eb34a14c1d9",
-        "HEAD^1^1^1^{tree}": "77980b7ec21f7aefcb5709019b1798cf9e262c23",
-        "HEAD^1^1^1^1": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+        "HEAD^1": "f7b21b5cd39de4492446547339bccf37c91fdccb",
+        "HEAD^1^{tree}": "cefecb4eb2af282d7ea7779d0f914924e0197060",
+        "HEAD^1^1": "e9f87ad8a078895a18d2c668026726a814d2f1e8",
+        "HEAD^1^1^{tree}": "855c7ca6c5db1f57703dac48af05d993e557b8ed",
+        "HEAD^1^1^1": "ed9084ab79e826ea57dcc4f2a5405841c9597a7f",
+        "HEAD^1^1^1^{tree}": "88a9534b5ddcf5c1d9787b07f9cf50bfb81877b0",
+        "HEAD^1^1^1^1": "b7e78e0528b81b5047c967042e261eb34a14c1d9",
+        "HEAD^1^1^1^1^{tree}": "77980b7ec21f7aefcb5709019b1798cf9e262c23",
+        "HEAD^1^1^1^1^1": "b460a541d7ad20e7b02febac245ed5e15abd117a",
     }
     changed = [
-        ".github/workflows/windows-native-paced-research.yml",
-        ".github/workflows/windows-native-paced-clock-diagnostic-v2.yml",
         "tools/native_paced_qualification.py",
         "tests/test_native_paced_research_contract.py",
+    ]
+    repair = changed + [
+        ".github/workflows/windows-native-paced-research.yml",
+        ".github/workflows/windows-native-paced-clock-diagnostic-v2.yml",
         "src/marketworld/scenarios/economic_trial.py",
         "src/marketworld/scenarios/native_paced_research_contract.py",
         "src/marketworld/evaluation/native_intraday_snapshot.py",
@@ -289,11 +293,11 @@ def test_preflight_continuation_requires_exact_history_and_only_harness(monkeypa
     def git(*args):
         if args[0] == "rev-parse":
             return revisions[args[1]]
-        return "\n".join(changed)
+        return "\n".join(changed if args[2:4] == ("HEAD^1", "HEAD") else repair)
 
     monkeypatch.setattr(qualification, "git", git)
     proof = qualification.verify_preflight_continuation()
-    assert proof["original_native_anchor"] == revisions["HEAD^1^1"]
+    assert proof["original_native_anchor"] == revisions["HEAD^1^1^1"]
     changed.append("src/marketworld/scenarios/pacing.py")
     with pytest.raises(ValueError, match="runtime/probe"):
         qualification.verify_preflight_continuation()
@@ -324,7 +328,7 @@ def test_actual_process_monotonic_nesting_reproduces_old_measurement_bug(tmp_pat
         # Original order: perf end may occur after the supposed enclosing monotonic end.
         start = time.monotonic_ns()
         perf_start = time.perf_counter()
-        assert decider.decide_with_timeout({"probe": 1}, 2.0) == '{"probe":1}'
+        assert json.loads(decider.decide_with_timeout({"probe": 1}, 2.0)) == {"probe": 1}
         end = time.monotonic_ns()
         time.sleep(0.010)  # controlled scheduler interruption after the old end sample
         old_elapsed = time.perf_counter() - perf_start
@@ -336,7 +340,7 @@ def test_actual_process_monotonic_nesting_reproduces_old_measurement_bug(tmp_pat
         )
         time.sleep(0.010)  # same overhead is outside the measured transport interval
         response = time.monotonic_ns() - anchor
-        assert reply == '{"probe":2}'
+        assert json.loads(reply) == {"probe": 2}
         assert 0 <= admitted <= inner_start <= inner_end <= response <= 2_000_000_000
         assert elapsed == (inner_end - inner_start) / 1e9
         assert response - admitted >= inner_end - inner_start
