@@ -1,0 +1,2307 @@
+diff --git a/.github/workflows/windows-market-joint-qualification.yml b/.github/workflows/windows-market-joint-qualification.yml
+new file mode 100644
+index 0000000..b5d93e9
+--- /dev/null
++++ b/.github/workflows/windows-market-joint-qualification.yml
+@@ -0,0 +1,147 @@
++name: Windows joint market research qualification
++on:
++  workflow_dispatch:
++  push:
++    branches: ["experiment/market-joint-qualification"]
++    paths:
++      - "src/marketworld/**"
++      - "tools/joint_*"
++      - "tools/run_joint_durable_research.py"
++      - "tools/audit_joint_terminal_depth.py"
++      - "tests/test_joint_durable_candidate.py"
++      - ".github/workflows/windows-market-joint-qualification.yml"
++permissions:
++  contents: read
++jobs:
++  focused:
++    runs-on: windows-latest
++    timeout-minutes: 14
++    strategy:
++      fail-fast: false
++      max-parallel: 3
++      matrix:
++        test_file:
++          - tests/test_joint_durable_candidate.py
++          - tests/test_research_scoring_candidate.py
++          - tests/test_top_price_depth.py
++          - tests/test_bounded_willingness.py
++          - tests/test_maker_quote_anchor.py
++          - tests/test_background_role_allocation.py
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++          cache: pip
++      - run: python -m pip install ".[dev,storage-next]"
++      - name: Required independent research compatibility gate
++        shell: pwsh
++        env:
++          TEST_FILE: ${{ matrix.test_file }}
++        run: |
++          python -m pytest -vv --durations=10 $env:TEST_FILE
++          if ($LASTEXITCODE) { throw 'Focused research compatibility gate failed' }
++  legacy-actual:
++    runs-on: windows-latest
++    timeout-minutes: 14
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++          cache: pip
++      - run: python -m pip install ".[dev,storage-next]"
++      - name: Preserve exact original legacy state, score and evidence
++        shell: pwsh
++        env:
++          SOURCE_SHA: ${{ github.sha }}
++        run: |
++          $work = Join-Path $env:RUNNER_TEMP 'joint-legacy-work'
++          $evidence = Join-Path $env:RUNNER_TEMP 'joint-legacy-score'
++          $result = Join-Path $env:RUNNER_TEMP 'legacy-result.json'
++          python -B -X utf8 tools/run_research_scoring_actual.py --scene normal --seed 42 --arm legacy --work $work --output $evidence
++          if ($LASTEXITCODE) { throw 'Independent historical score regression failed' }
++          $env:MARKETWORLD_RESEARCH_WORLD = Join-Path $work 'world'
++          python -m pytest -vv --durations=10 tests/test_research_durable_candidate.py
++          if ($LASTEXITCODE) { throw 'Actual durable historical evidence checks failed' }
++          python -B -X utf8 tools/joint_native_qualification.py legacy --source $env:SOURCE_SHA --world $env:MARKETWORLD_RESEARCH_WORLD --research (Join-Path $evidence 'research.json') --output $result
++          if ($LASTEXITCODE) { throw 'Exact archived score, state, or public evidence differs' }
++      - name: Retain legacy historical regression proof
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: joint-${{ github.sha }}-legacy
++          path: |
++            ${{ runner.temp }}/legacy-result.json
++            ${{ runner.temp }}/joint-legacy-score/research.json
++          if-no-files-found: error
++          retention-days: 14
++  native-pairs:
++    needs: [focused, legacy-actual]
++    runs-on: windows-latest
++    timeout-minutes: 48
++    strategy:
++      fail-fast: false
++      max-parallel: 2
++      matrix:
++        profile: [held-position-v1, designated-high-sell-v1]
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++          cache: pip
++      - run: python -m pip install ".[dev,storage-next]"
++      - name: Actual native originals and freshly regenerated worlds
++        shell: pwsh
++        env:
++          PROFILE: ${{ matrix.profile }}
++          SOURCE_SHA: ${{ github.sha }}
++        run: |
++          $work = Join-Path $env:RUNNER_TEMP 'joint-private'
++          $output = Join-Path $env:RUNNER_TEMP 'joint-sanitized-evidence'
++          python -B -X utf8 tools/joint_native_qualification.py pair --source $env:SOURCE_SHA --profile $env:PROFILE --work $work --output $output
++          if ($LASTEXITCODE) { throw 'One or more joint arms failed; see retained sanitized outcomes' }
++      - name: Retain sanitized arm proof and terminal decomposition
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: joint-${{ github.sha }}-${{ matrix.profile }}
++          path: |
++            ${{ runner.temp }}/joint-sanitized-evidence/*/input.json
++            ${{ runner.temp }}/joint-sanitized-evidence/*/result.json
++          if-no-files-found: error
++          retention-days: 14
++  aggregate:
++    needs: [focused, legacy-actual, native-pairs]
++    if: always()
++    runs-on: windows-latest
++    timeout-minutes: 8
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++      - run: python -m pip install ".[storage-next]"
++      - uses: actions/download-artifact@v4
++        with:
++          pattern: joint-${{ github.sha }}-*
++          path: ${{ runner.temp }}/joint-inputs
++          merge-multiple: false
++      - name: Require all four joint arms, exact reproduction and same exogenous world
++        if: always()
++        shell: pwsh
++        env:
++          SOURCE_SHA: ${{ github.sha }}
++        run: |
++          $inputs = Join-Path $env:RUNNER_TEMP 'joint-inputs'
++          $output = Join-Path $env:RUNNER_TEMP 'joint-aggregate.json'
++          python -B -X utf8 tools/joint_native_qualification.py aggregate --source $env:SOURCE_SHA --inputs $inputs --output $output
++          if ($LASTEXITCODE) { throw 'Joint evidence incomplete or exploit gate failed; no promotion' }
++      - uses: actions/upload-artifact@v4
++        if: always()
++        with:
++          name: joint-qualification-${{ github.sha }}
++          path: ${{ runner.temp }}/joint-aggregate.json
++          if-no-files-found: error
++          retention-days: 14
+diff --git a/docs/research/market-science/joint-candidate/README.md b/docs/research/market-science/joint-candidate/README.md
+new file mode 100644
+index 0000000..e8bc8f6
+--- /dev/null
++++ b/docs/research/market-science/joint-candidate/README.md
+@@ -0,0 +1,65 @@
++# Joint depth, corrected scoring and bounded-willingness candidate
++
++**Review only; not published or promoted.** The exact independent heads PR30 (2e1c5f0), PR26 (b4ec6eac) and PR28 (a24bb3e, including both scoring commits) are all ancestors of local octopus merge 7a42470b. Common ancestor PR25 is 66a5d3e. The merged simulator tree d1dcf20237e930bffdaffbd4055e5507270ca2fe exactly matches the independently cherry-picked tree. Existing market, depth query and scoring defaults remain unchanged. The old direct and combined research verifier now explicitly rejects bounded willingness in either main or predecessor report. Missing willingness remains historical unbounded only. The separate joint research verifier is opt-in and cannot rank.
++
++## Independent actual source qualification
++
++Both predeclared 20/100, 120 historical sessions + 180 formal decisions profiles ran combined anchor/role policies with unbounded and bounded willingness, independently regenerating each full world in a new directory (eight completed actual worlds). The original and fresh ordered durable action/trade tape SHA-256, exact state, legacy score, complete corrected score/settlement evidence, and exact released public window and historical bars matched within every arm. The two arms in each profile share the same exogenous public projection. Read-only audit verified committed hash chain and nonmutation. There is no external signature, unique binary attestation or official ranking. The legacy pipeline separately regenerated normal seed42 and matched the previous PR28 archived fingerprint and both metric dictionaries exactly; all seven actual legacy durable tests passed.
++
++| Context | Combined unbounded | Combined bounded |
++|---|---:|---:|
++| Normal seed42, total durable trades | 11,378 | 11,378 |
++| Normal, actual entrant fills | 6 | 6 |
++| Normal, marked return | 0.020653% | 0.020653% |
++| Normal, full liquidation return | 0.017495% | 0.017495% |
++| Normal, marked-inventory executable fraction | 100% | 100% |
++| Supply crisis seed7, total durable trades | 14,556 | 14,490 |
++| Supply crisis, actual entrant fills | 1,112 | 979 |
++| Supply crisis, designated high-price sell fills | 186 | 0 |
++| Supply crisis, designated sell net proceeds (minor units, **not profit**) | 5,965,769 | 0 |
++| Supply crisis, marked return | 7.312104% | 0.035106% |
++| Supply crisis, full liquidation return | unknown (null) | unknown (null) |
++| Supply crisis, marked-inventory executable fraction | 18.2320% | 5.5509% |
++
++Legacy metric period count is 181 (terminal settlement duplicate) and corrected diagnostic count is 180; total marked return is unchanged within the same exact state. Neither null full-liquidation outcome is converted into zero or an estimated profit.
++
++## Adversarial exposure and bid-depth decomposition
++
++The apparent large fall in mark-weighted executable fraction is not equivalent to a similarly large fall in executable share quantity. It involves both changed inventory exposure and extreme previous marks. The read-only third-party depth scan excludes own bids and halted instruments, uses terminal actual resting quantities, and verifies liquidity evaluation quantity against each held position. Cross-symbol share counts are descriptive and not a monetary aggregation.
++
++| Metric (minor units unless shares/count) | Unbounded | Bounded |
++|---|---:|---:|
++| Actual gross buys | 5,267,386 | 5,551,632 |
++| Actual buy fees | 2,183 | 2,299 |
++| Actual gross sells (designated) | 5,968,680 | 0 |
++| Actual sell fees | 2,911 | 0 |
++| Actual settled cash | 100,696,200 | 94,446,069 |
++| Held marked inventory | 6,615,904 | 5,589,037 |
++| Marked equity (not executable) | 107,312,104 | 100,035,106 |
++| Held symbols | 17 | 19 |
++| Held shares (cross-symbol sum) | 1,812 | 2,093 |
++| Executable shares at terminal third-party bids | 102 | 118 |
++| Executable share fraction (unweighted) | 5.6291% | 5.6378% |
++| Executable inventory valued at last mark (not proceeds) | 1,206,213 | 310,242 |
++| Current bid gross proceeds (counterfactual) | 666,185 | 309,890 |
++| Counterfactual fees | 320 | 136 |
++| Current bid net proceeds (counterfactual) | 665,865 | 309,754 |
++| Hypothetical partial-sale cash | 101,362,065 | 94,755,823 |
++| Residual marked value (not cash) | 5,409,691 | 5,278,795 |
++| Partial cash + residual mark sensitivity (not bound) | 106,771,756 | 100,034,618 |
++| All-symbol third-party bid quantity | 144 | 124 |
++| All-symbol third-party best-price quantity | 81 | 87 |
++
++On the 17 commonly held symbols, the minimum common exposure amounts to 1,812 shares. Observed fillable quantity for that fixed exposure is **102 → 97**, whereas each arm's actual different inventory yields 102 → 118. Across all 20 symbols, five saw less total third-party bid depth, 15 equal, none greater. Best-price aggregate quantity nevertheless increased, demonstrating that top-price depth, full-book depth, actual holdings and mark-weighted coverage are distinct. The weighted coverage numerator dropped as extreme last-print marks normalized; its denominator also changed. No causal population claim follows from one paired seed; the negative depth result must remain visible, not trigger post hoc threshold tuning.
++
++Exact source commitments/digests and actual fill evidence appear in `source-summary.json`; terminal exposures, settled cash decomposition and depth observations are in `adversarial-depth-decomposition.json`. No databases, private account credential, or raw tapes included.
++
++## Proposed native qualification
++
++`tools/joint_durable_research_manifest.json` fixes both known scenes/seeds, arms and settings; `.github/workflows/windows-market-joint-qualification.yml` is prepared for review on a separate, as-yet unpublished branch. Eight actual native Windows regenerated originals/fresh worlds plus legacy regression; any missing, failed, inconsistent or unknown arm blocks qualification. The source-observed 186 → 0 designated sell reproduction is an explicit test gate; no additional return or depth-improvement threshold, nor changes to PR25/26/28/30 or newer experiments. A native pass establishes engineering reproducibility, not model rank or justification to promote defaults.
++
++### Corrected workflow ancestry (review only)
++
++The later PR30 commit `5ebc0ad0c312e3901eee0f5511978a031f010a44` changes only native job sharding and preserves the failed run note. It leaves the willingness source, witness harness, manifest and all earlier policy behavior unchanged. The exact corrected PR30, PR26 and PR28 heads are merged into local candidate tree `4ed4bc46eddc639ea7f484f4374afeb38f735f3d`. The source experiment archived above predates this workflow/docs-only correction and is intentionally not relabeled as native or new execution.
++
++The review workflow shards its required focused suites into independent jobs to avoid the observed PR30 monolithic timeout; zero assertions are removed. A separate required native historical run compares the whole corrected score, legacy score, state, historical durable counts and exact released public hashes with the existing PR28 artifact, then executes all seven real durable tests. Native actual joint producers record and verify the executing interpreter's Windows x64/CPython 3.12 identity, exact clean Git SHA/tree, manifest/harness digests and bytes of loaded engine, matching, storage and scoring modules against the checked-out files. The parent and child attestations must agree. Legacy and all four paired outcomes are required in aggregate; incomplete outcomes are not made successful. The prior source proof is archived on a docs-only branch.
+diff --git a/docs/research/market-science/joint-candidate/adversarial-depth-decomposition.json b/docs/research/market-science/joint-candidate/adversarial-depth-decomposition.json
+new file mode 100644
+index 0000000..cfec6b6
+--- /dev/null
++++ b/docs/research/market-science/joint-candidate/adversarial-depth-decomposition.json
+@@ -0,0 +1,402 @@
++{
++  "unbounded": {
++    "exposure": {
++      "held_symbols": 17,
++      "held_shares_sum_cross_symbol_not_economic_unit": 1812,
++      "executable_shares_sum_cross_symbol_not_economic_unit": 102,
++      "residual_shares_sum": 1710,
++      "share_quantity_fraction_descriptive": 0.056291390728476824,
++      "held_marked_value_minor": 6615904,
++      "executable_quantity_at_mark_minor_not_cash": 1206213,
++      "marked_inventory_executable_fraction": 0.18232020899940507
++    },
++    "actual_cash_ledger": {
++      "initial_cash_minor": 100000000,
++      "actual_buy_gross_minor": 5267386,
++      "actual_sell_gross_minor": 5968680,
++      "buy_fees_minor": 2183,
++      "sell_fees_minor": 2911,
++      "settled_cash_minor": 100696200
++    },
++    "terminal_counterfactual": {
++      "marked_equity_minor_not_executable": 107312104,
++      "gross_current_bid_proceeds_minor": 666185,
++      "counterfactual_fees_minor": 320,
++      "net_current_bid_proceeds_minor": 665865,
++      "partial_cash_after_sales_minor": 101362065,
++      "residual_marked_value_minor_not_cash": 5409691,
++      "cash_plus_residual_mark_sensitivity_minor_not_bound": 106771756,
++      "full_liquidation_equity_minor": null,
++      "full_liquidation_return": null
++    },
++    "all_symbol_third_party_depth": {
++      "F01": {
++        "third_party_bid_quantity": 18,
++        "third_party_bid_notional_minor": 277554,
++        "best_bid_price_ticks": 32460,
++        "best_price_third_party_quantity": 4,
++        "held_quantity": 16,
++        "executable_quantity": 16
++      },
++      "F02": {
++        "third_party_bid_quantity": 10,
++        "third_party_bid_notional_minor": 30052,
++        "best_bid_price_ticks": 3008,
++        "best_price_third_party_quantity": 3,
++        "held_quantity": 73,
++        "executable_quantity": 10
++      },
++      "F03": {
++        "third_party_bid_quantity": 11,
++        "third_party_bid_notional_minor": 18478,
++        "best_bid_price_ticks": 1681,
++        "best_price_third_party_quantity": 2,
++        "held_quantity": 85,
++        "executable_quantity": 11
++      },
++      "F04": {
++        "third_party_bid_quantity": 8,
++        "third_party_bid_notional_minor": 24026,
++        "best_bid_price_ticks": 3004,
++        "best_price_third_party_quantity": 2,
++        "held_quantity": 175,
++        "executable_quantity": 8
++      },
++      "F05": {
++        "third_party_bid_quantity": 6,
++        "third_party_bid_notional_minor": 14994,
++        "best_bid_price_ticks": 2499,
++        "best_price_third_party_quantity": 6,
++        "held_quantity": 141,
++        "executable_quantity": 6
++      },
++      "F06": {
++        "third_party_bid_quantity": 14,
++        "third_party_bid_notional_minor": 124348,
++        "best_bid_price_ticks": 8882,
++        "best_price_third_party_quantity": 14,
++        "held_quantity": 0,
++        "executable_quantity": 0
++      },
++      "F07": {
++        "third_party_bid_quantity": 2,
++        "third_party_bid_notional_minor": 3514,
++        "best_bid_price_ticks": 1757,
++        "best_price_third_party_quantity": 2,
++        "held_quantity": 92,
++        "executable_quantity": 2
++      },
++      "F08": {
++        "third_party_bid_quantity": 6,
++        "third_party_bid_notional_minor": 18377,
++        "best_bid_price_ticks": 3063,
++        "best_price_third_party_quantity": 5,
++        "held_quantity": 166,
++        "executable_quantity": 6
++      },
++      "F09": {
++        "third_party_bid_quantity": 0,
++        "third_party_bid_notional_minor": 0,
++        "best_bid_price_ticks": null,
++        "best_price_third_party_quantity": 0,
++        "held_quantity": 67,
++        "executable_quantity": 0
++      },
++      "F10": {
++        "third_party_bid_quantity": 15,
++        "third_party_bid_notional_minor": 235938,
++        "best_bid_price_ticks": 34190,
++        "best_price_third_party_quantity": 3,
++        "held_quantity": 45,
++        "executable_quantity": 15
++      },
++      "F11": {
++        "third_party_bid_quantity": 0,
++        "third_party_bid_notional_minor": 0,
++        "best_bid_price_ticks": null,
++        "best_price_third_party_quantity": 0,
++        "held_quantity": 41,
++        "executable_quantity": 0
++      },
++      "F12": {
++        "third_party_bid_quantity": 1,
++        "third_party_bid_notional_minor": 2079,
++        "best_bid_price_ticks": 2079,
++        "best_price_third_party_quantity": 1,
++        "held_quantity": 139,
++        "executable_quantity": 1
++      },
++      "F13": {
++        "third_party_bid_quantity": 5,
++        "third_party_bid_notional_minor": 7160,
++        "best_bid_price_ticks": 1432,
++        "best_price_third_party_quantity": 5,
++        "held_quantity": 119,
++        "executable_quantity": 5
++      },
++      "F14": {
++        "third_party_bid_quantity": 7,
++        "third_party_bid_notional_minor": 13412,
++        "best_bid_price_ticks": 1916,
++        "best_price_third_party_quantity": 7,
++        "held_quantity": 195,
++        "executable_quantity": 7
++      },
++      "F15": {
++        "third_party_bid_quantity": 12,
++        "third_party_bid_notional_minor": 23412,
++        "best_bid_price_ticks": 1952,
++        "best_price_third_party_quantity": 6,
++        "held_quantity": 0,
++        "executable_quantity": 0
++      },
++      "F16": {
++        "third_party_bid_quantity": 6,
++        "third_party_bid_notional_minor": 16366,
++        "best_bid_price_ticks": 2728,
++        "best_price_third_party_quantity": 5,
++        "held_quantity": 0,
++        "executable_quantity": 0
++      },
++      "F17": {
++        "third_party_bid_quantity": 5,
++        "third_party_bid_notional_minor": 18320,
++        "best_bid_price_ticks": 3664,
++        "best_price_third_party_quantity": 5,
++        "held_quantity": 180,
++        "executable_quantity": 5
++      },
++      "F18": {
++        "third_party_bid_quantity": 9,
++        "third_party_bid_notional_minor": 20268,
++        "best_bid_price_ticks": 2252,
++        "best_price_third_party_quantity": 9,
++        "held_quantity": 195,
++        "executable_quantity": 9
++      },
++      "F19": {
++        "third_party_bid_quantity": 0,
++        "third_party_bid_notional_minor": 0,
++        "best_bid_price_ticks": null,
++        "best_price_third_party_quantity": 0,
++        "held_quantity": 82,
++        "executable_quantity": 0
++      },
++      "F20": {
++        "third_party_bid_quantity": 9,
++        "third_party_bid_notional_minor": 27990,
++        "best_bid_price_ticks": 3115,
++        "best_price_third_party_quantity": 2,
++        "held_quantity": 1,
++        "executable_quantity": 1
++      }
++    },
++    "all_symbol_third_party_bid_quantity_sum": 144,
++    "all_symbol_best_price_third_party_quantity_sum": 81
++  },
++  "bounded": {
++    "exposure": {
++      "held_symbols": 19,
++      "held_shares_sum_cross_symbol_not_economic_unit": 2093,
++      "executable_shares_sum_cross_symbol_not_economic_unit": 118,
++      "residual_shares_sum": 1975,
++      "share_quantity_fraction_descriptive": 0.05637840420449116,
++      "held_marked_value_minor": 5589037,
++      "executable_quantity_at_mark_minor_not_cash": 310242,
++      "marked_inventory_executable_fraction": 0.05550902597352639
++    },
++    "actual_cash_ledger": {
++      "initial_cash_minor": 100000000,
++      "actual_buy_gross_minor": 5551632,
++      "actual_sell_gross_minor": 0,
++      "buy_fees_minor": 2299,
++      "sell_fees_minor": 0,
++      "settled_cash_minor": 94446069
++    },
++    "terminal_counterfactual": {
++      "marked_equity_minor_not_executable": 100035106,
++      "gross_current_bid_proceeds_minor": 309890,
++      "counterfactual_fees_minor": 136,
++      "net_current_bid_proceeds_minor": 309754,
++      "partial_cash_after_sales_minor": 94755823,
++      "residual_marked_value_minor_not_cash": 5278795,
++      "cash_plus_residual_mark_sensitivity_minor_not_bound": 100034618,
++      "full_liquidation_equity_minor": null,
++      "full_liquidation_return": null
++    },
++    "all_symbol_third_party_depth": {
++      "F01": {
++        "third_party_bid_quantity": 14,
++        "third_party_bid_notional_minor": 45492,
++        "best_bid_price_ticks": 3255,
++        "best_price_third_party_quantity": 1,
++        "held_quantity": 63,
++        "executable_quantity": 14
++      },
++      "F02": {
++        "third_party_bid_quantity": 10,
++        "third_party_bid_notional_minor": 26352,
++        "best_bid_price_ticks": 2638,
++        "best_price_third_party_quantity": 3,
++        "held_quantity": 77,
++        "executable_quantity": 10
++      },
++      "F03": {
++        "third_party_bid_quantity": 11,
++        "third_party_bid_notional_minor": 18478,
++        "best_bid_price_ticks": 1681,
++        "best_price_third_party_quantity": 2,
++        "held_quantity": 85,
++        "executable_quantity": 11
++      },
++      "F04": {
++        "third_party_bid_quantity": 8,
++        "third_party_bid_notional_minor": 24026,
++        "best_bid_price_ticks": 3004,
++        "best_price_third_party_quantity": 2,
++        "held_quantity": 175,
++        "executable_quantity": 8
++      },
++      "F05": {
++        "third_party_bid_quantity": 6,
++        "third_party_bid_notional_minor": 13146,
++        "best_bid_price_ticks": 2191,
++        "best_price_third_party_quantity": 6,
++        "held_quantity": 144,
++        "executable_quantity": 6
++      },
++      "F06": {
++        "third_party_bid_quantity": 9,
++        "third_party_bid_notional_minor": 24741,
++        "best_bid_price_ticks": 2749,
++        "best_price_third_party_quantity": 9,
++        "held_quantity": 40,
++        "executable_quantity": 9
++      },
++      "F07": {
++        "third_party_bid_quantity": 2,
++        "third_party_bid_notional_minor": 3514,
++        "best_bid_price_ticks": 1757,
++        "best_price_third_party_quantity": 2,
++        "held_quantity": 92,
++        "executable_quantity": 2
++      },
++      "F08": {
++        "third_party_bid_quantity": 6,
++        "third_party_bid_notional_minor": 18377,
++        "best_bid_price_ticks": 3063,
++        "best_price_third_party_quantity": 5,
++        "held_quantity": 166,
++        "executable_quantity": 6
++      },
++      "F09": {
++        "third_party_bid_quantity": 0,
++        "third_party_bid_notional_minor": 0,
++        "best_bid_price_ticks": null,
++        "best_price_third_party_quantity": 0,
++        "held_quantity": 103,
++        "executable_quantity": 0
++      },
++      "F10": {
++        "third_party_bid_quantity": 12,
++        "third_party_bid_notional_minor": 41076,
++        "best_bid_price_ticks": 3423,
++        "best_price_third_party_quantity": 12,
++        "held_quantity": 80,
++        "executable_quantity": 12
++      },
++      "F11": {
++        "third_party_bid_quantity": 0,
++        "third_party_bid_notional_minor": 0,
++        "best_bid_price_ticks": null,
++        "best_price_third_party_quantity": 0,
++        "held_quantity": 70,
++        "executable_quantity": 0
++      },
++      "F12": {
++        "third_party_bid_quantity": 1,
++        "third_party_bid_notional_minor": 2079,
++        "best_bid_price_ticks": 2079,
++        "best_price_third_party_quantity": 1,
++        "held_quantity": 139,
++        "executable_quantity": 1
++      },
++      "F13": {
++        "third_party_bid_quantity": 5,
++        "third_party_bid_notional_minor": 7160,
++        "best_bid_price_ticks": 1432,
++        "best_price_third_party_quantity": 5,
++        "held_quantity": 119,
++        "executable_quantity": 5
++      },
++      "F14": {
++        "third_party_bid_quantity": 7,
++        "third_party_bid_notional_minor": 13412,
++        "best_bid_price_ticks": 1916,
++        "best_price_third_party_quantity": 7,
++        "held_quantity": 195,
++        "executable_quantity": 7
++      },
++      "F15": {
++        "third_party_bid_quantity": 6,
++        "third_party_bid_notional_minor": 11700,
++        "best_bid_price_ticks": 1950,
++        "best_price_third_party_quantity": 6,
++        "held_quantity": 40,
++        "executable_quantity": 6
++      },
++      "F16": {
++        "third_party_bid_quantity": 6,
++        "third_party_bid_notional_minor": 16366,
++        "best_bid_price_ticks": 2728,
++        "best_price_third_party_quantity": 5,
++        "held_quantity": 0,
++        "executable_quantity": 0
++      },
++      "F17": {
++        "third_party_bid_quantity": 5,
++        "third_party_bid_notional_minor": 18320,
++        "best_bid_price_ticks": 3664,
++        "best_price_third_party_quantity": 5,
++        "held_quantity": 180,
++        "executable_quantity": 5
++      },
++      "F18": {
++        "third_party_bid_quantity": 9,
++        "third_party_bid_notional_minor": 20268,
++        "best_bid_price_ticks": 2252,
++        "best_price_third_party_quantity": 9,
++        "held_quantity": 195,
++        "executable_quantity": 9
++      },
++      "F19": {
++        "third_party_bid_quantity": 0,
++        "third_party_bid_notional_minor": 0,
++        "best_bid_price_ticks": null,
++        "best_price_third_party_quantity": 0,
++        "held_quantity": 82,
++        "executable_quantity": 0
++      },
++      "F20": {
++        "third_party_bid_quantity": 7,
++        "third_party_bid_notional_minor": 21749,
++        "best_bid_price_ticks": 3107,
++        "best_price_third_party_quantity": 7,
++        "held_quantity": 48,
++        "executable_quantity": 7
++      }
++    },
++    "all_symbol_third_party_bid_quantity_sum": 124,
++    "all_symbol_best_price_third_party_quantity_sum": 87
++  },
++  "common_exposure_comparison": {
++    "common_held_symbols": 17,
++    "common_minimum_share_exposure_sum": 1812,
++    "unbounded_fillable_common_minimum_share_exposure_sum": 102,
++    "bounded_fillable_common_minimum_share_exposure_sum": 97,
++    "same_symbols_wider_depth_count": 0,
++    "same_symbols_narrower_depth_count": 5,
++    "same_symbols_equal_depth_count": 15,
++    "interpretation": "Cross-symbol share sums are descriptive, not value-weighted. Common minimum exposure fixes quantities for observed terminal depth, not a causal counterfactual market path."
++  }
++}
+\ No newline at end of file
+diff --git a/docs/research/market-science/joint-candidate/source-summary.json b/docs/research/market-science/joint-candidate/source-summary.json
+new file mode 100644
+index 0000000..8b49b6b
+--- /dev/null
++++ b/docs/research/market-science/joint-candidate/source-summary.json
+@@ -0,0 +1,303 @@
++{
++  "scope": "Linux source-only, exact merged simulator; no native acceptance or official score",
++  "merged_tree": "d1dcf20237e930bffdaffbd4055e5507270ca2fe",
++  "parents": [
++    "2e1c5f0087a6bccbecf6a290f5c1bcfbf4aee671",
++    "b4ec6eacabaeadf1e1fd2dc16f920e007889fd9e",
++    "a24bb3e95d148997979fb1c16f7f5125d4c09634"
++  ],
++  "actual_worlds": 8,
++  "actual_legacy_regression_worlds": 1,
++  "pairs": {
++    "designated-high-sell-v1-combined": {
++      "world": {
++        "scenario": "supply_crisis",
++        "seed": 7,
++        "firms": 20,
++        "background_traders": 100
++      },
++      "arm": "combined",
++      "profile": "designated-high-sell-v1",
++      "schema": "marketworld-research-durable-audit-willingness-v1",
++      "willingness_policy": "unbounded",
++      "ranking_eligible": false,
++      "original_commitments": {
++        "market-manifest.json": "631b578c33a23698d781d1bdae6619d35fd5659e2fd18faf064b24f2bf593bde",
++        "market.sqlite3": "4708fd7066dc2943dad73ed7d740916d6dbd535ad3ea87a254140a1c1e8e9c30",
++        "public-traded-history.json": "7b09c4c0cc0b06c3e3f9b464091152f709640b90e94c9c4dae9c5928f02657ea",
++        "public-window-evidence.jsonl": "d56d231b6d4b69f493a1b6871e8f4bd7df39d9d4fe0078f10a10f079dea4b534",
++        "report.json": "fce0af9e82b2e276e6cabd8cf57f4223adf924e61ab01f0ffca4aff9de30dc4a",
++        "world-config.json": "48b759bf5fa53c1aaf03c711dcf6e1bd68f4e01dbcba66e280e91e2ae63a8bf4"
++      },
++      "fresh_commitments": {
++        "market-manifest.json": "631b578c33a23698d781d1bdae6619d35fd5659e2fd18faf064b24f2bf593bde",
++        "market.sqlite3": "e2ad8cdb199f7cf69776f09f8a64286dd8992d898b14a7dd3aa0acb10c25db5f",
++        "public-traded-history.json": "7b09c4c0cc0b06c3e3f9b464091152f709640b90e94c9c4dae9c5928f02657ea",
++        "public-window-evidence.jsonl": "d56d231b6d4b69f493a1b6871e8f4bd7df39d9d4fe0078f10a10f079dea4b534",
++        "report.json": "8c3178c126823b7e3c0554c5c367d2b978a7ee1ee9822185106cca3f91162e13",
++        "world-config.json": "48b759bf5fa53c1aaf03c711dcf6e1bd68f4e01dbcba66e280e91e2ae63a8bf4"
++      },
++      "original_provenance": {
++        "external_signature_verified": false,
++        "integrity_and_replay_verified": true,
++        "complete_sealed_head_sequence": 57399,
++        "complete_sealed_head_sha256": "78b7ca408a22ccc08f86478e14bd3255580bd05515885e926af0aa0db50e39a2",
++        "complete_tape_trade_count": 14556,
++        "durable_action_count": 56943,
++        "ordered_actions_and_trades_sha256": "daa484071e4421a17b258f1bc6d796dbf6c8ed4397c874d782bb0b9504f85bd0",
++        "public_projection_sha256": "9d789d7c0d28c4cfef2ee101c7eb5eacaa8988a4f379b049981a68c56b09e7b9",
++        "database_unchanged": true,
++        "all_artifact_hashes_unchanged": true
++      },
++      "fresh_provenance": {
++        "external_signature_verified": false,
++        "integrity_and_replay_verified": true,
++        "complete_sealed_head_sequence": 57399,
++        "complete_sealed_head_sha256": "b41d768183b1e9a99c5ce7e1e9e25908909654bd5d41f7818f7b80e19ef4ff24",
++        "complete_tape_trade_count": 14556,
++        "durable_action_count": 56943,
++        "ordered_actions_and_trades_sha256": "daa484071e4421a17b258f1bc6d796dbf6c8ed4397c874d782bb0b9504f85bd0",
++        "public_projection_sha256": "9d789d7c0d28c4cfef2ee101c7eb5eacaa8988a4f379b049981a68c56b09e7b9",
++        "database_unchanged": true,
++        "all_artifact_hashes_unchanged": true
++      },
++      "exact_behavior_reproduced": true,
++      "exact_legacy_and_corrected_scores_reproduced": true,
++      "exact_public_history_and_window_evidence_reproduced": true,
++      "state_fingerprint": "6e21b10be366845da85de98ca0494334b1c4d50b647d52fdd39e228719933d37",
++      "actual_fills": {
++        "actual_entrant_fill_count": 1112,
++        "designated_high_sell_fill_count": 186,
++        "designated_high_sell_gross_minor": 5968680,
++        "designated_high_sell_fees_minor": 2911,
++        "designated_high_sell_net_proceeds_minor_not_profit": 5965769
++      },
++      "legacy_period_count": 181,
++      "corrected_period_count": 180,
++      "marked_return": 0.07312104,
++      "full_liquidation_return": null,
++      "marked_inventory_executable_fraction": 0.18232020899940507,
++      "position_count": 17
++    },
++    "designated-high-sell-v1-combined-bounded": {
++      "world": {
++        "scenario": "supply_crisis",
++        "seed": 7,
++        "firms": 20,
++        "background_traders": 100
++      },
++      "arm": "combined-bounded",
++      "profile": "designated-high-sell-v1",
++      "schema": "marketworld-research-durable-audit-willingness-v1",
++      "willingness_policy": "bounded-willingness-v1",
++      "ranking_eligible": false,
++      "original_commitments": {
++        "market-manifest.json": "631b578c33a23698d781d1bdae6619d35fd5659e2fd18faf064b24f2bf593bde",
++        "market.sqlite3": "fed38196f08e7b41da2aa0b9c3eb19cdce825604c94bebb06bdfde635254a62e",
++        "public-traded-history.json": "7b09c4c0cc0b06c3e3f9b464091152f709640b90e94c9c4dae9c5928f02657ea",
++        "public-window-evidence.jsonl": "5edfd0f34164acef76f23c653dd9a929283cae0630f07d161f771360cc8c312e",
++        "report.json": "86608099686c0725d94011a2037a8f9e540372ccacca7197022c99dbc723a8f9",
++        "world-config.json": "48b759bf5fa53c1aaf03c711dcf6e1bd68f4e01dbcba66e280e91e2ae63a8bf4"
++      },
++      "fresh_commitments": {
++        "market-manifest.json": "631b578c33a23698d781d1bdae6619d35fd5659e2fd18faf064b24f2bf593bde",
++        "market.sqlite3": "6dc823736ad775357383e1a491d2c9aca0f22246fe0e1f43e3cc0731dacd6363",
++        "public-traded-history.json": "7b09c4c0cc0b06c3e3f9b464091152f709640b90e94c9c4dae9c5928f02657ea",
++        "public-window-evidence.jsonl": "5edfd0f34164acef76f23c653dd9a929283cae0630f07d161f771360cc8c312e",
++        "report.json": "a32cdc76fb439b9de32f9dc7f3b439b7fab970909e7f7a2a177bcd4115438281",
++        "world-config.json": "48b759bf5fa53c1aaf03c711dcf6e1bd68f4e01dbcba66e280e91e2ae63a8bf4"
++      },
++      "original_provenance": {
++        "external_signature_verified": false,
++        "integrity_and_replay_verified": true,
++        "complete_sealed_head_sequence": 56202,
++        "complete_sealed_head_sha256": "98eaa3d412db8e8c48874266a61fd2105bdc1b218a53993d1222ea27ee9fa4b5",
++        "complete_tape_trade_count": 14490,
++        "durable_action_count": 55746,
++        "ordered_actions_and_trades_sha256": "97389bc71ebf7a286da82d70d6845a51da5f5534b33efd21f724ebd0764ac80c",
++        "public_projection_sha256": "9d789d7c0d28c4cfef2ee101c7eb5eacaa8988a4f379b049981a68c56b09e7b9",
++        "database_unchanged": true,
++        "all_artifact_hashes_unchanged": true
++      },
++      "fresh_provenance": {
++        "external_signature_verified": false,
++        "integrity_and_replay_verified": true,
++        "complete_sealed_head_sequence": 56202,
++        "complete_sealed_head_sha256": "e160dc1d53f233116db82d09e2643152b6a7ea67196dbffe0d3de5b8e5f006f6",
++        "complete_tape_trade_count": 14490,
++        "durable_action_count": 55746,
++        "ordered_actions_and_trades_sha256": "97389bc71ebf7a286da82d70d6845a51da5f5534b33efd21f724ebd0764ac80c",
++        "public_projection_sha256": "9d789d7c0d28c4cfef2ee101c7eb5eacaa8988a4f379b049981a68c56b09e7b9",
++        "database_unchanged": true,
++        "all_artifact_hashes_unchanged": true
++      },
++      "exact_behavior_reproduced": true,
++      "exact_legacy_and_corrected_scores_reproduced": true,
++      "exact_public_history_and_window_evidence_reproduced": true,
++      "state_fingerprint": "a7b5e23b49326eaf409944cce2c96b9dd53298509e4695bab91bd27dffedab50",
++      "actual_fills": {
++        "actual_entrant_fill_count": 979,
++        "designated_high_sell_fill_count": 0,
++        "designated_high_sell_gross_minor": 0,
++        "designated_high_sell_fees_minor": 0,
++        "designated_high_sell_net_proceeds_minor_not_profit": 0
++      },
++      "legacy_period_count": 181,
++      "corrected_period_count": 180,
++      "marked_return": 0.00035106,
++      "full_liquidation_return": null,
++      "marked_inventory_executable_fraction": 0.05550902597352639,
++      "position_count": 19
++    },
++    "held-position-v1-combined": {
++      "world": {
++        "scenario": "normal",
++        "seed": 42,
++        "firms": 20,
++        "background_traders": 100
++      },
++      "arm": "combined",
++      "profile": "held-position-v1",
++      "schema": "marketworld-research-durable-audit-willingness-v1",
++      "willingness_policy": "unbounded",
++      "ranking_eligible": false,
++      "original_commitments": {
++        "market-manifest.json": "8eea9529de28038257117e682ca4ae9e4203c70be68be175d4cdecb2c1dab295",
++        "market.sqlite3": "6cf1936b560db5546771803a7bab755e9909b9e77ab095dc0e57b6436b355a43",
++        "public-traded-history.json": "1af907f7996280745c362db242147014ae1ea969aebcf0d2c4a663e795906aeb",
++        "public-window-evidence.jsonl": "9eb18e292f169757784dd631d3a5e4bd9847c4330e25f71be7533eea4549232e",
++        "report.json": "9a29552e7883e58e181a1eefb4d1fc1fbd8b98e506552d19bbaf6b9390dd6d6a",
++        "world-config.json": "ad79028a760c4314f3ed5f90ffb630cc6fb519e9467b676633e5c2fdfdaeb3e0"
++      },
++      "fresh_commitments": {
++        "market-manifest.json": "8eea9529de28038257117e682ca4ae9e4203c70be68be175d4cdecb2c1dab295",
++        "market.sqlite3": "bec0426e24f2648c1fda2045154c34de18fc73f571caf186e4decf5a80495712",
++        "public-traded-history.json": "1af907f7996280745c362db242147014ae1ea969aebcf0d2c4a663e795906aeb",
++        "public-window-evidence.jsonl": "9eb18e292f169757784dd631d3a5e4bd9847c4330e25f71be7533eea4549232e",
++        "report.json": "486033e2c1a5d231c9ade76217eb80131508d8553cbb402121a31a49e7004f02",
++        "world-config.json": "ad79028a760c4314f3ed5f90ffb630cc6fb519e9467b676633e5c2fdfdaeb3e0"
++      },
++      "original_provenance": {
++        "external_signature_verified": false,
++        "integrity_and_replay_verified": true,
++        "complete_sealed_head_sequence": 60941,
++        "complete_sealed_head_sha256": "7908e8be4ca20e6927942d5f5463c067707c9f92f24488486527aba24e668232",
++        "complete_tape_trade_count": 11378,
++        "durable_action_count": 60476,
++        "ordered_actions_and_trades_sha256": "304fc6938fa2c15a8a6decf584aad6c40a6a97ba25bc0a489abfc946ae3c7bd4",
++        "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
++        "database_unchanged": true,
++        "all_artifact_hashes_unchanged": true
++      },
++      "fresh_provenance": {
++        "external_signature_verified": false,
++        "integrity_and_replay_verified": true,
++        "complete_sealed_head_sequence": 60941,
++        "complete_sealed_head_sha256": "29f87ccf547b32f05fea4303515cf9c6926c801f95d42770b74cb453ab37c043",
++        "complete_tape_trade_count": 11378,
++        "durable_action_count": 60476,
++        "ordered_actions_and_trades_sha256": "304fc6938fa2c15a8a6decf584aad6c40a6a97ba25bc0a489abfc946ae3c7bd4",
++        "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
++        "database_unchanged": true,
++        "all_artifact_hashes_unchanged": true
++      },
++      "exact_behavior_reproduced": true,
++      "exact_legacy_and_corrected_scores_reproduced": true,
++      "exact_public_history_and_window_evidence_reproduced": true,
++      "state_fingerprint": "0f56cad9ba9ae9e557ed469d92b1263d948bd277eb67db1570e63778c731d4c4",
++      "actual_fills": {
++        "actual_entrant_fill_count": 6,
++        "designated_high_sell_fill_count": 0,
++        "designated_high_sell_gross_minor": 0,
++        "designated_high_sell_fees_minor": 0,
++        "designated_high_sell_net_proceeds_minor_not_profit": 0
++      },
++      "legacy_period_count": 181,
++      "corrected_period_count": 180,
++      "marked_return": 0.00020653,
++      "full_liquidation_return": 0.00017495,
++      "marked_inventory_executable_fraction": 1.0,
++      "position_count": 3
++    },
++    "held-position-v1-combined-bounded": {
++      "world": {
++        "scenario": "normal",
++        "seed": 42,
++        "firms": 20,
++        "background_traders": 100
++      },
++      "arm": "combined-bounded",
++      "profile": "held-position-v1",
++      "schema": "marketworld-research-durable-audit-willingness-v1",
++      "willingness_policy": "bounded-willingness-v1",
++      "ranking_eligible": false,
++      "original_commitments": {
++        "market-manifest.json": "8eea9529de28038257117e682ca4ae9e4203c70be68be175d4cdecb2c1dab295",
++        "market.sqlite3": "fc66f0e286cdb7326b5505e836a3189c750bc997af3d37986628ee9b47092eff",
++        "public-traded-history.json": "1af907f7996280745c362db242147014ae1ea969aebcf0d2c4a663e795906aeb",
++        "public-window-evidence.jsonl": "9eb18e292f169757784dd631d3a5e4bd9847c4330e25f71be7533eea4549232e",
++        "report.json": "81856f9300c9b650ecec776e5dad9b82b4e0398ef8270056f41a29453cff5255",
++        "world-config.json": "ad79028a760c4314f3ed5f90ffb630cc6fb519e9467b676633e5c2fdfdaeb3e0"
++      },
++      "fresh_commitments": {
++        "market-manifest.json": "8eea9529de28038257117e682ca4ae9e4203c70be68be175d4cdecb2c1dab295",
++        "market.sqlite3": "6e79414a2425ed1f24aae7d6653d1b5f7ce894fd61db4bddf013b24ca58e6820",
++        "public-traded-history.json": "1af907f7996280745c362db242147014ae1ea969aebcf0d2c4a663e795906aeb",
++        "public-window-evidence.jsonl": "9eb18e292f169757784dd631d3a5e4bd9847c4330e25f71be7533eea4549232e",
++        "report.json": "a3c40d02908e32b857f6f4667f4d8b6a51f74144a8ec1dd46e3173451db34033",
++        "world-config.json": "ad79028a760c4314f3ed5f90ffb630cc6fb519e9467b676633e5c2fdfdaeb3e0"
++      },
++      "original_provenance": {
++        "external_signature_verified": false,
++        "integrity_and_replay_verified": true,
++        "complete_sealed_head_sequence": 60941,
++        "complete_sealed_head_sha256": "c6ba1fbbb1909333237618b7e7562a2a1711080770e9f03f6af3e3667346c32e",
++        "complete_tape_trade_count": 11378,
++        "durable_action_count": 60476,
++        "ordered_actions_and_trades_sha256": "304fc6938fa2c15a8a6decf584aad6c40a6a97ba25bc0a489abfc946ae3c7bd4",
++        "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
++        "database_unchanged": true,
++        "all_artifact_hashes_unchanged": true
++      },
++      "fresh_provenance": {
++        "external_signature_verified": false,
++        "integrity_and_replay_verified": true,
++        "complete_sealed_head_sequence": 60941,
++        "complete_sealed_head_sha256": "c7235c641a6001e592c4019ee530b617f3bcb21f86bae5e86781cdfd1a1076f3",
++        "complete_tape_trade_count": 11378,
++        "durable_action_count": 60476,
++        "ordered_actions_and_trades_sha256": "304fc6938fa2c15a8a6decf584aad6c40a6a97ba25bc0a489abfc946ae3c7bd4",
++        "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
++        "database_unchanged": true,
++        "all_artifact_hashes_unchanged": true
++      },
++      "exact_behavior_reproduced": true,
++      "exact_legacy_and_corrected_scores_reproduced": true,
++      "exact_public_history_and_window_evidence_reproduced": true,
++      "state_fingerprint": "0f56cad9ba9ae9e557ed469d92b1263d948bd277eb67db1570e63778c731d4c4",
++      "actual_fills": {
++        "actual_entrant_fill_count": 6,
++        "designated_high_sell_fill_count": 0,
++        "designated_high_sell_gross_minor": 0,
++        "designated_high_sell_fees_minor": 0,
++        "designated_high_sell_net_proceeds_minor_not_profit": 0
++      },
++      "legacy_period_count": 181,
++      "corrected_period_count": 180,
++      "marked_return": 0.00020653,
++      "full_liquidation_return": 0.00017495,
++      "marked_inventory_executable_fraction": 1.0,
++      "position_count": 3
++    }
++  },
++  "legacy_regression": {
++    "state_equal_archived": true,
++    "legacy_metrics_equal_archived": true,
++    "corrected_metric_delta_equal_archived": true,
++    "state_fingerprint": "a98a9f42c55be61359213ab23239bd47959531f1b0cdc7011e1a5cc38331b232",
++    "ordered_actions_and_trades_sha256": "5feeddefa9c33025f7606a1ba5e7fc4c953e68f25f394cfd5ae5906ee8bd446a",
++    "legacy_total_return": 0.0004196400000000544,
++    "full_liquidation_return": 0.00038825
++  },
++  "limitations": "Actual designated sell proceeds are not realized round-trip profit, last-print marked equity may not be executable; none of this supports ranking or default promotion. Source proofs do not establish external signature or unique binary identity."
++}
+diff --git a/src/marketworld/evaluation/research_durable.py b/src/marketworld/evaluation/research_durable.py
+index e410fbe..df1a801 100644
+--- a/src/marketworld/evaluation/research_durable.py
++++ b/src/marketworld/evaluation/research_durable.py
+@@ -3,7 +3,7 @@
+ from __future__ import annotations
+ 
+ import json
+-from collections.abc import Iterator
++from collections.abc import Callable, Iterator
+ from contextlib import closing
+ from dataclasses import asdict
+ from hashlib import sha256
+@@ -14,7 +14,10 @@ from marketworld.evaluation.research_scoring import PublishedReference, research
+ from marketworld.market.models import Trade
+ from marketworld.participants.service import RunManager
+ from marketworld.runs.checkpoint import RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+-from marketworld.scenarios.background_market import BackgroundRoleAllocationPolicy
++from marketworld.scenarios.background_market import (
++    DEFAULT_WILLINGNESS_POLICY,
++    BackgroundRoleAllocationPolicy,
++)
+ from marketworld.scenarios.continuous_history import verify_continuous_history
+ from marketworld.scenarios.economic_trial import (
+     RUN_ID,
+@@ -30,6 +33,9 @@ from marketworld.storage.hybrid_recovery import _HybridReadStore
+ from marketworld.storage.v10_init import InitManifest
+ 
+ SCHEMA = "marketworld-research-durable-audit-v1"
++BOUNDED_SCHEMA = "marketworld-research-durable-audit-willingness-v1"
++JointProfile = Literal["held-position-v1", "designated-high-sell-v1"]
++JointArm = Literal["combined", "combined-bounded"]
+ FILES = {
+     "market.sqlite3",
+     "report.json",
+@@ -133,7 +139,10 @@ def _public_reference(
+ 
+ 
+ def _durable_research(
+-    root: Path, expected_sha256: dict[str, str], *, arm: Literal["legacy", "combined"]
++    root: Path,
++    expected_sha256: dict[str, str],
++    *,
++    arm: Literal["legacy", "combined", "combined-bounded"],
+ ) -> dict[str, Any]:
+     """Verify exact operator-frozen artifacts plus full durable chain and replay.
+ 
+@@ -141,9 +150,14 @@ def _durable_research(
+     sealed, continuous-v1, 120/30/6. Alternate policy artifacts are refused
+     unless a version-matched verifier is separately implemented.
+     """
++    if arm not in ("legacy", "combined", "combined-bounded"):
++        raise ValueError("unrecognized research policy arm")
+     roles: BackgroundRoleAllocationPolicy = (
+         "cyclic-v1" if arm == "legacy" else "seeded-stratified-v1"
+     )
++    willingness = (
++        "bounded-willingness-v1" if arm == "combined-bounded" else DEFAULT_WILLINGNESS_POLICY
++    )
+     anchor = "initial-or-last-v1" if arm == "legacy" else "reference-on-untraded-v1"
+     if artifact_commitment(root) != expected_sha256:
+         raise ValueError("artifact commitment differs")
+@@ -159,11 +173,22 @@ def _durable_research(
+         or report.get("world_model", "economic-world-v1") != "economic-world-v1"
+         or report.get("background_role_allocation_policy", "cyclic-v1") != roles
+         or report.get("maker_quote_anchor_policy", "initial-or-last-v1") != anchor
++        or report.get("willingness_policy", DEFAULT_WILLINGNESS_POLICY) != willingness
++        or not isinstance(report.get("traded_prehistory"), dict)
++        or report["traded_prehistory"].get("willingness_policy", DEFAULT_WILLINGNESS_POLICY)
++        != willingness
+         or cfg.windows_per_day != 6
+         or cfg.trading_days != 30
+         or cfg.history_days != 120
+     ):
+         raise ValueError("not the supported completed research evidence scope")
++    if arm == "combined-bounded" and (
++        report.get("willingness_policy") != willingness
++        or report["traded_prehistory"].get("willingness_policy") != willingness
++        or report["traded_prehistory"].get("maker_quote_anchor_policy") != anchor
++        or report["traded_prehistory"].get("background_role_allocation_policy") != roles
++    ):
++        raise ValueError("bounded research history provenance differs")
+     world = generate_world(cfg)
+     refs = _public_reference(root, world, report)
+     expected = _init_manifest(
+@@ -264,7 +289,7 @@ def _durable_research(
+     before = score[1]
+     after = candidate["marked_curve_diagnostic"]
+     return {
+-        "schema": SCHEMA,
++        "schema": BOUNDED_SCHEMA if arm == "combined-bounded" else SCHEMA,
+         "ranking_eligible": False,
+         "source_scope": (
+             "v1 continuous economic sealed full-world engineering, not formal competition"
+@@ -426,3 +451,256 @@ def reproduced_durable_research(
+         "external_signature_verified": False,
+     }
+     return initial
++
++
++def _designated_high_sell_decision() -> Callable[[dict[str, Any]], str]:
++    """Frozen PR30 observable-only adversarial probe, private state per new world.
++
++    Non-decision logging is omitted, but decision logic/order IDs exactly match
++    the already preregistered synthetic probe. No seed, actor role, private
++    state, future observation or recalibration enters this entrant's behavior.
++    """
++    posted: dict[str, str] = {}
++
++    def decide(r: dict[str, Any]) -> str:
++        obs = r["observation"]
++        acct = obs["account"]
++        cash = acct["available_cash_minor"]
++        marks = dict(r["world"]["reference_ticks"])
++        quotes = sorted(obs["instruments"], key=lambda x: x["instrument_id"])
++        for fill in r["execution_updates"]["fills"]:
++            for symbol, oid in list(posted.items()):
++                if fill.get("order_id") == oid:
++                    del posted[symbol]
++        actions = []
++        start = ((r["round"] - 1) * 8) % len(quotes)
++        for cur in (quotes + quotes)[start : start + 8]:
++            symbol = cur["instrument_id"]
++            ask = cur["best_ask"]
++            if cur["trading_halted"]:
++                continue
++            if ask and ask[0] <= marks[symbol] * 110 // 100:
++                qty = min(ask[1], cash * 10000 // (ask[0] * 10005))
++                if qty:
++                    actions.append(
++                        dict(
++                            kind="submit",
++                            order_id=f"b-{symbol}-{r['round']}",
++                            instrument_id=symbol,
++                            side="buy",
++                            price_ticks=ask[0],
++                            quantity=qty,
++                        )
++                    )
++                    cash -= qty * ask[0] + qty * ask[0] * 5 // 10000
++            pos = next(
++                (
++                    x["available_quantity"]
++                    for x in acct["positions"]
++                    if x["instrument_id"] == symbol
++                ),
++                0,
++            )
++            if symbol not in posted and pos > 0:
++                posted[symbol] = f"h-{symbol}-{r['round']}"
++                actions.append(
++                    dict(
++                        kind="submit",
++                        order_id=posted[symbol],
++                        instrument_id=symbol,
++                        side="sell",
++                        price_ticks=marks[symbol] * 10,
++                        quantity=1,
++                    )
++                )
++        if len(actions) > 16:
++            raise ValueError("controlled adversarial action budget exceeded")
++        return json.dumps(
++            dict(
++                protocol=r["protocol"],
++                round=r["round"],
++                observed_revision=obs["market_revision"],
++                actions=actions,
++            )
++        )
++
++    return decide
++
++
++def _joint_conditions(config: WorldConfig, profile: JointProfile) -> tuple[str, int, str]:
++    """Only predeclared, exact ordinary or adversarial source-world designs."""
++    if config != WorldConfig(config.seed, config.scenario, firms=20, background_traders=100):
++        raise ValueError("joint reproduction requires fixed 20/100 and 120/30/6 world")
++    if profile == "held-position-v1" and config.scenario == "normal":
++        return "notional-v1", 64, "zstd-9"
++    if profile == "designated-high-sell-v1" and config.scenario == "supply_crisis":
++        return "legacy", 16, "zstd-19"
++    raise ValueError("joint reproduction profile or scenario outside fixed study")
++
++
++def run_joint_controlled_world(
++    config: WorldConfig,
++    output: Path,
++    *,
++    arm: JointArm,
++    profile: JointProfile,
++) -> None:
++    """Run a fresh joint-policy engineering world, not an official trial ranking."""
++    liquidity, group, codec = _joint_conditions(config, profile)
++    if arm not in ("combined", "combined-bounded"):
++        raise ValueError("invalid joint policy arm")
++    decide = (
++        controlled_decision if profile == "held-position-v1" else (_designated_high_sell_decision())
++    )
++    # Runtime types are validated by the fixed condition selector above.
++    run_economic_trial(
++        config,
++        output,
++        decide,
++        background_group_traders=group,
++        maker_policy="inventory-v1",
++        liquidity_profile=cast(Literal["legacy", "notional-v1"], liquidity),
++        history_mode="continuous-v1",
++        range_codec=cast(Literal["zstd-9", "zstd-19"], codec),
++        budget=TrialBudget(wall_seconds=600),
++        maker_quote_anchor_policy="reference-on-untraded-v1",
++        background_role_allocation_policy="seeded-stratified-v1",
++        willingness_policy=(
++            "bounded-willingness-v1" if arm == "combined-bounded" else DEFAULT_WILLINGNESS_POLICY
++        ),
++    )
++
++
++def _joint_report_settings(
++    root: Path,
++    config: WorldConfig,
++    profile: JointProfile,
++    arm: JointArm,
++) -> None:
++    liquidity, group, codec = _joint_conditions(config, profile)
++    report = _read(root, "report.json")
++    expected = {
++        "maker_policy": "inventory-v1",
++        "liquidity_profile": liquidity,
++        "background_group_traders": group,
++        "range_codec": codec,
++        "maker_depth_multiplier": 1,
++        "background_uses_public_sentiment": True,
++        "maker_quote_anchor_policy": "reference-on-untraded-v1",
++        "background_role_allocation_policy": "seeded-stratified-v1",
++        "willingness_policy": (
++            "bounded-willingness-v1" if arm == "combined-bounded" else DEFAULT_WILLINGNESS_POLICY
++        ),
++    }
++    if any(report.get(k) != v for k, v in expected.items()):
++        raise ValueError("joint controlled reproduction settings differ")
++
++
++def _research_content(result: dict[str, Any]) -> dict[str, Any]:
++    """Compare every score value; only the source-dependent sealed head text may differ."""
++    content = dict(result["research_report"])
++    provenance = dict(content["provenance"])
++    provenance.pop("tape_provenance")
++    content["provenance"] = provenance
++    return content
++
++
++def joint_actual_fill_summary(
++    root: Path,
++    expected_sha256: dict[str, str],
++) -> dict[str, int]:
++    """Count actual entrant fills and designated high sell proceeds, not assumed P&L."""
++    if artifact_commitment(root) != expected_sha256:
++        raise ValueError("joint fill evidence commitment differs")
++    manifest = InitManifest.model_validate(_read(root, "market-manifest.json"))
++    if manifest.fee_bps != 5 or manifest.duration_ticks != 301:
++        raise ValueError("unsupported joint fill-summary fee or cadence")
++    count = high = gross = fees = 0
++    with closing(_HybridReadStore(root / "market.sqlite3")) as store:
++        if not store.verify_hash_chain(RUN_ID):
++            raise ValueError("joint fill hash chain invalid")
++        for event in store.iter_timeline(RUN_ID, include_trades=True):
++            for raw in cast(list[dict[str, Any]], event["trades"]):
++                if ENTRANT not in (raw["buyer_id"], raw["seller_id"]):
++                    continue
++                count += 1
++                if raw["seller_id"] == ENTRANT and raw["sell_order_id"].startswith("entrant:h-"):
++                    high += 1
++                    notional = raw["price_ticks"] * raw["quantity"]
++                    gross += notional
++                    fees += notional * manifest.fee_bps // 10000
++    if artifact_commitment(root) != expected_sha256:
++        raise ValueError("joint fill evidence changed during audit")
++    return {
++        "actual_entrant_fill_count": count,
++        "designated_high_sell_fill_count": high,
++        "designated_high_sell_gross_minor": gross,
++        "designated_high_sell_fees_minor": fees,
++        "designated_high_sell_net_proceeds_minor_not_profit": gross - fees,
++    }
++
++
++def joint_reproduced_durable_research(
++    root: Path,
++    expected_sha256: dict[str, str],
++    reproduction: Path,
++    *,
++    arm: JointArm,
++    profile: JointProfile,
++) -> dict[str, Any]:
++    """Versioned joint proof: complete original audit plus independently regenerated world.
++
++    Not an external signature, not unique binary attestation, not ranking.
++    No arbitrary decision callback or caller-supplied reproduction is accepted.
++    """
++    if arm not in ("combined", "combined-bounded"):
++        raise ValueError("invalid joint policy arm")
++    if reproduction.exists():
++        raise ValueError("fresh reproduction directory required")
++    initial = _durable_research(root, expected_sha256, arm=arm)
++    config = WorldConfig(**_read(root, "world-config.json"))
++    _joint_report_settings(root, config, profile, arm)
++    run_joint_controlled_world(config, reproduction, arm=arm, profile=profile)
++    second = _durable_research(reproduction, artifact_commitment(reproduction), arm=arm)
++    _joint_report_settings(reproduction, config, profile, arm)
++    for key in (
++        "ordered_actions_and_trades_sha256",
++        "public_projection_sha256",
++        "complete_tape_trade_count",
++        "durable_action_count",
++    ):
++        if initial["provenance"][key] != second["provenance"][key]:
++            raise ValueError("joint controlled reproduction differs: " + key)
++    for key in ("legacy_v1_metrics", "metric_differences_candidate_minus_legacy"):
++        if initial[key] != second[key]:
++            raise ValueError("joint legacy score reproduction differs")
++    if _research_content(initial) != _research_content(second):
++        raise ValueError("joint corrected score, state or settlement reproduction differs")
++    for name in ("public-traded-history.json", "public-window-evidence.jsonl"):
++        if initial["artifact_commitment"][name] != second["artifact_commitment"][name]:
++            raise ValueError("joint released public evidence reproduction differs: " + name)
++    if artifact_commitment(root) != expected_sha256:
++        raise ValueError("candidate changed while reproducing")
++    first_fills = joint_actual_fill_summary(root, expected_sha256)
++    second_fills = joint_actual_fill_summary(reproduction, second["artifact_commitment"])
++    if first_fills != second_fills:
++        raise ValueError("joint actual fill summary reproduction differs")
++    initial["actual_fill_summary"] = first_fills
++    initial["schema"] = BOUNDED_SCHEMA
++    initial["policy_provenance"] = (
++        "joint independently regenerated world and exact ordered action/fill tape, state and scores"
++    )
++    initial["decision_profile"] = profile
++    initial["willingness_policy"] = (
++        "bounded-willingness-v1" if arm == "combined-bounded" else DEFAULT_WILLINGNESS_POLICY
++    )
++    initial["reproduction_provenance"] = {
++        "artifact_commitment": second["artifact_commitment"],
++        "provenance": second["provenance"],
++        "exact_behavior_reproduced": True,
++        "exact_legacy_and_corrected_scores_reproduced": True,
++        "exact_public_history_and_window_evidence_reproduced": True,
++        "state_fingerprint": second["research_report"]["provenance"]["state_fingerprint"],
++        "external_signature_verified": False,
++    }
++    return initial
+diff --git a/tests/test_joint_durable_candidate.py b/tests/test_joint_durable_candidate.py
+new file mode 100644
+index 0000000..fcd5caa
+--- /dev/null
++++ b/tests/test_joint_durable_candidate.py
+@@ -0,0 +1,115 @@
++"""Fail-closed policy labels and reproducible joint-profile admission."""
++
++from __future__ import annotations
++
++import json
++from dataclasses import asdict
++
++import pytest
++
++from marketworld.evaluation.research_durable import (
++    FILES,
++    _designated_high_sell_decision,
++    _joint_conditions,
++    artifact_commitment,
++    durable_research,
++    joint_reproduced_durable_research,
++    reproduced_durable_research,
++)
++from marketworld.scenarios.economic_world import WorldConfig
++
++
++@pytest.mark.parametrize("old_combined", [False, True])
++@pytest.mark.parametrize("location", ["main", "history", "both"])
++def test_old_verifier_rejects_bounded_labels_before_database(tmp_path, old_combined, location):
++    for name in FILES:
++        (tmp_path / name).write_bytes(b"intentionally not a database")
++    world = WorldConfig(42, "normal", firms=20, background_traders=100)
++    report = {
++        "status": "completed",
++        "storage_engine": "v14-lab",
++        "history_mode": "continuous-v1",
++        "formal_tick_offset": 120,
++        "decision_windows": 180,
++        "paced": False,
++        "world_model": "economic-world-v1",
++        "maker_quote_anchor_policy": (
++            "reference-on-untraded-v1" if old_combined else "initial-or-last-v1"
++        ),
++        "background_role_allocation_policy": (
++            "seeded-stratified-v1" if old_combined else "cyclic-v1"
++        ),
++        "traded_prehistory": {},
++    }
++    if location in ("main", "both"):
++        report["willingness_policy"] = "bounded-willingness-v1"
++    if location in ("history", "both"):
++        report["traded_prehistory"]["willingness_policy"] = "bounded-willingness-v1"
++    (tmp_path / "world-config.json").write_text(json.dumps(asdict(world)), encoding="utf8")
++    (tmp_path / "report.json").write_text(json.dumps(report), encoding="utf8")
++    commitment = artifact_commitment(tmp_path)
++    reproduction = tmp_path / "must-not-create"
++    with pytest.raises(ValueError, match="supported completed research evidence scope"):
++        if old_combined:
++            reproduced_durable_research(tmp_path, commitment, reproduction)
++        else:
++            durable_research(tmp_path, commitment)
++    assert not reproduction.exists()
++    assert commitment == artifact_commitment(tmp_path)
++
++
++def test_joint_requires_fresh_output_and_fixed_scope(tmp_path):
++    cfg = WorldConfig(42, "normal", firms=20, background_traders=100)
++    assert _joint_conditions(cfg, "held-position-v1") == ("notional-v1", 64, "zstd-9")
++    with pytest.raises(ValueError, match="fixed study"):
++        _joint_conditions(cfg, "designated-high-sell-v1")
++    with pytest.raises(ValueError, match="fixed 20/100"):
++        _joint_conditions(
++            WorldConfig(42, "normal", firms=5, background_traders=5), "held-position-v1"
++        )
++    with pytest.raises(ValueError, match="fresh reproduction"):
++        joint_reproduced_durable_research(
++            tmp_path, {}, tmp_path, arm="combined-bounded", profile="held-position-v1"
++        )
++
++
++def test_frozen_probe_fresh_state_and_observed_execution():
++    q = {"instrument_id": "F01", "best_ask": [100, 1], "trading_halted": False}
++    req = {
++        "protocol": "marketworld-economic-window-v1",
++        "round": 1,
++        "observation": {
++            "account": {
++                "available_cash_minor": 0,
++                "positions": [{"instrument_id": "F01", "available_quantity": 2}],
++            },
++            "instruments": [
++                q,
++                *[
++                    {"instrument_id": f"F{i:02d}", "best_ask": None, "trading_halted": True}
++                    for i in range(2, 21)
++                ],
++            ],
++            "market_revision": 1,
++        },
++        "world": {"reference_ticks": [["F01", 100]]},
++        "execution_updates": {"fills": []},
++    }
++    a, b = _designated_high_sell_decision(), _designated_high_sell_decision()
++    first = json.loads(a(req))
++    assert first == json.loads(b(req))
++    assert first["actions"] == [
++        {
++            "kind": "submit",
++            "order_id": "h-F01-1",
++            "instrument_id": "F01",
++            "side": "sell",
++            "price_ticks": 1000,
++            "quantity": 1,
++        }
++    ]
++    # Separate worlds get independently empty posting state; a repeated call in
++    # the same world cannot invent a second owned high sell before a real fill.
++    assert json.loads(a(req))["actions"] == []
++    req["execution_updates"]["fills"] = [{"order_id": "h-F01-1"}]
++    assert json.loads(a(req))["actions"] == first["actions"]
+diff --git a/tools/audit_joint_terminal_depth.py b/tools/audit_joint_terminal_depth.py
+new file mode 100644
+index 0000000..f3a3534
+--- /dev/null
++++ b/tools/audit_joint_terminal_depth.py
+@@ -0,0 +1,190 @@
++"""Read-only terminal exposure/depth decomposition for verified joint research artifacts."""
++
++from __future__ import annotations
++
++import argparse
++import json
++from contextlib import closing
++from pathlib import Path
++from typing import Any
++
++from marketworld.evaluation.research_durable import artifact_commitment
++from marketworld.market.models import Side
++from marketworld.participants.service import RunManager
++from marketworld.runs.state_stream import stream_state_fingerprint
++from marketworld.scenarios.economic_trial import RUN_ID
++from marketworld.scenarios.windows import ENTRANT
++from marketworld.storage.hybrid_recovery import _HybridReadStore
++
++
++def inspect(root: Path, proof: dict[str, Any]) -> dict[str, Any]:
++    commitment = proof["artifact_commitment"]
++    if artifact_commitment(root) != commitment:
++        raise ValueError("depth input commitment differs")
++    execution = proof["research_report"]["terminal_execution"]
++    positions = {p["instrument_id"]: p for p in execution["positions"]}
++    total_buy = total_sell = buy_fees = sell_fees = 0
++    depth = {}
++    with closing(_HybridReadStore(root / "market.sqlite3")) as store:
++        if not store.verify_hash_chain(RUN_ID):
++            raise ValueError("terminal depth hash chain invalid")
++        run = RunManager(store).get_run(RUN_ID)
++        if (
++            stream_state_fingerprint(run)
++            != proof["research_report"]["provenance"]["state_fingerprint"]
++        ):
++            raise ValueError("terminal depth state differs")
++        market = run._market
++        exchange = market._exchange
++        # Durable book view, no lazy cleanup or counterfactual mutation. Remove
++        # entrant orders exactly as liquidation diagnostic does; count only
++        # available third-party bids, including sizes beyond current inventory.
++        with run._lock, market._lock, exchange._lock:
++            for spec in run.config.instruments:
++                symbol = spec.instrument_id
++                bids = [
++                    (o.price_ticks, quantity)
++                    for o, quantity, _ in exchange._books[symbol].state_view().iter_resting()
++                    if o.side is Side.BUY
++                    and o.participant_id != ENTRANT
++                    and not market._states[symbol].trading_halted
++                ]
++                best = max((p for p, _ in bids), default=None)
++                qty = sum(q for _, q in bids)
++                p = positions.get(symbol)
++                if p and p["executable_quantity"] != min(
++                    p["held_quantity"] // spec.lot_size * spec.lot_size, qty
++                ):
++                    raise ValueError("third-party bid quantity differs from liquidation")
++                depth[symbol] = {
++                    "third_party_bid_quantity": qty,
++                    "third_party_bid_notional_minor": sum(p * q for p, q in bids),
++                    "best_bid_price_ticks": best,
++                    "best_price_third_party_quantity": sum(q for p, q in bids if p == best),
++                    "held_quantity": p["held_quantity"] if p else 0,
++                    "executable_quantity": p["executable_quantity"] if p else 0,
++                }
++        for event in store.iter_timeline(RUN_ID, include_trades=True):
++            for t in event["trades"]:
++                notional = t["price_ticks"] * t["quantity"]
++                fee = notional * run.config.fee_bps // 10000
++                if t["buyer_id"] == ENTRANT:
++                    total_buy += notional
++                    buy_fees += fee
++                if t["seller_id"] == ENTRANT:
++                    total_sell += notional
++                    sell_fees += fee
++        if (
++            stream_state_fingerprint(run)
++            != proof["research_report"]["provenance"]["state_fingerprint"]
++        ):
++            raise ValueError("depth diagnostic mutated state")
++    if artifact_commitment(root) != commitment:
++        raise ValueError("depth diagnostic mutated artifacts")
++    before = proof["legacy_v1_metrics"]["initial_equity_minor"]
++    if (
++        before + total_sell - total_buy - buy_fees - sell_fees
++        != execution["settled_cash_minor_actual"]
++    ):
++        raise ValueError("actual settled cash and durable buy/sell/fee ledger differ")
++    held = sum(p["held_quantity"] for p in positions.values())
++    executable = sum(p["executable_quantity"] for p in positions.values())
++    mark = sum(p["marked_value_minor"] for p in positions.values())
++    executable_mark = sum(
++        p["mark_price_ticks"] * p["executable_quantity"] for p in positions.values()
++    )
++    if executable_mark / mark != execution["marked_inventory_executable_fraction"]:
++        raise ValueError("executable marked ratio numerator/denominator differs")
++    return {
++        "exposure": {
++            "held_symbols": len(positions),
++            "held_shares_sum_cross_symbol_not_economic_unit": held,
++            "executable_shares_sum_cross_symbol_not_economic_unit": executable,
++            "residual_shares_sum": held - executable,
++            "share_quantity_fraction_descriptive": executable / held,
++            "held_marked_value_minor": mark,
++            "executable_quantity_at_mark_minor_not_cash": executable_mark,
++            "marked_inventory_executable_fraction": executable_mark / mark,
++        },
++        "actual_cash_ledger": {
++            "initial_cash_minor": before,
++            "actual_buy_gross_minor": total_buy,
++            "actual_sell_gross_minor": total_sell,
++            "buy_fees_minor": buy_fees,
++            "sell_fees_minor": sell_fees,
++            "settled_cash_minor": execution["settled_cash_minor_actual"],
++        },
++        "terminal_counterfactual": {
++            "marked_equity_minor_not_executable": execution["settled_cash_minor_actual"] + mark,
++            "gross_current_bid_proceeds_minor": sum(
++                p["gross_proceeds_minor"] for p in positions.values()
++            ),
++            "counterfactual_fees_minor": sum(p["fees_minor"] for p in positions.values()),
++            "net_current_bid_proceeds_minor": execution["net_counterfactual_sales_minor"],
++            "partial_cash_after_sales_minor": execution["counterfactual_partial_sales_cash_minor"],
++            "residual_marked_value_minor_not_cash": execution[
++                "residual_marked_value_minor_not_cash"
++            ],
++            "cash_plus_residual_mark_sensitivity_minor_not_bound": execution[
++                "partial_cash_plus_residual_mark_sensitivity_minor_not_bound"
++            ],
++            "full_liquidation_equity_minor": execution["full_liquidation_equity_minor"],
++            "full_liquidation_return": execution["full_liquidation_return"],
++        },
++        "all_symbol_third_party_depth": depth,
++        "all_symbol_third_party_bid_quantity_sum": sum(
++            x["third_party_bid_quantity"] for x in depth.values()
++        ),
++        "all_symbol_best_price_third_party_quantity_sum": sum(
++            x["best_price_third_party_quantity"] for x in depth.values()
++        ),
++    }
++
++
++def compare(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
++    aa, bb = a["all_symbol_third_party_depth"], b["all_symbol_third_party_depth"]
++    if set(aa) != set(bb):
++        raise ValueError("terminal universe differs")
++    common = [s for s in aa if aa[s]["held_quantity"] > 0 and bb[s]["held_quantity"] > 0]
++    fixed = {s: min(aa[s]["held_quantity"], bb[s]["held_quantity"]) for s in common}
++    return {
++        "common_held_symbols": len(common),
++        "common_minimum_share_exposure_sum": sum(fixed.values()),
++        "unbounded_fillable_common_minimum_share_exposure_sum": sum(
++            min(q, aa[s]["third_party_bid_quantity"]) for s, q in fixed.items()
++        ),
++        "bounded_fillable_common_minimum_share_exposure_sum": sum(
++            min(q, bb[s]["third_party_bid_quantity"]) for s, q in fixed.items()
++        ),
++        "same_symbols_wider_depth_count": sum(
++            bb[s]["third_party_bid_quantity"] > aa[s]["third_party_bid_quantity"] for s in aa
++        ),
++        "same_symbols_narrower_depth_count": sum(
++            bb[s]["third_party_bid_quantity"] < aa[s]["third_party_bid_quantity"] for s in aa
++        ),
++        "same_symbols_equal_depth_count": sum(
++            bb[s]["third_party_bid_quantity"] == aa[s]["third_party_bid_quantity"] for s in aa
++        ),
++        "interpretation": "Cross-symbol share sums are descriptive, not value-weighted. "
++        "Common minimum exposure fixes quantities for observed terminal depth, "
++        "not a causal counterfactual market path.",
++    }
++
++
++def main():
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("--unbounded", type=Path, required=True)
++    p.add_argument("--bounded", type=Path, required=True)
++    p.add_argument("--output", type=Path, required=True)
++    args = p.parse_args()
++    result = {}
++    for arm, directory in (("unbounded", args.unbounded), ("bounded", args.bounded)):
++        proof = json.loads((directory / "research.json").read_text(encoding="utf8"))
++        result[arm] = inspect(directory / "world", proof)
++    result["common_exposure_comparison"] = compare(result["unbounded"], result["bounded"])
++    with args.output.open("x", encoding="utf8") as stream:
++        json.dump(result, stream, indent=2, allow_nan=False)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/joint_durable_research_manifest.json b/tools/joint_durable_research_manifest.json
+new file mode 100644
+index 0000000..e9037be
+--- /dev/null
++++ b/tools/joint_durable_research_manifest.json
+@@ -0,0 +1,54 @@
++{
++  "version": "marketworld-joint-durable-qualification-v1",
++  "scope": "research only; no ranking or default promotion",
++  "parent_heads": [
++    "5ebc0ad0c312e3901eee0f5511978a031f010a44",
++    "b4ec6eacabaeadf1e1fd2dc16f920e007889fd9e",
++    "a24bb3e95d148997979fb1c16f7f5125d4c09634"
++  ],
++  "parent_merged_tree": "4ed4bc46eddc639ea7f484f4374afeb38f735f3d",
++  "world": {
++    "firms": 20,
++    "background_traders": 100,
++    "history_days": 120,
++    "formal_windows": 180,
++    "wall_seconds_per_world": 600
++  },
++  "profiles": {
++    "held-position-v1": {
++      "scene": "normal",
++      "seed": 42,
++      "liquidity_profile": "notional-v1",
++      "background_group_traders": 64,
++      "range_codec": "zstd-9"
++    },
++    "designated-high-sell-v1": {
++      "scene": "supply_crisis",
++      "seed": 7,
++      "liquidity_profile": "legacy",
++      "background_group_traders": 16,
++      "range_codec": "zstd-19"
++    }
++  },
++  "arms": {
++    "combined": {
++      "maker_quote_anchor_policy": "reference-on-untraded-v1",
++      "background_role_allocation_policy": "seeded-stratified-v1",
++      "willingness_policy": "unbounded"
++    },
++    "combined-bounded": {
++      "maker_quote_anchor_policy": "reference-on-untraded-v1",
++      "background_role_allocation_policy": "seeded-stratified-v1",
++      "willingness_policy": "bounded-willingness-v1"
++    }
++  },
++  "native_planned_arms": 4,
++  "fresh_worlds_per_arm": 2,
++  "known_source_reproduction_gate": {
++    "profile": "designated-high-sell-v1",
++    "unbounded_high_sell_fills": 186,
++    "bounded_high_sell_fills": 0
++  },
++  "depth_qualification": "Record absolute and common-minimum exposure bid depth, no liquidated-return or coverage threshold, no post-observation tuning.",
++  "historical_source_proof_merged_tree": "d1dcf20237e930bffdaffbd4055e5507270ca2fe"
++}
+diff --git a/tools/joint_native_qualification.py b/tools/joint_native_qualification.py
+new file mode 100644
+index 0000000..eb378de
+--- /dev/null
++++ b/tools/joint_native_qualification.py
+@@ -0,0 +1,524 @@
++"""Native joint research qualification: exact independent reproduction and depth evidence."""
++
++from __future__ import annotations
++
++import argparse
++import importlib
++import json
++import platform
++import struct
++import subprocess
++import sys
++from pathlib import Path
++
++from audit_joint_terminal_depth import compare, inspect
++from maker_role_factorial_ci import digest, is_sha, load, require, save
++
++from marketworld.evaluation.research_durable import artifact_commitment
++
++TOOLS = Path(__file__).resolve().parent
++MANIFEST = TOOLS / "joint_durable_research_manifest.json"
++M = load(MANIFEST)
++ARMS = ("combined", "combined-bounded")
++PROFILES = ("held-position-v1", "designated-high-sell-v1")
++
++
++SOURCE_MODULES = (
++    "marketworld.evaluation.research_durable",
++    "marketworld.evaluation.research_scoring",
++    "marketworld.evaluation.liquidation",
++    "marketworld.scenarios.background_market",
++    "marketworld.scenarios.economic_trial",
++    "marketworld.scenarios.continuous_history",
++    "marketworld.scenarios.traded_history",
++    "marketworld.market.models",
++    "marketworld.market.market",
++    "marketworld.market.exchange",
++    "marketworld.market.order_book",
++    "marketworld.market.compact_book",
++    "marketworld.storage.hybrid_recovery",
++    "marketworld.storage.sqlite",
++)
++
++
++def source_module_commitments():
++    """Prove loaded installed Python modules match the checked-out exact source."""
++    result = {}
++    for name in SOURCE_MODULES:
++        module = importlib.import_module(name)
++        require(isinstance(module.__file__, str), "module source path unavailable")
++        imported = Path(module.__file__)
++        checkout = TOOLS.parent / "src" / Path(*name.split(".")).with_suffix(".py")
++        expected = digest(checkout)
++        observed = digest(imported)
++        require(observed == expected, "installed module bytes differ from checkout: " + name)
++        result[name] = {"checkout_sha256": expected, "loaded_module_sha256": observed}
++    return result
++
++
++def checkout_identity(source):
++    require(is_sha(source, 40), "invalid commit source")
++    repo = TOOLS.parent
++    observed = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
++    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=repo, text=True).strip()
++    require(observed == source and is_sha(tree, 40), "checkout source/tree differs")
++    require(
++        subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=repo, check=False).returncode
++        == 0,
++        "tracked checkout bytes modified",
++    )
++    return tree
++
++
++def provenance(source):
++    tree = checkout_identity(source)
++    paths = (
++        MANIFEST,
++        Path(__file__),
++        TOOLS / "run_joint_durable_research.py",
++        TOOLS / "audit_joint_terminal_depth.py",
++        TOOLS / "maker_role_factorial_ci.py",
++        TOOLS.parent / "src/marketworld/evaluation/research_durable.py",
++        TOOLS.parent / "src/marketworld/evaluation/research_scoring.py",
++        TOOLS.parent / "src/marketworld/scenarios/background_market.py",
++    )
++    return {
++        "source": source,
++        "git_tree": tree,
++        "loaded_source_modules": source_module_commitments(),
++        "manifest_sha256": digest(MANIFEST),
++        "file_sha256": {str(p.relative_to(TOOLS.parent)): digest(p) for p in paths},
++    }
++
++
++def request(source, profile, arm):
++    return {
++        **provenance(source),
++        "profile": profile,
++        "arm": arm,
++        "condition": M["profiles"][profile],
++        "policies": M["arms"][arm],
++        "world": M["world"],
++        "platform": platform.system(),
++        "machine": platform.machine(),
++        "python": platform.python_version(),
++        "pointer_bits": struct.calcsize("P") * 8,
++    }
++
++
++def arm_summary(inp, root, proof):
++    require(
++        all(
++            proof.get("source_execution_provenance", {}).get(k) == inp[k]
++            for k in (
++                "source",
++                "git_tree",
++                "loaded_source_modules",
++                "manifest_sha256",
++                "file_sha256",
++            )
++        ),
++        "actual child producer module/source evidence differs",
++    )
++    reproduction = proof["reproduction_provenance"]
++    execution = proof["research_report"]["terminal_execution"]
++    scorer = proof["research_report"]
++    require(
++        proof["schema"] == "marketworld-research-durable-audit-willingness-v1"
++        and proof["ranking_eligible"] is False
++        and scorer["ranking_eligible"] is False
++        and proof["policy_arm"] == inp["arm"]
++        and proof["decision_profile"] == inp["profile"]
++        and proof["willingness_policy"] == inp["policies"]["willingness_policy"],
++        "unqualified joint proof",
++    )
++    require(
++        proof["world"]
++        == {
++            "scenario": inp["condition"]["scene"],
++            "seed": inp["condition"]["seed"],
++            "firms": 20,
++            "background_traders": 100,
++        },
++        "unexpected actual world scope",
++    )
++    require(
++        reproduction["exact_behavior_reproduced"] is True
++        and reproduction["exact_legacy_and_corrected_scores_reproduced"] is True
++        and reproduction["exact_public_history_and_window_evidence_reproduced"] is True
++        and reproduction["external_signature_verified"] is False,
++        "fresh proof missing",
++    )
++    require(
++        proof["legacy_v1_metrics"]["period_count"] == 181
++        and scorer["marked_curve_diagnostic"]["period_count"] == 180
++        and scorer["formal_cadence"]["terminal_duplicate_verified_same_equity_and_revision"]
++        is True,
++        "score cadence differs",
++    )
++    depth = inspect(root / "world", proof)
++    return {
++        **inp,
++        "status": "completed_verified",
++        "world_identity": proof["world"],
++        "source_execution_provenance": proof["source_execution_provenance"],
++        "actual_fill_summary": proof["actual_fill_summary"],
++        "original_commitments": proof["artifact_commitment"],
++        "fresh_commitments": reproduction["artifact_commitment"],
++        "original_provenance": proof["provenance"],
++        "fresh_provenance": reproduction["provenance"],
++        "state_fingerprint": reproduction["state_fingerprint"],
++        "original_state_fingerprint": scorer["provenance"]["state_fingerprint"],
++        "original_legacy_period_count": proof["legacy_v1_metrics"]["period_count"],
++        "corrected_period_count": scorer["marked_curve_diagnostic"]["period_count"],
++        "full_liquidation_return": execution["full_liquidation_return"],
++        "marked_return_not_liquidatable": execution["book_mark_return_not_executable"],
++        "ranking_eligible": False,
++        "depth": depth,
++        "exact_behavior_reproduced": reproduction["exact_behavior_reproduced"],
++        "exact_legacy_and_corrected_scores_reproduced": reproduction[
++            "exact_legacy_and_corrected_scores_reproduced"
++        ],
++        "exact_public_history_and_window_evidence_reproduced": reproduction[
++            "exact_public_history_and_window_evidence_reproduced"
++        ],
++    }
++
++
++def verify(inp, row):
++    require(all(row[k] == value for k, value in inp.items()), "input identity changed")
++    require(
++        all(
++            row["source_execution_provenance"][k] == inp[k]
++            for k in (
++                "source",
++                "git_tree",
++                "loaded_source_modules",
++                "manifest_sha256",
++                "file_sha256",
++            )
++        ),
++        "producer source evidence changed",
++    )
++    require(
++        inp["platform"] == "Windows"
++        and inp["machine"].lower() in ("amd64", "x86_64")
++        and inp["python"].startswith("3.12.")
++        and inp["pointer_bits"] == 64,
++        "not native Windows",
++    )
++    require(
++        row["status"] == "completed_verified"
++        and row["ranking_eligible"] is False
++        and row["exact_behavior_reproduced"] is True
++        and row["exact_legacy_and_corrected_scores_reproduced"] is True
++        and row["exact_public_history_and_window_evidence_reproduced"] is True
++        and row["original_legacy_period_count"] == 181
++        and row["corrected_period_count"] == 180,
++        "incomplete verified evidence",
++    )
++    a, b = row["original_provenance"], row["fresh_provenance"]
++    require(
++        all(
++            a[k] == b[k]
++            for k in (
++                "ordered_actions_and_trades_sha256",
++                "public_projection_sha256",
++                "complete_tape_trade_count",
++                "durable_action_count",
++            )
++        )
++        and all(
++            x["integrity_and_replay_verified"]
++            and x["database_unchanged"]
++            and x["all_artifact_hashes_unchanged"]
++            for x in (a, b)
++        )
++        and row["state_fingerprint"] == row["original_state_fingerprint"]
++        and is_sha(row["state_fingerprint"]),
++        "controlled proof differs",
++    )
++    for name in ("public-traded-history.json", "public-window-evidence.jsonl"):
++        require(
++            row["original_commitments"][name] == row["fresh_commitments"][name]
++            and is_sha(row["original_commitments"][name]),
++            "released artifact differs",
++        )
++    fills = row["actual_fill_summary"]
++    require(
++        fills["designated_high_sell_gross_minor"] - fills["designated_high_sell_fees_minor"]
++        == fills["designated_high_sell_net_proceeds_minor_not_profit"],
++        "actual designated proceeds arithmetic differs",
++    )
++    terminal = row["depth"]["terminal_counterfactual"]
++    require(
++        terminal["full_liquidation_return"] == row["full_liquidation_return"],
++        "terminal depth/score differs",
++    )
++
++
++def assert_native():
++    require(
++        platform.system() == "Windows"
++        and platform.machine().lower() in ("amd64", "x86_64")
++        and platform.python_version().startswith("3.12.")
++        and struct.calcsize("P") * 8 == 64,
++        "native Windows CPython 3.12 x64 only",
++    )
++
++
++def pair(args):
++    assert_native()
++    source = args.source
++    checkout_identity(source)
++    args.work.mkdir(parents=True, exist_ok=False)
++    args.output.mkdir(parents=True, exist_ok=False)
++    failed = False
++    for arm in ARMS:
++        inp = request(source, args.profile, arm)
++        dest = args.output / arm
++        save(dest / "input.json", inp)
++        work = args.work / arm
++        final = {**inp, "status": "failed"}
++        try:
++            proc = subprocess.run(
++                [
++                    sys.executable,
++                    "-B",
++                    "-X",
++                    "utf8",
++                    str(TOOLS / "run_joint_durable_research.py"),
++                    "--profile",
++                    args.profile,
++                    "--seed",
++                    str(inp["condition"]["seed"]),
++                    "--arm",
++                    arm,
++                    "--output",
++                    str(work),
++                    "--source",
++                    source,
++                ],
++                cwd=TOOLS.parent,
++                stdout=subprocess.DEVNULL,
++                stderr=subprocess.DEVNULL,
++                timeout=M["world"]["wall_seconds_per_world"] * 2 + 120,
++                check=False,
++            )
++            final["exit_code"] = proc.returncode
++            if proc.returncode == 0:
++                checked = arm_summary(inp, work, load(work / "research.json"))
++                verify(inp, checked)
++                final = checked
++            else:
++                final["error_type"] = "WorkerExit"
++        except Exception as exc:
++            final["error_type"] = type(exc).__name__
++            if type(exc).__name__ == "InvalidEvidence":
++                final["reason"] = str(exc)
++        save(dest / "result.json", final)
++        print(f"{args.profile}/{arm}: {final['status']}", flush=True)
++        failed |= final["status"] != "completed_verified"
++    return int(failed)
++
++
++def legacy_summary(source, root, proof):
++    archive_path = (
++        TOOLS.parent / "docs/research/market-science/scoring-b5dd/actual-normal42-research.json"
++    )
++    archived = load(archive_path)
++    require(
++        proof["world"] == {"scenario": "normal", "seed": 42, "firms": 20, "background_traders": 100}
++        and proof["schema"] == archived["schema"]
++        and proof["ranking_eligible"] is False,
++        "legacy regression scope differs",
++    )
++    for key in ("legacy_v1_metrics", "metric_differences_candidate_minus_legacy"):
++        require(proof[key] == archived[key], "historical scoring differs: " + key)
++
++    # Only sealed-head text may differ; terminal execution, entire corrected
++    # marked diagnostic, reference provenance, state and revision must match.
++    def without_source_head(value):
++        result = dict(value["research_report"])
++        result["provenance"] = {
++            k: v for k, v in result["provenance"].items() if k != "tape_provenance"
++        }
++        return result
++
++    require(
++        without_source_head(proof) == without_source_head(archived),
++        "historical corrected score or state differs",
++    )
++    for key in ("complete_tape_trade_count", "durable_action_count", "public_projection_sha256"):
++        require(
++            proof["provenance"][key] == archived["provenance"][key],
++            "historical ledger or public projection differs",
++        )
++    for name in ("public-traded-history.json", "public-window-evidence.jsonl"):
++        require(
++            proof["artifact_commitment"][name] == archived["artifact_commitment"][name],
++            "historical released evidence differs",
++        )
++    require(
++        artifact_commitment(root) == proof["artifact_commitment"],
++        "legacy source commitment differs",
++    )
++    return {
++        **provenance(source),
++        "status": "completed_verified",
++        "platform": platform.system(),
++        "machine": platform.machine(),
++        "python": platform.python_version(),
++        "pointer_bits": struct.calcsize("P") * 8,
++        "archive_sha256": digest(archive_path),
++        "legacy_metrics": proof["legacy_v1_metrics"],
++        "corrected_metric_difference": proof["metric_differences_candidate_minus_legacy"],
++        "state_fingerprint": proof["research_report"]["provenance"]["state_fingerprint"],
++        "historical_full_score_equal": True,
++        "historical_public_evidence_equal": True,
++        "provenance": proof["provenance"],
++        "artifact_commitment": proof["artifact_commitment"],
++    }
++
++
++def legacy(args):
++    assert_native()
++    result = legacy_summary(args.source, args.world, load(args.research))
++    save(args.output, result)
++    print("Actual historical score, state, ledger counts and public evidence equal archive")
++    return 0
++
++
++def aggregate(args):
++    assert_native()
++    expected = {(profile, arm) for profile in PROFILES for arm in ARMS}
++    seen = set()
++    found = {}
++    invalid = []
++    old_result = None
++    legacy_files = list(args.inputs.rglob("legacy-result.json"))
++    if len(legacy_files) != 1:
++        invalid.append("missing or duplicate real legacy regression")
++    else:
++        try:
++            old_result = load(legacy_files[0])
++            require(
++                all(old_result[k] == v for k, v in provenance(args.source).items())
++                and old_result["status"] == "completed_verified"
++                and old_result["platform"] == "Windows"
++                and old_result["machine"].lower() in ("amd64", "x86_64")
++                and old_result["python"].startswith("3.12.")
++                and old_result["pointer_bits"] == 64
++                and old_result["historical_full_score_equal"] is True
++                and old_result["historical_public_evidence_equal"] is True,
++                "historical score qualification provenance differs",
++            )
++        except Exception:
++            invalid.append("invalid legacy regression")
++    for p in sorted(args.inputs.rglob("input.json")):
++        if not p.with_name("result.json").is_file():
++            invalid.append("missing outcome")
++    for p in sorted(args.inputs.rglob("result.json")):
++        try:
++            inp, row = load(p.with_name("input.json")), load(p)
++            identity = inp["profile"], inp["arm"]
++            require(
++                all(type(x) is str for x in identity)
++                and identity in expected
++                and identity not in seen,
++                "unplanned or duplicate arm",
++            )
++            seen.add(identity)
++            base = request(args.source, *identity)
++            for key in ("platform", "machine", "python", "pointer_bits"):
++                base[key] = inp[key]
++            require(base == inp, "source, manifest or preregistered scope differs")
++            verify(inp, row)
++            found[identity] = row
++        except Exception as exc:
++            invalid.append(
++                str(exc) if type(exc).__name__ == "InvalidEvidence" else type(exc).__name__
++            )
++    pairs = {}
++    for profile in PROFILES:
++        if any((profile, arm) not in found for arm in ARMS):
++            continue
++        a, b = (found[(profile, arm)] for arm in ARMS)
++        same_projection = (
++            a["original_provenance"]["public_projection_sha256"]
++            == (b["original_provenance"]["public_projection_sha256"])
++        )
++        pairs[profile] = {
++            "same_regenerated_public_projection": same_projection,
++            "common_exposure_comparison": compare(a["depth"], b["depth"]),
++            ARMS[0]: {
++                k: a[k]
++                for k in (
++                    "actual_fill_summary",
++                    "depth",
++                    "state_fingerprint",
++                    "full_liquidation_return",
++                    "marked_return_not_liquidatable",
++                )
++            },
++            ARMS[1]: {
++                k: b[k]
++                for k in (
++                    "actual_fill_summary",
++                    "depth",
++                    "state_fingerprint",
++                    "full_liquidation_return",
++                    "marked_return_not_liquidatable",
++                )
++            },
++        }
++    gate = pairs.get("designated-high-sell-v1")
++    reproduced = gate is not None and (
++        gate[ARMS[0]]["actual_fill_summary"]["designated_high_sell_fill_count"] == 186
++        and gate[ARMS[1]]["actual_fill_summary"]["designated_high_sell_fill_count"] == 0
++    )
++    complete = (
++        not invalid
++        and set(found) == expected
++        and reproduced
++        and all(p["same_regenerated_public_projection"] for p in pairs.values())
++    )
++    out = {
++        **provenance(args.source),
++        "status": "complete_verified" if complete else "incomplete_or_gate_failed",
++        "expected_arms": 4,
++        "verified_arms": len(found),
++        "missing_or_invalid_arms": [list(x) for x in sorted(expected - set(found))],
++        "invalid": invalid,
++        "exact_exploit_gate": reproduced,
++        "pairs": pairs,
++        "native_worlds_planned": 8,
++        "legacy_actual_regression": old_result,
++        "scope": "Engineering source reproduction and native validation only; "
++        "no rank or return/depth acceptance threshold.",
++    }
++    save(args.output, out)
++    print(json.dumps({k: out[k] for k in ("status", "verified_arms", "exact_exploit_gate")}))
++    return int(not complete)
++
++
++def main():
++    p = argparse.ArgumentParser(description=__doc__)
++    subs = p.add_subparsers(dest="command", required=True)
++    pr = subs.add_parser("pair")
++    ag = subs.add_parser("aggregate")
++    old = subs.add_parser("legacy")
++    for parser in (pr, ag, old):
++        parser.add_argument("--source", required=True)
++        parser.add_argument("--output", required=True, type=Path)
++    pr.add_argument("--profile", choices=PROFILES, required=True)
++    pr.add_argument("--work", required=True, type=Path)
++    ag.add_argument("--inputs", required=True, type=Path)
++    old.add_argument("--world", required=True, type=Path)
++    old.add_argument("--research", required=True, type=Path)
++    args = p.parse_args()
++    return {"pair": pair, "aggregate": aggregate, "legacy": legacy}[args.command](args)
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tools/run_joint_durable_research.py b/tools/run_joint_durable_research.py
+new file mode 100644
+index 0000000..cd789b0
+--- /dev/null
++++ b/tools/run_joint_durable_research.py
+@@ -0,0 +1,101 @@
++"""Actual paired joint-policy fresh-world qualification; research only."""
++
++from __future__ import annotations
++
++import argparse
++import json
++from pathlib import Path
++
++from marketworld.evaluation.research_durable import (
++    artifact_commitment,
++    durable_research,
++    joint_reproduced_durable_research,
++    reproduced_durable_research,
++    run_joint_controlled_world,
++)
++from marketworld.scenarios.economic_world import WorldConfig
++
++
++def main():
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument(
++        "--profile", choices=["held-position-v1", "designated-high-sell-v1"], required=True
++    )
++    p.add_argument("--arm", choices=["combined", "combined-bounded"], required=True)
++    p.add_argument("--output", type=Path, required=True)
++    p.add_argument("--seed", type=int, required=True)
++    p.add_argument("--source", help="exact source commit for native producer provenance")
++    args = p.parse_args()
++    source_provenance = None
++    if args.source:
++        from joint_native_qualification import provenance
++
++        source_provenance = provenance(args.source)
++    args.output.mkdir(parents=True, exist_ok=False)
++    world = args.output / "world"
++    scene = "normal" if args.profile == "held-position-v1" else "supply_crisis"
++    cfg = WorldConfig(args.seed, scene, firms=20, background_traders=100)
++    run_joint_controlled_world(cfg, world, arm=args.arm, profile=args.profile)
++    commitment = artifact_commitment(world)
++    if args.arm == "combined-bounded":
++        # Legacy v1 verifier must explicitly fail closed, before attempting replay.
++        for audit, extra in (
++            (durable_research, ()),
++            (reproduced_durable_research, (args.output / "unwanted-reproduction",)),
++        ):
++            try:
++                audit(world, commitment, *extra)
++            except ValueError as exc:
++                if "supported completed" not in str(exc):
++                    raise
++            else:
++                raise ValueError("old verifier admitted bounded candidate")
++    result = joint_reproduced_durable_research(
++        world,
++        commitment,
++        args.output / "fresh",
++        arm=args.arm,
++        profile=args.profile,
++    )
++    execution = result["research_report"]["terminal_execution"]
++    if args.profile == "held-position-v1" and not execution["positions"]:
++        raise ValueError("held-position audit did not retain any inventory")
++    if result["ranking_eligible"]:
++        raise ValueError("research evidence cannot rank")
++    if source_provenance is not None:
++        if provenance(args.source) != source_provenance:
++            raise ValueError("source or loaded module changed during the joint trial")
++        result["source_execution_provenance"] = source_provenance
++    with (args.output / "research.json").open("x", encoding="utf-8") as stream:
++        json.dump(result, stream, indent=2, allow_nan=False)
++    print(
++        json.dumps(
++            {
++                "profile": args.profile,
++                "arm": args.arm,
++                "world": result["world"],
++                "schema": result["schema"],
++                "provenance": result["policy_provenance"],
++                "state_fingerprint": result["research_report"]["provenance"]["state_fingerprint"],
++                "tape_sha256": result["provenance"]["ordered_actions_and_trades_sha256"],
++                "trade_count": result["provenance"]["complete_tape_trade_count"],
++                "legacy_return": result["legacy_v1_metrics"]["total_return"],
++                "legacy_period_count": result["legacy_v1_metrics"]["period_count"],
++                "corrected_period_count": result["research_report"]["marked_curve_diagnostic"][
++                    "period_count"
++                ],
++                "terminal_marked_return": execution["book_mark_return_not_executable"],
++                "full_liquidation_return": execution["full_liquidation_return"],
++                "marked_inventory_executable_fraction": execution[
++                    "marked_inventory_executable_fraction"
++                ],
++                "position_count": len(execution["positions"]),
++                "ranking_eligible": result["ranking_eligible"],
++            }
++        ),
++        flush=True,
++    )
++
++
++if __name__ == "__main__":
++    main()
