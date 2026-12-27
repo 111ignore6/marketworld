@@ -580,3 +580,21 @@ diagnostic evidence and cancellation before failure. Every collected test
 must still be accounted for. This is not deletion or a guarantee of
 host-independent performance; earlier successful full coverage remains
 valid for the earlier exact source only.
+
+### Recurring strict typed-worker deadline: measured durability I/O bottleneck
+
+The [exact integrated eight-shard Windows run](https://github.com/111ignore6/marketworld/actions/runs/52123059027)
+isolated the real phase4 continuous cash typed worker on shard 4. It still
+failed the unchanged 180s guard after 139/180 formal windows, wall183.094s.
+Structured measured stages: 2,329 SQLite FULL/DELETE commit sync operations
+spent 170.025s wall but only 2.031s CPU; main matching/decisions thread CPU
+8.469s. Thus a fresh runner alone does not remove the failure and targeted
+CPU codecs are not the leading bottleneck for this small workload on this
+host. Keep the failure and the original limits.
+[Sanitized exact timing/resource evidence](economic-control-typed-durability-timeout-2026-12-27.json).
+Investigate reducing commit counts via already allowed larger *bounded
+background groups*, with exact business/receipt/state/checkpoint parity and
+unchanged FULL durability, not weakening sync or the deadline. Preserve
+explicit existing configurations, committed baseline plans and idempotency
+of earlier registered requests. Do not infer that a larger group is safe
+solely from an unrelated workload.
