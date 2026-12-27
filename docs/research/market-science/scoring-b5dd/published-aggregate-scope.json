@@ -1,0 +1,497 @@
+{
+  "schema": "marketworld-research-published-matrix-audit-v1",
+  "source_commit": "f695aaace3e448ac4b66e807c206d952028f45a5",
+  "source_plan_sha256": "265c7d1f4773bbc42079c8c9ff348e174341863f7ff6fe7468c7a44dbe45f547",
+  "source_scope": "engineering baseline matrix; no ranking, live-model or holdout certification",
+  "planned_trials": 175,
+  "formal_holdout_certified": false,
+  "candidate_score_recalculated": false,
+  "ranking_eligible": false,
+  "limits": [
+    "No raw equity samples, trade tape, individual terminal residual/cash or reference provenance in published aggregate. Cannot recalculate corrected risk metrics or candidate per-arm diagnostics.",
+    "Contrast returns and full-liquidation pair coverage only; the latter is jointly-defined coverage, not independent position liquidity.",
+    "Five overlapping seed blocks across scenarios; no pooled independent-n=25 inferential claim."
+  ],
+  "contrasts": [
+    {
+      "scenario": "normal",
+      "strategy": "buy-hold",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.028198827999999974,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "normal",
+      "strategy": "equal-weight",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.041742890000000046,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "normal",
+      "strategy": "random",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.02566031,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "normal",
+      "strategy": "momentum",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.042937395999999996,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "normal",
+      "strategy": "mean-reversion",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.006723521999999993,
+      "defined_full_liquidation_delta_pairs": 3
+    },
+    {
+      "scenario": "normal",
+      "strategy": "fundamental",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.05357558,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "normal",
+      "strategy": "cash",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.028198827999999974,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "normal",
+      "strategy": "equal-weight",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.013544062000000068,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "normal",
+      "strategy": "random",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.0025385179999999783,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "normal",
+      "strategy": "momentum",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.014738568000000018,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "normal",
+      "strategy": "mean-reversion",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.03492234999999997,
+      "defined_full_liquidation_delta_pairs": 3
+    },
+    {
+      "scenario": "normal",
+      "strategy": "fundamental",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.025376752000000023,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "buy-hold",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.028198827999999974,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "equal-weight",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.04179912600000004,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "random",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.02558421400000004,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "momentum",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.04924911399999998,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "mean-reversion",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.021156699999999983,
+      "defined_full_liquidation_delta_pairs": 4
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "fundamental",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.058358388,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "cash",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.028198827999999974,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "equal-weight",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.013600298000000066,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "random",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.0026146139999999375,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "momentum",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.02105028600000001,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "mean-reversion",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.04935552799999996,
+      "defined_full_liquidation_delta_pairs": 4
+    },
+    {
+      "scenario": "speculation",
+      "strategy": "fundamental",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.03015956000000002,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "buy-hold",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.01754311799999999,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "equal-weight",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.029720176000000008,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "random",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.014421506000000006,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "momentum",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.036429612000000056,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "mean-reversion",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.00468182199999998,
+      "defined_full_liquidation_delta_pairs": 3
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "fundamental",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.047633681999999976,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "cash",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.01754311799999999,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "equal-weight",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.012177058000000018,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "random",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.0031216119999999846,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "momentum",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.018886494000000066,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "mean-reversion",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.012861296000000012,
+      "defined_full_liquidation_delta_pairs": 3
+    },
+    {
+      "scenario": "supply_crisis",
+      "strategy": "fundamental",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.030090563999999986,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "buy-hold",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.028198827999999974,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "equal-weight",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.04182187000000002,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "random",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.015249407999999987,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "momentum",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.037605219999999974,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "mean-reversion",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.010068203999999992,
+      "defined_full_liquidation_delta_pairs": 3
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "fundamental",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.056697004000000016,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "cash",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.028198827999999974,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "equal-weight",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.01362304200000004,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "random",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.01294941999999999,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "momentum",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.009406391999999996,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "mean-reversion",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.038267031999999965,
+      "defined_full_liquidation_delta_pairs": 3
+    },
+    {
+      "scenario": "information_noise",
+      "strategy": "fundamental",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.02849817600000004,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "transition",
+      "strategy": "buy-hold",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.03922954199999999,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "transition",
+      "strategy": "equal-weight",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.044793441999999975,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "transition",
+      "strategy": "random",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.02072211799999999,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "transition",
+      "strategy": "momentum",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.06815650600000005,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "transition",
+      "strategy": "mean-reversion",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.007082829999999984,
+      "defined_full_liquidation_delta_pairs": 0
+    },
+    {
+      "scenario": "transition",
+      "strategy": "fundamental",
+      "reference": "cash",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.050124104000000044,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "transition",
+      "strategy": "cash",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.03922954199999999,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "transition",
+      "strategy": "equal-weight",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.0055638999999999775,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "transition",
+      "strategy": "random",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.018507424000000005,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "transition",
+      "strategy": "momentum",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.028926964000000055,
+      "defined_full_liquidation_delta_pairs": 5
+    },
+    {
+      "scenario": "transition",
+      "strategy": "mean-reversion",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": -0.04631237199999998,
+      "defined_full_liquidation_delta_pairs": 0
+    },
+    {
+      "scenario": "transition",
+      "strategy": "fundamental",
+      "reference": "buy-hold",
+      "pairs": 5,
+      "paired_book_return_delta_mean": 0.010894562000000052,
+      "defined_full_liquidation_delta_pairs": 5
+    }
+  ]
+}

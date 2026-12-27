@@ -1,0 +1,96 @@
+{
+  "schema": "marketworld-research-scoring-audit-v1",
+  "scope": "read-only direct research; no ranking, admission, or replacement of stable score",
+  "ranking_eligible": false,
+  "provenance": {
+    "run_id": "thin-mark-180",
+    "state_fingerprint": "a1619575cfca3d7bffa4d05af9ee3f6f5de17ca5188b99a8d18c0f66d2456547",
+    "market_revision": 4,
+    "tape_provenance": "complete replayable in-memory fixture",
+    "reference_provenance": "fixture public reference",
+    "tape_external_authentication_required": true
+  },
+  "formal_cadence": {
+    "start_tick": 0,
+    "formal_close_tick": 180,
+    "formal_periods": 180,
+    "terminal_duplicate_tick": 181,
+    "terminal_duplicate_verified_same_equity_and_revision": true
+  },
+  "marked_curve_diagnostic": {
+    "metric_version": "marketworld-equity-v1",
+    "observation_count": 181,
+    "period_count": 180,
+    "period_ticks": 1,
+    "start_tick": 0,
+    "end_tick": 180,
+    "initial_equity_minor": 110000,
+    "final_equity_minor": 1010000,
+    "total_return": 8.181818181818182,
+    "maximum_drawdown": 0.0,
+    "period_volatility": 0.6081403709208932,
+    "downside_deviation": 0.0,
+    "positive_period_ratio": 0.005555555555555556
+  },
+  "marked_curve_error": null,
+  "terminal_execution": {
+    "policy": "marketworld-terminal-bid-liquidation-v1",
+    "settled_cash_minor_actual": 9000,
+    "counterfactual_partial_sales_cash_minor": 9000,
+    "net_counterfactual_sales_minor": 0,
+    "partial_cash_only_sensitivity_return": -0.9181818181818182,
+    "residual_marked_value_minor_not_cash": 1001000,
+    "partial_cash_plus_residual_mark_sensitivity_minor_not_bound": 1010000,
+    "partial_cash_plus_residual_mark_sensitivity_return_not_bound": 8.181818181818182,
+    "fully_executable": false,
+    "full_liquidation_equity_minor": null,
+    "full_liquidation_return": null,
+    "marked_inventory_executable_fraction": 0.0,
+    "book_mark_return_not_executable": 8.181818181818182,
+    "sensitivity_warning": "No valuation interval or guaranteed liquidation proceeds. Cancel own orders and sell at current third-party depth only; remaining inventory is not sold. Different participant counterfactuals are not simultaneous.",
+    "positions": [
+      {
+        "instrument_id": "A",
+        "held_quantity": 1001,
+        "reserved_sell_quantity": 0,
+        "lot_size": 1,
+        "trading_halted": false,
+        "mark_price_ticks": 1000,
+        "mark_source": "last_trade",
+        "mark_tick": 180,
+        "marked_value_minor": 1001000,
+        "executable_quantity": 0,
+        "residual_quantity": 1001,
+        "gross_proceeds_minor": 0,
+        "fees_minor": 0,
+        "net_proceeds_minor": 0,
+        "filled_bid_orders": 0,
+        "residual_marked_value_minor": 1001000,
+        "executed_mark_shortfall_minor": 0,
+        "last_mark_age_ticks_at_formal_close": 0,
+        "last_trade_id": "A-1",
+        "last_trade_quantity": 1,
+        "entrant_involved_last_trade": true,
+        "latest_third_party_trade_id": "A-0",
+        "latest_third_party_trade_tick": 1,
+        "latest_third_party_price_ticks": 100,
+        "mark_minus_third_party_ratio": 9.0,
+        "published_reference": {
+          "price_ticks": 100,
+          "available_at_tick": 179
+        },
+        "mark_minus_reference_ratio": 9.0,
+        "diagnostic_flags": [
+          "low_executable_depth",
+          "entrant_involved_last_trade_not_proof_of_manipulation",
+          "last_print_small_relative_to_inventory"
+        ]
+      }
+    ]
+  },
+  "diagnostic_thresholds": {
+    "low_depth_threshold_bps": 5000,
+    "small_print_to_inventory_threshold_bps": 100,
+    "not_calibrated_acceptance_gates": true
+  }
+}
