@@ -1,0 +1,532 @@
+"""Operator-private, paired engineering tournament; never an official ranking.
+
+Prepare only after exact entrant bytes are accepted. The prepare subcommand
+creates new private seeds; execute requires explicit approval of the raw
+manifest commitment. No retry/resume/replacement or automated publication.
+Entrants are trusted subprocesses, not sandboxed. Keep entire run root private.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import hashlib
+import importlib.metadata
+import json
+import math
+import multiprocessing
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+SOURCE = "b460a541d7ad20e7b02febac245ed5e15abd117a"
+TREE = "63f38bd8e7cfda43785a622c3d124916530c9b20"
+REPO = Path(__file__).resolve().parent.parent
+SCHEMA = "marketworld-private-paired-engineering-tournament-v1"
+SCENES = (
+    ("canonical-normal-v2", "normal", None),
+    ("stochastic-v2", "speculation", None),
+    ("stochastic-v2", "supply_crisis", None),
+    ("stochastic-v2", "information_noise", None),
+    ("stochastic-v2", "transition", None),
+    ("service-cost-v2", "normal", "severe"),
+)
+ENTRANTS = ("cash", "buy-hold", "policy-a", "policy-b")
+MAX_CONCURRENCY = 3
+INTERPRETER_FLAGS = ("-I", "-S", "-B")
+APPROVED_POLICY_SHA256 = {
+    "policy-a": "6889abb978d9558519eb0034793cd81126123089ef604d9ed6306e8b124e14ce",
+    "policy-b": "e256b030cd9dd71e4bc205b66b913e3afd3e534fb067f7bca6476bc306bf6116",
+}
+ANALYSIS = {
+    "worlds": 48, "independent_seed_clusters": 2, "shared_seed_per_scene": True,
+    "worlds_independent_per_entrant": True, "scenes_equal_weight_within_cluster": True,
+    "metrics": ["marked_return", "maximum_drawdown", "period_volatility",
+                "downside_deviation", "positive_period_ratio", "full_liquidation_return",
+                "marked_inventory_executable_fraction"],
+    "contrast": "entrant minus cash and buy-hold, same cluster and scene; diagnostic only",
+    "missing_failure": "retain each status; no rerun/replacement; no incomplete cluster mean",
+    "unliquidated": "full liquidation remains null; no substitution of last-print mark",
+    "statistics": "descriptive per-world and equal-weight cluster contrasts; no p-values",
+    "transport": "trusted local autonomous JSONL process; no sandbox or blindness certification",
+    "qualification": "engineering only; no rank, formal admission, Windows or real-hour claim",
+}
+BUDGET = {"world_wall_seconds": 600, "decision_timeout_seconds": 30,
+          "max_concurrency": MAX_CONCURRENCY, "rss_bytes": 1024**3,
+          "workspace_bytes": 1024**3,
+          "retained_world_estimate_bytes": 40*1024**2,
+          "disk_preflight_margin_bytes": 64*1024**2}
+
+
+def canonical(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def digest(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def file_hash(path: Path) -> str:
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("expected regular file")
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def write_new(path: Path, obj: Any) -> str:
+    raw = canonical(obj) + b"\n"
+    with path.open("xb") as f:
+        f.write(raw)
+        f.flush()
+        os.fsync(f.fileno())
+    return digest(raw)
+
+
+def read_exact(path: Path) -> dict[str, Any]:
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("expected private regular file")
+    raw = path.read_bytes()
+    obj = json.loads(raw)
+    if not isinstance(obj, dict) or raw != canonical(obj) + b"\n":
+        raise ValueError("noncanonical or duplicate-key manifest")
+    return obj
+
+
+def require(value: bool, message: str) -> None:
+    if not value:
+        raise ValueError(message)
+
+
+def clean_git_env() -> dict[str, str]:
+    env = {k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(LC_ALL="C", GIT_DISCOVERY_ACROSS_FILESYSTEM="1")
+    return env
+
+
+def git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], cwd=REPO, text=True,
+                                   env=clean_git_env()).strip()
+
+
+def source_identity() -> dict[str, Any]:
+    import marketworld
+    require(git("rev-parse", "HEAD") == SOURCE and git("rev-parse", "HEAD^{tree}") == TREE,
+            "wrong source commit/tree")
+    require(subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=REPO,
+                           check=False, env=clean_git_env()).returncode == 0,
+            "modified tracked source")
+    require(Path(str(marketworld.__file__)).resolve().parent == REPO / "src/marketworld",
+            "use exact checkout via PYTHONPATH=src")
+    return {"source": SOURCE, "tree": TREE, "harness_sha256": file_hash(Path(__file__)),
+            "python_version": sys.version, "python_executable_sha256": file_hash(
+                Path(sys.executable).resolve()),
+            "dependencies": {n: importlib.metadata.version(n) for n in
+                             ("pydantic", "fastapi", "uvicorn", "zstandard")}}
+
+
+def require_nonrepository(p: Path) -> None:
+    """Reject actual repositories and ambiguous markers; allow empty inert dirs."""
+    ancestor = next((x for x in (p,*p.parents) if x.is_dir()), None)
+    require(ancestor is not None, "no existing directory for Git discovery")
+    result = subprocess.run(["git","-C",str(ancestor),"rev-parse","--is-inside-work-tree"],
+                            env=clean_git_env(), capture_output=True, text=True, timeout=10,
+                            check=False)
+    # A success of either true (worktree) or false (bare/metadata) is forbidden.
+    # Any nonstandard error (permissions, invalid gitfile, dubious ownership,
+    # corrupted repository) is ambiguous and also forbidden.
+    require(result.returncode == 128 and
+            result.stderr.startswith("fatal: not a git repository"),
+            "private root is in a Git repository or Git discovery is ambiguous")
+    for parent in (p,*p.parents):
+        marker=parent/".git"
+        # A symlink or file (including a real linked worktree) is never inert.
+        require(not marker.is_symlink(), "ambiguous Git marker")
+        if marker.exists():
+            require(marker.is_dir() and not any(marker.iterdir()),
+                    "nonempty or ambiguous Git marker")
+
+
+def disk_preflight(root: Path) -> int:
+    """Conservative planning check, not a filesystem quota or space reservation."""
+    # Up to 45 retained worlds at observed ~40 MiB each, three active worlds
+    # consuming their full sampled workspace allowance, plus 64 MiB overhead.
+    minimum = ((ANALYSIS["worlds"]-MAX_CONCURRENCY)*BUDGET["retained_world_estimate_bytes"]
+               + MAX_CONCURRENCY*BUDGET["workspace_bytes"] + BUDGET["disk_preflight_margin_bytes"])
+    require(shutil.disk_usage(root).free >= minimum,
+            "insufficient disk planning headroom; choose a larger approved private volume")
+    return minimum
+
+
+def private_root(path: Path, *, fresh: bool) -> Path:
+    p = path.resolve()
+    require(not path.is_symlink() and not p.is_relative_to(REPO), "private root must be outside repo")
+    require(not os.environ.get("CI") and not os.environ.get("GITHUB_ACTIONS"),
+            "private seed handling forbidden in CI")
+    require_nonrepository(p)
+    if fresh:
+        p.mkdir(mode=0o700, parents=False, exist_ok=False)
+    else:
+        require(p.is_dir(), "missing private root")
+    if os.name == "posix":
+        require(p.stat().st_mode & 0o077 == 0, "private root must be owner-only")
+    return p
+
+
+def plan_for(scene: int, seed: int) -> Any:
+    from marketworld.scenarios.research_edition_contract import resolve_profile
+    profile, scenario, severity = SCENES[scene]
+    return resolve_profile(profile, seed=seed, scenario=scenario, severity=severity)
+
+
+def seed_list(value: Any) -> list[str]:
+    require(isinstance(value, list) and len(value) == 2 and
+            all(type(s) is str and len(s) == 64 and all(c in "0123456789abcdef" for c in s)
+                for s in value), "invalid 256-bit seed encoding")
+    require(len(set(value)) == 2 and "0"*64 not in value, "duplicate or reserved seed")
+    return list(value)
+
+
+def expected_arms(seeds: list[str]) -> list[dict[str, Any]]:
+    return [{"arm": f"c{c+1:02}-s{s+1:02}-{entrant}", "cluster": c, "scene": s,
+             "entrant": entrant, "plan": plan_for(s, int(seed, 16)).identity()}
+            for c,seed in enumerate(seeds) for s in range(6) for entrant in ENTRANTS]
+
+
+def manifest_value(seeds: list[str], entrants: dict[str, str],
+                   identity: dict[str, Any]) -> dict[str, Any]:
+    seeds = seed_list(seeds)
+    require(set(entrants) == set(ENTRANTS), "incomplete entrant cohort")
+    require(all(type(v) is str and len(v)==64 and all(c in "0123456789abcdef" for c in v)
+                for v in entrants.values()), "invalid entrant hash")
+    require(all(entrants[k] == v for k,v in APPROVED_POLICY_SHA256.items()),
+            "unapproved autonomous entrant artifact")
+    require(entrants["cash"] == entrants["buy-hold"] and
+            len({entrants["cash"], entrants["policy-a"], entrants["policy-b"]}) == 3,
+            "policies must be independently distinct bytes")
+    return {"schema": SCHEMA, "source": identity, "seeds_hex_private": seeds,
+            "entrant_artifact_sha256": entrants,
+            "entrant_interpreter_flags": list(INTERPRETER_FLAGS),
+            "entrant_invocations": {"cash":["--strategy","cash","--policy-seed","0"],
+                                    "buy-hold":["--strategy","buy-hold","--policy-seed","0"],
+                                    "policy-a": [], "policy-b": []},
+            "analysis": ANALYSIS, "budget": BUDGET, "arms": expected_arms(seeds)}
+
+
+def entrant_file(root: Path, name: str) -> Path:
+    require(name in ENTRANTS, "unknown entrant")
+    return root / "entrants" / ("baseline.py" if name in ("cash","buy-hold") else name+".py")
+
+
+def prepare(root: Path, policy_a: Path, policy_b: Path, sha_a: str, sha_b: str) -> str:
+    identity = source_identity()
+    require({"policy-a":sha_a,"policy-b":sha_b} == APPROVED_POLICY_SHA256,
+            "unapproved autonomous entrant artifact")
+    require(file_hash(policy_a) == sha_a and file_hash(policy_b) == sha_b,
+            "entrant submission hash differs from accepted bytes")
+    require(sha_a != sha_b, "entrant submissions identical")
+    base = REPO / "examples/entrants/economic_baseline.py"
+    base_hash = file_hash(base)
+    require(base_hash not in (sha_a, sha_b), "entrant duplicates baseline")
+    root = private_root(root, fresh=True)
+    disk_preflight(root)
+    (root / "entrants").mkdir(mode=0o700)
+    for name, src in (("cash",base),("policy-a",policy_a),("policy-b",policy_b)):
+        with entrant_file(root,name).open("xb") as f:
+            f.write(src.read_bytes())
+    entrants = {e:file_hash(entrant_file(root,e)) for e in ENTRANTS}
+    require(entrants == {"cash":base_hash,"buy-hold":base_hash,"policy-a":sha_a,"policy-b":sha_b},
+            "entrant bytes changed during freeze")
+    # Exactly two independent draws. If collision occurs reject, never redraw.
+    seeds = seed_list([secrets.token_bytes(32).hex(), secrets.token_bytes(32).hex()])
+    raw = manifest_value(seeds, entrants, identity)
+    commitment = write_new(root / "manifest.private.json", raw)
+    write_new(root / "commitment.public.json", {"schema": SCHEMA, "sha256": commitment})
+    write_new(root / "READY", {"sha256": commitment})
+    return commitment
+
+
+def verify(root: Path, approved: str) -> dict[str, Any]:
+    root = private_root(root, fresh=False)
+    p = root / "manifest.private.json"
+    require(file_hash(p) == approved and
+            read_exact(root/"READY") == {"sha256": approved} and
+            read_exact(root/"commitment.public.json") == {"schema":SCHEMA,"sha256":approved},
+            "private manifest or public commitment differs")
+    obj = read_exact(p)
+    entrants = {e:file_hash(entrant_file(root,e)) for e in ENTRANTS}
+    require(obj == manifest_value(obj.get("seeds_hex_private"), entrants, source_identity()),
+            "manifest scope, configuration, entrant or source changed")
+    return obj
+
+
+def entrant_command(root: Path, manifest: dict[str, Any], entrant: str) -> list[str]:
+    require(manifest.get("entrant_interpreter_flags") == list(INTERPRETER_FLAGS),
+            "entrant interpreter flags differ")
+    return [sys.executable, *INTERPRETER_FLAGS, str(entrant_file(root, entrant)),
+            *manifest["entrant_invocations"][entrant]]
+
+
+def arm_worker(root: Path, approved: str, arm_name: str) -> dict[str, Any]:
+    from marketworld.evaluation.unified_research_scoring import (
+        unified_artifact_commitment, verify_unified_edition,
+    )
+    from marketworld.scenarios.research_edition_contract import verify_quarantine_location
+    from marketworld.scenarios.run_unified_research import run_unified_research
+    from marketworld.scenarios.unified_research_profiles import profile_version_proof
+    from marketworld.scenarios.economic_trial import RUN_ID
+    from marketworld.scenarios.windows import ENTRANT
+    from marketworld.storage.hybrid_recovery import _HybridReadStore
+    obj = verify(root,approved)
+    arm = next(a for a in obj["arms"] if a["arm"] == arm_name)
+    plan = plan_for(arm["scene"],int(obj["seeds_hex_private"][arm["cluster"]],16))
+    require(plan.identity() == arm["plan"], "private plan changed")
+    directory = root / "arms" / arm_name
+    directory.mkdir(mode=0o700, exist_ok=False)
+    world = directory / "world"
+    cmd = entrant_command(root, obj, arm["entrant"])
+    # Never put private world seed in entrant environment or command line.
+    report = run_unified_research(plan,world,cmd)
+    verify_quarantine_location(plan,world)
+    frozen = unified_artifact_commitment(world,plan.profile)
+    write_new(directory/"artifact-commitment.private.json",frozen)
+    proof = verify_unified_edition(world,plan,frozen,version_proof=profile_version_proof(plan))
+    require(proof["ranking_eligible"] is False and proof["score_eligible"] is False and
+            proof["provenance"]["ledger_and_tape_replayed"] is True and
+            proof["provenance"]["all_artifact_hashes_unchanged"] is True,
+            "independent replay not qualified")
+    research = proof["research_report"]
+    mark = research["marked_curve_diagnostic"]
+    terminal = research["terminal_execution"]
+    require(mark is None or mark["period_count"] == 180,"wrong decision risk sample")
+    require((terminal["full_liquidation_return"] is not None) == terminal["fully_executable"],
+            "invalid liquidation null contract")
+    entrant_fills = 0
+    with closing(_HybridReadStore(world/"market.sqlite3")) as store:
+        for row in store.iter_timeline(RUN_ID,include_trades=True):
+            if row["tick"] > 120:
+                entrant_fills += sum(t["buyer_id"] == ENTRANT or t["seller_id"] == ENTRANT
+                                     for t in row["trades"])
+    require(unified_artifact_commitment(world,plan.profile) == frozen,
+            "sealed evidence changed during fill count")
+    require(report["decision_windows"] == 180 and report["recovery_verified"] is True,
+            "entrant did not finish all 180 decisions")
+    expected_budget = {"wall_seconds": BUDGET["world_wall_seconds"],
+                       "rss_bytes": BUDGET["rss_bytes"], "workspace_bytes": BUDGET["workspace_bytes"]}
+    require(report["observed_resource_budget"] == expected_budget,
+            "actual trial budget differs from preregistration")
+    samples = report["resource_samples"]
+    exogenous = {"public_projection_sha256": report["public_projection_sha256"]}
+    for k in ("market-manifest.json","public-traded-history.json","private-network-ledger.jsonl",
+              "private-research-schedule.json","private-research-joint.json"):
+        if k in frozen:
+            exogenous[k] = frozen[k]
+    metrics = {key: None if mark is None else mark[field] for key,field in (
+        ("marked_return","total_return"),("maximum_drawdown","maximum_drawdown"),
+        ("period_volatility","period_volatility"),("downside_deviation","downside_deviation"),
+        ("positive_period_ratio","positive_period_ratio"))}
+    metrics.update({k:terminal[k] for k in (
+        "full_liquidation_return","marked_inventory_executable_fraction","fully_executable",
+        "settled_cash_minor_actual","counterfactual_partial_sales_cash_minor",
+        "residual_marked_value_minor_not_cash")})
+    metrics["marked_curve_status"] = "available" if mark is not None else "unavailable"
+    resource = {k:report[k] for k in ("wall_seconds","database_bytes","window_p95_ms","window_p99_ms")}
+    for k in ("sampled_peak_rss_bytes","sampled_peak_workspace_bytes"):
+        resource[k]=max(v[k] for v in samples.values() if type(v.get(k)) is int)
+    resource["resource_sample_count"] = sum(v.get("resource_samples",0) for v in samples.values())
+    receipt = {"arm":arm_name,"status":"completed","cluster":arm["cluster"],"scene":arm["scene"],
+               "entrant":arm["entrant"],"exogenous":exogenous,"metrics":metrics,
+               "resource":resource,"entrant_actions":report["entrant_actions"],
+               "entrant_accepted":report["entrant_accepted"],"entrant_actual_fills":entrant_fills,
+               "independent_proof_sha256":write_new(directory/"proof.private.json",proof),
+               "artifact_commitment_sha256":file_hash(directory/"artifact-commitment.private.json"),
+               "research_report_sha256":frozen["research-report.json"]}
+    validate_receipt(receipt, arm)
+    verify(root,approved)
+    write_new(directory/"receipt.private.json",receipt)
+    return receipt
+
+
+def finite(value: Any) -> bool:
+    return type(value) in (int,float) and math.isfinite(value)
+
+
+def count(value: Any, *, positive: bool = False) -> bool:
+    return type(value) is int and value >= int(positive)
+
+
+def sha(value: Any) -> bool:
+    return type(value) is str and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def validate_receipt(row: dict[str, Any], arm: dict[str, Any]) -> None:
+    """Fail closed on missing, malformed or injected output fields."""
+    coords = {"arm", "cluster", "scene", "entrant"}
+    require(all(type(row.get(k)) is type(arm[k]) and row[k] == arm[k] for k in coords),
+            "receipt coordinates differ")
+    if row.get("status") == "failed":
+        require(set(row) == coords | {"status", "error_type"} and
+                row["error_type"] == "arm_failed", "malformed failure receipt")
+        return
+    hashes = {"independent_proof_sha256", "artifact_commitment_sha256", "research_report_sha256"}
+    counts = {"entrant_actions", "entrant_accepted", "entrant_actual_fills"}
+    require(row.get("status") == "completed" and set(row) == coords | hashes | counts |
+            {"status","exogenous","metrics","resource"}, "malformed completed receipt")
+    require(all(sha(row[k]) for k in hashes), "missing actual evidence hashes")
+    require(all(count(row[k]) for k in counts) and row["entrant_accepted"] <= row["entrant_actions"],
+            "invalid actual entrant action/fill counts")
+    exogenous = row["exogenous"]
+    keys = {"public_projection_sha256","market-manifest.json","public-traded-history.json",
+            "private-network-ledger.jsonl"}
+    if SCENES[arm["scene"]][0] == "stochastic-v2":
+        keys |= {"private-research-schedule.json","private-research-joint.json"}
+    require(isinstance(exogenous,dict) and set(exogenous) == keys and
+            all(sha(v) for v in exogenous.values()), "missing exogenous provenance")
+    resource = row["resource"]
+    timings = {"wall_seconds","window_p95_ms","window_p99_ms"}
+    sizes = {"database_bytes","sampled_peak_rss_bytes","sampled_peak_workspace_bytes",
+             "resource_sample_count"}
+    require(isinstance(resource,dict) and set(resource) == timings | sizes and
+            all(finite(resource[k]) and resource[k] > 0 for k in timings) and
+            all(count(resource[k],positive=True) for k in sizes) and
+            resource["window_p99_ms"] >= resource["window_p95_ms"],
+            "invalid actual resource evidence")
+    require(resource["wall_seconds"] <= BUDGET["world_wall_seconds"] and
+            resource["sampled_peak_rss_bytes"] <= BUDGET["rss_bytes"] and
+            resource["sampled_peak_workspace_bytes"] <= BUDGET["workspace_bytes"],
+            "actual sampled resource budget exceeded")
+    metrics = row["metrics"]
+    mark_keys = {"marked_return","maximum_drawdown","period_volatility",
+                 "downside_deviation","positive_period_ratio"}
+    cash_keys = {"settled_cash_minor_actual","counterfactual_partial_sales_cash_minor",
+                 "residual_marked_value_minor_not_cash"}
+    term_keys = {"fully_executable","full_liquidation_return","marked_inventory_executable_fraction"}
+    require(isinstance(metrics,dict) and set(metrics) == mark_keys | cash_keys | term_keys |
+            {"marked_curve_status"}, "missing explicitly nullable research diagnostic")
+    state = metrics["marked_curve_status"]
+    require(state in ("available","unavailable"), "unknown marked curve availability")
+    if state == "available":
+        require(all(finite(metrics[k]) for k in mark_keys) and
+                metrics["marked_return"] >= -1 and
+                0 <= metrics["maximum_drawdown"] <= 1 and
+                metrics["period_volatility"] >= 0 and metrics["downside_deviation"] >= 0 and
+                0 <= metrics["positive_period_ratio"] <= 1, "invalid 180 decision curve diagnostic")
+    else:
+        require(all(metrics[k] is None for k in mark_keys), "unscored curve fabricated metrics")
+    require(all(count(metrics[k]) for k in cash_keys), "invalid settlement cash/inventory")
+    full = metrics["full_liquidation_return"]
+    coverage = metrics["marked_inventory_executable_fraction"]
+    require(type(metrics["fully_executable"]) is bool and
+            ((metrics["fully_executable"] and finite(full)) or
+             (not metrics["fully_executable"] and full is None)) and
+            (coverage is None or (finite(coverage) and 0 <= coverage <= 1)),
+            "invalid liquidation null/feasibility")
+
+
+def summarize(rows: list[dict[str, Any]], expected: list[dict[str, Any]]) -> dict[str, Any]:
+    by = {r["arm"]:r for r in rows}
+    require(len(by)==len(rows) and set(by)=={a["arm"] for a in expected},
+            "duplicate, missing or unsolicited arm receipts")
+    details = []
+    contrasts = []
+    for c in range(2):
+        for s in range(6):
+            block = {a["entrant"]:by[a["arm"]] for a in expected
+                     if a["cluster"]==c and a["scene"]==s}
+            for a in expected:
+                if a["cluster"]==c and a["scene"]==s:
+                    r=by[a["arm"]]
+                    validate_receipt(r, a)
+            complete = all(r["status"]=="completed" for r in block.values())
+            matched = complete and len({canonical(r["exogenous"]) for r in block.values()})==1
+            details.append({"cluster":c,"scene":s,"all_completed":complete,
+                            "exogenous_matched":matched,"arms":list(block.values())})
+            for entrant in ("policy-a","policy-b"):
+                for baseline in ("cash","buy-hold"):
+                    m=block[entrant].get("metrics",{}); b=block[baseline].get("metrics",{})
+                    values={}
+                    for k in ANALYSIS["metrics"]:
+                        a_val,b_val=m.get(k),b.get(k)
+                        values[k] = (a_val-b_val if matched and type(a_val) in (int,float)
+                                     and type(b_val) in (int,float) and
+                                     math.isfinite(a_val) and math.isfinite(b_val) else None)
+                    contrasts.append({"cluster":c,"scene":s,"entrant":entrant,
+                                      "baseline":baseline,"differences":values})
+    cluster_means=[]
+    for c in range(2):
+        for e in ("policy-a","policy-b"):
+            for b in ("cash","buy-hold"):
+                set_rows=[r["differences"] for r in contrasts if
+                          (r["cluster"],r["entrant"],r["baseline"])==(c,e,b)]
+                vals={k:(sum(r[k] for r in set_rows)/6 if all(r[k] is not None for r in set_rows)
+                         else None) for k in ANALYSIS["metrics"]}
+                cluster_means.append({"cluster":c,"entrant":e,"baseline":b,"mean":vals})
+    # IDs are scene/cluster coordinates, never RNG seeds. No raw report or private plan.
+    return {"schema":SCHEMA,"ranking_eligible":False,"score_eligible":False,
+            "independent_seed_clusters":2,"expected_arms":48,
+            "completed_arms":sum(r["status"]=="completed" for r in rows),
+            "all_exogenous_blocks_matched":all(b["exogenous_matched"] for b in details),
+            "blocks":details,"paired_differences":contrasts,"cluster_descriptive_means":cluster_means,
+            "qualification":ANALYSIS["qualification"],"statistics":ANALYSIS["statistics"]}
+
+
+def execute(root: Path, approved: str) -> dict[str, Any]:
+    root=private_root(root,fresh=False)
+    obj=verify(root,approved)
+    disk_preflight(root)
+    # Exclusive lock/receipt means any interruption requires manual review, not rerun.
+    write_new(root/"EXECUTION-STARTED",{"sha256":approved})
+    (root/"arms").mkdir(mode=0o700,exist_ok=False)
+    rows=[]
+    with concurrent.futures.ProcessPoolExecutor(max_workers=MAX_CONCURRENCY,
+            mp_context=multiprocessing.get_context("spawn")) as executor:
+        futures={executor.submit(arm_worker,root,approved,a["arm"]):a for a in obj["arms"]}
+        for future in concurrent.futures.as_completed(futures):
+            arm=futures[future]
+            try:
+                row=future.result()
+            except Exception:
+                # Never expose exception values (may include private seed or world data).
+                row={k:arm[k] for k in ("arm","cluster","scene","entrant")}
+                row.update(status="failed",error_type="arm_failed")
+                directory=root/"arms"/arm["arm"]
+                directory.mkdir(mode=0o700,exist_ok=True)
+                write_new(directory/"failure-receipt.private.json",row)
+            rows.append(row)
+    verify(root,approved)
+    summary=summarize(rows,obj["arms"])
+    summary["manifest_commitment_sha256"]=approved
+    write_new(root/"summary.public-safe.json",summary)
+    write_new(root/"EXECUTION-FINISHED",{"manifest_sha256":approved,
+              "summary_sha256":file_hash(root/"summary.public-safe.json")})
+    return summary
+
+
+def main() -> None:
+    parser=argparse.ArgumentParser(description=__doc__)
+    sub=parser.add_subparsers(dest="action",required=True)
+    p=sub.add_parser("prepare"); p.add_argument("--root",type=Path,required=True)
+    for name in ("a","b"):
+        p.add_argument(f"--policy-{name}",type=Path,required=True)
+        p.add_argument(f"--sha-{name}",required=True)
+    e=sub.add_parser("execute"); e.add_argument("--root",type=Path,required=True)
+    e.add_argument("--approved-sha256",required=True)
+    args=parser.parse_args()
+    try:
+        if args.action=="prepare":
+            print(prepare(args.root,args.policy_a,args.policy_b,args.sha_a,args.sha_b))
+        else:
+            summary=execute(args.root,args.approved_sha256)
+            print(canonical({"completed_arms":summary["completed_arms"],
+                             "expected_arms":48,"ranking_eligible":False}).decode())
+    except Exception:
+        # Private validation exceptions can embed source config or a seed.
+        print("Operator action failed; inspect retained private evidence locally.", file=sys.stderr)
+        raise SystemExit(1) from None
+
+
+if __name__=="__main__":
+    main()
