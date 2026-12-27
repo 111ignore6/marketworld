@@ -1,0 +1,71 @@
+name: Windows native real-hour paced research
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/unified-paced-native-v1"]
+permissions:
+  contents: read
+jobs:
+  real-hour:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # preserve exact original and injected-source ancestry
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Focused native contract tests
+        shell: pwsh
+        run: |
+          $junit = Join-Path $env:RUNNER_TEMP 'native-focused.xml'
+          $log = Join-Path $env:RUNNER_TEMP 'native-focused.log'
+          python -m pytest -q tests/test_native_paced_research_contract.py tests/test_unified_paced_research_contract.py tests/test_unified_intraday_snapshot.py tests/test_intraday_research_scoring.py tests/test_economic_pacing.py --junitxml $junit 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE) { throw 'native focused tests failed' }
+      - name: Full actual unpatched 3600-second formal market
+        shell: pwsh
+        env:
+          EXACT_SOURCE: ${{ github.sha }}
+        run: |
+          $tree = git rev-parse 'HEAD^{tree}'
+          $world = Join-Path $env:RUNNER_TEMP 'native-paced-private-world'
+          $out = Join-Path $env:RUNNER_TEMP 'native-paced-evidence'
+          $log = Join-Path $env:RUNNER_TEMP 'native-paced.log'
+          python tools/native_paced_qualification.py --source $env:EXACT_SOURCE --tree $tree --world $world --evidence $out 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE) { throw 'actual real-hour qualification failed' }
+          python tools/native_paced_qualification.py --source $env:EXACT_SOURCE --tree $tree --evidence $out --check
+          if ($LASTEXITCODE) { throw 'real-hour evidence gate failed' }
+      - name: Always preserve failure or partial evidence
+        if: always()
+        shell: pwsh
+        env:
+          EXACT_SOURCE: ${{ github.sha }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'native-paced-evidence'
+          $log = Join-Path $env:RUNNER_TEMP 'native-paced.log'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          if (Test-Path $log) { Copy-Item $log (Join-Path $out 'native.log') }
+          foreach ($name in @('native-focused.xml','native-focused.log')) {
+            $path = Join-Path $env:RUNNER_TEMP $name
+            if (Test-Path $path) { Copy-Item $path (Join-Path $out $name) }
+          }
+          if ($env:JOB_STATUS -ne 'success' -or !(Test-Path (Join-Path $out 'result.json'))) {
+            $world = Join-Path $env:RUNNER_TEMP 'native-paced-private-world'
+            $tree = git rev-parse 'HEAD^{tree}'
+            if (Test-Path $world) {
+              python tools/native_paced_qualification.py --source $env:EXACT_SOURCE --tree $tree --world $world --evidence $out --retain-failure
+              if ($LASTEXITCODE) { Write-Warning 'partial evidence retention failed' }
+            }
+            @{status='incomplete-or-rejected';source=$env:EXACT_SOURCE;job_status=$env:JOB_STATUS;real_time_qualified=$false;score_eligible=$false;ranking_eligible=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $out 'job-failure.json')
+            if (Test-Path (Join-Path $out 'result.json')) { Move-Item (Join-Path $out 'result.json') (Join-Path $out 'unqualified-result.json') }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-paced-real-hour
+          path: ${{ runner.temp }}/native-paced-evidence/
+          if-no-files-found: error

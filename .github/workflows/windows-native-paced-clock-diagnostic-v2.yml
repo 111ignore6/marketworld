@@ -1,0 +1,55 @@
+name: Windows native nested clock diagnostic v2
+on:
+  push:
+    branches: ["experiment/native-paced-clock-diagnostic-v2"]
+permissions:
+  contents: read
+jobs:
+  short-clock-diagnostic:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Exact installed diagnostic source attestation
+        shell: pwsh
+        env:
+          EXACT_SOURCE: ${{ github.sha }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'native-clock-diagnostic'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $env:EXACT_TREE = git rev-parse 'HEAD^{tree}'
+          $env:INPUT_JSON = Join-Path $out 'input.json'
+          python -c "import os; from pathlib import Path; from tools.native_paced_qualification import attest,write; from marketworld.scenarios.native_paced_research_contract import NativePacedResearchPlan; write(Path(os.environ['INPUT_JSON']), attest(os.environ['EXACT_SOURCE'],os.environ['EXACT_TREE'],NativePacedResearchPlan(42)))"
+          if ($LASTEXITCODE) { throw 'exact short diagnostic source attestation failed' }
+      - name: Actual independent process clock and negative evidence tests only
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'native-clock-diagnostic'
+          $junit = Join-Path $out 'junit.xml'
+          $log = Join-Path $out 'test.log'
+          python -m pytest -q --capture=tee-sys -o junit_logging=all tests/test_native_paced_research_contract.py tests/test_unified_paced_research_contract.py tests/test_unified_intraday_snapshot.py tests/test_intraday_research_scoring.py tests/test_economic_pacing.py --junitxml $junit 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE) { throw 'short native diagnostic failed' }
+          if (!(Select-String -Path $log -Pattern 'ACTUAL_PROCESS_CLOCK_DIAGNOSTIC' -SimpleMatch -Quiet)) { throw 'actual process diagnostic sample missing' }
+      - name: Always retain short diagnostic status
+        if: always()
+        shell: pwsh
+        env:
+          EXACT_SOURCE: ${{ github.sha }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'native-clock-diagnostic'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          @{status=$env:JOB_STATUS;source=$env:EXACT_SOURCE;scope='short genuine-process clock demonstration only';real_time_qualified=$false;score_eligible=$false;ranking_eligible=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $out 'status.json')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-clock-diagnostic-v2
+          path: ${{ runner.temp }}/native-clock-diagnostic/
+          if-no-files-found: error
