@@ -137,3 +137,33 @@ whereas 503 means the loop has failed. Never publish this loopback port or token
 Use `control.cmd --root ... serve --supervise` to select a different root.
 The root lock prevents a second CLI scheduling owner from dispatching the
 same queue. Entrant commands must be operator-trusted.
+
+## Economic world engineering profiles (development candidate)
+
+The new `economic.cmd` entry point runs the economic-world v1 fast-forward
+profiles through the V14 Lab exchange. It creates one new operator-private
+workspace and prints measured evidence. For example:
+
+```powershell
+.\economic.cmd --profile standard --scenario supply_crisis --output "$data\world-standard"
+```
+
+`standard` uses 20 companies / 100 background accounts / 180 windows;
+`phase4` uses 12/50/180, `pressure` 50/500/360, and `extreme` 100/1000/360.
+These are experimental engineering profiles, not a claim of every profile
+passing Windows performance certification. The default cash baseline makes no
+orders. To exercise an external trusted decision process, construct a JSON
+array command, for example:
+
+```powershell
+$python = Join-Path (Get-Location) "runtime\python.exe"
+$script = Join-Path (Get-Location) "entrants\economic_execution_probe.py"
+$command = ConvertTo-Json -Compress -InputObject @($python, "-I", "-S", $script)
+.\economic.cmd --profile standard --scenario information_noise --entrant-command $command --output "$data\world-execution"
+```
+
+The probe is an execution exercise, not an investment strategy or real LLM
+performance test. The workspace contains private seed, manifest and market
+evidence; never share it with other entrants. Resource bounds are explicitly
+sampled observations, not a hard operating-system sandbox. See
+`docs/PRODUCT-TARGETS.md` for the full design requirements.

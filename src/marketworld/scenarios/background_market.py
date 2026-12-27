@@ -1,0 +1,282 @@
+"""Finite, deterministic background market participants.
+
+These are real accounts submitting real orders to the common matching engine.
+Public reference marks inform strategies but never directly set traded prices.
+An intent is causal: it uses only the current public snapshot, declared current
+reference mark, trader identity and window-keyed random stream. No hidden truth
+or future events are passed here.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass
+from typing import Literal
+
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.market.market import MarketSnapshot
+from marketworld.market.models import Side
+from marketworld.participants.service import (
+    OpenOrderNotFoundError,
+    ParticipantPrincipal,
+    RunManager,
+)
+from marketworld.scenarios.randomness import SeededRandomStreams
+from marketworld.storage.hybrid_writer import _HybridWriteStore
+from marketworld.storage.v10_init import ParticipantInput
+
+Role = Literal["maker", "value", "momentum", "noise", "liquidity"]
+ROLES: tuple[Role, ...] = ("maker", "value", "momentum", "noise", "liquidity")
+MAX_BACKGROUND_TRADERS = 1000
+
+
+@dataclass(frozen=True, slots=True)
+class BackgroundTrader:
+    participant_id: str
+    symbol: str
+    role: Role
+    lots: int
+    initial_cash_minor: int
+    initial_quantity: int
+
+    def participant(self) -> ParticipantInput:
+        return ParticipantInput(
+            participant_id=self.participant_id,
+            cash_minor=self.initial_cash_minor,
+            positions={self.symbol: self.initial_quantity},
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Intent:
+    slot: Literal["bid", "ask", "act"]
+    side: Side
+    price_ticks: int
+    quantity: int
+
+
+@dataclass(frozen=True, slots=True)
+class BackgroundWindowResult:
+    submitted: int
+    accepted: int
+    cancelled: int
+    cancelled_accepted: int
+    rejected: int
+    fills_on_actions: int
+
+
+def build_roster(
+    instruments: Sequence[InstrumentSpec], count: int, seed: int,
+    *, cash_minor: int = 100_000_000, inventory_lots: int = 256,
+    maker_depth_multiplier: int = 1,
+) -> tuple[BackgroundTrader, ...]:
+    """Provision each instrument with a maker, then distribute strategies.
+
+    Each account receives finite seeded holdings and equal cash, once at
+    genesis. The operator never replenishes trading capital during a run.
+    """
+    specs = tuple(sorted(instruments, key=lambda item: item.instrument_id))
+    if (
+        type(count) is not int or not 1 <= len(specs) <= count <= MAX_BACKGROUND_TRADERS
+        or len({item.instrument_id for item in specs}) != len(specs)
+        or type(cash_minor) is not int or not 0 <= cash_minor <= 2**63 - 1
+        or type(inventory_lots) is not int or not 1 <= inventory_lots <= 10000
+        or type(maker_depth_multiplier) is not int or not 1 <= maker_depth_multiplier <= 16
+    ):
+        raise ValueError("invalid background roster or capital")
+    streams = SeededRandomStreams(seed)
+    roster = []
+    for index in range(count):
+        spec = specs[index % len(specs)]
+        rng = streams.stream(f"background-roster:{index}")
+        role: Role = "maker" if index < len(specs) else ROLES[
+            (index - len(specs) + 1) % len(ROLES)
+        ]
+        depth = maker_depth_multiplier if role == "maker" else 1
+        inventory = (
+            inventory_lots + rng.randrange(max(1, inventory_lots // 4))
+        ) * spec.lot_size * depth
+        if inventory > 2**63 - 1:
+            raise ValueError("background inventory exceeds durable integer bounds")
+        roster.append(BackgroundTrader(
+            f"bg-{index+1:04d}", spec.instrument_id, role,
+            rng.randint(1, 4) * depth, cash_minor, inventory,
+        ))
+    return tuple(roster)
+
+
+def _price(spec: InstrumentSpec, tick: int) -> int:
+    return min(spec.max_price_ticks, max(spec.min_price_ticks, tick))
+
+
+def background_intents(
+    trader: BackgroundTrader, spec: InstrumentSpec, snapshot: MarketSnapshot,
+    mark: int, seed: int, window: int, *, sentiment_bps: int = 0,
+) -> tuple[Intent, ...]:
+    """Compute market-facing intentions, not guaranteed executions.
+
+    The random stream depends only on the world seed, participant and window.
+    Current actual market snapshots may differ between entrant strategies;
+    this is intentional endogenous feedback, not a shifted external RNG.
+    """
+    if (
+        type(window) is not int or window < 1 or type(mark) is not int or mark <= 0
+        or type(sentiment_bps) is not int or not -10_000 <= sentiment_bps <= 10_000
+    ):
+        raise ValueError("invalid background window, mark, or public sentiment")
+    if trader.symbol != spec.instrument_id or snapshot.instrument_id != trader.symbol:
+        raise ValueError("mismatched background instrument")
+    if snapshot.trading_halted:
+        return ()
+    rng = SeededRandomStreams(seed).stream(f"background-intent:{trader.participant_id}:{window}")
+    reference = _price(spec, mark)
+    last = snapshot.last_price_ticks or reference
+    spread = max(1, reference // 1000)
+    quantity = trader.lots * spec.lot_size
+    # Only a behavioral shift in the limits these actors choose. The actual
+    # exchange price still depends on matched orders. Value traders ignore it.
+    shading = reference * sentiment_bps // 80_000
+    if trader.role == "maker":
+        # Both the published estimate and actual trading history matter.
+        midpoint = (3 * reference + last) // 4 + shading
+        maker_bid = _price(spec, midpoint - spread)
+        maker_ask = _price(spec, midpoint + spread)
+        if maker_bid >= maker_ask:
+            return ()
+        return (
+            Intent("bid", Side.BUY, maker_bid, quantity),
+            Intent("ask", Side.SELL, maker_ask, quantity),
+        )
+    bid = snapshot.best_bid[0] if snapshot.best_bid else None
+    ask = snapshot.best_ask[0] if snapshot.best_ask else None
+    if trader.role == "value":
+        # React to current executable quotes, rather than trade at a phantom mark.
+        if ask is not None and ask + spread <= reference:
+            return (Intent("act", Side.BUY, ask, quantity),)
+        if bid is not None and bid - spread >= reference:
+            return (Intent("act", Side.SELL, bid, quantity),)
+        return ()
+    if trader.role == "momentum":
+        opened = snapshot.open_price_ticks or reference
+        momentum = last - opened + shading
+        if momentum == 0:
+            return ()
+        side = Side.BUY if momentum > 0 else Side.SELL
+    elif trader.role == "noise" and sentiment_bps != 0:
+        buy_probability = max(1000, min(9000, 5000 + 2 * sentiment_bps))
+        side = Side.BUY if rng.randrange(10_000) < buy_probability else Side.SELL
+    else:
+        side = Side.BUY if rng.randrange(2) == 0 else Side.SELL
+    if trader.role == "liquidity" or trader.role == "momentum":
+        executable = ask if side is Side.BUY else bid
+        if executable is None:
+            # No opposite book: an ordinary passive limit, never assumed filled.
+            executable = last
+        return (Intent("act", side, _price(spec, executable), quantity),)
+    # A bounded noise trader sometimes posts an aggressive limit and sometimes
+    # supplies liquidity. The order book, not a fitted price formula, settles.
+    offset = rng.randint(-2 * spread, 2 * spread)
+    tick = _price(spec, (reference + last) // 2 + offset + shading)
+    return (Intent("act", side, tick, quantity),)
+
+
+def _order_id(trader: BackgroundTrader, window: int, slot: str) -> str:
+    return f"world:{trader.participant_id}:{window}:{slot}"
+
+
+def execute_background_window(
+    manager: RunManager, run_id: str, roster: Sequence[BackgroundTrader],
+    principals: Mapping[str, ParticipantPrincipal],
+    references: Mapping[str, int], seed: int, window: int, *, group_traders: int = 1,
+    sentiments: Mapping[str, int] | None = None,
+) -> BackgroundWindowResult:
+    """Cancel existing previous-window orders and submit this window's intent.
+
+    Two deterministic phases: refresh makers, then decision traders. Every
+    cancellation and submission is a durable RunManager action. The outer
+    operator must advance logical time and decide when entrants can act.
+    Rejections are counted, not rewritten into successful activity.
+    """
+    if type(window) is not int or window < 1 or not 1 <= group_traders <= 64:
+        raise ValueError("invalid world window or background batch size")
+    run = manager.get_run(run_id)
+    specs = {item.instrument_id: item for item in run.config.instruments}
+    signals = sentiments if sentiments is not None else {}
+    if (
+        set(principals) != {item.participant_id for item in roster}
+        or set(references) != set(specs)
+        or any(type(v) is not int or v <= 0 for v in references.values())
+        or not set(signals) <= set(specs)
+        or any(type(v) is not int or not -10_000 <= v <= 10_000 for v in signals.values())
+        or any(item.symbol not in specs for item in roster)
+        or len(set(principals)) != len(roster)
+        or any(p.run_id != run_id or p.participant_id != pid for pid, p in principals.items())
+    ):
+        raise ValueError("market inputs do not match registered background population")
+    submitted = accepted = cancelled = cancelled_accepted = rejected = fills = 0
+    # A bounded background-only transaction never encloses entrant code or
+    # wall-clock waiting. If a group fails the entire trial must be abandoned;
+    # never reuse the speculative RunManager or publish its score.
+    store = manager._store
+    if group_traders > 1 and not isinstance(store, _HybridWriteStore):
+        raise ValueError("grouped backgrounds require the authoritative hybrid writer")
+
+    def groups(items: Sequence[BackgroundTrader]) -> Iterator[Sequence[BackgroundTrader]]:
+        for offset in range(0, len(items), group_traders):
+            yield items[offset:offset + group_traders]
+
+    def transaction() -> AbstractContextManager[None]:
+        if group_traders == 1:
+            return nullcontext()
+        assert isinstance(store, _HybridWriteStore)
+        return store.action_group()
+
+    # Exact previous order IDs make the policy reconstructible without a hidden
+    # rolling in-memory list. No unrelated entrant orders are touched.
+    if window > 1:
+        for group in groups(roster):
+            # Exact live-order checks must run against the committed head.
+            # The group writer stages timeline rows until the group commits.
+            # Every pending cancellation is unique and belongs to that trader;
+            # cancelling one cannot fill or remove a different live order.
+            pending = []
+            for trader in group:
+                principal = principals[trader.participant_id]
+                for slot in ("bid", "ask", "act"):
+                    previous = _order_id(trader, window - 1, slot)
+                    try:
+                        manager.own_order(principal, previous)
+                    except OpenOrderNotFoundError:
+                        continue
+                    pending.append((principal, previous))
+            if pending:
+                with transaction():
+                    for principal, previous in pending:
+                        receipt = manager.cancel_order(principal, f"{previous}:cancel", previous)
+                        cancelled += 1
+                        cancelled_accepted += int(receipt.accepted)
+                        rejected += int(not receipt.accepted)
+    for phase in (True, False):
+        subset = tuple(trader for trader in roster if (trader.role == "maker") == phase)
+        for group in groups(subset):
+            with transaction():
+                for trader in group:
+                    principal = principals[trader.participant_id]
+                    snapshot = run.snapshot(trader.symbol)
+                    for intent in background_intents(
+                        trader, specs[trader.symbol], snapshot,
+                        references[trader.symbol], seed, window,
+                        sentiment_bps=signals.get(trader.symbol, 0),
+                    ):
+                        order_id = _order_id(trader, window, intent.slot)
+                        receipt = manager.submit_order(
+                            principal, order_id, order_id, trader.symbol,
+                            intent.side, intent.price_ticks, intent.quantity,
+                        )
+                        submitted += 1
+                        accepted += int(receipt.accepted)
+                        rejected += int(not receipt.accepted)
+                        fills += len(receipt.trades)
+    return BackgroundWindowResult(
+        submitted, accepted, cancelled, cancelled_accepted, rejected, fills,
+    )

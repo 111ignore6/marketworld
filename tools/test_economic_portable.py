@@ -1,0 +1,92 @@
+"""Windows packaged economic-market acceptance with a real external process."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+from contextlib import closing
+from pathlib import Path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--profile", choices=("phase4", "standard"), default="standard")
+    args = parser.parse_args()
+    if os.name != "nt":
+        raise SystemExit("This test requires the extracted Windows package on Windows")
+    app = args.app.resolve(strict=True)
+    output = args.output.resolve()
+    runtime = app / "runtime/python.exe"
+    script = app / "entrants/economic_execution_probe.py"
+    output.mkdir(parents=True, exist_ok=False)
+    env = dict(os.environ)
+    env["PATH"] = env["SystemRoot"] + "\\System32;" + env["SystemRoot"]
+    env["PYTHONHOME"] = str(output / "missing-python-home")
+    env["LOCALAPPDATA"] = str(output / "用户 数据")
+    # Ensure the Windows entry point exists and correctly parses its argument.
+    help_result = subprocess.run(
+        f'cmd.exe /d /s /c ""{app / "economic.cmd"}" --help"',
+        env=env, capture_output=True, text=True, encoding="utf-8", timeout=15,
+    )
+    if help_result.returncode or "--profile" not in help_result.stdout:
+        raise RuntimeError("packaged economic.cmd help failed")
+    world = output / "经济 世界"
+    command = json.dumps([str(runtime), "-I", "-S", str(script)])
+    # Direct bundled module invocation gives JSON argv without CMD re-parsing.
+    result = subprocess.run([
+        str(runtime), "-IB", "-X", "utf8", "-m", "marketworld.scenarios.economic_trial",
+        "--output", str(world), "--profile", args.profile, "--scenario", "information_noise",
+        "--seed", "42", "--background-group-traders", "16", "--maker-depth-multiplier", "4",
+        "--entrant-command", command, "--max-wall-seconds", "600",
+        "--max-rss-mib", "1024", "--max-workspace-mib", "1024",
+    ], env=env, capture_output=True, text=True, encoding="utf-8", timeout=660)
+    if result.returncode:
+        # Print only structured operator failure fields; never arbitrary
+        # entrant stderr, commands, credentials, or seed material.
+        failure_file = world / "failure.json"
+        if failure_file.exists():
+            failure = json.loads(failure_file.read_text(encoding="utf-8"))
+            print(json.dumps({key: failure.get(key) for key in (
+                "status", "error_type", "completed_windows", "wall_seconds", "budget_exceeded",
+            )}))
+        raise RuntimeError(f"packaged economic world execution failed: {result.returncode}")
+    report = json.loads(result.stdout)
+    companies, population = (20, 100) if args.profile == "standard" else (12, 50)
+    assert report["companies"] == companies
+    assert report["background_traders"] == population
+    assert report["decision_windows"] == 180 and report["trade_days"] == 30
+    # Fast-forward slower than the original 360s paced target cannot support
+    # that target; passing this does not prove the paced protocol itself.
+    assert report["wall_seconds"] < 360, report["wall_seconds"]
+    assert report["status"] == "completed" and report["recovery_verified"] is True
+    assert report["entrant_actions"] > 0 and report["entrant_fills_on_actions"] > 0
+    assert report["background_submitted"] > population
+    assert report["terminal_liquidation"]["policy_version"]
+    assert report["instrument_windows"] == companies * 180
+    database = world / "market.sqlite3"
+    with closing(sqlite3.connect(database)) as sql:
+        assert sql.execute("PRAGMA user_version").fetchone()[0] == 14
+        assert sql.execute("SELECT COUNT(*) FROM participants").fetchone()[0] == population + 1
+        assert sql.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == 0
+    with database.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    public = {key: report[key] for key in (
+        "companies", "background_traders", "decision_windows", "background_submitted",
+        "background_cancelled", "background_fills_on_actions", "entrant_actions",
+        "entrant_accepted", "entrant_fills_on_actions", "wall_seconds", "database_bytes",
+        "window_p95_ms", "window_p99_ms", "instrument_windows", "two_sided_instrument_windows",
+        "resource_samples", "observed_resource_budget", "recovery_verified",
+    )}
+    public["database_sha256"] = digest
+    public["status"] = "passed"
+    (output / "acceptance.json").write_text(json.dumps(public, indent=2), encoding="utf-8")
+    print(json.dumps(public, indent=2))
+
+
+if __name__ == "__main__":
+    main()

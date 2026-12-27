@@ -61,6 +61,13 @@ On the 100k `resting / long-ID / Zstd 5` weak cell, the isolated `lab-reservatio
 
 ## Current implementation
 
+The original product targets, later Phase 4/4.1 acceptance criteria and larger
+pressure profiles are tracked in [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md).
+The causal economic world and real background accounts enter through the new
+`marketworld-economic-trial` / Windows `economic.cmd` candidate; this is a
+foundation, not proof of complete traded prehistory, every market regime, or
+formal benchmark calibration.
+
 This is a clean implementation. No source code, database, archive, or generated artifact from the previous implementation has been imported.
 
 **Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. The current Windows product candidate is `work/windows-control-host`, building on the stacked product integration and the existing V14 engine research; the frozen certification branch remains separate. See [Storage Next architecture and delivery gates](docs/storage-next.md) and [Backend Preview](docs/backend-preview.md).

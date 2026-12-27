@@ -116,3 +116,51 @@ Omit `--include-curve` for metrics only. Evaluation output is not a separate
 signed evidence artifact. Audit requires the verified source timeline and the
 same evaluator, sampling and mark-policy implementations. The existing
 single-process ownership and persistence limitations continue to apply.
+
+## Terminal executable-depth diagnostic (marketworld-terminal-bid-liquidation-v1)
+
+This independent economic/liquidity slice evaluates the **actual terminal book**
+of a completed, recovered market. It is a counterfactual, not a terminal trade,
+not a simulated multi-day liquidation, and not a new ranking dimension yet.
+
+For each participant independently, assume their own outstanding orders are
+cancelled without fees, releasing reservations; exclude their own bids. For
+each held instrument submit one hypothetical aggressive sell, rounded down to
+the instrument's lot size. Consume only existing other-owner resting bids in
+price-time order, not invented market-maker quotes. Halted instruments cannot
+trade. A partial fill's seller fee uses actual integer ledger rounding
+`floor(price_ticks * fill_quantity * fee_bps / 10000)` **for each fill**, and
+bid sizes and bands obey the existing exchange constraints. Other sellers'
+counterfactuals are independent: a single finite bid cannot simultaneously fund
+every participant's liquidation.
+
+The report contains actual held/executable/residual quantity per symbol,
+gross proceeds, fees, net proceeds, mark source/tick (if any), remaining's
+marked value (if known) and execution shortfall against the available mark on
+the quantity that could be sold. It never assigns zero value to unexecuted
+holdings. Partial liquidation cash is settled cash plus executable net
+proceeds, **not total equity**. Full liquidation equity/return is null if any
+residual remains. Initial marked equity uses tick-zero equity sample, and
+return is null when the denominator is missing or nonpositive. Missing marks
+make marked equity/coverage unavailable but do not erase observable depth.
+For no marked inventory, the marked-value-weighted executable fraction is
+undefined (null). Numeric ratios are descriptive, not thresholds or ranks.
+Fee shortfall can be negative if an available bid exceeds the mark.
+
+Existing equity-v1 risk metrics are unaffected; neither a missing liquidation
+return nor missing equity curve is converted to zero. No across-case aggregation,
+relative baseline score, or mandatory composite is defined here. A failed or
+interrupted market does not produce a completed diagnostic. The terminal
+quantity is assessed against visible book at the end, not the quote-provider's
+previous decision window; many intentionally closed worlds may have no
+external resting liquidity and therefore an undefined full liquidation return.
+
+For a completed single-world control record, the authenticated endpoint
+`GET /control/runs/{run_id}/terminal-liquidation` and the operator CLI
+`marketworld-control --root ./data terminal-liquidation RUN_ID` recompute
+the exposure from the independently recovered DB, not worker report JSON.
+The response carries the same source config fingerprint, head sequence and
+state fingerprint as the existing equity evaluation. It doesn't mutate any
+database or submit orders. This adds no participant API or private manifest
+disclosure. Independent batch aggregation still needs a separate paired seed
+contract; no per-trial values are fabricated for failed/missing trials.

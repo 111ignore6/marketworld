@@ -244,6 +244,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/control/runs/{run_id}/terminal-liquidation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Replay a completed market and evaluate terminal executable depth */
+        get: operations["terminal_liquidation_control_runs__run_id__terminal_liquidation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -442,6 +459,43 @@ export interface components {
              */
             scheduler: "manual" | "running" | "failed" | "stopped";
         };
+        /** InstrumentLiquidation */
+        InstrumentLiquidation: {
+            /** Executable Quantity */
+            executable_quantity: number;
+            /** Executed Mark Shortfall Minor */
+            executed_mark_shortfall_minor: number | null;
+            /** Fees Minor */
+            fees_minor: number;
+            /** Filled Bid Orders */
+            filled_bid_orders: number;
+            /** Gross Proceeds Minor */
+            gross_proceeds_minor: number;
+            /** Held Quantity */
+            held_quantity: number;
+            /** Instrument Id */
+            instrument_id: string;
+            /** Lot Size */
+            lot_size: number;
+            /** Mark Price Ticks */
+            mark_price_ticks: number | null;
+            /** Mark Source */
+            mark_source: string | null;
+            /** Mark Tick */
+            mark_tick: number | null;
+            /** Marked Value Minor */
+            marked_value_minor: number | null;
+            /** Net Proceeds Minor */
+            net_proceeds_minor: number;
+            /** Reserved Sell Quantity */
+            reserved_sell_quantity: number;
+            /** Residual Marked Value Minor */
+            residual_marked_value_minor: number | null;
+            /** Residual Quantity */
+            residual_quantity: number;
+            /** Trading Halted */
+            trading_halted: boolean;
+        };
         /** MetricRank */
         MetricRank: {
             /** Entrant Id */
@@ -606,6 +660,64 @@ export interface components {
             updated_at: string;
             /** Workspace */
             workspace: string;
+        };
+        /** TerminalLiquidation */
+        TerminalLiquidation: {
+            /** Fee Bps */
+            fee_bps: number;
+            /** Fees Minor */
+            fees_minor: number;
+            /** Full Liquidation Equity Minor */
+            full_liquidation_equity_minor: number | null;
+            /** Full Liquidation Return */
+            full_liquidation_return: number | null;
+            /** Fully Executable */
+            fully_executable: boolean;
+            /** Gross Proceeds Minor */
+            gross_proceeds_minor: number;
+            /** Initial Marked Equity Minor */
+            initial_marked_equity_minor: number | null;
+            /** Logical Tick */
+            logical_tick: number;
+            /** Marked Inventory Executable Fraction */
+            marked_inventory_executable_fraction: number | null;
+            /** Market Revision */
+            market_revision: number;
+            /** Partial Liquidation Cash Minor */
+            partial_liquidation_cash_minor: number;
+            /** Participant Id */
+            participant_id: string;
+            /** Policy Version */
+            policy_version: string;
+            /** Positions */
+            positions: components["schemas"]["InstrumentLiquidation"][];
+            /** Reserved Cash Minor */
+            reserved_cash_minor: number;
+            /** Residual Marked Value Minor */
+            residual_marked_value_minor: number | null;
+            /** Settled Cash Minor */
+            settled_cash_minor: number;
+            /** Terminal Marked Equity Minor */
+            terminal_marked_equity_minor: number | null;
+            /** Terminal Marked Return */
+            terminal_marked_return: number | null;
+        };
+        /** TerminalRunEvaluation */
+        TerminalRunEvaluation: {
+            /** Config Fingerprint */
+            config_fingerprint: string;
+            /** Head Sequence */
+            head_sequence: number;
+            /** Market Run Id */
+            market_run_id: string;
+            /** Participants */
+            participants: {
+                [key: string]: components["schemas"]["TerminalLiquidation"];
+            };
+            /** Run Id */
+            run_id: string;
+            /** State Fingerprint */
+            state_fingerprint: string;
         };
         /**
          * TransitionRequest
@@ -1117,6 +1229,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunResources"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    terminal_liquidation_control_runs__run_id__terminal_liquidation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalRunEvaluation"];
                 };
             };
             /** @description Validation Error */

@@ -1,0 +1,36 @@
+name: Windows economic world acceptance
+on:
+  push:
+    branches: ["work/economic-market-foundation"]
+permissions:
+  contents: read
+jobs:
+  product-world:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build and run packaged original-scale economic world
+        shell: pwsh
+        run: |
+          python -m pip install uv
+          if ($LASTEXITCODE) { throw 'Build tool failed' }
+          $archive = Join-Path $env:RUNNER_TEMP 'MarketWorld.zip'
+          python tools/build_windows.py --output $archive
+          if ($LASTEXITCODE) { throw 'Package failed' }
+          $app = Join-Path $env:RUNNER_TEMP 'MarketWorld economic app'
+          Expand-Archive -LiteralPath $archive -DestinationPath $app
+          $output = Join-Path $env:RUNNER_TEMP 'MarketWorld economic acceptance'
+          & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $output --profile standard
+          if ($LASTEXITCODE) { throw 'Economic world acceptance did not complete' }
+      - name: Retain public acceptance summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: economic-world-windows-${{ github.sha }}
+          path: ${{ runner.temp }}/MarketWorld economic acceptance/acceptance.json
+          if-no-files-found: error
+          retention-days: 7

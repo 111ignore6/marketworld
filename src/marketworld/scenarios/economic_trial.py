@@ -1,0 +1,519 @@
+"""Run a causal synthetic economic world through the actual V14 Lab exchange.
+
+New explicit experimental protocol. Existing v1.1/v2.1 worlds and committed
+batches remain unchanged. Only public economic windows are given to an
+entrant; the complete generated world must remain operator-owned. Fast-forward
+is an engineering/decision test, not a claim of paced live-model evaluation.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import statistics
+import time
+from collections.abc import Mapping, Sequence
+from contextlib import closing
+from dataclasses import asdict, dataclass
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Annotated, Any, Literal
+
+from pydantic import Field
+
+from marketworld.control.resources import sample_process, workspace_size
+from marketworld.evaluation.audit import audit_metrics
+from marketworld.evaluation.liquidation import evaluate_terminal_liquidation
+from marketworld.evaluation.metrics import EvaluationInputError
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.market.models import Side
+from marketworld.participants.service import RunManager
+from marketworld.runs.checkpoint import (
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    CheckpointSizeBudgetError,
+)
+from marketworld.runs.experiment import RunStatus
+from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.scenarios.background_market import build_roster, execute_background_window
+from marketworld.scenarios.batch import _agent_environment
+from marketworld.scenarios.economic_world import (
+    EconomicWorld,
+    PublicSentiment,
+    WorldConfig,
+    generate_world,
+)
+from marketworld.scenarios.process_decider import ProcessDecider
+from marketworld.scenarios.windows import (
+    ENTRANT,
+    MAX_ACTIONS,
+    MAX_REPLY_CHARS,
+    DecisionProvider,
+    Submit,
+    WindowAction,
+    WindowModel,
+    _public_receipt,
+)
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+from marketworld.storage.stage_profile import StageProfiler
+from marketworld.storage.v10_init import InitManifest, initialize_v10
+
+PROTOCOL = "marketworld-economic-window-v1"
+RUN_ID = "economic-trial"
+MIB = 1024 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class TrialBudget:
+    """Observed resource limits; samples are not hard OS quotas."""
+
+    wall_seconds: int = 900
+    rss_bytes: int = 1024 * MIB
+    workspace_bytes: int = 1024 * MIB
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.wall_seconds) is not int or not 1 <= self.wall_seconds <= 3600
+            or type(self.rss_bytes) is not int or not 1 <= self.rss_bytes <= 4 * 1024 * MIB
+            or type(self.workspace_bytes) is not int
+            or not 1 <= self.workspace_bytes <= 4 * 1024 * MIB
+        ):
+            raise ValueError("invalid bounded economic trial budget")
+
+
+class TrialBudgetExceeded(RuntimeError):
+    def __init__(self, resource: str, observed: int | float, limit: int | float):
+        super().__init__(f"observed {resource} exceeded configured budget")
+        self.resource = resource
+        self.observed = observed
+        self.limit = limit
+
+
+def _check_budget(root: Path, started: float, budget: TrialBudget) -> None:
+    elapsed = time.perf_counter() - started
+    if elapsed > budget.wall_seconds:
+        raise TrialBudgetExceeded("wall_seconds", elapsed, budget.wall_seconds)
+    measured = sample_process(os.getpid())
+    if measured is None:
+        raise RuntimeError("cannot observe experimental process RSS")
+    if measured.rss_bytes > budget.rss_bytes:
+        raise TrialBudgetExceeded("rss_bytes", measured.rss_bytes, budget.rss_bytes)
+    disk = workspace_size(root)
+    if disk > budget.workspace_bytes:
+        raise TrialBudgetExceeded("workspace_bytes", disk, budget.workspace_bytes)
+
+
+class EconomicDecision(WindowModel):
+    protocol: Literal["marketworld-economic-window-v1"]
+    round: Annotated[int, Field(gt=0)]
+    observed_revision: Annotated[int, Field(ge=0)]
+    actions: Annotated[tuple[WindowAction, ...], Field(max_length=MAX_ACTIONS)]
+
+
+def _canonical(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def _write_private(path: Path, value: object) -> None:
+    with path.open("x", encoding="utf-8") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True, allow_nan=False)
+
+
+def _specs(world: EconomicWorld) -> tuple[InstrumentSpec, ...]:
+    # The first public mark is a genesis valuation, not an executable price.
+    marks = dict(world.trading[0].reference_ticks)
+    return tuple(InstrumentSpec(
+        firm.symbol, firm.symbol, initial_price_ticks=marks[firm.symbol],
+    ) for firm in world.firms)
+
+
+def _init_manifest(world: EconomicWorld, maker_depth_multiplier: int = 1) -> InitManifest:
+    specs = _specs(world)
+    config = world.config
+    roster = build_roster(
+        specs, config.background_traders, config.seed,
+        maker_depth_multiplier=maker_depth_multiplier,
+    )
+    return InitManifest.model_validate({
+        "run_id": RUN_ID, "seed": config.seed, "duration_ticks": len(world.trading) + 1,
+        "fee_bps": config.fee_bps, "equity_sample_interval_ticks": 1,
+        "instruments": [asdict(item) for item in specs],
+        "participants": [
+            *(item.participant().model_dump() for item in roster),
+            {"participant_id": ENTRANT, "cash_minor": config.initial_participant_cash_minor},
+        ],
+    })
+
+
+def _score(
+    manager: RunManager,
+) -> tuple[str, dict[str, Any] | None, str | None, dict[str, Any]]:
+    run = manager.get_run(RUN_ID)
+    if run.status is not RunStatus.COMPLETED:
+        raise ValueError("economic world has not completed")
+    fingerprint = stream_state_fingerprint(run)
+    liquidation = asdict(evaluate_terminal_liquidation(run, ENTRANT))
+    try:
+        metrics = run.evaluate_participant(ENTRANT)
+        audit_metrics([sample.point for sample in run.equity_samples(ENTRANT)], metrics)
+        return fingerprint, asdict(metrics), None, liquidation
+    except EvaluationInputError as exc:
+        return fingerprint, None, str(exc), liquidation
+
+
+def _replay(
+    db: Path, world: EconomicWorld, maker_depth_multiplier: int = 1,
+    expected_actions: Mapping[str, int] | None = None,
+) -> tuple[str, dict[str, Any] | None, str | None, dict[str, Any]]:
+    with closing(_HybridReadStore(db)) as store:
+        if store._connection.execute("PRAGMA user_version").fetchone()[0] != 14:
+            raise ValueError("economic world must use V14")
+        manager = RunManager(store)
+        run = manager.get_run(RUN_ID)
+        expected = _init_manifest(world, maker_depth_multiplier)
+        if (
+            run.config.seed != expected.seed
+            or run.config.instruments != _specs(world)
+            or run.config.fee_bps != expected.fee_bps
+            or run.config.duration_ticks != expected.duration_ticks
+            or run.config.equity_sample_interval_ticks != expected.equity_sample_interval_ticks
+            or len(store.list_runs()) != 1
+            or run._participant_ids != {item.participant_id for item in expected.participants}
+        ):
+            raise ValueError("replayed economic world does not match private manifest")
+        by_id = {row["participant_id"]: row for row in store.participants_for_run(RUN_ID)}
+        for participant in expected.participants:
+            row = by_id.get(participant.participant_id)
+            if (
+                row is None or row["initial_cash_minor"] != participant.cash_minor
+                or row["initial_positions"] != participant.positions
+                or not isinstance(row["scopes"], list)
+                or sorted(row["scopes"]) != sorted(participant.scopes)
+            ):
+                raise ValueError("economic trial opening assets differ")
+        if expected_actions is not None:
+            observed = {
+                "background_submitted": 0, "background_accepted": 0,
+                "background_cancelled": 0, "background_cancelled_accepted": 0,
+                "background_rejected": 0, "background_fills_on_actions": 0,
+                "entrant_actions": 0, "entrant_accepted": 0, "entrant_fills_on_actions": 0,
+            }
+            for record in store.iter_timeline(RUN_ID, include_trades=True):
+                event_type = record["event_type"]
+                if event_type not in ("submit_order", "cancel_order"):
+                    continue
+                accepted = record["accepted"] is True
+                trades = record.get("trades")
+                if not isinstance(trades, (tuple, list)):
+                    raise ValueError("economic action is missing its trade evidence")
+                if record["participant_id"] == ENTRANT:
+                    observed["entrant_actions"] += 1
+                    observed["entrant_accepted"] += int(accepted)
+                    observed["entrant_fills_on_actions"] += len(trades)
+                elif record["participant_id"] in by_id:
+                    if event_type == "submit_order":
+                        observed["background_submitted"] += 1
+                        observed["background_accepted"] += int(accepted)
+                    else:
+                        observed["background_cancelled"] += 1
+                        observed["background_cancelled_accepted"] += int(accepted)
+                    observed["background_rejected"] += int(not accepted)
+                    observed["background_fills_on_actions"] += len(trades)
+                else:
+                    raise ValueError("economic action participant is not in genesis")
+            if any(observed[key] != expected_actions[key] for key in observed):
+                raise ValueError("live action counts differ from durable replay evidence")
+        return _score(manager)
+
+
+def run_economic_trial(
+    config: WorldConfig, root: Path, decide: DecisionProvider, *,
+    background_group_traders: int = 16, budget: TrialBudget = TrialBudget(),
+    maker_depth_multiplier: int = 1, enable_public_sentiment: bool = True,
+) -> dict[str, Any]:
+    """A complete new economic trial. A failed or interrupted trial has no score."""
+    root = root.resolve()
+    root.mkdir(parents=True, exist_ok=False)
+    construction_started = time.perf_counter()
+    db = root / "market.sqlite3"
+    latencies: list[float] = []
+    totals = {
+        "background_submitted": 0, "background_accepted": 0,
+        "background_cancelled": 0, "background_cancelled_accepted": 0,
+        "background_rejected": 0, "background_fills_on_actions": 0,
+        "entrant_actions": 0, "entrant_accepted": 0, "entrant_fills_on_actions": 0,
+        "windows_without_full_two_sided_book": 0,
+        "instrument_windows": 0, "two_sided_instrument_windows": 0,
+        "missing_bid_windows": 0, "missing_ask_windows": 0,
+        "empty_book_windows": 0, "halted_instrument_windows": 0,
+    }
+    prior: list[dict[str, Any]] = []
+    fill_sequence, fill_index = 1, 0
+    profiler = StageProfiler(root, sample_interval_seconds=0.2)
+    try:
+        with profiler:
+            _check_budget(root, construction_started, budget)
+            with profiler.measure("world_and_genesis"):
+                world = generate_world(config)
+                manifest = _init_manifest(world, maker_depth_multiplier)
+                _write_private(root / "world-config.json", asdict(config))
+                _write_private(root / "market-manifest.json", manifest.model_dump(mode="json"))
+                public_digest = sha256(_canonical({
+                    "history": [asdict(view) for view in world.history],
+                    "trading": [asdict(view) for view in world.trading],
+                })).hexdigest()
+                initialized = initialize_v10(db, manifest, engine="v14-lab", codec="zstd-19")
+                tokens = initialized["participant_tokens"]
+                assert isinstance(tokens, dict)
+                roster = build_roster(
+                    _specs(world), config.background_traders, config.seed,
+                    maker_depth_multiplier=maker_depth_multiplier,
+                )
+                sentiment = PublicSentiment(config.windows_per_day)
+                industries = {firm.symbol: firm.industry for firm in world.firms}
+                genesis_seconds = time.perf_counter() - construction_started
+            with profiler.measure("matching_and_decisions"):
+                with (
+                    open_hybrid_manager(
+                        db, checkpoint_layout=RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+                    ) as manager,
+                    (root / "public-window-evidence.jsonl").open("x", encoding="utf-8") as log,
+                ):
+                    principals = {
+                        t.participant_id: manager.authenticate(RUN_ID, tokens[t.participant_id])
+                        for t in roster
+                    }
+                    entrant = manager.authenticate(RUN_ID, tokens[ENTRANT])
+                    run = manager.get_run(RUN_ID)
+                    assert manager._store is not None
+                    started = time.perf_counter()
+                    for number, public in enumerate(world.trading, 1):
+                        _check_budget(root, construction_started, budget)
+                        before = time.perf_counter()
+                        manager.advance_run(RUN_ID, number)
+                        public_sentiment = dict(sentiment.update(public))
+                        signals = {
+                            symbol: public_sentiment[industry] if enable_public_sentiment else 0
+                            for symbol, industry in industries.items()
+                        }
+                        background = execute_background_window(
+                            manager, RUN_ID, roster, principals, dict(public.reference_ticks),
+                            config.seed, number, group_traders=background_group_traders,
+                            sentiments=signals,
+                        )
+                        for key, value in asdict(background).items():
+                            totals["background_" + key] += value
+                        observation = manager.observation(entrant)
+                        for item in observation.instruments:
+                            totals["instrument_windows"] += 1
+                            totals["two_sided_instrument_windows"] += int(
+                                item.best_bid is not None and item.best_ask is not None
+                            )
+                            totals["missing_bid_windows"] += int(item.best_bid is None)
+                            totals["missing_ask_windows"] += int(item.best_ask is None)
+                            totals["empty_book_windows"] += int(
+                                item.best_bid is None and item.best_ask is None
+                            )
+                            totals["halted_instrument_windows"] += int(item.trading_halted)
+                        if any(
+                            item.best_bid is None or item.best_ask is None
+                            for item in observation.instruments
+                        ):
+                            totals["windows_without_full_two_sided_book"] += 1
+                        page = manager.fills(entrant, fill_sequence, fill_index, limit=256)
+                        private_fills = [asdict(fill) for fill in page.fills]
+                        for fill in private_fills:
+                            fill["order_id"] = fill["order_id"].removeprefix("entrant:")
+                        fill_sequence, fill_index = page.next_sequence, page.next_trade_index
+                        request = {
+                            "protocol": PROTOCOL, "round": number, "tick": number,
+                            "max_actions": MAX_ACTIONS, "observation": asdict(observation),
+                            "world": asdict(public), "previous_receipts": prior,
+                            "public_sentiment_bps": public_sentiment,
+                            "execution_updates": {
+                                "fills": private_fills, "has_more": page.has_more,
+                                "next_sequence": fill_sequence, "next_trade_index": fill_index,
+                            },
+                        }
+                        if number == 1:
+                            request["public_reference_history"] = [
+                                {"day": view.day, "reference_ticks": view.reference_ticks,
+                                 "index_levels": view.index_levels} for view in world.history
+                            ]
+                            request["public_company_profiles"] = [
+                                {"symbol": firm.symbol, "industry": firm.industry,
+                                 "shares": firm.shares} for firm in world.firms
+                            ]
+                        reply = decide(request)
+                        if not isinstance(reply, str) or len(reply) > MAX_REPLY_CHARS:
+                            raise ValueError("economic decision response exceeds budget")
+                        decision = EconomicDecision.model_validate_json(reply)
+                        if number != decision.round or observation.market_revision != (
+                            decision.observed_revision
+                        ):
+                            raise ValueError("stale economic decision")
+                        prior = []
+                        for slot, action in enumerate(decision.actions):
+                            action_id = f"world-decision:{number}:{slot}"
+                            order_id = "entrant:" + action.order_id
+                            if isinstance(action, Submit):
+                                receipt = manager.submit_order(
+                                    entrant, action_id, order_id, action.instrument_id,
+                                    Side(action.side), action.price_ticks, action.quantity,
+                                )
+                            else:
+                                receipt = manager.cancel_order(entrant, action_id, order_id)
+                            totals["entrant_actions"] += 1
+                            totals["entrant_accepted"] += int(receipt.accepted)
+                            totals["entrant_fills_on_actions"] += len(receipt.trades)
+                            prior.append(_public_receipt(receipt))
+                        log.write(json.dumps({
+                            "round": number,
+                            "public_window_sha256": sha256(_canonical(asdict(public))).hexdigest(),
+                            "background": asdict(background),
+                            "public_sentiment_bps": public_sentiment,
+                        }, separators=(",", ":")) + "\n")
+                        latencies.append((time.perf_counter() - before) * 1000)
+                    manager.advance_run(RUN_ID, manifest.duration_ticks)
+                    fingerprint, scores, evaluation_error, liquidation = _score(manager)
+                    matching_seconds = time.perf_counter() - started
+                    checkpoint_skipped = False
+                    try:
+                        manager.checkpoint_run(RUN_ID)
+                    except CheckpointSizeBudgetError:
+                        checkpoint_skipped = True
+                    head = manager._store.timeline_head_sequence(RUN_ID)
+                del manager, run
+            _check_budget(root, construction_started, budget)
+            with profiler.measure("seal_and_independent_replay"):
+                seal = seal_hybrid_hot(
+                    db, RUN_ID, through_sequence=head, codec="zstd-19",
+                    omit_chain_hashes=True, compact_hex_identifiers=True,
+                    reference_trade_order_ids=True,
+                )
+                if seal.get("verified") is not True:
+                    raise RuntimeError("economic trial sealing failed")
+                if _replay(db, world, maker_depth_multiplier, totals) != (
+                    fingerprint, scores, evaluation_error, liquidation,
+                ):
+                    raise RuntimeError("economic trial independent replay differs")
+        _check_budget(root, construction_started, budget)
+        resource_samples = profiler.report()
+        for resource, field, limit in (
+            ("rss_bytes", "sampled_peak_rss_bytes", budget.rss_bytes),
+            ("workspace_bytes", "sampled_peak_workspace_bytes", budget.workspace_bytes),
+        ):
+            observed = max(int(row.get(field) or 0) for row in resource_samples.values())
+            if observed > limit:
+                raise TrialBudgetExceeded(resource, observed, limit)
+        ordered = sorted(latencies)
+        report = {
+            "protocol": PROTOCOL, "status": "completed", "storage_engine": "v14-lab",
+            "scenario": config.scenario, "companies": config.firms,
+            "background_traders": config.background_traders,
+            "background_group_traders": background_group_traders,
+            "maker_depth_multiplier": maker_depth_multiplier,
+            "background_uses_public_sentiment": enable_public_sentiment,
+            "trade_days": config.trading_days, "decision_windows": len(latencies),
+            "history_basis": "120 actual economic days; public reference marks, not traded OHLC",
+            "paced": False, "public_projection_sha256": public_digest,
+            "state_fingerprint": fingerprint, "recovery_verified": True,
+            "checkpoint_skipped": checkpoint_skipped, "independent_metrics": scores,
+            "evaluation_error": evaluation_error, "terminal_liquidation": liquidation,
+            "database_bytes": db.stat().st_size,
+            "wall_seconds": time.perf_counter() - construction_started,
+            "genesis_seconds": genesis_seconds, "matching_and_decisions_seconds": matching_seconds,
+            "window_p50_ms": statistics.median(latencies),
+            "window_p95_ms": ordered[(95 * len(ordered) + 99) // 100 - 1],
+            "window_p99_ms": ordered[(99 * len(ordered) + 99) // 100 - 1],
+            "resource_samples": resource_samples,
+            "observed_resource_budget": asdict(budget),
+            **totals,
+        }
+        _write_private(root / "report.json", report)
+        return report
+    except BaseException as exc:
+        failure = {
+            "status": "failed", "error_type": type(exc).__name__,
+            "completed_windows": len(latencies), "totals": totals,
+            "wall_seconds": time.perf_counter() - construction_started,
+            "resource_samples": profiler.report(), "observed_resource_budget": asdict(budget),
+        }
+        if isinstance(exc, TrialBudgetExceeded):
+            failure["budget_exceeded"] = {
+                "resource": exc.resource, "observed": exc.observed, "limit": exc.limit,
+            }
+        _write_private(root / "failure.json", failure)
+        raise
+
+
+def cash_baseline(request: dict[str, Any]) -> str:
+    return json.dumps({
+        "protocol": PROTOCOL, "round": request["round"],
+        "observed_revision": request["observation"]["market_revision"], "actions": [],
+    })
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--scenario", choices=(
+        "normal", "speculation", "supply_crisis", "information_noise", "transition",
+    ), default="supply_crisis")
+    parser.add_argument("--profile", choices=("phase4", "standard", "pressure", "extreme"),
+                        default="phase4")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--entrant-command", help="trusted command as a JSON string array")
+    parser.add_argument("--decision-timeout", type=float, default=30.0)
+    parser.add_argument("--background-group-traders", type=int, default=16, choices=range(1, 65))
+    parser.add_argument("--maker-depth-multiplier", type=int, default=1, choices=range(1, 17))
+    parser.add_argument("--no-public-sentiment", action="store_true")
+    parser.add_argument("--max-wall-seconds", type=int, default=900)
+    parser.add_argument("--max-rss-mib", type=int, default=1024)
+    parser.add_argument("--max-workspace-mib", type=int, default=1024)
+    args = parser.parse_args(argv)
+    companies, background, days = {
+        "phase4": (12, 50, 30), "standard": (20, 100, 30),
+        "pressure": (50, 500, 60), "extreme": (100, 1000, 60),
+    }[args.profile]
+    config = WorldConfig(
+        args.seed, args.scenario, firms=companies, background_traders=background,
+        trading_days=days, real_seconds=days * 120,
+    )
+    budget = TrialBudget(
+        args.max_wall_seconds, args.max_rss_mib * MIB, args.max_workspace_mib * MIB,
+    )
+    if args.entrant_command:
+        command = json.loads(args.entrant_command)
+        if (
+            not isinstance(command, list) or not command
+            or any(not isinstance(part, str) or not part for part in command)
+        ):
+            parser.error("--entrant-command requires a nonempty JSON string array")
+        # The agent workspace is separate and the environment is sanitized.
+        # This is a trusted local subprocess, NOT an OS-level sandbox.
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="economic-entrant-", dir=args.output.parent) as agent:
+            with ProcessDecider(
+                command, Path(agent), args.decision_timeout,
+                env=_agent_environment(Path(agent), {}),
+            ) as decide:
+                report = run_economic_trial(
+                    config, args.output, decide,
+                    background_group_traders=args.background_group_traders, budget=budget,
+                    maker_depth_multiplier=args.maker_depth_multiplier,
+                    enable_public_sentiment=not args.no_public_sentiment,
+                )
+    else:
+        report = run_economic_trial(
+            config, args.output, cash_baseline,
+            background_group_traders=args.background_group_traders, budget=budget,
+            maker_depth_multiplier=args.maker_depth_multiplier,
+            enable_public_sentiment=not args.no_public_sentiment,
+        )
+    print(json.dumps(report, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

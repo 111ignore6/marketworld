@@ -18,6 +18,7 @@ dependencies = [
 [project.scripts]
 marketworld = "marketworld.cli:main"
 marketworld-benchmark = "marketworld.benchmarks.profile:main"
+marketworld-economic-trial = "marketworld.scenarios.economic_trial:main"
 marketworld-checkpoint-benchmark = "marketworld.benchmarks.checkpoints:main"
 marketworld-observatory = "marketworld.benchmarks.observatory_report:main"
 marketworld-resource-growth = "marketworld.benchmarks.resource_growth:main"

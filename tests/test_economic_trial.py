@@ -1,0 +1,56 @@
+"""Economic trial public boundary and fail-closed resource guard."""
+import json
+from pathlib import Path
+
+import pytest
+
+from marketworld.scenarios.economic_trial import (
+    PROTOCOL,
+    TrialBudget,
+    TrialBudgetExceeded,
+    cash_baseline,
+    run_economic_trial,
+)
+from marketworld.scenarios.economic_world import WorldConfig
+
+
+def test_actual_public_window_and_no_score_on_interrupted_entrant(tmp_path: Path) -> None:
+    root = tmp_path / "private-trial"
+    seen = []
+    def abort(request):
+        seen.append(request)
+        assert request["protocol"] == PROTOCOL
+        assert request["round"] == 1
+        assert len(request["public_reference_history"]) == 120
+        assert len(request["public_company_profiles"]) == 5
+        assert set(request["world"]) <= {
+            "day", "window", "macro_demand_bps", "disclosures", "news",
+            "reference_ticks", "index_levels",
+        }
+        assert "seed" not in request and "truth" not in request
+        assert "private_events" not in request and "trading" not in request
+        # The first decision sees only day 0, never future windows.
+        assert request["world"]["day"] == request["world"]["window"] == 0
+        assert all(day["day"] < 0 for day in request["public_reference_history"])
+        assert len(request["observation"]["instruments"]) == 5
+        raise RuntimeError("injected entrant stop")
+
+    with pytest.raises(RuntimeError, match="injected entrant stop"):
+        run_economic_trial(WorldConfig(1, firms=5, background_traders=5), root, abort)
+    assert len(seen) == 1
+    failure = json.loads((root / "failure.json").read_text())
+    assert failure["status"] == "failed"
+    assert not (root / "report.json").exists()
+
+
+def test_exceeded_resource_budget_is_not_scored(tmp_path: Path) -> None:
+    root = tmp_path / "over-budget"
+    with pytest.raises(TrialBudgetExceeded, match="rss_bytes"):
+        run_economic_trial(
+            WorldConfig(1, firms=5, background_traders=5), root, cash_baseline,
+            budget=TrialBudget(rss_bytes=1),
+        )
+    failure = json.loads((root / "failure.json").read_text())
+    assert failure["budget_exceeded"]["resource"] == "rss_bytes"
+    assert failure["completed_windows"] == 0
+    assert not (root / "report.json").exists()

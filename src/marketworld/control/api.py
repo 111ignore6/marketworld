@@ -35,7 +35,13 @@ from marketworld.control.batches import (
     evaluate_batch,
     register_batch,
 )
-from marketworld.control.evaluation import EvaluationUnavailable, RunEvaluation, evaluate_run
+from marketworld.control.evaluation import (
+    EvaluationUnavailable,
+    RunEvaluation,
+    TerminalRunEvaluation,
+    evaluate_run,
+    evaluate_terminal_run,
+)
 from marketworld.control.registry import (
     ACTIONS,
     AuditChainBroken,
@@ -333,6 +339,16 @@ def build_control_router(
     def evaluation(run_id: str) -> RunEvaluation:
         try:
             return evaluate_run(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/terminal-liquidation", response_model=TerminalRunEvaluation,
+        summary="Replay a completed market and evaluate terminal executable depth",
+    )
+    def terminal_liquidation(run_id: str) -> TerminalRunEvaluation:
+        try:
+            return evaluate_terminal_run(registry, run_id)
         except ControlError as exc:
             raise _translate(exc) from exc
 

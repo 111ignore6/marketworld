@@ -55,6 +55,7 @@ def build(output: Path, offline: bool) -> None:
             archive.writestr(f"runtime/{version}._pth", ".\nDLLs\nLib\npackages\n")
             for name, module in (
                 ("marketworld", "cli"), ("doctor", "doctor"), ("control", "control.cli"),
+                ("economic", "scenarios.economic_trial"),
             ):
                 archive.writestr(
                     name + ".cmd",
@@ -91,7 +92,9 @@ def build(output: Path, offline: bool) -> None:
             )
             for scenario_name in ("reference-liquidity-halt-v1.json", "information-shock-v1.json"):
                 archive.write(ROOT / "scenarios" / scenario_name, f"scenarios/{scenario_name}")
-            for name in ("entrant_a.py", "entrant_b.py"):
+            for name in (
+                "entrant_a.py", "entrant_b.py", "economic_value.py", "economic_execution_probe.py",
+            ):
                 archive.write(ROOT / "examples/entrants" / name, f"entrants/{name}")
             archive.write(ROOT / "docs/windows-portable.md", "START.md")
     with output.open("rb") as stream:

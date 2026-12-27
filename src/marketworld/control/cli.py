@@ -230,6 +230,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluate = sub.add_parser("evaluate", help="recompute metrics from a completed market")
     evaluate.add_argument("run_id")
+    liquidation = sub.add_parser(
+        "terminal-liquidation", help="recompute terminal executable-depth diagnostics",
+    )
+    liquidation.add_argument("run_id")
 
     act = sub.add_parser("act", help="apply one lifecycle action")
     act.add_argument("run_id")
@@ -396,6 +400,13 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
         from marketworld.control.evaluation import evaluate_run
 
         print(json.dumps(asdict(evaluate_run(registry, arguments.run_id)), allow_nan=False))
+        return 0
+
+    if arguments.command == "terminal-liquidation":
+        from marketworld.control.evaluation import evaluate_terminal_run
+
+        result = evaluate_terminal_run(registry, arguments.run_id)
+        print(json.dumps(asdict(result), allow_nan=False))
         return 0
 
     if arguments.command == "act":
