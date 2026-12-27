@@ -1,0 +1,203 @@
+{
+  "version": "service-market-factorial-native-v1",
+  "research_profile": "service-cost-market-factorial-v1",
+  "parents": [
+    "e91dffc2ed373b9d12ff6d2f8f336e42918de38a",
+    "2e1c5f0087a6bccbecf6a290f5c1bcfbf4aee671"
+  ],
+  "parent_trees": [
+    "3aad1271af5a966325e7a1bc71f9e41f6619b34a",
+    "6a1cdcb4932e339734a99b3ae693acc059db6175"
+  ],
+  "source_reproduction_seeds": [
+    771236,
+    1509874774
+  ],
+  "new_prospective_seed": 637508283,
+  "new_seed_rule": "unsigned first four bytes SHA256(marketworld-service-market-native-v1:000), mask to 31 bits, fixed before native outcomes",
+  "arms": [
+    "canonical-normal",
+    "canonical-severe",
+    "improved-normal",
+    "improved-severe"
+  ],
+  "scenario": "normal",
+  "world": {
+    "firms": 20,
+    "background_traders": 100,
+    "history_days": 120,
+    "formal_windows": 180,
+    "market_cadence": "fast-forward",
+    "history_mode": "continuous-v1",
+    "maker_policy": "inventory-v1",
+    "liquidity_profile": "notional-v1",
+    "range_codec": "zstd-9",
+    "background_group_traders": 64
+  },
+  "entrant_strategy": "buy-hold",
+  "entrant_policy_seed": 7712,
+  "entrant_sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
+  "linux_comparator_sha256": "fe7c4745e1b01bf017a97d229262bdbeb794fe2fff6df3267ee5115535703b6e",
+  "linux_comparator_manifest_sha256": "d87eb5ac0f3647467fd0b3bf62e32374af6880b854eaefc0606f531e4f1e0c69",
+  "source_files": {
+    ".gitattributes": {
+      "sha256": "fe5e0ed38f6de946e1a34a5adb76c032ce9193f363a72c18b72b74ec62cdf81a",
+      "git_blob": "297658326d2260992ff18562ffd6f76c576a3edc",
+      "module": null
+    },
+    "docs/research/service-cost/linux-composition/format-only-semantics.json": {
+      "sha256": "af81367eb9ef09ff1945b55a24596833de362205484becf6d00fcc819dbbeead",
+      "git_blob": "4495509cb200a053b6b6ee175a79ff75c4e7beba",
+      "module": null
+    },
+    "docs/research/service-cost/linux-composition/linux-composition-proof-manifest.json": {
+      "sha256": "d87eb5ac0f3647467fd0b3bf62e32374af6880b854eaefc0606f531e4f1e0c69",
+      "git_blob": "56bf70fdb121ddaf3835884a6f2c0bc02dccbb69",
+      "module": null
+    },
+    "docs/research/service-cost/linux-composition/linux-composition-proof.zip": {
+      "sha256": "fe7c4745e1b01bf017a97d229262bdbeb794fe2fff6df3267ee5115535703b6e",
+      "git_blob": "b37255443a4acfb3c7c32d531216a0708f0bbb5b",
+      "module": null
+    },
+    "examples/entrants/economic_baseline.py": {
+      "sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
+      "git_blob": "596783674286ff9e48582762cdbf99c98a684b82",
+      "module": null
+    },
+    "src/marketworld/control/economics.py": {
+      "sha256": "f941e108fe158bfa50aece91f1c1bca2e5d47665e706a7680ddeca97437b5627",
+      "git_blob": "970bcac77f343916d07c0f0399370f17c5c81b5f",
+      "module": "marketworld.control.economics"
+    },
+    "src/marketworld/scenarios/background_market.py": {
+      "sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+      "git_blob": "96a0e803e4e1ae21fc772ee9b2f246f607e3a983",
+      "module": "marketworld.scenarios.background_market"
+    },
+    "src/marketworld/scenarios/continuous_history.py": {
+      "sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1",
+      "git_blob": "20deb3b699eb88bbf7e87ea22c3152106a17ac4e",
+      "module": "marketworld.scenarios.continuous_history"
+    },
+    "src/marketworld/scenarios/economic_matrix_dispatch.py": {
+      "sha256": "14613552319a9a617180deb96564e574816844e93d4a86e613d01bcd8039cb2d",
+      "git_blob": "64b7caaa72cd34c52c22c133b3c8eefbdcccea9b",
+      "module": "marketworld.scenarios.economic_matrix_dispatch"
+    },
+    "src/marketworld/scenarios/economic_trial.py": {
+      "sha256": "f25fa315920bd6f9f8d6d009e3ae708de771033fc6520fd734c6712f503bbc85",
+      "git_blob": "e9aa061e7b0e5ee9670c5e5c084612faf9f032e3",
+      "module": "marketworld.scenarios.economic_trial"
+    },
+    "src/marketworld/scenarios/economic_world.py": {
+      "sha256": "ca04062f750d9888e7525d373f400949723f3868e1391ac99acb9dd39bc3080d",
+      "git_blob": "3705af0b76d92398d07d85d81970fc92761cbe6d",
+      "module": "marketworld.scenarios.economic_world"
+    },
+    "src/marketworld/scenarios/network_accounting.py": {
+      "sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e",
+      "git_blob": "3eea9c92f358a50d175a9e4845cd2f4226f365c2",
+      "module": "marketworld.scenarios.network_accounting"
+    },
+    "src/marketworld/scenarios/network_statements.py": {
+      "sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f",
+      "git_blob": "a2c4619afd5f5720a57965222b6e881854034180",
+      "module": "marketworld.scenarios.network_statements"
+    },
+    "src/marketworld/scenarios/network_world.py": {
+      "sha256": "dde64cade7728990941b50c17f06baba240923b0576b3df8102c46dd26f621fb",
+      "git_blob": "58854568e3e24788b1249c4fa342bfc64d3fe144",
+      "module": "marketworld.scenarios.network_world"
+    },
+    "src/marketworld/scenarios/randomness.py": {
+      "sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5",
+      "git_blob": "67a702bbca2a024598b68badc9e58b8c7fc50e30",
+      "module": "marketworld.scenarios.randomness"
+    },
+    "src/marketworld/scenarios/research_service_world.py": {
+      "sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458",
+      "git_blob": "062799c4b0074a1d009a125e71598e68a788a225",
+      "module": "marketworld.scenarios.research_service_world"
+    },
+    "src/marketworld/scenarios/traded_history.py": {
+      "sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f",
+      "git_blob": "88ed0a5d082d665c74fefbf5084b7b251276da63",
+      "module": "marketworld.scenarios.traded_history"
+    },
+    "tools/service_market_factorial_ci.py": {
+      "sha256": "25113eba3db78f4ef10f6b58e2034696925faa607fe6ddc2e95290895da08ac5",
+      "git_blob": "3749c9ed694f71abe83ca89272bb3efb6620177b",
+      "module": null
+    }
+  },
+  "gates": [
+    "exact Windows x64 and git HEAD with both parents, Git blobs, checkout bytes and installed module hashes",
+    "all factorial reports reject matrix and typed scoring; null official metrics",
+    "complete exact 12 arms; raw and retained independent economic ledger+public evidence+DB replay",
+    "paired macro exogenous equality across policies; paired historical boundary within policy; conserved cash",
+    "8 prior source cases exact deterministic state, ledger, public projection and prehistory fingerprint reproduction",
+    "all actual genuine entrant fills; no performance/return direction or magnitude gate"
+  ],
+  "joint_merge_anchor": "601027658b1ef9b00341768a3e7069767816bec5",
+  "focused_shards": [
+    {
+      "name": "factorial-profile",
+      "count": 4,
+      "selectors": [
+        "tests/test_service_market_factorial.py"
+      ]
+    },
+    {
+      "name": "composition",
+      "count": 2,
+      "selectors": [
+        "tests/test_service_market_composition.py"
+      ]
+    },
+    {
+      "name": "accounting",
+      "count": 15,
+      "selectors": [
+        "tests/test_research_service_world.py",
+        "tests/test_network_accounting.py"
+      ]
+    },
+    {
+      "name": "willingness-small",
+      "count": 7,
+      "selectors": [
+        "tests/test_bounded_willingness.py::test_actual_thin_book_and_recovery",
+        "tests/test_bounded_willingness.py::test_invalid_willingness_rejected_before_world"
+      ]
+    },
+    {
+      "name": "willingness-reference",
+      "count": 1,
+      "selectors": [
+        "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[reference]"
+      ]
+    },
+    {
+      "name": "willingness-traded",
+      "count": 1,
+      "selectors": [
+        "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[traded-v1]"
+      ]
+    },
+    {
+      "name": "willingness-continuous",
+      "count": 1,
+      "selectors": [
+        "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[continuous-v1]"
+      ]
+    },
+    {
+      "name": "willingness-default",
+      "count": 1,
+      "selectors": [
+        "tests/test_bounded_willingness.py::test_implicit_willingness_is_exact_explicit_baseline"
+      ]
+    }
+  ]
+}

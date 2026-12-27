@@ -5,3 +5,22 @@ examples/entrants/independent_agent_two.py text eol=lf
 # Preserve exact prospective service-cost comparator and manifest bytes on Windows.
 examples/entrants/economic_baseline.py text eol=lf
 tools/service_cost_research_manifest.json text eol=lf
+
+# Exact source/module and manifest provenance for the native service-market factorial.
+src/marketworld/scenarios/economic_trial.py text eol=lf
+src/marketworld/scenarios/research_service_world.py text eol=lf
+src/marketworld/scenarios/network_world.py text eol=lf
+src/marketworld/scenarios/network_accounting.py text eol=lf
+src/marketworld/scenarios/network_statements.py text eol=lf
+src/marketworld/scenarios/economic_world.py text eol=lf
+src/marketworld/scenarios/background_market.py text eol=lf
+src/marketworld/scenarios/continuous_history.py text eol=lf
+src/marketworld/scenarios/traded_history.py text eol=lf
+src/marketworld/scenarios/randomness.py text eol=lf
+src/marketworld/control/economics.py text eol=lf
+src/marketworld/scenarios/economic_matrix_dispatch.py text eol=lf
+tools/service_market_factorial_ci.py text eol=lf
+tools/service_market_factorial_manifest.json text eol=lf
+.gitattributes text eol=lf
+docs/research/service-cost/linux-composition/linux-composition-proof-manifest.json text eol=lf
+docs/research/service-cost/linux-composition/format-only-semantics.json text eol=lf

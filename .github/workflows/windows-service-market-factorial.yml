@@ -1,0 +1,167 @@
+name: Windows joint service market factorial research
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/service-market-joint-v1"]
+permissions:
+  contents: read
+jobs:
+  provenance-static:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Native source provenance and static checks
+        shell: pwsh
+        env:
+          FACTORIAL_SHA: ${{ github.sha }}
+        run: |
+          python -c "from tools.service_market_factorial_ci import expected_plan, provenance, require_native, comparator_reports; import os; require_native(); provenance(os.environ['FACTORIAL_SHA'], expected_plan()); comparator_reports()"
+          if ($LASTEXITCODE) { throw 'Source provenance failed' }
+          python -m ruff check src/marketworld/scenarios/economic_trial.py src/marketworld/control/economics.py tools/service_market_factorial_ci.py tests/test_service_market_factorial.py
+          if ($LASTEXITCODE) { throw 'Lint failed' }
+          python -m mypy -p marketworld
+          if ($LASTEXITCODE) { throw 'Strict type check failed' }
+  focused-tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - name: factorial-profile
+            count: 4
+            selectors: "tests/test_service_market_factorial.py"
+          - name: composition
+            count: 2
+            selectors: "tests/test_service_market_composition.py"
+          - name: accounting
+            count: 15
+            selectors: "tests/test_research_service_world.py tests/test_network_accounting.py"
+          - name: willingness-small
+            count: 7
+            selectors: "tests/test_bounded_willingness.py::test_actual_thin_book_and_recovery tests/test_bounded_willingness.py::test_invalid_willingness_rejected_before_world"
+          - name: willingness-reference
+            count: 1
+            selectors: "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[reference]"
+          - name: willingness-traded
+            count: 1
+            selectors: "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[traded-v1]"
+          - name: willingness-continuous
+            count: 1
+            selectors: "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[continuous-v1]"
+          - name: willingness-default
+            count: 1
+            selectors: "tests/test_bounded_willingness.py::test_implicit_willingness_is_exact_explicit_baseline"
+    name: focused-tests (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Verify source, shard commitment, exact test coverage, then run all selected tests
+        shell: pwsh
+        env:
+          FACTORIAL_SHA: ${{ github.sha }}
+          FOCUSED_NAME: ${{ matrix.name }}
+          FOCUSED_TESTS: ${{ matrix.selectors }}
+          FOCUSED_COUNT: ${{ matrix.count }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python -c "from tools.service_market_factorial_ci import expected_plan, provenance, require_native; import os; p=expected_plan(); require_native(); provenance(os.environ['FACTORIAL_SHA'], p); s=next(x for x in p['focused_shards'] if x['name']==os.environ['FOCUSED_NAME']); assert s['count']==int(os.environ['FOCUSED_COUNT']) and s['selectors']==os.environ['FOCUSED_TESTS'].split()"
+          if ($LASTEXITCODE) { throw 'Source or shard commitment failed' }
+          $tests = $env:FOCUSED_TESTS -split ' '
+          $collection = python -m pytest --collect-only -q @tests
+          if ($LASTEXITCODE) { throw 'Test collection failed' }
+          $collection
+          if (($collection -join "`n") -notmatch ("\b" + $env:FOCUSED_COUNT + " tests? collected\b")) { throw 'Focused shard coverage differs' }
+          python -m pytest -vv @tests
+          if ($LASTEXITCODE) { throw 'Focused shard failed' }
+  factorial:
+    needs: [provenance-static, focused-tests]
+    runs-on: windows-latest
+    timeout-minutes: 52
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        seed: ["771236", "1509874774", "637508283"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Four genuine 20/100 paired worlds with separate retained replays
+        shell: pwsh
+        env:
+          FACTORIAL_SEED: ${{ matrix.seed }}
+          FACTORIAL_SHA: ${{ github.sha }}
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'service-market-factorial-private'
+          $evidence = Join-Path $env:RUNNER_TEMP 'service-market-factorial-evidence'
+          python -B -X utf8 tools/service_market_factorial_ci.py cell --seed $env:FACTORIAL_SEED --source $env:FACTORIAL_SHA --work $work --output $evidence
+          if ($LASTEXITCODE) { throw 'At least one actual factorial arm failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: service-market-cell-${{ github.sha }}-${{ matrix.seed }}
+          path: ${{ runner.temp }}/service-market-factorial-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: service-market-raw-${{ github.sha }}-${{ matrix.seed }}
+          path: ${{ runner.temp }}/service-market-factorial-private/
+          if-no-files-found: error
+          retention-days: 7
+  aggregate:
+    needs: [provenance-static, focused-tests, factorial]
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: service-market-cell-${{ github.sha }}-*
+          path: ${{ runner.temp }}/service-market-cells
+      - name: Exact 12-arm coverage and interactions, no payoff gate
+        if: always()
+        shell: pwsh
+        env:
+          FACTORIAL_SHA: ${{ github.sha }}
+        run: |
+          $inputs = Join-Path $env:RUNNER_TEMP 'service-market-cells'
+          $output = Join-Path $env:RUNNER_TEMP 'service-market-aggregate.json'
+          python -B -X utf8 tools/service_market_factorial_ci.py aggregate --source $env:FACTORIAL_SHA --inputs $inputs --output $output
+          if ($LASTEXITCODE) { throw 'Native qualification incomplete' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: service-market-aggregate-${{ github.sha }}
+          path: ${{ runner.temp }}/service-market-aggregate.json
+          if-no-files-found: error
+          retention-days: 14
