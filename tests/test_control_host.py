@@ -9,6 +9,7 @@ from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from control_batch_diagnostics import batch_diagnostics, diagnostic_worker_spec
 from fastapi.testclient import TestClient
 from test_control_batches import AUTH, TOKEN, make_plan
 
@@ -25,7 +26,7 @@ def test_host_dispatches_real_batch_without_manual_supervise(tmp_path: Path) -> 
     config["schema_version"] = 2
     plan.write_text(json.dumps(config), encoding="utf-8")
     with RunRegistry(tmp_path / "registry") as registry:
-        supervisor = Supervisor(registry, spec_for=_worker_spec(None), max_parallel=2)
+        supervisor = Supervisor(registry, spec_for=diagnostic_worker_spec, max_parallel=2)
         with TestClient(control_app(registry, token=TOKEN, supervisor=supervisor)) as client:
             assert client.get("/control/health").status_code == 401
             assert client.get("/control/health", headers=AUTH).json()["scheduler"] == "running"
@@ -35,11 +36,14 @@ def test_host_dispatches_real_batch_without_manual_supervise(tmp_path: Path) -> 
             )
             assert response.status_code == 201
             run_id = response.json()["run_id"]
-            deadline = monotonic() + 30
-            while registry.get(run_id).state not in (RunState.COMPLETED, RunState.FAILED):
-                assert monotonic() < deadline
+            started = monotonic()
+            deadline = started + 30
+            while not registry.get(run_id).terminal:
+                assert monotonic() < deadline, batch_diagnostics(registry, run_id, started)
                 sleep(0.1)
-            assert registry.get(run_id).state is RunState.COMPLETED
+            assert registry.get(run_id).state is RunState.COMPLETED, batch_diagnostics(
+                registry, run_id, started,
+            )
             verified = client.get(f"/control/runs/{run_id}/batch-evaluation", headers=AUTH)
             assert verified.status_code == 200
             assert verified.json()["scored_trials"] == 4

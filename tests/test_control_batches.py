@@ -8,8 +8,10 @@ import sys
 from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 
 import pytest
+from control_batch_diagnostics import batch_diagnostics, diagnostic_worker_spec
 from fastapi.testclient import TestClient
 
 from marketworld.control.api import control_app
@@ -65,10 +67,15 @@ def test_registered_batch_with_two_real_external_processes(
             assert client.get(url).status_code == 401
             queued = client.get(url, headers=AUTH).json()
             assert queued["batch_state"] == "pending" and queued["planned_trials"] == 4
-            supervisor = Supervisor(registry, spec_for=_worker_spec(None))
+            supervisor = Supervisor(registry, spec_for=diagnostic_worker_spec)
+            started = monotonic()
             try:
-                assert supervisor.run_until_idle(max_seconds=30)
-                assert registry.get(run_id).state is RunState.COMPLETED
+                assert supervisor.run_until_idle(max_seconds=30), batch_diagnostics(
+                    registry, run_id, started,
+                )
+                assert registry.get(run_id).state is RunState.COMPLETED, batch_diagnostics(
+                    registry, run_id, started,
+                )
             finally:
                 supervisor.shutdown()
             response = client.get(url, headers=AUTH)
