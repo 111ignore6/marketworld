@@ -1,0 +1,110 @@
+name: Windows Phase4.1 paired engineering matrix
+on:
+  push:
+    branches: ["experiment/windows-phase41-engineering-matrix"]
+permissions:
+  contents: read
+concurrency:
+  group: phase41-engineering-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build a single exact Windows portable candidate
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Source SHA mismatch' }
+          python -m pip install uv
+          if ($LASTEXITCODE) { throw 'Build tool failed' }
+          $archive = Join-Path $env:RUNNER_TEMP 'MarketWorld-phase41.zip'
+          python tools/build_windows.py --output $archive
+          if ($LASTEXITCODE) { throw 'Portable package build failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mw-phase41-package-${{ github.sha }}
+          path: ${{ runner.temp }}/MarketWorld-phase41.zip
+          retention-days: 7
+          if-no-files-found: error
+  scenario:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        scenario: [normal, speculation, supply_crisis, information_noise, transition]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mw-phase41-package-${{ github.sha }}
+          path: ${{ runner.temp }}/phase41-candidate
+      - name: Dispatch exactly 35 selected arms, individually bounded, no retries
+        timeout-minutes: 140
+        shell: pwsh
+        env:
+          MW_SCENARIO: ${{ matrix.scenario }}
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Source SHA mismatch' }
+          $archive = Join-Path $env:RUNNER_TEMP 'phase41-candidate/MarketWorld-phase41.zip'
+          $app = Join-Path $env:RUNNER_TEMP 'MarketWorld phase41 app'
+          Expand-Archive -LiteralPath $archive -DestinationPath $app
+          $output = Join-Path $env:RUNNER_TEMP 'phase41-evidence'
+          & "$app/runtime/python.exe" -IB -X utf8 tools/windows_phase41_matrix.py shard --app $app --archive $archive --source-commit $env:GITHUB_SHA --scenario $env:MW_SCENARIO --output $output
+          if ($LASTEXITCODE) { throw 'Engineering shard incomplete; retain public coverage' }
+      - name: Upload only independently checked public shard evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase41-${{ matrix.scenario }}-${{ github.sha }}
+          path: ${{ runner.temp }}/phase41-evidence/public/shard.json
+          if-no-files-found: error
+          retention-days: 7
+  combine:
+    needs: [package, scenario]
+    if: always() && needs.package.result == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mw-phase41-package-${{ github.sha }}
+          path: ${{ runner.temp }}/phase41-candidate
+      - name: Collect whatever public shard evidence exists
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: phase41-*-${{ github.sha }}
+          path: ${{ runner.temp }}/phase41-shards
+          merge-multiple: false
+      - name: Validate disjoint public shards and fold paired summaries
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Source SHA mismatch' }
+          $archive = Join-Path $env:RUNNER_TEMP 'phase41-candidate/MarketWorld-phase41.zip'
+          $app = Join-Path $env:RUNNER_TEMP 'MarketWorld phase41 app'
+          Expand-Archive -LiteralPath $archive -DestinationPath $app
+          $inputDir = Join-Path $env:RUNNER_TEMP 'phase41-shards'
+          New-Item -ItemType Directory -Force -Path $inputDir | Out-Null
+          $output = Join-Path $env:RUNNER_TEMP 'phase41-combined'
+          & "$app/runtime/python.exe" -IB -X utf8 tools/windows_phase41_matrix.py combine --app $app --archive $archive --source-commit $env:GITHUB_SHA --input $inputDir --output $output
+          if ($LASTEXITCODE) { throw 'Matrix incomplete or invalid; retain public coverage' }
+      - name: Upload final report only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase41-combined-${{ github.sha }}
+          path: ${{ runner.temp }}/phase41-combined/public/matrix.json
+          if-no-files-found: error
+          retention-days: 7
