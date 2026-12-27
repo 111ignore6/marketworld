@@ -89,6 +89,28 @@ wall and 866.09 s thread CPU; SQLite commit sync 41.97 s and transaction body
 next investigation, not a storage-cap failure. [Exact public CI evidence](economic-extreme-windows-2026-12-27.json)
 is retained; no deadline was raised after the failure.
 
+The unchanged Windows repeat after verified short-workload background lookup
+and checkpoint-size optimizations
+([run 52105586659](https://github.com/111ignore6/marketworld/actions/runs/52105586659))
+also **failed** the 900-second guard: 326/360 windows, 574,899 committed hot
+submit/cancel rows, 901.411 seconds to the observed guard, 211,671,630-byte
+sampled workspace peak and 250,978,304-byte sampled RSS. SQLite quick-check
+passed, but no terminal seal/independent recovery or score exists. The shorter
+exact-output CPU experiment did not reproduce an end-to-end throughput gain
+across these two hosted Windows runs; commit sync also varied (41.97 to
+85.13 seconds). Do not extrapolate the short experiment. Keep both measured
+failures and investigate sustained matching/checkpoint costs.
+[Repeat evidence](economic-extreme-optimized-windows-2026-12-27.json).
+
+A subsequent sequential 30-window actual Linux diagnostic (same 100 firms,
+1,000 background, engineering seed, finite cash participant and deterministic
+fixture-only credentials) matched 46,466 actions, 7,594 fills, terminal
+state/action digest and retained 17,125,376-byte database exactly. The
+unprofiled wall time was 34.90 to 27.80 seconds and CPU time 27.59 to 20.46
+seconds. This is a longer diagnostic than the initial six windows, but not a
+formal score or evidence of complete Windows extreme success. See
+[sustained diagnostic](economic-cpu-sustained-30-window-2026-12-27.json).
+
 On a separate copy of that exact pressure database, bounded incremental
 compaction reclaimed 94,806,016 bytes in 12 FULL-synchronous chunks in
 1.361 seconds, leaving 17,514,496 bytes (16.70 MiB), zero free pages, and the
@@ -191,6 +213,25 @@ continuous history have passed a real Phase 4 CLI test, and the
 formal-only scores without an arbitrary command. Public detailed
 [financial statements](public-financial-statements-v1.md) reconcile exact
 modeled values at the original release dates, not fabricated accounting fields.
-Full 3600-second paced acceptance, continuous HTTP at original Windows scale,
-full multi-seed/multi-scenario comparison and end-to-end real model competition
-remain open. An operational local backend is not a formal benchmark release.
+Actual [original-scale Windows scoped acceptance](https://github.com/111ignore6/marketworld/actions/runs/52107325365)
+passed 20 firms, 100 background actors, 120 continuous historical daily
+sessions, 180 formal windows, separately launched HTTP equal-weight entrant,
+and real public statement queries: 58,892 durable actions, 448 entrant
+fills, 3,530,752 retained DB bytes, 42,326,226 sampled peak workspace bytes,
+78.03 seconds, independent recovery; terminal exposure 89.98%, executable
+fraction 100%. Full Windows regression is still separately required.
+
+The [35-arm Windows continuous engineering pilot](economic-matrix-pilot-windows-2026-12-27.json)
+actually completed all five scenario families × all seven strategies with
+one seed and 5 firms/10 background actors; all 35 independently scored,
+no failed, missing or invalid evidence; five dimensions produced without
+ranking. It is not the 175-arm multi-seed formal comparison. A standalone
+[finite material network](economic-network-v1.md) verifies inventory/transit
+and cash conservation under supplier outages, but is not yet the financial
+world used in official trial generation. Do not double-book the existing
+input-cost proxy as network settlement.
+
+Full 3600-second paced acceptance, multi-seed original-scale comparison,
+full intraday update cadence, integrated physical supply-chain and richer
+economic dynamics, end-to-end real model competition and operator UI remain
+open. An operational local backend is not a formal benchmark release.

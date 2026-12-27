@@ -1,0 +1,139 @@
+{
+  "status": "passed",
+  "scope": "engineering pilot only; not 175-trial certification",
+  "plan_version": 3,
+  "plan_sha256": "80375828c56d8dbd0e103ad0ca573366b1037d0d5ed8fdd4db909542a57dcfdb",
+  "package_sha256": "7dcfcbddca4809004d9d8bfa7c7ea7e72f764da6c0539c5c19f5d40a91d403c3",
+  "firms": 5,
+  "background_traders": 10,
+  "historical_sessions_per_day": 1,
+  "history_days": 120,
+  "formal_windows_per_trial": 180,
+  "scenarios": [
+    "normal",
+    "speculation",
+    "supply_crisis",
+    "information_noise",
+    "transition"
+  ],
+  "strategies": [
+    "cash",
+    "buy-hold",
+    "equal-weight",
+    "random",
+    "momentum",
+    "mean-reversion",
+    "fundamental"
+  ],
+  "paired_seeds_per_scenario": 1,
+  "planned_trials": 35,
+  "committed_settings": {
+    "background_group_traders": 16,
+    "maker_depth_multiplier": 1,
+    "maker_policy": "inventory-v1",
+    "liquidity_profile": "notional-v1",
+    "history_mode": "continuous-v1",
+    "enable_public_sentiment": true,
+    "compact_terminal_storage": true,
+    "range_codec": "zstd-9",
+    "decision_timeout_seconds": 10,
+    "max_wall_seconds": 180,
+    "max_rss_mib": 1024,
+    "max_workspace_mib": 1024
+  },
+  "group_dispatches": [
+    {
+      "group": 1,
+      "scenarios": [
+        "normal",
+        "speculation"
+      ],
+      "selected_trials": 14,
+      "returncode": 0,
+      "timed_out": false,
+      "cleanup_verified": true,
+      "started": true,
+      "wall_seconds": 76.98399999999998,
+      "admitted_for_replay": true,
+      "independently_verified_group_counts": {
+        "scored": 14,
+        "unscored": 0,
+        "failed": 0,
+        "missing": 0,
+        "invalid_evidence": 0
+      }
+    },
+    {
+      "group": 2,
+      "scenarios": [
+        "supply_crisis",
+        "information_noise"
+      ],
+      "selected_trials": 14,
+      "returncode": 0,
+      "timed_out": false,
+      "cleanup_verified": true,
+      "started": true,
+      "wall_seconds": 75.84300000000002,
+      "admitted_for_replay": true,
+      "independently_verified_group_counts": {
+        "scored": 14,
+        "unscored": 0,
+        "failed": 0,
+        "missing": 0,
+        "invalid_evidence": 0
+      }
+    },
+    {
+      "group": 3,
+      "scenarios": [
+        "transition"
+      ],
+      "selected_trials": 7,
+      "returncode": 0,
+      "timed_out": false,
+      "cleanup_verified": true,
+      "started": true,
+      "wall_seconds": 37.51599999999996,
+      "admitted_for_replay": true,
+      "independently_verified_group_counts": {
+        "scored": 7,
+        "unscored": 0,
+        "failed": 0,
+        "missing": 0,
+        "invalid_evidence": 0
+      }
+    }
+  ],
+  "aggregate_completed": true,
+  "aggregate_process": {
+    "returncode": 0,
+    "timed_out": false,
+    "cleanup_verified": true,
+    "wall_seconds": 33.20300000000003,
+    "started": true
+  },
+  "pilot_all_trials_scored": true,
+  "formal_benchmark_certified": false,
+  "counts": {
+    "scored": 35,
+    "unscored": 0,
+    "failed": 0,
+    "missing": 0,
+    "invalid_evidence": 0
+  },
+  "claimed_counts": {
+    "scored": 35,
+    "unscored": 0,
+    "failed": 0,
+    "missing": 0,
+    "invalid_evidence": 0
+  },
+  "independent_dimensions": [
+    "economic_return",
+    "risk",
+    "liquidity",
+    "cross_scenario_robustness",
+    "operational_reliability"
+  ]
+}
