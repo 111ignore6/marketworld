@@ -280,3 +280,21 @@ statements, 182 formal equity samples at offset 120, 1,953,792 B database,
 The same scoped Windows package also passed original 20/100 and continuous
 history tests. Full serial Windows quality is separate and must pass before
 declaring complete regression acceptance.
+
+### Incremental equity history: native bounded screen, not promotion
+
+The native paired screen [52110937939](https://github.com/111ignore6/marketworld/actions/runs/52110937939)
+used the same original 100/1000 fixture, strict 300s matching-stage and separate
+300s evidence-stage limits for each arm, with no retry. The reference completed
+60/60 and independently verified hot/sealed/genesis-replay evidence; the
+equity-history candidate was stopped after 58/60 by the wall guard. Candidate
+counts were 93,637 actual submit/cancel actions and 16,784 fills, identical
+per-window counts to the reference first 58; there is **no complete paired
+semantic recovery** claim. Native first-58 matching thread CPU sum fell
+36.453→21.109s and checkpoint wall 22.893→7.901s; wall fell nowhere
+(273.018→291.481s). Native reference 60-window commit sync 247.683s,
+candidate incomplete 274.404s; the actual hosted runner was persistence-I/O
+dominated. The candidate's wall guard was unchanged. Treat fewer full
+durability sync calls through bounded larger background groups as a separate
+experiment, not weaker durability or a modified prior experiment. [Raw public
+screen summary](economic-equity-history-native-screen-2026-12-27.json).
