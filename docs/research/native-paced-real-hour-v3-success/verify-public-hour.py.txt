@@ -1,0 +1,114 @@
+"""Independent post-download audit of native v3 safe public evidence only."""
+import hashlib,json,math,subprocess,zipfile,xml.etree.ElementTree as ET
+from dataclasses import asdict
+from pathlib import Path
+from marketworld.scenarios.economic_world import WorldConfig,generate_world,PublicSentiment
+from marketworld.scenarios.native_paced_research_contract import NativePacedResearchPlan
+
+ROOT=Path(__file__).resolve().parent
+SOURCE=ROOT/'source'
+EXPECTED_ZIP='a7f33ec4e2b35ec292260f2d5533bf16607c2146b07eda3670b0a23a86955def'
+def sha(b): return hashlib.sha256(b).hexdigest()
+def digest(v): return sha(json.dumps(v,sort_keys=True,separators=(',',':'),allow_nan=False).encode())
+def git(*args): return subprocess.check_output(['git','-C',str(SOURCE),*args]).decode().strip()
+def validhash(s): return isinstance(s,str) and len(s)==64 and all(c in '0123456789abcdef' for c in s)
+
+assert (ROOT/'original.zip').stat().st_size==443422 and sha((ROOT/'original.zip').read_bytes())==EXPECTED_ZIP
+with zipfile.ZipFile(ROOT/'original.zip') as z:
+    assert z.testzip() is None
+    expected={'input.json','native-focused.log','native-focused.xml','native-decision-clock.jsonl','public-market-tape.jsonl','result.json','public-window-evidence.jsonl'}
+    assert set(z.namelist())==expected and len(z.namelist())==len(expected)
+    member_hashes={n:sha(z.read(n)) for n in sorted(expected)}
+    i=json.loads(z.read('input.json'));r=json.loads(z.read('result.json'));assert r['input']==i
+    assert git('rev-parse','HEAD')==i['source']=='f516b1805401a6e2ae4f43676f887b4afdbdd415'
+    assert git('rev-parse','HEAD^{tree}')==i['tree']=='0819d4c9632668a7ccf92e43b638020e8c8db911'
+    for name,rev in [('coarse_short_diagnostic_anchor','HEAD^1'),('coarse_short_diagnostic_tree','HEAD^1^{tree}'),('first_short_diagnostic_anchor','HEAD^1^1'),('first_short_diagnostic_tree','HEAD^1^1^{tree}'),('unqualified_real_hour_anchor','HEAD^1^1^1'),('unqualified_real_hour_tree','HEAD^1^1^1^{tree}'),('original_native_anchor','HEAD^1^1^1^1'),('original_native_tree','HEAD^1^1^1^1^{tree}'),('remote_injected_source_parent','HEAD^1^1^1^1^1'),('remote_injected_source_tree','HEAD^1^1^1^1^1^{tree}'),('research_base','HEAD^1^1^1^1^1^1')]:
+        assert git('rev-parse',rev)==i[name],name
+    assert len(i['loaded_module_sha256'])==41
+    for rel,expected_digest in i['loaded_module_sha256'].items():
+        assert sha((SOURCE/'src/marketworld'/rel).read_bytes())==expected_digest,rel
+    for rel,expected_digest in i['probe_sha256'].items():
+        assert sha((SOURCE/'examples/entrants'/rel).read_bytes())==expected_digest,rel
+    assert sha((SOURCE/'tools/native_paced_qualification.py').read_bytes())==i['qualification_tool_sha256']
+    plan=NativePacedResearchPlan(42);assert plan.identity()==i['plan'] and plan.commitment==i['plan_sha256']==digest(i['plan'])
+    assert i['native_clock_properties']=={'monotonic_clock':'time.perf_counter_ns','clock_monotonic':True,'clock_adjustable':False,'clock_resolution_seconds':1e-7,'clock_implementation':'QueryPerformanceCounter()'}
+    junit=ET.fromstring(z.read('native-focused.xml')).find('testsuite').attrib
+    assert int(junit['tests'])==35 and int(junit['skipped'])==4 and int(junit['failures'])==int(junit['errors'])==0
+    assert r['status']=='native-real-hour-research-qualified' and r['real_time_qualified'] is True
+    assert r['research_only'] is True and r['ranking_eligible'] is r['score_eligible'] is False
+    assert r['market_windows']==720 and r['decision_windows']==180
+    p=r['proof_provenance']; assert p['all_artifact_hashes_unchanged'] and p['source_artifact_commitment']==r['artifacts']
+    assert p['actual_wall_clock_certified'] and p['operator_recorded_180_decision_responses'] and p['public_release_and_quote_tape_replayed'] and not p['injected_clock_declared']
+    assert all(validhash(v) for v in r['artifacts'].values()) and validhash(r['report_sha256'])
+    assert all(validhash(p[k]) for k in ('ordered_actions_and_trades_sha256','complete_sealed_head_sha256'))
+    clocks,windows,quotes=([json.loads(line) for line in z.read(n).splitlines()] for n in ('native-decision-clock.jsonl','public-window-evidence.jsonl','public-market-tape.jsonl'))
+    assert (len(clocks),len(windows),len(quotes))==(180,720,720)
+    for n in ('native-decision-clock.jsonl','public-window-evidence.jsonl','public-market-tape.jsonl'):
+        assert member_hashes[n]==r['artifacts'][n]
+    rs=r['resources'];t=rs['timing'];s=t['schedule'];c=rs['research_clock_provenance']
+    assert s['completed_windows']==s['scheduled_windows']==720 and s['schedule_finished'] is True and s['active_window'] is None
+    assert s['period_seconds']==5 and s['nominal_formal_seconds']==3600 and s['wake_tolerance_seconds']==.05
+    assert 3600<=s['observed_formal_seconds']==s['last_sampled_elapsed_seconds']<=3600.05
+    assert math.isclose(s['observed_formal_seconds']-3600,s['closing_lag_seconds'],abs_tol=1e-9)
+    assert 3600<=t['formal_window_seconds']<=rs['wall_seconds']<=4500
+    assert c['formal_monotonic_elapsed_seconds']==s['observed_formal_seconds'] and c['formal_perf_counter_elapsed_seconds']==t['formal_window_seconds']
+    assert c['actual_wall_elapsed_seconds']==rs['wall_seconds'] and c['actual_unpatched_clock_verified']
+    assert c['decision_clock_sha256']==member_hashes['native-decision-clock.jsonl'] and c['transcript_sha256']==r['artifacts']['private-operator-decision-exchanges.jsonl']
+    assert t['decision_budget_seconds']==2 and t['decision_stride']==4 and t['market_window_period_seconds']==5 and t['decision_period_seconds']==20 and t['transport']=='process'
+    world=generate_world(WorldConfig(**i['plan']['world_config']))
+    sentiment=PublicSentiment(24)
+    for h in world.history: sentiment.update(h)
+    maxlag=maxouter=maxinner=0;mininner=10**12;suminner=0;bgfills=0;rev=-1;quote_symbols={f.symbol for f in world.firms}
+    for w,(row,q,release) in enumerate(zip(windows,quotes,world.trading,strict=True),1):
+        assert row['round']==q['market_window']==w and row['logical_tick']==q['logical_tick']==w+120
+        assert row['public_window_sha256']==digest(asdict(release)),w
+        assert row['public_sentiment_bps']==dict(sentiment.update(release)),w
+        expected_decision=(w-1)//4+1 if (w-1)%4==0 else None
+        assert row['decision_round']==expected_decision
+        assert q['market_revision']>rev and len(q['quotes'])==20 and {x['instrument_id'] for x in q['quotes']}==quote_symbols
+        rev=q['market_revision']
+        assert all(x['revision']==rev for x in q['quotes'])
+        for quote in q['quotes']:
+            bid,ask=quote['best_bid'],quote['best_ask']
+            if bid is not None and ask is not None: assert bid[0]<ask[0]
+        bgfills+=row['background']['fills_on_actions']
+        raw=row['paced_window'];start=(w-1)*5*10**9;deadline=w*5*10**9
+        assert raw['scheduled_start_seconds']==start/1e9 and raw['scheduled_end_seconds']==deadline/1e9
+        observed=round(raw['observed_start_seconds']*1e9);completed=round(raw['observed_actions_completed_seconds']*1e9)
+        assert start<=observed<=start+50_000_000 and observed<=completed<=deadline
+        maxlag=max(maxlag,observed-start)
+        if expected_decision is None: continue
+        dc=clocks[expected_decision-1]
+        assert all(type(x) is int for x in dc.values())
+        assert (dc['round'],dc['market_window'],dc['logical_tick'],dc['scheduled_start_ns'],dc['deadline_ns'],dc['budget_ns'])==(expected_decision,w,w+120,start,deadline,2_000_000_000)
+        a,b,d,e=(dc[k] for k in ('admitted_ns','process_started_ns','process_response_ns','response_ns'))
+        assert observed<=a<=deadline-2_000_000_000 and a<=b<d<=e<=completed<=deadline and e-a<=2_000_000_000
+        assert all(x%100==0 for x in (a,b,d,e))
+        inner=d-b;assert row['decision_wall_seconds']==inner/1e9
+        maxouter=max(maxouter,e-a);maxinner=max(maxinner,inner);mininner=min(mininner,inner);suminner+=inner
+    assert maxlag==round(s['max_start_lag_seconds']*1e9)==p['operator_native_clock_evidence']['maximum_observed_start_lag_ns']
+    assert maxouter==p['operator_native_clock_evidence']['maximum_observed_response_duration_ns']
+    assert maxinner==p['operator_native_clock_evidence']['maximum_observed_process_duration_ns']
+    assert math.isclose(suminner/1e9,t['completed_decision_wall_seconds'],abs_tol=1e-12)
+    counts=r['actual_transport_counts'];assert counts['actual_hold_decisions']+counts['actual_nonhold_decisions']==180 and counts['entrant_actions']==counts['entrant_accepted']==counts['entrant_fills_on_actions']==180
+    assert bgfills==counts['background_fills_on_actions']==27135
+    assert rs['durable_submit_cancel_actions']==p['durable_action_count']==169640 and p['durable_trade_count']==31902
+    v=r['valuation'];curves=[v['decision_close_mark_curve'],v['market_time_mark_curve']]
+    for curve,count,stride in zip(curves,(180,720),(4,1),strict=True):
+        assert (curve['period_count'],curve['observation_count'],curve['period_ticks'],curve['start_tick'],curve['end_tick'])==(count,count+1,stride,120,840)
+        assert math.isclose(curve['total_return'],curve['final_equity_minor']/curve['initial_equity_minor']-1,abs_tol=1e-12)
+        assert all(math.isfinite(curve[k]) for k in ('total_return','maximum_drawdown','period_volatility','downside_deviation','positive_period_ratio'))
+    assert curves[0]['initial_equity_minor']==curves[1]['initial_equity_minor']==100000000 and curves[0]['final_equity_minor']==curves[1]['final_equity_minor']==99999656
+    assert curves[0]['total_return']==curves[1]['total_return']
+    assert v['formal_cadence']['decision_close_sample_ticks']==list(range(120,841,4)) and v['formal_cadence']['terminal_duplicate_verified_same_equity_and_revision']
+    assert v['terminal_execution']['fully_executable'] and v['terminal_execution']['marked_inventory_executable_fraction'] is None and math.isclose(v['terminal_execution']['full_liquidation_return'],curves[0]['total_return'],abs_tol=1e-12)
+    summary={'verified_public_evidence':True,'source':i['source'],'tree':i['tree'],'zip_sha256':EXPECTED_ZIP,'zip_bytes':443422,'member_sha256':member_hashes,
+             'loaded_modules_verified':41,'probes_verified':3,'focused_passed':31,'focused_skipped':4,'public_regenerated_release_hashes':720,'public_quote_windows':720,
+             'independently_verified_market_windows':720,'independently_verified_decisions':180,'formal_monotonic_seconds':s['observed_formal_seconds'],'formal_perf_seconds':t['formal_window_seconds'],
+             'engine_wall_seconds':rs['wall_seconds'],'max_start_lag_ns':maxlag,'closing_lag_ns':round(s['closing_lag_seconds']*1e9),'max_outer_response_ns':maxouter,'max_inner_duration_ns':maxinner,
+             'min_inner_duration_ns':mininner,'sum_inner_duration_ns':suminner,'resources':{k:rs[k] for k in ('database_bytes','sampled_peak_rss_bytes','sampled_peak_workspace_bytes','window_p95_ms','window_p99_ms','durable_submit_cancel_actions')},
+             'operator_durable_trade_count':p['durable_trade_count'],'counts':counts,'decision_curve':curves[0],'market_curve':curves[1],'terminal':v['terminal_execution'],
+             'operator_private_commitments':r['artifacts'],'operator_ordered_actions_trades_sha256':p['ordered_actions_and_trades_sha256'],'operator_sealed_head_sha256':p['complete_sealed_head_sha256'],
+             'verified_native_hour':True,'score_eligible':False,'ranking_eligible':False,'scope':'external independently reverified actual public archive; private DB/transcript replay evidenced by native operator, not re-executed externally'}
+    (ROOT/'independent-summary.json').write_text(json.dumps(summary,indent=2,allow_nan=False)+'\n')
+    print(json.dumps(summary,indent=2))
