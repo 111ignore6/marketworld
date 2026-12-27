@@ -16,6 +16,8 @@ from marketworld.control.artifacts import ArtifactError, ArtifactManager
 from marketworld.control.registry import InvalidRequest, RunRecord, RunRegistry, RunState
 from marketworld.control.resources import ResourceLimits
 from marketworld.control.worker import WorkerSpec
+from marketworld.evaluation.liquidation import TerminalLiquidation
+from marketworld.evaluation.metrics import EvaluationResult
 from marketworld.scenarios.economic_world import Scenario, WorldConfig, generate_world
 from marketworld.scenarios.financial_statements import (
     FinancialStatementProjector,
@@ -105,6 +107,30 @@ class EconomicSettings(BaseModel):
         ):
             raise ValueError("wall budget must exceed one external decision")
         return self
+
+
+class EconomicSessionView(BaseModel):
+    """Scoped authenticated participant handoff; no operator credential."""
+
+    protocol: Literal["marketworld-economic-window-v1"]
+    url: str
+    entrant_token: str
+    readiness_timeout_seconds: float | None = None
+
+
+class EconomicEvaluationView(BaseModel):
+    """Independent score and worker-recorded diagnostic metadata."""
+
+    run_id: str
+    state_fingerprint: str
+    independent_metrics: EvaluationResult | None
+    evaluation_error: str | None
+    terminal_liquidation: TerminalLiquidation
+    formal_tick_offset: int
+    database_sha256: str
+    report_sha256: str
+    worker_reported_storage: dict[str, int | float | None]
+    worker_reported_timing: dict[str, Any]
 
 
 def register_economic(

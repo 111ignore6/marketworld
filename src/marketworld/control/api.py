@@ -36,6 +36,8 @@ from marketworld.control.batches import (
     register_batch,
 )
 from marketworld.control.economics import (
+    EconomicEvaluationView,
+    EconomicSessionView,
     EconomicSettings,
     economic_session,
     evaluate_economic,
@@ -286,7 +288,9 @@ def build_control_router(
         return RunView.from_record(record)
 
     @router.get(
-        "/{run_id}/economic-session", summary="Read an active private loopback entrant handoff",
+        "/{run_id}/economic-session", response_model=EconomicSessionView,
+        response_model_exclude_unset=True,
+        summary="Read an active private loopback entrant handoff",
     )
     def get_economic_session(run_id: str, response: Response) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
@@ -296,7 +300,8 @@ def build_control_router(
             raise _translate(exc) from exc
 
     @router.get(
-        "/{run_id}/economic-evaluation", summary="Independently verify formal economic score",
+        "/{run_id}/economic-evaluation", response_model=EconomicEvaluationView,
+        summary="Independently verify formal economic score",
     )
     def get_economic_evaluation(run_id: str) -> dict[str, Any]:
         try:

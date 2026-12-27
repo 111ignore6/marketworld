@@ -96,3 +96,23 @@ def test_economic_control_dispatch_and_replay_actual_worker(tmp_path: Path) -> N
             assert verified["independent_metrics"]["total_return"] == 0
             assert verified["worker_reported_storage"]["durable_submit_cancel_actions"] > 10_000
             assert client.get(f"/control/runs/{run}/evaluation", headers=AUTH).status_code == 409
+
+
+def test_economic_control_openapi_declares_typed_private_handoff_and_scores(tmp_path: Path):
+    with RunRegistry(tmp_path / "registry") as registry:
+        schema = control_app(registry, token=TOKEN).openapi()
+        paths = schema["paths"]
+        responses = schema["components"]["schemas"]
+        for route, model in (
+            ("economic-session", "EconomicSessionView"),
+            ("economic-evaluation", "EconomicEvaluationView"),
+        ):
+            operation = paths["/control/runs/{run_id}/" + route]["get"]
+            returned = operation["responses"]["200"]["content"]["application/json"]["schema"]
+            assert returned["$ref"] == "#/components/schemas/" + model
+            assert {"ControlOperator": []} in operation["security"]
+        assert "entrant_token" in responses["EconomicSessionView"]["properties"]
+        result = responses["EconomicEvaluationView"]["properties"]
+        assert "independent_metrics" in result and "terminal_liquidation" in result
+        assert "worker_reported_storage" in result and "worker_reported_timing" in result
+        assert result["terminal_liquidation"]["$ref"] == "#/components/schemas/TerminalLiquidation"

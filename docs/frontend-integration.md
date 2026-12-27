@@ -122,21 +122,52 @@ There is no SSE or WebSocket endpoint. `marketworld serve` operators can poll `G
 
 Preview has a narrowly scoped local browser session with same-origin and CSRF checks; `marketworld serve` retains its separate operator Bearer token and does not provide browser login. Neither path has user accounts, role management or a remote-origin policy. Both CLI commands bind to loopback. Do not expose them as remote services; remote deployment needs a separate authentication design, origin validation, TLS termination and operator authorization.
 
-## 5. Not implemented
+## 5. Multi-run operator host
+
+The separately launched control host now supports real independent run
+registration, lifecycle, resources, evidence and scores. It does not extend
+the single-run Preview browser cookie. See [economic control](economic-control-v1.md)
+and [control plane](CONTROL-PLANE.md). Windows portable `ControlServer.cmd`
+is the operator entry point; OpenAPI from its actual host is authoritative.
+The backend also retains [the generated control schema](control-openapi-v1.json)
+for offline frontend type generation; regenerate it on route changes.
+
+| Operator path (under `/control/runs`) | Use |
+|---|---|
+| `POST /economic` | Typed economic settings, idempotent request ID; no arbitrary command |
+| `POST /batches` | Register trusted local private batch plan |
+| `GET /`, `GET /summary` | Select runs and aggregate lifecycle counts |
+| `GET /{id}`, `GET /{id}/resources` | Poll active state and sample-based resources |
+| `GET /{id}/events` | Read bounded registry events |
+| `GET /{id}/economic-session` | Active scoped no-store participant handoff, not operator token |
+| `POST /{id}/actions` | Guarded lifecycle action; economic pause/resume deliberately rejected |
+| `GET /{id}/economic-evaluation` | Read independently replayed formal-only result; only terminal completed runs |
+| `GET /{id}/batch-status`, `/batch-evaluation` | Batch progress and verified independent completed scores |
+| `GET /{id}/artifacts`, `/artifacts/{name}` | Manifest and verified retained artifact download |
+
+Do not poll the independent economic evaluation endpoint every few seconds:
+it intentionally reconstructs evidence and can be expensive. Poll metadata
+and resources while running, then request evaluation once after completion;
+cache by report/database digest and refresh only on explicit operator request.
+Display failed/cancelled/incomplete runs as such, never as a zero return or
+ranked score. Keep worker-reported resource/timing samples separate from
+independently verified economic metrics. The live intraday market feed is
+under separate experimental validation and not assumed present in this
+source version. Do not expose private plan paths, tokens, or operator
+credentials to browser participants.
+
+## 6. Not implemented
 
 The following are future capabilities, not hidden behind placeholder endpoints:
 
-- multi-run creation, listing, inspection, archival and durable Run Registry;
 - scenario CRUD/validation through an API;
 - standalone participant registration and credential issue/revocation APIs (Preview accepts initial participants and tokens as part of run creation);
-- batch-plan submission, progress, cancellation or recovery through an API;
-- paginated run-event history, report/artifact catalog and downloads;
 - user accounts, role management, general browser-session management, remote access policy and audit log;
 - SSE/WebSocket events, public leaderboard or certified cross-run ranking.
 
-Existing CLI and batch modules do not imply these service APIs exist. The Preview session controls one local run only; it is not user/role management or an Agent sandbox. Batch trials are isolated local workspaces and remain trusted local processes; they are not an OS security sandbox for untrusted entrants.
+The Preview session still controls one local run only; the separate control host is not user/role management or an Agent sandbox. Batch trials are isolated local workspaces and remain trusted local processes; they are not an OS security sandbox for untrusted entrants.
 
-## 6. Frontend boundary
+## 7. Frontend boundary
 
 - Keep the existing `/api/v1/runs/{run_id}/...` participant contract separate from operator routes.
 - Do not use participant credentials for local operator actions or expose either credential to unrelated participants. Never provide the Preview bootstrap capability or local session to an Agent.
