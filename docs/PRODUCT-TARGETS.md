@@ -510,3 +510,31 @@ score for the running prefix and no complete million-run claim.
 [Public evidence](economic-native-verified-count-pair-2026-12-27.json).
 Opt-in fusion is used in the separate fixed 600-window retry, with atomic
 intermediate phase and actual-count diagnostics and unchanged final gates.
+
+### Unified packaged scope and optional native codec both passed
+
+The [unified native Windows packaged scope](https://github.com/111ignore6/marketworld/actions/runs/52120622332)
+at 6c1008 passed all seven actual reports: original v1 reference, continuous
+v1, actual typed host, bounded two-arm matrix, v2 standard, v2 typed host,
+and actual new `EconomicStart.cmd` with only the embedded runtime and a
+space/non-ASCII data path. Quickstart completed 58,441 durable actions and
+180 entrant fills in 27.315s, with independent recovery. Both typed host
+runs passed the active stable-artifact collection and terminal checks.
+The exact package SHA256 and all 226 shipped Python source files were
+independently checked, including the new launcher source.
+[Scope evidence](economic-unified-scope-6c1008-2026-12-27.json).
+
+The [same unified source native optional package](https://github.com/111ignore6/marketworld/actions/runs/52120622270)
+built one locked x64 abi3 wheel and tested actual v1 and v2 continuous
+20/100 worlds on separate Windows jobs; both performed 175 native
+encodes and 889/891 native decodes, 58,441/58,616 actions and 180 fills.
+Wall 24.014s/37.494s are individual runs, not paired throughput gains.
+Both independently reopened their sealed native-created evidence using
+the embedded default Python decoder and verified unchanged source,
+including v2 accounting ledger checks. The ordinary package and old/new
+ordinary launchers remain Python by default. Exact optional package
+SHA256 2393e4f8a48c32c189f19adc8d6eec4eb169dd164371201a800c6481287e1389,
+all 226 Python paths/bytes, embedded extension and wheel hashes verified.
+[Native v1](economic-unified-native-v1-windows-2026-12-27.json) and
+[native v2](economic-unified-native-v2-windows-2026-12-27.json) evidence.
+The latest full inventory and million-action gates remain separate.
