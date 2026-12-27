@@ -1,0 +1,712 @@
+diff --git a/docs/reconciled-network-primitives-research-2026-12-28.md b/docs/reconciled-network-primitives-research-2026-12-28.md
+new file mode 100644
+index 0000000..45d1979
+--- /dev/null
++++ b/docs/reconciled-network-primitives-research-2026-12-28.md
+@@ -0,0 +1,19 @@
++# Source-only network primitive reconciliation
++
++Exact source parents: PR31 `7499191d297dc031ef07d41f7595c9461d870083` and PR32 `601027658b1ef9b00341768a3e7069767816bec5`. Candidate based on PR31; no official trial/control API, scoring or economic_trial changes, no promotion or publication.
++
++- Preserve PR31 fixed/stochastic V1/V2 generators and stochastic network header (schedule version and event SHA) and PR32 service-cost schedule and service ledger header. PR32 network_accounting.py and research_service_world.py are copied unchanged. Economic V1 generator, stochastic generator, research schedule commitment and network statements remain exact PR31.
++- Reconcile network_world's internal generator to accept distinct schedule_version/service_schedule arguments. Service schedule is only allowed for canonical normal comparator. Any non-None service schedule (even empty) combined with stochastic schedule is rejected before generation; no implicit mixed world/scenario.
++- Service world keeps its original ResearchServiceWorld wrapper and exact private research ledger header. Internal service projection is now private subtype of NetworkWorld; ordinary ledger writer/verifier rejects both wrapper and internal projection, without changing the service wrapper serialization. Ordinary fixed/stochastic NetworkWorld types keep exact existing header bytes.
++- Independent ordinary verifier reconstructs full world (including private truth and event schedule, not just public projection/summary) and exact ledger bytes; tampered retained ledger/trailing evidence still rejected. Service verifier uses trusted config+severity for exact reconstruction unchanged.
++
++## Differential isolated-source proof
++Executed three independent source-path Python processes (not importing both versions into one process), each original exact checkout and combined candidate. Three seeds including 42, 43, high-entropy deterministic fixture; standard 20 firms/100 backgrounds. All five fixed and stochastic V1/V2 profiles; elevated/severe service on normal comparator; 24-window and 60-day cadence spots. Comparing SHA-256 over all private truth, public history/formal projections, firm specs, initial accounts/funding, summaries, original independent schedule commitments and eligibility diagnostics, exact ledger header+full ledger digests:
++- PR31: 64 cases, zero differences.
++- PR32: 40 cases, zero differences.
++- Candidate union: 72 distinct outputs (32 shared canonical cases), zero differences.
++- Every principal network/service cell independently re-wrote and reconstructed retained ledger, digest equality; cadence network spots compare generated digest (service cadence also writes/re-verifies).
++- 16 selected exact isolated-source golden fixtures retained in tests (2 seeds, fixed/stochastic normal/noise/supply and service elevated/severe).
++- No operator or participant actual trading; these are generator and ledger primitive checks only. Broader combined market path, research manifest and edition contracts must be separately composed and qualified. V2's existing horizon-dependent reserve genesis is not changed. No scientifically qualified mixed scenario schedule or official competitive scoring implied.
++
++The differential harness and raw JSON hash manifests are in isolated source evidence, not official leaderboard artifacts.
+diff --git a/src/marketworld/scenarios/network_accounting.py b/src/marketworld/scenarios/network_accounting.py
+index 9fcbbe9..3eea9c9 100644
+--- a/src/marketworld/scenarios/network_accounting.py
++++ b/src/marketworld/scenarios/network_accounting.py
+@@ -26,6 +26,13 @@ from marketworld.scenarios.economic_network import (
+ 
+ ACCOUNTING_VERSION: Final = "economic-network-accounting-v2"
+ EXTERNAL: Final = "@external-final-demand"
++MIN_SERVICE_BPS: Final = 5000
++MAX_SERVICE_BPS: Final = 20000
++
++
++def _validate_service_bps(value: int) -> None:
++    if type(value) is not int or not MIN_SERVICE_BPS <= value <= MAX_SERVICE_BPS:
++        raise ValueError("service cost multiplier outside research bounds")
+ 
+ 
+ def _bounded(value: int, upper: int = MAX_CASH_MINOR) -> None:
+@@ -349,9 +356,11 @@ class AccountedNetwork:
+         final_demand: Mapping[str, int],
+         *,
+         capacity_limits: Mapping[str, int] | None = None,
++        service_bps: int = 10000,
+     ) -> AccountedDay:
+         if type(day) is not int or day != self._day or not 0 <= day < MAX_DAYS:
+             raise ValueError("network accounting clock must advance one day")
++        _validate_service_bps(service_bps)
+         limits = dict(capacity_limits or {})
+         if any(s not in self._firms for s in (*limits, *final_demand)):
+             raise ValueError("unknown capacity or final demand")
+@@ -445,6 +454,8 @@ class AccountedNetwork:
+         for s, spec in self._firms.items():
+             a = opening[s]
+             physical = spec.physical
++            conversion_cost = max(1, spec.conversion_cost_minor * service_bps // 10000)
++            operating_cost = spec.operating_cost_minor * service_bps // 10000
+             primary = physical.input_supplier is None
+             if a.in_transit != Inventory(arrived_units[s], arrived_cost[s]):
+                 raise ValueError("opening transit does not reconcile")
+@@ -455,13 +466,13 @@ class AccountedNetwork:
+             max_production = min(
+                 limits.get(s, physical.capacity_units),
+                 material.units // physical.input_units_per_output,
+-                max(0, production_cash - spec.operating_cost_minor) // spec.conversion_cost_minor,
++                max(0, production_cash - operating_cost) // conversion_cost,
+             )
+             # An operating service is purchased only when production actually
+             # occurs; unpurchased service is not an accrued payable.
+             production = max_production
+-            operating = spec.operating_cost_minor if production else 0
+-            conversion = production * spec.conversion_cost_minor
++            operating = operating_cost if production else 0
++            conversion = production * conversion_cost
+             used = production * physical.input_units_per_output
+             material_after, used_cost = material.take(used)
+             sold_units = internal_sold[s] + final_sold[s]
+@@ -573,8 +584,15 @@ def audit_accounted_days(
+     opening: Sequence[CompanyAccount],
+     external_opening_cash: int,
+     records: Sequence[AccountedDay],
++    *,
++    service_schedule: Mapping[int, int] | None = None,
+ ) -> dict[str, int]:
+     """Independent chronological evidence audit, not a call to the live allocator."""
++    schedule = dict(service_schedule or {})
++    for schedule_day, multiplier in schedule.items():
++        if type(schedule_day) is not int or not 0 <= schedule_day < len(records):
++            raise ValueError("service schedule outside audited days")
++        _validate_service_bps(multiplier)
+     specs = {f.symbol: f for f in firms}
+     accounts = {a.symbol: a for a in opening}
+     pending: tuple[PaidShipment, ...] = ()
+@@ -725,19 +743,22 @@ def audit_accounted_days(
+                 raise ValueError("audit receipts, purchases or arrivals differ")
+             _bounded(limits[symbol], spec.physical.capacity_units)
+             available = a.raw.units if primary else a.input.units + arrivals_u[symbol]
++            multiplier = schedule.get(day.day, 10000)
++            conversion_cost = max(1, spec.conversion_cost_minor * multiplier // 10000)
++            operating_cost = spec.operating_cost_minor * multiplier // 10000
+             expected_output = min(
+                 limits[symbol],
+                 available // spec.physical.input_units_per_output,
+-                max(0, a.cash_minor - intermediate_paid[symbol] - spec.operating_cost_minor)
+-                // spec.conversion_cost_minor,
++                max(0, a.cash_minor - intermediate_paid[symbol] - operating_cost)
++                // conversion_cost,
+             )
+             if (
+                 row.output_produced_units != expected_output
+                 or row.input_consumed_units
+                 != expected_output * spec.physical.input_units_per_output
+-                or row.conversion_payments_minor != expected_output * spec.conversion_cost_minor
++                or row.conversion_payments_minor != expected_output * conversion_cost
+                 or row.operating_payments_minor
+-                != (spec.operating_cost_minor if expected_output else 0)
++                != (operating_cost if expected_output else 0)
+             ):
+                 raise ValueError("audit physical production or service payment differs")
+             row.validate(primary=primary)
+diff --git a/src/marketworld/scenarios/network_world.py b/src/marketworld/scenarios/network_world.py
+index a78603c..106d986 100644
+--- a/src/marketworld/scenarios/network_world.py
++++ b/src/marketworld/scenarios/network_world.py
+@@ -4,7 +4,7 @@ from __future__ import annotations
+ 
+ import json
+ from collections import defaultdict, deque
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from dataclasses import asdict, dataclass
+ from hashlib import sha256
+ from pathlib import Path
+@@ -88,6 +88,11 @@ class NetworkWorld:
+         return digest.hexdigest()
+ 
+ 
++@dataclass(frozen=True, slots=True)
++class _ResearchServiceProjection(NetworkWorld):
++    """Internal service projection, never accepted by ordinary ledger writers/verifiers."""
++
++
+ def _genesis(
+     config: WorldConfig,
+     firms: tuple[Firm, ...],
+@@ -153,6 +158,20 @@ def generate_network_world(
+     config: WorldConfig, *, schedule_version: str = "fixed-engineering-v1",
+ ) -> NetworkWorld:
+     """Full immutable operator ledger; only current PublicWindow crosses boundary."""
++    return _generate_network_world(config, schedule_version=schedule_version)
++
++
++def _generate_network_world(
++    config: WorldConfig, *, schedule_version: str = "fixed-engineering-v1",
++    service_schedule: Mapping[int, int] | None = None,
++) -> NetworkWorld:
++    """Internal distinct research primitives; no unstated mixed event schedule."""
++    if service_schedule is not None:
++        if schedule_version != "fixed-engineering-v1":
++            raise ValueError("stochastic and service schedules cannot be combined")
++        if config.scenario != "normal":
++            raise ValueError("service research requires canonical normal comparator")
++        service_schedule = dict(service_schedule)
+     firms = build_firms(config)
+     specs, opening, wallet = _genesis(config, firms)
+     opening_accounts = {a.symbol: a for a in opening}
+@@ -272,6 +291,7 @@ def generate_network_world(
+             requests,
+             final_demand,
+             capacity_limits=capacity_limits,
++            service_bps=(service_schedule or {}).get(network.next_day, BPS),
+         )
+         truth.append(record)
+         rows = {r.symbol: r for r in record.flows}
+@@ -294,8 +314,11 @@ def generate_network_world(
+                 )
+             )
+         prior_macro = macro
+-    summary = audit_accounted_days(specs, opening, wallet, truth)
+-    return NetworkWorld(
++    summary = audit_accounted_days(
++        specs, opening, wallet, truth, service_schedule=service_schedule,
++    )
++    world_type = _ResearchServiceProjection if service_schedule is not None else NetworkWorld
++    return world_type(
+         config,
+         firms,
+         events,
+@@ -311,6 +334,10 @@ def generate_network_world(
+ 
+ 
+ def write_network_ledger(world: NetworkWorld, path: Path) -> str:
++    if type(world) is not NetworkWorld:
++        raise ValueError(
++            "ordinary network ledger requires canonical NetworkWorld, not service research",
++        )
+     digest = sha256()
+     with path.open("xb") as stream:
+         for chunk in world.ledger_chunks():
+@@ -321,17 +348,17 @@ def write_network_ledger(world: NetworkWorld, path: Path) -> str:
+ 
+ def verify_network_ledger(world: NetworkWorld, path: Path) -> tuple[str, NetworkWorld]:
+     """Rebuild independently from committed config and compare exact private bytes."""
++    if type(world) is not NetworkWorld:
++        raise ValueError(
++            "ordinary network ledger requires canonical NetworkWorld, not service research",
++        )
+     regenerated = (
+         generate_network_world(world.config)
+         if world.schedule_version == "fixed-engineering-v1"
+         else generate_network_world(world.config, schedule_version=world.schedule_version)
+     )
+-    if (
+-        regenerated.summary != world.summary
+-        or regenerated.history != world.history
+-        or regenerated.trading != world.trading
+-    ):
+-        raise ValueError("regenerated network public projection differs")
++    if regenerated != world:
++        raise ValueError("regenerated network world differs")
+     digest = sha256()
+     with path.open("rb") as stream:
+         for expected in regenerated.ledger_chunks():
+diff --git a/src/marketworld/scenarios/research_service_world.py b/src/marketworld/scenarios/research_service_world.py
+new file mode 100644
+index 0000000..062799c
+--- /dev/null
++++ b/src/marketworld/scenarios/research_service_world.py
+@@ -0,0 +1,143 @@
++"""Private, noncompetitive service-cost research ledgers; not an official world model."""
++from __future__ import annotations
++
++import json
++from collections.abc import Iterator
++from dataclasses import dataclass, replace
++from hashlib import sha256
++from pathlib import Path
++from typing import Final, Literal
++
++from marketworld.scenarios.economic_world import INDUSTRIES, PublicNews, PublicWindow, WorldConfig
++from marketworld.scenarios.network_accounting import AccountedDay
++from marketworld.scenarios.network_world import (
++    MAX_LEDGER_LINE,
++    NetworkWorld,
++    _canonical,
++    _generate_network_world,
++)
++from marketworld.scenarios.randomness import SeededRandomStreams
++
++RNG_NAMESPACE: Final = "economic-network-accounting-v2-service-cost-research-v1"
++RESEARCH_VERSION: Final = "economic-network-accounting-v2-service-cost-research-v2"
++SCHEDULE_RULE: Final = "daily-uniform-integer-bps-v1"
++Severity = Literal["elevated", "severe"]
++# Exploratory sensitivity ranges, NOT calibrated probabilities or an official scenario.
++START_DAY: Final = 3
++END_DAY_EXCLUSIVE: Final = 23
++
++
++def service_schedule(config: WorldConfig, severity: Severity) -> tuple[tuple[int, int], ...]:
++    if severity == "elevated":
++        low, high = 12500, 15000
++    elif severity == "severe":
++        low, high = 17500, 20000
++    else:
++        raise ValueError("unknown service research severity")
++    if config.scenario != "normal":
++        raise ValueError("service research requires canonical normal comparator")
++    rng = SeededRandomStreams(config.seed)
++    return tuple(
++        (config.history_days + day, rng.stream(f"{RNG_NAMESPACE}:cost:{day}").randint(low, high))
++        for day in range(START_DAY, END_DAY_EXCLUSIVE)
++    )
++
++
++@dataclass(frozen=True, slots=True)
++class ResearchServiceWorld:
++    """Separate type prevents silent admission into canonical scoring."""
++
++    severity: Severity
++    schedule: tuple[tuple[int, int], ...]
++    _projection: NetworkWorld
++
++    @property
++    def truth(self) -> tuple[AccountedDay, ...]:
++        return self._projection.truth
++
++    @property
++    def trading(self) -> tuple[PublicWindow, ...]:
++        return self._projection.trading
++
++    @property
++    def summary(self) -> dict[str, int]:
++        return dict(self._projection.summary)
++
++    def ledger_chunks(self) -> Iterator[bytes]:
++        chunks = self._projection.ledger_chunks()
++        header = json.loads(next(chunks))
++        header["version"] = RESEARCH_VERSION
++        header["research"] = {
++            "severity": self.severity,
++            "schedule_rule": SCHEDULE_RULE,
++            "rng_namespace": RNG_NAMESPACE,
++            "public_notice_rule": "realized-daily-rate-T+2-no-sentiment-v1",
++            "service_cost_schedule": self.schedule,
++            "schedule_clock": "absolute-accounting-day",
++            "eligibility": "research-only-not-a-competitive-trial",
++        }
++        yield _canonical(header) + b"\n"
++        yield from chunks
++
++    @property
++    def ledger_sha256(self) -> str:
++        digest = sha256()
++        for chunk in self.ledger_chunks():
++            digest.update(chunk)
++        return digest.hexdigest()
++
++
++def generate_research_service_world(
++    config: WorldConfig, severity: Severity
++) -> ResearchServiceWorld:
++    schedule = service_schedule(config, severity)
++    projection = _generate_network_world(config, service_schedule=dict(schedule))
++    rates = dict(schedule)
++    public = []
++    for window in projection.trading:
++        effective_day = window.day - 2
++        rate = rates.get(config.history_days + effective_day)
++        news: tuple[PublicNews, ...] = ()
++        if rate is not None and window.window == 0:
++            news = tuple(
++                PublicNews(
++                    f"service-cost-day-{effective_day}-{industry}",
++                    f"{industry}: observed day {effective_day} service tariff {rate} "
++                    "basis points of initial operating and conversion tariff.",
++                    False, industry, 0,
++                )
++                for industry in INDUSTRIES
++            )
++        public.append(replace(window, news=window.news + news) if news else window)
++    projection = replace(projection, trading=tuple(public))
++    return ResearchServiceWorld(severity, schedule, projection)
++
++
++def write_research_service_ledger(world: ResearchServiceWorld, path: Path) -> str:
++    if not isinstance(world, ResearchServiceWorld):
++        raise ValueError("research service ledger requires ResearchServiceWorld")
++    digest = sha256()
++    with path.open("xb") as stream:
++        for chunk in world.ledger_chunks():
++            stream.write(chunk)
++            digest.update(chunk)
++    return digest.hexdigest()
++
++
++def verify_research_service_ledger(
++    config: WorldConfig, severity: Severity, path: Path
++) -> tuple[str, ResearchServiceWorld]:
++    """Trusted preregistered config independently reconstructs schedule and audited ledger.
++
++    No schedule, output, or research label supplied by a retained ledger is trusted.
++    """
++    regenerated = generate_research_service_world(config, severity)
++    digest = sha256()
++    with path.open("rb") as stream:
++        for expected in regenerated.ledger_chunks():
++            if stream.readline(MAX_LEDGER_LINE + 1) != expected:
++                raise ValueError("retained research service ledger differs")
++            digest.update(expected)
++        if stream.read(1):
++            raise ValueError("unexpected trailing research service evidence")
++    return digest.hexdigest(), regenerated
+diff --git a/tests/fixtures/reconciled_network_ledger_hashes.json b/tests/fixtures/reconciled_network_ledger_hashes.json
+new file mode 100644
+index 0000000..f024058
+--- /dev/null
++++ b/tests/fixtures/reconciled_network_ledger_hashes.json
+@@ -0,0 +1,187 @@
++{
++  "PR31": "7499191d297dc031ef07d41f7595c9461d870083",
++  "PR32": "601027658b1ef9b00341768a3e7069767816bec5",
++  "basis": "isolated pre-reconciliation source exact generated hashes",
++  "cases": [
++    {
++      "header_sha256": "381fbf8a8c03b6c6f0e352c2e79fc5cbcddd6e5d7126cf8bec9efd3fe856a9f3",
++      "history": "c7c8d112b8a201970c23d6a3584ada7317771596d0aad1a483f61a24aa54160a",
++      "ledger_sha256": "8890e8d7a8d45249ac5eca4c1cd6980ea7a4ab6d0a6e51a937f6b094f18e3b87",
++      "mode": "fixed",
++      "scene": "normal",
++      "seed": 42,
++      "summary": "dc1f4a2201d35587c0f38c88626cc6eb535fa2146a88c1b253b12248de66f419",
++      "trading": "58e48001c4a8095b20e0194e0e8d6c0a4945c64e1ccc466888547abc68910fb3",
++      "truth": "956c98198fc6d21a2379b4cc8d0a186babe4039c2db1448241012dc75bdf6c93"
++    },
++    {
++      "header_sha256": "821f8367bbeb379a4a7be4d675d2560c9b0d1e624d46c79bfbc1e9412dd7465b",
++      "history": "c7c8d112b8a201970c23d6a3584ada7317771596d0aad1a483f61a24aa54160a",
++      "ledger_sha256": "2b7c807357e9fa578554c4821130461ccd9b0bdd072ef88805f782f26305dc97",
++      "mode": "stochastic",
++      "scene": "normal",
++      "seed": 42,
++      "summary": "dc1f4a2201d35587c0f38c88626cc6eb535fa2146a88c1b253b12248de66f419",
++      "trading": "58e48001c4a8095b20e0194e0e8d6c0a4945c64e1ccc466888547abc68910fb3",
++      "truth": "956c98198fc6d21a2379b4cc8d0a186babe4039c2db1448241012dc75bdf6c93"
++    },
++    {
++      "header_sha256": "499e652180bbeb823caa36e8dfd54f2aa063550cc90c928bcbbb246b29720c8f",
++      "history": "c7c8d112b8a201970c23d6a3584ada7317771596d0aad1a483f61a24aa54160a",
++      "ledger_sha256": "edfeaccedc3cdbb3b0130b851eee5275431b1cc09741dc35b2c7cf42e809dccd",
++      "mode": "fixed",
++      "scene": "information_noise",
++      "seed": 42,
++      "summary": "dc1f4a2201d35587c0f38c88626cc6eb535fa2146a88c1b253b12248de66f419",
++      "trading": "382191c4fcf1eb3f5adcfdd0d1471c7ba531ee047281d4eaa2f3d370030b99ac",
++      "truth": "956c98198fc6d21a2379b4cc8d0a186babe4039c2db1448241012dc75bdf6c93"
++    },
++    {
++      "header_sha256": "9e1b58c24b7bed7f915ab09fa34bebda9185cd226071bf03fa529de5fca5f5db",
++      "history": "c7c8d112b8a201970c23d6a3584ada7317771596d0aad1a483f61a24aa54160a",
++      "ledger_sha256": "e2819e98260daed1b070d88afa1a797035a2f359b04a80cd821013c42c3cb0a0",
++      "mode": "stochastic",
++      "scene": "information_noise",
++      "seed": 42,
++      "summary": "dc1f4a2201d35587c0f38c88626cc6eb535fa2146a88c1b253b12248de66f419",
++      "trading": "91ca98c2625004b1d16575f955cb6d29978f85cade7e7ec21cb749f5969420d8",
++      "truth": "956c98198fc6d21a2379b4cc8d0a186babe4039c2db1448241012dc75bdf6c93"
++    },
++    {
++      "header_sha256": "b6ea020554772786eb6c4c580ee9d137b68fc524c2a351b6b34ffa471f40150d",
++      "history": "c7c8d112b8a201970c23d6a3584ada7317771596d0aad1a483f61a24aa54160a",
++      "ledger_sha256": "a0b3be9db3cc16395c2e96b1a55fb29bcc72d5ac513db912ceca0ebe15b538c8",
++      "mode": "fixed",
++      "scene": "supply_crisis",
++      "seed": 42,
++      "summary": "593c3fd2134cfaa87ce8e4f27c7a4ea644b5b06c7a239b1136384580c0dfe27f",
++      "trading": "7878d8c8a891a6922f4f4226d3c8a0fe51d37018e30496c1ccca1cad696b496d",
++      "truth": "3758825e6641112b7be48db56240ab73d6d554864d3c28955e0a6bbf85a028de"
++    },
++    {
++      "header_sha256": "e62a0e9a64a53ad29aec703db6c0c8478b975962990850e8de38df9daff50d6e",
++      "history": "c7c8d112b8a201970c23d6a3584ada7317771596d0aad1a483f61a24aa54160a",
++      "ledger_sha256": "cb4a14ba83307c201e733f9a483898242940b56ca01295319cd28d87b48f0409",
++      "mode": "stochastic",
++      "scene": "supply_crisis",
++      "seed": 42,
++      "summary": "3f3feb046f4d51c9db96cadb28836a39763096ff7db3605cb91c49948866a5f0",
++      "trading": "2248250af322aed425db9b4ede44017c3a8483b08dc598cc7af5662375cfbdf4",
++      "truth": "101c7675a37c99f4f6ea4204cb47f025973274f36480d4b4a491f32152784017"
++    },
++    {
++      "history": "c7c8d112b8a201970c23d6a3584ada7317771596d0aad1a483f61a24aa54160a",
++      "mode": "elevated",
++      "scene": "normal",
++      "seed": 42,
++      "service_header_sha256": "6036388cbcdc95fb4385e62de67a71fc5a89670df7d9ec84d09d3247aee8a7bc",
++      "service_ledger_sha256": "c9be40a5b8937d61d40eb242f529177b73f35c391628aea371dcc856576a874d",
++      "service_schedule": "b91c4b253feae5a59e520c1e02e36f2876675bcd21091b41309be3b929c6455b",
++      "summary": "26164131faa2617a6dc0106e3333744b8aa19aaf8d5e8fc1d4ee0de73d772cbd",
++      "trading": "aabde63016d51b67cd7ffc401c57f32017112574119cad2247c11399500326b8",
++      "truth": "fce602401da219d73ea88b486c299740859ddf01d12a13e39c00d7528b22f6e8"
++    },
++    {
++      "history": "c7c8d112b8a201970c23d6a3584ada7317771596d0aad1a483f61a24aa54160a",
++      "mode": "severe",
++      "scene": "normal",
++      "seed": 42,
++      "service_header_sha256": "6718fe1ebf02645b898e97ff0a0a92046bebc686ae06b8f17f4eb4efd617cf1e",
++      "service_ledger_sha256": "0eccb34b9af6c151edd2b0db8a8c3e6e3eaa1707e511954359b139fbf480158b",
++      "service_schedule": "0f1d6cd12a6ada50c9c655e45fdf69cee0f2b40df64327e6aebc81011efd4785",
++      "summary": "30be6a718975ab6b70d07712374a391cce068c217a1ceaff8b2436d2033cfc95",
++      "trading": "abae651e5808ae90a4794bd5e3540b2b997a078728a6c3695a25bd120e82cd93",
++      "truth": "7928c4d36920cbdc36b2281d9ad9f708bff41282075a237c0c481996a65791e6"
++    },
++    {
++      "header_sha256": "414ff8197f8e5dcb1f7cd3ed947175cc29373c51b77d5beafddec978cfc525f5",
++      "history": "277cceae3f7482972178953f3ff1a94c09289298e971b4999020317759682d0d",
++      "ledger_sha256": "8b5584be8adcfef7c19368089c46f4ce6715be3e7ae9b1fda88cca003d61e59a",
++      "mode": "fixed",
++      "scene": "normal",
++      "seed": 43,
++      "summary": "3563dc6bd1adcdd13606b5bb13ff50e5d48956723141643d0f82b0690a811d83",
++      "trading": "bbbedece47acd8f0e6b92a307be9455bde076d67c4004e57f9faf2b4a5b5f2de",
++      "truth": "fe88cefb60326f159ee3b45bd806402515be1a251fe202d4c765b5e488eccc94"
++    },
++    {
++      "header_sha256": "e5756c21354be838662d6b1f860d941b29a6952b237a37faae317dde60334c70",
++      "history": "277cceae3f7482972178953f3ff1a94c09289298e971b4999020317759682d0d",
++      "ledger_sha256": "5885e9eb36c53e5f2b3a2e455a7d274659c6852a15b61f27ccc38c3b9445e6cb",
++      "mode": "stochastic",
++      "scene": "normal",
++      "seed": 43,
++      "summary": "3563dc6bd1adcdd13606b5bb13ff50e5d48956723141643d0f82b0690a811d83",
++      "trading": "bbbedece47acd8f0e6b92a307be9455bde076d67c4004e57f9faf2b4a5b5f2de",
++      "truth": "fe88cefb60326f159ee3b45bd806402515be1a251fe202d4c765b5e488eccc94"
++    },
++    {
++      "header_sha256": "a9f97e8ed8697b5112df7117ac4cc31dd5951fb306dba6c685094d1454d3e330",
++      "history": "277cceae3f7482972178953f3ff1a94c09289298e971b4999020317759682d0d",
++      "ledger_sha256": "9051953ca5cef58f25e26a71aadb28cd3a6d5bc77472bee55001e8caaae17fe0",
++      "mode": "fixed",
++      "scene": "information_noise",
++      "seed": 43,
++      "summary": "3563dc6bd1adcdd13606b5bb13ff50e5d48956723141643d0f82b0690a811d83",
++      "trading": "0bc09423439ea58da1d00e2f3e45ecc0d819c875c64a36cae94ffdef3919272a",
++      "truth": "fe88cefb60326f159ee3b45bd806402515be1a251fe202d4c765b5e488eccc94"
++    },
++    {
++      "header_sha256": "8984298134399f7b9939defbf698fb797a20bff4240b0f1c4ca0e19761fba892",
++      "history": "277cceae3f7482972178953f3ff1a94c09289298e971b4999020317759682d0d",
++      "ledger_sha256": "b2d3b4f9a38862e6cc0aff76399cefc30524c592d9209b2c847ad15b1e655e4c",
++      "mode": "stochastic",
++      "scene": "information_noise",
++      "seed": 43,
++      "summary": "3563dc6bd1adcdd13606b5bb13ff50e5d48956723141643d0f82b0690a811d83",
++      "trading": "c03dce73fd97d744149f13b6e9406673bfac2a546bed3cca5d8e094d8f3a1388",
++      "truth": "fe88cefb60326f159ee3b45bd806402515be1a251fe202d4c765b5e488eccc94"
++    },
++    {
++      "header_sha256": "f722d610069c8a21dac76a22eae6254b2137cb8722d294b47cff08ce21084ce9",
++      "history": "277cceae3f7482972178953f3ff1a94c09289298e971b4999020317759682d0d",
++      "ledger_sha256": "516e26fe11f8c2255d491fa5f0a5aec9c3d395857b7bcd1e5c9df696f5ac09d6",
++      "mode": "fixed",
++      "scene": "supply_crisis",
++      "seed": 43,
++      "summary": "6bcbd035d49f504eb237a5a5fc9c8a57217c921f61fde76e756a30dfea528ee9",
++      "trading": "aca3aba90746e1cc50da8509c4dd57318a15ca87e0b873f72aab818efeb6e224",
++      "truth": "f8c3d8fe6405ed534bb27bc6a9e597a903c11d852a64a8a2aded6ca4d1895ad0"
++    },
++    {
++      "header_sha256": "77aa8ce66757df8879b93b999b9d014f663f8ab7e2e5c0f7506bada7ec389c11",
++      "history": "277cceae3f7482972178953f3ff1a94c09289298e971b4999020317759682d0d",
++      "ledger_sha256": "3a3b0bd8468448c27927081f9c4066d711f603cc33ac599a40cb2b98e285c046",
++      "mode": "stochastic",
++      "scene": "supply_crisis",
++      "seed": 43,
++      "summary": "67e5c512d9b760b11d0cb4e0007f8a2cabdd5112997aa548abf595b3f601fcac",
++      "trading": "b3989b4b3cf0bb9394472a7b994d46d668639764baa913a56d736fba10ee569a",
++      "truth": "d4fd5c8d9aa2249994b870215f2268271abdae8afab4ab36cee5e5a0d04c102f"
++    },
++    {
++      "history": "277cceae3f7482972178953f3ff1a94c09289298e971b4999020317759682d0d",
++      "mode": "elevated",
++      "scene": "normal",
++      "seed": 43,
++      "service_header_sha256": "a650716a3ba9ada288997c57e290c6e8f1a7f03aaac5bf633b5c99eee458d8ad",
++      "service_ledger_sha256": "c7ab0a1a608a39585ca5a6eb3c4fd2ae51f6a595dc55cf0f97bde481a280f6c5",
++      "service_schedule": "69c011cd2ee1ac6eb1e54542c70d91074f9a4da89accbb9e920bdea0ac53aa68",
++      "summary": "c7199e297ff5b65b0f42020315edd1b945a584cbfcad3bbe124e28959f67fba3",
++      "trading": "edd1cb28bcf0b4c61581713581aed688fd1df8959476b39685adb7a6b8681808",
++      "truth": "9c62d32889f04ce89ec0157dded0f1516e2f3481467dde03bf011e2cd842eace"
++    },
++    {
++      "history": "277cceae3f7482972178953f3ff1a94c09289298e971b4999020317759682d0d",
++      "mode": "severe",
++      "scene": "normal",
++      "seed": 43,
++      "service_header_sha256": "0964420daf22f3e3d5c538186bd7ab3ad9335a7e7fe54905c652aa650e83b594",
++      "service_ledger_sha256": "5595d967d78d169a807f7dde866ad6cf273d81b8106efadbcabe0400bfacd46b",
++      "service_schedule": "69bf4b349ee73fbda1518a0a497cb8fdeebe5180ead3dcacb6ce705ed94ee38b",
++      "summary": "68a1d9391787b67c098d111f56228c70427f4261be94cffb0dc368eee2e8c238",
++      "trading": "e17c091dcefecbe6256090d0e47ff28c90a56874a5410497a401c9993ebbeab9",
++      "truth": "9be94d575cb29eb536e8011e1cd04dc621c86d61b308875fcdba43d666bc02ce"
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/tests/test_reconciled_network_primitives.py b/tests/test_reconciled_network_primitives.py
+new file mode 100644
+index 0000000..6ae6cfe
+--- /dev/null
++++ b/tests/test_reconciled_network_primitives.py
+@@ -0,0 +1,136 @@
++"""Source-only regression gates for separately versioned network research profiles."""
++
++import json
++from dataclasses import asdict, replace
++from hashlib import sha256
++from pathlib import Path
++
++import pytest
++
++from marketworld.scenarios.economic_world import WorldConfig
++from marketworld.scenarios.network_world import (
++    _generate_network_world,
++    generate_network_world,
++    verify_network_ledger,
++    write_network_ledger,
++)
++from marketworld.scenarios.research_service_world import (
++    RESEARCH_VERSION,
++    generate_research_service_world,
++    verify_research_service_ledger,
++    write_research_service_ledger,
++)
++from marketworld.scenarios.stochastic_schedule import SCHEDULE_VERSION
++
++
++@pytest.mark.parametrize("schedule", [{}, {123: 15000}])
++def test_mixed_schedule_fails_closed(schedule):
++    cfg = WorldConfig(42, "normal", firms=5)
++    with pytest.raises(ValueError, match="cannot be combined"):
++        _generate_network_world(cfg, schedule_version=SCHEDULE_VERSION, service_schedule=schedule)
++    with pytest.raises(ValueError, match="normal comparator"):
++        _generate_network_world(
++            replace(cfg, scenario="supply_crisis"),
++            service_schedule=schedule,
++        )
++
++
++def test_separate_headers_and_service_cannot_enter_ordinary_ledger(tmp_path: Path):
++    cfg = WorldConfig(42, "normal", firms=5)
++    fixed = generate_network_world(cfg)
++    stochastic = generate_network_world(cfg, schedule_version=SCHEDULE_VERSION)
++    service = generate_research_service_world(cfg, "severe")
++    a, b, c = (json.loads(next(w.ledger_chunks())) for w in (fixed, stochastic, service))
++    assert "research" not in a and "schedule_version" not in a
++    assert b["version"] == a["version"] and b["schedule_version"] == SCHEDULE_VERSION
++    assert "research" not in b
++    assert c["version"] == RESEARCH_VERSION and "schedule_version" not in c
++    assert c["research"]["service_cost_schedule"] == [list(x) for x in service.schedule]
++    for foreign in (service, service._projection):
++        with pytest.raises(ValueError, match="canonical NetworkWorld"):
++            write_network_ledger(foreign, tmp_path / "never.jsonl")
++        with pytest.raises(ValueError, match="canonical NetworkWorld"):
++            verify_network_ledger(foreign, tmp_path / "never.jsonl")
++    assert not (tmp_path / "never.jsonl").exists()
++    path = tmp_path / "service.jsonl"
++    write_research_service_ledger(service, path)
++    with pytest.raises(ValueError, match="retained network ledger differs"):
++        verify_network_ledger(fixed, path)
++    with pytest.raises(ValueError, match="retained network ledger differs"):
++        verify_network_ledger(stochastic, path)
++
++
++@pytest.mark.parametrize("schedule", ["fixed-engineering-v1", SCHEDULE_VERSION])
++def test_independent_network_ledger_detects_private_truth_and_file_tamper(tmp_path: Path, schedule):
++    w = generate_network_world(
++        WorldConfig(42, "information_noise", firms=5),
++        schedule_version=schedule,
++    )
++    path = tmp_path / "ledger.jsonl"
++    expected = write_network_ledger(w, path)
++    assert verify_network_ledger(w, path)[0] == expected == w.ledger_sha256
++    with pytest.raises(ValueError, match="regenerated network world differs"):
++        verify_network_ledger(replace(w, truth=w.truth[:-1]), path)
++    if schedule == SCHEDULE_VERSION:
++        with pytest.raises(ValueError, match="regenerated network world differs"):
++            verify_network_ledger(replace(w, private_events=()), path)
++    original = path.read_bytes()
++    path.write_bytes(original + b"{}\n")
++    with pytest.raises(ValueError, match="trailing"):
++        verify_network_ledger(w, path)
++    first, rest = original.split(b"\n", 1)
++    data = json.loads(first)
++    data["version"] = "unexpected-version"
++    path.write_bytes(json.dumps(data).encode() + b"\n" + rest)
++    with pytest.raises(ValueError, match="retained network ledger differs"):
++        verify_network_ledger(w, path)
++
++
++def test_service_research_independent_verification_and_tamper(tmp_path: Path):
++    cfg = WorldConfig(43, "normal", firms=5)
++    candidate = generate_research_service_world(cfg, "elevated")
++    path = tmp_path / "service.jsonl"
++    digest = write_research_service_ledger(candidate, path)
++    assert verify_research_service_ledger(cfg, "elevated", path)[0] == digest
++    with pytest.raises(ValueError, match="retained research"):
++        verify_research_service_ledger(cfg, "severe", path)
++    original = path.read_bytes()
++    header, rest = original.split(b"\n", 1)
++    payload = json.loads(header)
++    payload["research"]["service_cost_schedule"][0][1] += 1
++    path.write_bytes(json.dumps(payload).encode() + b"\n" + rest)
++    with pytest.raises(ValueError, match="retained research"):
++        verify_research_service_ledger(cfg, "elevated", path)
++
++
++def _hash(value):
++    return sha256(
++        json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
++    ).hexdigest()
++
++
++def _fixture_cases():
++    path = Path(__file__).parent / "fixtures" / "reconciled_network_ledger_hashes.json"
++    return json.loads(path.read_text(encoding="utf-8"))["cases"]
++
++
++@pytest.mark.parametrize("case", _fixture_cases())
++def test_exact_isolated_premerge_fixture(case):
++    cfg = WorldConfig(case["seed"], case["scene"], firms=20, background_traders=100)
++    mode = case["mode"]
++    if mode in ("elevated", "severe"):
++        wrapper = generate_research_service_world(cfg, mode)
++        world = wrapper._projection
++        assert wrapper.ledger_sha256 == case["service_ledger_sha256"]
++        assert sha256(next(wrapper.ledger_chunks())).hexdigest() == case["service_header_sha256"]
++        assert _hash(wrapper.schedule) == case["service_schedule"]
++    else:
++        world = generate_network_world(
++            cfg,
++            schedule_version=SCHEDULE_VERSION if mode == "stochastic" else "fixed-engineering-v1",
++        )
++        assert world.ledger_sha256 == case["ledger_sha256"]
++        assert sha256(next(world.ledger_chunks())).hexdigest() == case["header_sha256"]
++    for field in ("truth", "history", "trading"):
++        assert _hash([asdict(row) for row in getattr(world, field)]) == case[field]
++    assert _hash(world.summary) == case["summary"]

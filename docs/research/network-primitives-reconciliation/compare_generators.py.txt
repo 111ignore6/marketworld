@@ -1,0 +1,83 @@
+"""Differential generator fixture. Each checkout used in a separate Python process."""
+import json,sys,hashlib
+from dataclasses import asdict
+from marketworld.scenarios.economic_world import WorldConfig,generate_world
+from marketworld.scenarios.network_world import generate_network_world
+from marketworld.scenarios.network_world import write_network_ledger, verify_network_ledger
+from pathlib import Path
+from tempfile import TemporaryDirectory
+mode=sys.argv[1]
+seeds=[42,43,int.from_bytes(hashlib.sha256(b'network-reconcile-prospective-1').digest(),'big')]
+scenes=['normal','information_noise','supply_crisis','speculation','transition']
+def h(x):
+    return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+def core(world):
+    fields=['config','firms','private_events','truth','history','trading']
+    if hasattr(world,'network_firms'): fields+=['network_firms','opening','summary']
+    data={}
+    for f in fields:
+        x=getattr(world,f)
+        if isinstance(x,tuple): x=[asdict(y) for y in x]
+        elif hasattr(x,'__dataclass_fields__'): x=asdict(x)
+        data[f]=h(x)
+    if hasattr(world,'opening_external_cash_minor'): data['opening_external_cash_minor']=world.opening_external_cash_minor
+    return data
+def network_record(w):
+    d=core(w)
+    d["header_sha256"]=hashlib.sha256(next(w.ledger_chunks())).hexdigest()
+    d["ledger_sha256"]=w.ledger_sha256
+    return d
+def verify_network(w):
+    with TemporaryDirectory() as d:
+        p=Path(d)/'ledger'
+        digest=write_network_ledger(w,p)
+        assert digest==w.ledger_sha256==hashlib.sha256(p.read_bytes()).hexdigest()
+        replay_sha,replayed=verify_network_ledger(w,p)
+        assert replay_sha==digest and core(w)==core(replayed)
+def service_record(cfg,severity):
+    from marketworld.scenarios.research_service_world import generate_research_service_world,write_research_service_ledger,verify_research_service_ledger
+    w=generate_research_service_world(cfg,severity)
+    with TemporaryDirectory() as d:
+        p=Path(d)/'ledger'
+        digest=write_research_service_ledger(w,p)
+        assert digest==w.ledger_sha256==hashlib.sha256(p.read_bytes()).hexdigest()
+        replay_sha,replayed=verify_research_service_ledger(cfg,severity,p)
+        assert replay_sha==digest and network_record(w._projection)==network_record(replayed._projection)
+    d=network_record(w._projection)
+    d['service_schedule']=h(w.schedule)
+    d['service_ledger_sha256']=w.ledger_sha256
+    d['service_header_sha256']=hashlib.sha256(next(w.ledger_chunks())).hexdigest()
+    return d
+res={}
+for s in seeds:
+    for scene in scenes:
+        cfg=WorldConfig(s,scene,firms=20,background_traders=100)
+        w=generate_network_world(cfg)
+        verify_network(w)
+        res[f'fixed-network/{s}/{scene}']=network_record(w)
+        res[f'fixed-economic/{s}/{scene}']=core(generate_world(cfg))
+        if mode in ('31','candidate'):
+            from marketworld.scenarios.research_schedule import schedule_commitment,eligibility_diagnostic
+            for name,gen in [('network',generate_network_world),('economic',generate_world)]:
+                w=gen(cfg,schedule_version='stochastic-shock-v1-research')
+                if name=='network':
+                    verify_network(w); d=network_record(w)
+                else:
+                    d=core(w)
+                d['schedule_commitment']=schedule_commitment(w)
+                d['eligibility']=eligibility_diagnostic(w)
+                res[f'stochastic-{name}/{s}/{scene}']=d
+    if mode in ('32','candidate'):
+        cfg=WorldConfig(s,'normal',firms=20,background_traders=100)
+        for severity in ['elevated','severe']:
+            res[f'service/{s}/{severity}']=service_record(cfg,severity)
+# Cadence/horizon spot checks; same configured horizon on both versions.
+for days, windows in [(30,24),(60,6)]:
+    cfg=WorldConfig(42,'supply_crisis',firms=5,background_traders=5,trading_days=days,real_seconds=days*120,windows_per_day=windows)
+    res[f'fixed-network/cadence/{days}/{windows}']=network_record(generate_network_world(cfg))
+    if mode in ('31','candidate'):
+        res[f'stochastic-network/cadence/{days}/{windows}']=network_record(generate_network_world(cfg,schedule_version='stochastic-shock-v1-research'))
+    if mode in ('32','candidate'):
+        cfg=WorldConfig(42,'normal',firms=5,background_traders=5,trading_days=days,real_seconds=days*120,windows_per_day=windows)
+        res[f'service/cadence/{days}/{windows}']=service_record(cfg,'severe')
+print(json.dumps(res,sort_keys=True))
