@@ -3,7 +3,7 @@
 New explicit experimental protocol. Existing v1.1/v2.1 worlds and committed
 batches remain unchanged. Only public economic windows are given to an
 entrant; the complete generated world must remain operator-owned. Fast-forward
-is an engineering/decision test, not a claim of paced live-model evaluation.
+is an engineering/decision test; opt-in paced/budgeted modes have separate timing evidence.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import os
 import statistics
 import time
 from collections.abc import Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -49,7 +49,15 @@ from marketworld.scenarios.economic_world import (
     WorldConfig,
     generate_world,
 )
-from marketworld.scenarios.process_decider import ProcessDecider
+from marketworld.scenarios.information_host import InformationHost
+from marketworld.scenarios.pacing import (
+    PacingBoundaryMissed,
+    PacingClockError,
+    TrialTiming,
+    WindowPacer,
+)
+from marketworld.scenarios.process_decider import DecisionTimeout, ProcessDecider
+from marketworld.scenarios.public_catalog import PublicCompany
 from marketworld.scenarios.traded_history import HistoryMode, build_traded_history
 from marketworld.scenarios.windows import (
     ENTRANT,
@@ -70,6 +78,7 @@ from marketworld.storage.v10_init import InitManifest, initialize_v10
 PROTOCOL = "marketworld-economic-window-v1"
 RUN_ID = "economic-trial"
 MIB = 1024 * 1024
+DEFAULT_TIMING = TrialTiming()
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,7 +91,7 @@ class TrialBudget:
 
     def __post_init__(self) -> None:
         if (
-            type(self.wall_seconds) is not int or not 1 <= self.wall_seconds <= 3600
+            type(self.wall_seconds) is not int or not 1 <= self.wall_seconds <= 28_800
             or type(self.rss_bytes) is not int or not 1 <= self.rss_bytes <= 4 * 1024 * MIB
             or type(self.workspace_bytes) is not int
             or not 1 <= self.workspace_bytes <= 4 * 1024 * MIB
@@ -249,6 +258,8 @@ def run_economic_trial(
     compact_terminal_storage: bool = True,
     history_mode: HistoryMode = "reference",
     range_codec: Literal["zstd-3", "zstd-5", "zstd-9", "zstd-19"] = "zstd-19",
+    timing: TrialTiming = DEFAULT_TIMING,
+    public_information_http: bool = False,
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
     if maker_policy not in ("legacy", "inventory-v1"):
@@ -261,6 +272,19 @@ def run_economic_trial(
         )
     ):
         raise ValueError("notional-v1 requires inventory-v1 and depth multiplier 1")
+    if timing.externally_budgeted and not isinstance(decide, ProcessDecider):
+        raise ValueError("paced or budgeted trials require an externally timed ProcessDecider")
+    nominal = timing.nominal_formal_seconds(config.trading_days * config.windows_per_day)
+    if nominal is not None and budget.wall_seconds <= nominal:
+        raise ValueError("trial wall budget must allow paced duration plus setup and replay")
+    decision_limit = (
+        timing.decision_budget_seconds if timing.decision_budget_seconds is not None
+        else decide.timeout_seconds if isinstance(decide, ProcessDecider) else None
+    )
+    if timing.externally_budgeted and (
+        decision_limit is None or budget.wall_seconds <= decision_limit
+    ):
+        raise ValueError("trial wall budget must exceed the external decision budget")
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=False)
     construction_started = time.perf_counter()
@@ -279,11 +303,43 @@ def run_economic_trial(
     prior: list[dict[str, Any]] = []
     fill_sequence, fill_index = 1, 0
     profiler = StageProfiler(root, sample_interval_seconds=0.2)
+    pacer: WindowPacer | None = None
+    information_host: InformationHost | None = None
+    active_window: int | None = None
+    preformal_seconds: float | None = None
+    formal_seconds: float | None = None
+    formal_started: float | None = None
+    finalize_seconds: float | None = None
+    seal_replay_seconds: float | None = None
+    decision_wall_seconds = 0.0
+    decision_started: float | None = None
+
+    def timing_evidence() -> dict[str, Any]:
+        return {
+            "mode": timing.mode, "decision_budget_seconds": decision_limit,
+            "external_decision_enforced": isinstance(decide, ProcessDecider),
+            "process_spawn_seconds": (
+                decide.spawn_seconds if isinstance(decide, ProcessDecider) else None
+            ),
+            "preformal_setup_seconds": preformal_seconds,
+            "formal_window_seconds": formal_seconds,
+            "elapsed_since_formal_start_including_failure_cleanup": (
+                time.perf_counter() - formal_started
+                if formal_started is not None and formal_seconds is None else None
+            ),
+            "terminal_finalize_seconds": finalize_seconds,
+            "seal_and_independent_replay_seconds": seal_replay_seconds,
+            "completed_decision_wall_seconds": decision_wall_seconds,
+            "schedule": pacer.snapshot() if pacer is not None else None,
+        }
+
     try:
         with profiler:
             _check_budget(root, construction_started, budget)
             with profiler.measure("world_and_genesis"):
                 world = generate_world(config)
+                if len(world.trading) != config.trading_days * config.windows_per_day:
+                    raise RuntimeError("economic world omitted formal decision windows")
                 manifest = _init_manifest(world, maker_depth_multiplier, liquidity_profile)
                 _write_private(root / "world-config.json", asdict(config))
                 _write_private(root / "market-manifest.json", manifest.model_dump(mode="json"))
@@ -321,12 +377,20 @@ def run_economic_trial(
                     history_report["public_bars_sha256"] = sha256(
                         _canonical(traded_bars)
                     ).hexdigest()
+            if public_information_http:
+                with profiler.measure("public_information_catalog_setup"):
+                    information_host = InformationHost(
+                        [PublicCompany(firm.symbol, firm.industry, firm.shares)
+                         for firm in world.firms],
+                        world.history, traded_bars,
+                    )
             with profiler.measure("matching_and_decisions"):
                 with (
                     open_hybrid_manager(
                         db, checkpoint_layout=RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
                     ) as manager,
                     (root / "public-window-evidence.jsonl").open("x", encoding="utf-8") as log,
+                    information_host if information_host is not None else nullcontext(),
                 ):
                     principals = {
                         t.participant_id: manager.authenticate(RUN_ID, tokens[t.participant_id])
@@ -335,8 +399,22 @@ def run_economic_trial(
                     entrant = manager.authenticate(RUN_ID, tokens[ENTRANT])
                     run = manager.get_run(RUN_ID)
                     assert manager._store is not None
+
+                    def require_idle_transaction(current: RunManager) -> None:
+                        if current._store is None or current._store._connection.in_transaction:
+                            raise RuntimeError("timed or network wait must not hold a transaction")
+
+                    _check_budget(root, construction_started, budget)
                     started = time.perf_counter()
+                    formal_started = started
+                    preformal_seconds = started - construction_started
+                    if timing.period_seconds is not None:
+                        pacer = WindowPacer(timing.period_seconds, len(world.trading))
                     for number, public in enumerate(world.trading, 1):
+                        active_window = number
+                        if pacer is not None:
+                            require_idle_transaction(manager)
+                            pacer.begin(number)
                         _check_budget(root, construction_started, budget)
                         before = time.perf_counter()
                         manager.advance_run(RUN_ID, number)
@@ -389,6 +467,10 @@ def run_economic_trial(
                             "lot_sizes": {item.instrument_id: item.lot_size
                                           for item in run.config.instruments},
                         }
+                        if information_host is not None:
+                            # Only released public data; real background groups have committed.
+                            require_idle_transaction(manager)
+                            request["public_information_http"] = information_host.release(public)
                         if number == 1:
                             request["public_reference_history"] = [
                                 {"day": view.day, "reference_ticks": view.reference_ticks,
@@ -409,7 +491,25 @@ def run_economic_trial(
                                 {"symbol": firm.symbol, "industry": firm.industry,
                                  "shares": firm.shares} for firm in world.firms
                             ]
-                        reply = decide(request)
+                        if isinstance(decide, ProcessDecider):
+                            require_idle_transaction(manager)
+                        if timing.externally_budgeted:
+                            request["timing"] = {
+                                "mode": timing.mode, "decision_budget_seconds": decision_limit,
+                                "window_period_seconds": timing.period_seconds,
+                            }
+                        if pacer is not None:
+                            assert decision_limit is not None
+                            pacer.admit_decision(number, decision_limit)
+                        decision_started = time.perf_counter()
+                        if timing.externally_budgeted:
+                            assert isinstance(decide, ProcessDecider) and decision_limit is not None
+                            reply = decide.decide_with_timeout(request, decision_limit)
+                        else:
+                            reply = decide(request)
+                        decision_elapsed = time.perf_counter() - decision_started
+                        decision_wall_seconds += decision_elapsed
+                        decision_started = None
                         if not isinstance(reply, str) or len(reply) > MAX_REPLY_CHARS:
                             raise ValueError("economic decision response exceeds budget")
                         decision = EconomicDecision.model_validate_json(reply)
@@ -417,8 +517,12 @@ def run_economic_trial(
                             decision.observed_revision
                         ):
                             raise ValueError("stale economic decision")
+                        if pacer is not None:
+                            pacer.check_active(number, "action_admission")
                         prior = []
                         for slot, action in enumerate(decision.actions):
+                            if pacer is not None:
+                                pacer.check_active(number, "action_admission")
                             action_id = f"world-decision:{number}:{slot}"
                             order_id = "entrant:" + action.order_id
                             if isinstance(action, Submit):
@@ -432,13 +536,26 @@ def run_economic_trial(
                             totals["entrant_accepted"] += int(receipt.accepted)
                             totals["entrant_fills_on_actions"] += len(receipt.trades)
                             prior.append(_public_receipt(receipt))
-                        log.write(json.dumps({
+                        window_evidence: dict[str, Any] = {
                             "round": number,
                             "public_window_sha256": sha256(_canonical(asdict(public))).hexdigest(),
                             "background": asdict(background),
                             "public_sentiment_bps": public_sentiment,
-                        }, separators=(",", ":")) + "\n")
+                        }
+                        if timing.externally_budgeted:
+                            window_evidence["decision_wall_seconds"] = decision_elapsed
+                        if pacer is not None:
+                            window_evidence["paced_window"] = pacer.window_evidence(number)
+                        log.write(json.dumps(window_evidence, separators=(",", ":")) + "\n")
+                        if pacer is not None:
+                            pacer.complete(number)
                         latencies.append((time.perf_counter() - before) * 1000)
+                    if pacer is not None:
+                        require_idle_transaction(manager)
+                        pacer.finish()
+                    formal_finished = time.perf_counter()
+                    formal_seconds = formal_finished - started
+                    active_window = None
                     manager.advance_run(RUN_ID, manifest.duration_ticks)
                     fingerprint, scores, evaluation_error, liquidation = _score(manager)
                     matching_seconds = time.perf_counter() - started
@@ -449,7 +566,9 @@ def run_economic_trial(
                         checkpoint_skipped = True
                     head = manager._store.timeline_head_sequence(RUN_ID)
                 del manager, run
+                finalize_seconds = time.perf_counter() - formal_finished
             _check_budget(root, construction_started, budget)
+            seal_started = time.perf_counter()
             with profiler.measure("seal_and_independent_replay"):
                 seal = seal_hybrid_hot(
                     db, RUN_ID, through_sequence=head, codec=range_codec,
@@ -468,6 +587,7 @@ def run_economic_trial(
                     fingerprint, scores, evaluation_error, liquidation,
                 ):
                     raise RuntimeError("economic trial independent replay differs")
+            seal_replay_seconds = time.perf_counter() - seal_started
         _check_budget(root, construction_started, budget)
         resource_samples = profiler.report()
         for resource, field, limit in (
@@ -500,7 +620,11 @@ def run_economic_trial(
                 else "120 actual economic days; public reference marks, not traded OHLC"
             ),
             "history_mode": history_mode, "traded_prehistory": history_report,
-            "paced": False, "public_projection_sha256": public_digest,
+            "public_information_http": (
+                information_host.public_summary() if information_host is not None else None
+            ),
+            "paced": pacer is not None, "timing": timing_evidence(),
+            "public_projection_sha256": public_digest,
             "state_fingerprint": fingerprint, "recovery_verified": True,
             "checkpoint_skipped": checkpoint_skipped, "independent_metrics": scores,
             "evaluation_error": evaluation_error, "terminal_liquidation": liquidation,
@@ -525,7 +649,23 @@ def run_economic_trial(
             "completed_windows": len(latencies), "totals": totals,
             "wall_seconds": time.perf_counter() - construction_started,
             "resource_samples": profiler.report(), "observed_resource_budget": asdict(budget),
+            "timing": timing_evidence(),
+            "public_information_http": (
+                information_host.public_summary() if information_host is not None else None
+            ),
         }
+        if isinstance(exc, PacingBoundaryMissed):
+            failure["timing_failure"] = exc.detail()
+        elif isinstance(exc, PacingClockError):
+            failure["timing_failure"] = {"window": active_window, "stage": "monotonic_clock"}
+        elif isinstance(exc, DecisionTimeout):
+            failure["timing_failure"] = {
+                "window": active_window, "stage": "external_decision_timeout",
+                "decision_budget_seconds": decision_limit,
+                "observed_seconds_including_timeout_cleanup": (
+                    None if decision_started is None else time.perf_counter() - decision_started
+                ),
+            }
         if isinstance(exc, TrialBudgetExceeded):
             failure["budget_exceeded"] = {
                 "resource": exc.resource, "observed": exc.observed, "limit": exc.limit,
@@ -551,18 +691,24 @@ def main(argv: Sequence[str] | None = None) -> None:
                         default="phase4")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--entrant-command", help="trusted command as a JSON string array")
-    parser.add_argument("--decision-timeout", type=float, default=30.0)
+    parser.add_argument("--decision-timeout", type=float,
+                        help="whole external decision deadline in seconds")
+    parser.add_argument("--timing-mode", choices=(
+        "fast-forward", "paced-standard", "paced-accelerated", "budgeted",
+    ), default="fast-forward")
     parser.add_argument("--background-group-traders", type=int, default=16, choices=range(1, 65))
     parser.add_argument("--maker-depth-multiplier", type=int, default=1, choices=range(1, 17))
     parser.add_argument("--maker-policy", choices=("legacy", "inventory-v1"), default="legacy")
     parser.add_argument("--history-mode", choices=("reference", "traded-v1"), default="reference")
+    parser.add_argument("--public-info-http", action="store_true",
+                        help="serve authenticated released public information on loopback")
     parser.add_argument("--liquidity-profile", choices=("legacy", "notional-v1"), default="legacy")
     parser.add_argument("--no-public-sentiment", action="store_true")
     parser.add_argument("--no-terminal-compaction", action="store_true",
                         help="retain reusable SQLite pages for a paired diagnostic run")
     parser.add_argument("--range-codec", choices=("zstd-3", "zstd-5", "zstd-9", "zstd-19"),
                         default="zstd-19")
-    parser.add_argument("--max-wall-seconds", type=int, default=900)
+    parser.add_argument("--max-wall-seconds", type=int)
     parser.add_argument("--max-rss-mib", type=int, default=1024)
     parser.add_argument("--max-workspace-mib", type=int, default=1024)
     args = parser.parse_args(argv)
@@ -574,11 +720,34 @@ def main(argv: Sequence[str] | None = None) -> None:
         args.seed, args.scenario, firms=companies, background_traders=background,
         trading_days=days, real_seconds=days * 120,
     )
-    budget = TrialBudget(
-        args.max_wall_seconds, args.max_rss_mib * MIB, args.max_workspace_mib * MIB,
-    )
-    if args.entrant_command:
-        command = json.loads(args.entrant_command)
+    try:
+        timing = TrialTiming(args.timing_mode, args.decision_timeout)
+        nominal = timing.nominal_formal_seconds(config.trading_days * config.windows_per_day)
+        default_wall = 900
+        if nominal is not None:
+            default_wall += int(nominal)
+        elif timing.mode == "budgeted":
+            assert timing.decision_budget_seconds is not None
+            default_wall += int(config.trading_days * config.windows_per_day
+                                * timing.decision_budget_seconds)
+        budget = TrialBudget(
+            default_wall if args.max_wall_seconds is None else args.max_wall_seconds,
+            args.max_rss_mib * MIB, args.max_workspace_mib * MIB,
+        )
+        if nominal is not None and budget.wall_seconds <= nominal:
+            raise ValueError("trial wall budget must allow paced duration plus setup and replay")
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.entrant_command or timing.externally_budgeted:
+        # The no-trade comparator also traverses real external deadlines in
+        # timed modes; it does not receive an in-process timing exemption.
+        command = json.loads(args.entrant_command) if args.entrant_command else [
+            "python", "-I", "-S", "-c",
+            "import json,sys\nfor line in sys.stdin:\n"
+            " r=json.loads(line)\n"
+            " print(json.dumps({'protocol':r['protocol'],'round':r['round'],"
+            "'observed_revision':r['observation']['market_revision'],'actions':[]}),flush=True)",
+        ]
         if (
             not isinstance(command, list) or not command
             or any(not isinstance(part, str) or not part for part in command)
@@ -589,7 +758,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix="economic-entrant-", dir=args.output.parent) as agent:
             with ProcessDecider(
-                command, Path(agent), args.decision_timeout,
+                command, Path(agent), timing.decision_budget_seconds or 30.0,
                 env=_agent_environment(Path(agent), {}),
             ) as decide:
                 report = run_economic_trial(
@@ -601,7 +770,8 @@ def main(argv: Sequence[str] | None = None) -> None:
                     history_mode=args.history_mode,
                     enable_public_sentiment=not args.no_public_sentiment,
                     compact_terminal_storage=not args.no_terminal_compaction,
-                    range_codec=args.range_codec,
+                    range_codec=args.range_codec, timing=timing,
+                    public_information_http=args.public_info_http,
                 )
     else:
         report = run_economic_trial(
@@ -613,7 +783,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             history_mode=args.history_mode,
             enable_public_sentiment=not args.no_public_sentiment,
             compact_terminal_storage=not args.no_terminal_compaction,
-            range_codec=args.range_codec,
+            range_codec=args.range_codec, timing=timing,
+            public_information_http=args.public_info_http,
         )
     print(json.dumps(report, indent=2, allow_nan=False))
 

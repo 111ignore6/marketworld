@@ -268,6 +268,13 @@ def test_real_two_arm_dispatch_reopens_and_does_not_score_missing_trials(
     assert matched[0]["strategy"] == "equal-weight" and matched[0]["reference"] == "cash"
     assert matched[0]["metrics"]["total_return"]["defined_pairs"] == 1
     assert matched[0]["metrics"]["total_return"]["cross_seed_summary"] is None
+    dimensions = result["dimensions"]
+    assert dimensions["independent_metrics_not_composite"]
+    assert not any(row["complete_all_scenarios"] for row in dimensions["cross_scenario_robustness"])
+    own = next(row for row in dimensions["operational_reliability"] if (
+        row["scenario"], row["strategy"]
+    ) == ("normal", "equal-weight"))
+    assert own["scored_fraction_of_claimed"] == 1.0
     root = tmp_path / "actual"
     for strategy in ("cash", "equal-weight"):
         report = json.loads((root / f"normal-pair-01-{strategy}/world/report.json").read_text())

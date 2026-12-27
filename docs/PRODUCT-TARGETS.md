@@ -72,6 +72,23 @@ found 23,118 of 27,422 pages reusable (84.3%, 94,691,328 bytes); free pages stil
 count toward retained physical size. A verified compaction experiment is
 therefore warranted, separately from live peak and liquidity improvements.
 
+The first 100-company/1000-background extreme Linux run was interrupted by
+an execution-environment reset; no final report or retained raw ledger was
+available, so it is not counted as a successful or deadline-failed trial.
+The repeat on the unchanged 900-second and 1 GiB observed limits ran on
+Windows CI ([run 52101622515](https://github.com/111ignore6/marketworld/actions/runs/52101622515)).
+It failed on wall time at 902.349 seconds, after 342 of 360 decision windows.
+Read-only SQLite quick-check passed and independently counted 603,976 committed
+hot submit/cancel rows, matching the observed action totals, with 122,702
+fills counted on actions. The partial database was 221,560,832 bytes,
+sampled peak workspace 222,296,836 bytes (212.0 MiB), sampled peak RSS
+255,778,816 bytes (243.9 MiB). No terminal seal/independent recovery or score
+exists; million actions were not achieved. Matching/decisions were 901.37 s
+wall and 866.09 s thread CPU; SQLite commit sync 41.97 s and transaction body
+111.79 s are nested measurements, not additive. Runtime CPU is the leading
+next investigation, not a storage-cap failure. [Exact public CI evidence](economic-extreme-windows-2026-12-27.json)
+is retained; no deadline was raised after the failure.
+
 On a separate copy of that exact pressure database, bounded incremental
 compaction reclaimed 94,806,016 bytes in 12 FULL-synchronous chunks in
 1.361 seconds, leaving 17,514,496 bytes (16.70 MiB), zero free pages, and the
@@ -155,5 +172,13 @@ coverage, exact read-only trade and share conservation. It remains opt-in;
 the active stock supply changes and the evidence is single-seed/single-scenario.
 The [bounded paired dispatcher](economic-matrix-dispatch.md) admits at most 14
 explicit arms per execution, independently reopens scores, and retains missing
-and failed trials in the denominator. An operational local backend is not a
-formal benchmark release.
+and failed trials in the denominator. It exposes independent return, risk,
+liquidity, operational reliability and cross-scenario robustness (the latter
+remains null until every required scenario/seed pair is defined). The
+[public information catalog](public-information-catalog-v1.md) now supports
+authenticated causal read-only queries over a trial-hosted loopback service,
+and [explicit timing modes](economic-timing-v1.md) preserve fixed monotonic
+boundaries and fail closed on late external decisions. Short real pacing
+and actual budgeted trials passed; full 360-second/3600-second paced acceptance,
+remote HTTP trading and end-to-end timed competition remain open.
+An operational local backend is not a formal benchmark release.

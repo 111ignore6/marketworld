@@ -1,0 +1,264 @@
+"""Authenticated, one-decision-per-window loopback HTTP entrant transport."""
+
+import json
+import math
+import socket
+import threading
+import time
+from secrets import compare_digest, token_urlsafe
+from typing import Annotated, Any, Self
+
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from marketworld.scenarios.process_decider import (
+    MAX_REPLY_BYTES,
+    MAX_REQUEST_BYTES,
+    DecisionProcessError,
+    DecisionTimeout,
+)
+from marketworld.scenarios.windows import MAX_ACTIONS, MAX_REPLY_CHARS
+
+
+def _unique_object(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = {}
+    for key, value in items:
+        if key in result:
+            raise ValueError("duplicate decision field")
+        result[key] = value
+    return result
+
+
+class HTTPReadyTimeout(DecisionTimeout):
+    """No authenticated external entrant acknowledged the session in time."""
+
+
+class HTTPDecisionBridge:
+    """Only transports public observations and a single bounded entrant decision.
+
+    It never receives a RunManager, private world, account credentials or
+    transaction handle. The operator remains the sole authority that applies
+    accepted decision actions. External participants control their own process.
+    """
+
+    def __init__(self, timeout_seconds: float = 30.0) -> None:
+        if (
+            isinstance(timeout_seconds, bool) or not math.isfinite(timeout_seconds)
+            or not 0 < timeout_seconds <= 3600
+        ):
+            raise ValueError("invalid HTTP decision timeout")
+        self.timeout_seconds = timeout_seconds
+        self.token = token_urlsafe(32)
+        self.url: str | None = None
+        self.startup_seconds: float | None = None
+        self._lock = threading.Condition()
+        self._pending: bytes | None = None
+        self._round = 0
+        self._revision = 0
+        self._protocol = ""
+        self._deadline = 0.0
+        self._reply: str | None = None
+        self._reply_time: float | None = None
+        self._closed = False
+        self._ready = False
+        self._socket: socket.socket | None = None
+        self._thread: threading.Thread | None = None
+        self._server = uvicorn.Server(uvicorn.Config(
+            self._app(), host="127.0.0.1", port=0, lifespan="off",
+            log_level="warning", access_log=False,
+        ))
+
+    def _app(self) -> FastAPI:
+        app = FastAPI(title="Economic HTTP decision transport", openapi_url=None)
+        bearer = HTTPBearer(auto_error=False)
+
+        def authenticate(
+            credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+        ) -> None:
+            if (
+                credentials is None or not 32 <= len(credentials.credentials) <= 128
+                or not credentials.credentials.isascii()
+                or not compare_digest(credentials.credentials, self.token)
+            ):
+                raise HTTPException(status_code=401, detail="entrant credential required")
+
+        @app.post("/ready", dependencies=[Depends(authenticate)])
+        def ready() -> dict[str, str]:
+            with self._lock:
+                if self._closed:
+                    raise HTTPException(410, detail="decision transport closed")
+                self._ready = True
+                self._lock.notify_all()
+            return {"status": "ready"}
+
+        @app.get("/window", dependencies=[Depends(authenticate)])
+        def window() -> Response:
+            with self._lock:
+                if self._closed:
+                    raise HTTPException(410, detail="decision transport closed")
+                if (
+                    self._pending is None or self._reply is not None
+                    or time.monotonic() >= self._deadline
+                ):
+                    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+                return Response(
+                    self._pending, media_type="application/json",
+                    headers={"Cache-Control": "no-store"},
+                )
+
+        @app.post("/decision", dependencies=[Depends(authenticate)], status_code=202)
+        async def submit(request: Request) -> dict[str, str]:
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > MAX_REPLY_BYTES:
+                    raise HTTPException(413, detail="decision exceeds byte budget")
+                body.extend(chunk)
+            try:
+                raw = bytes(body).decode("utf-8")
+                if len(raw) > MAX_REPLY_CHARS:
+                    raise ValueError
+                data = json.loads(raw, object_pairs_hook=_unique_object)
+                if (
+                    not isinstance(data, dict)
+                    or set(data) != {"protocol", "round", "observed_revision", "actions"}
+                    or type(data["round"]) is not int
+                    or type(data["observed_revision"]) is not int
+                    or not isinstance(data["protocol"], str)
+                    or not isinstance(data["actions"], list) or len(data["actions"]) > MAX_ACTIONS
+                ):
+                    raise ValueError
+                reply = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            except (UnicodeDecodeError, ValueError, TypeError):
+                raise HTTPException(400, detail="invalid decision") from None
+            with self._lock:
+                now = time.monotonic()
+                if self._closed:
+                    raise HTTPException(410, detail="decision transport closed")
+                if self._pending is None or now >= self._deadline:
+                    raise HTTPException(409, detail="no active decision window")
+                if (data["protocol"], data["round"], data["observed_revision"]) != (
+                    self._protocol, self._round, self._revision,
+                ):
+                    raise HTTPException(409, detail="stale or future decision window")
+                if self._reply is not None:
+                    if self._reply == reply:
+                        return {"status": "already_received"}
+                    raise HTTPException(409, detail="decision already received")
+                self._reply, self._reply_time = reply, now
+                self._lock.notify_all()
+            return {"status": "received"}
+
+        return app
+
+    def __enter__(self) -> Self:
+        if self._thread is not None:
+            raise RuntimeError("HTTP decision transport already entered")
+        started = time.perf_counter()
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._socket = listener
+        try:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(16)
+            self.url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            self._thread = threading.Thread(
+                target=self._server.run, kwargs={"sockets": [listener]},
+                daemon=True, name="mw-http-decision",
+            )
+            self._thread.start()
+            deadline = time.monotonic() + 5.0
+            while not self._server.started:
+                if not self._thread.is_alive() or time.monotonic() >= deadline:
+                    raise RuntimeError("HTTP decision service failed to start")
+                time.sleep(0.01)
+            self.startup_seconds = time.perf_counter() - started
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            self._pending = None
+            self._lock.notify_all()
+        self._server.should_exit = True
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=5.0)
+            if self._thread.is_alive():
+                self._server.force_exit = True
+                self._thread.join(timeout=1.0)
+        if self._socket is not None:
+            self._socket.close()
+        if self._thread is not None and self._thread.is_alive():
+            raise RuntimeError("HTTP decision service failed to stop")
+        self.url = None
+
+    def __call__(self, request: dict[str, Any]) -> str:
+        return self.decide_with_timeout(request, self.timeout_seconds)
+
+    def wait_ready(self, timeout_seconds: float = 30.0) -> None:
+        if (
+            isinstance(timeout_seconds, bool) or not math.isfinite(timeout_seconds)
+            or not 0 < timeout_seconds <= 300
+        ):
+            raise ValueError("invalid HTTP entrant readiness timeout")
+        deadline = time.monotonic() + timeout_seconds
+        with self._lock:
+            while not self._closed and not self._ready:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._closed = True
+                    raise HTTPReadyTimeout("HTTP entrant did not acknowledge readiness")
+                self._lock.wait(remaining)
+            if self._closed:
+                raise DecisionProcessError("HTTP decision transport closed")
+
+    def decide_with_timeout(self, request: dict[str, Any], timeout_seconds: float) -> str:
+        if (
+            isinstance(timeout_seconds, bool) or not math.isfinite(timeout_seconds)
+            or not 0 < timeout_seconds <= 3600
+        ):
+            raise ValueError("invalid HTTP decision deadline")
+        deadline = time.monotonic() + timeout_seconds
+        try:
+            payload = json.dumps(
+                request, ensure_ascii=False, separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+            number = request["round"]
+            revision = request["observation"]["market_revision"]
+            protocol = request["protocol"]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DecisionProcessError("invalid operator decision request") from exc
+        if (
+            len(payload) > MAX_REQUEST_BYTES or type(number) is not int
+            or type(revision) is not int or not isinstance(protocol, str)
+        ):
+            raise DecisionProcessError("invalid or oversized operator decision request")
+        with self._lock:
+            if self._closed or not self._ready or self.url is None or self._pending is not None:
+                raise DecisionProcessError("HTTP entrant is not available")
+            if number != self._round + 1:
+                raise DecisionProcessError("HTTP decision windows must be sequential")
+            self._round, self._revision, self._protocol = number, revision, protocol
+            self._pending, self._deadline = payload, deadline
+            self._reply, self._reply_time = None, None
+            try:
+                while not self._closed and self._reply is None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    self._lock.wait(remaining)
+                if self._reply is None or self._reply_time is None or self._reply_time > deadline:
+                    self._closed = True
+                    raise DecisionTimeout("HTTP entrant missed its decision deadline")
+                if self._closed:
+                    raise DecisionProcessError("HTTP decision transport closed")
+                return self._reply
+            finally:
+                self._pending = None
+                self._reply = None
+                self._reply_time = None

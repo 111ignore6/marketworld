@@ -25,7 +25,7 @@ jobs:
           $app = Join-Path $env:RUNNER_TEMP 'MarketWorld economic app'
           Expand-Archive -LiteralPath $archive -DestinationPath $app
           $output = Join-Path $env:RUNNER_TEMP 'MarketWorld economic acceptance'
-          & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $output --profile standard
+          & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $output --profile standard --entrant information-probe
           if ($LASTEXITCODE) { throw 'Economic world acceptance did not complete' }
           $historyOutput = Join-Path $env:RUNNER_TEMP 'MarketWorld history acceptance'
           & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $historyOutput --profile phase4 --history-mode traded-v1 --entrant equal-weight --liquidity-profile notional-v1

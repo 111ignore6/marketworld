@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import TemporaryDirectory
 from typing import Any, Final
 
+from marketworld.evaluation.economic_dimensions import economic_dimensions
 from marketworld.scenarios.baseline_matrix import MAX_PAIRED_SEEDS, SCENARIOS, STRATEGIES
 from marketworld.scenarios.batch import _agent_environment
 from marketworld.scenarios.economic_trial import (
@@ -306,6 +307,15 @@ def _validate_report(
         raise ValueError("trial history mode differs")
     if report.get("liquidity_profile", "legacy") != settings["liquidity_profile"]:
         raise ValueError("trial liquidity profile differs")
+    if report.get("public_information_http") is not None:
+        raise ValueError("uncommitted external information interface")
+    timing = report.get("timing")
+    if timing is not None and (
+        not isinstance(timing, dict) or timing.get("mode") != "fast-forward"
+        or timing.get("external_decision_enforced") is not True
+        or timing.get("decision_budget_seconds") != settings["decision_timeout_seconds"]
+    ):
+        raise ValueError("trial decision timing differs")
     if (report.get("terminal_compaction") is not None) != settings["compact_terminal_storage"]:
         raise ValueError("trial compaction setting differs")
     if report.get("status") != "completed" or report.get("recovery_verified") is not True:
@@ -576,6 +586,7 @@ def aggregate_matrix(plan: MatrixPlan, roots: Sequence[Path]) -> dict[str, Any]:
                      for trial_id in known)
     claimed_counts = Counter(evidence.get(trial_id, {"status": "missing"})["status"]
                              for trial_id in claimed)
+    contrasts = _contrast(plan, evidence)
     return {
         "report_version": 1, "plan_sha256": plan.digest, "history_mode": "reference",
         "scope": "independent paired evidence; no composite or ranking",
@@ -586,7 +597,11 @@ def aggregate_matrix(plan: MatrixPlan, roots: Sequence[Path]) -> dict[str, Any]:
         "trials": [{"trial_id": trial_id, "status": evidence.get(
             trial_id, {"status": "missing"},
         )["status"]} for trial_id in known],
-        "contrasts": _contrast(plan, evidence),
+        "contrasts": contrasts,
+        "dimensions": economic_dimensions(
+            plan.trials, evidence, claimed, contrasts,
+            scenarios=SCENARIOS, strategies=STRATEGIES, seeds_per_scenario=plan.paired_seed_count,
+        ),
     }
 
 

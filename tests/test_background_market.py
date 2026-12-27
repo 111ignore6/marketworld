@@ -229,3 +229,52 @@ def test_custom_legacy_genesis_rejects_oversubscribed_shares() -> None:
     assert len(build_roster(instruments, 1000, 42, listed_shares=shares)) == 1000
     assert len(build_roster(instruments, 1000, 42, liquidity_profile="notional-v1",
                             listed_shares=shares)) == 1000
+
+
+def test_grouped_prefetch_and_private_batch_lookup_preserve_durable_economic_trial(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    from contextlib import closing
+
+    from marketworld.participants.service import OpenOrderNotFoundError, RunManager
+    from marketworld.scenarios.economic_trial import cash_baseline, run_economic_trial
+    from marketworld.scenarios.economic_world import WorldConfig
+    from marketworld.storage.hybrid_recovery import _HybridReadStore
+    from marketworld.storage.hybrid_writer import _HybridWriteStore
+
+    def legacy_lookup(manager, run_id, candidates):
+        found = []
+        for principal, order_id in candidates:
+            try:
+                manager.own_order(principal, order_id)
+            except OpenOrderNotFoundError:
+                continue
+            found.append((principal, order_id))
+        return tuple(found)
+
+    cfg = WorldConfig(42, "supply_crisis", firms=5, background_traders=10)
+    kwargs = {"background_group_traders": 16, "maker_policy": "inventory-v1"}
+    candidate = run_economic_trial(cfg, tmp_path / "candidate", cash_baseline, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(_HybridWriteStore, "prefetch_absent_actions", lambda *_: None)
+        patch.setattr(RunManager, "_own_live_order_pairs", legacy_lookup)
+        legacy = run_economic_trial(cfg, tmp_path / "legacy", cash_baseline, **kwargs)
+    for key in ("state_fingerprint", "independent_metrics", "terminal_liquidation",
+                "public_projection_sha256", "background_submitted", "background_accepted",
+                "background_cancelled", "background_cancelled_accepted",
+                "background_rejected", "background_fills_on_actions"):
+        assert candidate[key] == legacy[key]
+    assert candidate["recovery_verified"] and legacy["recovery_verified"]
+
+    def actions(root):
+        with closing(_HybridReadStore(root / "market.sqlite3")) as store:
+            return [
+                {k: row[k] for k in (
+                    "event_type", "sequence", "tick", "participant_id", "action_id",
+                    "payload", "accepted", "response", "trades",
+                )}
+                for row in store.iter_timeline("economic-trial", include_trades=True)
+                if row["event_type"] in ("submit_order", "cancel_order")
+            ]
+
+    assert actions(tmp_path / "candidate") == actions(tmp_path / "legacy")

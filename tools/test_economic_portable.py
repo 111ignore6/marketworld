@@ -17,7 +17,8 @@ def main() -> None:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--profile", choices=("phase4", "standard"), default="standard")
     parser.add_argument("--history-mode", choices=("reference", "traded-v1"), default="reference")
-    parser.add_argument("--entrant", choices=("probe", "equal-weight"), default="probe")
+    parser.add_argument("--entrant", choices=("probe", "equal-weight", "information-probe"),
+                        default="probe")
     parser.add_argument("--liquidity-profile", choices=("legacy", "notional-v1"), default="legacy")
     args = parser.parse_args()
     if os.name != "nt":
@@ -25,9 +26,11 @@ def main() -> None:
     app = args.app.resolve(strict=True)
     output = args.output.resolve()
     runtime = app / "runtime/python.exe"
-    script_name = (
-        "economic_execution_probe.py" if args.entrant == "probe" else "economic_baseline.py"
-    )
+    script_name = {
+        "probe": "economic_execution_probe.py",
+        "equal-weight": "economic_baseline.py",
+        "information-probe": "economic_information_probe.py",
+    }[args.entrant]
     script = app / "entrants" / script_name
     output.mkdir(parents=True, exist_ok=False)
     env = dict(os.environ)
@@ -47,6 +50,7 @@ def main() -> None:
     if args.entrant == "equal-weight":
         argv += ["--strategy", "equal-weight", "--policy-seed", "123"]
     command = json.dumps(argv)
+    information_flags = ["--public-info-http"] if args.entrant == "information-probe" else []
     # Direct bundled module invocation gives JSON argv without CMD re-parsing.
     result = subprocess.run([
         str(runtime), "-IB", "-X", "utf8", "-m", "marketworld.scenarios.economic_trial",
@@ -58,6 +62,7 @@ def main() -> None:
         "--history-mode", args.history_mode,
         "--entrant-command", command, "--max-wall-seconds", "600",
         "--max-rss-mib", "1024", "--max-workspace-mib", "1024",
+        *information_flags,
     ], env=env, capture_output=True, text=True, encoding="utf-8", timeout=660)
     if result.returncode:
         # Print only structured operator failure fields; never arbitrary
@@ -81,6 +86,9 @@ def main() -> None:
     assert report["maker_policy"] == "inventory-v1" and report["range_codec"] == "zstd-9"
     assert report["history_mode"] == args.history_mode
     assert report["liquidity_profile"] == args.liquidity_profile
+    if args.entrant == "information-probe":
+        assert report["public_information_http"]["published_windows"] == 300
+        assert report["public_information_http"]["published_records"] > 1000
     assert report["entrant_actions"] > 0 and report["entrant_fills_on_actions"] > 0
     assert report["background_submitted"] > population
     storage = report["storage_profile"]
@@ -130,6 +138,7 @@ def main() -> None:
         "window_p95_ms", "window_p99_ms", "instrument_windows", "two_sided_instrument_windows",
         "resource_samples", "observed_resource_budget", "storage_profile", "terminal_compaction",
         "maker_policy", "range_codec", "history_mode", "traded_prehistory", "liquidity_profile",
+        "public_information_http", "timing",
         "recovery_verified",
     )}
     public["database_sha256"] = digest

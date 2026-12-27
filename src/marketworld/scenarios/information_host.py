@@ -1,0 +1,106 @@
+"""Scoped loopback public information server for an active economic trial."""
+
+from __future__ import annotations
+
+import socket
+import threading
+import time
+from collections.abc import Mapping, Sequence
+from secrets import token_urlsafe
+from typing import Any
+
+import uvicorn
+
+from marketworld.scenarios.economic_world import PublicWindow
+from marketworld.scenarios.information_api import create_information_app
+from marketworld.scenarios.public_catalog import (
+    PublicCompany,
+    PublicInformationCatalog,
+    TradedBar,
+)
+
+
+class InformationHost:
+    """A read-only server, bound to 127.0.0.1, never exposes the trading gateway."""
+
+    def __init__(
+        self, profiles: Sequence[PublicCompany], history: Sequence[PublicWindow],
+        traded_bars: Sequence[Mapping[str, Any]] | None = None,
+    ) -> None:
+        self.catalog = PublicInformationCatalog(profiles)
+        self.token = token_urlsafe(32)
+        bars: dict[int, list[TradedBar]] = {}
+        for row in traded_bars or ():
+            bar = TradedBar(**row)
+            bars.setdefault(bar.day, []).append(bar)
+        self._published = 0
+        self._head = 0
+        for public in history:
+            self._head = self.catalog.release(public, traded_bars=bars.pop(public.day, ()))
+            self._published += 1
+        if bars:
+            raise ValueError("unreleased predecessor bars")
+        self._server = uvicorn.Server(uvicorn.Config(
+            create_information_app(
+                self.catalog, participant_observation_token=self.token,
+            ),
+            host="127.0.0.1", port=0, lifespan="off", log_level="warning", access_log=False,
+        ))
+        self._socket: socket.socket | None = None
+        self._thread: threading.Thread | None = None
+        self.url: str | None = None
+
+    def __enter__(self) -> InformationHost:
+        if self._thread is not None:
+            raise RuntimeError("information service already entered")
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._socket = listener
+        try:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(16)
+            port = listener.getsockname()[1]
+            self.url = f"http://127.0.0.1:{port}/api/v1/economic-information"
+            self._thread = threading.Thread(
+                target=self._server.run, kwargs={"sockets": [listener]},
+                daemon=True, name="mw-public-information",
+            )
+            self._thread.start()
+            deadline = time.monotonic() + 5.0
+            while not self._server.started:
+                if not self._thread.is_alive() or time.monotonic() >= deadline:
+                    raise RuntimeError("loopback information service failed to start")
+                time.sleep(0.01)
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._server.should_exit = True
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=5.0)
+            if self._thread.is_alive():
+                self._server.force_exit = True
+                self._thread.join(timeout=1.0)
+        if self._socket is not None:
+            self._socket.close()
+        if self._thread is not None and self._thread.is_alive():
+            raise RuntimeError("loopback information service failed to stop")
+        self.url = None
+
+    def release(self, public: PublicWindow) -> dict[str, Any]:
+        if self.url is None or not self._server.started:
+            raise RuntimeError("information service is not active")
+        self._head = self.catalog.release(public)
+        self._published += 1
+        return {
+            "url": self.url, "observation_token": self.token,
+            "through": self._head,
+        }
+
+    def public_summary(self) -> dict[str, int]:
+        # Never retain the token or port in a report.
+        return {"published_windows": self._published, "published_records": self._head}

@@ -83,6 +83,19 @@ explicit; one matched pair gives a raw delta but no cross-seed summary. None of
 this constitutes a complete matrix certification until all planned trials
 have independently scored.
 
+The matrix additionally publishes five independent dimensions (never a weighted
+composite): absolute economic returns (marked and fully executable when defined),
+risk metrics, executable inventory coverage, operational reliability, and
+cross-scenario return robustness relative to Cash or Buy-and-Hold. Each metric
+retains its defined and missing counts; no score is assigned to failed or
+unselected arms. Cross-scenario robustness reports the mean and weakest of the
+five scenario-specific median paired return deltas, and the fraction of scenarios
+with positive median deltas, only when every committed seed pair in every
+scenario is defined. Otherwise these global quantities are null. Operational
+reliability separates the success fraction of claimed trials from coverage of
+the entire planned matrix. It does not establish real deadline fairness in
+fast-forward mode.
+
 Recovered-source real smoke acceptance: two 5-company/5-background trials,
 cash and equal-weight, one normal scenario seed, each completed 180 windows.
 Equal-weight submitted 589 accepted actions, cash none; aggregation independently

@@ -19,7 +19,6 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Side
 from marketworld.participants.service import (
-    OpenOrderNotFoundError,
     ParticipantPrincipal,
     RunManager,
 )
@@ -343,18 +342,20 @@ def execute_background_window(
             # The group writer stages timeline rows until the group commits.
             # Every pending cancellation is unique and belongs to that trader;
             # cancelling one cannot fill or remove a different live order.
-            pending = []
-            for trader in group:
-                principal = principals[trader.participant_id]
-                for slot in ("bid", "ask", "act"):
-                    previous = _order_id(trader, window - 1, slot)
-                    try:
-                        manager.own_order(principal, previous)
-                    except OpenOrderNotFoundError:
-                        continue
-                    pending.append((principal, previous))
+            candidates = tuple(
+                (principals[trader.participant_id], _order_id(trader, window - 1, slot))
+                for trader in group
+                for slot in ("bid", "ask", "act")
+            )
+            pending = manager._own_live_order_pairs(run_id, candidates)
             if pending:
                 with transaction():
+                    if group_traders > 1:
+                        assert isinstance(store, _HybridWriteStore)
+                        store.prefetch_absent_actions(run_id, tuple(
+                            (principal.participant_id, f"{previous}:cancel")
+                            for principal, previous in pending
+                        ))
                     for principal, previous in pending:
                         receipt = manager.cancel_order(principal, f"{previous}:cancel", previous)
                         cancelled += 1
@@ -364,6 +365,16 @@ def execute_background_window(
         subset = tuple(trader for trader in roster if (trader.role == "maker") == phase)
         for group in groups(subset):
             with transaction():
+                if group_traders > 1:
+                    assert isinstance(store, _HybridWriteStore)
+                    # IDs depend only on the roster/window, not order decisions.
+                    # Prove candidate absence against this same owned transaction;
+                    # the store still checks exact keys and expected append head.
+                    slots = ("bid", "ask") if phase else ("act",)
+                    store.prefetch_absent_actions(run_id, tuple(
+                        (trader.participant_id, _order_id(trader, window, slot))
+                        for trader in group for slot in slots
+                    ))
                 for trader in group:
                     principal = principals[trader.participant_id]
                     snapshot = run.snapshot(trader.symbol)

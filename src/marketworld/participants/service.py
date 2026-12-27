@@ -2,7 +2,7 @@
 
 import json
 import logging
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from json.encoder import encode_basestring_ascii
@@ -733,6 +733,30 @@ class RunManager:
                 current_tick=run.current_tick,
                 market_revision=run.market_revision,
             )
+
+    def _own_live_order_pairs(
+        self, run_id: str, candidates: Sequence[tuple[ParticipantPrincipal, str]],
+    ) -> tuple[tuple[ParticipantPrincipal, str], ...]:
+        """Bounded internal background lookup, preserving candidate order.
+
+        Each exact private lookup retains the observation-scope and owner
+        checks. One committed-head check per bounded read replaces repeated
+        checks per slot; no speculative cache or existence guess is returned.
+        """
+        if len(candidates) > 192:
+            raise ValueError("background lookup exceeds group bounds")
+        with self._lock:
+            run = self._run_for(run_id)
+            self._check_fresh(run)
+            found = []
+            for principal, order_id in candidates:
+                self._require_scope(principal, self.OBSERVATION_SCOPE)
+                if principal.run_id != run_id:
+                    raise AuthorizationError("background lookup run mismatch")
+                if run.own_order(principal.participant_id, order_id) is not None:
+                    found.append((principal, order_id))
+            self._check_fresh(run)
+            return tuple(found)
 
     def fills(
         self, principal: ParticipantPrincipal, sequence: int = 1,

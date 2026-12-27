@@ -129,3 +129,43 @@ def test_expected_head_check_precedes_action_idempotency(tmp_path: Path) -> None
         assert store.timeline_head_sequence("fenced") == previous + 1
     finally:
         store.close()
+
+
+def test_bounded_private_order_pairs_retain_owner_scope_and_freshness(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from marketworld.participants.service import AuthorizationError
+
+    first = SQLiteStore(tmp_path / "market.sqlite3")
+    second = None
+    try:
+        leader = RunManager(first)
+        leader.create_run(config())
+        buyer_token = leader.register_participant("fenced", "buyer", cash_minor=1000)
+        other_token = leader.register_participant("fenced", "other", cash_minor=1000)
+        leader.start_run("fenced")
+        buyer = leader.authenticate("fenced", buyer_token)
+        other = leader.authenticate("fenced", other_token)
+        assert leader.submit_order(buyer, "a", "bid-a", "ACME", Side.BUY, 100, 1).accepted
+        assert leader.submit_order(buyer, "b", "bid-b", "ACME", Side.BUY, 100, 1).accepted
+        assert leader._own_live_order_pairs("fenced", (
+            (other, "bid-a"), (buyer, "bid-b"), (buyer, "missing"), (buyer, "bid-a"),
+        )) == ((buyer, "bid-b"), (buyer, "bid-a"))
+        with pytest.raises(AuthorizationError, match="required scope"):
+            leader._own_live_order_pairs("fenced", (
+                (replace(buyer, scopes=frozenset()), "bid-a"),
+            ))
+        with pytest.raises(AuthorizationError, match="run mismatch"):
+            leader._own_live_order_pairs("fenced", ((replace(buyer, run_id="other"), "bid-a"),))
+        with pytest.raises(ValueError, match="group bounds"):
+            leader._own_live_order_pairs("fenced", ((buyer, "bid-a"),) * 193)
+        second = SQLiteStore(first.path)
+        stale = RunManager(second)
+        stale_buyer = stale.authenticate("fenced", buyer_token)
+        assert leader.cancel_order(buyer, "cancel", "bid-a").accepted
+        with pytest.raises(StaleRunError, match="stale timeline head"):
+            stale._own_live_order_pairs("fenced", ((stale_buyer, "bid-a"),))
+    finally:
+        if second is not None:
+            second.close()
+        first.close()
