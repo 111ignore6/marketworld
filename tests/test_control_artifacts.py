@@ -205,3 +205,89 @@ def test_artifacts_of_terminal_runs_remain_readable(
 
     assert registry.get(run_id).state is RunState.COMPLETED
     assert manager.verify(run_id) == []
+
+
+def test_economic_active_artifacts_defer_live_and_disappearing_files(
+    registry: RunRegistry, manager: ArtifactManager, monkeypatch,
+) -> None:
+    import marketworld.control.artifacts as module
+
+    record = registry.create(request_id="economic-active", config={"kind": "economic-v1"})
+    workspace = Path(record.workspace)
+    world = workspace / "world"
+    world.mkdir()
+    for name in ("market.sqlite3", "market.sqlite3-journal", "public-market-tape.jsonl",
+                 "world-config.json", "vanishing.json", "private-network-ledger.jsonl"):
+        (world / name).write_bytes(b"fixture")
+    (workspace / "operator-session.private.json").write_text("credential", encoding="utf-8")
+    registry.transition(record.run_id, "start")
+    original = module._sha256_of
+
+    def disappear(path):
+        if path.name == "vanishing.json":
+            path.unlink()
+            raise FileNotFoundError("transient")
+        return original(path)
+
+    monkeypatch.setattr(module, "_sha256_of", disappear)
+    manifest = manager.collect(record.run_id)
+    assert manifest["snapshot_scope"] == "active-stable-files-only"
+    assert manifest["deferred_artifact_count"] == 4
+    assert {item["path"] for item in manifest["artifacts"]} == {"world/world-config.json"}
+    assert manager.verify(record.run_id) == [
+        "active diagnostic manifest requires terminal recollection",
+    ]
+    for name in ("market.sqlite3", "market.sqlite3-journal", "private-network-ledger.jsonl"):
+        with pytest.raises(ArtifactNotFound):
+            manager.open_artifact(record.run_id, f"world/{name}")
+    registry.transition(record.run_id, "complete")
+    monkeypatch.setattr(module, "_sha256_of", original)
+    final = manager.collect(record.run_id)
+    assert "snapshot_scope" not in final and manager.verify(record.run_id) == []
+    assert "world/market.sqlite3" in {entry["path"] for entry in final["artifacts"]}
+    assert "world/private-network-ledger.jsonl" not in {
+        entry["path"] for entry in final["artifacts"]
+    }
+
+
+def test_economic_active_artifacts_do_not_hide_access_denied(
+    registry: RunRegistry, manager: ArtifactManager, monkeypatch,
+) -> None:
+    import marketworld.control.artifacts as module
+
+    record = registry.create(request_id="economic-denied", config={"kind": "economic-v1"})
+    workspace = Path(record.workspace)
+    (workspace / "stable.json").write_text("{}", encoding="utf-8")
+    registry.transition(record.run_id, "start")
+
+    def denied(_path):
+        raise PermissionError("persistent access denied")
+
+    monkeypatch.setattr(module, "_sha256_of", denied)
+    with pytest.raises(ArtifactError, match="could not be read"):
+        manager.collect(record.run_id)
+
+
+
+def test_economic_active_windows_sharing_violation_is_deferred(
+    registry: RunRegistry, manager: ArtifactManager, monkeypatch,
+) -> None:
+    import marketworld.control.artifacts as module
+
+    record = registry.create(request_id="economic-sharing", config={"kind": "economic-v1"})
+    workspace = Path(record.workspace)
+    (workspace / "publishing.json").write_text("{}", encoding="utf-8")
+    registry.transition(record.run_id, "start")
+
+    def busy(_path):
+        error = PermissionError("sharing violation")
+        error.winerror = 32
+        raise error
+
+    monkeypatch.setattr(module, "_sha256_of", busy)
+    manifest = manager.collect(record.run_id)
+    assert manifest["deferred_artifact_count"] == 1
+    assert manifest["artifacts"] == []
+    registry.transition(record.run_id, "complete")
+    with pytest.raises(ArtifactError, match="could not be read"):
+        manager.collect(record.run_id)

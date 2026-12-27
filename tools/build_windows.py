@@ -82,6 +82,14 @@ def build(output: Path, offline: bool) -> None:
             scenario = "thirty-sessions-15m-v1.json"
             archive.write(ROOT / "scenarios" / scenario, scenario)
             archive.write(ROOT / "examples/decision_client.py", "decision_client.py")
+            archive.write(ROOT / "tools/portable_economic.py", "portable_economic.py")
+            archive.writestr(
+                "EconomicStart.cmd",
+                '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
+                '"%~dp0runtime\\python.exe" -IB -X utf8 "%~dp0portable_economic.py" %*\r\n'
+                'set "rc=%errorlevel%"\r\n'
+                'if "%~1"=="" pause\r\nexit /b %rc%\r\n',
+            )
             archive.write(ROOT / "tools/portable_batch.py", "portable_batch.py")
             archive.writestr(
                 "Batch.cmd",

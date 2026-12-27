@@ -138,6 +138,25 @@ Use `control.cmd --root ... serve --supervise` to select a different root.
 The root lock prevents a second CLI scheduling owner from dispatching the
 same queue. Entrant commands must be operator-trusted.
 
+## 一键启动真实经济世界（独立参赛者）
+
+双击 `EconomicStart.cmd`：20 家企业、100 名背景交易者、120 天连续历史，
+30 天正式交易，180 次决策。使用便携包内置可信外部参赛者，自动保存到
+`%LOCALAPPDATA%\MarketWorld\Economic\<新的随机目录>`，无需编辑 JSON 命令或安装 Python。
+默认是 v1 快速运行，不是真实一小时也不是真实 LLM 参赛排名。
+必须看到“完成并通过独立恢复”才算成功；请勿将私有实验目录公开给参赛者。
+
+PowerShell 可显式选择新目录、v2 企业结算或真实一小时：
+
+```powershell
+.\EconomicStart.cmd --network --output "$data\world-v2-01"
+.\EconomicStart.cmd --real-hour --output "$data\world-hour-01"
+```
+
+真实一小时模式每5秒更新行情、每20秒参赛决策，回放还需要额外时间。
+`--network --real-hour` 组合保留独立的验证边界。退出或失败的实验不计为有效评分；
+保留 `report.json`、`failure.json`（若存在）以供检查。
+
 ## Economic world engineering profiles (development candidate)
 
 The new `economic.cmd` entry point runs the economic-world v1 fast-forward

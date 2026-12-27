@@ -76,3 +76,16 @@ Intraday evaluation includes explicit market (720) and decision (180)
 window counts and a checked public tape digest, including when explicitly
 combined with network-v2. The original six-window result omits these
 intraday-only fields. See [intraday mode](economic-intraday-v1.md).
+
+## Live artifact collection
+
+An active economic worker owns a mutable SQLite database, sidecars and live
+quote tape. Collecting the active workspace returns a diagnostic
+`snapshot_scope: active-stable-files-only` manifest with a count of deferred
+mutable/vanishing/temporarily locked entries. It is not terminal score
+evidence. Active mutable files cannot be downloaded as stable artifacts;
+poll the dedicated market feed or resource API instead. Persistent access
+errors still fail collection. Once the worker stops, recollect the terminal
+workspace and verify its complete manifest; missing, changed or unreadable
+terminal files are never waived. Private handoff and raw network truth remain
+excluded in both states.

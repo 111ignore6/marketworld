@@ -453,3 +453,31 @@ The next seven-way exact inventory preserves every test and the same
 110s deadline, isolates that real worker on a fresh runner, and records
 bounded sanitized failure evidence. A fresh-run pass is not a guarantee
 of insensitivity to host contention; native full coverage remains required.
+
+### Unified source extreme accepted, extended million deadline failed
+
+The [native integrated 360-window extreme](https://github.com/111ignore6/marketworld/actions/runs/52118858767)
+completed 637,253 actual actions, all strict recovery and checkpoint gates,
+in 364.723s. DB remained 38,252,544 B, peak workspace 453,902,590 B and
+RSS 210,870,272 B. Sealing/independent replay was 187.383s.
+[Verified evidence](economic-combined-extreme-integrated-2026-12-27.json).
+The previous 512s result is a different hosted runner/time; not a controlled
+speed comparison.
+
+The separate [600-window million-action experiment](https://github.com/111ignore6/marketworld/actions/runs/52117773458)
+failed its fixed budget; the 960s outer guard killed the unfinished recovery.
+The last log reports 600 consecutive completed matching windows; SQLite
+read-only quick_check passed, sealed prefix and committed head were both
+1,088,918, hot submit/cancel rows zero, DB 64,544,768 B. This sequence count
+includes non-action events and is not proof of one million actions. There
+was no completed independently verified report or score.
+[Failure evidence](economic-extended-million-timeout-2026-12-27.json).
+Retain unchanged 900s inner/960s outer/1GiB bounds; subsequent efforts must
+reduce genuine verified recovery cost rather than skip checks.
+
+The next native scope at da4582 failed active economic artifact collection
+during the actual typed ControlServer session (previous scoped build had
+passed); the new stable-file diagnostic active manifest addresses races
+with mutable SQLite/temporary files while terminal collection remains strict.
+New package acceptance must exercise the actual EconomicStart.cmd
+standalone quickstart in addition to the existing scoped gates.

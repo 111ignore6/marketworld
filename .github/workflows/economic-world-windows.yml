@@ -42,6 +42,9 @@ jobs:
           $networkControlOutput = Join-Path $env:RUNNER_TEMP 'MarketWorld network control acceptance'
           & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_control_portable.py --app $app --output $networkControlOutput --network-accounting
           if ($LASTEXITCODE) { throw 'Typed network accounting host acceptance failed' }
+          $quickOutput = Join-Path $env:RUNNER_TEMP 'MarketWorld quickstart acceptance'
+          & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_quickstart_portable.py --app $app --output $quickOutput
+          if ($LASTEXITCODE) { throw 'EconomicStart quickstart acceptance failed' }
           $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -LiteralPath "$archive.sha256" -Value "$hash  MarketWorld.zip" -Encoding ascii
       - name: Retain public acceptance summary
@@ -55,6 +58,7 @@ jobs:
             ${{ runner.temp }}/MarketWorld economic control acceptance/acceptance.json
             ${{ runner.temp }}/MarketWorld network acceptance/acceptance.json
             ${{ runner.temp }}/MarketWorld network control acceptance/acceptance.json
+            ${{ runner.temp }}/MarketWorld quickstart acceptance/acceptance.json
           if-no-files-found: error
           retention-days: 7
       - name: Retain exact tested economic Windows package

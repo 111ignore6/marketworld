@@ -345,9 +345,15 @@ def main():
             require(api(route + "/actions", {"action": "pause"})[0] == 409,
                     "pause accepted for deadline-sensitive economic worker")
             code, _, manifest = api(route + "/artifacts", {})
-            require(code == 201, "active artifact collection failed")
+            require(code == 201, f"active artifact collection failed (HTTP {code})")
             require(all(item["path"] != SESSION_NAME for item in manifest["artifacts"]),
                     "active handoff enumerated")
+            require(manifest.get("snapshot_scope") == "active-stable-files-only",
+                    "active manifest must be explicitly diagnostic")
+            require(
+                all(not item["path"].startswith("world/market.sqlite3")
+                    for item in manifest["artifacts"]), "live SQLite exposed as stable artifact",
+            )
             require(api(route + "/artifacts/" + SESSION_NAME)[0] == 404,
                     "active handoff downloadable")
             if args.network_accounting:
