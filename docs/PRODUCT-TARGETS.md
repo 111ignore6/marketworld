@@ -494,3 +494,19 @@ polling test retained the 110s guard and passed. [Evidence index](economic-unifi
 The separate economic-world packaged scope still failed at active manifest
 collection; the subsequent package build must revalidate the fix. Full
 regression is not equivalent to every operational acceptance gate.
+
+### Native verified-count fusion paired on actual sealed market evidence
+
+The [native ABBA paired restore/count run](https://github.com/111ignore6/marketworld/actions/runs/52119637265)
+created one actual 100/1000, 120-window sealed running prefix with 204,755
+durable submit/cancel operations, 204,629 accepted and 39,750 fills. Four
+independent read-only arms reference/fused/fused/reference all passed exact
+source, state, actor counts, head sequence, sample count and live comparison.
+Median restore plus count wall 19.546s → 15.577s (-20.3%), CPU
+19.453s → 15.523s, count component 3.884s → 0.000297s. Sampled peak RSS
+approximately 109MB in both. All four arms reused the exact same raw source
+SHA256 and full independent catalog/hash/locator/state recovery. No formal
+score for the running prefix and no complete million-run claim.
+[Public evidence](economic-native-verified-count-pair-2026-12-27.json).
+Opt-in fusion is used in the separate fixed 600-window retry, with atomic
+intermediate phase and actual-count diagnostics and unchanged final gates.
