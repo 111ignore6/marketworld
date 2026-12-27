@@ -1,0 +1,35 @@
+name: Native Windows bounded larger background transaction pair
+
+on:
+  push:
+    branches: ["experiment/windows-background-groups"]
+
+permissions:
+  contents: read
+
+jobs:
+  native-pair:
+    if: github.ref == 'refs/heads/experiment/windows-background-groups'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install pinned diagnostic wheel
+        run: python -m pip install ".[dev]" "zstandard==0.26.0"
+      - name: Check explicit group bounds and atomic rollback
+        run: python -m pytest -q tests/test_background_market.py -k large_background
+      - name: Attempt both bounded original-scale arms
+        if: always()
+        run: python tools/windows_background_group_pair.py --output "${{ runner.temp }}/background-group-public"
+      - name: Retain only aggregate diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-background-groups-${{ github.sha }}
+          path: ${{ runner.temp }}/background-group-public/summary.json
+          if-no-files-found: warn
+          retention-days: 7

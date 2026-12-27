@@ -278,3 +278,102 @@ def test_grouped_prefetch_and_private_batch_lookup_preserve_durable_economic_tri
             ]
 
     assert actions(tmp_path / "candidate") == actions(tmp_path / "legacy")
+
+
+def test_large_background_transactions_need_explicit_opt_in() -> None:
+    # Validation is before accessing manager, so no exchange is needed.
+    for group, experimental in ((128, False), (256, False), (257, True), (True, True)):
+        with pytest.raises(ValueError, match="batch size"):
+            execute_background_window(
+                None, "run", (), {}, {}, 42, 1, group_traders=group,
+                experimental_large_groups=experimental,
+            )
+
+
+def test_large_background_transaction_failure_rolls_back_entire_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import closing, contextmanager
+
+    from marketworld.participants.service import RunManager
+    from marketworld.runs.state_stream import stream_state_fingerprint
+    from marketworld.storage.hybrid_recovery import _HybridReadStore
+    from marketworld.storage.hybrid_writer import _HybridWriteStore
+
+    instruments = specs(10)
+    roster = build_roster(instruments, 1000, 42)
+    path = tmp_path / "group-rollback.sqlite3"
+    manifest = InitManifest.model_validate({
+        "run_id": "market", "seed": 42, "duration_ticks": 4, "fee_bps": 5,
+        "equity_sample_interval_ticks": 1,
+        "instruments": [
+            {"instrument_id": spec.instrument_id, "name": spec.name,
+             "initial_price_ticks": 1000} for spec in instruments
+        ],
+        "participants": [item.participant().model_dump() for item in roster],
+    })
+    initialized = initialize_v10(path, manifest, engine="v14-lab")
+    tokens = initialized["participant_tokens"]
+    reference = {spec.instrument_id: 1000 for spec in instruments}
+    prior = {}
+    flushed_sizes = []
+    attempted_size = 0
+
+    class InjectedFailure(RuntimeError):
+        pass
+
+    with open_hybrid_manager(
+        path, checkpoint_layout=RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    ) as manager:
+        store = manager._store
+        assert isinstance(store, _HybridWriteStore)
+        assert store._connection.execute("PRAGMA synchronous").fetchone()[0] == 2
+        principals = {t.participant_id: manager.authenticate("market", tokens[t.participant_id])
+                      for t in roster}
+        manager.advance_run("market", 1)
+        original_group = store.action_group
+        original_flush = store._flush_group_actions
+
+        @contextmanager
+        def record_previous_commit():
+            prior["head"] = tuple(store._connection.execute(
+                "SELECT head_sequence,head_hash FROM runs WHERE run_id='market'",
+            ).fetchone())
+            prior["state"] = stream_state_fingerprint(manager.get_run("market"))
+            prior["actions"] = store._connection.execute(
+                "SELECT COUNT(*) FROM timeline WHERE event_type IN ('submit_order','cancel_order')",
+            ).fetchone()[0]
+            with original_group():
+                yield
+
+        def fail_large_flush():
+            nonlocal attempted_size
+            attempted_size = len(store._group_timeline_rows)
+            original_flush()
+            flushed_sizes.append(attempted_size)
+            if attempted_size > 128 and len(flushed_sizes) > 1:
+                # SQLite has staged actual timeline and trade rows, but no
+                # durable commit occurred. The complete transaction must roll back.
+                raise InjectedFailure
+
+        monkeypatch.setattr(store, "action_group", record_previous_commit)
+        monkeypatch.setattr(store, "_flush_group_actions", fail_large_flush)
+        with pytest.raises(InjectedFailure):
+            execute_background_window(
+                manager, "market", roster, principals, reference, 42, 1,
+                group_traders=256, experimental_large_groups=True,
+                maker_policy="inventory-v1",
+            )
+        # The speculative manager must not be reused after an aborted group.
+    assert 128 < attempted_size <= 256
+    assert len(flushed_sizes) >= 2  # Earlier maker transaction was actually committed.
+    assert prior["actions"] > 0
+    with closing(_HybridReadStore(path)) as recovered:
+        assert recovered.verify_hash_chain("market")
+        assert tuple(recovered._connection.execute(
+            "SELECT head_sequence,head_hash FROM runs WHERE run_id='market'",
+        ).fetchone()) == prior["head"]
+        assert recovered._connection.execute(
+            "SELECT COUNT(*) FROM timeline WHERE event_type IN ('submit_order','cancel_order')",
+        ).fetchone()[0] == prior["actions"]
+        assert stream_state_fingerprint(RunManager(recovered).get_run("market")) == prior["state"]
