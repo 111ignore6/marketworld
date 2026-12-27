@@ -298,3 +298,17 @@ dominated. The candidate's wall guard was unchanged. Treat fewer full
 durability sync calls through bounded larger background groups as a separate
 experiment, not weaker durability or a modified prior experiment. [Raw public
 screen summary](economic-equity-history-native-screen-2026-12-27.json).
+
+### Original standard one-hour real-time schedule accepted
+
+The pinned [actual Windows run 52106821217](https://github.com/111ignore6/marketworld/actions/runs/52106821217)
+completed the original 20/100 world, 180 formal decision windows every 20
+seconds, and external 10-second decision deadlines. Actual schedule observed
+3600.000s, 180/180 completed, maximum start lag 0.016s, actual scheduled wait
+3582.275s. Actual durable actions 36,467; entrant accepted/fills 179;
+independent recovery verified. Whole wall 3611.119s included terminal work
+and independent replay (10.063s). Database 2,236,416 B, sampled peak workspace
+25,322,931 B, RSS 73,797,632 B. [Retained public evidence](economic-paced-standard-windows-2026-12-27.json).
+This uses source 78d4452 and the original 180-window reference-history external
+information probe, not the later continuous five-second mode or final model
+holdout certification. Real 720-window paced validation remains separate.
