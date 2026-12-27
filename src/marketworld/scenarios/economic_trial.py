@@ -240,16 +240,24 @@ def _replay(
     liquidity_profile: LiquidityProfile = "legacy",
     *, history_mode: HistoryMode = "reference",
     expected_history: Mapping[str, Any] | None = None,
+    verified_count_fusion: bool = False,
 ) -> tuple[str, dict[str, Any] | None, str | None, dict[str, Any]]:
+    if verified_count_fusion and expected_actions is None:
+        raise ValueError("verified count fusion requires expected action counts")
     offset = HISTORY_TICKS if history_mode == HISTORY_MODE else 0
     if offset and expected_history is None:
         raise ValueError("continuous trial lacks committed prehistory evidence")
     with closing(_HybridReadStore(db)) as store:
         if store._connection.execute("PRAGMA user_version").fetchone()[0] != 14:
             raise ValueError("economic world must use V14")
+        expected = _init_manifest(world, maker_depth_multiplier, liquidity_profile, history_mode)
+        if verified_count_fusion:
+            store.arm_verified_action_counts(
+                RUN_ID, frozenset(item.participant_id for item in expected.participants),
+                ENTRANT, formal_tick_offset=offset,
+            )
         manager = RunManager(store)
         run = manager.get_run(RUN_ID)
-        expected = _init_manifest(world, maker_depth_multiplier, liquidity_profile, history_mode)
         if (
             run.config.seed != expected.seed
             or run.config.instruments != _specs(world, history_mode)
@@ -277,38 +285,61 @@ def _replay(
                 "background_rejected": 0, "background_fills_on_actions": 0,
                 "entrant_actions": 0, "entrant_accepted": 0, "entrant_fills_on_actions": 0,
             }
-            for record in store.iter_timeline(RUN_ID, include_trades=True):
-                event_type = record["event_type"]
-                if event_type not in ("submit_order", "cancel_order"):
-                    continue
-                action_tick = record["tick"]
-                if type(action_tick) is not int:
-                    raise ValueError("invalid action evidence tick")
-                if offset and action_tick <= offset:
-                    # The separately audited historical action counts are not
-                    # part of formal entrant performance or formal background counts.
-                    if record["participant_id"] == ENTRANT:
-                        raise ValueError("entrant action exists in preformal history")
-                    continue
-                accepted = record["accepted"] is True
-                trades = record.get("trades")
-                if not isinstance(trades, (tuple, list)):
-                    raise ValueError("economic action is missing its trade evidence")
-                if record["participant_id"] == ENTRANT:
-                    observed["entrant_actions"] += 1
-                    observed["entrant_accepted"] += int(accepted)
-                    observed["entrant_fills_on_actions"] += len(trades)
-                elif record["participant_id"] in by_id:
-                    if event_type == "submit_order":
-                        observed["background_submitted"] += 1
-                        observed["background_accepted"] += int(accepted)
+            if verified_count_fusion:
+                # These counts were admitted by the complete independent
+                # chain/locator audit of this read-only snapshot. Genesis and
+                # state/journal/score validation still run on the same evidence.
+                by_actor = store.take_verified_action_counts(RUN_ID)
+                if set(by_actor) != set(by_id):
+                    raise ValueError("verified action count roster differs from genesis")
+                for pid, count in by_actor.items():
+                    if pid == ENTRANT:
+                        observed["entrant_actions"] += count.submitted + count.cancelled
+                        observed["entrant_accepted"] += count.accepted + count.cancelled_accepted
+                        observed["entrant_fills_on_actions"] += count.fills
                     else:
-                        observed["background_cancelled"] += 1
-                        observed["background_cancelled_accepted"] += int(accepted)
-                    observed["background_rejected"] += int(not accepted)
-                    observed["background_fills_on_actions"] += len(trades)
-                else:
-                    raise ValueError("economic action participant is not in genesis")
+                        observed["background_submitted"] += count.submitted
+                        observed["background_accepted"] += count.accepted
+                        observed["background_cancelled"] += count.cancelled
+                        observed["background_cancelled_accepted"] += count.cancelled_accepted
+                        observed["background_rejected"] += (
+                            count.submitted + count.cancelled
+                            - count.accepted - count.cancelled_accepted
+                        )
+                        observed["background_fills_on_actions"] += count.fills
+            else:
+                for record in store.iter_timeline(RUN_ID, include_trades=True):
+                    event_type = record["event_type"]
+                    if event_type not in ("submit_order", "cancel_order"):
+                        continue
+                    action_tick = record["tick"]
+                    if type(action_tick) is not int:
+                        raise ValueError("invalid action evidence tick")
+                    if offset and action_tick <= offset:
+                        # The separately audited historical action counts are not
+                        # part of formal entrant performance or formal background counts.
+                        if record["participant_id"] == ENTRANT:
+                            raise ValueError("entrant action exists in preformal history")
+                        continue
+                    accepted = record["accepted"] is True
+                    trades = record.get("trades")
+                    if not isinstance(trades, (tuple, list)):
+                        raise ValueError("economic action is missing its trade evidence")
+                    if record["participant_id"] == ENTRANT:
+                        observed["entrant_actions"] += 1
+                        observed["entrant_accepted"] += int(accepted)
+                        observed["entrant_fills_on_actions"] += len(trades)
+                    elif record["participant_id"] in by_id:
+                        if event_type == "submit_order":
+                            observed["background_submitted"] += 1
+                            observed["background_accepted"] += int(accepted)
+                        else:
+                            observed["background_cancelled"] += 1
+                            observed["background_cancelled_accepted"] += int(accepted)
+                        observed["background_rejected"] += int(not accepted)
+                        observed["background_fills_on_actions"] += len(trades)
+                    else:
+                        raise ValueError("economic action participant is not in genesis")
             if any(observed[key] != expected_actions[key] for key in observed):
                 raise ValueError("live action counts differ from durable replay evidence")
         result = _score(manager, offset)
@@ -342,8 +373,11 @@ def run_economic_trial(
     http_ready_timeout: float = 30.0,
     checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     experimental_large_background_groups: bool = False,
+    experimental_verified_count_fusion: bool = False,
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
+    if type(experimental_verified_count_fusion) is not bool:
+        raise ValueError("invalid verified count fusion experiment option")
     if type(experimental_large_background_groups) is not bool or (
         type(background_group_traders) is not int
         or not 1 <= background_group_traders <= (
@@ -782,6 +816,7 @@ def run_economic_trial(
                     db, world, maker_depth_multiplier, totals, liquidity_profile,
                     history_mode=history_mode,
                     expected_history=history_report if formal_tick_offset else None,
+                    verified_count_fusion=experimental_verified_count_fusion,
                 ) != (fingerprint, scores, evaluation_error, liquidation):
                     raise RuntimeError("economic trial independent replay differs")
                 if formal_tick_offset:
@@ -861,6 +896,8 @@ def run_economic_trial(
                 "experimental_large_background_groups": True,
                 "experimental_durability": {"synchronous": "FULL", "journal_mode": "delete"},
             } if experimental_large_background_groups else {}),
+            **({"experimental_verified_count_fusion": True}
+               if experimental_verified_count_fusion else {}),
             "evaluation_error": evaluation_error, "terminal_liquidation": liquidation,
             "database_bytes": db.stat().st_size,
             "storage_profile": storage,

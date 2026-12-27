@@ -1,0 +1,35 @@
+name: Windows paired independently verified action-count fusion
+on:
+  push:
+    branches: ["experiment/windows-verified-count-pair"]
+permissions:
+  contents: read
+jobs:
+  count-pair:
+    if: github.ref == 'refs/heads/experiment/windows-verified-count-pair'
+    runs-on: windows-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact source and pinned codec
+        run: python -m pip install ".[dev,storage-next]" "zstandard==0.26.0"
+      - name: Verify equivalent audited counts and failure boundaries
+        run: python -m pytest -q tests/test_verified_action_count_fusion.py tests/test_continuous_history.py tests/test_equity_history_lab.py tests/test_windows_verified_count_pair.py
+      - name: Generate native real sealed fixture and run ABBA read-only pair
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'MarketWorld verified count pair'
+          python tools/windows_verified_count_pair.py --output $output
+          if ($LASTEXITCODE) { throw 'Actual bounded fixture or verified count parity failed' }
+      - name: Retain aggregate native evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-verified-count-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/MarketWorld verified count pair/summary.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -224,3 +224,22 @@ def test_history_audit_rejects_entrant_action_even_if_unfilled(tmp_path):
         ).accepted
         with pytest.raises(ValueError, match="entrant prehistory action"):
             audit_continuous_prefix(manager._store, manifest, ENTRANT, replay=False)
+
+
+def test_continuous_verified_count_fusion_preserves_exact_formal_result(continuous_real):
+    config, root, report, _ = continuous_real
+    db = root / "market.sqlite3"
+    before = sha256(db.read_bytes()).hexdigest()
+    kwargs = {
+        "history_mode": HISTORY_MODE,
+        "expected_history": report["traded_prehistory"],
+    }
+    old = _replay(db, generate_world(config), 1, report, **kwargs)
+    new = _replay(db, generate_world(config), 1, report, verified_count_fusion=True, **kwargs)
+    assert old == new == (
+        report["state_fingerprint"], report["independent_metrics"],
+        report["evaluation_error"], report["terminal_liquidation"],
+    )
+    assert report["traded_prehistory"]["actions"] > 0
+    assert report["entrant_actions"] == 3
+    assert sha256(db.read_bytes()).hexdigest() == before
