@@ -33,6 +33,8 @@ jobs:
           $matrixOutput = Join-Path $env:RUNNER_TEMP 'MarketWorld matrix acceptance'
           & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_matrix_portable.py --app $app --output $matrixOutput
           if ($LASTEXITCODE) { throw 'Bounded matrix acceptance did not complete' }
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$archive.sha256" -Value "$hash  MarketWorld.zip" -Encoding ascii
       - name: Retain public acceptance summary
         uses: actions/upload-artifact@v4
         with:
@@ -41,5 +43,14 @@ jobs:
             ${{ runner.temp }}/MarketWorld economic acceptance/acceptance.json
             ${{ runner.temp }}/MarketWorld history acceptance/acceptance.json
             ${{ runner.temp }}/MarketWorld matrix acceptance/acceptance.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain exact tested economic Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: economic-world-portable-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld.zip
+            ${{ runner.temp }}/MarketWorld.zip.sha256
           if-no-files-found: error
           retention-days: 7
