@@ -23,6 +23,7 @@ from marketworld.evaluation.metrics import EvaluationResult
 from marketworld.scenarios.background_market import (
     DEFAULT_BACKGROUND_ROLE_ALLOCATION,
     DEFAULT_MAKER_QUOTE_ANCHOR,
+    DEFAULT_WILLINGNESS_POLICY,
 )
 from marketworld.scenarios.economic_world import Scenario, WorldConfig, generate_world
 from marketworld.scenarios.financial_statements import (
@@ -514,6 +515,12 @@ def economic_market(
         raise InvalidRequest("public market tape unavailable or invalid") from exc
 
 
+def _reject_research_report(report: dict[str, Any]) -> None:
+    """Fail before replay or score reconstruction for noncompetitive experiment evidence."""
+    if report.get("research_only") is True or report.get("score_eligible") is False:
+        raise ValueError("research-only trial evidence is not a typed control result")
+
+
 def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
     """Replay the typed world; generic full-curve scoring is not substituted."""
     from marketworld.scenarios.economic_trial import _canonical, _replay
@@ -531,6 +538,7 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
             raise ValueError("report exceeds budget")
         report_hash = sha256(raw).hexdigest()
         report = json.loads(raw)
+        _reject_research_report(report)
         if "experimental_terminal_copy_seal" in report or "terminal_copy_seal" in report:
             raise ValueError("standalone terminal copy evidence is not a typed control result")
         config_path = artifacts.open_artifact(run_id, "world/world-config.json")
@@ -574,6 +582,8 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
             != DEFAULT_MAKER_QUOTE_ANCHOR
             or report.get("background_role_allocation_policy", DEFAULT_BACKGROUND_ROLE_ALLOCATION)
             != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+            or report.get("willingness_policy", DEFAULT_WILLINGNESS_POLICY)
+            != DEFAULT_WILLINGNESS_POLICY
             or report["maker_depth_multiplier"] != settings.maker_depth_multiplier
             or type(report.get("background_group_traders")) is not int
             or report["background_group_traders"] != settings.background_group_traders

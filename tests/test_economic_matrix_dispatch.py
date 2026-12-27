@@ -351,6 +351,7 @@ def test_matrix_rejects_uncommitted_storage_flags_even_with_rehashed_report(tmp_
 @pytest.mark.parametrize(("field", "candidate", "baseline"), [
     ("maker_quote_anchor_policy", "reference-on-untraded-v1", "initial-or-last-v1"),
     ("background_role_allocation_policy", "seeded-stratified-v1", "cyclic-v1"),
+    ("willingness_policy", "bounded-willingness-v1", "unbounded"),
 ])
 def test_matrix_rejects_uncommitted_market_research_policy(
     tmp_path, field, candidate, baseline,

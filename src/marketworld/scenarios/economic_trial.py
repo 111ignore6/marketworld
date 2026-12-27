@@ -47,11 +47,14 @@ from marketworld.scenarios.background_market import (
     BACKGROUND_ROLE_ALLOCATION_POLICIES,
     DEFAULT_BACKGROUND_ROLE_ALLOCATION,
     DEFAULT_MAKER_QUOTE_ANCHOR,
+    DEFAULT_WILLINGNESS_POLICY,
     MAKER_QUOTE_ANCHOR_POLICIES,
+    WILLINGNESS_POLICIES,
     BackgroundRoleAllocationPolicy,
     LiquidityProfile,
     MakerPolicy,
     MakerQuoteAnchorPolicy,
+    WillingnessPolicy,
     build_roster,
     execute_background_window,
 )
@@ -133,6 +136,8 @@ RUN_ID = "economic-trial"
 MIB = 1024 * 1024
 DEFAULT_TIMING = TrialTiming()
 DEFAULT_WORLD_MODEL = "economic-world-v1"
+SERVICE_MARKET_COMPOSITION = "service-cost-market-composition-v1"
+SERVICE_MARKET_FACTORIAL = "service-cost-market-factorial-v1"
 TrialWorld = EconomicWorld | NetworkWorld
 
 
@@ -468,6 +473,7 @@ def run_economic_trial(
     maker_depth_multiplier: int = 1, enable_public_sentiment: bool = True,
     maker_policy: MakerPolicy = "legacy",
     maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
+    willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,
     background_role_allocation_policy: BackgroundRoleAllocationPolicy = (
         DEFAULT_BACKGROUND_ROLE_ALLOCATION
     ),
@@ -481,6 +487,8 @@ def run_economic_trial(
     http_ready_timeout: float = 30.0,
     world_model: str = DEFAULT_WORLD_MODEL,
     service_cost_research: ServiceResearchSeverity | None = None,
+    service_market_composition: Literal["service-cost-market-composition-v1"] | None = None,
+    service_market_factorial: Literal["service-cost-market-factorial-v1"] | None = None,
     checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     experimental_large_background_groups: bool = False,
     experimental_verified_count_fusion: bool = False,
@@ -493,13 +501,44 @@ def run_economic_trial(
         raise ValueError("invalid operator progress option")
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
         raise ValueError("unsupported economic world model")
-    if service_cost_research is not None and (
-        service_cost_research not in ("elevated", "severe")
+    if service_market_composition is not None and (
+        service_market_composition != SERVICE_MARKET_COMPOSITION
+        or maker_quote_anchor_policy != "reference-on-untraded-v1"
+        or background_role_allocation_policy != "seeded-stratified-v1"
+        or willingness_policy != "bounded-willingness-v1"
+        or maker_policy != "inventory-v1"
+        or liquidity_profile != "notional-v1"
+        or history_mode != HISTORY_MODE
+    ):
+        raise ValueError(
+            "service market composition requires exactly the committed market policies"
+        )
+    if service_market_factorial is not None and (
+        service_market_factorial != SERVICE_MARKET_FACTORIAL
+        or maker_policy != "inventory-v1"
+        or liquidity_profile != "notional-v1"
+        or history_mode != HISTORY_MODE
+        or (service_market_composition is None and (
+            maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
+            or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+            or willingness_policy != DEFAULT_WILLINGNESS_POLICY
+        ))
+    ):
+        raise ValueError("service market factorial requires the exact committed market arms")
+    research_trial = (
+        service_cost_research is not None or service_market_composition is not None
+        or service_market_factorial is not None
+    )
+    if research_trial and (
+        service_cost_research not in (None, "elevated", "severe")
         or world_model != NETWORK_MODEL
         or config.scenario != "normal"
         or timing.mode != "fast-forward"
-        or maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
-        or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+        or (service_market_composition is None and (
+            maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
+            or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+            or willingness_policy != DEFAULT_WILLINGNESS_POLICY
+        ))
     ):
         raise ValueError("service research requires canonical normal V2 and isolated policy")
     actual_world_model = SERVICE_RESEARCH_MODEL if service_cost_research else world_model
@@ -561,6 +600,13 @@ def run_economic_trial(
         raise ValueError("invalid maker policy")
     if maker_quote_anchor_policy not in MAKER_QUOTE_ANCHOR_POLICIES:
         raise ValueError("invalid maker quote anchor policy")
+    if willingness_policy not in WILLINGNESS_POLICIES:
+        raise ValueError("invalid background willingness policy")
+    if willingness_policy != DEFAULT_WILLINGNESS_POLICY and (
+        experimental_history or experimental_large_background_groups or
+        experimental_terminal_copy_seal
+    ):
+        raise ValueError("research willingness policy requires ordinary storage settings")
     if background_role_allocation_policy not in BACKGROUND_ROLE_ALLOCATION_POLICIES:
         raise ValueError("invalid background role allocation policy")
     if background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION and (
@@ -778,6 +824,7 @@ def run_economic_trial(
                         background_traders=config.background_traders, fee_bps=config.fee_bps,
                         maker_depth_multiplier=maker_depth_multiplier, maker_policy=maker_policy,
                         maker_quote_anchor_policy=maker_quote_anchor_policy,
+                        willingness_policy=willingness_policy,
                         background_role_allocation_policy=background_role_allocation_policy,
                         liquidity_profile=liquidity_profile,
                         listed_shares={firm.symbol: firm.shares for firm in world.firms},
@@ -821,6 +868,7 @@ def run_economic_trial(
                                 manager, manifest, ENTRANT, world.history, roster, principals,
                                 maker_policy=maker_policy, group_traders=background_group_traders,
                                 maker_quote_anchor_policy=maker_quote_anchor_policy,
+                                willingness_policy=willingness_policy,
                                 background_role_allocation_policy=background_role_allocation_policy,
                                 sentiment=sentiment, industries=industries,
                                 enable_public_sentiment=enable_public_sentiment,
@@ -927,6 +975,7 @@ def run_economic_trial(
                             config.seed, absolute_tick, group_traders=background_group_traders,
                             sentiments=signals, maker_policy=maker_policy,
                             maker_quote_anchor_policy=maker_quote_anchor_policy,
+                            willingness_policy=willingness_policy,
                             experimental_large_groups=experimental_large_background_groups,
                         )
                         for key, value in asdict(background).items():
@@ -1347,15 +1396,20 @@ def run_economic_trial(
                 "research_only": True,
                 "score_eligible": False,
                 "service_cost_research": service_cost_research,
-                "research_world_model": SERVICE_RESEARCH_MODEL,
+                "research_world_model": actual_world_model,
                 "research_diagnostic_metrics": scores,
-            } if service_cost_research is not None else {}),
+            } if research_trial else {}),
+            **({"service_market_composition": service_market_composition}
+               if service_market_composition is not None else {}),
+            **({"service_market_factorial": service_market_factorial}
+               if service_market_factorial is not None else {}),
             "scenario": config.scenario, "companies": config.firms,
             "background_traders": config.background_traders,
             "background_group_traders": background_group_traders,
             "maker_depth_multiplier": maker_depth_multiplier,
             "maker_policy": maker_policy,
             "maker_quote_anchor_policy": maker_quote_anchor_policy,
+            "willingness_policy": willingness_policy,
             "background_role_allocation_policy": background_role_allocation_policy,
             "liquidity_profile": liquidity_profile,
             "background_uses_public_sentiment": enable_public_sentiment,
@@ -1376,7 +1430,7 @@ def run_economic_trial(
             "public_projection_sha256": public_digest,
             "state_fingerprint": fingerprint, "recovery_verified": True,
             "checkpoint_skipped": checkpoint_skipped,
-            "independent_metrics": None if service_cost_research is not None else scores,
+            "independent_metrics": None if research_trial else scores,
             **({
                 "checkpoint_layout": checkpoint_layout,
                 "experimental_checkpoint_cadence": {
@@ -1449,8 +1503,12 @@ def run_economic_trial(
                 "research_only": True,
                 "score_eligible": False,
                 "service_cost_research": service_cost_research,
-                "world_model": SERVICE_RESEARCH_MODEL,
-            } if service_cost_research is not None else {}),
+                "world_model": actual_world_model,
+            } if research_trial else {}),
+            **({"service_market_composition": service_market_composition}
+               if service_market_composition is not None else {}),
+            **({"service_market_factorial": service_market_factorial}
+               if service_market_factorial is not None else {}),
             "completed_windows": completed_decisions if intraday else len(latencies),
             **({"completed_market_windows": len(latencies),
                 "completed_decisions": completed_decisions} if intraday else {}),
@@ -1674,6 +1732,14 @@ def main(argv: Sequence[str] | None = None) -> None:
                         default=DEFAULT_WORLD_MODEL)
     parser.add_argument("--service-cost-research", choices=("elevated", "severe"),
                         help="research-only V2 cost regime, not score-eligible")
+    parser.add_argument(
+        "--service-market-composition", choices=(SERVICE_MARKET_COMPOSITION,),
+        help="research-only matched market composition; no official score",
+    )
+    parser.add_argument(
+        "--service-market-factorial", choices=(SERVICE_MARKET_FACTORIAL,),
+        help="explicit factorial research profile; all arms reject official score",
+    )
     transport = parser.add_mutually_exclusive_group()
     transport.add_argument("--entrant-command", help="trusted command as a JSON string array")
     transport.add_argument("--http-entrant-session", type=Path,
@@ -1701,6 +1767,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--background-role-allocation-policy", choices=BACKGROUND_ROLE_ALLOCATION_POLICIES,
         default=DEFAULT_BACKGROUND_ROLE_ALLOCATION,
         help="experimental research opt-in; default preserves accepted role allocation",
+    )
+    parser.add_argument(
+        "--willingness-policy", choices=WILLINGNESS_POLICIES,
+        default=DEFAULT_WILLINGNESS_POLICY,
+        help="experimental research opt-in; default preserves accepted price-taking",
     )
     parser.add_argument("--history-mode", choices=("reference", "traded-v1", HISTORY_MODE),
                         default="reference")
@@ -1809,6 +1880,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             maker_depth_multiplier=args.maker_depth_multiplier,
             maker_policy=args.maker_policy, liquidity_profile=args.liquidity_profile,
             maker_quote_anchor_policy=args.maker_quote_anchor_policy,
+            willingness_policy=args.willingness_policy,
             background_role_allocation_policy=args.background_role_allocation_policy,
             history_mode=args.history_mode, enable_public_sentiment=not args.no_public_sentiment,
             compact_terminal_storage=not args.no_terminal_compaction,
@@ -1818,6 +1890,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             http_ready_timeout=args.http_ready_timeout,
             world_model=args.world_model,
             service_cost_research=args.service_cost_research,
+            service_market_composition=args.service_market_composition,
+            service_market_factorial=args.service_market_factorial,
             experimental_verified_count_fusion=args.experimental_verified_count_fusion,
             experimental_phase_progress=args.experimental_phase_progress,
             experimental_terminal_copy_seal=args.experimental_terminal_copy_seal,
