@@ -1,0 +1,27 @@
+{
+  "actual_tested_local_source_commit": "02e87a1a032a9d4076d6bb180995cb2886a140a9",
+  "actual_tested_source_tree": "68d8bc78360f5edd5b3874477f7e505099b22bf3",
+  "source_file_sha256": {
+    "src/marketworld/scenarios/background_market.py": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+    "src/marketworld/scenarios/continuous_history.py": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1",
+    "src/marketworld/scenarios/economic_trial.py": "f95284bac62c4cee5247bda412c6fdeca2d219d7a6a4204dabc117f2b686de86",
+    "src/marketworld/scenarios/economic_world.py": "ca04062f750d9888e7525d373f400949723f3868e1391ac99acb9dd39bc3080d",
+    "src/marketworld/scenarios/randomness.py": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5",
+    "src/marketworld/evaluation/research_durable.py": "fb73d16009c935cffdc23c055c2ec276f054bbd42cc371974250e0cfe29d6e3e",
+    "src/marketworld/evaluation/research_scoring.py": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758",
+    "src/marketworld/market/order_book.py": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e",
+    "src/marketworld/market/compact_book.py": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f",
+    "src/marketworld/market/market.py": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437",
+    "src/marketworld/market/exchange.py": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22",
+    "src/marketworld/market/models.py": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976",
+    "src/marketworld/runs/state_stream.py": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9",
+    "src/marketworld/storage/hybrid_recovery.py": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048",
+    "src/marketworld/storage/hybrid_writer.py": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6",
+    "src/marketworld/participants/service.py": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2",
+    "pyproject.toml": "f81a644f20bd46f8208f8ee178f8594a5fe3632bd11e8676f0294ba12e55ef26"
+  },
+  "evidence_parent_remote_commit": "7844808732a87b6046be8e71bda997ec8b641471",
+  "evidence_parent_remote_tree": "c485eecee3d6f2659d302659477c24855b4b2eb7",
+  "evidence_parent_note": "Documentation-only archival parent; not asserted to be tested source commit, which was local and absent from GitHub at upload.",
+  "original_local_evidence_sha256": "0e3e9f3286154d939d40ef6a8468321f2ad311c818e9bff0b6c92eba77a91ce6"
+}

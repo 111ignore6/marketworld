@@ -1,0 +1,90 @@
+{
+  "legacy-unbounded": {
+    "profile": "legacy",
+    "policy": "unbounded",
+    "rows": 6000,
+    "elapsed_s": 41.51241229999982,
+    "report": {
+      "state_fingerprint": "2d4ed6217e4b4c92f7b6d107510ccd8bc5312fc31482747b32cac954b77f8976",
+      "recovery_verified": true,
+      "background_submitted": 22070,
+      "background_fills_on_actions": 8049,
+      "background_rejected": 158,
+      "database_bytes": 3305472,
+      "two_sided_instrument_windows": 2388,
+      "missing_bid_windows": 119,
+      "missing_ask_windows": 1109,
+      "halted_instrument_windows": 0
+    },
+    "raw_tape_sha256": "592bf8dc86b250efad4c679ad73790ddbf565694b23bd01e2b2da72ecc001989",
+    "archived_tape": "legacy-paired-tape.jsonl.gz",
+    "original_private_report_sha256": "3063e0e15c8ca93db90823cffd0e10ac04f1cc94e622a7d9c2832c43ed668117",
+    "original_summary_sha256": "edf1bfe9d1fad1d1fcb88865027e4d179a12e5c8bee7d73c5d76284d1eeb849f"
+  },
+  "legacy-bounded-willingness-v1": {
+    "profile": "legacy",
+    "policy": "bounded-willingness-v1",
+    "rows": 6000,
+    "elapsed_s": 40.30964154000003,
+    "report": {
+      "state_fingerprint": "2d4ed6217e4b4c92f7b6d107510ccd8bc5312fc31482747b32cac954b77f8976",
+      "recovery_verified": true,
+      "background_submitted": 22070,
+      "background_fills_on_actions": 8049,
+      "background_rejected": 158,
+      "database_bytes": 3305472,
+      "two_sided_instrument_windows": 2388,
+      "missing_bid_windows": 119,
+      "missing_ask_windows": 1109,
+      "halted_instrument_windows": 0
+    },
+    "raw_tape_sha256": "592bf8dc86b250efad4c679ad73790ddbf565694b23bd01e2b2da72ecc001989",
+    "archived_tape": "legacy-paired-tape.jsonl.gz",
+    "original_private_report_sha256": "6900b483f74da3edc0e0ceebfedd69eaaabd56b8e28e5e092b7a281b87906539",
+    "original_summary_sha256": "8ef9851dc3f52feb9e9e5d99f25f00566b38e5e3d6f17e38e856c9c6c6faee89"
+  },
+  "notional-v1-unbounded": {
+    "profile": "notional-v1",
+    "policy": "unbounded",
+    "rows": 6000,
+    "elapsed_s": 42.29806119,
+    "report": {
+      "state_fingerprint": "b3e941201cce8f6deb02e846225aa7226610bdaffe2a0dde0845aa82fa9f1b9d",
+      "recovery_verified": true,
+      "background_submitted": 21615,
+      "background_fills_on_actions": 6785,
+      "background_rejected": 0,
+      "database_bytes": 3473408,
+      "two_sided_instrument_windows": 3600,
+      "missing_bid_windows": 0,
+      "missing_ask_windows": 0,
+      "halted_instrument_windows": 0
+    },
+    "raw_tape_sha256": "d07e72a2f3fe20ae43a41c76876ad2425d7360a6747eb71ae9221eabcb2aeaee",
+    "archived_tape": "notional-v1-paired-tape.jsonl.gz",
+    "original_private_report_sha256": "d4ee3bac4f1f0764f867b53b8fc5218f772962ef3e44613a3dd9c07b0127c5e3",
+    "original_summary_sha256": "ad25200f05d5d9bbc3f674895ed5b2b23ba0d57590b98e5f359294b94ad866c5"
+  },
+  "notional-v1-bounded-willingness-v1": {
+    "profile": "notional-v1",
+    "policy": "bounded-willingness-v1",
+    "rows": 6000,
+    "elapsed_s": 44.26481936600021,
+    "report": {
+      "state_fingerprint": "b3e941201cce8f6deb02e846225aa7226610bdaffe2a0dde0845aa82fa9f1b9d",
+      "recovery_verified": true,
+      "background_submitted": 21615,
+      "background_fills_on_actions": 6785,
+      "background_rejected": 0,
+      "database_bytes": 3473408,
+      "two_sided_instrument_windows": 3600,
+      "missing_bid_windows": 0,
+      "missing_ask_windows": 0,
+      "halted_instrument_windows": 0
+    },
+    "raw_tape_sha256": "d07e72a2f3fe20ae43a41c76876ad2425d7360a6747eb71ae9221eabcb2aeaee",
+    "archived_tape": "notional-v1-paired-tape.jsonl.gz",
+    "original_private_report_sha256": "27852501d834b732ead525bbdebd796e693162d2429dccb7b33098b5067d6a78",
+    "original_summary_sha256": "8eb836097f7525267bdeee286e8cfffd3a6585de2b2154341750851d9b952cab"
+  }
+}

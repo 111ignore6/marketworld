@@ -1,0 +1,34 @@
+import json,hashlib,gzip
+from pathlib import Path
+root=Path('.'); dst=root/'remote-evidence'
+BANDS=(25,100,500,1000); TARGETS=(100_000,1_000_000)
+fields={'phase','window','symbol','reference','halted','bid','ask','bid_fifo','ask_fifo','bid_aggregate','ask_aggregate','bid_gross_qty','ask_gross_qty','spread_ref_bps','midpoint_dev_bps'}
+fields |= {f'{side}_{band}bps_notional' for side in ('bid','ask') for band in BANDS}
+fields |= {f'{kind}_{b}' for kind in ('target','sell_ref_value','buy_ref_value') for b in TARGETS}
+runs={}
+for profile in ('legacy','notional-v1'):
+    x=root/f'{profile}-unbounded.jsonl'; y=root/f'{profile}-bounded-willingness-v1.jsonl'
+    raw=x.read_bytes(); assert raw==y.read_bytes()
+    rows=[json.loads(s) for s in raw.splitlines()]
+    assert len(rows)==6000 and all(set(r)==fields for r in rows)
+    assert all(r['phase'] in ('formal','history') and len(r['symbol'])==3 and r['symbol'][0]=='F' and r['symbol'][1:].isdigit() for r in rows)
+    assert all(isinstance(v,(int,float,bool,type(None))) for r in rows for k,v in r.items() if k not in ('phase','symbol'))
+    gz=gzip.compress(raw,compresslevel=9,mtime=0)
+    (dst/f'{profile}-paired-tape.jsonl.gz').write_bytes(gz)
+    for policy in ('unbounded','bounded-willingness-v1'):
+        name=f'{profile}-{policy}'
+        orig=json.loads((root/f'{name}-summary.json').read_text())
+        orig['report']={k:v for k,v in orig['report'].items() if k!='independent_metrics'}
+        orig['raw_tape_sha256']=hashlib.sha256(raw).hexdigest()
+        orig['archived_tape']=f'{profile}-paired-tape.jsonl.gz'
+        orig['original_private_report_sha256']=hashlib.sha256((root/name/'report.json').read_bytes()).hexdigest()
+        orig['original_summary_sha256']=hashlib.sha256((root/f'{name}-summary.json').read_bytes()).hexdigest()
+        runs[name]=orig
+(dst/'four-arm-verified-sanitized-results.json').write_text(json.dumps(runs,indent=2)+'\n')
+t=json.loads((root/'adversarial-terminal-ref-depth.json').read_text())
+for rows in t['source_rows'].values():
+    for r in rows.values():
+        del r['held']
+t['sanitization']='Per-symbol entrant holdings redacted; common-exposure aggregate totals retained. All other fields are synthetic public/aggregate order-book metrics, with entrant-owned orders omitted.'
+t['private_original_sha256']=hashlib.sha256((root/'adversarial-terminal-ref-depth.json').read_bytes()).hexdigest()
+(dst/'adversarial-terminal-ref-depth-sanitized.json').write_text(json.dumps(t,indent=2)+'\n')

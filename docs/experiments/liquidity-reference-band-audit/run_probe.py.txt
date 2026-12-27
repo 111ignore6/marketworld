@@ -1,0 +1,39 @@
+import json,sys,time
+from pathlib import Path
+from marketworld.scenarios import background_market as bm,economic_trial as et,continuous_history as ch
+from marketworld.scenarios.economic_world import WorldConfig
+from marketworld.runs.state_stream import stream_state_fingerprint
+from metrics import measure
+
+root=Path(__file__).parent
+profile,policy=sys.argv[1:]
+out=root/f'{profile}-{policy}'
+data=[]
+original=bm.execute_background_window
+def wrapper(phase):
+    def run(manager,run_id,roster,principals,references,seed,window,**kw):
+        result=original(manager,run_id,roster,principals,references,seed,window,**kw)
+        current=manager.get_run(run_id)
+        market=current._market
+        ex=market._exchange
+        before=stream_state_fingerprint(current) if phase=='formal' and window==180 else None
+        with current._lock,market._lock,ex._lock:
+            for spec in current.config.instruments:
+                s=spec.instrument_id
+                rows=list(ex._books[s].state_view().iter_resting())
+                data.append(dict(phase=phase,window=window,symbol=s,**measure(rows,references[s],current.config.fee_bps,spec.lot_size,market._states[s].trading_halted)))
+        if before is not None: assert stream_state_fingerprint(current)==before
+        return result
+    return run
+et.execute_background_window=wrapper('formal')
+ch.execute_background_window=wrapper('history')
+start=time.monotonic()
+report=et.run_economic_trial(WorldConfig(42,'normal',firms=20,background_traders=100),out,et.cash_baseline,
+    maker_policy='inventory-v1',maker_quote_anchor_policy='reference-on-untraded-v1',
+    background_role_allocation_policy='seeded-stratified-v1',willingness_policy=policy,
+    liquidity_profile=profile,history_mode='continuous-v1',background_group_traders=16,
+    range_codec='zstd-19')
+assert report['status']=='completed' and report['recovery_verified']
+assert len(data)==6000,(len(data),{p:sum(r['phase']==p for r in data) for p in ('history','formal')})
+(root/f'{profile}-{policy}.jsonl').write_text('\n'.join(map(json.dumps,data))+'\n')
+print(json.dumps(dict(profile=profile,policy=policy,rows=len(data),elapsed_s=time.monotonic()-start,report={k:report.get(k) for k in ('state_fingerprint','recovery_verified','background_submitted','background_fills_on_actions','background_rejected','database_bytes','independent_metrics','two_sided_instrument_windows','missing_bid_windows','missing_ask_windows','halted_instrument_windows')})))

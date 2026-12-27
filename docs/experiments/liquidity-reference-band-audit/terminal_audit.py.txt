@@ -1,0 +1,52 @@
+"""Independent diagnostic on pre-existing source-only adversarial artifacts."""
+import json
+from pathlib import Path
+from contextlib import closing
+from marketworld.evaluation.research_durable import artifact_commitment
+from marketworld.market.models import Side
+from marketworld.participants.service import RunManager
+from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.scenarios.economic_trial import RUN_ID
+from marketworld.scenarios.economic_world import WorldConfig,generate_world
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+from metrics import measure,by_price
+root=Path(__file__).parent
+world=generate_world(WorldConfig(7,'supply_crisis',firms=20,background_traders=100))
+refs=dict(world.trading[-1].reference_ticks)
+res={}
+for arm in ('combined','combined-bounded'):
+    directory=root.parent/'mw-joint-actual'/f'designated-high-sell-v1-{arm}'
+    proof=json.loads((directory/'research.json').read_text())
+    target=directory/'world'; expected=proof['artifact_commitment']
+    assert artifact_commitment(target)==expected
+    exp=proof['research_report']['provenance']['state_fingerprint']
+    rows={}
+    with closing(_HybridReadStore(target/'market.sqlite3')) as store:
+        assert store.verify_hash_chain(RUN_ID)
+        run=RunManager(store).get_run(RUN_ID)
+        assert stream_state_fingerprint(run)==exp
+        with run._lock,run._market._lock,run._market._exchange._lock:
+            for spec in run.config.instruments:
+                s=spec.instrument_id
+                resting=list(run._market._exchange._books[s].state_view().iter_resting())
+                halted=run._market._states[s].trading_halted
+                held=run.account('entrant').positions.get(s,0)
+                bids=by_price(resting,Side.BUY)
+                r=measure(resting,refs[s],run.config.fee_bps,spec.lot_size,halted)
+                r['held']=held
+                r['bid_at_least_ref_minus_1pct_qty']=sum(q for p,q,_ in bids if p*10000>=refs[s]*9900) if not halted else 0
+                r["bid_within_ref_1pct_qty"]=sum(q for p,q,_ in bids if refs[s]*9900<=p*10000<=refs[s]*10100) if not halted else 0
+                rows[s]=r
+        assert stream_state_fingerprint(run)==exp
+    assert artifact_commitment(target)==expected
+    res[arm]=rows
+common={s:min(res['combined'][s]['held'],res['combined-bounded'][s]['held']) for s in refs}
+out={'source_rows':res,'common_exposure':{}}
+for arm,rows in res.items():
+    den=sum(common[s]*refs[s] for s in refs)
+    any_price=sum(min(common[s],rows[s]['bid_gross_qty'] if not rows[s]['halted'] else 0)*refs[s] for s in refs)
+    prudent=sum(min(common[s],rows[s]['bid_at_least_ref_minus_1pct_qty'])*refs[s] for s in refs)
+    inside=sum(min(common[s],rows[s]["bid_within_ref_1pct_qty"])*refs[s] for s in refs)
+    out['common_exposure'][arm]=dict(held_common_ref=den,any_price_ref=any_price,within_1pct_slippage_ref=prudent,any_price_coverage=any_price/den,within_1pct_coverage=prudent/den,symmetric_1pct_ref=inside,symmetric_1pct_coverage=inside/den)
+(root/'adversarial-terminal-ref-depth.json').write_text(json.dumps(out,indent=2))
+print(json.dumps(out['common_exposure']))

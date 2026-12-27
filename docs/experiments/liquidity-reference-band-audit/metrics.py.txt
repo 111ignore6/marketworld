@@ -1,0 +1,50 @@
+"""Read-only operator research diagnostics; no strategy interface."""
+from marketworld.market.models import Side
+BANDS=(25,100,500,1000)
+TARGETS=(100_000,1_000_000)
+
+def by_price(rows,side):
+    return sorted([(o.price_ticks,q,seq) for o,q,seq in rows if o.side is side and o.participant_id!='entrant'],
+                  key=lambda x:((-x[0] if side is Side.BUY else x[0]),x[2]))
+def in_band(price,reference,bps):
+    return abs(price-reference)*10000<=reference*bps
+def fill_budget(levels,amount,budget,fee,lot):
+    """Price/time traversal; exact conservative fee per resting matched order."""
+    fills=0
+    for p,q,_ in levels:
+        qty=min(amount-fills,q,budget//p)//lot*lot
+        # Find largest feasible lot count under exact per-fill rounding.
+        lo,hi=0,qty//lot
+        while lo<hi:
+            m=(lo+hi+1)//2
+            n=m*lot*p
+            if n+n*fee//10000<=budget: lo=m
+            else: hi=m-1
+        qty=lo*lot
+        if not qty: break
+        n=qty*p; budget-=n+n*fee//10000
+        fills+=qty
+        if fills==amount: break
+    return fills
+def measure(rows,reference,fee,lot,halted):
+    bids=by_price(rows,Side.BUY); asks=by_price(rows,Side.SELL)
+    bid=bids[0][0] if bids else None; ask=asks[0][0] if asks else None
+    result=dict(reference=reference,halted=halted,bid=bid,ask=ask,
+        bid_fifo=bids[0][1] if bids else 0, ask_fifo=asks[0][1] if asks else 0,
+        bid_aggregate=sum(q for p,q,_ in bids if p==bid),
+        ask_aggregate=sum(q for p,q,_ in asks if p==ask),
+        bid_gross_qty=sum(q for _,q,_ in bids),ask_gross_qty=sum(q for _,q,_ in asks),
+        spread_ref_bps=((ask-bid)*10000/reference if bid is not None and ask is not None and not halted else None),
+        midpoint_dev_bps=((ask+bid-2*reference)*5000/reference if bid is not None and ask is not None and not halted else None))
+    for n in BANDS:
+        for side,arr in [('bid',bids),('ask',asks)]:
+            result[f'{side}_{n}bps_notional']=sum(p*q for p,q,_ in arr if in_band(p,reference,n)) if not halted else 0
+    B=[x for x in bids if x[0]*10000>=reference*9900]
+    A=[x for x in asks if x[0]*10000<=reference*10100]
+    for budget in TARGETS:
+        target=budget//reference//lot*lot
+        # One-sided execution thresholds: favorable extreme prices still valid, kept separate from symmetric band liquidity.
+        result[f'target_{budget}']=target*reference
+        result[f'sell_ref_value_{budget}']=0 if halted else min(target,sum(q for _,q,_ in B))//lot*lot*reference
+        result[f'buy_ref_value_{budget}']=0 if halted else fill_budget(A,target,budget,fee,lot)*reference
+    return result

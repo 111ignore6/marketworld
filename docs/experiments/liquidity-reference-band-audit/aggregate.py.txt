@@ -1,0 +1,47 @@
+import json,statistics as st
+from pathlib import Path
+from metrics import BANDS,TARGETS
+root=Path(__file__).parent
+def median(x): return st.median(x) if x else None
+def summary(rows):
+    opened=[r for r in rows if not r['halted']]
+    two=[r for r in opened if r['spread_ref_bps'] is not None]
+    a=dict(total_symbol_windows=len(rows),open_symbol_windows=len(opened),halted=len(rows)-len(opened),
+        two_sided_open=len(two),missing_bid_open=sum(r['bid'] is None for r in opened),
+        missing_ask_open=sum(r['ask'] is None for r in opened),
+        two_sided_open_fraction=len(two)/len(opened) if opened else None,
+        median_spread_bps=median([r['spread_ref_bps'] for r in two]),
+        median_abs_midpoint_deviation_bps=median([abs(r['midpoint_dev_bps']) for r in two]))
+    for side in ('bid','ask'):
+        a[f'{side}_median_aggregate_best_ref_notional_open']=median([r[f'{side}_aggregate']*r['reference'] for r in opened])
+        a[f'{side}_median_first_fifo_ref_notional_open']=median([r[f'{side}_fifo']*r['reference'] for r in opened])
+        for band in BANDS:
+            x=[r[f'{side}_{band}bps_notional'] for r in opened]
+            a[f'{side}_{band}bps_median_resting_notional_open']=median(x)
+            a[f'{side}_{band}bps_positive_symbol_windows_open']=sum(q>0 for q in x)
+    for b in TARGETS:
+        den=sum(r[f'target_{b}'] for r in rows)
+        a[f'target_ref_value_{b}']=den
+        for side in ('buy','sell'):
+            a[f'{side}_fixed_ref_coverage_{b}']=sum(r[f'{side}_ref_value_{b}'] for r in rows)/den
+    return a
+def main():
+    allrows={}
+    result={}
+    for profile in ('legacy','notional-v1'):
+        for policy in ('unbounded','bounded-willingness-v1'):
+            key=profile+'-'+policy
+            p=root/(key+'.jsonl')
+            if not p.exists():continue
+            rows=[json.loads(x) for x in p.read_text().splitlines()]
+            result[key]={phase:summary([r for r in rows if r['phase']==phase]) for phase in ('history','formal')}
+            allrows[key]={(r['phase'],r['window'],r['symbol']):r for r in rows}
+    sets=list(allrows.values())
+    if sets:
+        refkeys={k:r['reference'] for k,r in sets[0].items()}
+        for s in sets[1:]: assert {k:r['reference'] for k,r in s.items()}==refkeys
+    (root/'aggregate-results.json').write_text(json.dumps(result,indent=2)+'\n')
+    for key,v in result.items():
+        x=v['formal']
+        print(key, {k:round(x[k],5) if isinstance(x[k],float) else x[k] for k in ('two_sided_open_fraction','median_spread_bps','median_abs_midpoint_deviation_bps','bid_median_aggregate_best_ref_notional_open','ask_median_aggregate_best_ref_notional_open','bid_100bps_median_resting_notional_open','ask_100bps_median_resting_notional_open','sell_fixed_ref_coverage_100000','buy_fixed_ref_coverage_100000','sell_fixed_ref_coverage_1000000','buy_fixed_ref_coverage_1000000')})
+if __name__=='__main__':main()
