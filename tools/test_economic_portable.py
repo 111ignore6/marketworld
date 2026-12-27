@@ -43,6 +43,7 @@ def main() -> None:
         str(runtime), "-IB", "-X", "utf8", "-m", "marketworld.scenarios.economic_trial",
         "--output", str(world), "--profile", args.profile, "--scenario", "information_noise",
         "--seed", "42", "--background-group-traders", "16", "--maker-depth-multiplier", "4",
+        "--maker-policy", "inventory-v1", "--range-codec", "zstd-9",
         "--entrant-command", command, "--max-wall-seconds", "600",
         "--max-rss-mib", "1024", "--max-workspace-mib", "1024",
     ], env=env, capture_output=True, text=True, encoding="utf-8", timeout=660)
@@ -65,8 +66,20 @@ def main() -> None:
     # that target; passing this does not prove the paced protocol itself.
     assert report["wall_seconds"] < 360, report["wall_seconds"]
     assert report["status"] == "completed" and report["recovery_verified"] is True
+    assert report["maker_policy"] == "inventory-v1" and report["range_codec"] == "zstd-9"
     assert report["entrant_actions"] > 0 and report["entrant_fills_on_actions"] > 0
     assert report["background_submitted"] > population
+    storage = report["storage_profile"]
+    assert storage["durable_submit_cancel_actions"] == (
+        report["background_submitted"] + report["background_cancelled"] + report["entrant_actions"]
+    )
+    assert storage["retained_database_bytes"] == report["database_bytes"]
+    assert report["terminal_compaction"]["fully_reclaimed"] is True
+    assert storage["sqlite_freelist_pages"] == 0
+    assert storage["sampled_peak_workspace_bytes"] <= 1024 * 1024 * 1024
+    assert storage["sqlite_reusable_page_bytes"] + storage["sqlite_nonfree_page_bytes"] == (
+        report["database_bytes"]
+    )
     assert report["terminal_liquidation"]["policy_version"]
     assert report["instrument_windows"] == companies * 180
     database = world / "market.sqlite3"
@@ -81,7 +94,9 @@ def main() -> None:
         "background_cancelled", "background_fills_on_actions", "entrant_actions",
         "entrant_accepted", "entrant_fills_on_actions", "wall_seconds", "database_bytes",
         "window_p95_ms", "window_p99_ms", "instrument_windows", "two_sided_instrument_windows",
-        "resource_samples", "observed_resource_budget", "recovery_verified",
+        "resource_samples", "observed_resource_budget", "storage_profile", "terminal_compaction",
+        "maker_policy", "range_codec",
+        "recovery_verified",
     )}
     public["database_sha256"] = digest
     public["status"] = "passed"

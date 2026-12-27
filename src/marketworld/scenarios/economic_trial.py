@@ -35,8 +35,13 @@ from marketworld.runs.checkpoint import (
 )
 from marketworld.runs.experiment import RunStatus
 from marketworld.runs.state_stream import stream_state_fingerprint
-from marketworld.scenarios.background_market import build_roster, execute_background_window
+from marketworld.scenarios.background_market import (
+    MakerPolicy,
+    build_roster,
+    execute_background_window,
+)
 from marketworld.scenarios.batch import _agent_environment
+from marketworld.scenarios.economic_storage import storage_profile
 from marketworld.scenarios.economic_world import (
     EconomicWorld,
     PublicSentiment,
@@ -57,6 +62,7 @@ from marketworld.scenarios.windows import (
 from marketworld.storage.hybrid_recovery import _HybridReadStore
 from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
 from marketworld.storage.stage_profile import StageProfiler
+from marketworld.storage.terminal_compaction import compact_completed_hybrid
 from marketworld.storage.v10_init import InitManifest, initialize_v10
 
 PROTOCOL = "marketworld-economic-window-v1"
@@ -231,8 +237,13 @@ def run_economic_trial(
     config: WorldConfig, root: Path, decide: DecisionProvider, *,
     background_group_traders: int = 16, budget: TrialBudget = TrialBudget(),
     maker_depth_multiplier: int = 1, enable_public_sentiment: bool = True,
+    maker_policy: MakerPolicy = "legacy",
+    compact_terminal_storage: bool = True,
+    range_codec: Literal["zstd-3", "zstd-5", "zstd-9", "zstd-19"] = "zstd-19",
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
+    if maker_policy not in ("legacy", "inventory-v1"):
+        raise ValueError("invalid maker policy")
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=False)
     construction_started = time.perf_counter()
@@ -263,7 +274,7 @@ def run_economic_trial(
                     "history": [asdict(view) for view in world.history],
                     "trading": [asdict(view) for view in world.trading],
                 })).hexdigest()
-                initialized = initialize_v10(db, manifest, engine="v14-lab", codec="zstd-19")
+                initialized = initialize_v10(db, manifest, engine="v14-lab", codec=range_codec)
                 tokens = initialized["participant_tokens"]
                 assert isinstance(tokens, dict)
                 roster = build_roster(
@@ -300,7 +311,7 @@ def run_economic_trial(
                         background = execute_background_window(
                             manager, RUN_ID, roster, principals, dict(public.reference_ticks),
                             config.seed, number, group_traders=background_group_traders,
-                            sentiments=signals,
+                            sentiments=signals, maker_policy=maker_policy,
                         )
                         for key, value in asdict(background).items():
                             totals["background_" + key] += value
@@ -388,12 +399,18 @@ def run_economic_trial(
             _check_budget(root, construction_started, budget)
             with profiler.measure("seal_and_independent_replay"):
                 seal = seal_hybrid_hot(
-                    db, RUN_ID, through_sequence=head, codec="zstd-19",
+                    db, RUN_ID, through_sequence=head, codec=range_codec,
                     omit_chain_hashes=True, compact_hex_identifiers=True,
                     reference_trade_order_ids=True,
                 )
                 if seal.get("verified") is not True:
                     raise RuntimeError("economic trial sealing failed")
+                compaction = None
+                if compact_terminal_storage:
+                    compaction = asdict(compact_completed_hybrid(
+                        db, RUN_ID, expected_head=head,
+                        check_budget=lambda: _check_budget(root, construction_started, budget),
+                    ))
                 if _replay(db, world, maker_depth_multiplier, totals) != (
                     fingerprint, scores, evaluation_error, liquidation,
                 ):
@@ -408,12 +425,19 @@ def run_economic_trial(
             if observed > limit:
                 raise TrialBudgetExceeded(resource, observed, limit)
         ordered = sorted(latencies)
+        storage = storage_profile(
+            db, resource_samples,
+            totals["background_submitted"] + totals["background_cancelled"]
+            + totals["entrant_actions"],
+        )
+        _check_budget(root, construction_started, budget)
         report = {
             "protocol": PROTOCOL, "status": "completed", "storage_engine": "v14-lab",
             "scenario": config.scenario, "companies": config.firms,
             "background_traders": config.background_traders,
             "background_group_traders": background_group_traders,
             "maker_depth_multiplier": maker_depth_multiplier,
+            "maker_policy": maker_policy,
             "background_uses_public_sentiment": enable_public_sentiment,
             "trade_days": config.trading_days, "decision_windows": len(latencies),
             "history_basis": "120 actual economic days; public reference marks, not traded OHLC",
@@ -422,6 +446,9 @@ def run_economic_trial(
             "checkpoint_skipped": checkpoint_skipped, "independent_metrics": scores,
             "evaluation_error": evaluation_error, "terminal_liquidation": liquidation,
             "database_bytes": db.stat().st_size,
+            "storage_profile": storage,
+            "terminal_compaction": compaction,
+            "range_codec": range_codec,
             "wall_seconds": time.perf_counter() - construction_started,
             "genesis_seconds": genesis_seconds, "matching_and_decisions_seconds": matching_seconds,
             "window_p50_ms": statistics.median(latencies),
@@ -468,7 +495,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--decision-timeout", type=float, default=30.0)
     parser.add_argument("--background-group-traders", type=int, default=16, choices=range(1, 65))
     parser.add_argument("--maker-depth-multiplier", type=int, default=1, choices=range(1, 17))
+    parser.add_argument("--maker-policy", choices=("legacy", "inventory-v1"), default="legacy")
     parser.add_argument("--no-public-sentiment", action="store_true")
+    parser.add_argument("--no-terminal-compaction", action="store_true",
+                        help="retain reusable SQLite pages for a paired diagnostic run")
+    parser.add_argument("--range-codec", choices=("zstd-3", "zstd-5", "zstd-9", "zstd-19"),
+                        default="zstd-19")
     parser.add_argument("--max-wall-seconds", type=int, default=900)
     parser.add_argument("--max-rss-mib", type=int, default=1024)
     parser.add_argument("--max-workspace-mib", type=int, default=1024)
@@ -503,14 +535,20 @@ def main(argv: Sequence[str] | None = None) -> None:
                     config, args.output, decide,
                     background_group_traders=args.background_group_traders, budget=budget,
                     maker_depth_multiplier=args.maker_depth_multiplier,
+                    maker_policy=args.maker_policy,
                     enable_public_sentiment=not args.no_public_sentiment,
+                    compact_terminal_storage=not args.no_terminal_compaction,
+                    range_codec=args.range_codec,
                 )
     else:
         report = run_economic_trial(
             config, args.output, cash_baseline,
             background_group_traders=args.background_group_traders, budget=budget,
             maker_depth_multiplier=args.maker_depth_multiplier,
+            maker_policy=args.maker_policy,
             enable_public_sentiment=not args.no_public_sentiment,
+            compact_terminal_storage=not args.no_terminal_compaction,
+            range_codec=args.range_codec,
         )
     print(json.dumps(report, indent=2, allow_nan=False))
 

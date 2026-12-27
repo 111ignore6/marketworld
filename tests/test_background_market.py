@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from marketworld.market.accounting import AccountState
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Side
@@ -45,9 +46,10 @@ def test_halted_market_and_bounded_intents() -> None:
     assert background_intents(trader, spec, public, 1000, 0, 1) == ()
 
 
-@pytest.mark.parametrize("group_traders", [1, 16])
+@pytest.mark.parametrize(("group_traders", "maker_policy"), [(1, "legacy"), (16, "legacy"),
+                                                       (16, "inventory-v1")])
 def test_v14_background_orders_real_matching_and_independent_recovery(
-    tmp_path: Path, group_traders: int,
+    tmp_path: Path, group_traders: int, maker_policy: str,
 ) -> None:
     instruments = specs(12)
     roster = build_roster(instruments, 50, 7)
@@ -75,7 +77,7 @@ def test_v14_background_orders_real_matching_and_independent_recovery(
         manager.advance_run("market", 1)
         first = execute_background_window(
             manager, "market", roster, principals, reference, 7, 1,
-            group_traders=group_traders,
+            group_traders=group_traders, maker_policy=maker_policy,
         )
         assert first.accepted >= len(instruments) * 2
         entrant = manager.authenticate("market", tokens["entrant"])
@@ -92,7 +94,7 @@ def test_v14_background_orders_real_matching_and_independent_recovery(
         manager.advance_run("market", 2)
         second = execute_background_window(
             manager, "market", roster, principals, reference, 7, 2,
-            group_traders=group_traders,
+            group_traders=group_traders, maker_policy=maker_policy,
         )
         assert second.cancelled > 0 and second.cancelled_accepted == second.cancelled
         manager.advance_run("market", 4)
@@ -135,3 +137,47 @@ def test_explicit_maker_depth_allocates_finite_inventory() -> None:
             assert new.lots == old.lots * 4
         else:
             assert new == old
+
+def test_inventory_maker_limits_quotes_using_own_finite_capital() -> None:
+    spec = InstrumentSpec("M", "Maker stock", initial_price_ticks=100, lot_size=10)
+    maker = build_roster((spec,), 1, 5, maker_depth_multiplier=4)[0]
+    snap = MarketSnapshot("M", "Maker stock", 0, (99, 100), (101, 100),
+                          100, 100, 100, 100, 0, 0, None)
+    account = AccountState(maker.participant_id, cash_minor=100_000_000,
+                           positions={"M": maker.initial_quantity})
+    neutral = background_intents(maker, spec, snap, 100, 42, 1,
+                                 maker_policy="inventory-v1", account=account, fee_bps=5)
+    assert {i.side for i in neutral} == {Side.BUY, Side.SELL}
+    assert all(i.quantity % spec.lot_size == 0 for i in neutral)
+    # Strong positive sentiment cannot make the maker an aggressive taker
+    # through a known existing offer.
+    positive = background_intents(maker, spec, snap, 1000, 42, 1, sentiment_bps=10_000,
+                                  maker_policy="inventory-v1", account=account, fee_bps=5)
+    assert all(i.price_ticks < snap.best_ask[0] if i.side is Side.BUY
+               else i.price_ticks > snap.best_bid[0] for i in positive)
+    # Depleted inventory does not magically create sell quotes; bids increase.
+    empty = AccountState(maker.participant_id, cash_minor=100_000_000)
+    scarce = background_intents(maker, spec, snap, 100, 42, 1,
+                                maker_policy="inventory-v1", account=empty, fee_bps=5)
+    assert [i.side for i in scarce] == [Side.BUY]
+    assert scarce[0].quantity > neutral[0].quantity
+    # Zero available cash and reserved shares prevent both sides.
+    reserved = AccountState(maker.participant_id, cash_minor=1_000, reserved_cash_minor=1_000,
+                            positions={"M": 100}, reserved_positions={"M": 100})
+    assert background_intents(maker, spec, snap, 100, 42, 1,
+                              maker_policy="inventory-v1", account=reserved, fee_bps=5) == ()
+    # Exact fee rounding: cash covers one lot at 99 and fee floor(990*5/10000)=0.
+    one_lot = AccountState(maker.participant_id, cash_minor=990,
+                           positions={"M": maker.initial_quantity})
+    items = background_intents(maker, spec, snap, 100, 42, 1,
+                               maker_policy="inventory-v1", account=one_lot, fee_bps=5)
+    buy = next(i for i in items if i.side is Side.BUY)
+    assert buy.quantity == 10
+    assert buy.price_ticks * buy.quantity <= one_lot.available_cash_minor
+    # Overweight inventory steers/size quotes in opposite directions.
+    excess = AccountState(maker.participant_id, cash_minor=100_000_000,
+                          positions={"M": maker.initial_quantity * 2})
+    items = background_intents(maker, spec, snap, 100, 42, 1,
+                               maker_policy="inventory-v1", account=excess, fee_bps=5)
+    assert items[0].quantity < neutral[0].quantity
+    assert items[1].quantity > neutral[1].quantity

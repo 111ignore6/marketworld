@@ -54,3 +54,20 @@ def test_exceeded_resource_budget_is_not_scored(tmp_path: Path) -> None:
     assert failure["budget_exceeded"]["resource"] == "rss_bytes"
     assert failure["completed_windows"] == 0
     assert not (root / "report.json").exists()
+
+
+def test_completed_trial_reports_compaction_and_independent_recovery(tmp_path: Path) -> None:
+    root = tmp_path / "compacted"
+    report = run_economic_trial(
+        WorldConfig(1, firms=5, background_traders=5), root, cash_baseline,
+    )
+    assert report["recovery_verified"] is True
+    assert report["terminal_compaction"]["fully_reclaimed"] is True
+    storage = report["storage_profile"]
+    assert storage["sqlite_freelist_pages"] == 0
+    assert storage["retained_database_bytes"] == (root / "market.sqlite3").stat().st_size
+    assert storage["sampled_peak_workspace_bytes"] >= storage["retained_database_bytes"]
+    assert storage["durable_submit_cancel_actions"] == (
+        report["background_submitted"] + report["background_cancelled"] + report["entrant_actions"]
+    )
+    assert report["independent_metrics"] is not None

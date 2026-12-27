@@ -13,6 +13,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import Literal
 
+from marketworld.market.accounting import AccountState
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Side
@@ -25,6 +26,7 @@ from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.storage.hybrid_writer import _HybridWriteStore
 from marketworld.storage.v10_init import ParticipantInput
 
+MakerPolicy = Literal["legacy", "inventory-v1"]
 Role = Literal["maker", "value", "momentum", "noise", "liquidity"]
 ROLES: tuple[Role, ...] = ("maker", "value", "momentum", "noise", "liquidity")
 MAX_BACKGROUND_TRADERS = 1000
@@ -109,9 +111,61 @@ def _price(spec: InstrumentSpec, tick: int) -> int:
     return min(spec.max_price_ticks, max(spec.min_price_ticks, tick))
 
 
+def _inventory_maker_intents(
+    trader: BackgroundTrader, spec: InstrumentSpec, snapshot: MarketSnapshot,
+    midpoint: int, spread: int, account: AccountState, fee_bps: int,
+) -> tuple[Intent, ...]:
+    """Finite-inventory, passive quotes using only the maker's own balances."""
+    if account.account_id != trader.participant_id or not 0 <= fee_bps <= 10_000:
+        raise ValueError("invalid maker account or fee")
+    target = trader.initial_quantity
+    position = account.positions.get(trader.symbol, 0)
+    available = account.available_position(trader.symbol)
+    cash = account.available_cash_minor
+    if target <= 0 or not 0 <= available <= position or cash < 0:
+        raise ValueError("invalid maker capital")
+    # Above target, quote lower and favor offers; below, quote higher and
+    # favor bids. Cap skew at two base spreads, never oracle-based.
+    imbalance = min(10_000, max(-10_000, (position - target) * 10_000 // target))
+    center = midpoint - imbalance * 2 * spread // 10_000
+    bid = _price(spec, center - spread)
+    ask = _price(spec, center + spread)
+    # Remain strictly passive to the observed opposite best. If already at a
+    # price boundary, that side is unavailable instead of crossing at any cost.
+    if snapshot.best_ask is not None:
+        bid = min(bid, snapshot.best_ask[0] - 1)
+    if snapshot.best_bid is not None:
+        ask = max(ask, snapshot.best_bid[0] + 1)
+    if bid >= ask:
+        return ()
+    # Quote 1.5x baseline lots when balanced, skew size by at most half the
+    # baseline rather than removing normal depth simply for a mild deviation.
+    bid_lots = max(1, trader.lots * (30_000 - imbalance) // 20_000)
+    ask_lots = max(1, trader.lots * (30_000 + imbalance) // 20_000)
+    result = []
+    if spec.min_price_ticks <= bid <= spec.max_price_ticks:
+        unit_notional = bid * spec.lot_size
+        # Conservative initial bound, then permit one more lot if the exact
+        # integer reservation fee admits it (fractional fee rounds down).
+        affordable = cash * 10_000 // (unit_notional * (10_000 + fee_bps))
+        n = (affordable + 1) * unit_notional
+        if n + n * fee_bps // 10_000 <= cash:
+            affordable += 1
+        quantity = min(bid_lots, affordable) * spec.lot_size
+        if quantity > 0:
+            result.append(Intent("bid", Side.BUY, bid, quantity))
+    if spec.min_price_ticks <= ask <= spec.max_price_ticks:
+        quantity = min(ask_lots, available // spec.lot_size) * spec.lot_size
+        if quantity > 0:
+            result.append(Intent("ask", Side.SELL, ask, quantity))
+    return tuple(result)
+
+
 def background_intents(
     trader: BackgroundTrader, spec: InstrumentSpec, snapshot: MarketSnapshot,
     mark: int, seed: int, window: int, *, sentiment_bps: int = 0,
+    maker_policy: MakerPolicy = "legacy", account: AccountState | None = None,
+    fee_bps: int = 0,
 ) -> tuple[Intent, ...]:
     """Compute market-facing intentions, not guaranteed executions.
 
@@ -122,6 +176,7 @@ def background_intents(
     if (
         type(window) is not int or window < 1 or type(mark) is not int or mark <= 0
         or type(sentiment_bps) is not int or not -10_000 <= sentiment_bps <= 10_000
+        or maker_policy not in ("legacy", "inventory-v1")
     ):
         raise ValueError("invalid background window, mark, or public sentiment")
     if trader.symbol != spec.instrument_id or snapshot.instrument_id != trader.symbol:
@@ -139,6 +194,12 @@ def background_intents(
     if trader.role == "maker":
         # Both the published estimate and actual trading history matter.
         midpoint = (3 * reference + last) // 4 + shading
+        if maker_policy == "inventory-v1":
+            if account is None:
+                raise ValueError("inventory-aware maker requires own account")
+            return _inventory_maker_intents(
+                trader, spec, snapshot, midpoint, spread, account, fee_bps,
+            )
         maker_bid = _price(spec, midpoint - spread)
         maker_ask = _price(spec, midpoint + spread)
         if maker_bid >= maker_ask:
@@ -189,6 +250,7 @@ def execute_background_window(
     principals: Mapping[str, ParticipantPrincipal],
     references: Mapping[str, int], seed: int, window: int, *, group_traders: int = 1,
     sentiments: Mapping[str, int] | None = None,
+    maker_policy: MakerPolicy = "legacy",
 ) -> BackgroundWindowResult:
     """Cancel existing previous-window orders and submit this window's intent.
 
@@ -197,7 +259,8 @@ def execute_background_window(
     operator must advance logical time and decide when entrants can act.
     Rejections are counted, not rewritten into successful activity.
     """
-    if type(window) is not int or window < 1 or not 1 <= group_traders <= 64:
+    if (type(window) is not int or window < 1 or not 1 <= group_traders <= 64
+            or maker_policy not in ("legacy", "inventory-v1")):
         raise ValueError("invalid world window or background batch size")
     run = manager.get_run(run_id)
     specs = {item.instrument_id: item for item in run.config.instruments}
@@ -266,7 +329,10 @@ def execute_background_window(
                     for intent in background_intents(
                         trader, specs[trader.symbol], snapshot,
                         references[trader.symbol], seed, window,
-                        sentiment_bps=signals.get(trader.symbol, 0),
+                        sentiment_bps=signals.get(trader.symbol, 0), maker_policy=maker_policy,
+                        account=(run.account(trader.participant_id)
+                                 if phase and maker_policy == "inventory-v1" else None),
+                        fee_bps=run.config.fee_bps,
                     ):
                         order_id = _order_id(trader, window, intent.slot)
                         receipt = manager.submit_order(

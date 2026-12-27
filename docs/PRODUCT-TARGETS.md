@@ -42,6 +42,80 @@ pacing, model inference, query, sealing and recovery. Apply fixed safety
 budgets and retain evidence rather than allowing an unattended trial to
 consume unlimited resources.
 
+### Storage is an independent acceptance dimension
+
+Keep the original ordinary-workspace guard and distinguish retained artifacts
+from peak active storage. Report actual committed submissions and cancellations,
+retained database and whole-workspace bytes, sampled SQLite sidecar and workspace
+peaks, sampled RSS, and SQLite allocated versus reusable pages. Report
+bytes per action only within the same workload and rules; it includes indexes,
+checkpoints and allocation overhead, rather than measuring an individual event.
+Measure cleanup/compaction and recovery independently; a smaller final file cannot
+erase a runtime resource overrun, nor justify removing audit evidence.
+
+Additional investigative targets for a *measured* million-action economic trial
+are at most 256 MiB retained database and 512 MiB sampled active workspace, with
+the existing 1 GiB workspace safety guard retained. These are ambitious research
+targets, not achieved values or replacements for historical acceptance gates.
+Report misses explicitly and retain failed trials. Do not certify one million
+actions from extrapolating a smaller sample.
+
+The first 50-company/500-background/360-window pressure trial (Linux,
+supply_crisis, seed 42, group 64, before calibrated maker depth/public sentiment)
+completed 313,455 submit/cancel actions and 40,981 fills counted on those actions,
+with independently verified recovery. It took 760.11 seconds, retained
+112,320,512 database bytes (107.12 MiB), and sampled a 217,435,623-byte workspace
+peak (207.36 MiB) and 172,363,776-byte RSS peak (164.38 MiB). Only 11,653 out of
+18,000 instrument-windows had both quotes. This is a single development trial,
+not a Windows or final benchmark certification. Read-only SQLite inspection
+found 23,118 of 27,422 pages reusable (84.3%, 94,691,328 bytes); free pages still
+count toward retained physical size. A verified compaction experiment is
+therefore warranted, separately from live peak and liquidity improvements.
+
+On a separate copy of that exact pressure database, bounded incremental
+compaction reclaimed 94,806,016 bytes in 12 FULL-synchronous chunks in
+1.361 seconds, leaving 17,514,496 bytes (16.70 MiB), zero free pages, and the
+source file untouched. All table rows, schema, and sealed-block byte digests
+were identical; SQLite integrity and foreign keys passed. An independent
+65.206-second replay matched the original full state fingerprint, durable
+business action counts, score and terminal executable liquidation. Compaction
+alone sampled 109.53 MiB peak workspace and 48.07 MiB RSS; this does **not**
+reduce the earlier 207.36 MiB live/sealing peak. The economic-trial path now
+performs this bounded maintenance after a verified completed seal and before
+independent scoring replay, with an explicit diagnostic option to retain
+free pages. Interrupted maintenance is not a successful score.
+
+The same 308 sealed blocks (615 nonempty frames, 53,743,214 uncompressed
+bytes) were independently recompressed. Zstandard level 9 increased
+compressed-frame bytes from 13,989,965 to 15,133,037 (+8.17%) with exact
+decoded equality. A matched 32-block/63-frame subset took 4.514 seconds at
+level 19 versus 0.134 seconds at level 9. This is a codec-only experiment,
+not an end-to-end speedup; level 19 remains default pending paired trial
+evidence, while level 9 is an explicit candidate.
+
+One sequential, end-to-end paired Phase 4 Linux trial (12 firms/50 background,
+180 windows, supply_crisis seed 42, maker depth 4, group 64, external execution
+probe, both compacted) matched the complete replay fingerprint, action counts,
+coverage, public projection, score and terminal liquidation across codecs:
+18,861 actions in each arm. Level 19 retained 1,134,592 bytes, with 13,142,706
+sampled peak workspace; level 9 retained 1,212,416 bytes (+6.86%), with
+13,159,098 sampled peak workspace. Total times were 38.06 versus 25.43 seconds,
+and seal/independent replay 11.73 versus 7.63 seconds. This is one pair on
+shared development hardware, not a statistical performance claim. Keep the
+historical default until repeatable Windows and multi-seed evidence.
+
+The first packaged Windows standard acceptance
+([run 52098901313](https://github.com/111ignore6/marketworld/actions/runs/52098901313),
+commit `4cf38b7`) used 20 firms, 100 background accounts, 180 windows,
+information_noise seed 42, maker depth 4, and a real external execution-probe
+process. It completed 36,663 submit/cancel actions and 6,267 fills counted on
+actions in 38.50 seconds, retained 13,275,136 database bytes (12.66 MiB), and
+sampled a 25,285,973-byte workspace peak (24.11 MiB) and 75,988,992-byte RSS peak
+(72.47 MiB). Recovery passed and all 179 entrant orders filled; both quotes
+were present in 2,955/3,600 instrument-windows (82.08%). This validates a Windows
+fast-forward procedure, not a calibrated liquid market, real LLM performance,
+or the timed competition protocol.
+
 ## Current reconstruction
 
 The Windows V14 Lab product entry points, continuous control service, durable
