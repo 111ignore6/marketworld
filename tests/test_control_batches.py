@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
+from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from marketworld.control.api import control_app
@@ -20,7 +23,7 @@ TOKEN = "local-test-operator-32characters"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
-def make_plan(tmp_path: Path) -> Path:
+def make_plan(tmp_path: Path, schema_version: int = 1) -> Path:
     entrants = []
     for name, flags in (("a", ["--agent"]), ("b", [])):
         script = ROOT / "examples" / "entrants" / f"entrant_{name}.py"
@@ -33,7 +36,7 @@ def make_plan(tmp_path: Path) -> Path:
     manifest = ROOT / "scenarios/reference-liquidity-halt-v1.json"
     plan = tmp_path / "private-plan.json"
     plan.write_text(json.dumps({
-        "schema_version": 1,
+        "schema_version": schema_version,
         "cases": [
             {"case_id": "v1", "manifest": str(manifest), "seeds": [123]},
             {"case_id": "v2", "manifest": str(manifest), "seeds": [456],
@@ -44,8 +47,11 @@ def make_plan(tmp_path: Path) -> Path:
     return plan
 
 
-def test_registered_batch_with_two_real_external_processes(tmp_path: Path) -> None:
-    plan = make_plan(tmp_path)
+@pytest.mark.parametrize("schema_version", [1, 2])
+def test_registered_batch_with_two_real_external_processes(
+    tmp_path: Path, schema_version: int,
+) -> None:
+    plan = make_plan(tmp_path, schema_version=schema_version)
     with RunRegistry(tmp_path / "registry") as registry:
         with TestClient(control_app(registry, token=TOKEN)) as client:
             payload = {"request_id": "batch-1", "plan_path": str(plan)}
@@ -76,6 +82,12 @@ def test_registered_batch_with_two_real_external_processes(tmp_path: Path) -> No
             # Replay scores independently without using live plan files or modifying DBs.
             workspace = Path(create.json()["workspace"]) / "batch"
             dbs = sorted(workspace.glob("trial-*/world/market.sqlite3"))
+            assert len(dbs) == 4
+            for db in dbs:
+                with closing(sqlite3.connect(db)) as sql:
+                    assert sql.execute("PRAGMA user_version").fetchone()[0] == (
+                        8 if schema_version == 1 else 14
+                    )
             old_hashes = [sha256(db.read_bytes()).hexdigest() for db in dbs]
             evaluation_url = f"/control/runs/{run_id}/batch-evaluation"
             assert client.get(evaluation_url).status_code == 401
