@@ -1,0 +1,1410 @@
+{
+  "focused_suites": {
+    "background-market": {
+      "errors": 0,
+      "failures": 0,
+      "junit_sha256": "d557079eff9e8718544d6e8c4fdd27f0497f376fd86aa25e0764c22f4762e992",
+      "log_sha256": "8401604ee444076701348d3f30da4b4e569ddc8b7ad36a59061345615915711f",
+      "skipped": 0,
+      "tests": 19
+    },
+    "edition-contract": {
+      "errors": 0,
+      "failures": 0,
+      "junit_sha256": "c943bcbeb39ec2a760d2d38a67765120972b2e1085695d3f80cba3745c295fce",
+      "log_sha256": "c281584ecd83b67da890868e714666c51cf065464d5890405458f0c7bdecdd69",
+      "skipped": 0,
+      "tests": 22
+    },
+    "native-reducer": {
+      "errors": 0,
+      "failures": 0,
+      "junit_sha256": "4c042bad808f0a499be192b3d60226a48b8d7b2591f21a04ebd45942efe37f25",
+      "log_sha256": "2c7c28b3710ba4ffc6fa2f6015b499ae8a718423c0c8ee1917e699bd95be2b9a",
+      "skipped": 0,
+      "tests": 9
+    },
+    "service-composition": {
+      "errors": 0,
+      "failures": 0,
+      "junit_sha256": "d4e6ac80d3a8e0e26b20d574a148c84b4a595a15e1371088d7de56c913f2be40",
+      "log_sha256": "df7e7384181b257c712dfa5fd4f854ead317bdae8fd922c40f0f8e753dd425d5",
+      "skipped": 0,
+      "tests": 2
+    },
+    "service-world": {
+      "errors": 0,
+      "failures": 0,
+      "junit_sha256": "291448e0b4567dd4923dd9ead6d7ec9b27ad9a86c4bae9b3c20a6766a0dfdf85",
+      "log_sha256": "7da646bab6f50bbb64318c01e4c43d768d5ebd14ea1d3c85deeb22f5a86616e6",
+      "skipped": 0,
+      "tests": 7
+    },
+    "stochastic-joint": {
+      "errors": 0,
+      "failures": 0,
+      "junit_sha256": "33097ac5f22697a94e90edf8678627c6d47d4dde31c913e962743542f5f7646b",
+      "log_sha256": "9f772c063147c7f388b5ea6b591da84a1048cc87a4e1d576002e8638b52eb14e",
+      "skipped": 0,
+      "tests": 7
+    },
+    "stochastic-schedule": {
+      "errors": 0,
+      "failures": 0,
+      "junit_sha256": "d9869e0aadafdda5847b517bf992e2e4f52173a4603deabc79562c82ad0b5706",
+      "log_sha256": "bfb6ca5a19a4d4ebfc73594ed8f884286d2995c60ef7fa753a4fbd1a0a379550",
+      "skipped": 0,
+      "tests": 11
+    }
+  },
+  "profiles": {
+    "canonical-normal-v1": {
+      "actual_tape": {
+        "all_artifact_hashes_unchanged": true,
+        "complete_sealed_head_sequence": 60953,
+        "complete_sealed_head_sha256": "397933d733791344cd3e703accc06b870b63b74af7f81d0dd5d2dbb82cbe8fd3",
+        "complete_tape_trade_count": 11402,
+        "durable_action_count": 60488,
+        "external_signature_verified": false,
+        "ledger_and_tape_replayed": true,
+        "ordered_actions_and_trades_sha256": "264305c0b65a16139f44815921ab1c203cb27860ced2ed87aa1532b5d5596c47",
+        "policy_action_generation_certified": false,
+        "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
+        "sandbox_certified": false
+      },
+      "artifact_commitment": {
+        "market-manifest.json": "75bb3dbe2de82264cd77aa8e3765440622f1f0112c4c701c8997a6283ca3f811",
+        "market.sqlite3": "719701b7327463f5093b993bf8af5e39aecbe8b9b0472f35438554b525321d4f",
+        "private-unified-edition.json": "9f9111ad5d0552ddb831b461edb9de5ed3374c970a7929008869f4a789a59be5",
+        "public-traded-history.json": "3b9094f3c104fa24bedf3ccae222e8e05b0a2e903f2c1dfcd2efe6e522673a28",
+        "public-window-evidence.jsonl": "613b1d6881c6b4a4cf4bc3028a1c637ab5b792b7070aa1359a65801f53acc707",
+        "research-report.json": "a3a0d55de83aeded1445b73bda2b8ff532bf629d512db3e8a0f564c62552c646",
+        "world-config.json": "5fd9c58b9abdf6c74f60079387959101e5deeb636d7a3b7ce0d1b92a718634b7"
+      },
+      "independent_proof_sha256": "33498fc03e768601b19fe777f9032f99fc972db8f81c777a32567e705034f0d8",
+      "input": {
+        "entrant_sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
+        "loaded_modules": {
+          "control/economics.py": {
+            "checkout_sha256": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb",
+            "loaded_sha256": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb"
+          },
+          "evaluation/liquidation.py": {
+            "checkout_sha256": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab",
+            "loaded_sha256": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab"
+          },
+          "evaluation/metrics.py": {
+            "checkout_sha256": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9",
+            "loaded_sha256": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9"
+          },
+          "evaluation/research_durable.py": {
+            "checkout_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4",
+            "loaded_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4"
+          },
+          "evaluation/research_scoring.py": {
+            "checkout_sha256": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758",
+            "loaded_sha256": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758"
+          },
+          "evaluation/unified_research_scoring.py": {
+            "checkout_sha256": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3",
+            "loaded_sha256": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3"
+          },
+          "market/compact_book.py": {
+            "checkout_sha256": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f",
+            "loaded_sha256": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f"
+          },
+          "market/exchange.py": {
+            "checkout_sha256": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22",
+            "loaded_sha256": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22"
+          },
+          "market/market.py": {
+            "checkout_sha256": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437",
+            "loaded_sha256": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437"
+          },
+          "market/models.py": {
+            "checkout_sha256": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976",
+            "loaded_sha256": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976"
+          },
+          "market/order_book.py": {
+            "checkout_sha256": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e",
+            "loaded_sha256": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e"
+          },
+          "participants/service.py": {
+            "checkout_sha256": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2",
+            "loaded_sha256": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2"
+          },
+          "runs/state_stream.py": {
+            "checkout_sha256": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9",
+            "loaded_sha256": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9"
+          },
+          "scenarios/background_market.py": {
+            "checkout_sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+            "loaded_sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2"
+          },
+          "scenarios/continuous_history.py": {
+            "checkout_sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1",
+            "loaded_sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1"
+          },
+          "scenarios/economic_matrix_dispatch.py": {
+            "checkout_sha256": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c",
+            "loaded_sha256": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c"
+          },
+          "scenarios/economic_trial.py": {
+            "checkout_sha256": "01e7455d61521c94219666d32617265dc14ec23d01c66cbc1716c1d63139efa3",
+            "loaded_sha256": "01e7455d61521c94219666d32617265dc14ec23d01c66cbc1716c1d63139efa3"
+          },
+          "scenarios/economic_world.py": {
+            "checkout_sha256": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f",
+            "loaded_sha256": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f"
+          },
+          "scenarios/network_accounting.py": {
+            "checkout_sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e",
+            "loaded_sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e"
+          },
+          "scenarios/network_statements.py": {
+            "checkout_sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f",
+            "loaded_sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f"
+          },
+          "scenarios/network_world.py": {
+            "checkout_sha256": "e48b55fc798bab2a8dd0f0ceb4c3c11f5138e8d394cd1642f247ca123f793b42",
+            "loaded_sha256": "e48b55fc798bab2a8dd0f0ceb4c3c11f5138e8d394cd1642f247ca123f793b42"
+          },
+          "scenarios/process_decider.py": {
+            "checkout_sha256": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98",
+            "loaded_sha256": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98"
+          },
+          "scenarios/randomness.py": {
+            "checkout_sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5",
+            "loaded_sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5"
+          },
+          "scenarios/research_edition_contract.py": {
+            "checkout_sha256": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc",
+            "loaded_sha256": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc"
+          },
+          "scenarios/research_joint.py": {
+            "checkout_sha256": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23",
+            "loaded_sha256": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23"
+          },
+          "scenarios/research_schedule.py": {
+            "checkout_sha256": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31",
+            "loaded_sha256": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31"
+          },
+          "scenarios/research_service_world.py": {
+            "checkout_sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458",
+            "loaded_sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458"
+          },
+          "scenarios/run_unified_research.py": {
+            "checkout_sha256": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa",
+            "loaded_sha256": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa"
+          },
+          "scenarios/stochastic_schedule.py": {
+            "checkout_sha256": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80",
+            "loaded_sha256": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80"
+          },
+          "scenarios/traded_history.py": {
+            "checkout_sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f",
+            "loaded_sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f"
+          },
+          "scenarios/unified_research_profiles.py": {
+            "checkout_sha256": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078",
+            "loaded_sha256": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078"
+          },
+          "storage/hybrid_recovery.py": {
+            "checkout_sha256": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048",
+            "loaded_sha256": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048"
+          },
+          "storage/hybrid_writer.py": {
+            "checkout_sha256": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6",
+            "loaded_sha256": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6"
+          }
+        },
+        "machine": "AMD64",
+        "manifest_sha256": "c23d65649309ced1731b2a03904579a79e479b4a660e1492777f11252f80a48d",
+        "platform": "Windows",
+        "pointer_bits": 64,
+        "python": "3.12.10",
+        "qualification_tool_sha256": "963393ab05421285720e6bea4c26274350f292f8587dd3ecc18aa580644e4088",
+        "source": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+        "tree": "63f38bd8e7cfda43785a622c3d124916530c9b20"
+      },
+      "marked_period_count": 180,
+      "native_research_completed": true,
+      "negative_checks": {
+        "control": "research-only trial evidence is not a typed control result",
+        "matrix": "research-only trial evidence cannot enter official matrix",
+        "official_file": "official, failed or unsealed evidence forbidden",
+        "semantic_curve": "unified reported 180-period curve differs from actual evidence",
+        "semantic_manifest": "regenerated unified edition manifest differs from retained bytes",
+        "trusted_hash": "unified artifact commitment differs"
+      },
+      "official_report_present": false,
+      "plan": {
+        "edition_version": "marketworld-unified-research-v1",
+        "options": {
+          "background_group_traders": 16,
+          "background_role_allocation_policy": "seeded-stratified-v1",
+          "compact_terminal_storage": true,
+          "enable_public_sentiment": true,
+          "experimental_large_background_groups": false,
+          "experimental_phase_progress": false,
+          "experimental_terminal_copy_seal": false,
+          "experimental_verified_count_fusion": false,
+          "history_mode": "continuous-v1",
+          "liquidity_profile": "notional-v1",
+          "maker_depth_multiplier": 1,
+          "maker_policy": "inventory-v1",
+          "maker_quote_anchor_policy": "reference-on-untraded-v1",
+          "public_information_http": false,
+          "public_statements_http": false,
+          "range_codec": "zstd-19",
+          "willingness_policy": "bounded-willingness-v1",
+          "world_model": "economic-world-v1"
+        },
+        "profile": "canonical-normal-v1",
+        "qualification": "local-source-research-only-native-unqualified",
+        "ranking_eligible": false,
+        "report_schema": "marketworld-unified-research-report-v1",
+        "required_transport": "independent-process",
+        "timing_mode": "fast-forward",
+        "world_config": {
+          "background_traders": 100,
+          "fee_bps": 5,
+          "firms": 20,
+          "history_days": 120,
+          "initial_participant_cash_minor": 100000000,
+          "real_seconds": 3600,
+          "scenario": "normal",
+          "seed": 42,
+          "settlement": "T+0",
+          "trading_days": 30,
+          "windows_per_day": 6
+        }
+      },
+      "plan_sha256": "75aaa8024d2f5fe6556ea9cfc82014f0e02d2824a319fc562b621fe75c7dc8c9",
+      "profile": "canonical-normal-v1",
+      "qualification_schema": "unified-research-native-arm-v1",
+      "ranking_eligible": false,
+      "research_report_sha256": "a3a0d55de83aeded1445b73bda2b8ff532bf629d512db3e8a0f564c62552c646",
+      "resource_summary": {
+        "database_bytes": 3477504,
+        "formal_counts": {
+          "background_accepted": 21617,
+          "background_cancelled": 14713,
+          "background_cancelled_accepted": 14713,
+          "background_fills_on_actions": 6794,
+          "background_rejected": 0,
+          "background_submitted": 21617,
+          "entrant_accepted": 21,
+          "entrant_actions": 21,
+          "entrant_fills_on_actions": 21
+        },
+        "resource_sample_count": 963,
+        "sampled_peak_rss_bytes": 94646272,
+        "sampled_peak_workspace_bytes": 43370960,
+        "wall_seconds": 68.09706009999996,
+        "window_p95_ms": 590.016300000002,
+        "window_p99_ms": 770.6292000000303
+      },
+      "score_eligible": false,
+      "state_fingerprint": "bff25c543ccbd7b698df27c410ab76ff769b7f6fa3ea46f5a392a284d1a07506",
+      "valuation_summary": {
+        "full_liquidation_return": 0.0211941,
+        "fully_executable": true,
+        "marked_inventory_executable_fraction": 1.0,
+        "marked_return": 0.02250210000000008,
+        "maximum_drawdown": 0.00065349
+      },
+      "world": {
+        "background_traders": 100,
+        "decisions": 180,
+        "firms": 20,
+        "formal_market_windows": 180,
+        "history_days": 120,
+        "trade_days": 30,
+        "windows_per_day": 6
+      }
+    },
+    "canonical-normal-v2": {
+      "actual_tape": {
+        "all_artifact_hashes_unchanged": true,
+        "complete_sealed_head_sequence": 61098,
+        "complete_sealed_head_sha256": "981e5d7d9c133f1697541e889f34029080b327acb6ddced91915cc10351b661c",
+        "complete_tape_trade_count": 11246,
+        "durable_action_count": 60633,
+        "external_signature_verified": false,
+        "ledger_and_tape_replayed": true,
+        "ordered_actions_and_trades_sha256": "dcbfd821b5d88a869f6fad22fb19fa37f496bcc3a6f193c32f54d025d91babc4",
+        "policy_action_generation_certified": false,
+        "public_projection_sha256": "12f9f6918bd6ec8a9c3fa80de3c17c7fa498e64cc9a022f6e78147f1b3c05d18",
+        "sandbox_certified": false
+      },
+      "artifact_commitment": {
+        "market-manifest.json": "6c290f096613834aa2e51a0d465c86b27336d33ad4ed694749d78f922eaac335",
+        "market.sqlite3": "4148389944580b47c0aa040361dba02c9ea3ce00a930ce2181fd5b1696a0e611",
+        "private-network-ledger.jsonl": "8890e8d7a8d45249ac5eca4c1cd6980ea7a4ab6d0a6e51a937f6b094f18e3b87",
+        "private-unified-edition.json": "2f185c91f34505afedde4de5e742d7402e3c2fa1d67da64380c4c347b2bb6b77",
+        "public-traded-history.json": "cc1a24a65cc611e4aab2a245fda2e6336badc46eea9c427356ddb703e7def165",
+        "public-window-evidence.jsonl": "4c54c4f2e4942bd17e42507454ff222c9549f5dff62dd9d7658772bbcdc97499",
+        "research-report.json": "e211e04b5a7988199f16a79f9e7885f0e94646cec4972db2d3f7decf4d3a0631",
+        "world-config.json": "5fd9c58b9abdf6c74f60079387959101e5deeb636d7a3b7ce0d1b92a718634b7"
+      },
+      "independent_proof_sha256": "2b3c0c0175ad0c9bda1d26d2d6bbaaa30e0ae65ac19cd89e0bda386733a4ce21",
+      "input": {
+        "entrant_sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
+        "loaded_modules": {
+          "control/economics.py": {
+            "checkout_sha256": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb",
+            "loaded_sha256": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb"
+          },
+          "evaluation/liquidation.py": {
+            "checkout_sha256": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab",
+            "loaded_sha256": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab"
+          },
+          "evaluation/metrics.py": {
+            "checkout_sha256": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9",
+            "loaded_sha256": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9"
+          },
+          "evaluation/research_durable.py": {
+            "checkout_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4",
+            "loaded_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4"
+          },
+          "evaluation/research_scoring.py": {
+            "checkout_sha256": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758",
+            "loaded_sha256": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758"
+          },
+          "evaluation/unified_research_scoring.py": {
+            "checkout_sha256": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3",
+            "loaded_sha256": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3"
+          },
+          "market/compact_book.py": {
+            "checkout_sha256": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f",
+            "loaded_sha256": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f"
+          },
+          "market/exchange.py": {
+            "checkout_sha256": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22",
+            "loaded_sha256": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22"
+          },
+          "market/market.py": {
+            "checkout_sha256": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437",
+            "loaded_sha256": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437"
+          },
+          "market/models.py": {
+            "checkout_sha256": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976",
+            "loaded_sha256": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976"
+          },
+          "market/order_book.py": {
+            "checkout_sha256": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e",
+            "loaded_sha256": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e"
+          },
+          "participants/service.py": {
+            "checkout_sha256": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2",
+            "loaded_sha256": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2"
+          },
+          "runs/state_stream.py": {
+            "checkout_sha256": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9",
+            "loaded_sha256": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9"
+          },
+          "scenarios/background_market.py": {
+            "checkout_sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+            "loaded_sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2"
+          },
+          "scenarios/continuous_history.py": {
+            "checkout_sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1",
+            "loaded_sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1"
+          },
+          "scenarios/economic_matrix_dispatch.py": {
+            "checkout_sha256": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c",
+            "loaded_sha256": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c"
+          },
+          "scenarios/economic_trial.py": {
+            "checkout_sha256": "01e7455d61521c94219666d32617265dc14ec23d01c66cbc1716c1d63139efa3",
+            "loaded_sha256": "01e7455d61521c94219666d32617265dc14ec23d01c66cbc1716c1d63139efa3"
+          },
+          "scenarios/economic_world.py": {
+            "checkout_sha256": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f",
+            "loaded_sha256": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f"
+          },
+          "scenarios/network_accounting.py": {
+            "checkout_sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e",
+            "loaded_sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e"
+          },
+          "scenarios/network_statements.py": {
+            "checkout_sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f",
+            "loaded_sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f"
+          },
+          "scenarios/network_world.py": {
+            "checkout_sha256": "e48b55fc798bab2a8dd0f0ceb4c3c11f5138e8d394cd1642f247ca123f793b42",
+            "loaded_sha256": "e48b55fc798bab2a8dd0f0ceb4c3c11f5138e8d394cd1642f247ca123f793b42"
+          },
+          "scenarios/process_decider.py": {
+            "checkout_sha256": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98",
+            "loaded_sha256": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98"
+          },
+          "scenarios/randomness.py": {
+            "checkout_sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5",
+            "loaded_sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5"
+          },
+          "scenarios/research_edition_contract.py": {
+            "checkout_sha256": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc",
+            "loaded_sha256": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc"
+          },
+          "scenarios/research_joint.py": {
+            "checkout_sha256": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23",
+            "loaded_sha256": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23"
+          },
+          "scenarios/research_schedule.py": {
+            "checkout_sha256": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31",
+            "loaded_sha256": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31"
+          },
+          "scenarios/research_service_world.py": {
+            "checkout_sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458",
+            "loaded_sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458"
+          },
+          "scenarios/run_unified_research.py": {
+            "checkout_sha256": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa",
+            "loaded_sha256": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa"
+          },
+          "scenarios/stochastic_schedule.py": {
+            "checkout_sha256": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80",
+            "loaded_sha256": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80"
+          },
+          "scenarios/traded_history.py": {
+            "checkout_sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f",
+            "loaded_sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f"
+          },
+          "scenarios/unified_research_profiles.py": {
+            "checkout_sha256": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078",
+            "loaded_sha256": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078"
+          },
+          "storage/hybrid_recovery.py": {
+            "checkout_sha256": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048",
+            "loaded_sha256": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048"
+          },
+          "storage/hybrid_writer.py": {
+            "checkout_sha256": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6",
+            "loaded_sha256": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6"
+          }
+        },
+        "machine": "AMD64",
+        "manifest_sha256": "c23d65649309ced1731b2a03904579a79e479b4a660e1492777f11252f80a48d",
+        "platform": "Windows",
+        "pointer_bits": 64,
+        "python": "3.12.10",
+        "qualification_tool_sha256": "963393ab05421285720e6bea4c26274350f292f8587dd3ecc18aa580644e4088",
+        "source": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+        "tree": "63f38bd8e7cfda43785a622c3d124916530c9b20"
+      },
+      "marked_period_count": 180,
+      "native_research_completed": true,
+      "negative_checks": {
+        "control": "research-only trial evidence is not a typed control result",
+        "matrix": "research-only trial evidence cannot enter official matrix",
+        "official_file": "official, failed or unsealed evidence forbidden",
+        "semantic_curve": "unified reported 180-period curve differs from actual evidence",
+        "semantic_manifest": "regenerated unified edition manifest differs from retained bytes",
+        "trusted_hash": "unified artifact commitment differs"
+      },
+      "official_report_present": false,
+      "plan": {
+        "edition_version": "marketworld-unified-research-v1",
+        "options": {
+          "background_group_traders": 16,
+          "background_role_allocation_policy": "seeded-stratified-v1",
+          "compact_terminal_storage": true,
+          "enable_public_sentiment": true,
+          "experimental_large_background_groups": false,
+          "experimental_phase_progress": false,
+          "experimental_terminal_copy_seal": false,
+          "experimental_verified_count_fusion": false,
+          "history_mode": "continuous-v1",
+          "liquidity_profile": "notional-v1",
+          "maker_depth_multiplier": 1,
+          "maker_policy": "inventory-v1",
+          "maker_quote_anchor_policy": "reference-on-untraded-v1",
+          "public_information_http": false,
+          "public_statements_http": false,
+          "range_codec": "zstd-19",
+          "willingness_policy": "bounded-willingness-v1",
+          "world_model": "economic-network-accounting-v2"
+        },
+        "profile": "canonical-normal-v2",
+        "qualification": "local-source-research-only-native-unqualified",
+        "ranking_eligible": false,
+        "report_schema": "marketworld-unified-research-report-v1",
+        "required_transport": "independent-process",
+        "timing_mode": "fast-forward",
+        "world_config": {
+          "background_traders": 100,
+          "fee_bps": 5,
+          "firms": 20,
+          "history_days": 120,
+          "initial_participant_cash_minor": 100000000,
+          "real_seconds": 3600,
+          "scenario": "normal",
+          "seed": 42,
+          "settlement": "T+0",
+          "trading_days": 30,
+          "windows_per_day": 6
+        }
+      },
+      "plan_sha256": "bd4f27461d7c49e15edc64c7d63680130f3a9158367a0af2697c521afeea9a3f",
+      "profile": "canonical-normal-v2",
+      "qualification_schema": "unified-research-native-arm-v1",
+      "ranking_eligible": false,
+      "research_report_sha256": "e211e04b5a7988199f16a79f9e7885f0e94646cec4972db2d3f7decf4d3a0631",
+      "resource_summary": {
+        "database_bytes": 3493888,
+        "formal_counts": {
+          "background_accepted": 21617,
+          "background_cancelled": 14796,
+          "background_cancelled_accepted": 14796,
+          "background_fills_on_actions": 6688,
+          "background_rejected": 0,
+          "background_submitted": 21617,
+          "entrant_accepted": 21,
+          "entrant_actions": 21,
+          "entrant_fills_on_actions": 21
+        },
+        "resource_sample_count": 1040,
+        "sampled_peak_rss_bytes": 100859904,
+        "sampled_peak_workspace_bytes": 48404452,
+        "wall_seconds": 78.4568519,
+        "window_p95_ms": 445.67050000000563,
+        "window_p99_ms": 624.9394000000166
+      },
+      "score_eligible": false,
+      "state_fingerprint": "e5183902e9f212a28a1d19d121fccae77b4502b94bfdace162658c974398e055",
+      "valuation_summary": {
+        "full_liquidation_return": 0.01512356,
+        "fully_executable": true,
+        "marked_inventory_executable_fraction": 1.0,
+        "marked_return": 0.016600919999999908,
+        "maximum_drawdown": 0.00079193
+      },
+      "world": {
+        "background_traders": 100,
+        "decisions": 180,
+        "firms": 20,
+        "formal_market_windows": 180,
+        "history_days": 120,
+        "trade_days": 30,
+        "windows_per_day": 6
+      }
+    },
+    "service-cost-v2": {
+      "actual_tape": {
+        "all_artifact_hashes_unchanged": true,
+        "complete_sealed_head_sequence": 61113,
+        "complete_sealed_head_sha256": "c108bbfc91d0d24d6e6b58488f63b4b60da0867944d698f095f5f694dab42555",
+        "complete_tape_trade_count": 11313,
+        "durable_action_count": 60648,
+        "external_signature_verified": false,
+        "ledger_and_tape_replayed": true,
+        "ordered_actions_and_trades_sha256": "9741445f912017c37c078954b0fba9bfbca2d87700ed954679ed5dabe3894584",
+        "policy_action_generation_certified": false,
+        "public_projection_sha256": "03f87a414c9806063d51e1cd5ab606254d28e88519ceb609f78a7ef6153bb7c0",
+        "sandbox_certified": false
+      },
+      "artifact_commitment": {
+        "market-manifest.json": "6c290f096613834aa2e51a0d465c86b27336d33ad4ed694749d78f922eaac335",
+        "market.sqlite3": "3e8ddafdebe86ea49d0892eed59ef57ad879a8ef5d0da43d53d797c73a86e0d4",
+        "private-network-ledger.jsonl": "c9be40a5b8937d61d40eb242f529177b73f35c391628aea371dcc856576a874d",
+        "private-unified-edition.json": "4b2e1e0b20fcf0510b82475c8b8f4a7daebd00b82416803618fe39d25a26d812",
+        "public-traded-history.json": "cc1a24a65cc611e4aab2a245fda2e6336badc46eea9c427356ddb703e7def165",
+        "public-window-evidence.jsonl": "37db3c96dccc517ccc025e4988d94cd8270bc33f8b663bd3689c099787181823",
+        "research-report.json": "847a5ff76e85d5d7b5ac049d256b81635057124cb668d797f5901fe666082467",
+        "world-config.json": "5fd9c58b9abdf6c74f60079387959101e5deeb636d7a3b7ce0d1b92a718634b7"
+      },
+      "independent_proof_sha256": "ed70f94efa8b7c4e00526d26fc2031c5bb95983728a3a8d86fd653fd2360115b",
+      "input": {
+        "entrant_sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
+        "loaded_modules": {
+          "control/economics.py": {
+            "checkout_sha256": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb",
+            "loaded_sha256": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb"
+          },
+          "evaluation/liquidation.py": {
+            "checkout_sha256": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab",
+            "loaded_sha256": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab"
+          },
+          "evaluation/metrics.py": {
+            "checkout_sha256": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9",
+            "loaded_sha256": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9"
+          },
+          "evaluation/research_durable.py": {
+            "checkout_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4",
+            "loaded_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4"
+          },
+          "evaluation/research_scoring.py": {
+            "checkout_sha256": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758",
+            "loaded_sha256": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758"
+          },
+          "evaluation/unified_research_scoring.py": {
+            "checkout_sha256": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3",
+            "loaded_sha256": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3"
+          },
+          "market/compact_book.py": {
+            "checkout_sha256": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f",
+            "loaded_sha256": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f"
+          },
+          "market/exchange.py": {
+            "checkout_sha256": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22",
+            "loaded_sha256": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22"
+          },
+          "market/market.py": {
+            "checkout_sha256": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437",
+            "loaded_sha256": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437"
+          },
+          "market/models.py": {
+            "checkout_sha256": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976",
+            "loaded_sha256": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976"
+          },
+          "market/order_book.py": {
+            "checkout_sha256": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e",
+            "loaded_sha256": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e"
+          },
+          "participants/service.py": {
+            "checkout_sha256": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2",
+            "loaded_sha256": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2"
+          },
+          "runs/state_stream.py": {
+            "checkout_sha256": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9",
+            "loaded_sha256": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9"
+          },
+          "scenarios/background_market.py": {
+            "checkout_sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+            "loaded_sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2"
+          },
+          "scenarios/continuous_history.py": {
+            "checkout_sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1",
+            "loaded_sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1"
+          },
+          "scenarios/economic_matrix_dispatch.py": {
+            "checkout_sha256": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c",
+            "loaded_sha256": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c"
+          },
+          "scenarios/economic_trial.py": {
+            "checkout_sha256": "01e7455d61521c94219666d32617265dc14ec23d01c66cbc1716c1d63139efa3",
+            "loaded_sha256": "01e7455d61521c94219666d32617265dc14ec23d01c66cbc1716c1d63139efa3"
+          },
+          "scenarios/economic_world.py": {
+            "checkout_sha256": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f",
+            "loaded_sha256": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f"
+          },
+          "scenarios/network_accounting.py": {
+            "checkout_sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e",
+            "loaded_sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e"
+          },
+          "scenarios/network_statements.py": {
+            "checkout_sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f",
+            "loaded_sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f"
+          },
+          "scenarios/network_world.py": {
+            "checkout_sha256": "e48b55fc798bab2a8dd0f0ceb4c3c11f5138e8d394cd1642f247ca123f793b42",
+            "loaded_sha256": "e48b55fc798bab2a8dd0f0ceb4c3c11f5138e8d394cd1642f247ca123f793b42"
+          },
+          "scenarios/process_decider.py": {
+            "checkout_sha256": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98",
+            "loaded_sha256": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98"
+          },
+          "scenarios/randomness.py": {
+            "checkout_sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5",
+            "loaded_sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5"
+          },
+          "scenarios/research_edition_contract.py": {
+            "checkout_sha256": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc",
+            "loaded_sha256": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc"
+          },
+          "scenarios/research_joint.py": {
+            "checkout_sha256": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23",
+            "loaded_sha256": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23"
+          },
+          "scenarios/research_schedule.py": {
+            "checkout_sha256": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31",
+            "loaded_sha256": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31"
+          },
+          "scenarios/research_service_world.py": {
+            "checkout_sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458",
+            "loaded_sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458"
+          },
+          "scenarios/run_unified_research.py": {
+            "checkout_sha256": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa",
+            "loaded_sha256": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa"
+          },
+          "scenarios/stochastic_schedule.py": {
+            "checkout_sha256": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80",
+            "loaded_sha256": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80"
+          },
+          "scenarios/traded_history.py": {
+            "checkout_sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f",
+            "loaded_sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f"
+          },
+          "scenarios/unified_research_profiles.py": {
+            "checkout_sha256": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078",
+            "loaded_sha256": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078"
+          },
+          "storage/hybrid_recovery.py": {
+            "checkout_sha256": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048",
+            "loaded_sha256": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048"
+          },
+          "storage/hybrid_writer.py": {
+            "checkout_sha256": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6",
+            "loaded_sha256": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6"
+          }
+        },
+        "machine": "AMD64",
+        "manifest_sha256": "c23d65649309ced1731b2a03904579a79e479b4a660e1492777f11252f80a48d",
+        "platform": "Windows",
+        "pointer_bits": 64,
+        "python": "3.12.10",
+        "qualification_tool_sha256": "963393ab05421285720e6bea4c26274350f292f8587dd3ecc18aa580644e4088",
+        "source": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+        "tree": "63f38bd8e7cfda43785a622c3d124916530c9b20"
+      },
+      "marked_period_count": 180,
+      "native_research_completed": true,
+      "negative_checks": {
+        "control": "research-only trial evidence is not a typed control result",
+        "matrix": "research-only trial evidence cannot enter official matrix",
+        "official_file": "official, failed or unsealed evidence forbidden",
+        "semantic_curve": "unified reported 180-period curve differs from actual evidence",
+        "semantic_manifest": "regenerated unified edition manifest differs from retained bytes",
+        "trusted_hash": "unified artifact commitment differs"
+      },
+      "official_report_present": false,
+      "plan": {
+        "edition_version": "marketworld-unified-research-v1",
+        "options": {
+          "background_group_traders": 16,
+          "background_role_allocation_policy": "seeded-stratified-v1",
+          "compact_terminal_storage": true,
+          "enable_public_sentiment": true,
+          "experimental_large_background_groups": false,
+          "experimental_phase_progress": false,
+          "experimental_terminal_copy_seal": false,
+          "experimental_verified_count_fusion": false,
+          "history_mode": "continuous-v1",
+          "liquidity_profile": "notional-v1",
+          "maker_depth_multiplier": 1,
+          "maker_policy": "inventory-v1",
+          "maker_quote_anchor_policy": "reference-on-untraded-v1",
+          "public_information_http": false,
+          "public_statements_http": false,
+          "range_codec": "zstd-19",
+          "service_cost_research": "elevated",
+          "service_market_composition": "service-cost-market-composition-v1",
+          "willingness_policy": "bounded-willingness-v1",
+          "world_model": "economic-network-accounting-v2"
+        },
+        "profile": "service-cost-v2",
+        "qualification": "local-source-research-only-native-unqualified",
+        "ranking_eligible": false,
+        "report_schema": "marketworld-unified-research-report-v1",
+        "required_transport": "independent-process",
+        "timing_mode": "fast-forward",
+        "world_config": {
+          "background_traders": 100,
+          "fee_bps": 5,
+          "firms": 20,
+          "history_days": 120,
+          "initial_participant_cash_minor": 100000000,
+          "real_seconds": 3600,
+          "scenario": "normal",
+          "seed": 42,
+          "settlement": "T+0",
+          "trading_days": 30,
+          "windows_per_day": 6
+        }
+      },
+      "plan_sha256": "58e53f1817cf3d4cc49783a0072bd6248341c635ec96aad3b76f1b7814cd3cb2",
+      "profile": "service-cost-v2",
+      "qualification_schema": "unified-research-native-arm-v1",
+      "ranking_eligible": false,
+      "research_report_sha256": "847a5ff76e85d5d7b5ac049d256b81635057124cb668d797f5901fe666082467",
+      "resource_summary": {
+        "database_bytes": 3497984,
+        "formal_counts": {
+          "background_accepted": 21653,
+          "background_cancelled": 14775,
+          "background_cancelled_accepted": 14775,
+          "background_fills_on_actions": 6755,
+          "background_rejected": 0,
+          "background_submitted": 21653,
+          "entrant_accepted": 21,
+          "entrant_actions": 21,
+          "entrant_fills_on_actions": 21
+        },
+        "resource_sample_count": 712,
+        "sampled_peak_rss_bytes": 100700160,
+        "sampled_peak_workspace_bytes": 48434063,
+        "wall_seconds": 50.32242600000001,
+        "window_p95_ms": 294.73679999998126,
+        "window_p99_ms": 348.0815000000064
+      },
+      "score_eligible": false,
+      "state_fingerprint": "5fea26ac51bfce1cdce2e909dbca8218650bf87e9ff56cf8bcf11b097c33d3fe",
+      "valuation_summary": {
+        "full_liquidation_return": -0.01366649,
+        "fully_executable": true,
+        "marked_inventory_executable_fraction": 1.0,
+        "marked_return": -0.01227893999999996,
+        "maximum_drawdown": 0.021917393755333688
+      },
+      "world": {
+        "background_traders": 100,
+        "decisions": 180,
+        "firms": 20,
+        "formal_market_windows": 180,
+        "history_days": 120,
+        "trade_days": 30,
+        "windows_per_day": 6
+      }
+    },
+    "stochastic-v1": {
+      "actual_tape": {
+        "all_artifact_hashes_unchanged": true,
+        "complete_sealed_head_sequence": 61160,
+        "complete_sealed_head_sha256": "6850a58a4f8badbaa27cffb50bcf5c9124d50fd6d0b3d551505328737691f999",
+        "complete_tape_trade_count": 11620,
+        "durable_action_count": 60695,
+        "external_signature_verified": false,
+        "ledger_and_tape_replayed": true,
+        "ordered_actions_and_trades_sha256": "70bb5086d71f7064fe7b36d262c93f8c43ba4489c98cdfe7adcc88dd75f4c378",
+        "policy_action_generation_certified": false,
+        "public_projection_sha256": "7b7398c8b434bdbfba112ecfe41403e8a74db458eef058090c8a04d4c7c6c94e",
+        "sandbox_certified": false
+      },
+      "artifact_commitment": {
+        "market-manifest.json": "75bb3dbe2de82264cd77aa8e3765440622f1f0112c4c701c8997a6283ca3f811",
+        "market.sqlite3": "d154e921349a2ab06512b16395f0e968e724082bafe02158526fb7809caa4b3d",
+        "private-research-joint.json": "4f5ed9238f7137e481c0bfa08ce0985c5bd5d3bd916c6309ce6d814e50b499a5",
+        "private-research-schedule.json": "59942bc6fb85a135f6cb350a7a0b85683e9b10fc7c17b763ec5aab4aff69d40e",
+        "private-unified-edition.json": "a2ee3bff53736abc442f8f6317e73ac9706db256702ff18159b8bd408f3ba63c",
+        "public-traded-history.json": "3b9094f3c104fa24bedf3ccae222e8e05b0a2e903f2c1dfcd2efe6e522673a28",
+        "public-window-evidence.jsonl": "debf15545b530818989b5dcb80e167720641b4e86b1ecb6c676ac4e3240c85b2",
+        "research-report.json": "3904ef54c6605996c1e10f05bae3334187c2449a507a0f75b145aa7d6e8e9d63",
+        "world-config.json": "bfd272b75713c2d5387264ddb0aa62de350ab97be0996226bb45ea0858fc51da"
+      },
+      "independent_proof_sha256": "04f94d60e058b46b3d772fba4600086ab1f27444475cc45479b8ea7d743d78f7",
+      "input": {
+        "entrant_sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
+        "loaded_modules": {
+          "control/economics.py": {
+            "checkout_sha256": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb",
+            "loaded_sha256": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb"
+          },
+          "evaluation/liquidation.py": {
+            "checkout_sha256": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab",
+            "loaded_sha256": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab"
+          },
+          "evaluation/metrics.py": {
+            "checkout_sha256": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9",
+            "loaded_sha256": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9"
+          },
+          "evaluation/research_durable.py": {
+            "checkout_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4",
+            "loaded_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4"
+          },
+          "evaluation/research_scoring.py": {
+            "checkout_sha256": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758",
+            "loaded_sha256": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758"
+          },
+          "evaluation/unified_research_scoring.py": {
+            "checkout_sha256": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3",
+            "loaded_sha256": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3"
+          },
+          "market/compact_book.py": {
+            "checkout_sha256": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f",
+            "loaded_sha256": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f"
+          },
+          "market/exchange.py": {
+            "checkout_sha256": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22",
+            "loaded_sha256": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22"
+          },
+          "market/market.py": {
+            "checkout_sha256": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437",
+            "loaded_sha256": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437"
+          },
+          "market/models.py": {
+            "checkout_sha256": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976",
+            "loaded_sha256": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976"
+          },
+          "market/order_book.py": {
+            "checkout_sha256": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e",
+            "loaded_sha256": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e"
+          },
+          "participants/service.py": {
+            "checkout_sha256": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2",
+            "loaded_sha256": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2"
+          },
+          "runs/state_stream.py": {
+            "checkout_sha256": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9",
+            "loaded_sha256": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9"
+          },
+          "scenarios/background_market.py": {
+            "checkout_sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+            "loaded_sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2"
+          },
+          "scenarios/continuous_history.py": {
+            "checkout_sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1",
+            "loaded_sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1"
+          },
+          "scenarios/economic_matrix_dispatch.py": {
+            "checkout_sha256": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c",
+            "loaded_sha256": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c"
+          },
+          "scenarios/economic_trial.py": {
+            "checkout_sha256": "01e7455d61521c94219666d32617265dc14ec23d01c66cbc1716c1d63139efa3",
+            "loaded_sha256": "01e7455d61521c94219666d32617265dc14ec23d01c66cbc1716c1d63139efa3"
+          },
+          "scenarios/economic_world.py": {
+            "checkout_sha256": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f",
+            "loaded_sha256": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f"
+          },
+          "scenarios/network_accounting.py": {
+            "checkout_sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e",
+            "loaded_sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e"
+          },
+          "scenarios/network_statements.py": {
+            "checkout_sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f",
+            "loaded_sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f"
+          },
+          "scenarios/network_world.py": {
+            "checkout_sha256": "e48b55fc798bab2a8dd0f0ceb4c3c11f5138e8d394cd1642f247ca123f793b42",
+            "loaded_sha256": "e48b55fc798bab2a8dd0f0ceb4c3c11f5138e8d394cd1642f247ca123f793b42"
+          },
+          "scenarios/process_decider.py": {
+            "checkout_sha256": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98",
+            "loaded_sha256": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98"
+          },
+          "scenarios/randomness.py": {
+            "checkout_sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5",
+            "loaded_sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5"
+          },
+          "scenarios/research_edition_contract.py": {
+            "checkout_sha256": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc",
+            "loaded_sha256": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc"
+          },
+          "scenarios/research_joint.py": {
+            "checkout_sha256": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23",
+            "loaded_sha256": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23"
+          },
+          "scenarios/research_schedule.py": {
+            "checkout_sha256": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31",
+            "loaded_sha256": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31"
+          },
+          "scenarios/research_service_world.py": {
+            "checkout_sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458",
+            "loaded_sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458"
+          },
+          "scenarios/run_unified_research.py": {
+            "checkout_sha256": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa",
+            "loaded_sha256": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa"
+          },
+          "scenarios/stochastic_schedule.py": {
+            "checkout_sha256": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80",
+            "loaded_sha256": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80"
+          },
+          "scenarios/traded_history.py": {
+            "checkout_sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f",
+            "loaded_sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f"
+          },
+          "scenarios/unified_research_profiles.py": {
+            "checkout_sha256": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078",
+            "loaded_sha256": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078"
+          },
+          "storage/hybrid_recovery.py": {
+            "checkout_sha256": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048",
+            "loaded_sha256": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048"
+          },
+          "storage/hybrid_writer.py": {
+            "checkout_sha256": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6",
+            "loaded_sha256": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6"
+          }
+        },
+        "machine": "AMD64",
+        "manifest_sha256": "c23d65649309ced1731b2a03904579a79e479b4a660e1492777f11252f80a48d",
+        "platform": "Windows",
+        "pointer_bits": 64,
+        "python": "3.12.10",
+        "qualification_tool_sha256": "963393ab05421285720e6bea4c26274350f292f8587dd3ecc18aa580644e4088",
+        "source": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+        "tree": "63f38bd8e7cfda43785a622c3d124916530c9b20"
+      },
+      "marked_period_count": 180,
+      "native_research_completed": true,
+      "negative_checks": {
+        "control": "research-only trial evidence is not a typed control result",
+        "matrix": "research-only trial evidence cannot enter official matrix",
+        "official_file": "official, failed or unsealed evidence forbidden",
+        "semantic_curve": "unified reported 180-period curve differs from actual evidence",
+        "semantic_manifest": "regenerated unified edition manifest differs from retained bytes",
+        "trusted_hash": "unified artifact commitment differs"
+      },
+      "official_report_present": false,
+      "plan": {
+        "edition_version": "marketworld-unified-research-v1",
+        "options": {
+          "background_group_traders": 16,
+          "background_role_allocation_policy": "seeded-stratified-v1",
+          "compact_terminal_storage": true,
+          "enable_public_sentiment": true,
+          "experimental_large_background_groups": false,
+          "experimental_phase_progress": false,
+          "experimental_terminal_copy_seal": false,
+          "experimental_verified_count_fusion": false,
+          "history_mode": "continuous-v1",
+          "liquidity_profile": "notional-v1",
+          "maker_depth_multiplier": 1,
+          "maker_policy": "inventory-v1",
+          "maker_quote_anchor_policy": "reference-on-untraded-v1",
+          "public_information_http": false,
+          "public_statements_http": false,
+          "range_codec": "zstd-19",
+          "research_joint_version": "joint-schedule-anchor-role-willingness-v2-research",
+          "research_schedule_version": "stochastic-shock-v1-research",
+          "willingness_policy": "bounded-willingness-v1",
+          "world_model": "economic-world-v1"
+        },
+        "profile": "stochastic-v1",
+        "qualification": "local-source-research-only-native-unqualified",
+        "ranking_eligible": false,
+        "report_schema": "marketworld-unified-research-report-v1",
+        "required_transport": "independent-process",
+        "timing_mode": "fast-forward",
+        "world_config": {
+          "background_traders": 100,
+          "fee_bps": 5,
+          "firms": 20,
+          "history_days": 120,
+          "initial_participant_cash_minor": 100000000,
+          "real_seconds": 3600,
+          "scenario": "supply_crisis",
+          "seed": 42,
+          "settlement": "T+0",
+          "trading_days": 30,
+          "windows_per_day": 6
+        }
+      },
+      "plan_sha256": "5dd9553c649421001433a88c9f4192a3d6f867181bd0548ddc4477b293d4d25f",
+      "profile": "stochastic-v1",
+      "qualification_schema": "unified-research-native-arm-v1",
+      "ranking_eligible": false,
+      "research_report_sha256": "3904ef54c6605996c1e10f05bae3334187c2449a507a0f75b145aa7d6e8e9d63",
+      "resource_summary": {
+        "database_bytes": 3489792,
+        "formal_counts": {
+          "background_accepted": 21830,
+          "background_cancelled": 14707,
+          "background_cancelled_accepted": 14707,
+          "background_fills_on_actions": 7012,
+          "background_rejected": 0,
+          "background_submitted": 21830,
+          "entrant_accepted": 21,
+          "entrant_actions": 21,
+          "entrant_fills_on_actions": 21
+        },
+        "resource_sample_count": 675,
+        "sampled_peak_rss_bytes": 93876224,
+        "sampled_peak_workspace_bytes": 43473646,
+        "wall_seconds": 46.413184400000006,
+        "window_p95_ms": 272.9060000000061,
+        "window_p99_ms": 320.3800999999942
+      },
+      "score_eligible": false,
+      "state_fingerprint": "25693abd216316cb9ef3993cf1cc3b7d79a07eca4288f60abf72b4ec5adb60c3",
+      "valuation_summary": {
+        "full_liquidation_return": -0.01273395,
+        "fully_executable": true,
+        "marked_inventory_executable_fraction": 1.0,
+        "marked_return": -0.011575679999999977,
+        "maximum_drawdown": 0.021576208280591577
+      },
+      "world": {
+        "background_traders": 100,
+        "decisions": 180,
+        "firms": 20,
+        "formal_market_windows": 180,
+        "history_days": 120,
+        "trade_days": 30,
+        "windows_per_day": 6
+      }
+    },
+    "stochastic-v2": {
+      "actual_tape": {
+        "all_artifact_hashes_unchanged": true,
+        "complete_sealed_head_sequence": 61197,
+        "complete_sealed_head_sha256": "4e8bf7d417005b64dfd982bf3666c2fafef354750fde2bf52834f12da0003f54",
+        "complete_tape_trade_count": 11286,
+        "durable_action_count": 60732,
+        "external_signature_verified": false,
+        "ledger_and_tape_replayed": true,
+        "ordered_actions_and_trades_sha256": "19672b0f0798d7897acc20b699c90f7eb4bb370d8c6cec072b654065a9b7b551",
+        "policy_action_generation_certified": false,
+        "public_projection_sha256": "1c755f618784eee0ea511ff0a1535bebb47d196dc3a594ac294502d4fe338445",
+        "sandbox_certified": false
+      },
+      "artifact_commitment": {
+        "market-manifest.json": "2ae121ab4221162a1a84301c433a91487f37af840825e337496a370dbf5a4aa9",
+        "market.sqlite3": "2b9daec3659c6cd579ddc6480b0f0717d7e74fd5c702a7bc9532518df6be84da",
+        "private-network-ledger.jsonl": "b2d3b4f9a38862e6cc0aff76399cefc30524c592d9209b2c847ad15b1e655e4c",
+        "private-research-joint.json": "cd838b9967a75a330029ac68c7331c909660430d61050f8a6958aebe098a81b0",
+        "private-research-schedule.json": "4471a94f4e3850d13f4fca0be1c6e8d2521eb3a354199b502411d0a5dd962165",
+        "private-unified-edition.json": "9029e0afe3c307659717e2bbb574aa02cb7ca585e6d812e43ff5345b8cc646e8",
+        "public-traded-history.json": "83848a8e63622de14ca4d286e7f1d2abf48f957068f814f5c34a83778f0b3bcf",
+        "public-window-evidence.jsonl": "461b8c3d0c3669d17a0f0cf07d51b9c653a7b38e84efc5b637db8a6a063d4e28",
+        "research-report.json": "bfaf99b94292d092ee61fdcf7c0052b6722bad519bffb7be67f9adaece6bd5d9",
+        "world-config.json": "89824b12d8cbc8af668771a728c8162a083ae1a0fcc64ff7f8682e371265a351"
+      },
+      "independent_proof_sha256": "4113c8ce8168f4fa7a690ca34cd6e6299ef25ce1051be379f52212aa13212d08",
+      "input": {
+        "entrant_sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
+        "loaded_modules": {
+          "control/economics.py": {
+            "checkout_sha256": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb",
+            "loaded_sha256": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb"
+          },
+          "evaluation/liquidation.py": {
+            "checkout_sha256": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab",
+            "loaded_sha256": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab"
+          },
+          "evaluation/metrics.py": {
+            "checkout_sha256": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9",
+            "loaded_sha256": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9"
+          },
+          "evaluation/research_durable.py": {
+            "checkout_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4",
+            "loaded_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4"
+          },
+          "evaluation/research_scoring.py": {
+            "checkout_sha256": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758",
+            "loaded_sha256": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758"
+          },
+          "evaluation/unified_research_scoring.py": {
+            "checkout_sha256": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3",
+            "loaded_sha256": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3"
+          },
+          "market/compact_book.py": {
+            "checkout_sha256": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f",
+            "loaded_sha256": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f"
+          },
+          "market/exchange.py": {
+            "checkout_sha256": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22",
+            "loaded_sha256": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22"
+          },
+          "market/market.py": {
+            "checkout_sha256": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437",
+            "loaded_sha256": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437"
+          },
+          "market/models.py": {
+            "checkout_sha256": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976",
+            "loaded_sha256": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976"
+          },
+          "market/order_book.py": {
+            "checkout_sha256": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e",
+            "loaded_sha256": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e"
+          },
+          "participants/service.py": {
+            "checkout_sha256": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2",
+            "loaded_sha256": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2"
+          },
+          "runs/state_stream.py": {
+            "checkout_sha256": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9",
+            "loaded_sha256": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9"
+          },
+          "scenarios/background_market.py": {
+            "checkout_sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+            "loaded_sha256": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2"
+          },
+          "scenarios/continuous_history.py": {
+            "checkout_sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1",
+            "loaded_sha256": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1"
+          },
+          "scenarios/economic_matrix_dispatch.py": {
+            "checkout_sha256": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c",
+            "loaded_sha256": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c"
+          },
+          "scenarios/economic_trial.py": {
+            "checkout_sha256": "01e7455d61521c94219666d32617265dc14ec23d01c66cbc1716c1d63139efa3",
+            "loaded_sha256": "01e7455d61521c94219666d32617265dc14ec23d01c66cbc1716c1d63139efa3"
+          },
+          "scenarios/economic_world.py": {
+            "checkout_sha256": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f",
+            "loaded_sha256": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f"
+          },
+          "scenarios/network_accounting.py": {
+            "checkout_sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e",
+            "loaded_sha256": "aaa4857fc41405777e9772ee475e4b55f04c31c8d33c006ef97f0c93f1df9c6e"
+          },
+          "scenarios/network_statements.py": {
+            "checkout_sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f",
+            "loaded_sha256": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f"
+          },
+          "scenarios/network_world.py": {
+            "checkout_sha256": "e48b55fc798bab2a8dd0f0ceb4c3c11f5138e8d394cd1642f247ca123f793b42",
+            "loaded_sha256": "e48b55fc798bab2a8dd0f0ceb4c3c11f5138e8d394cd1642f247ca123f793b42"
+          },
+          "scenarios/process_decider.py": {
+            "checkout_sha256": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98",
+            "loaded_sha256": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98"
+          },
+          "scenarios/randomness.py": {
+            "checkout_sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5",
+            "loaded_sha256": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5"
+          },
+          "scenarios/research_edition_contract.py": {
+            "checkout_sha256": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc",
+            "loaded_sha256": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc"
+          },
+          "scenarios/research_joint.py": {
+            "checkout_sha256": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23",
+            "loaded_sha256": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23"
+          },
+          "scenarios/research_schedule.py": {
+            "checkout_sha256": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31",
+            "loaded_sha256": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31"
+          },
+          "scenarios/research_service_world.py": {
+            "checkout_sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458",
+            "loaded_sha256": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458"
+          },
+          "scenarios/run_unified_research.py": {
+            "checkout_sha256": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa",
+            "loaded_sha256": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa"
+          },
+          "scenarios/stochastic_schedule.py": {
+            "checkout_sha256": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80",
+            "loaded_sha256": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80"
+          },
+          "scenarios/traded_history.py": {
+            "checkout_sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f",
+            "loaded_sha256": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f"
+          },
+          "scenarios/unified_research_profiles.py": {
+            "checkout_sha256": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078",
+            "loaded_sha256": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078"
+          },
+          "storage/hybrid_recovery.py": {
+            "checkout_sha256": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048",
+            "loaded_sha256": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048"
+          },
+          "storage/hybrid_writer.py": {
+            "checkout_sha256": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6",
+            "loaded_sha256": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6"
+          }
+        },
+        "machine": "AMD64",
+        "manifest_sha256": "c23d65649309ced1731b2a03904579a79e479b4a660e1492777f11252f80a48d",
+        "platform": "Windows",
+        "pointer_bits": 64,
+        "python": "3.12.10",
+        "qualification_tool_sha256": "963393ab05421285720e6bea4c26274350f292f8587dd3ecc18aa580644e4088",
+        "source": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+        "tree": "63f38bd8e7cfda43785a622c3d124916530c9b20"
+      },
+      "marked_period_count": 180,
+      "native_research_completed": true,
+      "negative_checks": {
+        "control": "research-only trial evidence is not a typed control result",
+        "matrix": "research-only trial evidence cannot enter official matrix",
+        "official_file": "official, failed or unsealed evidence forbidden",
+        "semantic_curve": "unified reported 180-period curve differs from actual evidence",
+        "semantic_manifest": "regenerated unified edition manifest differs from retained bytes",
+        "trusted_hash": "unified artifact commitment differs"
+      },
+      "official_report_present": false,
+      "plan": {
+        "edition_version": "marketworld-unified-research-v1",
+        "options": {
+          "background_group_traders": 16,
+          "background_role_allocation_policy": "seeded-stratified-v1",
+          "compact_terminal_storage": true,
+          "enable_public_sentiment": true,
+          "experimental_large_background_groups": false,
+          "experimental_phase_progress": false,
+          "experimental_terminal_copy_seal": false,
+          "experimental_verified_count_fusion": false,
+          "history_mode": "continuous-v1",
+          "liquidity_profile": "notional-v1",
+          "maker_depth_multiplier": 1,
+          "maker_policy": "inventory-v1",
+          "maker_quote_anchor_policy": "reference-on-untraded-v1",
+          "public_information_http": false,
+          "public_statements_http": false,
+          "range_codec": "zstd-19",
+          "research_joint_version": "joint-schedule-anchor-role-willingness-v2-research",
+          "research_schedule_version": "stochastic-shock-v1-research",
+          "willingness_policy": "bounded-willingness-v1",
+          "world_model": "economic-network-accounting-v2"
+        },
+        "profile": "stochastic-v2",
+        "qualification": "local-source-research-only-native-unqualified",
+        "ranking_eligible": false,
+        "report_schema": "marketworld-unified-research-report-v1",
+        "required_transport": "independent-process",
+        "timing_mode": "fast-forward",
+        "world_config": {
+          "background_traders": 100,
+          "fee_bps": 5,
+          "firms": 20,
+          "history_days": 120,
+          "initial_participant_cash_minor": 100000000,
+          "real_seconds": 3600,
+          "scenario": "information_noise",
+          "seed": 43,
+          "settlement": "T+0",
+          "trading_days": 30,
+          "windows_per_day": 6
+        }
+      },
+      "plan_sha256": "3a00cfc98e94a40568ed53bacc8a293ba7ccc2447238eb15e3eeabb4ccaa3cf7",
+      "profile": "stochastic-v2",
+      "qualification_schema": "unified-research-native-arm-v1",
+      "ranking_eligible": false,
+      "research_report_sha256": "bfaf99b94292d092ee61fdcf7c0052b6722bad519bffb7be67f9adaece6bd5d9",
+      "resource_summary": {
+        "database_bytes": 3506176,
+        "formal_counts": {
+          "background_accepted": 21644,
+          "background_cancelled": 14816,
+          "background_cancelled_accepted": 14816,
+          "background_fills_on_actions": 6746,
+          "background_rejected": 0,
+          "background_submitted": 21644,
+          "entrant_accepted": 23,
+          "entrant_actions": 23,
+          "entrant_fills_on_actions": 23
+        },
+        "resource_sample_count": 1030,
+        "sampled_peak_rss_bytes": 103141376,
+        "sampled_peak_workspace_bytes": 48431655,
+        "wall_seconds": 78.78507239999999,
+        "window_p95_ms": 445.6073999999717,
+        "window_p99_ms": 476.7223000000058
+      },
+      "score_eligible": false,
+      "state_fingerprint": "45b3d0d5acb70a733cfb873fb0d8707e81cf72b874b957579a466a32f9d3d00c",
+      "valuation_summary": {
+        "full_liquidation_return": 0.01516347,
+        "fully_executable": true,
+        "marked_inventory_executable_fraction": 1.0,
+        "marked_return": 0.016878350000000042,
+        "maximum_drawdown": 0.004440960759971159
+      },
+      "world": {
+        "background_traders": 100,
+        "decisions": 180,
+        "firms": 20,
+        "formal_market_windows": 180,
+        "history_days": 120,
+        "trade_days": 30,
+        "windows_per_day": 6
+      }
+    }
+  },
+  "ranking_eligible": false,
+  "score_eligible": false,
+  "source": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+  "status": "native-engineering-qualified-research-only",
+  "tree": "63f38bd8e7cfda43785a622c3d124916530c9b20"
+}

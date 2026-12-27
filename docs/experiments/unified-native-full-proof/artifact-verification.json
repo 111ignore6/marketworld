@@ -1,0 +1,170 @@
+{
+  "source": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+  "tree": "63f38bd8e7cfda43785a622c3d124916530c9b20",
+  "status": "native-engineering-qualified-research-only",
+  "verified_artifacts": [
+    {
+      "name": "unified-native-qualification",
+      "id": 17996510085,
+      "digest": "sha256:a719487991c925100a6e4dfbe0e6f99e064f9a972c75c414eded5257207cb837",
+      "size": 8346,
+      "entries": [
+        "result.json"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-arm-canonical-normal-v2",
+      "id": 17996245786,
+      "digest": "sha256:c8e12bc707a0c68c65f7b0c4df817a657d434b0d2a627117ffe87e830b72af1c",
+      "size": 7178,
+      "entries": [
+        "arm.json",
+        "input.json"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-arm-canonical-normal-v1",
+      "id": 17996110313,
+      "digest": "sha256:2444ec0ea7aad897a0b7cc2d6ac4da021e74c3d1f12b5ac60fb9c27ab9103a0b",
+      "size": 7122,
+      "entries": [
+        "arm.json",
+        "input.json"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-focused-edition-contract",
+      "id": 17996040309,
+      "digest": "sha256:a97239f1aced4017432d22fef2b138f408b5c7cbdbb1741718941d26a32853c0",
+      "size": 1180,
+      "entries": [
+        "junit.xml",
+        "status.json",
+        "test.log"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-focused-service-world",
+      "id": 17995955781,
+      "digest": "sha256:790462cc22bcbc7c209b6fb37987f461c6326ed7a8635995d7f35f525f505fd7",
+      "size": 939,
+      "entries": [
+        "junit.xml",
+        "status.json",
+        "test.log"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-focused-stochastic-joint",
+      "id": 17995751672,
+      "digest": "sha256:6b6d84fcdd3d16131e907f0b8725fe8d32b8f502024aefbc2816706b5800fa58",
+      "size": 869,
+      "entries": [
+        "junit.xml",
+        "status.json",
+        "test.log"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-focused-service-composition",
+      "id": 17995586469,
+      "digest": "sha256:15ec4f0a26a050845c67d5f77262120a71ac3f8d5493cef1bf153c7a2a3f16ea",
+      "size": 826,
+      "entries": [
+        "junit.xml",
+        "test.log",
+        "status.json"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-arm-service-cost-v2",
+      "id": 17995398484,
+      "digest": "sha256:ef95e55266b835239ee155f21af1573e8094fe61fdbe1e1cb87ca7f85b508f61",
+      "size": 7258,
+      "entries": [
+        "arm.json",
+        "input.json"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-arm-stochastic-v1",
+      "id": 17995387098,
+      "digest": "sha256:bcf698835fc7a87b466df59c09e49bdca8e30c5c587f7ed9580719abf71bbec2",
+      "size": 7317,
+      "entries": [
+        "arm.json",
+        "input.json"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-focused-stochastic-schedule",
+      "id": 17995099768,
+      "digest": "sha256:90071cd0cb01f62f12ef3b0192d9dba5fc0862cb5d001b2146fd28e2639e421d",
+      "size": 1100,
+      "entries": [
+        "status.json",
+        "junit.xml",
+        "test.log"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-focused-native-reducer",
+      "id": 17995062470,
+      "digest": "sha256:92a4fedfce1e67cede1d4b0db28f06f7dac749fd20456cf8aa3778883908e16e",
+      "size": 968,
+      "entries": [
+        "junit.xml",
+        "status.json",
+        "test.log"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-arm-stochastic-v2",
+      "id": 17994964466,
+      "digest": "sha256:df07fe1c7179ee5146a2dbf53daeb2e663fac4dcd78cd92715c13aec7880b804",
+      "size": 7358,
+      "entries": [
+        "arm.json",
+        "input.json"
+      ],
+      "crc_verified": true
+    },
+    {
+      "name": "unified-focused-background-market",
+      "id": 17994419458,
+      "digest": "sha256:0042db52eb6fae93eadcfa631bcec9e530f17c878d66f94e18c9c75a8ff2a992",
+      "size": 1186,
+      "entries": [
+        "junit.xml",
+        "status.json",
+        "test.log"
+      ],
+      "crc_verified": true
+    }
+  ],
+  "exact_arm_aggregate_equality": true,
+  "exact_input_result_identity": true,
+  "exact_native_installed_checkout_hashes": true,
+  "linux_source_match_or_exact_crlf_conversion": true,
+  "line_ending_exceptions": {
+    "evaluation/research_durable.py": {
+      "local_lf_sha256": "fb73d16009c935cffdc23c055c2ec276f054bbd42cc371974250e0cfe29d6e3e",
+      "native_crlf_sha256": "9fe4d7c644d065ea84b27dc55082c1f3627904b8cebefc3a5a9139d2014a4fb4",
+      "exact_crlf_transform": true
+    }
+  },
+  "focused_junit_log_exact_hashes": true,
+  "focused_count": 77,
+  "all_five_profiles": true
+}
