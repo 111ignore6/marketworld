@@ -669,6 +669,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--workdir", type=Path, required=True)
+    parser.add_argument("--expected-fingerprint", help="previously committed batch identity")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resume", action="store_true")
     mode.add_argument(
@@ -685,6 +686,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     plan_path = args.plan.resolve(strict=True)
     result = run_batch(
         load_batch(plan_path), plan_path.parent, args.workdir, resume=args.resume,
+        expected_fingerprint=args.expected_fingerprint,
     )
     print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
     if result["status"] == "cancelled":

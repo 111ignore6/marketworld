@@ -26,6 +26,19 @@ order-history fingerprints and restoring compact books. Five small V14
 workloads passed independent recovery on Windows. The million-action memory
 gate remains open.
 
+## Product backend continuation: typed batch control
+
+`marketworld-control create-batch` and the authenticated batch registration API
+bind a private plan commitment before queueing; the supervisor rechecks it and
+uses a typed fixed-workspace batch command. The seed-free progress endpoint
+exposes status for a future operator UI. A local Linux API/supervisor integration
+ran both independent entrants across two shared seeds (four scored worlds),
+verified authorization/idempotency, and rejected a changed plan before launch.
+76 targeted regression tests passed, Ruff/Mypy and generated TypeScript strict
+checking passed. Linux only development checks, Windows acceptance pending.
+The operator batch scoring/export endpoint and full Windows portable acceptance
+remain open; no other OS adaptation is a delivery target.
+
 ## Current acceptance work
 
 The current screen covers 20 Windows configurations. Lab passed the space

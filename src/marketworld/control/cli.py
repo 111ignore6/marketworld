@@ -18,6 +18,12 @@ from pathlib import Path
 from typing import Any
 
 from marketworld.control.artifacts import ArtifactError, ArtifactManager
+from marketworld.control.batches import (
+    BATCH_KIND,
+    batch_progress,
+    batch_worker_spec,
+    register_batch,
+)
 from marketworld.control.isolation import free_bytes
 from marketworld.control.registry import (
     ACTIONS,
@@ -80,6 +86,8 @@ def _worker_spec(command: str | None) -> Callable[[RunRecord], WorkerSpec]:
             raise SystemExit("--worker-command must contain at least one token")
 
     def spec_for(record: RunRecord) -> WorkerSpec:
+        if record.config.get("kind") == BATCH_KIND:
+            return batch_worker_spec(record)
         configured = record.config.get("command")
         if (
             isinstance(configured, list) and configured
@@ -192,6 +200,13 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--config", help="JSON object")
     create.add_argument("--config-file", help="path to a JSON object")
 
+    create_batch = sub.add_parser("create-batch", help="register a verified independent batch plan")
+    create_batch.add_argument("--request-id", required=True)
+    create_batch.add_argument("--plan", type=Path, required=True)
+    create_batch.add_argument("--label")
+    batch_status = sub.add_parser("batch-status", help="inspect registered batch progress")
+    batch_status.add_argument("run_id")
+
     listing = sub.add_parser("list", help="list registered runs")
     listing.add_argument("--state", action="append", choices=[state.value for state in RunState])
     listing.add_argument("--limit", type=int, default=100)
@@ -292,6 +307,16 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
             seed=arguments.seed,
         )
         print(json.dumps(_record_payload(record), sort_keys=True, indent=2, ensure_ascii=False))
+        return 0
+
+    if arguments.command == "create-batch":
+        record = register_batch(registry, request_id=arguments.request_id,
+                                plan_path=arguments.plan, label=arguments.label)
+        print(json.dumps(_record_payload(record), sort_keys=True, indent=2, ensure_ascii=False))
+        return 0
+
+    if arguments.command == "batch-status":
+        print(json.dumps(asdict(batch_progress(registry, arguments.run_id)), allow_nan=False))
         return 0
 
     if arguments.command == "list":

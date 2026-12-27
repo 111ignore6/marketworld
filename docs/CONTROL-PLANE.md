@@ -24,6 +24,40 @@ npx --yes openapi-typescript@7.13.0 $schema -o examples/control-api.d.ts
 npx --yes --package typescript@5.9.3 tsc --noEmit --strict examples/control-api.d.ts
 ```
 
+## Registered independent batches
+
+The trusted operator can register a private local batch plan without assembling
+an arbitrary worker command. On Windows PowerShell:
+
+```powershell
+marketworld-control --root ./data create-batch --request-id comparison-1 --plan examples/batch-plan.json
+marketworld-control --root ./data supervise --until-idle --max-parallel 2
+marketworld-control --root ./data batch-status RUN_ID
+```
+
+The equivalent authenticated HTTP request is `POST /control/runs/batches`
+with `{"request_id":"comparison-1","plan_path":"D:/private/plan.json"}`
+(and optional `label`). Registration loads the strict plan, validates scenarios,
+and checks declared artifact files. It records the plan fingerprint and planned
+trial count. Retrying unchanged inputs is idempotent; modifying a plan under the
+same request ID conflicts. The supervisor recognizes the typed run, constructs the
+batch subprocess command with the exact expected fingerprint, and confines its
+output to the run's `batch/` directory. The subprocess verifies the fingerprint
+again before execution. Only the entrant plan's explicit environment allowlist
+is forwarded; values are not recorded. The batch runner limits each entrant to
+its own allowlist. Trusted operator inputs and programs remain mandatory.
+
+`GET /control/runs/{run_id}/batch-status` returns control/batch states, planned
+and terminal counts, and per-trial case ID, entrant ID and status without seed,
+credential or artifact-path details. An empty queued run reports pending; a
+failed launch with no catalog reports unavailable. A stale batch lock is not
+interpreted as a live worker if the registry has failed/interrupted it. This is
+best-effort progress, not authoritative scoring or an audit. Use the existing
+read-only batch evidence tools for detailed checks. The batch worker's output
+remains subject to the supervisor's lifecycle and Windows Job Object cleanup;
+resume reuses an existing committed batch identity and refuses ambiguous stale
+locks, never removing one implicitly.
+
 ## 1. Resource model
 
 | Resource | Meaning | Where it lives |
@@ -73,6 +107,8 @@ UTC strings.
 | Method | Path | Purpose | Success |
 |---|---|---|---|
 | POST | `/control/runs` | register a run, idempotent on `request_id` | 201 (200 when the request already existed) |
+| POST | `/control/runs/batches` | register a preflighted private batch plan | 201 (200 on identical retry) |
+| GET | `/control/runs/{run_id}/batch-status` | seed-free batch progress | 200 |
 | GET | `/control/runs` | list runs, newest first; `state` (repeatable) and `limit` | 200 |
 | GET | `/control/runs/summary` | count per state | 200 |
 | GET | `/control/runs/audit` | verify the append-only audit chain | 200 (409 when broken) |

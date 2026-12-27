@@ -39,6 +39,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/control/runs/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register an independent batch by a private local plan */
+        post: operations["create_batch_control_runs_batches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/control/runs/summary": {
         parameters: {
             query?: never;
@@ -125,6 +142,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/control/runs/{run_id}/batch-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read registered independent batch progress without exposing seeds */
+        get: operations["read_batch_status_control_runs__run_id__batch_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/control/runs/{run_id}/evaluation": {
         parameters: {
             query?: never;
@@ -180,6 +214,52 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** BatchProgress */
+        BatchProgress: {
+            /** Batch State */
+            batch_state: string;
+            /** Control State */
+            control_state: string;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Plan Fingerprint */
+            plan_fingerprint: string;
+            /** Planned Trials */
+            planned_trials: number;
+            /** Report Present */
+            report_present: boolean;
+            /** Run Id */
+            run_id: string;
+            /** Terminal Trials */
+            terminal_trials: number;
+            /** Trials */
+            trials: components["schemas"]["BatchTrialView"][];
+        };
+        /** BatchTrialView */
+        BatchTrialView: {
+            /** Case Id */
+            case_id: string;
+            /** Entrant Id */
+            entrant_id: string;
+            /** Status */
+            status: string;
+            /** Trial */
+            trial: number;
+        };
+        /**
+         * CreateBatchRequest
+         * @description Register a trusted operator's plan after preflighting its private inputs.
+         */
+        CreateBatchRequest: {
+            /** Label */
+            label?: string | null;
+            /** Plan Path */
+            plan_path: string;
+            /** Request Id */
+            request_id: string;
+        };
         /**
          * CreateRunRequest
          * @description One idempotent request to register an experiment run.
@@ -470,6 +550,39 @@ export interface operations {
             };
         };
     };
+    create_batch_control_runs_batches_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     summarize_control_runs_summary_get: {
         parameters: {
             query?: never;
@@ -642,6 +755,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_batch_status_control_runs__run_id__batch_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchProgress"];
+                };
             };
             /** @description Validation Error */
             422: {
