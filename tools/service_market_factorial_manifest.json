@@ -126,8 +126,8 @@
       "module": "marketworld.scenarios.traded_history"
     },
     "tools/service_market_factorial_ci.py": {
-      "sha256": "e32ccb7b80b1e03e5e2d7dce9ec6f3bc438e084b3816945ceddf1703303003dc",
-      "git_blob": "aebefb628d20b333328ba54484e254ef9d8c8af7",
+      "sha256": "25113eba3db78f4ef10f6b58e2034696925faa607fe6ddc2e95290895da08ac5",
+      "git_blob": "3749c9ed694f71abe83ca89272bb3efb6620177b",
       "module": null
     }
   },
@@ -138,5 +138,66 @@
     "paired macro exogenous equality across policies; paired historical boundary within policy; conserved cash",
     "8 prior source cases exact deterministic state, ledger, public projection and prehistory fingerprint reproduction",
     "all actual genuine entrant fills; no performance/return direction or magnitude gate"
+  ],
+  "joint_merge_anchor": "601027658b1ef9b00341768a3e7069767816bec5",
+  "focused_shards": [
+    {
+      "name": "factorial-profile",
+      "count": 4,
+      "selectors": [
+        "tests/test_service_market_factorial.py"
+      ]
+    },
+    {
+      "name": "composition",
+      "count": 2,
+      "selectors": [
+        "tests/test_service_market_composition.py"
+      ]
+    },
+    {
+      "name": "accounting",
+      "count": 15,
+      "selectors": [
+        "tests/test_research_service_world.py",
+        "tests/test_network_accounting.py"
+      ]
+    },
+    {
+      "name": "willingness-small",
+      "count": 7,
+      "selectors": [
+        "tests/test_bounded_willingness.py::test_actual_thin_book_and_recovery",
+        "tests/test_bounded_willingness.py::test_invalid_willingness_rejected_before_world"
+      ]
+    },
+    {
+      "name": "willingness-reference",
+      "count": 1,
+      "selectors": [
+        "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[reference]"
+      ]
+    },
+    {
+      "name": "willingness-traded",
+      "count": 1,
+      "selectors": [
+        "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[traded-v1]"
+      ]
+    },
+    {
+      "name": "willingness-continuous",
+      "count": 1,
+      "selectors": [
+        "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[continuous-v1]"
+      ]
+    },
+    {
+      "name": "willingness-default",
+      "count": 1,
+      "selectors": [
+        "tests/test_bounded_willingness.py::test_implicit_willingness_is_exact_explicit_baseline"
+      ]
+    }
   ]
 }

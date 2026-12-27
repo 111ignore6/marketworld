@@ -42,6 +42,7 @@ PARENTS = (
     "e91dffc2ed373b9d12ff6d2f8f336e42918de38a",
     "2e1c5f0087a6bccbecf6a290f5c1bcfbf4aee671",
 )
+JOINT_MERGE_ANCHOR = "601027658b1ef9b00341768a3e7069767816bec5"
 ARMS = ("canonical-normal", "canonical-severe", "improved-normal", "improved-severe")
 SEED_RULE = "marketworld-service-market-native-v1:000"
 SOURCE_SEEDS = (771236, 1509874774)
@@ -82,6 +83,7 @@ def expected_plan() -> dict[str, Any]:
     seed = int.from_bytes(hashlib.sha256(SEED_RULE.encode()).digest()[:4], "big") & 0x7fffffff
     if (
         tuple(plan["parents"]) != PARENTS or tuple(plan["arms"]) != ARMS
+        or plan["joint_merge_anchor"] != JOINT_MERGE_ANCHOR
         or tuple(plan["source_reproduction_seeds"]) != SOURCE_SEEDS
         or plan["new_prospective_seed"] != seed
         or plan["research_profile"] != SERVICE_MARKET_FACTORIAL
@@ -94,9 +96,15 @@ def expected_plan() -> dict[str, Any]:
 
 
 def provenance(source: str, plan: dict[str, Any]) -> dict[str, Any]:
-    head, *parents = git("rev-list", "--parents", "-n", "1", "HEAD").decode().split()
-    if head != source or tuple(parents) != PARENTS:
-        raise ValueError("checkout must have exact committed head and both research parents")
+    head, *direct_parents = git("rev-list", "--parents", "-n", "1", "HEAD").decode().split()
+    anchor, *parents = git(
+        "rev-list", "--parents", "-n", "1", JOINT_MERGE_ANCHOR
+    ).decode().split()
+    if (
+        head != source or direct_parents != [JOINT_MERGE_ANCHOR]
+        or anchor != JOINT_MERGE_ANCHOR or tuple(parents) != PARENTS
+    ):
+        raise ValueError("checkout must be exact child of original two-parent research merge")
     tree = git("rev-parse", "HEAD^{tree}").decode().strip()
     files = {}
     for rel, pin in sorted(plan["source_files"].items()):
@@ -120,6 +128,7 @@ def provenance(source: str, plan: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("manifest checkout bytes differ from committed file")
     return {
         "source": source, "tree": tree, "parents": parents,
+        "joint_merge_anchor": anchor, "direct_parents": direct_parents,
         "manifest_sha256": sha(raw), "manifest_git_blob": blob_sha(raw),
         "source_files": files,
     }

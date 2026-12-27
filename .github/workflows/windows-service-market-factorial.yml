@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  focused-gates:
+  provenance-static:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -18,21 +18,79 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: python -m pip install ".[dev,storage-next]"
-      - name: Native source provenance and research guard tests
+      - name: Native source provenance and static checks
         shell: pwsh
         env:
           FACTORIAL_SHA: ${{ github.sha }}
         run: |
           python -c "from tools.service_market_factorial_ci import expected_plan, provenance, require_native, comparator_reports; import os; require_native(); provenance(os.environ['FACTORIAL_SHA'], expected_plan()); comparator_reports()"
           if ($LASTEXITCODE) { throw 'Source provenance failed' }
-          python -m pytest -q tests/test_service_market_factorial.py tests/test_service_market_composition.py tests/test_research_service_world.py tests/test_network_accounting.py tests/test_bounded_willingness.py
-          if ($LASTEXITCODE) { throw 'Isolated and composition gates failed' }
           python -m ruff check src/marketworld/scenarios/economic_trial.py src/marketworld/control/economics.py tools/service_market_factorial_ci.py tests/test_service_market_factorial.py
           if ($LASTEXITCODE) { throw 'Lint failed' }
           python -m mypy -p marketworld
           if ($LASTEXITCODE) { throw 'Strict type check failed' }
+  focused-tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - name: factorial-profile
+            count: 4
+            selectors: "tests/test_service_market_factorial.py"
+          - name: composition
+            count: 2
+            selectors: "tests/test_service_market_composition.py"
+          - name: accounting
+            count: 15
+            selectors: "tests/test_research_service_world.py tests/test_network_accounting.py"
+          - name: willingness-small
+            count: 7
+            selectors: "tests/test_bounded_willingness.py::test_actual_thin_book_and_recovery tests/test_bounded_willingness.py::test_invalid_willingness_rejected_before_world"
+          - name: willingness-reference
+            count: 1
+            selectors: "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[reference]"
+          - name: willingness-traded
+            count: 1
+            selectors: "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[traded-v1]"
+          - name: willingness-continuous
+            count: 1
+            selectors: "tests/test_bounded_willingness.py::test_willingness_composes_with_orthogonal_research_and_replay[continuous-v1]"
+          - name: willingness-default
+            count: 1
+            selectors: "tests/test_bounded_willingness.py::test_implicit_willingness_is_exact_explicit_baseline"
+    name: focused-tests (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Verify source, shard commitment, exact test coverage, then run all selected tests
+        shell: pwsh
+        env:
+          FACTORIAL_SHA: ${{ github.sha }}
+          FOCUSED_NAME: ${{ matrix.name }}
+          FOCUSED_TESTS: ${{ matrix.selectors }}
+          FOCUSED_COUNT: ${{ matrix.count }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python -c "from tools.service_market_factorial_ci import expected_plan, provenance, require_native; import os; p=expected_plan(); require_native(); provenance(os.environ['FACTORIAL_SHA'], p); s=next(x for x in p['focused_shards'] if x['name']==os.environ['FOCUSED_NAME']); assert s['count']==int(os.environ['FOCUSED_COUNT']) and s['selectors']==os.environ['FOCUSED_TESTS'].split()"
+          if ($LASTEXITCODE) { throw 'Source or shard commitment failed' }
+          $tests = $env:FOCUSED_TESTS -split ' '
+          $collection = python -m pytest --collect-only -q @tests
+          if ($LASTEXITCODE) { throw 'Test collection failed' }
+          $collection
+          if (($collection -join "`n") -notmatch ("\b" + $env:FOCUSED_COUNT + " tests? collected\b")) { throw 'Focused shard coverage differs' }
+          python -m pytest -vv @tests
+          if ($LASTEXITCODE) { throw 'Focused shard failed' }
   factorial:
-    needs: focused-gates
+    needs: [provenance-static, focused-tests]
     runs-on: windows-latest
     timeout-minutes: 52
     strategy:
@@ -74,7 +132,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   aggregate:
-    needs: [focused-gates, factorial]
+    needs: [provenance-static, focused-tests, factorial]
     if: always()
     runs-on: windows-latest
     timeout-minutes: 12
