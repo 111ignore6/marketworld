@@ -249,3 +249,62 @@ def test_equity_codec_has_distinct_magic_and_envelope(tmp_path):
                 decode_checkpoint(blob, wrong)
         with pytest.raises(CheckpointError):
             decode_checkpoint(blob[len(EQUITY_HISTORY_CHECKPOINT_MAGIC) :], LAYOUT)
+
+
+def test_selective_checkpoint_markers_match_exact_mixed_prefix_and_keep_chain_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    from marketworld.storage.hybrid_recovery import _HybridReadStore
+
+    path = tmp_path / "mixed-markers.sqlite3"
+    manifest = InitManifest.model_validate({
+        "run_id": "history", "seed": 42, "duration_ticks": 10,
+        "equity_sample_interval_ticks": 1,
+        "instruments": [{"instrument_id": "ACME", "name": "Acme", "initial_price_ticks": 100}],
+        "participants": [
+            {"participant_id": "buyer", "cash_minor": 10000},
+            {"participant_id": "seller", "positions": {"ACME": 10}},
+        ],
+    })
+    init = initialize_v10(
+        path, manifest, engine="v14-lab", codec="zstd-9", checkpoint_layout=LAYOUT,
+    )
+    tokens = init["participant_tokens"]
+    with open_hybrid_manager(
+        path, checkpoint_layout=LAYOUT, checkpoint_interval_events=None,
+    ) as manager:
+        _advance(manager, tokens["buyer"], tokens["seller"])
+        store = manager._store
+        markers = [r for r in store.iter_timeline("history")
+                   if r["event_type"] == "checkpoint_created"]
+        assert len(markers) >= 5
+        middle, last = markers[2]["sequence"], markers[-1]["sequence"]
+        assert list(store.iter_checkpoint_history_markers("history", last)) == markers
+        state = stream_state_fingerprint(manager.get_run("history"), include_journal=True)
+    seal_hybrid_hot(path, "history", through_sequence=middle, codec="zstd-9")
+    with closing(_HybridReadStore(path)) as store:
+        assert store.verify_hash_chain("history")
+        for boundary in (1, middle - 1, middle, last):
+            projected = list(store.iter_checkpoint_history_markers("history", boundary))
+            expected = [r for r in markers if r["sequence"] <= boundary]
+            assert projected == expected
+        with pytest.raises(StorageError, match="exceeds"):
+            list(store.iter_checkpoint_history_markers("history", last + 1))
+        with monkeypatch.context() as old:
+            old.setattr(store, "iter_checkpoint_history_markers", None)
+            recovered = RunManager(store).get_run("history")
+            assert stream_state_fingerprint(recovered, include_journal=True) == state
+    with closing(_HybridReadStore(path)) as store:
+        recovered = RunManager(store).get_run("history")
+        assert stream_state_fingerprint(recovered, include_journal=True) == state
+    # A corrupted non-marker action must still fail the independent full
+    # chain scan, not be overlooked because the marker pass skips projection.
+    with sqlite3.connect(path) as db:
+        cursor = db.execute(
+            "UPDATE timeline SET payload_blob=x'00' WHERE sequence=("
+            "SELECT MIN(sequence) FROM timeline WHERE event_type='submit_order')",
+        )
+        assert cursor.rowcount == 1
+    with closing(_HybridReadStore(path)) as store:
+        with pytest.raises(StorageError):
+            RunManager(store)

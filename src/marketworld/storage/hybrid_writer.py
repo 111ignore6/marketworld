@@ -501,6 +501,12 @@ class _HybridWriteStore(_HybridReadStore):
         with self.snapshot():
             yield from super().iter_timeline(run_id, batch_size, include_trades, after_sequence)
 
+    def iter_checkpoint_history_markers(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[dict[str, object]]:
+        with self.snapshot():
+            yield from super().iter_checkpoint_history_markers(run_id, through_sequence)
+
     def timeline_record(
         self, run_id: str, sequence: int, include_trades: bool = True,
     ) -> dict[str, object] | None:

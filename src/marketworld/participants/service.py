@@ -72,6 +72,12 @@ class _CheckpointJournalTradeRowStore(Protocol):
     ) -> Iterator[Row]: ...
 
 
+class _CheckpointHistoryMarkerStore(Protocol):
+    def iter_checkpoint_history_markers(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[dict[str, object]]: ...
+
+
 def _canonical_json_scalar(value: object) -> str | None:
     if value is None:
         return "null"
@@ -1198,7 +1204,13 @@ class RunManager:
         prefix = EquityPrefix()
         samples: dict[str, list[EquitySample]] = {}
         last = None
-        for event_raw in self._store.iter_timeline(run_id, include_trades=False):
+        selective = getattr(self._store, "iter_checkpoint_history_markers", None)
+        if callable(selective):
+            source = cast(_CheckpointHistoryMarkerStore, self._store)
+            events = source.iter_checkpoint_history_markers(run_id, sequence)
+        else:
+            events = self._store.iter_timeline(run_id, include_trades=False)
+        for event_raw in events:
             event = cast(dict[str, Any], event_raw)
             if event["sequence"] > sequence:
                 break

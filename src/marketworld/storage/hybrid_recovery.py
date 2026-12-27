@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from marketworld.participants.service import RunManager
 from marketworld.runs.state_stream import stream_state_fingerprint
@@ -51,6 +52,33 @@ def _project_trade(row: Row) -> dict[str, object]:
     }
 
 
+class VerifiedActionCounts(NamedTuple):
+    """Per-participant counts derived from a fully checked evidence stream."""
+
+    submitted: int
+    accepted: int
+    cancelled: int
+    cancelled_accepted: int
+    fills: int
+
+
+@dataclass(frozen=True, slots=True)
+class _ActionAuditRequest:
+    run_id: str
+    participants: frozenset[str]
+    entrant: str
+    formal_tick_offset: int
+    data_version: int
+
+
+@dataclass(frozen=True, slots=True)
+class _ActionAuditResult:
+    reader: EvidenceReader
+    head: int
+    head_hash: bytes
+    counts: dict[str, VerifiedActionCounts]
+
+
 class _HybridReadStore(SQLiteStore):
     """Internal adapter used only by the offline recovery entry point."""
 
@@ -66,6 +94,8 @@ class _HybridReadStore(SQLiteStore):
         self._admitted_reader: EvidenceReader | None = None
         # One verified run only; never retain a full timeline or fill history.
         self._verified_registrations: tuple[str, tuple[tuple[int, str], ...]] | None = None
+        self._action_audit_request: _ActionAuditRequest | None = None
+        self._action_audit_result: _ActionAuditResult | None = None
         self._owns_connection = snapshot is None
         self._connection = snapshot if snapshot is not None else sqlite3.connect(
             path.resolve(strict=True).as_uri() + "?mode=ro", uri=True,
@@ -112,9 +142,115 @@ class _HybridReadStore(SQLiteStore):
         with self._lock:
             if not self._closed:
                 if self._owns_connection:
+                    if getattr(self, "_action_audit_request", None) is not None:
+                        self._connection.set_authorizer(None)
+                        self._action_audit_request = None
+                        self._action_audit_result = None
                     self._connection.rollback()
                     self._connection.close()
                 self._closed = True
+
+    def arm_verified_action_counts(
+        self, run_id: str, participant_ids: frozenset[str], entrant: str,
+        *, formal_tick_offset: int = 0,
+    ) -> None:
+        """Opt-in one-shot audit of actions in the owned read-only snapshot.
+
+        The chain verifier will publish no counts until catalog, hashes,
+        locator and collision checks across the complete committed head pass.
+        This does not certify recovered business state or score; the caller
+        must still independently restore and validate both.
+        """
+        with self._lock:
+            self._ensure_open()
+            if (
+                type(self) is not _HybridReadStore or not self._owns_connection
+                or not self._connection.in_transaction
+                or self._connection.execute("PRAGMA query_only").fetchone()[0] != 1
+                or self._action_audit_request is not None
+            ):
+                raise StorageError("verified action audit requires an owned read-only snapshot")
+            if (
+                not run_id or type(participant_ids) is not frozenset
+                or not 1 <= len(participant_ids) <= MAX_CACHED_REGISTRATIONS
+                or any(type(pid) is not str or not pid for pid in participant_ids)
+                or entrant not in participant_ids
+                or type(formal_tick_offset) is not int or formal_tick_offset < 0
+            ):
+                raise ValueError("invalid verified action audit request")
+            self._action_audit_request = _ActionAuditRequest(
+                run_id, participant_ids, entrant, formal_tick_offset,
+                int(self._connection.execute("PRAGMA data_version").fetchone()[0]),
+            )
+            self._action_audit_result = None
+            # The private owned connection already holds its read transaction.
+            # Deny explicit transaction/savepoint changes until the proof is
+            # consumed or the store closes, even if the durable head did not
+            # change. The data version/head checks remain a second guard.
+            self._connection.set_authorizer(self._hold_audit_snapshot)
+
+    @staticmethod
+    def _hold_audit_snapshot(
+        operation: int, _first: str | None, _second: str | None,
+        _database: str | None, _trigger: str | None,
+    ) -> int:
+        if operation in (sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_SAVEPOINT):
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+
+    def take_verified_action_counts(self, run_id: str) -> dict[str, VerifiedActionCounts]:
+        """Consume proof from the same pinned, independently verified snapshot."""
+        with self._lock:
+            self._ensure_open()
+            if type(self) is not _HybridReadStore:
+                raise StorageError("verified action audit requires an owned read-only snapshot")
+            request, result = self._action_audit_request, self._action_audit_result
+            try:
+                if (
+                    request is None or result is None or request.run_id != run_id
+                    or not self._owns_connection or not self._connection.in_transaction
+                    or self._connection.execute("PRAGMA query_only").fetchone()[0] != 1
+                    or self._connection.execute("PRAGMA data_version").fetchone()[0]
+                    != request.data_version
+                    or self._admitted_reader is not result.reader
+                ):
+                    raise StorageError("verified action audit is absent or stale")
+                head = self._connection.execute(
+                    "SELECT head_sequence,head_hash FROM runs WHERE run_id=?", (run_id,),
+                ).fetchone()
+                if head is None or (head[0], head[1]) != (result.head, result.head_hash):
+                    raise StorageError("verified action audit head is stale")
+                return dict(result.counts)
+            finally:
+                if request is not None:
+                    self._connection.set_authorizer(None)
+                self._action_audit_request = None
+                self._action_audit_result = None
+
+    @staticmethod
+    def _count_verified_action(
+        request: _ActionAuditRequest, counts: dict[str, list[int]],
+        event: dict[str, Any], fills: int,
+    ) -> None:
+        event_type = event["event_type"]
+        if event_type not in ("submit_order", "cancel_order"):
+            return
+        pid, tick, accepted = event["participant_id"], event["tick"], event["accepted"]
+        if (
+            type(pid) is not str or pid not in counts
+            or type(tick) is not int or tick < 0
+            or type(accepted) is not int or accepted not in (0, 1)
+        ):
+            raise StorageError("invalid verified action evidence")
+        if request.formal_tick_offset and tick <= request.formal_tick_offset:
+            if pid == request.entrant:
+                raise StorageError("entrant action exists in preformal history")
+            return
+        per_participant = counts[pid]
+        kind = 0 if event_type == "submit_order" else 2
+        per_participant[kind] += 1
+        per_participant[kind + 1] += accepted
+        per_participant[4] += fills
 
     def _reader(self, run_id: str) -> EvidenceReader:
         self._ensure_open()
@@ -201,6 +337,12 @@ class _HybridReadStore(SQLiteStore):
             self._markers.pop(run_id, None)
             self._admitted_reader = None
             self._verified_registrations = None
+            audit_request = getattr(self, "_action_audit_request", None)
+            if audit_request is not None:
+                self._action_audit_result = None
+            audit_counts: dict[str, list[int]] | None = None
+            if audit_request is not None and audit_request.run_id == run_id:
+                audit_counts = {pid: [0, 0, 0, 0, 0] for pid in audit_request.participants}
             try:
                 reader = self._reader(run_id)
                 # Hashless v2-v4 blocks are decoded into reconstructed event hashes,
@@ -210,6 +352,9 @@ class _HybridReadStore(SQLiteStore):
                 # on those checks.
                 reader.verify_range_catalog()
                 cache = self._seal_audit_cache if event_visitor is None else None
+                if audit_counts is not None and cache is not None:
+                    # Cached prefix summaries are not a complete event stream.
+                    raise StorageError("verified action audit requires a complete scan")
                 hashless_placeholders = ",".join("?" for _ in HASHLESS_VERSIONS)
                 hashless_prefix_verified = (
                     cache is None
@@ -294,6 +439,9 @@ class _HybridReadStore(SQLiteStore):
                             if not reader.verify_locator_batch(keys, sealed=is_sealed):
                                 return False
                             keys.clear()
+                    if audit_counts is not None:
+                        assert audit_request is not None
+                        self._count_verified_action(audit_request, audit_counts, row, len(fills))
                     if event_visitor is not None and (
                         through_sequence is None or expected <= through_sequence
                     ):
@@ -319,6 +467,22 @@ class _HybridReadStore(SQLiteStore):
                 self._markers[run_id] = marker
                 if registrations is not None:
                     self._verified_registrations = (run_id, tuple(registrations))
+                if audit_counts is not None:
+                    assert audit_request is not None
+                    if (
+                        self._admitted_reader is not reader
+                        or not self._connection.in_transaction or reader.head_hash is None
+                        or self._connection.execute("PRAGMA data_version").fetchone()[0]
+                        != audit_request.data_version
+                    ):
+                        raise StorageError("verified action audit snapshot changed")
+                    self._action_audit_result = _ActionAuditResult(
+                        reader, reader.head, bytes(reader.head_hash),
+                        {
+                            pid: VerifiedActionCounts(*counts)
+                            for pid, counts in audit_counts.items()
+                        },
+                    )
                 return True
             except (SealError, StorageError, ValueError, TypeError, sqlite3.Error):
                 return False
@@ -344,6 +508,27 @@ class _HybridReadStore(SQLiteStore):
                 events = ((raw, ()) for raw in reader.timeline(after_sequence + 1))
             for raw, fills in events:
                 yield self._record(raw, fills, previous, include_trades)
+                previous = cast(bytes, raw[12])
+
+    def iter_checkpoint_history_markers(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[dict[str, object]]:
+        """Project only checkpoint markers, preserving every intervening anchor.
+
+        The same ordered EvidenceReader decodes and validates the bounded raw
+        prefix. This selective projection is not a substitute for the full
+        independent hash/locator scan or the later semantic replay.
+        """
+        if type(through_sequence) is not int or through_sequence <= 0:
+            raise ValueError("invalid checkpoint history boundary")
+        with self._lock:
+            reader = self._reader(run_id)
+            if through_sequence > reader.head:
+                raise StorageError("checkpoint history exceeds committed head")
+            previous: bytes | None = None
+            for raw in reader.timeline(1, through_sequence):
+                if raw[3] == "checkpoint_created":
+                    yield self._record(raw, (), previous, False)
                 previous = cast(bytes, raw[12])
 
     def timeline_record(

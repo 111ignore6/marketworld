@@ -70,10 +70,12 @@ def _sha256_of(path: Path) -> tuple[int, str]:
 
 
 def _economic_private(root: Path, path: Path) -> bool:
-    """Credential and raw future economic truth stay outside ordinary artifacts."""
+    """Credentials, raw economic truth and private experiment diagnostics stay private."""
     return path in {
         root / "operator-session.private.json",
         root / "world" / "private-network-ledger.jsonl",
+        root / "world" / "phase-progress.json",
+        root / "world" / "phase-progress.tmp",
     }
 
 
@@ -238,6 +240,8 @@ class ArtifactManager:
             or candidate in {
                 (workspace / "operator-session.private.json").resolve(),
                 (workspace / "world" / "private-network-ledger.jsonl").resolve(),
+                (workspace / "world" / "phase-progress.json").resolve(),
+                (workspace / "world" / "phase-progress.tmp").resolve(),
             }
         ):
             raise ArtifactNotFound("operator-private evidence is not an artifact")

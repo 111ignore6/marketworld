@@ -324,6 +324,8 @@ def test_v2_profile_must_be_explicit_and_cannot_reinterpret_v1(tmp_path):
     {"experimental_checkpoint_cadence": {"terminal_written": True}},
     {"experimental_large_background_groups": True},
     {"experimental_durability": {"synchronous": "FULL"}},
+    {"experimental_verified_count_fusion": True},
+    {"experimental_phase_progress": True},
 ])
 def test_matrix_rejects_uncommitted_storage_flags_even_with_rehashed_report(tmp_path, experimental):
     _, _, plan = _plan(tmp_path)

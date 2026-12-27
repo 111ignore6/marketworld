@@ -217,7 +217,8 @@ def test_economic_active_artifacts_defer_live_and_disappearing_files(
     world = workspace / "world"
     world.mkdir()
     for name in ("market.sqlite3", "market.sqlite3-journal", "public-market-tape.jsonl",
-                 "world-config.json", "vanishing.json", "private-network-ledger.jsonl"):
+                 "world-config.json", "vanishing.json", "private-network-ledger.jsonl",
+                 "phase-progress.json", "phase-progress.tmp"):
         (world / name).write_bytes(b"fixture")
     (workspace / "operator-session.private.json").write_text("credential", encoding="utf-8")
     registry.transition(record.run_id, "start")
@@ -237,7 +238,8 @@ def test_economic_active_artifacts_defer_live_and_disappearing_files(
     assert manager.verify(record.run_id) == [
         "active diagnostic manifest requires terminal recollection",
     ]
-    for name in ("market.sqlite3", "market.sqlite3-journal", "private-network-ledger.jsonl"):
+    for name in ("market.sqlite3", "market.sqlite3-journal", "private-network-ledger.jsonl",
+                 "phase-progress.json", "phase-progress.tmp"):
         with pytest.raises(ArtifactNotFound):
             manager.open_artifact(record.run_id, f"world/{name}")
     registry.transition(record.run_id, "complete")
@@ -245,9 +247,10 @@ def test_economic_active_artifacts_defer_live_and_disappearing_files(
     final = manager.collect(record.run_id)
     assert "snapshot_scope" not in final and manager.verify(record.run_id) == []
     assert "world/market.sqlite3" in {entry["path"] for entry in final["artifacts"]}
-    assert "world/private-network-ledger.jsonl" not in {
-        entry["path"] for entry in final["artifacts"]
-    }
+    for name in ("private-network-ledger.jsonl", "phase-progress.json", "phase-progress.tmp"):
+        assert f"world/{name}" not in {entry["path"] for entry in final["artifacts"]}
+        with pytest.raises(ArtifactNotFound):
+            manager.open_artifact(record.run_id, f"world/{name}")
 
 
 def test_economic_active_artifacts_do_not_hide_access_denied(

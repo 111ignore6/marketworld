@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import statistics
 import time
 from collections.abc import Mapping, Sequence
@@ -257,13 +258,27 @@ def _replay(
     expected_history: Mapping[str, Any] | None = None,
     expected_market_tape_sha256: str | None = None,
     expected_checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    verified_count_fusion: bool = False,
 ) -> tuple[str, dict[str, Any] | None, str | None, dict[str, Any]]:
+    if type(verified_count_fusion) is not bool:
+        raise ValueError("invalid independent count proof option")
+    if verified_count_fusion and expected_actions is None:
+        raise ValueError("verified count fusion requires expected action counts")
     offset = HISTORY_TICKS if history_mode == HISTORY_MODE else 0
     if offset and expected_history is None:
         raise ValueError("continuous trial lacks committed prehistory evidence")
     with closing(_HybridReadStore(db)) as store:
         if store._connection.execute("PRAGMA user_version").fetchone()[0] != 14:
             raise ValueError("economic world must use V14")
+        expected = None
+        if verified_count_fusion:
+            expected = _init_manifest(
+                world, maker_depth_multiplier, liquidity_profile, history_mode,
+            )
+            store.arm_verified_action_counts(
+                RUN_ID, frozenset(item.participant_id for item in expected.participants),
+                ENTRANT, formal_tick_offset=offset,
+            )
         manager = RunManager(store)
         run = manager.get_run(RUN_ID)
         # The ordinary matrix/control evidence must never silently admit an
@@ -275,7 +290,10 @@ def _replay(
             expected_checkpoint_layout == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
         ):
             raise ValueError("replayed economic checkpoint layout differs")
-        expected = _init_manifest(world, maker_depth_multiplier, liquidity_profile, history_mode)
+        if expected is None:
+            expected = _init_manifest(
+                world, maker_depth_multiplier, liquidity_profile, history_mode,
+            )
         if (
             run.config.seed != expected.seed
             or run.config.instruments != _specs(world, history_mode)
@@ -303,38 +321,61 @@ def _replay(
                 "background_rejected": 0, "background_fills_on_actions": 0,
                 "entrant_actions": 0, "entrant_accepted": 0, "entrant_fills_on_actions": 0,
             }
-            for record in store.iter_timeline(RUN_ID, include_trades=True):
-                event_type = record["event_type"]
-                if event_type not in ("submit_order", "cancel_order"):
-                    continue
-                action_tick = record["tick"]
-                if type(action_tick) is not int:
-                    raise ValueError("invalid action evidence tick")
-                if offset and action_tick <= offset:
-                    # The separately audited historical action counts are not
-                    # part of formal entrant performance or formal background counts.
-                    if record["participant_id"] == ENTRANT:
-                        raise ValueError("entrant action exists in preformal history")
-                    continue
-                accepted = record["accepted"] is True
-                trades = record.get("trades")
-                if not isinstance(trades, (tuple, list)):
-                    raise ValueError("economic action is missing its trade evidence")
-                if record["participant_id"] == ENTRANT:
-                    observed["entrant_actions"] += 1
-                    observed["entrant_accepted"] += int(accepted)
-                    observed["entrant_fills_on_actions"] += len(trades)
-                elif record["participant_id"] in by_id:
-                    if event_type == "submit_order":
-                        observed["background_submitted"] += 1
-                        observed["background_accepted"] += int(accepted)
+            if verified_count_fusion:
+                # These counts were admitted by the complete independent
+                # chain/locator audit of this read-only snapshot. Genesis and
+                # state/journal/score validation still run on the same evidence.
+                by_actor = store.take_verified_action_counts(RUN_ID)
+                if set(by_actor) != set(by_id):
+                    raise ValueError("verified action count roster differs from genesis")
+                for pid, count in by_actor.items():
+                    if pid == ENTRANT:
+                        observed["entrant_actions"] += count.submitted + count.cancelled
+                        observed["entrant_accepted"] += count.accepted + count.cancelled_accepted
+                        observed["entrant_fills_on_actions"] += count.fills
                     else:
-                        observed["background_cancelled"] += 1
-                        observed["background_cancelled_accepted"] += int(accepted)
-                    observed["background_rejected"] += int(not accepted)
-                    observed["background_fills_on_actions"] += len(trades)
-                else:
-                    raise ValueError("economic action participant is not in genesis")
+                        observed["background_submitted"] += count.submitted
+                        observed["background_accepted"] += count.accepted
+                        observed["background_cancelled"] += count.cancelled
+                        observed["background_cancelled_accepted"] += count.cancelled_accepted
+                        observed["background_rejected"] += (
+                            count.submitted + count.cancelled
+                            - count.accepted - count.cancelled_accepted
+                        )
+                        observed["background_fills_on_actions"] += count.fills
+            else:
+                for record in store.iter_timeline(RUN_ID, include_trades=True):
+                    event_type = record["event_type"]
+                    if event_type not in ("submit_order", "cancel_order"):
+                        continue
+                    action_tick = record["tick"]
+                    if type(action_tick) is not int:
+                        raise ValueError("invalid action evidence tick")
+                    if offset and action_tick <= offset:
+                        # The separately audited historical action counts are not
+                        # part of formal entrant performance or formal background counts.
+                        if record["participant_id"] == ENTRANT:
+                            raise ValueError("entrant action exists in preformal history")
+                        continue
+                    accepted = record["accepted"] is True
+                    trades = record.get("trades")
+                    if not isinstance(trades, (tuple, list)):
+                        raise ValueError("economic action is missing its trade evidence")
+                    if record["participant_id"] == ENTRANT:
+                        observed["entrant_actions"] += 1
+                        observed["entrant_accepted"] += int(accepted)
+                        observed["entrant_fills_on_actions"] += len(trades)
+                    elif record["participant_id"] in by_id:
+                        if event_type == "submit_order":
+                            observed["background_submitted"] += 1
+                            observed["background_accepted"] += int(accepted)
+                        else:
+                            observed["background_cancelled"] += 1
+                            observed["background_cancelled_accepted"] += int(accepted)
+                        observed["background_rejected"] += int(not accepted)
+                        observed["background_fills_on_actions"] += len(trades)
+                    else:
+                        raise ValueError("economic action participant is not in genesis")
             if any(observed[key] != expected_actions[key] for key in observed):
                 raise ValueError("live action counts differ from durable replay evidence")
         result = _score(manager, offset)
@@ -380,6 +421,8 @@ def run_economic_trial(
     world_model: str = DEFAULT_WORLD_MODEL,
     checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     experimental_large_background_groups: bool = False,
+    experimental_verified_count_fusion: bool = False,
+    experimental_phase_progress: bool = False,
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
@@ -394,6 +437,10 @@ def run_economic_trial(
         raise ValueError(
             "intraday mode requires public information and a 30-day standard-scale world"
         )
+    if type(experimental_phase_progress) is not bool:
+        raise ValueError("invalid phase progress experiment option")
+    if type(experimental_verified_count_fusion) is not bool:
+        raise ValueError("invalid verified count fusion experiment option")
     if type(experimental_large_background_groups) is not bool or (
         type(background_group_traders) is not int
         or not 1 <= background_group_traders <= (
@@ -410,6 +457,10 @@ def run_economic_trial(
     experimental_history = checkpoint_layout == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
     if experimental_history and history_mode != "reference":
         raise ValueError("external equity checkpoint lab requires reference history")
+    if (experimental_verified_count_fusion or experimental_phase_progress) and not (
+        experimental_history and history_mode == "reference"
+    ):
+        raise ValueError("verified count fusion and phase progress require reference equity lab")
     if (experimental_history or experimental_large_background_groups) and (
         world_model != DEFAULT_WORLD_MODEL or timing.mode != "fast-forward"
     ):
@@ -478,6 +529,36 @@ def run_economic_trial(
     network_sha: str | None = None
     network_recovery_verified = False
 
+    milestones: list[dict[str, Any]] = []
+    diagnostic_genesis_prefix: int | None = None
+
+    def progress(phase: str, **details: Any) -> None:
+        if not experimental_phase_progress:
+            return
+        milestones.append({
+            "phase": phase, "elapsed_seconds": time.perf_counter() - construction_started,
+            "completed_windows": len(latencies),
+            "execution_receipt_submit_cancel_actions": (
+                totals["background_submitted"] + totals["background_cancelled"]
+                + totals["entrant_actions"]
+            ),
+            "execution_receipt_fills": (
+                totals["background_fills_on_actions"] + totals["entrant_fills_on_actions"]
+            ),
+            "checkpoint_due_automatic": checkpoint_expected_count,
+            "checkpoint_committed_automatic": checkpoint_committed_count,
+            "checkpoint_terminal_written": checkpoint_terminal_written,
+            **details,
+        })
+        temporary = root / "phase-progress.tmp"
+        with temporary.open("x", encoding="utf-8") as stream:
+            json.dump({
+                "schema": "economic-phase-progress-v1",
+                "scope": "execution diagnostics only; not a completed independent trial report",
+                "milestones": milestones,
+            }, stream, allow_nan=False)
+        temporary.replace(root / "phase-progress.json")
+
     def timing_evidence() -> dict[str, Any]:
         return {
             "mode": timing.mode, "decision_budget_seconds": decision_limit,
@@ -511,6 +592,7 @@ def run_economic_trial(
         }
 
     try:
+        progress("initializing")
         with profiler:
             _check_budget(root, construction_started, budget)
             with profiler.measure("world_and_genesis"):
@@ -536,6 +618,16 @@ def run_economic_trial(
                     db, manifest, engine="v14-lab", codec=range_codec,
                     checkpoint_layout=checkpoint_layout if experimental_history else None,
                 )
+                if experimental_phase_progress:
+                    with closing(sqlite3.connect(
+                        db.resolve().as_uri() + "?mode=ro", uri=True,
+                    )) as diagnostic:
+                        # initialize_v10 independently verified the sealed
+                        # genesis (registration only, before any market action).
+                        prefix = diagnostic.execute(
+                            "SELECT last_sequence FROM sealed_prefix WHERE run_id=?", (RUN_ID,),
+                        ).fetchone()
+                        diagnostic_genesis_prefix = prefix[0] if prefix is not None else 0
                 tokens = initialized["participant_tokens"]
                 assert isinstance(tokens, dict)
                 roster = build_roster(
@@ -657,6 +749,7 @@ def run_economic_trial(
                     started = time.perf_counter()
                     formal_started = started
                     preformal_seconds = started - construction_started
+                    progress("matching_started")
                     if timing.period_seconds is not None:
                         pacer = WindowPacer(timing.period_seconds, len(world.trading))
                     market_tape = (services.enter_context(
@@ -871,12 +964,16 @@ def run_economic_trial(
                             pacer.complete(number)
                         latencies.append((time.perf_counter() - before) * 1000)
                         completed_decisions += 1
+                        if experimental_phase_progress and (number % 30 == 0):
+                            require_idle_transaction(manager)
+                            progress("matching_window_milestone")
                     if pacer is not None:
                         require_idle_transaction(manager)
                         pacer.finish()
                     formal_finished = time.perf_counter()
                     formal_seconds = formal_finished - started
                     active_window = None
+                    progress("terminal_finalize_started")
                     advance_verified(manager, manifest.duration_ticks)
                     fingerprint, scores, evaluation_error, liquidation = _score(
                         manager, formal_tick_offset,
@@ -893,9 +990,37 @@ def run_economic_trial(
                     head = manager._store.timeline_head_sequence(RUN_ID)
                 del manager, run
                 finalize_seconds = time.perf_counter() - formal_finished
+            if experimental_phase_progress:
+                # Standalone reference run has no earlier sealed actions. Audit
+                # actual committed action rows after closing the matching writer,
+                # before sealing removes them. Never infer count from head/logs.
+                with closing(sqlite3.connect(
+                    db.resolve().as_uri() + "?mode=ro", uri=True,
+                )) as diagnostic:
+                    prefix = diagnostic.execute(
+                        "SELECT last_sequence FROM sealed_prefix WHERE run_id=?", (RUN_ID,),
+                    ).fetchone()
+                    durable_head = diagnostic.execute(
+                        "SELECT head_sequence FROM runs WHERE run_id=?", (RUN_ID,),
+                    ).fetchone()
+                    durable_actions = diagnostic.execute(
+                        "SELECT COUNT(*) FROM timeline WHERE run_id=? AND event_type IN "
+                        "('submit_order','cancel_order')", (RUN_ID,),
+                    ).fetchone()[0]
+                    if ((prefix[0] if prefix is not None else 0) != diagnostic_genesis_prefix
+                        or durable_head != (head,)
+                        or durable_actions != totals["background_submitted"]
+                        + totals["background_cancelled"] + totals["entrant_actions"]):
+                        raise RuntimeError("preseal committed action diagnostic differs")
+                progress("matching_committed", committed_hot_submit_cancel_actions=durable_actions,
+                         committed_head_sequence=head,
+                         genesis_only_prefix=diagnostic_genesis_prefix,
+                         count_scope="read-only committed hot SQL rows, matched to live receipts; "
+                                     "independent replay not yet completed")
             _check_budget(root, construction_started, budget)
             seal_started = time.perf_counter()
             with profiler.measure("seal_and_independent_replay"):
+                progress("seal_started")
                 seal = seal_hybrid_hot(
                     db, RUN_ID, through_sequence=head, codec=range_codec,
                     omit_chain_hashes=True, compact_hex_identifiers=True,
@@ -903,12 +1028,18 @@ def run_economic_trial(
                 )
                 if seal.get("verified") is not True:
                     raise RuntimeError("economic trial sealing failed")
+                progress("seal_verified", sealed_through=seal["sealed_through"],
+                         sealed_head_sequence=seal["head_sequence"],
+                         sealed_blocks=seal["new_blocks"])
                 compaction = None
                 if compact_terminal_storage:
+                    progress("compaction_started")
                     compaction = asdict(compact_completed_hybrid(
                         db, RUN_ID, expected_head=head,
                         check_budget=lambda: _check_budget(root, construction_started, budget),
                     ))
+                    progress("compaction_finished", fully_reclaimed=compaction["fully_reclaimed"])
+                progress("independent_replay_started")
                 replay_world = world
                 if isinstance(world, NetworkWorld):
                     replay_sha, replay_world = verify_network_ledger(
@@ -923,8 +1054,10 @@ def run_economic_trial(
                     expected_history=history_report if formal_tick_offset else None,
                     expected_market_tape_sha256=quote_digest.hexdigest() if intraday else None,
                     expected_checkpoint_layout=checkpoint_layout,
+                    verified_count_fusion=experimental_verified_count_fusion,
                 ) != (fingerprint, scores, evaluation_error, liquidation):
                     raise RuntimeError("economic trial independent replay differs")
+                progress("independent_replay_matched")
                 if formal_tick_offset:
                     assert history_report is not None
                     history_report["recovery_verified"] = True
@@ -1013,6 +1146,9 @@ def run_economic_trial(
                 "experimental_large_background_groups": True,
                 "experimental_durability": {"synchronous": "FULL", "journal_mode": "delete"},
             } if experimental_large_background_groups else {}),
+            **({"experimental_verified_count_fusion": True}
+               if experimental_verified_count_fusion else {}),
+            **({"experimental_phase_progress": True} if experimental_phase_progress else {}),
             "evaluation_error": evaluation_error, "terminal_liquidation": liquidation,
             "database_bytes": db.stat().st_size,
             "storage_profile": storage,
@@ -1043,6 +1179,10 @@ def run_economic_trial(
             report["http_terminal_ack_seconds"] = time.perf_counter() - terminal_started
             _check_budget(root, construction_started, budget)
             report["wall_seconds"] = time.perf_counter() - construction_started
+        progress("final_report_ready")
+        if experimental_phase_progress:
+            _check_budget(root, construction_started, budget)
+            report["wall_seconds"] = time.perf_counter() - construction_started
         _write_private(root / "report.json", report)
         return report
     except BaseException as exc:
@@ -1059,6 +1199,10 @@ def run_economic_trial(
                 information_host.public_summary() if information_host is not None else None
             ),
         }
+        if experimental_verified_count_fusion:
+            failure["experimental_verified_count_fusion"] = True
+        if experimental_phase_progress:
+            failure["experimental_phase_progress"] = True
         if experimental_history:
             failure["experimental_checkpoint_cadence"] = {
                 "scope": "formal_advances_and_terminal",
@@ -1143,6 +1287,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--no-public-sentiment", action="store_true")
     parser.add_argument("--no-terminal-compaction", action="store_true",
                         help="retain reusable SQLite pages for a paired diagnostic run")
+    parser.add_argument("--experimental-verified-count-fusion", action="store_true",
+                        help="opt-in verified action count projection (reference equity lab only)")
+    parser.add_argument("--experimental-phase-progress", action="store_true",
+                        help="private diagnostic phase milestones (reference equity lab only)")
     parser.add_argument("--experimental-equity-checkpoints", action="store_true",
                         help="opt in to the unpromoted append-only equity checkpoint layout")
     parser.add_argument("--range-codec", choices=("zstd-3", "zstd-5", "zstd-9", "zstd-19"),
@@ -1162,6 +1310,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     try:
         timing = TrialTiming(args.timing_mode, args.decision_timeout)
+        if (args.experimental_verified_count_fusion or args.experimental_phase_progress) and not (
+            args.experimental_equity_checkpoints and args.history_mode == "reference"
+        ):
+            raise ValueError(
+                "verified count fusion and phase progress require reference equity lab",
+            )
         if (args.experimental_equity_checkpoints or args.experimental_background_group_traders
                 is not None) and (
             args.world_model != DEFAULT_WORLD_MODEL or timing.mode != "fast-forward"
@@ -1207,6 +1361,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             public_statements_http=args.public_statements_http,
             http_ready_timeout=args.http_ready_timeout,
             world_model=args.world_model,
+            experimental_verified_count_fusion=args.experimental_verified_count_fusion,
+            experimental_phase_progress=args.experimental_phase_progress,
             checkpoint_layout=(EQUITY_HISTORY_CHECKPOINT_COMPRESSION
                                if args.experimental_equity_checkpoints
                                else RESERVATION_HISTORY_CHECKPOINT_COMPRESSION),

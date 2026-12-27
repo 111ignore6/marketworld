@@ -102,3 +102,28 @@ def test_notional_trial_replays_capped_genesis_and_prehistory(tmp_path: Path) ->
         for participant in manifest["participants"]:
             totals.update(participant["positions"])
         assert all(0 < total <= 80_000 for total in totals.values())
+
+
+def test_opt_in_verified_count_fusion_completes_formal_report(tmp_path: Path) -> None:
+    from marketworld.runs.checkpoint import EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+
+    config = WorldConfig(42, firms=5, background_traders=10)
+    options = {
+        "maker_policy": "inventory-v1",
+        "checkpoint_layout": EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
+        "range_codec": "zstd-9",
+    }
+    reference = run_economic_trial(config, tmp_path / "reference", cash_baseline, **options)
+    fused = run_economic_trial(
+        config, tmp_path / "fused", cash_baseline,
+        experimental_verified_count_fusion=True, **options,
+    )
+    assert fused["experimental_verified_count_fusion"] is True
+    assert "experimental_verified_count_fusion" not in reference
+    assert fused["recovery_verified"] and reference["recovery_verified"]
+    for key in (
+        "background_submitted", "background_cancelled", "background_fills_on_actions",
+        "state_fingerprint", "independent_metrics", "terminal_liquidation",
+        "public_projection_sha256",
+    ):
+        assert fused[key] == reference[key]
