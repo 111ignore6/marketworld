@@ -265,3 +265,18 @@ independent replay took 306.95s with an injected simulated clock on Linux,
 experiment is [52110849787](https://github.com/111ignore6/marketworld/actions/runs/52110849787).
 The 180-window matrix remains a distinct six-window policy. See the
 [public diagnostic](economic-intraday-standard-diagnostic-2026-12-27.json).
+
+### Typed Windows operator host acceptance
+
+The pinned source 96560b133c40cc2055beff8c114f0bfc8095dd58
+[Windows packaged trial](https://github.com/111ignore6/marketworld/actions/runs/52111151545)
+actually launched ControlServer.cmd, used the typed HTTP economic registration
+and private loopback entrant session, rejected pause, independently verified
+the formal result, and exited normally. The phase4 continuous 12/50 market
+completed 31,545 durable actions (303 actual entrant fills), 1,776 T+2
+statements, 182 formal equity samples at offset 120, 1,953,792 B database,
+22,497,581 B sampled workspace and 94,007,296 B sampled RSS; worker wall
+38.882s. [Public control acceptance](windows-portable-economic-control-2026-12-27.json).
+The same scoped Windows package also passed original 20/100 and continuous
+history tests. Full serial Windows quality is separate and must pass before
+declaring complete regression acceptance.
