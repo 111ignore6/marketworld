@@ -481,3 +481,16 @@ passed); the new stable-file diagnostic active manifest addresses races
 with mutable SQLite/temporary files while terminal collection remains strict.
 New package acceptance must exercise the actual EconomicStart.cmd
 standalone quickstart in addition to the existing scoped gates.
+
+### Seven-shard full native quality certification of da4582
+
+The [native full quality run](https://github.com/111ignore6/marketworld/actions/runs/52118858740)
+passed all seven exact-inventory shards and the installed/portable package
+quality gate. 1,777 unique test outcomes (1,727 passed, 50 explicit skips,
+zero failures or omissions); all seven original artifact ZIPs were separately
+retrieved, SHA256/CRC checked and reconciled against the same inventory and
+runtime identity using the independent verifier. The real live operator
+polling test retained the 110s guard and passed. [Evidence index](economic-unified-quality-da4582-2026-12-27.json).
+The separate economic-world packaged scope still failed at active manifest
+collection; the subsequent package build must revalidate the fix. Full
+regression is not equivalent to every operational acceptance gate.

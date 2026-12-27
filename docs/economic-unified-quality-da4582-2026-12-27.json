@@ -1,0 +1,165 @@
+{
+  "source_commit": "da4582b986512b0c61dac272e475ae4d5043e563",
+  "run_id": 52118858740,
+  "inventory_total": 1777,
+  "passed": 1727,
+  "skipped": 50,
+  "failed": 0,
+  "native_shards": 7,
+  "package_quality_gate": "passed",
+  "separate_economic_operator_scope": "failed_active_artifact_collection",
+  "common_inventory_sha256": "6ac54176d207e3cac6f2cf2b309cb236924b9b9b1eecd7a748b07fd6d60cd573",
+  "runtime_identity": {
+    "python": "3.12.10",
+    "architecture": "AMD64",
+    "packages": {
+      "marketworld": "0.1.0",
+      "pytest": "8.4.2",
+      "fastapi": "0.169.0",
+      "pydantic": "2.14.4",
+      "pydantic-core": "2.50.5",
+      "uvicorn": "0.58.0",
+      "starlette": "1.11.2",
+      "httpx": "0.29.0",
+      "anyio": "4.16.0",
+      "zstandard": "0.26.0",
+      "lz4": "4.4.5"
+    }
+  },
+  "shards": [
+    {
+      "index": 0,
+      "inventory_count": 1777,
+      "selected_sha256": "1251e33a797eb1dd51e3115661395ea795261cef92de33a63ca1db09ae20c112",
+      "actual_nodeids_sha256": "1251e33a797eb1dd51e3115661395ea795261cef92de33a63ca1db09ae20c112",
+      "actual_outcomes": {
+        "passed": 403,
+        "skipped": 17
+      },
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "inventory_count": 1777,
+      "selected_sha256": "c325e4feb71b45301f9eba147e3cd770d39331a5d7e582139cde24b2d4532765",
+      "actual_nodeids_sha256": "c325e4feb71b45301f9eba147e3cd770d39331a5d7e582139cde24b2d4532765",
+      "actual_outcomes": {
+        "passed": 462,
+        "skipped": 10
+      },
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "index": 2,
+      "inventory_count": 1777,
+      "selected_sha256": "03a055ccf21d8f7d92041558dfb5c099aa7ae3b8b5a6c1e9dbaecb74de787e57",
+      "actual_nodeids_sha256": "03a055ccf21d8f7d92041558dfb5c099aa7ae3b8b5a6c1e9dbaecb74de787e57",
+      "actual_outcomes": {
+        "passed": 444,
+        "skipped": 14
+      },
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "index": 3,
+      "inventory_count": 1777,
+      "selected_sha256": "f78e56f8795d50c298ef1613c98d3f4ef094214a5edca06e5f38c43e33f65034",
+      "actual_nodeids_sha256": "f78e56f8795d50c298ef1613c98d3f4ef094214a5edca06e5f38c43e33f65034",
+      "actual_outcomes": {
+        "passed": 415,
+        "skipped": 9
+      },
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "index": 4,
+      "inventory_count": 1777,
+      "selected_sha256": "9ba79ca68b7f7218f9019471fcf164fcb29507cb3e50cd3929189d33bb33eda3",
+      "actual_nodeids_sha256": "9ba79ca68b7f7218f9019471fcf164fcb29507cb3e50cd3929189d33bb33eda3",
+      "actual_outcomes": {
+        "passed": 1,
+        "skipped": 0
+      },
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "index": 5,
+      "inventory_count": 1777,
+      "selected_sha256": "6aa29e78d4e2962afc8024d8ccfa78445a9dc033f80c3542b16c583ee751474b",
+      "actual_nodeids_sha256": "6aa29e78d4e2962afc8024d8ccfa78445a9dc033f80c3542b16c583ee751474b",
+      "actual_outcomes": {
+        "passed": 1,
+        "skipped": 0
+      },
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "index": 6,
+      "inventory_count": 1777,
+      "selected_sha256": "3781cc990abedc828f3cbe67554adcf6a6df12be6bd786221aac2907c7b98023",
+      "actual_nodeids_sha256": "3781cc990abedc828f3cbe67554adcf6a6df12be6bd786221aac2907c7b98023",
+      "actual_outcomes": {
+        "passed": 1,
+        "skipped": 0
+      },
+      "status": "passed",
+      "exit_code": 0
+    }
+  ],
+  "artifact_digests": [
+    {
+      "id": 17980691779,
+      "name": "economic-quality-shard-3-da4582b986512b0c61dac272e475ae4d5043e563",
+      "digest": "sha256:950951039ce196da42397c650c65e992c52ab25b2e81975629d503524d9e849a",
+      "size": 10047
+    },
+    {
+      "id": 17980570834,
+      "name": "economic-quality-shard-0-da4582b986512b0c61dac272e475ae4d5043e563",
+      "digest": "sha256:0b8a71d4142c4e54b66f8384f9f15168057d16993038a3305de0bb70c6d10921",
+      "size": 10116
+    },
+    {
+      "id": 17980237844,
+      "name": "economic-quality-shard-1-da4582b986512b0c61dac272e475ae4d5043e563",
+      "digest": "sha256:7b80d799f4214580c06a13df757969c4a8c51ed2cffb71fc5e6324053d0f7ad7",
+      "size": 10832
+    },
+    {
+      "id": 17980121324,
+      "name": "economic-quality-shard-6-da4582b986512b0c61dac272e475ae4d5043e563",
+      "digest": "sha256:9578a84a2cf81da3cd9b52bbcba99c620d7b9a16925d63c40f29b4689154af90",
+      "size": 626
+    },
+    {
+      "id": 17979922238,
+      "name": "economic-quality-shard-4-da4582b986512b0c61dac272e475ae4d5043e563",
+      "digest": "sha256:ddb49285073a66cdad0f5c111f6537c4d96129f7c41588a5edc68019bd75d109",
+      "size": 625
+    },
+    {
+      "id": 17979767901,
+      "name": "economic-quality-shard-2-da4582b986512b0c61dac272e475ae4d5043e563",
+      "digest": "sha256:2df6fe698b3fb0a0289d98944a9b90a518ca46008ff54fe45955b4701b07c242",
+      "size": 10467
+    },
+    {
+      "id": 17979742600,
+      "name": "MarketWorld-windows-x64-preview-smoke-da4582b986512b0c61dac272e475ae4d5043e563",
+      "digest": "sha256:7745a0e948fa97c22f59b59dc1687babc3187dc47981c583cb5a18b017cc18ca",
+      "size": 20904003
+    },
+    {
+      "id": 17979258470,
+      "name": "economic-quality-shard-5-da4582b986512b0c61dac272e475ae4d5043e563",
+      "digest": "sha256:e4c09e18f1a8434f1f37428405b304abab8de04d05bbf043aee248a98a82523e",
+      "size": 629
+    }
+  ]
+}
