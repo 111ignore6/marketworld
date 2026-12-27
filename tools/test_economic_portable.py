@@ -25,7 +25,8 @@ def main() -> None:
     script = app / "entrants/economic_execution_probe.py"
     output.mkdir(parents=True, exist_ok=False)
     env = dict(os.environ)
-    env["PATH"] = env["SystemRoot"] + "\\System32;" + env["SystemRoot"]
+    system_root = os.environ["SystemRoot"]  # Windows environment lookup is case-insensitive.
+    env["PATH"] = system_root + "\\System32;" + system_root
     env["PYTHONHOME"] = str(output / "missing-python-home")
     env["LOCALAPPDATA"] = str(output / "用户 数据")
     # Ensure the Windows entry point exists and correctly parses its argument.
