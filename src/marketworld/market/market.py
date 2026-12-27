@@ -8,7 +8,7 @@ from typing import Literal
 from marketworld.market.accounting import AccountState, JournalEntry, OrderReservation
 from marketworld.market.exchange import Cancellation, Exchange
 from marketworld.market.instruments import InstrumentSpec
-from marketworld.market.models import Order, Trade
+from marketworld.market.models import Order, Side, TopPriceDepth, Trade
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,6 +217,14 @@ class Market:
                 positions=tuple(positions),
                 equity_minor=equity,
             )
+
+    def top_price_depth(self, instrument_id: str, side: Side) -> TopPriceDepth | None:
+        """Versioned consumers may request aggregated best-price liquidity.
+
+        Existing snapshot fields deliberately retain FIFO-order quantities.
+        """
+        with self._lock:
+            return self._exchange.top_price_depth_for(instrument_id, side)
 
     def snapshot(self, instrument_id: str) -> MarketSnapshot:
         with self._lock:

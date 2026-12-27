@@ -1,0 +1,63 @@
+{
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.16",
+  "measurement": "local aggregate read (no writer/network), not a latency SLA",
+  "rows": [
+    {
+      "book": "OrderBook",
+      "same_price": false,
+      "live_orders": 10000,
+      "repeats_per_batch": 10000,
+      "batch_average_us": [
+        0.9079204999999999,
+        0.9038054,
+        0.9030803,
+        0.906242,
+        0.9095298
+      ],
+      "median_us": 0.906242
+    },
+    {
+      "book": "OrderBook",
+      "same_price": true,
+      "live_orders": 10000,
+      "repeats_per_batch": 100,
+      "batch_average_us": [
+        2866.3432000000003,
+        2746.29219,
+        2781.75604,
+        2751.13204,
+        3474.04508
+      ],
+      "median_us": 2781.75604
+    },
+    {
+      "book": "CompactOrderBook",
+      "same_price": false,
+      "live_orders": 10000,
+      "repeats_per_batch": 10000,
+      "batch_average_us": [
+        1.0317206,
+        1.0701463000000002,
+        1.0277105,
+        1.0312929,
+        1.2620732000000001
+      ],
+      "median_us": 1.0317206
+    },
+    {
+      "book": "CompactOrderBook",
+      "same_price": true,
+      "live_orders": 10000,
+      "repeats_per_batch": 100,
+      "batch_average_us": [
+        2671.91902,
+        2424.2784500000002,
+        2394.87296,
+        2401.40362,
+        2468.15332
+      ],
+      "median_us": 2424.2784500000002
+    }
+  ]
+}

@@ -10,6 +10,14 @@ class Side(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class TopPriceDepth:
+    """Public price-level view; no order/owner identifiers disclosed."""
+    price_ticks: int
+    first_fifo_quantity: int
+    aggregate_quantity: int
+
+
+@dataclass(frozen=True, slots=True)
 class Order:
     order_id: str
     participant_id: str
