@@ -1,0 +1,24 @@
+{
+  "source": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+  "success": {
+    "head_sequence": 170,
+    "db_sha256": "4946b4a80def72849edae6e7e2f87a4171096e00a5b7dac5e91244d3c2e484b4",
+    "state_fingerprint": "ad3d26a93d893693d6545fb2c55dafc6ec1a0615bc2a385b2b54f5cdbe7b1fc7",
+    "chain_verified": true,
+    "read_only": true,
+    "entrant_ticks": [
+      4,
+      4,
+      8
+    ]
+  },
+  "timeout": {
+    "head_sequence": 83,
+    "db_sha256": "4356b6c0e8a65c9289cf3de90ea73b35837d996e9a45d40b70d3278dea349fb1",
+    "state_fingerprint": "b54813b14a4943172894504782ba91bd32a3b7d1c97cade0fb456b0c625534b0",
+    "chain_verified": true,
+    "read_only": true,
+    "entrant_ticks": []
+  },
+  "gate_fixture_checks": 12
+}
