@@ -226,7 +226,19 @@ def test_history_audit_rejects_entrant_action_even_if_unfilled(tmp_path):
             audit_continuous_prefix(manager._store, manifest, ENTRANT, replay=False)
 
 
-def test_continuous_verified_count_fusion_preserves_exact_formal_result(continuous_real):
+def test_continuous_verified_count_fusion_preserves_exact_formal_result(
+    continuous_real, monkeypatch,
+):
+    from marketworld.participants.service import _EXPERIMENTAL_REGISTRATION_PROJECTION, RunManager
+
+    original = RunManager._checkpoint_journal_source
+    observed: list[bool] = []
+
+    def source(self, *args, **kwargs):
+        observed.append(_EXPERIMENTAL_REGISTRATION_PROJECTION.get())
+        yield from original(self, *args, **kwargs)
+
+    monkeypatch.setattr(RunManager, "_checkpoint_journal_source", source)
     config, root, report, _ = continuous_real
     db = root / "market.sqlite3"
     before = sha256(db.read_bytes()).hexdigest()
@@ -242,4 +254,5 @@ def test_continuous_verified_count_fusion_preserves_exact_formal_result(continuo
     )
     assert report["traded_prehistory"]["actions"] > 0
     assert report["entrant_actions"] == 3
+    assert observed and not any(observed)
     assert sha256(db.read_bytes()).hexdigest() == before

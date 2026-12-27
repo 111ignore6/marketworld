@@ -14,7 +14,7 @@ import sqlite3
 import statistics
 import time
 from collections.abc import Mapping, Sequence
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, nullcontext
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -29,7 +29,10 @@ from marketworld.evaluation.liquidation import evaluate_terminal_liquidation
 from marketworld.evaluation.metrics import EvaluationInputError, evaluate_equity_curve
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
-from marketworld.participants.service import RunManager
+from marketworld.participants.service import (
+    RunManager,
+    experimental_checkpoint_registration_projection,
+)
 from marketworld.runs.checkpoint import (
     DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
     EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
@@ -279,7 +282,17 @@ def _replay(
                 RUN_ID, frozenset(item.participant_id for item in expected.participants),
                 ENTRANT, formal_tick_offset=offset,
             )
-        manager = RunManager(store)
+        # The native-proven projection is scoped only to the already explicit
+        # reference/equity-lab fusion recovery on this owned, pinned snapshot.
+        # Ordinary v1/v2, continuous history, writer and matrix recovery retain
+        # their existing registration scan.
+        projection = (
+            verified_count_fusion and history_mode == "reference"
+            and expected_checkpoint_layout == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+            and isinstance(world, EconomicWorld)
+        )
+        with experimental_checkpoint_registration_projection() if projection else nullcontext():
+            manager = RunManager(store)
         run = manager.get_run(RUN_ID)
         # The ordinary matrix/control evidence must never silently admit an
         # opt-in checkpoint layout (even if its report flags were stripped).

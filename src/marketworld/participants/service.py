@@ -3,6 +3,8 @@
 import json
 import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from json.encoder import encode_basestring_ascii
@@ -64,6 +66,20 @@ from marketworld.storage.stage_profile import profile_stage
 from marketworld.storage.wire_schema import TRADES
 
 logger = logging.getLogger(__name__)
+
+_EXPERIMENTAL_REGISTRATION_PROJECTION: ContextVar[bool] = ContextVar(
+    "experimental_checkpoint_registration_projection", default=False,
+)
+
+
+@contextmanager
+def experimental_checkpoint_registration_projection() -> Iterator[None]:
+    """Explicit experiment; no change to ordinary recovery or durable evidence."""
+    token = _EXPERIMENTAL_REGISTRATION_PROJECTION.set(True)
+    try:
+        yield
+    finally:
+        _EXPERIMENTAL_REGISTRATION_PROJECTION.reset(token)
 
 
 class _CheckpointJournalTradeRowStore(Protocol):
@@ -1076,9 +1092,32 @@ class RunManager:
             raise CheckpointError("checkpoint journal fee rate is invalid")
         entry_sequence = 0
 
-        for participant_id in self._store.iter_participant_registration_ids(
-            run_id, through_sequence
-        ):
+        def registration_ids() -> Iterator[str]:
+            assert self._store is not None
+            source = self._store.iter_participant_registration_ids(run_id, through_sequence)
+            if not _EXPERIMENTAL_REGISTRATION_PROJECTION.get():
+                yield from source
+                return
+            # Valid registrations are unique and immutable; the complete prefix
+            # visitor (after journal restoration) still checks every registration,
+            # all genesis assets and exact roster at start. Stop this *projection*
+            # only once every known participant has been observed in actual rows.
+            # No skip of full hash/locator/semantic verification is authorized.
+            remaining = set(participant_records)
+            try:
+                for participant_id in source:
+                    if participant_id not in remaining:
+                        raise CheckpointError("unexpected or duplicate journal registration")
+                    remaining.remove(participant_id)
+                    yield participant_id
+                    if not remaining:
+                        return
+            finally:
+                close = getattr(source, "close", None)
+                if callable(close):
+                    close()
+
+        for participant_id in registration_ids():
             participant = participant_records.get(participant_id)
             if participant is None:
                 raise CheckpointError(

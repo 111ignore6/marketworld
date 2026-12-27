@@ -104,8 +104,34 @@ def test_notional_trial_replays_capped_genesis_and_prehistory(tmp_path: Path) ->
         assert all(0 < total <= 80_000 for total in totals.values())
 
 
-def test_opt_in_verified_count_fusion_completes_formal_report(tmp_path: Path) -> None:
+def test_opt_in_verified_count_fusion_completes_formal_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hashlib import file_digest
+
+    from marketworld.participants.service import _EXPERIMENTAL_REGISTRATION_PROJECTION, RunManager
     from marketworld.runs.checkpoint import EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+    from marketworld.scenarios.economic_trial import _replay
+    from marketworld.scenarios.economic_world import generate_world
+    from marketworld.storage.hybrid_recovery import _HybridReadStore
+
+    scoped_recoveries: list[bool] = []
+    original_source = RunManager._checkpoint_journal_source
+
+    def observed_source(self, *args, **kwargs):
+        scoped = _EXPERIMENTAL_REGISTRATION_PROJECTION.get()
+        scoped_recoveries.append(scoped)
+        if scoped:
+            # Fusion's existing authorizer holds the exact owned read-only
+            # snapshot throughout complete chain/locator/semantic verification.
+            store = self._store
+            assert type(store) is _HybridReadStore
+            assert store._owns_connection and store._connection.in_transaction
+            assert store._connection.execute("PRAGMA query_only").fetchone()[0] == 1
+            assert store._action_audit_request is not None
+        yield from original_source(self, *args, **kwargs)
+
+    monkeypatch.setattr(RunManager, "_checkpoint_journal_source", observed_source)
 
     config = WorldConfig(42, firms=5, background_traders=10)
     options = {
@@ -114,10 +140,14 @@ def test_opt_in_verified_count_fusion_completes_formal_report(tmp_path: Path) ->
         "range_codec": "zstd-9",
     }
     reference = run_economic_trial(config, tmp_path / "reference", cash_baseline, **options)
+    assert scoped_recoveries and not any(scoped_recoveries)
+    scoped_recoveries.clear()
     fused = run_economic_trial(
         config, tmp_path / "fused", cash_baseline,
         experimental_verified_count_fusion=True, **options,
     )
+    assert scoped_recoveries.count(True) == 1
+    assert not _EXPERIMENTAL_REGISTRATION_PROJECTION.get()
     assert fused["experimental_verified_count_fusion"] is True
     assert "experimental_verified_count_fusion" not in reference
     assert fused["recovery_verified"] and reference["recovery_verified"]
@@ -127,3 +157,26 @@ def test_opt_in_verified_count_fusion_completes_formal_report(tmp_path: Path) ->
         "public_projection_sha256",
     ):
         assert fused[key] == reference[key]
+
+
+    # Independently replay the same fused trial database twice; no artifact,
+    # journal, score, action count or source-byte change is permitted.
+    database = tmp_path / "fused" / "market.sqlite3"
+    with database.open("rb") as stream:
+        original_sha = file_digest(stream, "sha256").hexdigest()
+    kwargs = {
+        "expected_actions": fused,
+        "expected_checkpoint_layout": EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
+    }
+    scoped_recoveries.clear()
+    old = _replay(database, generate_world(config), **kwargs)
+    assert scoped_recoveries and not any(scoped_recoveries)
+    scoped_recoveries.clear()
+    new = _replay(database, generate_world(config), verified_count_fusion=True, **kwargs)
+    assert scoped_recoveries == [True]
+    assert new == old == (
+        fused["state_fingerprint"], fused["independent_metrics"],
+        fused["evaluation_error"], fused["terminal_liquidation"],
+    )
+    with database.open("rb") as stream:
+        assert file_digest(stream, "sha256").hexdigest() == original_sha

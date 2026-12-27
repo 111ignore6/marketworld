@@ -649,3 +649,27 @@ shorter fixture under the same fixed 420/180/1GiB guards; the distinct
 used identical verified-count fusion; only early registration projection
 differed. [Public evidence](economic-native-journal-projection-short60-2026-12-27.json).
 No formal score or million-scale speed claim.
+
+### Integrated million repeat exceeded the unchanged deadline
+
+The [879d536 integrated native 600-window repeat](https://github.com/111ignore6/marketworld/actions/runs/52123059042)
+matched every one of 600 windows, all 1,086,713 actual execution receipts,
+190,787 fills, 599 automatic checkpoints and terminal checkpoint. Sealing
+and compaction completed; independent replay matched at941.385s. The
+actual final budget check correctly refused publication/score because
+941.386s exceeded 900s. This is a **failed** run, even though its intermediate
+phase evidence showed matching recovery. Final direct DB quick-check
+passed with sealed head1,088,918 and zero hot rows; no complete accepted
+million report. [Public failure and phase evidence](economic-integrated-million-budget-failure-879d536-2026-12-27.json).
+The earlier separate actual750.653s pass remains valid, with different
+host conditions. This failure's nested sampled sync wall148.368s and
+full seal/replay399.273s are actionable, not reasons to loosen the cap.
+
+The now native-paired journal registration projection is integrated only
+inside explicitly selected V1 reference/equity-lab verified-count recovery;
+normal V1/V2, continuous, writers, matrix and control remain unchanged.
+This removes redundant journal registration source scanning while retaining
+complete later hash/locator/roster/semantic verification. See native short60
+proof above. New typed registrations additionally use versioned bounded
+group64 defaults with the same exact wire/receipt/state in native pair
+and explicit old values/idempotent fingerprints preserved.
