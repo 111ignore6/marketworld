@@ -1,0 +1,86 @@
+[
+  {
+    "artifact": {
+      "id": 17994706959,
+      "name": "joint-f954e4ad16809e992b684d7beb8bfda09c67987b-held-position-v1"
+    },
+    "size": 11445,
+    "sha256": "ad2f8ed0818c9f997ea89a961e2c4bf13a3faa27d8dbd837ffb03fdfad0fbf86",
+    "members": {
+      "combined/input.json": {
+        "sha256": "6f70c576af6638f07c3aab0837289a2515644ffd37fc70d6831fa3daf4dfe22c",
+        "crc32": "ebfd36ac"
+      },
+      "combined/result.json": {
+        "sha256": "eb90e646cfc016148800ef20c8a21d2a854680acbe444b72db7d41a7159c2e26",
+        "crc32": "2d259fd2"
+      },
+      "combined-bounded/input.json": {
+        "sha256": "caf96805ce47161c648fb828b8c0bc7c69f833585680150cec52fde9a930dd02",
+        "crc32": "bfe058b4"
+      },
+      "combined-bounded/result.json": {
+        "sha256": "37f2718ec337fd7bb6d653b1919ddd8861d2451a8096d084e482ec1897e1cba9",
+        "crc32": "0bba371f"
+      }
+    }
+  },
+  {
+    "artifact": {
+      "id": 17994438662,
+      "name": "joint-f954e4ad16809e992b684d7beb8bfda09c67987b-designated-high-sell-v1"
+    },
+    "size": 11529,
+    "sha256": "ed541104aa9f1bc2ef28f356a38c00917c778a97dad74abb0435b91b261e44f7",
+    "members": {
+      "combined/input.json": {
+        "sha256": "b482ddbfd874b625bfeaecd6a939935c49d611155e0dc41ce2beeb6b96cac45b",
+        "crc32": "6c6d67c8"
+      },
+      "combined/result.json": {
+        "sha256": "9c0e5dc27fa37ebb365f00d4f654b2531820ff5000586e80c353c53f018721d1",
+        "crc32": "d3dc467f"
+      },
+      "combined-bounded/input.json": {
+        "sha256": "17ed63320125670a93a84eca3f32dfe124ae50ae1b010563b05bf845130fab23",
+        "crc32": "7d57fb97"
+      },
+      "combined-bounded/result.json": {
+        "sha256": "af9287ddb535b055c6f2a4de0ba7cea1714e77ea52cd7774667cee2df6d4a545",
+        "crc32": "915095d8"
+      }
+    }
+  },
+  {
+    "artifact": {
+      "id": 17994353933,
+      "name": "joint-qualification-f954e4ad16809e992b684d7beb8bfda09c67987b"
+    },
+    "size": 7078,
+    "sha256": "1c62ce216052c1861719c968220f376f7c1089e3c8efdd453b3bdbaace15016e",
+    "members": {
+      "joint-aggregate.json": {
+        "sha256": "73e261207fb9a155082e06687f96edb6dfe7504c787f9d1204271e175374f32d",
+        "crc32": "238050d0"
+      }
+    }
+  },
+  {
+    "artifact": {
+      "id": 17993954155,
+      "name": "joint-f954e4ad16809e992b684d7beb8bfda09c67987b-legacy"
+    },
+    "size": 5494,
+    "sha256": "f59b268a182a1e9624195ffb68b94ece87e55fb083d153af9fb6b3e925aba7ff",
+    "members": {
+      "legacy-result.json": {
+        "sha256": "5caa4c258dc8c2b32c8d9890a660243073a7a66fed69f673c100165403158c37",
+        "crc32": "4cc38593"
+      },
+      "joint-legacy-score/research.json": {
+        "sha256": "71d71006f8b214fd7ce91f9e03f54b46de968e90f78f53479a7039875ab60b9b",
+        "crc32": "15083f81"
+      }
+    }
+  }
+]

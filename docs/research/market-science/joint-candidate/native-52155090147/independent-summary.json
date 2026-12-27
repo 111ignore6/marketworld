@@ -1,0 +1,946 @@
+{
+  "source": "f954e4ad16809e992b684d7beb8bfda09c67987b",
+  "tree": "dd114cd5c8ff56fc59db9a776b1b22c11036c3a8",
+  "native_arms": 4,
+  "native_worlds": 8,
+  "legacy_native_worlds": 1,
+  "legacy_state": "a98a9f42c55be61359213ab23239bd47959531f1b0cdc7011e1a5cc38331b232",
+  "legacy_metrics": {
+    "metric_version": "marketworld-equity-v1",
+    "observation_count": 182,
+    "period_count": 181,
+    "period_ticks": 1,
+    "start_tick": 120,
+    "end_tick": 301,
+    "initial_equity_minor": 100000000,
+    "final_equity_minor": 100041964,
+    "total_return": 0.0004196400000000544,
+    "maximum_drawdown": 4.998373379351157e-06,
+    "period_volatility": 1.2409531863214751e-05,
+    "downside_deviation": 1.1424341499066655e-06,
+    "positive_period_ratio": 0.5248618784530387
+  },
+  "legacy_text_commitments": {
+    "public-traded-history.json": {
+      "raw_sha256": "f2d5523cf4dbcb6c92c43a27aee316c1abf00829c0f1ab3bc3bbf6d8976668cc",
+      "canonical_lf_sha256": "5e4208e8b7c1e6d90e828e0326c8343680331385cb6a69831a4b269be1d9a0c4",
+      "archived_lf_sha256": "5e4208e8b7c1e6d90e828e0326c8343680331385cb6a69831a4b269be1d9a0c4",
+      "eol": "CRLF",
+      "newline_count": 24001,
+      "raw_bytes": 456530,
+      "canonical_lf_bytes": 432529
+    },
+    "public-window-evidence.jsonl": {
+      "raw_sha256": "fedb21402b6b505f70eabd1e1b972c7bfab08180e68fc04a45ec52213d4752f9",
+      "canonical_lf_sha256": "a8768325d069ddd0f7d01d90f477d8cc7b9a6c1fba98717ca84b3bc71c24fb51",
+      "archived_lf_sha256": "a8768325d069ddd0f7d01d90f477d8cc7b9a6c1fba98717ca84b3bc71c24fb51",
+      "eol": "CRLF",
+      "newline_count": 180,
+      "raw_bytes": 60552,
+      "canonical_lf_bytes": 60372
+    }
+  },
+  "source_module_count": 14,
+  "pairs": {
+    "held-position-v1": {
+      "same_regenerated_public_projection": true,
+      "common_exposure_comparison": {
+        "common_held_symbols": 3,
+        "common_minimum_share_exposure_sum": 600,
+        "unbounded_fillable_common_minimum_share_exposure_sum": 600,
+        "bounded_fillable_common_minimum_share_exposure_sum": 600,
+        "same_symbols_wider_depth_count": 0,
+        "same_symbols_narrower_depth_count": 0,
+        "same_symbols_equal_depth_count": 20,
+        "interpretation": "Cross-symbol share sums are descriptive, not value-weighted. Common minimum exposure fixes quantities for observed terminal depth, not a causal counterfactual market path."
+      },
+      "combined": {
+        "actual_fill_summary": {
+          "actual_entrant_fill_count": 6,
+          "designated_high_sell_fill_count": 0,
+          "designated_high_sell_gross_minor": 0,
+          "designated_high_sell_fees_minor": 0,
+          "designated_high_sell_net_proceeds_minor_not_profit": 0
+        },
+        "depth": {
+          "exposure": {
+            "held_symbols": 3,
+            "held_shares_sum_cross_symbol_not_economic_unit": 600,
+            "executable_shares_sum_cross_symbol_not_economic_unit": 600,
+            "residual_shares_sum": 0,
+            "share_quantity_fraction_descriptive": 1.0,
+            "held_marked_value_minor": 1520400,
+            "executable_quantity_at_mark_minor_not_cash": 1520400,
+            "marked_inventory_executable_fraction": 1.0
+          },
+          "actual_cash_ledger": {
+            "initial_cash_minor": 100000000,
+            "actual_buy_gross_minor": 1499000,
+            "actual_sell_gross_minor": 0,
+            "buy_fees_minor": 747,
+            "sell_fees_minor": 0,
+            "settled_cash_minor": 98500253
+          },
+          "terminal_counterfactual": {
+            "marked_equity_minor_not_executable": 100020653,
+            "gross_current_bid_proceeds_minor": 1518000,
+            "counterfactual_fees_minor": 758,
+            "net_current_bid_proceeds_minor": 1517242,
+            "partial_cash_after_sales_minor": 100017495,
+            "residual_marked_value_minor_not_cash": 0,
+            "cash_plus_residual_mark_sensitivity_minor_not_bound": 100017495,
+            "full_liquidation_equity_minor": 100017495,
+            "full_liquidation_return": 0.00017495
+          },
+          "all_symbol_third_party_depth": {
+            "F01": {
+              "third_party_bid_quantity": 11935,
+              "third_party_bid_notional_minor": 16482235,
+              "best_bid_price_ticks": 1381,
+              "best_price_third_party_quantity": 11935,
+              "held_quantity": 200,
+              "executable_quantity": 200
+            },
+            "F02": {
+              "third_party_bid_quantity": 11907,
+              "third_party_bid_notional_minor": 41174406,
+              "best_bid_price_ticks": 3458,
+              "best_price_third_party_quantity": 11907,
+              "held_quantity": 200,
+              "executable_quantity": 200
+            },
+            "F03": {
+              "third_party_bid_quantity": 11905,
+              "third_party_bid_notional_minor": 32750655,
+              "best_bid_price_ticks": 2751,
+              "best_price_third_party_quantity": 11905,
+              "held_quantity": 200,
+              "executable_quantity": 200
+            },
+            "F04": {
+              "third_party_bid_quantity": 9583,
+              "third_party_bid_notional_minor": 43420573,
+              "best_bid_price_ticks": 4531,
+              "best_price_third_party_quantity": 9583,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F05": {
+              "third_party_bid_quantity": 11896,
+              "third_party_bid_notional_minor": 28931072,
+              "best_bid_price_ticks": 2432,
+              "best_price_third_party_quantity": 11896,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F06": {
+              "third_party_bid_quantity": 11856,
+              "third_party_bid_notional_minor": 30066816,
+              "best_bid_price_ticks": 2536,
+              "best_price_third_party_quantity": 11856,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F07": {
+              "third_party_bid_quantity": 11902,
+              "third_party_bid_notional_minor": 31980674,
+              "best_bid_price_ticks": 2687,
+              "best_price_third_party_quantity": 11902,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F08": {
+              "third_party_bid_quantity": 11903,
+              "third_party_bid_notional_minor": 14807332,
+              "best_bid_price_ticks": 1244,
+              "best_price_third_party_quantity": 11903,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F09": {
+              "third_party_bid_quantity": 11862,
+              "third_party_bid_notional_minor": 26440398,
+              "best_bid_price_ticks": 2229,
+              "best_price_third_party_quantity": 11862,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F10": {
+              "third_party_bid_quantity": 5917,
+              "third_party_bid_notional_minor": 20117798,
+              "best_bid_price_ticks": 3400,
+              "best_price_third_party_quantity": 5915,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F11": {
+              "third_party_bid_quantity": 10180,
+              "third_party_bid_notional_minor": 17591041,
+              "best_bid_price_ticks": 1729,
+              "best_price_third_party_quantity": 1,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F12": {
+              "third_party_bid_quantity": 11369,
+              "third_party_bid_notional_minor": 41644647,
+              "best_bid_price_ticks": 3663,
+              "best_price_third_party_quantity": 11369,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F13": {
+              "third_party_bid_quantity": 10274,
+              "third_party_bid_notional_minor": 18657584,
+              "best_bid_price_ticks": 1816,
+              "best_price_third_party_quantity": 10274,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F14": {
+              "third_party_bid_quantity": 11920,
+              "third_party_bid_notional_minor": 29776160,
+              "best_bid_price_ticks": 2498,
+              "best_price_third_party_quantity": 11920,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F15": {
+              "third_party_bid_quantity": 11937,
+              "third_party_bid_notional_minor": 36001992,
+              "best_bid_price_ticks": 3016,
+              "best_price_third_party_quantity": 11937,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F16": {
+              "third_party_bid_quantity": 10729,
+              "third_party_bid_notional_minor": 39064289,
+              "best_bid_price_ticks": 3641,
+              "best_price_third_party_quantity": 10729,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F17": {
+              "third_party_bid_quantity": 11886,
+              "third_party_bid_notional_minor": 24948712,
+              "best_bid_price_ticks": 2099,
+              "best_price_third_party_quantity": 11884,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F18": {
+              "third_party_bid_quantity": 11899,
+              "third_party_bid_notional_minor": 25582850,
+              "best_bid_price_ticks": 2150,
+              "best_price_third_party_quantity": 11899,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F19": {
+              "third_party_bid_quantity": 11873,
+              "third_party_bid_notional_minor": 17263342,
+              "best_bid_price_ticks": 1454,
+              "best_price_third_party_quantity": 11873,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F20": {
+              "third_party_bid_quantity": 11890,
+              "third_party_bid_notional_minor": 15682910,
+              "best_bid_price_ticks": 1319,
+              "best_price_third_party_quantity": 11890,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            }
+          },
+          "all_symbol_third_party_bid_quantity_sum": 224623,
+          "all_symbol_best_price_third_party_quantity_sum": 214440
+        },
+        "state_fingerprint": "0f56cad9ba9ae9e557ed469d92b1263d948bd277eb67db1570e63778c731d4c4",
+        "full_liquidation_return": 0.00017495,
+        "marked_return_not_liquidatable": 0.00020653
+      },
+      "combined-bounded": {
+        "actual_fill_summary": {
+          "actual_entrant_fill_count": 6,
+          "designated_high_sell_fill_count": 0,
+          "designated_high_sell_gross_minor": 0,
+          "designated_high_sell_fees_minor": 0,
+          "designated_high_sell_net_proceeds_minor_not_profit": 0
+        },
+        "depth": {
+          "exposure": {
+            "held_symbols": 3,
+            "held_shares_sum_cross_symbol_not_economic_unit": 600,
+            "executable_shares_sum_cross_symbol_not_economic_unit": 600,
+            "residual_shares_sum": 0,
+            "share_quantity_fraction_descriptive": 1.0,
+            "held_marked_value_minor": 1520400,
+            "executable_quantity_at_mark_minor_not_cash": 1520400,
+            "marked_inventory_executable_fraction": 1.0
+          },
+          "actual_cash_ledger": {
+            "initial_cash_minor": 100000000,
+            "actual_buy_gross_minor": 1499000,
+            "actual_sell_gross_minor": 0,
+            "buy_fees_minor": 747,
+            "sell_fees_minor": 0,
+            "settled_cash_minor": 98500253
+          },
+          "terminal_counterfactual": {
+            "marked_equity_minor_not_executable": 100020653,
+            "gross_current_bid_proceeds_minor": 1518000,
+            "counterfactual_fees_minor": 758,
+            "net_current_bid_proceeds_minor": 1517242,
+            "partial_cash_after_sales_minor": 100017495,
+            "residual_marked_value_minor_not_cash": 0,
+            "cash_plus_residual_mark_sensitivity_minor_not_bound": 100017495,
+            "full_liquidation_equity_minor": 100017495,
+            "full_liquidation_return": 0.00017495
+          },
+          "all_symbol_third_party_depth": {
+            "F01": {
+              "third_party_bid_quantity": 11935,
+              "third_party_bid_notional_minor": 16482235,
+              "best_bid_price_ticks": 1381,
+              "best_price_third_party_quantity": 11935,
+              "held_quantity": 200,
+              "executable_quantity": 200
+            },
+            "F02": {
+              "third_party_bid_quantity": 11907,
+              "third_party_bid_notional_minor": 41174406,
+              "best_bid_price_ticks": 3458,
+              "best_price_third_party_quantity": 11907,
+              "held_quantity": 200,
+              "executable_quantity": 200
+            },
+            "F03": {
+              "third_party_bid_quantity": 11905,
+              "third_party_bid_notional_minor": 32750655,
+              "best_bid_price_ticks": 2751,
+              "best_price_third_party_quantity": 11905,
+              "held_quantity": 200,
+              "executable_quantity": 200
+            },
+            "F04": {
+              "third_party_bid_quantity": 9583,
+              "third_party_bid_notional_minor": 43420573,
+              "best_bid_price_ticks": 4531,
+              "best_price_third_party_quantity": 9583,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F05": {
+              "third_party_bid_quantity": 11896,
+              "third_party_bid_notional_minor": 28931072,
+              "best_bid_price_ticks": 2432,
+              "best_price_third_party_quantity": 11896,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F06": {
+              "third_party_bid_quantity": 11856,
+              "third_party_bid_notional_minor": 30066816,
+              "best_bid_price_ticks": 2536,
+              "best_price_third_party_quantity": 11856,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F07": {
+              "third_party_bid_quantity": 11902,
+              "third_party_bid_notional_minor": 31980674,
+              "best_bid_price_ticks": 2687,
+              "best_price_third_party_quantity": 11902,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F08": {
+              "third_party_bid_quantity": 11903,
+              "third_party_bid_notional_minor": 14807332,
+              "best_bid_price_ticks": 1244,
+              "best_price_third_party_quantity": 11903,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F09": {
+              "third_party_bid_quantity": 11862,
+              "third_party_bid_notional_minor": 26440398,
+              "best_bid_price_ticks": 2229,
+              "best_price_third_party_quantity": 11862,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F10": {
+              "third_party_bid_quantity": 5917,
+              "third_party_bid_notional_minor": 20117798,
+              "best_bid_price_ticks": 3400,
+              "best_price_third_party_quantity": 5915,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F11": {
+              "third_party_bid_quantity": 10180,
+              "third_party_bid_notional_minor": 17591041,
+              "best_bid_price_ticks": 1729,
+              "best_price_third_party_quantity": 1,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F12": {
+              "third_party_bid_quantity": 11369,
+              "third_party_bid_notional_minor": 41644647,
+              "best_bid_price_ticks": 3663,
+              "best_price_third_party_quantity": 11369,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F13": {
+              "third_party_bid_quantity": 10274,
+              "third_party_bid_notional_minor": 18657584,
+              "best_bid_price_ticks": 1816,
+              "best_price_third_party_quantity": 10274,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F14": {
+              "third_party_bid_quantity": 11920,
+              "third_party_bid_notional_minor": 29776160,
+              "best_bid_price_ticks": 2498,
+              "best_price_third_party_quantity": 11920,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F15": {
+              "third_party_bid_quantity": 11937,
+              "third_party_bid_notional_minor": 36001992,
+              "best_bid_price_ticks": 3016,
+              "best_price_third_party_quantity": 11937,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F16": {
+              "third_party_bid_quantity": 10729,
+              "third_party_bid_notional_minor": 39064289,
+              "best_bid_price_ticks": 3641,
+              "best_price_third_party_quantity": 10729,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F17": {
+              "third_party_bid_quantity": 11886,
+              "third_party_bid_notional_minor": 24948712,
+              "best_bid_price_ticks": 2099,
+              "best_price_third_party_quantity": 11884,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F18": {
+              "third_party_bid_quantity": 11899,
+              "third_party_bid_notional_minor": 25582850,
+              "best_bid_price_ticks": 2150,
+              "best_price_third_party_quantity": 11899,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F19": {
+              "third_party_bid_quantity": 11873,
+              "third_party_bid_notional_minor": 17263342,
+              "best_bid_price_ticks": 1454,
+              "best_price_third_party_quantity": 11873,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F20": {
+              "third_party_bid_quantity": 11890,
+              "third_party_bid_notional_minor": 15682910,
+              "best_bid_price_ticks": 1319,
+              "best_price_third_party_quantity": 11890,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            }
+          },
+          "all_symbol_third_party_bid_quantity_sum": 224623,
+          "all_symbol_best_price_third_party_quantity_sum": 214440
+        },
+        "state_fingerprint": "0f56cad9ba9ae9e557ed469d92b1263d948bd277eb67db1570e63778c731d4c4",
+        "full_liquidation_return": 0.00017495,
+        "marked_return_not_liquidatable": 0.00020653
+      }
+    },
+    "designated-high-sell-v1": {
+      "same_regenerated_public_projection": true,
+      "common_exposure_comparison": {
+        "common_held_symbols": 17,
+        "common_minimum_share_exposure_sum": 1812,
+        "unbounded_fillable_common_minimum_share_exposure_sum": 102,
+        "bounded_fillable_common_minimum_share_exposure_sum": 97,
+        "same_symbols_wider_depth_count": 0,
+        "same_symbols_narrower_depth_count": 5,
+        "same_symbols_equal_depth_count": 15,
+        "interpretation": "Cross-symbol share sums are descriptive, not value-weighted. Common minimum exposure fixes quantities for observed terminal depth, not a causal counterfactual market path."
+      },
+      "combined": {
+        "actual_fill_summary": {
+          "actual_entrant_fill_count": 1112,
+          "designated_high_sell_fill_count": 186,
+          "designated_high_sell_gross_minor": 5968680,
+          "designated_high_sell_fees_minor": 2911,
+          "designated_high_sell_net_proceeds_minor_not_profit": 5965769
+        },
+        "depth": {
+          "exposure": {
+            "held_symbols": 17,
+            "held_shares_sum_cross_symbol_not_economic_unit": 1812,
+            "executable_shares_sum_cross_symbol_not_economic_unit": 102,
+            "residual_shares_sum": 1710,
+            "share_quantity_fraction_descriptive": 0.056291390728476824,
+            "held_marked_value_minor": 6615904,
+            "executable_quantity_at_mark_minor_not_cash": 1206213,
+            "marked_inventory_executable_fraction": 0.18232020899940507
+          },
+          "actual_cash_ledger": {
+            "initial_cash_minor": 100000000,
+            "actual_buy_gross_minor": 5267386,
+            "actual_sell_gross_minor": 5968680,
+            "buy_fees_minor": 2183,
+            "sell_fees_minor": 2911,
+            "settled_cash_minor": 100696200
+          },
+          "terminal_counterfactual": {
+            "marked_equity_minor_not_executable": 107312104,
+            "gross_current_bid_proceeds_minor": 666185,
+            "counterfactual_fees_minor": 320,
+            "net_current_bid_proceeds_minor": 665865,
+            "partial_cash_after_sales_minor": 101362065,
+            "residual_marked_value_minor_not_cash": 5409691,
+            "cash_plus_residual_mark_sensitivity_minor_not_bound": 106771756,
+            "full_liquidation_equity_minor": null,
+            "full_liquidation_return": null
+          },
+          "all_symbol_third_party_depth": {
+            "F01": {
+              "third_party_bid_quantity": 18,
+              "third_party_bid_notional_minor": 277554,
+              "best_bid_price_ticks": 32460,
+              "best_price_third_party_quantity": 4,
+              "held_quantity": 16,
+              "executable_quantity": 16
+            },
+            "F02": {
+              "third_party_bid_quantity": 10,
+              "third_party_bid_notional_minor": 30052,
+              "best_bid_price_ticks": 3008,
+              "best_price_third_party_quantity": 3,
+              "held_quantity": 73,
+              "executable_quantity": 10
+            },
+            "F03": {
+              "third_party_bid_quantity": 11,
+              "third_party_bid_notional_minor": 18478,
+              "best_bid_price_ticks": 1681,
+              "best_price_third_party_quantity": 2,
+              "held_quantity": 85,
+              "executable_quantity": 11
+            },
+            "F04": {
+              "third_party_bid_quantity": 8,
+              "third_party_bid_notional_minor": 24026,
+              "best_bid_price_ticks": 3004,
+              "best_price_third_party_quantity": 2,
+              "held_quantity": 175,
+              "executable_quantity": 8
+            },
+            "F05": {
+              "third_party_bid_quantity": 6,
+              "third_party_bid_notional_minor": 14994,
+              "best_bid_price_ticks": 2499,
+              "best_price_third_party_quantity": 6,
+              "held_quantity": 141,
+              "executable_quantity": 6
+            },
+            "F06": {
+              "third_party_bid_quantity": 14,
+              "third_party_bid_notional_minor": 124348,
+              "best_bid_price_ticks": 8882,
+              "best_price_third_party_quantity": 14,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F07": {
+              "third_party_bid_quantity": 2,
+              "third_party_bid_notional_minor": 3514,
+              "best_bid_price_ticks": 1757,
+              "best_price_third_party_quantity": 2,
+              "held_quantity": 92,
+              "executable_quantity": 2
+            },
+            "F08": {
+              "third_party_bid_quantity": 6,
+              "third_party_bid_notional_minor": 18377,
+              "best_bid_price_ticks": 3063,
+              "best_price_third_party_quantity": 5,
+              "held_quantity": 166,
+              "executable_quantity": 6
+            },
+            "F09": {
+              "third_party_bid_quantity": 0,
+              "third_party_bid_notional_minor": 0,
+              "best_bid_price_ticks": null,
+              "best_price_third_party_quantity": 0,
+              "held_quantity": 67,
+              "executable_quantity": 0
+            },
+            "F10": {
+              "third_party_bid_quantity": 15,
+              "third_party_bid_notional_minor": 235938,
+              "best_bid_price_ticks": 34190,
+              "best_price_third_party_quantity": 3,
+              "held_quantity": 45,
+              "executable_quantity": 15
+            },
+            "F11": {
+              "third_party_bid_quantity": 0,
+              "third_party_bid_notional_minor": 0,
+              "best_bid_price_ticks": null,
+              "best_price_third_party_quantity": 0,
+              "held_quantity": 41,
+              "executable_quantity": 0
+            },
+            "F12": {
+              "third_party_bid_quantity": 1,
+              "third_party_bid_notional_minor": 2079,
+              "best_bid_price_ticks": 2079,
+              "best_price_third_party_quantity": 1,
+              "held_quantity": 139,
+              "executable_quantity": 1
+            },
+            "F13": {
+              "third_party_bid_quantity": 5,
+              "third_party_bid_notional_minor": 7160,
+              "best_bid_price_ticks": 1432,
+              "best_price_third_party_quantity": 5,
+              "held_quantity": 119,
+              "executable_quantity": 5
+            },
+            "F14": {
+              "third_party_bid_quantity": 7,
+              "third_party_bid_notional_minor": 13412,
+              "best_bid_price_ticks": 1916,
+              "best_price_third_party_quantity": 7,
+              "held_quantity": 195,
+              "executable_quantity": 7
+            },
+            "F15": {
+              "third_party_bid_quantity": 12,
+              "third_party_bid_notional_minor": 23412,
+              "best_bid_price_ticks": 1952,
+              "best_price_third_party_quantity": 6,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F16": {
+              "third_party_bid_quantity": 6,
+              "third_party_bid_notional_minor": 16366,
+              "best_bid_price_ticks": 2728,
+              "best_price_third_party_quantity": 5,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F17": {
+              "third_party_bid_quantity": 5,
+              "third_party_bid_notional_minor": 18320,
+              "best_bid_price_ticks": 3664,
+              "best_price_third_party_quantity": 5,
+              "held_quantity": 180,
+              "executable_quantity": 5
+            },
+            "F18": {
+              "third_party_bid_quantity": 9,
+              "third_party_bid_notional_minor": 20268,
+              "best_bid_price_ticks": 2252,
+              "best_price_third_party_quantity": 9,
+              "held_quantity": 195,
+              "executable_quantity": 9
+            },
+            "F19": {
+              "third_party_bid_quantity": 0,
+              "third_party_bid_notional_minor": 0,
+              "best_bid_price_ticks": null,
+              "best_price_third_party_quantity": 0,
+              "held_quantity": 82,
+              "executable_quantity": 0
+            },
+            "F20": {
+              "third_party_bid_quantity": 9,
+              "third_party_bid_notional_minor": 27990,
+              "best_bid_price_ticks": 3115,
+              "best_price_third_party_quantity": 2,
+              "held_quantity": 1,
+              "executable_quantity": 1
+            }
+          },
+          "all_symbol_third_party_bid_quantity_sum": 144,
+          "all_symbol_best_price_third_party_quantity_sum": 81
+        },
+        "state_fingerprint": "6e21b10be366845da85de98ca0494334b1c4d50b647d52fdd39e228719933d37",
+        "full_liquidation_return": null,
+        "marked_return_not_liquidatable": 0.07312104
+      },
+      "combined-bounded": {
+        "actual_fill_summary": {
+          "actual_entrant_fill_count": 979,
+          "designated_high_sell_fill_count": 0,
+          "designated_high_sell_gross_minor": 0,
+          "designated_high_sell_fees_minor": 0,
+          "designated_high_sell_net_proceeds_minor_not_profit": 0
+        },
+        "depth": {
+          "exposure": {
+            "held_symbols": 19,
+            "held_shares_sum_cross_symbol_not_economic_unit": 2093,
+            "executable_shares_sum_cross_symbol_not_economic_unit": 118,
+            "residual_shares_sum": 1975,
+            "share_quantity_fraction_descriptive": 0.05637840420449116,
+            "held_marked_value_minor": 5589037,
+            "executable_quantity_at_mark_minor_not_cash": 310242,
+            "marked_inventory_executable_fraction": 0.05550902597352639
+          },
+          "actual_cash_ledger": {
+            "initial_cash_minor": 100000000,
+            "actual_buy_gross_minor": 5551632,
+            "actual_sell_gross_minor": 0,
+            "buy_fees_minor": 2299,
+            "sell_fees_minor": 0,
+            "settled_cash_minor": 94446069
+          },
+          "terminal_counterfactual": {
+            "marked_equity_minor_not_executable": 100035106,
+            "gross_current_bid_proceeds_minor": 309890,
+            "counterfactual_fees_minor": 136,
+            "net_current_bid_proceeds_minor": 309754,
+            "partial_cash_after_sales_minor": 94755823,
+            "residual_marked_value_minor_not_cash": 5278795,
+            "cash_plus_residual_mark_sensitivity_minor_not_bound": 100034618,
+            "full_liquidation_equity_minor": null,
+            "full_liquidation_return": null
+          },
+          "all_symbol_third_party_depth": {
+            "F01": {
+              "third_party_bid_quantity": 14,
+              "third_party_bid_notional_minor": 45492,
+              "best_bid_price_ticks": 3255,
+              "best_price_third_party_quantity": 1,
+              "held_quantity": 63,
+              "executable_quantity": 14
+            },
+            "F02": {
+              "third_party_bid_quantity": 10,
+              "third_party_bid_notional_minor": 26352,
+              "best_bid_price_ticks": 2638,
+              "best_price_third_party_quantity": 3,
+              "held_quantity": 77,
+              "executable_quantity": 10
+            },
+            "F03": {
+              "third_party_bid_quantity": 11,
+              "third_party_bid_notional_minor": 18478,
+              "best_bid_price_ticks": 1681,
+              "best_price_third_party_quantity": 2,
+              "held_quantity": 85,
+              "executable_quantity": 11
+            },
+            "F04": {
+              "third_party_bid_quantity": 8,
+              "third_party_bid_notional_minor": 24026,
+              "best_bid_price_ticks": 3004,
+              "best_price_third_party_quantity": 2,
+              "held_quantity": 175,
+              "executable_quantity": 8
+            },
+            "F05": {
+              "third_party_bid_quantity": 6,
+              "third_party_bid_notional_minor": 13146,
+              "best_bid_price_ticks": 2191,
+              "best_price_third_party_quantity": 6,
+              "held_quantity": 144,
+              "executable_quantity": 6
+            },
+            "F06": {
+              "third_party_bid_quantity": 9,
+              "third_party_bid_notional_minor": 24741,
+              "best_bid_price_ticks": 2749,
+              "best_price_third_party_quantity": 9,
+              "held_quantity": 40,
+              "executable_quantity": 9
+            },
+            "F07": {
+              "third_party_bid_quantity": 2,
+              "third_party_bid_notional_minor": 3514,
+              "best_bid_price_ticks": 1757,
+              "best_price_third_party_quantity": 2,
+              "held_quantity": 92,
+              "executable_quantity": 2
+            },
+            "F08": {
+              "third_party_bid_quantity": 6,
+              "third_party_bid_notional_minor": 18377,
+              "best_bid_price_ticks": 3063,
+              "best_price_third_party_quantity": 5,
+              "held_quantity": 166,
+              "executable_quantity": 6
+            },
+            "F09": {
+              "third_party_bid_quantity": 0,
+              "third_party_bid_notional_minor": 0,
+              "best_bid_price_ticks": null,
+              "best_price_third_party_quantity": 0,
+              "held_quantity": 103,
+              "executable_quantity": 0
+            },
+            "F10": {
+              "third_party_bid_quantity": 12,
+              "third_party_bid_notional_minor": 41076,
+              "best_bid_price_ticks": 3423,
+              "best_price_third_party_quantity": 12,
+              "held_quantity": 80,
+              "executable_quantity": 12
+            },
+            "F11": {
+              "third_party_bid_quantity": 0,
+              "third_party_bid_notional_minor": 0,
+              "best_bid_price_ticks": null,
+              "best_price_third_party_quantity": 0,
+              "held_quantity": 70,
+              "executable_quantity": 0
+            },
+            "F12": {
+              "third_party_bid_quantity": 1,
+              "third_party_bid_notional_minor": 2079,
+              "best_bid_price_ticks": 2079,
+              "best_price_third_party_quantity": 1,
+              "held_quantity": 139,
+              "executable_quantity": 1
+            },
+            "F13": {
+              "third_party_bid_quantity": 5,
+              "third_party_bid_notional_minor": 7160,
+              "best_bid_price_ticks": 1432,
+              "best_price_third_party_quantity": 5,
+              "held_quantity": 119,
+              "executable_quantity": 5
+            },
+            "F14": {
+              "third_party_bid_quantity": 7,
+              "third_party_bid_notional_minor": 13412,
+              "best_bid_price_ticks": 1916,
+              "best_price_third_party_quantity": 7,
+              "held_quantity": 195,
+              "executable_quantity": 7
+            },
+            "F15": {
+              "third_party_bid_quantity": 6,
+              "third_party_bid_notional_minor": 11700,
+              "best_bid_price_ticks": 1950,
+              "best_price_third_party_quantity": 6,
+              "held_quantity": 40,
+              "executable_quantity": 6
+            },
+            "F16": {
+              "third_party_bid_quantity": 6,
+              "third_party_bid_notional_minor": 16366,
+              "best_bid_price_ticks": 2728,
+              "best_price_third_party_quantity": 5,
+              "held_quantity": 0,
+              "executable_quantity": 0
+            },
+            "F17": {
+              "third_party_bid_quantity": 5,
+              "third_party_bid_notional_minor": 18320,
+              "best_bid_price_ticks": 3664,
+              "best_price_third_party_quantity": 5,
+              "held_quantity": 180,
+              "executable_quantity": 5
+            },
+            "F18": {
+              "third_party_bid_quantity": 9,
+              "third_party_bid_notional_minor": 20268,
+              "best_bid_price_ticks": 2252,
+              "best_price_third_party_quantity": 9,
+              "held_quantity": 195,
+              "executable_quantity": 9
+            },
+            "F19": {
+              "third_party_bid_quantity": 0,
+              "third_party_bid_notional_minor": 0,
+              "best_bid_price_ticks": null,
+              "best_price_third_party_quantity": 0,
+              "held_quantity": 82,
+              "executable_quantity": 0
+            },
+            "F20": {
+              "third_party_bid_quantity": 7,
+              "third_party_bid_notional_minor": 21749,
+              "best_bid_price_ticks": 3107,
+              "best_price_third_party_quantity": 7,
+              "held_quantity": 48,
+              "executable_quantity": 7
+            }
+          },
+          "all_symbol_third_party_bid_quantity_sum": 124,
+          "all_symbol_best_price_third_party_quantity_sum": 87
+        },
+        "state_fingerprint": "a7b5e23b49326eaf409944cce2c96b9dd53298509e4695bab91bd27dffedab50",
+        "full_liquidation_return": null,
+        "marked_return_not_liquidatable": 0.00035106
+      }
+    }
+  },
+  "fresh_original_axes": [
+    {
+      "profile": "held-position-v1",
+      "arm": "combined",
+      "state": "0f56cad9ba9ae9e557ed469d92b1263d948bd277eb67db1570e63778c731d4c4",
+      "ordered_actions_and_trades_sha256": "304fc6938fa2c15a8a6decf584aad6c40a6a97ba25bc0a489abfc946ae3c7bd4",
+      "durable_action_count": 60476,
+      "durable_trade_count": 11378,
+      "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
+      "raw_public_history_sha256": "3b9094f3c104fa24bedf3ccae222e8e05b0a2e903f2c1dfcd2efe6e522673a28",
+      "raw_window_sha256": "80d924b061757af7ef6e6e2070af6d7d5c9936eb48528f782e3a9ed6fe70ca53"
+    },
+    {
+      "profile": "held-position-v1",
+      "arm": "combined-bounded",
+      "state": "0f56cad9ba9ae9e557ed469d92b1263d948bd277eb67db1570e63778c731d4c4",
+      "ordered_actions_and_trades_sha256": "304fc6938fa2c15a8a6decf584aad6c40a6a97ba25bc0a489abfc946ae3c7bd4",
+      "durable_action_count": 60476,
+      "durable_trade_count": 11378,
+      "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
+      "raw_public_history_sha256": "3b9094f3c104fa24bedf3ccae222e8e05b0a2e903f2c1dfcd2efe6e522673a28",
+      "raw_window_sha256": "80d924b061757af7ef6e6e2070af6d7d5c9936eb48528f782e3a9ed6fe70ca53"
+    },
+    {
+      "profile": "designated-high-sell-v1",
+      "arm": "combined",
+      "state": "6e21b10be366845da85de98ca0494334b1c4d50b647d52fdd39e228719933d37",
+      "ordered_actions_and_trades_sha256": "daa484071e4421a17b258f1bc6d796dbf6c8ed4397c874d782bb0b9504f85bd0",
+      "durable_action_count": 56943,
+      "durable_trade_count": 14556,
+      "public_projection_sha256": "9d789d7c0d28c4cfef2ee101c7eb5eacaa8988a4f379b049981a68c56b09e7b9",
+      "raw_public_history_sha256": "846f87d65037174da0676718666903a376a2824c84a8e97b1c87530bc683a140",
+      "raw_window_sha256": "9583c41279324e34b7555dbade50e0978a9f12d789eaa4a4bc973cded3648122"
+    },
+    {
+      "profile": "designated-high-sell-v1",
+      "arm": "combined-bounded",
+      "state": "a7b5e23b49326eaf409944cce2c96b9dd53298509e4695bab91bd27dffedab50",
+      "ordered_actions_and_trades_sha256": "97389bc71ebf7a286da82d70d6845a51da5f5534b33efd21f724ebd0764ac80c",
+      "durable_action_count": 55746,
+      "durable_trade_count": 14490,
+      "public_projection_sha256": "9d789d7c0d28c4cfef2ee101c7eb5eacaa8988a4f379b049981a68c56b09e7b9",
+      "raw_public_history_sha256": "846f87d65037174da0676718666903a376a2824c84a8e97b1c87530bc683a140",
+      "raw_window_sha256": "348d96604d1006e81bd175051e318b38f5ec863c6e5cce2291235efbff976297"
+    }
+  ]
+}

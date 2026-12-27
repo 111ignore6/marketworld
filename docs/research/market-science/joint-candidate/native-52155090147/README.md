@@ -1,0 +1,16 @@
+# Native Windows joint candidate qualification
+
+Run [52155090147](https://github.com/111ignore6/marketworld/actions/runs/52155090147), exact source f954e4ad16809e992b684d7beb8bfda09c67987b, tree dd114cd5c8ff56fc59db9a776b1b22c11036c3a8. All ten jobs passed: six focused, historic actual, two native paired profiles, aggregate. 4/4 arms, 8 complete original/fresh worlds; separate historical actual world. No invalid or missing arms, exact attack gate true. CPython3.12.10 Windows AMD64 64-bit, 14 actually loaded module commitments and eight source harness files matched exact checked-out source (LF or uniform CRLF checkout bytes). Verified each input/producer provenance, independently recomputed pair comparisons/ledger arithmetic and aggregate, original/fresh ordered action/trade tape hashes, state, public projections, raw public history/windows and replay/nonmutation evidence. Raw databases not part of public artifact, so external repeat-audit here is commitment/summary verification, not another full local replay or external signature. All four ZIPs downloaded and each SHA256/CRC checked.
+
+Legacy normal42 archive score, exact corrected score minus source-dependent sealed-head field, state a98a9f42..., complete durable counts and projection equal. Raw public evidence differs solely by uniform CRLF: archive LF SHA and native raw SHA exactly match individual proof, line counts 24001/180, 456530/60552 raw bytes and 432529/60372 canonical bytes. Original failed run [52153834559](https://github.com/111ignore6/marketworld/actions/runs/52153834559), failed ZIP SHA f0446d4eeb23fc80f200b4b9839601f65e8c9ceb1242876d7eac9cbd1edf2c1d preserved in parent tree; not relabelled success.
+
+Normal held position (seed42): both arms six actual fills, same tape/state, 600/600 shares executable, +0.020653% marked and +0.017495% full liquidation. Attack supply seed7: 186→0 designated high sells, 5,968,680→0 gross, 2911→0 fees, 1112→979 actual entrant fills; marked +7.312104%→+0.035106%; full liquidation null both. Net actual high-sell proceeds not profit. Current terminal bid net hypothetical proceeds 665865→309754 minor units, overall third-party bid shares144→124, common 1812-share exposure executable102→97, five symbols narrower, 15 same; raw held exposure1812→2093 and executable102→118 (quantity fraction 5.6291→5.6378%), marked coverage18.2320→5.5509%. These are descriptive two-scene, two-seed engineering outcomes; not a causal population claim, no fitted return/depth gate, no automatic promotion or ranking.
+
+| Artifact ID | Bytes | Exact ZIP SHA256 |
+|---|---:|---|
+| 17994706959 | 11445 | ad2f8ed0818c9f997ea89a961e2c4bf13a3faa27d8dbd837ffb03fdfad0fbf86 |
+| 17994438662 | 11529 | ed541104aa9f1bc2ef28f356a38c00917c778a97dad74abb0435b91b261e44f7 |
+| 17994353933 | 7078 | 1c62ce216052c1861719c968220f376f7c1089e3c8efdd453b3bdbaace15016e |
+| 17993954155 | 5494 | f59b268a182a1e9624195ffb68b94ece87e55fb083d153af9fb6b3e925aba7ff |
+
+Original ZIPs retained as-is. independent-summary.json reconstructs exact source, pair/depth/legacy metrics and fresh-original axes; member-commitments.json records each member SHA256 and CRC32.
