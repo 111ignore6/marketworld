@@ -1,3 +1,14 @@
 # Preserve the exact independently precommitted experimental-input bytes on Windows.
 examples/entrants/independent_agent_one.py text eol=lf
 examples/entrants/independent_agent_two.py text eol=lf
+
+# Exact raw source module bytes used by joint scientific provenance (Windows and Linux).
+src/marketworld/scenarios/research_joint.py text eol=lf
+src/marketworld/scenarios/research_schedule.py text eol=lf
+src/marketworld/scenarios/stochastic_schedule.py text eol=lf
+src/marketworld/scenarios/economic_trial.py text eol=lf
+src/marketworld/scenarios/economic_world.py text eol=lf
+src/marketworld/scenarios/network_world.py text eol=lf
+src/marketworld/scenarios/background_market.py text eol=lf
+src/marketworld/scenarios/continuous_history.py text eol=lf
+src/marketworld/scenarios/randomness.py text eol=lf

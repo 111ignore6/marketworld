@@ -474,6 +474,7 @@ def run_economic_trial(
     http_ready_timeout: float = 30.0,
     world_model: str = DEFAULT_WORLD_MODEL,
     research_schedule_version: str | None = None,
+    research_joint_version: str | None = None,
     checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     experimental_large_background_groups: bool = False,
     experimental_verified_count_fusion: bool = False,
@@ -486,6 +487,16 @@ def run_economic_trial(
         raise ValueError("invalid operator progress option")
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
         raise ValueError("unsupported economic world model")
+    if research_joint_version is not None:
+        from marketworld.scenarios.research_joint import JOINT_ANCHOR, JOINT_ROLES, JOINT_VERSION
+        if (
+            research_joint_version != JOINT_VERSION or research_schedule_version is None
+            or maker_quote_anchor_policy != JOINT_ANCHOR
+            or background_role_allocation_policy != JOINT_ROLES
+            or history_mode != HISTORY_MODE or not isinstance(decide, ProcessDecider)
+            or maker_policy != "inventory-v1" or liquidity_profile != "notional-v1"
+        ):
+            raise ValueError("joint research requires explicit schedule+anchor+roles and process")
     if research_schedule_version is not None:
         from marketworld.scenarios.stochastic_schedule import SCHEDULE_VERSION
         if research_schedule_version != SCHEDULE_VERSION:
@@ -494,8 +505,10 @@ def run_economic_trial(
                 or experimental_phase_progress or experimental_large_background_groups):
             raise ValueError("research schedule excludes experimental storage shortcuts")
         if (
-            maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
-            or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+            (research_joint_version is None and (
+                maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
+                or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+            ))
             or timing.mode != "fast-forward"
             or public_information_http or public_statements_http
             or history_mode not in ("reference", HISTORY_MODE)
@@ -735,6 +748,24 @@ def run_economic_trial(
                     schedule_proof = schedule_commitment(world)
                     _write_private(root / "private-research-schedule.json", schedule_proof)
                 _write_private(root / "market-manifest.json", manifest.model_dump(mode="json"))
+                if research_joint_version is not None:
+                    from marketworld.scenarios.research_joint import joint_manifest
+                    joint_settings = {
+                        "maker_quote_anchor_policy": maker_quote_anchor_policy,
+                        "background_role_allocation_policy": background_role_allocation_policy,
+                        "maker_policy": maker_policy, "liquidity_profile": liquidity_profile,
+                        "background_group_traders": background_group_traders,
+                        "maker_depth_multiplier": maker_depth_multiplier,
+                        "enable_public_sentiment": enable_public_sentiment,
+                        "history_mode": history_mode, "range_codec": range_codec,
+                        "timing_mode": timing.mode,
+                        "compact_terminal_storage": compact_terminal_storage,
+                        "decision_timeout_seconds": decision_limit,
+                    }
+                    joint_proof = joint_manifest(
+                        world, joint_settings, manifest.model_dump(mode="json"),
+                    )
+                    _write_private(root / "private-research-joint.json", joint_proof)
                 public_digest = sha256(_canonical({
                     "history": [asdict(view) for view in world.history],
                     "trading": [asdict(view) for view in world.trading],
@@ -1264,6 +1295,18 @@ def run_economic_trial(
                         from marketworld.scenarios.research_schedule import independently_regenerate
                         replay_world = independently_regenerate(world, root / "world-config.json",
                             root / "private-research-schedule.json")
+                    if research_joint_version is not None:
+                        from marketworld.scenarios.research_joint import verify_joint_manifest
+                        replay_manifest = _init_manifest(
+                            replay_world, maker_depth_multiplier, liquidity_profile, history_mode,
+                            background_role_allocation_policy=background_role_allocation_policy,
+                        )
+                        verified_joint = verify_joint_manifest(
+                            replay_world, joint_settings, replay_manifest.model_dump(mode="json"),
+                            root / "private-research-joint.json", root / "market-manifest.json",
+                        )
+                        if verified_joint != joint_proof:
+                            raise RuntimeError("joint research commitment differs")
                     if isinstance(world, NetworkWorld):
                         replay_sha, replay_world = verify_network_ledger(
                             world, root / "private-network-ledger.jsonl",
@@ -1427,6 +1470,10 @@ def run_economic_trial(
             report["research_eligibility"] = eligibility_diagnostic(world)
             report["research_metrics"] = report.pop("independent_metrics")
             report["research_terminal_liquidation"] = report.pop("terminal_liquidation")
+            if research_joint_version is not None:
+                report["research_joint_version"] = research_joint_version
+                report["research_joint_manifest"] = verified_joint
+                report["research_joint_manifest_verified"] = True
             _write_private(root / "research-report.json", report)
         else:
             _write_private(root / "report.json", report)
