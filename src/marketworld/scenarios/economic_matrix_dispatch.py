@@ -20,6 +20,7 @@ from marketworld.evaluation.economic_dimensions import economic_dimensions
 from marketworld.scenarios.background_market import (
     DEFAULT_BACKGROUND_ROLE_ALLOCATION,
     DEFAULT_MAKER_QUOTE_ANCHOR,
+    DEFAULT_WILLINGNESS_POLICY,
 )
 from marketworld.scenarios.baseline_matrix import MAX_PAIRED_SEEDS, SCENARIOS, STRATEGIES
 from marketworld.scenarios.batch import _agent_environment
@@ -336,6 +337,8 @@ def _validate_report(
         DEFAULT_BACKGROUND_ROLE_ALLOCATION
     ):
         raise ValueError("uncommitted experimental background role allocation")
+    if report.get("willingness_policy", DEFAULT_WILLINGNESS_POLICY) != DEFAULT_WILLINGNESS_POLICY:
+        raise ValueError("uncommitted experimental background willingness")
     if report.get("history_mode", "reference") != settings["history_mode"]:
         raise ValueError("trial history mode differs")
     if settings["history_mode"] == "continuous-v1" and (

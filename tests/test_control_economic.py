@@ -126,6 +126,7 @@ def test_economic_control_dispatch_and_replay_actual_worker(tmp_path: Path) -> N
             for field, candidate in (
                 ("maker_quote_anchor_policy", "reference-on-untraded-v1"),
                 ("background_role_allocation_policy", "seeded-stratified-v1"),
+                ("willingness_policy", "bounded-willingness-v1"),
             ):
                 altered = json.loads(raw_report)
                 altered[field] = candidate
@@ -140,6 +141,7 @@ def test_economic_control_dispatch_and_replay_actual_worker(tmp_path: Path) -> N
             historical = json.loads(raw_report)
             historical.pop("maker_quote_anchor_policy")
             historical.pop("background_role_allocation_policy")
+            historical.pop("willingness_policy")
             report_path.write_text(json.dumps(historical), encoding="utf-8")
             try:
                 assert client.get(

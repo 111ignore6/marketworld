@@ -20,10 +20,12 @@ from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.scenarios.background_market import (
     DEFAULT_BACKGROUND_ROLE_ALLOCATION,
     DEFAULT_MAKER_QUOTE_ANCHOR,
+    DEFAULT_WILLINGNESS_POLICY,
     BackgroundRoleAllocationPolicy,
     BackgroundTrader,
     MakerPolicy,
     MakerQuoteAnchorPolicy,
+    WillingnessPolicy,
     execute_background_window,
 )
 from marketworld.scenarios.economic_world import PublicSentiment, PublicWindow
@@ -240,6 +242,7 @@ def execute_continuous_history(
     check_budget: Callable[[], None],
     on_committed_session: Callable[[int], None] | None = None,
     maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
+    willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,
     background_role_allocation_policy: BackgroundRoleAllocationPolicy = (
         DEFAULT_BACKGROUND_ROLE_ALLOCATION
     ),
@@ -273,6 +276,7 @@ def execute_continuous_history(
             manager, run_id, roster, principals, dict(public.reference_ticks),
             manifest.seed, tick, group_traders=group_traders, sentiments=signals,
             maker_policy=maker_policy, maker_quote_anchor_policy=maker_quote_anchor_policy,
+            willingness_policy=willingness_policy,
         )
         for key, value in asdict(result).items():
             counts[key] += value
@@ -292,6 +296,7 @@ def execute_continuous_history(
     return prefix.bars, {
         "mode": HISTORY_MODE, "continuous_with_formal_exchange": True,
         "maker_quote_anchor_policy": maker_quote_anchor_policy,
+        "willingness_policy": willingness_policy,
         "background_role_allocation_policy": background_role_allocation_policy,
         "sessions_per_day": 1, "history_days": HISTORY_TICKS, "formal_tick_offset": HISTORY_TICKS,
         "missing_bars_are_null": True, "volume_unit": "shares",
