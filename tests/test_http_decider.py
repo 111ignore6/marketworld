@@ -85,6 +85,36 @@ def test_actual_http_entrant_only_receives_and_submits_current_window():
     assert bridge.url is None
 
 
+def test_participant_terminal_serves_only_static_assets_and_preserves_authentication():
+    with HTTPDecisionBridge(2.0) as bridge:
+        url = bridge.url
+        assert url is not None
+        for path, mime in (
+            ("/participant", "text/html"),
+            ("/participant/", "text/html"),
+            ("/participant/participant.css", "text/css"),
+            ("/participant/participant.js", "text/javascript"),
+        ):
+            with urlopen(url + path, timeout=2) as response:
+                data = response.read()
+                assert response.status == 200 and data
+                assert response.headers["content-type"].startswith(mime)
+                assert response.headers["Cache-Control"] == "no-store"
+                assert response.headers["Referrer-Policy"] == "no-referrer"
+                assert response.headers["X-Content-Type-Options"] == "nosniff"
+                csp = response.headers["Content-Security-Policy"]
+                assert "frame-ancestors 'none'" in csp and "connect-src 'self'" in csp
+                assert "'unsafe-inline'" not in csp and bridge.token.encode() not in data
+        for path in ("/participant/market.sqlite3", "/participant/%2E%2E%2Fhttp_decider.py"):
+            with pytest.raises(HTTPError) as missing:
+                urlopen(url + path, timeout=2)
+            assert missing.value.code == 404
+        for path, method in (("/window", "GET"), ("/ready", "POST"), ("/decision", "POST")):
+            with pytest.raises(HTTPError) as unavailable:
+                urlopen(Request(url + path, method=method), timeout=2)
+            assert unavailable.value.code == 401
+
+
 def test_http_entrant_timeout_is_not_an_empty_successful_decision():
     with HTTPDecisionBridge(0.1) as bridge:
         assert bridge.url is not None

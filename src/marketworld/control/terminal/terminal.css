@@ -128,6 +128,9 @@ progress::-moz-progress-bar{background:var(--accent)}
 #handoff-detail label{display:block;margin:8px 0 4px;font-size:11px;color:var(--muted)}
 #handoff-detail .dialog-actions{justify-content:stretch;gap:5px}
 #handoff-detail .dialog-actions button{font-size:11px;padding:4px 7px;flex:1}
+.participant-link{display:block;color:var(--text);border:1px solid var(--line);padding:8px;margin-top:9px;text-align:center;text-decoration:none;font-size:12px}
+.participant-link:hover,.participant-link:focus-visible{color:var(--accent);border-color:var(--accent)}
+.participant-link[hidden]{display:none}
 .failure{color:var(--bad);font-size:12px;overflow-wrap:anywhere}
 .evaluation-empty,.empty-report{padding:20px;background:var(--panel);border:1px solid var(--line);color:var(--muted);font-size:12px}
 .metric-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));border:1px solid var(--line);background:var(--panel)}

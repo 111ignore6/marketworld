@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>交易终端 | MarketWorld</title>
+<link rel="stylesheet" href="/participant/participant.css">
+<script src="/participant/participant.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="skip-link" href="#content">跳至交易区</a>
+  <div class="brand"><span class="mark" aria-hidden="true">MW</span><div><strong>MarketWorld</strong><small>参赛者交易终端</small></div></div>
+  <div class="top-right"><span class="status" id="connection-status" data-state="idle">未连接</span><span class="tag">模拟市场 · 非实盘</span></div>
+</header>
+<main>
+  <section class="connect" id="connect-section">
+    <div><h1 id="content" tabindex="-1">市场工作台</h1><p>仅连接当前本地参赛会话。不会使用操作员凭证，也不会自动发出任何交易指令。</p></div>
+    <form id="connect-form" class="connect-form">
+      <label for="token">参赛会话令牌</label>
+      <div class="inline"><input id="token" type="password" required minlength="32" maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="token-help"><button class="primary" id="connect-button">连接会话</button></div>
+      <p class="fine" id="token-help">仅保留在当前页面内存中。连接即协商终局确认 v1；服务器报告完成后自动确认准确轮次，不会自动下单。</p>
+    </form>
+  </section>
+  <div id="message" class="notice" role="status">输入令牌后等待首个决策窗口。</div>
+  <div id="error" class="error" role="alert" hidden></div>
+  <section id="workspace" hidden>
+    <div class="session-row">
+      <div><small>当前决策轮</small><strong id="round">—</strong></div>
+      <div><small>市场日 / 窗口</small><strong id="day">—</strong></div>
+      <div><small>市场版本</small><strong id="revision">—</strong></div>
+      <div><small>配置决策时限</small><strong id="budget">—</strong></div>
+      <div class="session-side"><span id="mode" class="fine"></span><button id="retry" type="button" hidden>重试相同请求</button></div>
+    </div>
+    <section class="summary" aria-labelledby="account-title">
+      <h2 id="account-title" class="visually-hidden">账户总览</h2>
+      <div class="summary-cell"><small>现金余额（最小货币单位）</small><strong id="cash">—</strong></div>
+      <div class="summary-cell"><small>可用现金</small><strong id="available">—</strong></div>
+      <div class="summary-cell"><small>冻结现金</small><strong id="reserved">—</strong></div>
+      <div class="summary-cell"><small>持仓估算市值（非评分）</small><strong id="value">—</strong></div>
+      <div class="summary-cell"><small>估算总资产（非结算）</small><strong id="equity">—</strong></div>
+    </section>
+    <div class="layout">
+      <div class="market-column">
+        <section class="panel" aria-labelledby="market-title">
+          <div class="section-head"><div><h2 id="market-title">市场行情</h2><p>显示当前交易窗口可见最优报价；价格为整数 tick，数量为股。</p></div><label class="filter">行业<select id="industry-filter"><option value="">全部</option></select></label></div>
+          <div class="table-wrap quotes" tabindex="0" role="region" aria-label="可滚动行情表"><table><caption class="visually-hidden">当前市场报价与公开参考价</caption><thead><tr><th scope="col">证券</th><th scope="col">行业</th><th scope="col">买一 / 量</th><th scope="col">卖一 / 量</th><th scope="col">最新成交</th><th scope="col">参考价</th><th scope="col">报价偏离</th><th scope="col">状态</th></tr></thead><tbody id="quotes-body"></tbody></table></div>
+        </section>
+        <section class="panel" aria-labelledby="research-title">
+          <div class="section-head"><div><h2 id="research-title">公开信息 · <span id="research-symbol">—</span></h2><p>当前页面累积可见披露及历史，不代表完整财务报表。</p></div></div>
+          <div class="company-data" id="company-meta"></div>
+          <figure class="chart"><svg id="history-chart" viewBox="0 0 620 170" role="img" aria-label="公开参考价与成交历史走势"></svg><figcaption id="history-caption">选择证券查看参考历史。缺失成交数据保留为空值。</figcaption></figure>
+          <details><summary>查看历史数值（最近 30 日）</summary><div class="table-wrap small-table" tabindex="0" role="region" aria-label="可滚动历史数据"><table><caption class="visually-hidden">公开历史</caption><thead><tr><th scope="col">日</th><th scope="col">参考价</th><th scope="col">成交收盘</th><th scope="col">成交量</th></tr></thead><tbody id="history-body"></tbody></table></div></details>
+          <div class="table-wrap small-table" tabindex="0" role="region" aria-label="可滚动公司披露"><table><caption class="visually-hidden">该证券累计最新披露</caption><thead><tr><th scope="col">公布日</th><th scope="col">对应日</th><th scope="col">权益</th><th scope="col">营收</th><th scope="col">净利润</th></tr></thead><tbody id="disclosure-body"></tbody></table></div>
+        </section>
+        <section class="panel" aria-labelledby="news-title">
+          <div class="section-head"><div><h2 id="news-title">公开消息与市场环境</h2><p>仅显示随决策窗口到达的数据；不访问独立信息服务。</p></div></div>
+          <div id="market-env" class="company-data"></div>
+          <div id="news-list" class="news-list"><p class="empty">暂未收到公开消息。</p></div>
+        </section>
+      </div>
+      <aside class="trade-column" aria-label="下单与持仓">
+        <section class="panel ticket" aria-labelledby="ticket-title">
+          <div class="section-head"><div><h2 id="ticket-title">委托工作单</h2><p>限价单 · 本轮手动提交</p></div><span class="tag" id="fee">费率 —</span></div>
+          <form id="order-form">
+            <fieldset id="order-fields" disabled>
+              <label for="symbol">证券</label><select id="symbol"></select>
+              <fieldset class="side-fields"><legend>方向</legend><label class="side buy"><input type="radio" name="side" value="buy" checked>买入</label><label class="side sell"><input type="radio" name="side" value="sell">卖出</label></fieldset>
+              <div class="ticket-quote"><div><small>买一</small><button class="quote-pick" id="bid-price" type="button" title="使用买一价">—</button></div><div><small>卖一</small><button class="quote-pick" id="ask-price" type="button" title="使用卖一价">—</button></div></div>
+              <div class="two-fields"><label for="price">限价（tick）<input id="price" type="number" min="1" max="2147483647" step="1" required inputmode="numeric"></label><label for="qty">数量（股）<input id="qty" type="number" min="1" max="2147483647" step="1" required inputmode="numeric"></label></div>
+              <p class="fine" id="lot-hint">单位与可用量以交易规则为准。</p>
+              <div class="order-estimate"><span>订单名义金额</span><strong id="notional">—</strong><span>预计手续费</span><strong id="fee-est">—</strong><span>最优档可见数量</span><strong id="depth-est">—</strong></div>
+              <p id="estimate-warning" class="fine"></p>
+              <button class="wide" type="submit">加入本轮指令</button>
+            </fieldset>
+          </form>
+          <h3>撤单</h3><form id="cancel-form"><fieldset id="cancel-fields" disabled><label for="cancel-id">本人已委托的订单 ID</label><select id="cancel-id"><option value="">暂无已提交订单</option></select><button class="wide" type="submit">加入撤单指令</button><p class="fine">客户端记录的历史订单可能已经成交或撤销；以服务器回执为准。</p></fieldset></form>
+          <h3>待提交指令 <span id="queue-count" class="muted">0 / —</span></h3><ol id="queue-list" class="queue-list"></ol>
+          <p id="queue-empty" class="empty">尚未添加指令。</p>
+          <div class="decision-buttons"><button id="submit-decision" class="primary wide" type="button" disabled>确认提交本轮指令</button><button id="hold" class="wide" type="button" disabled>空指令 · 本轮观望</button></div>
+          <p class="fine">提交后锁定本轮。HTTP 202 仅表示收到指令，不表示成交；请查看下一轮回执。终局可能没有最后一轮回执。</p>
+        </section>
+        <section class="panel" aria-labelledby="holdings-title"><div class="section-head"><div><h2 id="holdings-title">当前持仓</h2><p>仅显示非零持仓与冻结数量。</p></div></div><div class="table-wrap" tabindex="0" role="region" aria-label="可滚动持仓表"><table><caption class="visually-hidden">账户持仓</caption><thead><tr><th scope="col">证券</th><th scope="col">数量</th><th scope="col">可用</th><th scope="col">冻结</th></tr></thead><tbody id="holdings-body"></tbody></table></div></section>
+      </aside>
+    </div>
+    <section class="panel execution" aria-labelledby="execution-title"><div class="section-head"><div><h2 id="execution-title">执行记录</h2><p>交易系统返回的订单回执与本人成交更新；不把传输确认视为成交。</p></div></div>
+      <p id="fills-warning" class="fine"></p>
+      <h3>成交</h3><div class="table-wrap small-table" tabindex="0" role="region" aria-label="可滚动成交记录"><table><caption class="visually-hidden">本人成交更新</caption><thead><tr><th scope="col">时点</th><th scope="col">证券</th><th scope="col">方向</th><th scope="col">成交价</th><th scope="col">数量</th><th scope="col">订单 ID</th></tr></thead><tbody id="fills-body"></tbody></table></div>
+      <h3>动作回执</h3><div class="table-wrap small-table" tabindex="0" role="region" aria-label="可滚动动作回执"><table><caption class="visually-hidden">动作接受与拒绝记录</caption><thead><tr><th scope="col">时点</th><th scope="col">动作 ID</th><th scope="col">类型</th><th scope="col">结果</th><th scope="col">原因</th></tr></thead><tbody id="receipts-body"></tbody></table></div>
+    </section>
+  </section>
+</main>
+<footer>MarketWorld / 参赛会话独立于操作员控制台。所有行情、余额与历史均来自已收到的公开或本人账户观测。</footer>
+</body>
+</html>

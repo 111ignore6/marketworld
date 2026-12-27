@@ -87,6 +87,7 @@
   function hideSession(){
     sessionInfo=null;$("session-url").value="";$("session-token").value="";
     $("handoff-detail").hidden=true;
+    $("open-participant").removeAttribute("href");$("open-participant").hidden=true;
   }
   function lock(message="已锁定。请重新输入操作员令牌。"){
     token=null;epoch++;lifetime.abort();selection.abort();seriesRequest.abort();
@@ -431,7 +432,10 @@
     try{
       const data=await api(path("/economic-session"),{signal:ctrl.signal});
       if(ctrl.signal.aborted||selected!==id||current?.state!=="running")return;
+      const local=new URL(data.url);
+      if(local.protocol!=="http:"||local.hostname!=="127.0.0.1"||!local.port||local.username||local.password||local.pathname!=="/"||local.search||local.hash)throw new Error("invalid loopback address");
       sessionInfo=data;$("session-url").value=data.url;$("session-token").value=data.entrant_token;
+      $("open-participant").href=new URL("/participant",local).href;$("open-participant").hidden=false;
       $("handoff-detail").hidden=false;status("已显示该实验的临时参赛连接信息");
     }catch(err){if(!ctrl.signal.aborted)status(err.status===400?"参赛会话尚未就绪，请稍后重试。":errorText(err,"参赛接入"));}
     finally{if(!ctrl.signal.aborted)$("handoff-btn").disabled=current?.state!=="running"||current?.config?.settings?.entrant!=="http";}
