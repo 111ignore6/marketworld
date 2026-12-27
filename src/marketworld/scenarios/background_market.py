@@ -35,6 +35,9 @@ BackgroundRoleAllocationPolicy = Literal["cyclic-v1", "seeded-stratified-v1"]
 DEFAULT_BACKGROUND_ROLE_ALLOCATION: BackgroundRoleAllocationPolicy = "cyclic-v1"
 BACKGROUND_ROLE_ALLOCATION_POLICIES = ("cyclic-v1", "seeded-stratified-v1")
 LiquidityProfile = Literal["legacy", "notional-v1"]
+WillingnessPolicy = Literal["unbounded", "bounded-willingness-v1"]
+DEFAULT_WILLINGNESS_POLICY: WillingnessPolicy = "unbounded"
+WILLINGNESS_POLICIES = ("unbounded", "bounded-willingness-v1")
 Role = Literal["maker", "value", "momentum", "noise", "liquidity"]
 ROLES: tuple[Role, ...] = ("maker", "value", "momentum", "noise", "liquidity")
 MAX_BACKGROUND_TRADERS = 1000
@@ -225,12 +228,49 @@ def _inventory_maker_intents(
     return tuple(result)
 
 
+def _bounded_price_taker(
+    trader: BackgroundTrader, spec: InstrumentSpec, intent: Intent, mark: int,
+    seed: int, window: int, account: AccountState | None, fee_bps: int,
+) -> tuple[Intent, ...]:
+    """Research-only individual willingness; no exchange-wide price clamp."""
+    if account is None or account.account_id != trader.participant_id:
+        raise ValueError("bounded price taker requires own account")
+    if not 0 <= fee_bps <= 10_000:
+        raise ValueError("invalid fee")
+    lo, hi = (200, 800) if trader.role == "liquidity" else (500, 1500)
+    streams = SeededRandomStreams(seed)
+    urgency = streams.stream(
+        f"bounded-willingness-v1:{trader.participant_id}"
+    ).randint(lo, hi)
+    jitter = streams.stream(
+        f"bounded-willingness-v1:{trader.participant_id}:{window}"
+    ).randint(-100, 100)
+    urgency = max(lo, min(hi, urgency + jitter))
+    if intent.side is Side.BUY:
+        if intent.price_ticks * 10_000 > mark * (10_000 + urgency):
+            return ()
+        # Conservative fee-aware affordability: never require a rejected
+        # oversized order to establish a desired quantity.
+        affordable = account.available_cash_minor * 10_000 // (
+            intent.price_ticks * (10_000 + fee_bps)
+        )
+    else:
+        if intent.price_ticks * 10_000 < mark * (10_000 - urgency):
+            return ()
+        affordable = account.available_position(trader.symbol)
+    quantity = min(intent.quantity, affordable // spec.lot_size * spec.lot_size)
+    if quantity <= 0:
+        return ()
+    return (Intent(intent.slot, intent.side, intent.price_ticks, quantity),)
+
+
 def background_intents(
     trader: BackgroundTrader, spec: InstrumentSpec, snapshot: MarketSnapshot,
     mark: int, seed: int, window: int, *, sentiment_bps: int = 0,
     maker_policy: MakerPolicy = "legacy", account: AccountState | None = None,
     fee_bps: int = 0,
     maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
+    willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,
 ) -> tuple[Intent, ...]:
     """Compute market-facing intentions, not guaranteed executions.
 
@@ -243,6 +283,7 @@ def background_intents(
         or type(sentiment_bps) is not int or not -10_000 <= sentiment_bps <= 10_000
         or maker_policy not in ("legacy", "inventory-v1")
         or maker_quote_anchor_policy not in MAKER_QUOTE_ANCHOR_POLICIES
+        or willingness_policy not in WILLINGNESS_POLICIES
     ):
         raise ValueError("invalid background window, mark, or public sentiment")
     if trader.symbol != spec.instrument_id or snapshot.instrument_id != trader.symbol:
@@ -306,7 +347,10 @@ def background_intents(
         if executable is None:
             # No opposite book: an ordinary passive limit, never assumed filled.
             executable = last
-        return (Intent("act", side, _price(spec, executable), quantity),)
+        intent = Intent("act", side, _price(spec, executable), quantity)
+        if willingness_policy == "bounded-willingness-v1":
+            return _bounded_price_taker(trader, spec, intent, mark, seed, window, account, fee_bps)
+        return (intent,)
     # A bounded noise trader sometimes posts an aggressive limit and sometimes
     # supplies liquidity. The order book, not a fitted price formula, settles.
     offset = rng.randint(-2 * spread, 2 * spread)
@@ -326,6 +370,7 @@ def execute_background_window(
     maker_policy: MakerPolicy = "legacy",
     experimental_large_groups: bool = False,
     maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
+    willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,
 ) -> BackgroundWindowResult:
     """Cancel existing previous-window orders and submit this window's intent.
 
@@ -341,7 +386,8 @@ def execute_background_window(
             or type(experimental_large_groups) is not bool
             or not 1 <= group_traders <= max_traders
             or maker_policy not in ("legacy", "inventory-v1")
-            or maker_quote_anchor_policy not in MAKER_QUOTE_ANCHOR_POLICIES):
+            or maker_quote_anchor_policy not in MAKER_QUOTE_ANCHOR_POLICIES
+            or willingness_policy not in WILLINGNESS_POLICIES):
         raise ValueError("invalid world window or background batch size")
     run = manager.get_run(run_id)
     specs = {item.instrument_id: item for item in run.config.instruments}
@@ -433,9 +479,13 @@ def execute_background_window(
                         references[trader.symbol], seed, window,
                         sentiment_bps=signals.get(trader.symbol, 0), maker_policy=maker_policy,
                         account=(run.account(trader.participant_id)
-                                 if phase and maker_policy == "inventory-v1" else None),
+                                 if ((phase and maker_policy == "inventory-v1") or
+                                     (willingness_policy == "bounded-willingness-v1"
+                                      and trader.role in ("liquidity", "momentum")))
+                                 else None),
                         fee_bps=run.config.fee_bps,
                         maker_quote_anchor_policy=maker_quote_anchor_policy,
+                        willingness_policy=willingness_policy,
                     )
                     if len(intents) > (2 if phase else 1):
                         raise RuntimeError("background intent count exceeds group bound")

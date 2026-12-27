@@ -47,11 +47,14 @@ from marketworld.scenarios.background_market import (
     BACKGROUND_ROLE_ALLOCATION_POLICIES,
     DEFAULT_BACKGROUND_ROLE_ALLOCATION,
     DEFAULT_MAKER_QUOTE_ANCHOR,
+    DEFAULT_WILLINGNESS_POLICY,
     MAKER_QUOTE_ANCHOR_POLICIES,
+    WILLINGNESS_POLICIES,
     BackgroundRoleAllocationPolicy,
     LiquidityProfile,
     MakerPolicy,
     MakerQuoteAnchorPolicy,
+    WillingnessPolicy,
     build_roster,
     execute_background_window,
 )
@@ -461,6 +464,7 @@ def run_economic_trial(
     maker_depth_multiplier: int = 1, enable_public_sentiment: bool = True,
     maker_policy: MakerPolicy = "legacy",
     maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
+    willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,
     background_role_allocation_policy: BackgroundRoleAllocationPolicy = (
         DEFAULT_BACKGROUND_ROLE_ALLOCATION
     ),
@@ -542,6 +546,13 @@ def run_economic_trial(
         raise ValueError("invalid maker policy")
     if maker_quote_anchor_policy not in MAKER_QUOTE_ANCHOR_POLICIES:
         raise ValueError("invalid maker quote anchor policy")
+    if willingness_policy not in WILLINGNESS_POLICIES:
+        raise ValueError("invalid background willingness policy")
+    if willingness_policy != DEFAULT_WILLINGNESS_POLICY and (
+        experimental_history or experimental_large_background_groups or
+        experimental_terminal_copy_seal
+    ):
+        raise ValueError("research willingness policy requires ordinary storage settings")
     if background_role_allocation_policy not in BACKGROUND_ROLE_ALLOCATION_POLICIES:
         raise ValueError("invalid background role allocation policy")
     if background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION and (
@@ -748,6 +759,7 @@ def run_economic_trial(
                         background_traders=config.background_traders, fee_bps=config.fee_bps,
                         maker_depth_multiplier=maker_depth_multiplier, maker_policy=maker_policy,
                         maker_quote_anchor_policy=maker_quote_anchor_policy,
+                        willingness_policy=willingness_policy,
                         background_role_allocation_policy=background_role_allocation_policy,
                         liquidity_profile=liquidity_profile,
                         listed_shares={firm.symbol: firm.shares for firm in world.firms},
@@ -791,6 +803,7 @@ def run_economic_trial(
                                 manager, manifest, ENTRANT, world.history, roster, principals,
                                 maker_policy=maker_policy, group_traders=background_group_traders,
                                 maker_quote_anchor_policy=maker_quote_anchor_policy,
+                                willingness_policy=willingness_policy,
                                 background_role_allocation_policy=background_role_allocation_policy,
                                 sentiment=sentiment, industries=industries,
                                 enable_public_sentiment=enable_public_sentiment,
@@ -897,6 +910,7 @@ def run_economic_trial(
                             config.seed, absolute_tick, group_traders=background_group_traders,
                             sentiments=signals, maker_policy=maker_policy,
                             maker_quote_anchor_policy=maker_quote_anchor_policy,
+                            willingness_policy=willingness_policy,
                             experimental_large_groups=experimental_large_background_groups,
                         )
                         for key, value in asdict(background).items():
@@ -1307,6 +1321,7 @@ def run_economic_trial(
             "maker_depth_multiplier": maker_depth_multiplier,
             "maker_policy": maker_policy,
             "maker_quote_anchor_policy": maker_quote_anchor_policy,
+            "willingness_policy": willingness_policy,
             "background_role_allocation_policy": background_role_allocation_policy,
             "liquidity_profile": liquidity_profile,
             "background_uses_public_sentiment": enable_public_sentiment,
@@ -1644,6 +1659,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         default=DEFAULT_BACKGROUND_ROLE_ALLOCATION,
         help="experimental research opt-in; default preserves accepted role allocation",
     )
+    parser.add_argument(
+        "--willingness-policy", choices=WILLINGNESS_POLICIES,
+        default=DEFAULT_WILLINGNESS_POLICY,
+        help="experimental research opt-in; default preserves accepted price-taking",
+    )
     parser.add_argument("--history-mode", choices=("reference", "traded-v1", HISTORY_MODE),
                         default="reference")
     parser.add_argument("--public-info-http", action="store_true",
@@ -1751,6 +1771,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             maker_depth_multiplier=args.maker_depth_multiplier,
             maker_policy=args.maker_policy, liquidity_profile=args.liquidity_profile,
             maker_quote_anchor_policy=args.maker_quote_anchor_policy,
+            willingness_policy=args.willingness_policy,
             background_role_allocation_policy=args.background_role_allocation_policy,
             history_mode=args.history_mode, enable_public_sentiment=not args.no_public_sentiment,
             compact_terminal_storage=not args.no_terminal_compaction,

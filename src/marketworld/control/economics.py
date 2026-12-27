@@ -23,6 +23,7 @@ from marketworld.evaluation.metrics import EvaluationResult
 from marketworld.scenarios.background_market import (
     DEFAULT_BACKGROUND_ROLE_ALLOCATION,
     DEFAULT_MAKER_QUOTE_ANCHOR,
+    DEFAULT_WILLINGNESS_POLICY,
 )
 from marketworld.scenarios.economic_world import Scenario, WorldConfig, generate_world
 from marketworld.scenarios.financial_statements import (
@@ -574,6 +575,8 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
             != DEFAULT_MAKER_QUOTE_ANCHOR
             or report.get("background_role_allocation_policy", DEFAULT_BACKGROUND_ROLE_ALLOCATION)
             != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+            or report.get("willingness_policy", DEFAULT_WILLINGNESS_POLICY)
+            != DEFAULT_WILLINGNESS_POLICY
             or report["maker_depth_multiplier"] != settings.maker_depth_multiplier
             or type(report.get("background_group_traders")) is not int
             or report["background_group_traders"] != settings.background_group_traders
