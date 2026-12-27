@@ -312,3 +312,30 @@ and independent replay (10.063s). Database 2,236,416 B, sampled peak workspace
 This uses source 78d4452 and the original 180-window reference-history external
 information probe, not the later continuous five-second mode or final model
 holdout certification. Real 720-window paced validation remains separate.
+
+### Original Phase 4.1 engineering coverage complete
+
+The [native Windows five-scenario matrix](https://github.com/111ignore6/marketworld/actions/runs/52108878148)
+committed one portable package/source, five paired engineering seeds per
+scenario, seven baseline strategies, each independent 20/100 continuous
+120-day predecessor exchange and 180 decision windows. All 175/175 trials were
+actually scored after local independent database replays: zero failed, missing,
+unscored or invalid. The five scenario shards and combined public aggregate
+were separately downloaded and matched their outer digest, per-shard aggregate
+digest, shared source/plan/package and disjoint 175 unique labels. [Full
+public matrix](economic-phase41-matrix-windows-2026-12-27.json). Five independent
+dimensions are available without a forced composite. Some strategies exhibit
+similar scenario medians; the opt-in actual network-accounting model may
+improve scenario differentiation and must receive its own committed tests.
+This is engineering baseline coverage, not live-model or formal holdout ranking.
+
+### Native compact encoder build and startup failure
+
+The separate [native Rust run 52113803989](https://github.com/111ignore6/marketworld/actions/runs/52113803989)
+built the optional compact-encoder wheel and passed the codec/locator tests.
+Both actual original-size benchmark arms failed before matching (Python
+OSError, Rust genesis SQLite OperationalError), with zero native compact
+calls. [Retained startup failure](economic-native-compact-startup-failure-2026-12-27.json).
+No end-to-end performance measured; a separate harness correction uses
+short private workspaces, FULL/DELETE preflight and deterministic in-process
+orders, retaining exact output/independent recovery and unchanged budget.

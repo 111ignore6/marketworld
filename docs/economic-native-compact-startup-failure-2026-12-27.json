@@ -1,0 +1,65 @@
+{
+  "status": "incomplete",
+  "scope": "20/100 continuous v1, original 180 decision windows, native encode/decode vs Python; same actual reference rows separately encoded; locator stays Python",
+  "arms": {
+    "python": {
+      "backend": "python",
+      "status": "failed",
+      "error_type": "OSError",
+      "actual_native_compact_encoder": {
+        "calls": 0,
+        "bytes": 0,
+        "wall_seconds": 0.0,
+        "cpu_seconds": 0.0
+      }
+    },
+    "rust": {
+      "backend": "rust",
+      "status": "failed",
+      "error_type": "OperationalError",
+      "failure": {
+        "status": "failed",
+        "error_type": "OperationalError",
+        "completed_windows": 0,
+        "wall_seconds": 0.08896099999998341,
+        "resource_samples": {
+          "world_and_genesis": {
+            "calls": 1,
+            "cpu_seconds": 0.09375,
+            "input_bytes": 0,
+            "output_bytes": 0,
+            "resource_samples": 1,
+            "sampled_peak_rss_bytes": 67014656,
+            "sampled_peak_sqlite_sidecar_bytes": 0,
+            "sampled_peak_workspace_bytes": 0,
+            "wall_seconds": 0.08814970000003086
+          }
+        },
+        "totals": {
+          "background_accepted": 0,
+          "background_cancelled": 0,
+          "background_cancelled_accepted": 0,
+          "background_fills_on_actions": 0,
+          "background_rejected": 0,
+          "background_submitted": 0,
+          "empty_book_windows": 0,
+          "entrant_accepted": 0,
+          "entrant_actions": 0,
+          "entrant_fills_on_actions": 0,
+          "halted_instrument_windows": 0,
+          "instrument_windows": 0,
+          "missing_ask_windows": 0,
+          "missing_bid_windows": 0,
+          "two_sided_instrument_windows": 0,
+          "windows_without_full_two_sided_book": 0
+        }
+      },
+      "actual_native_compact_encoder": {
+        "calls": 0,
+        "bytes": 0,
+        "wall_seconds": 0.0,
+        "cpu_seconds": 0.0
+      }
+    }
+  }
+}
