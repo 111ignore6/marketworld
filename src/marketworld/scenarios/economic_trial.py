@@ -473,6 +473,7 @@ def run_economic_trial(
     public_statements_http: bool = False,
     http_ready_timeout: float = 30.0,
     world_model: str = DEFAULT_WORLD_MODEL,
+    research_schedule_version: str | None = None,
     checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     experimental_large_background_groups: bool = False,
     experimental_verified_count_fusion: bool = False,
@@ -485,6 +486,22 @@ def run_economic_trial(
         raise ValueError("invalid operator progress option")
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
         raise ValueError("unsupported economic world model")
+    if research_schedule_version is not None:
+        from marketworld.scenarios.stochastic_schedule import SCHEDULE_VERSION
+        if research_schedule_version != SCHEDULE_VERSION:
+            raise ValueError("unsupported standalone research schedule")
+        if (experimental_terminal_copy_seal or experimental_verified_count_fusion
+                or experimental_phase_progress or experimental_large_background_groups):
+            raise ValueError("research schedule excludes experimental storage shortcuts")
+        if (
+            maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
+            or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+            or timing.mode != "fast-forward"
+            or public_information_http or public_statements_http
+            or history_mode not in ("reference", HISTORY_MODE)
+        ):
+            raise ValueError("research schedule requires isolated six-window baseline policy")
+    schedule = research_schedule_version or "fixed-engineering-v1"
     intraday = timing.mode == "paced-intraday"
     if config.windows_per_day != timing.market_windows_per_day:
         raise ValueError("world market cadence must match timing policy")
@@ -692,10 +709,17 @@ def run_economic_trial(
         with profiler:
             _check_budget(root, construction_started, budget)
             with profiler.measure("world_and_genesis"):
-                world: TrialWorld = (
-                    generate_network_world(config) if world_model == NETWORK_MODEL
-                    else generate_world(config)
-                )
+                if research_schedule_version is None:
+                    world: TrialWorld = (
+                        generate_network_world(config) if world_model == NETWORK_MODEL
+                        else generate_world(config)
+                    )
+                else:
+                    world = (
+                        generate_network_world(config, schedule_version=schedule)
+                        if world_model == NETWORK_MODEL
+                        else generate_world(config, schedule_version=schedule)
+                    )
                 if isinstance(world, NetworkWorld):
                     network_sha = write_network_ledger(world, root / "private-network-ledger.jsonl")
                     _check_budget(root, construction_started, budget)
@@ -706,6 +730,10 @@ def run_economic_trial(
                     background_role_allocation_policy=background_role_allocation_policy,
                 )
                 _write_private(root / "world-config.json", asdict(config))
+                if research_schedule_version is not None:
+                    from marketworld.scenarios.research_schedule import schedule_commitment
+                    schedule_proof = schedule_commitment(world)
+                    _write_private(root / "private-research-schedule.json", schedule_proof)
                 _write_private(root / "market-manifest.json", manifest.model_dump(mode="json"))
                 public_digest = sha256(_canonical({
                     "history": [asdict(view) for view in world.history],
@@ -1232,6 +1260,10 @@ def run_economic_trial(
                     if operator_sample is not None:
                         operator_sample.sample("verifying")
                     progress("independent_replay_started")
+                    if research_schedule_version is not None:
+                        from marketworld.scenarios.research_schedule import independently_regenerate
+                        replay_world = independently_regenerate(world, root / "world-config.json",
+                            root / "private-research-schedule.json")
                     if isinstance(world, NetworkWorld):
                         replay_sha, replay_world = verify_network_ledger(
                             world, root / "private-network-ledger.jsonl",
@@ -1386,7 +1418,18 @@ def run_economic_trial(
         if experimental_phase_progress:
             _check_budget(root, construction_started, budget)
             report["wall_seconds"] = time.perf_counter() - construction_started
-        _write_private(root / "report.json", report)
+        if research_schedule_version is not None:
+            from marketworld.scenarios.research_schedule import eligibility_diagnostic
+            report["status"] = "research-completed"
+            report["research_schedule_version"] = research_schedule_version
+            report["research_schedule_commitment"] = schedule_proof
+            report["research_schedule_regeneration_verified"] = True
+            report["research_eligibility"] = eligibility_diagnostic(world)
+            report["research_metrics"] = report.pop("independent_metrics")
+            report["research_terminal_liquidation"] = report.pop("terminal_liquidation")
+            _write_private(root / "research-report.json", report)
+        else:
+            _write_private(root / "report.json", report)
         if operator_sample is not None:
             operator_sample.sample("report_written")
         return report

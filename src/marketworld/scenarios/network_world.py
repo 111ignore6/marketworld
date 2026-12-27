@@ -54,6 +54,7 @@ class NetworkWorld:
     history: tuple[PublicWindow, ...]
     trading: tuple[PublicWindow, ...]
     summary: dict[str, int]
+    schedule_version: str = "fixed-engineering-v1"
 
     def ledger_chunks(self) -> Iterator[bytes]:
         yield (
@@ -61,6 +62,11 @@ class NetworkWorld:
                 {
                     "version": WORLD_MODEL,
                     "config": asdict(self.config),
+                    **({"schedule_version": self.schedule_version,
+                        "schedule_sha256": sha256(
+                            _canonical([asdict(e) for e in self.private_events])
+                        ).hexdigest()}
+                       if self.schedule_version != "fixed-engineering-v1" else {}),
                     "firms": [asdict(f) for f in self.network_firms],
                     "opening": [asdict(a) for a in self.opening],
                     "opening_external_cash_minor": self.opening_external_cash_minor,
@@ -143,14 +149,22 @@ def _genesis(
     )
 
 
-def generate_network_world(config: WorldConfig) -> NetworkWorld:
+def generate_network_world(
+    config: WorldConfig, *, schedule_version: str = "fixed-engineering-v1",
+) -> NetworkWorld:
     """Full immutable operator ledger; only current PublicWindow crosses boundary."""
     firms = build_firms(config)
     specs, opening, wallet = _genesis(config, firms)
     opening_accounts = {a.symbol: a for a in opening}
     by_spec = {f.symbol: f for f in specs}
     network = AccountedNetwork(specs, opening, wallet)
-    events = _scenario_events(config.scenario)
+    if schedule_version == "fixed-engineering-v1":
+        events = _scenario_events(config.scenario)
+    elif schedule_version == "stochastic-shock-v1-research":
+        from marketworld.scenarios.stochastic_schedule import stochastic_events
+        events = stochastic_events(config)
+    else:
+        raise ValueError("unsupported schedule version")
     streams = SeededRandomStreams(config.seed)
     start = -config.history_days
     published = {
@@ -292,6 +306,7 @@ def generate_network_world(config: WorldConfig) -> NetworkWorld:
         tuple(history),
         tuple(trading),
         summary,
+        schedule_version,
     )
 
 
@@ -306,7 +321,11 @@ def write_network_ledger(world: NetworkWorld, path: Path) -> str:
 
 def verify_network_ledger(world: NetworkWorld, path: Path) -> tuple[str, NetworkWorld]:
     """Rebuild independently from committed config and compare exact private bytes."""
-    regenerated = generate_network_world(world.config)
+    regenerated = (
+        generate_network_world(world.config)
+        if world.schedule_version == "fixed-engineering-v1"
+        else generate_network_world(world.config, schedule_version=world.schedule_version)
+    )
     if (
         regenerated.summary != world.summary
         or regenerated.history != world.history
