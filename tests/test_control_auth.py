@@ -136,3 +136,19 @@ def test_economic_progress_requires_operator_and_does_not_invent_counts(
         assert result.json()["market_completed"] is None
         assert result.json()["stale"] is True
         assert "worker_pid" not in result.json()
+
+
+def test_typed_operator_cannot_fabricate_worker_lifecycle(registry: RunRegistry) -> None:
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    with _client(registry, TOKEN) as client:
+        run = client.post(
+            "/control/runs/economic", headers=headers,
+            json={"request_id": "operator-lifecycle", "settings": {"seed": 42}},
+        ).json()["run_id"]
+        path = f"/control/runs/{run}/actions"
+        for action in ("start", "pause", "resume", "complete", "fail"):
+            result = client.post(path, json={"action": action}, headers=headers)
+            assert result.status_code == 409
+            assert registry.get(run).state.value == "queued"
+        assert client.post(path, json={"action": "cancel"}, headers=headers).status_code == 200
+        assert registry.get(run).state.value == "cancelled"

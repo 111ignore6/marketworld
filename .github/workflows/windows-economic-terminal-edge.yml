@@ -1,0 +1,47 @@
+name: Windows packaged economic terminal Edge acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/windows-economic-terminal-edge", "work/economic-market-foundation"]
+    paths:
+      - "src/marketworld/control/**"
+      - "tools/build_windows.py"
+      - "tools/test_economic_terminal_edge.py"
+      - ".github/workflows/windows-economic-terminal-edge.yml"
+permissions:
+  contents: read
+jobs:
+  actual-edge:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build exact Windows package and drive installed Edge
+        shell: pwsh
+        run: |
+          python -m pip install uv "playwright==1.56.0"
+          if ($LASTEXITCODE) { throw 'Test dependencies failed' }
+          $archive = Join-Path $env:RUNNER_TEMP 'MarketWorld terminal.zip'
+          python tools/build_windows.py --output $archive
+          if ($LASTEXITCODE) { throw 'Package build failed' }
+          $app = Join-Path $env:RUNNER_TEMP 'MarketWorld terminal app'
+          Expand-Archive -LiteralPath $archive -DestinationPath $app
+          $output = Join-Path $env:RUNNER_TEMP 'MarketWorld terminal Edge acceptance'
+          python -B -X utf8 tools/test_economic_terminal_edge.py --app $app --output $output
+          if ($LASTEXITCODE) { throw 'Actual packaged Edge acceptance failed' }
+      - name: Retain sanitized UI evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: economic-terminal-edge-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld terminal Edge acceptance/acceptance.json
+            ${{ runner.temp }}/MarketWorld terminal Edge acceptance/terminal-completed.png
+            ${{ runner.temp }}/MarketWorld terminal Edge acceptance/terminal-cancelled.png
+            ${{ runner.temp }}/MarketWorld terminal Edge acceptance/terminal-intraday.png
+            ${{ runner.temp }}/MarketWorld terminal Edge acceptance/terminal-matrix.png
+          if-no-files-found: warn
+          retention-days: 7

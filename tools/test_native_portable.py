@@ -93,7 +93,7 @@ def run(
         # The ordinary ZIP is still dependency-free and every old launcher is byte-identical.
         old_launchers = (
             "marketworld.cmd", "doctor.cmd", "control.cmd", "economic.cmd",
-            "ControlServer.cmd", "Start.cmd", "Batch.cmd",
+            "ControlServer.cmd", "Terminal.cmd", "Start.cmd", "Batch.cmd",
         )
         with ZipFile(default_archive.resolve(strict=True)) as baseline:
             names = baseline.namelist()

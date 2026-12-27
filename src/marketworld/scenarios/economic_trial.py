@@ -12,6 +12,7 @@ import json
 import os
 import sqlite3
 import statistics
+import sys
 import time
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack, closing, nullcontext
@@ -1747,7 +1748,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         # The no-trade comparator also traverses real external deadlines in
         # timed modes; it does not receive an in-process timing exemption.
         command = json.loads(args.entrant_command) if args.entrant_command else [
-            "python", "-I", "-S", "-c",
+            # Use the running interpreter, including the portable Windows
+            # embedded runtime; the trusted comparator cannot assume PATH Python.
+            sys.executable, "-I", "-S", "-c",
             "import json,sys\nfor line in sys.stdin:\n"
             " r=json.loads(line)\n"
             " print(json.dumps({'protocol':r['protocol'],'round':r['round'],"

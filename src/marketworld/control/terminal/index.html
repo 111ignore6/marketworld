@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>MarketWorld · 实验终端</title>
+  <link rel="stylesheet" href="/terminal/terminal.css">
+  <script defer src="/terminal/terminal.js"></script>
+</head>
+<body>
+<a class="skip" href="#workspace">跳至实验工作区</a>
+<header class="topbar">
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 22V6h5l6 10L20 6h5v16h-4V12l-7 11-7-11v10Z" fill="currentColor"/></svg><div><strong>MARKETWORLD</strong><small>本地市场实验终端</small></div></div>
+  <nav aria-label="工作区" class="top-nav">
+    <button type="button" id="nav-runs" class="nav-active" aria-current="page">实验监控</button>
+    <button type="button" id="nav-matrix">基准比较</button>
+  </nav>
+  <div class="top-end"><span id="host-indicator" class="tag neutral"><i></i>未连接</span><span class="local-label">LOCAL HOST</span><button type="button" class="subtle" id="lock-btn">锁定</button></div>
+</header>
+<main id="workspace" class="workspace">
+  <aside class="run-rail" aria-label="实验列表">
+    <div class="rail-head"><div class="eyebrow">WORKSPACE / 01</div><h1>实验</h1><button type="button" id="new-btn" class="primary">＋ 新建实验</button></div>
+    <div class="rail-filter"><label for="state-filter" class="sr-only">实验状态筛选</label><select id="state-filter" name="state-filter"><option value="">全部状态</option><option value="running">运行中</option><option value="queued">排队</option><option value="completed">已完成</option><option value="failed">失败</option><option value="cancelled">已取消</option><option value="interrupted">中断</option><option value="paused">暂停</option></select><button type="button" id="refresh-btn" class="icon-button" aria-label="刷新实验列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.7 8a7 7 0 0 1 11.8-2L20 9M4 15l2.5 3A7 7 0 0 0 18.3 16" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button></div>
+    <div class="list-heading"><span>最近实验</span><span id="run-count">—</span></div>
+    <div id="run-list" class="run-list"><p class="empty-note">连接本地控制服务后，显示实际注册的实验。</p></div>
+    <div class="rail-foot"><span class="tag neutral">独立回放</span><p>运行状态不等于评分认证。实验在后端独立运行。</p></div>
+  </aside>
+  <section id="run-workspace" class="main-panel" aria-label="实验监控">
+    <div class="main-heading"><div><div class="eyebrow">RUN / TERMINAL</div><h2 id="run-title">未选择实验</h2><p id="run-subtitle">选择左侧实验，或创建本地模拟市场。</p></div><span id="run-state" class="tag neutral">—</span></div>
+    <div class="main-meta" id="run-meta"><span>市场规模 <b>—</b></span><span>场景 <b>—</b></span><span>时间策略 <b>—</b></span></div>
+    <section class="market-section" aria-labelledby="market-title">
+      <div class="section-heading"><div><div class="eyebrow">MARKET SERIES</div><h3 id="market-title">市场行情</h3></div><div class="chart-controls"><label for="symbol-select" class="sr-only">股票代码</label><select id="symbol-select" disabled name="symbol-select"><option>—</option></select><label for="basis-select" class="sr-only">行情类型</label><select id="basis-select" disabled name="basis-select"><option value="prehistory-traded">历史成交</option><option value="intraday-quotes">正式行情快照</option></select><button type="button" id="series-refresh" disabled class="subtle">刷新</button></div></div>
+      <div class="chart-header"><div><span class="muted" id="series-label">历史成交价格 / ticks</span><strong id="series-value">—</strong></div><div class="chart-right"><span id="series-verify" class="tag neutral">未读取</span><span id="series-caption">等待实际市场数据</span></div></div>
+      <figure class="chart-figure"><svg id="chart" role="img" aria-label="暂无行情数据" viewBox="0 0 900 310" preserveAspectRatio="xMidYMid meet"></svg><figcaption id="chart-caption">历史无成交日保持空缺。不会用参考估值填补成交价格。</figcaption></figure>
+      <details class="series-details"><summary>查看行情数据表 <span id="series-count">0 条</span></summary><div class="table-wrap" tabindex="0" role="region" aria-label="行情序列数据"><table><thead id="series-head"><tr><th scope="col">日期</th><th scope="col">开盘</th><th scope="col">最高</th><th scope="col">最低</th><th scope="col">收盘</th><th scope="col">成交量</th></tr></thead><tbody id="series-body"><tr><td colspan="6">暂无数据</td></tr></tbody></table></div></details>
+    </section>
+    <section class="quotes-section" aria-labelledby="quotes-title">
+      <div class="section-heading"><div><div class="eyebrow">ORDER BOOK SNAPSHOT</div><h3 id="quotes-title">最新公开报价</h3></div><span id="quotes-clock" class="muted mono">—</span></div>
+      <p id="quotes-hint" class="small muted">仅正式日内节奏提供行情快照；累计字段不是单周期成交量。</p>
+      <div class="table-wrap quotes-wrap" tabindex="0" role="region" aria-labelledby="quotes-title"><table><thead><tr><th scope="col">证券</th><th scope="col">最近成交价</th><th scope="col">买一 / 数量</th><th scope="col">卖一 / 数量</th><th scope="col">累计量 / 股</th><th scope="col">状态</th></tr></thead><tbody id="quotes-body"><tr><td colspan="6">暂无实际行情快照</td></tr></tbody></table></div>
+    </section>
+    <section class="evaluation-section" aria-labelledby="evaluation-title">
+      <div class="section-heading"><div><div class="eyebrow">INDEPENDENT EVIDENCE</div><h3 id="evaluation-title">正式评估</h3></div><button type="button" id="evaluate-btn" disabled class="subtle">独立回放评估</button></div>
+      <p class="small muted">仅完成实验可独立回放。评估需要读取留存证据，不会后台重复执行。</p>
+      <div id="evaluation-result" class="evaluation-empty">尚未执行独立评估。</div>
+    </section>
+  </section>
+  <aside id="inspector" class="inspector" aria-label="实验详情">
+    <div class="inspect-head"><div class="eyebrow">EXECUTION / 02</div><h2>执行详情</h2></div>
+    <section><div class="side-title"><h3>执行进度</h3><span id="progress-phase" class="tag neutral">—</span></div><p id="progress-note" class="small muted">等待已提交窗口计数。</p><div class="progress-row"><span>历史交易日</span><b id="history-progress">—</b></div><progress id="history-meter" aria-label="历史交易日进度" hidden></progress><div class="progress-row"><span>正式行情窗口</span><b id="market-progress">—</b></div><progress id="market-meter" aria-label="正式行情窗口进度" hidden></progress><div class="progress-row"><span>参赛决策</span><b id="decision-progress">—</b></div><progress id="decision-meter" aria-label="参赛决策进度" hidden></progress><p id="sample-time" class="small muted">—</p></section>
+    <section><div class="side-title"><h3>资源占用</h3><span class="small muted">采样值</span></div><dl class="key-values"><dt>内存 / 进程树</dt><dd id="rss-value">—</dd><dt>CPU 累计</dt><dd id="cpu-value">—</dd><dt>工作区磁盘</dt><dd id="disk-value">—</dd><dt>峰值内存</dt><dd id="peak-rss">—</dd><dt>峰值磁盘</dt><dd id="peak-disk">—</dd></dl></section>
+    <section><h3>实验配置</h3><dl id="config-info" class="key-values"><dt>市场模型</dt><dd>—</dd><dt>历史模式</dt><dd>—</dd><dt>参赛方式</dt><dd>—</dd></dl></section>
+    <section><h3>参赛接入</h3><p class="small muted">独立 HTTP 参赛程序使用专属临时凭证。仅在等待就绪或运行期间显示。</p><button type="button" id="handoff-btn" class="wide subtle" disabled>显示参赛接口</button><div id="handoff-detail" hidden><label for="session-url">本地连接地址</label><input id="session-url" readonly name="session-url"><label for="session-token">临时参赛凭证</label><input id="session-token" readonly name="session-token"><div class="dialog-actions"><button type="button" id="copy-session" class="subtle">复制连接信息</button><button type="button" id="hide-session" class="subtle">隐藏</button></div></div></section>
+    <section><h3>控制</h3><button type="button" id="cancel-btn" disabled class="danger wide">取消实验</button><p class="small muted">取消后不会生成正式成绩。已完成实验不可重启为同一试验。</p><p id="failure-note" class="failure" hidden></p></section>
+  </aside>
+  <section id="matrix-workspace" class="main-panel matrix-panel" hidden aria-label="基准比较">
+    <div class="main-heading"><div><div class="eyebrow">BENCHMARK / REVIEW</div><h2>基准比较</h2><p>选择同一已承诺计划中的终态实验组，再独立验证五维结果。</p></div><button type="button" id="matrix-eval" class="primary" disabled>验证选中组</button></div>
+    <div class="matrix-intro"><span class="tag neutral">工程基准 · 非正式盲测认证</span><p>计划由操作员 CLI 创建与注册。这里仅使用已注册实验组，不创建或自动运行完整矩阵。</p></div>
+    <div class="section-heading"><h3>可比较实验组</h3><span id="matrix-selection" class="muted">0 组选中</span></div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="矩阵实验组"><table><thead><tr><th scope="col">选择</th><th scope="col">实验组</th><th scope="col">计划摘要</th><th scope="col">选中试验数</th><th scope="col">状态</th><th scope="col">组详情</th></tr></thead><tbody id="matrix-groups"><tr><td colspan="6">暂无注册的矩阵实验组</td></tr></tbody></table></div>
+    <div id="matrix-group-status" class="matrix-group-status" hidden aria-live="polite"></div><div id="matrix-report"><div class="empty-report"><h3>等待独立验证</h3><p>不会将失败、缺失或未评分试验当成零分，也不形成虚构综合排名。</p></div></div>
+  </section>
+</main>
+<footer class="statusbar"><span><i id="status-led"></i><span id="status-text" role="status" aria-live="polite">未连接 · 等待操作员认证</span></span><span id="last-sync">—</span><span>MARKETWORLD · 本地模拟 / 非实际交易</span></footer>
+
+<dialog id="login-dialog" aria-labelledby="login-title">
+  <form id="login-form" method="post" action="/terminal" autocomplete="off" aria-labelledby="login-title">
+    <div class="eyebrow">LOCAL OPERATOR ACCESS</div><h2 id="login-title">连接本地控制服务</h2><p>复制 ControlServer.cmd 控制台显示的操作员令牌。令牌仅保存在当前页面内存中，不写入本地存储。</p>
+    <label for="operator-token">操作员令牌</label><input id="operator-token" type="password" required minlength="16" autocomplete="off" spellcheck="false" autocapitalize="none" autofocus aria-describedby="login-message" name="operator-token">
+    <p id="login-message" role="status" class="failure"></p><div class="dialog-actions"><button class="primary" type="submit">连接终端</button></div>
+  </form>
+</dialog>
+<dialog id="create-dialog" aria-labelledby="create-title">
+  <form id="create-form" method="post" action="/terminal" aria-labelledby="create-title">
+    <div class="dialog-top"><div><div class="eyebrow">NEW / EXPERIMENT</div><h2 id="create-title">创建市场实验</h2></div><button type="button" class="subtle" id="close-create">关闭</button></div>
+    <p>注册后由本地调度器自动执行。以下设置为明确提交的模拟参数。</p>
+    <div class="form-grid">
+      <label class="span-two">实验名称<input id="f-label" maxlength="200" placeholder="可选，例如：供应冲击 / HTTP" name="f-label"></label>
+      <label>市场规模<select id="f-profile" name="f-profile"><option value="standard" selected>标准 · 20 公司 / 100 背景</option><option value="phase4">阶段四 · 12 / 50</option><option value="pressure">压力 · 50 / 500</option><option value="extreme">极限 · 100 / 1000</option></select></label>
+      <label>场景<select id="f-scenario" name="f-scenario"><option value="normal">常态市场</option><option value="speculation">投机情绪</option><option value="supply_crisis">供应危机</option><option value="information_noise">信息噪声</option><option value="transition">产业转型</option></select></label>
+      <label>世界模型<select id="f-model" name="f-model"><option value="economic-world-v1">经济世界 v1</option><option value="economic-network-accounting-v2">供应网络会计 v2</option></select></label>
+      <label>参赛方式<select id="f-entrant" name="f-entrant"><option value="cash">现金基准（不下单）</option><option value="http">外部 HTTP Agent</option></select></label>
+      <label>历史基础<select id="f-history" name="f-history"><option value="continuous-v1">120 日连续成交历史</option><option value="traded-v1">独立成交历史（重置）</option><option value="reference">参考估值（非成交）</option></select></label>
+      <label>时间策略<select id="f-timing" name="f-timing"><option value="fast-forward">快速执行</option><option value="paced-standard">标准定时 · 20s/窗口</option><option value="paced-accelerated">加速定时 · 2s/窗口</option><option value="paced-intraday">日内行情 · 5s / 决策20s</option><option value="budgeted">单次决策预算</option></select></label>
+      <label>随机种子<input id="f-seed" type="number" required min="0" max="9007199254740991" step="1" value="42" name="f-seed"></label>
+      <label>决策时限<select id="f-decision" name="f-decision"><option value="">策略默认</option><option value="10">10 秒</option><option value="30">30 秒</option><option value="60">60 秒</option></select></label>
+    </div>
+    <details class="advanced"><summary>高级参数与资源限额</summary><div class="form-grid">
+      <label>背景事务组大小<input id="f-group" type="number" min="1" max="64" step="1" required value="64" name="f-group"></label>
+      <label>压缩级别<select id="f-codec" name="f-codec"><option>zstd-3</option><option>zstd-5</option><option selected>zstd-9</option><option>zstd-19</option></select></label>
+      <label>最大运行秒数（空 = 策略默认）<input id="f-wall" type="number" min="1" max="28800" step="1" name="f-wall"></label>
+      <label>内存上限 MiB<input id="f-rss" type="number" min="1" max="4096" required value="1024" name="f-rss"></label>
+      <label>工作区上限 MiB<input id="f-disk" type="number" min="1" max="4096" required value="1024" name="f-disk"></label>
+      <label>HTTP 就绪等待 / 秒<input id="f-ready" type="number" min="1" max="300" required value="30" name="f-ready"></label>
+      <label class="check"><input id="f-info" type="checkbox" checked name="f-info">公开信息服务</label><label class="check"><input id="f-statements" type="checkbox" checked name="f-statements">财报发布服务</label>
+    </div><p class="small muted">固定有限库存做市、名义资金比例 v1。默认 FULL/DELETE 持久化策略不变。</p></details>
+    <div id="create-summary" class="form-summary">—</div><p id="create-error" role="status" class="failure"></p><div class="dialog-actions"><button id="create-submit" type="submit" class="primary">注册并调度</button></div>
+  </form>
+</dialog>
+<dialog id="cancel-dialog" aria-labelledby="cancel-title"><form id="cancel-form" method="post" action="/terminal" aria-labelledby="cancel-title"><h2 id="cancel-title">取消当前实验？</h2><p id="cancel-description">已提交证据保留，但不会获得正式成绩。</p><div class="dialog-actions"><button type="button" id="close-cancel" class="subtle">继续运行</button><button type="submit" class="danger">确认取消</button></div></form></dialog>
+</body>
+</html>

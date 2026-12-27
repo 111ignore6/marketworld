@@ -128,7 +128,11 @@ The separately launched control host now supports real independent run
 registration, lifecycle, resources, evidence and scores. It does not extend
 the single-run Preview browser cookie. See [economic control](economic-control-v1.md)
 and [control plane](CONTROL-PLANE.md). Windows portable `ControlServer.cmd`
-is the operator entry point; OpenAPI from its actual host is authoritative.
+is the operator API entry point; `Terminal.cmd` opens the same loopback host at
+`/terminal` after bind. The operator token is printed in the console and manually
+pasted into the local UI; it never appears in a URL or persistent browser storage.
+The fixed public frontend assets hold no run data or credentials. OpenAPI from its
+actual host is authoritative.
 The backend also retains [the generated control schema](control-openapi-v1.json)
 for offline frontend type generation; regenerate it on route changes.
 
@@ -146,7 +150,7 @@ for offline frontend type generation; regenerate it on route changes.
 | `GET /{id}/economic-market` | Optional intraday latest public quote cohort; bounded cursor, no-store |
 | `GET /{id}/economic-progress` | Actual committed history, market and decision counts; sampled, no-store |
 | `GET /{id}/economic-series` | Actual public prehistory bars or paged intraday quote samples; no-store |
-| `POST /{id}/actions` | Guarded lifecycle action; economic pause/resume deliberately rejected |
+| `POST /{id}/actions` | Guarded lifecycle action; typed economic and matrix operators can only cancel |
 | `GET /{id}/economic-evaluation` | Read independently replayed formal-only result; only terminal completed runs |
 | `GET /{id}/batch-status`, `/batch-evaluation` | Batch progress and verified independent completed scores |
 | `GET /{id}/artifacts`, `/artifacts/{name}` | Manifest and verified retained artifact download |

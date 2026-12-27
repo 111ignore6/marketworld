@@ -36,6 +36,7 @@ from marketworld.control.batches import (
     register_batch,
 )
 from marketworld.control.economic_matrix import (
+    ECONOMIC_MATRIX_KIND,
     EconomicMatrixEvaluation,
     EconomicMatrixProgress,
     economic_matrix_progress,
@@ -45,6 +46,7 @@ from marketworld.control.economic_matrix import (
 from marketworld.control.economic_progress import EconomicProgressView, economic_progress
 from marketworld.control.economic_series import EconomicSeriesView, SeriesBasis, economic_series
 from marketworld.control.economics import (
+    ECONOMIC_KIND,
     EconomicEvaluationView,
     EconomicSessionView,
     EconomicSettings,
@@ -570,6 +572,12 @@ def build_control_router(
         if payload.action not in ACTIONS:
             raise HTTPException(status_code=400, detail=f"unknown action: {payload.action}")
         try:
+            current = registry.get(run_id)
+            if (
+                current.config.get("kind") in {ECONOMIC_KIND, ECONOMIC_MATRIX_KIND}
+                and payload.action != "cancel"
+            ):
+                raise UnknownTransition("typed economic workers can only be cancelled by operators")
             record = registry.transition(run_id, payload.action, request_id=payload.request_id)
         except ControlError as exc:
             raise _translate(exc) from exc

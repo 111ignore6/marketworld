@@ -1,0 +1,3 @@
+# Preserve the exact independently precommitted experimental-input bytes on Windows.
+examples/entrants/independent_agent_one.py text eol=lf
+examples/entrants/independent_agent_two.py text eol=lf

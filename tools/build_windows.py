@@ -174,6 +174,12 @@ def build(
                 '--generate-token %*\r\n'
                 "exit /b %errorlevel%\r\n",
             )
+            archive.writestr(
+                "Terminal.cmd",
+                '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
+                'call "%~dp0ControlServer.cmd" --open-terminal %*\r\n'
+                "exit /b %errorlevel%\r\n",
+            )
             archive.write(ROOT / "tools" / "portable_demo.py", "portable_demo.py")
             archive.writestr(
                 "Start.cmd",
@@ -206,6 +212,7 @@ def build(
             for name in (
                 "entrant_a.py", "entrant_b.py", "economic_value.py", "economic_execution_probe.py",
                 "economic_baseline.py",
+                "independent_agent_one.py", "independent_agent_two.py",
                 "economic_information_probe.py",
                 "economic_intraday_probe.py",
                 "economic_http_entrant.py",

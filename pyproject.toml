@@ -63,6 +63,13 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+# These exact independently submitted contestant bytes are frozen experimental
+# inputs, not product modules. The paired acceptance checks their SHA-256 and
+# runs them as isolated process adapters; do not reformat the submissions.
+[tool.ruff.lint.per-file-ignores]
+"examples/entrants/independent_agent_one.py" = ["E501", "B905"]
+"examples/entrants/independent_agent_two.py" = ["E501", "I001", "B905"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
