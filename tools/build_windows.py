@@ -73,6 +73,18 @@ def build(output: Path, offline: bool) -> None:
             scenario = "thirty-sessions-15m-v1.json"
             archive.write(ROOT / "scenarios" / scenario, scenario)
             archive.write(ROOT / "examples/decision_client.py", "decision_client.py")
+            archive.write(ROOT / "tools/portable_batch.py", "portable_batch.py")
+            archive.writestr(
+                "Batch.cmd",
+                '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
+                '"%~dp0runtime\\python.exe" -IB -X utf8 "%~dp0portable_batch.py" %*\r\n'
+                'set "rc=%errorlevel%"\r\n'
+                'if "%~1"=="" pause\r\nexit /b %rc%\r\n',
+            )
+            for scenario_name in ("reference-liquidity-halt-v1.json", "information-shock-v1.json"):
+                archive.write(ROOT / "scenarios" / scenario_name, f"scenarios/{scenario_name}")
+            for name in ("entrant_a.py", "entrant_b.py"):
+                archive.write(ROOT / "examples/entrants" / name, f"entrants/{name}")
             archive.write(ROOT / "docs/windows-portable.md", "START.md")
     with output.open("rb") as stream:
         print(hashlib.file_digest(stream, "sha256").hexdigest(), output)
