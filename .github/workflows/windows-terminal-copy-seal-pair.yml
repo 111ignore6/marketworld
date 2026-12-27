@@ -1,0 +1,35 @@
+name: Windows immutable-source terminal copy seal experiment
+on:
+  push:
+    branches: ["experiment/windows-terminal-copy-seal-pair"]
+permissions:
+  contents: read
+jobs:
+  terminal-copy-pair:
+    if: github.ref == 'refs/heads/experiment/windows-terminal-copy-seal-pair'
+    runs-on: windows-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact source and pinned codec
+        run: python -m pip install ".[dev,storage-next]" "zstandard==0.26.0"
+      - name: Verify exact evidence, failure and hard process exit safety
+        run: python -m pytest -q tests/test_terminal_copy_seal_experiment.py tests/test_equity_history_lab.py
+      - name: Generate one actual completed 120-window fixture and compare both seals
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'MarketWorld terminal copy seal'
+          python tools/terminal_copy_seal_pair.py --native-fixture --output "$output/summary.json"
+          if ($LASTEXITCODE) { throw 'Actual bounded terminal copy seal parity failed' }
+      - name: Retain public aggregate evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-terminal-copy-seal-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/MarketWorld terminal copy seal/summary.json
+          if-no-files-found: warn
+          retention-days: 7
