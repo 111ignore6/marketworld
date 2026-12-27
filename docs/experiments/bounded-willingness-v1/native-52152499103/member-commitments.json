@@ -1,0 +1,172 @@
+[
+  {
+    "artifact": {
+      "id": 17994370406,
+      "name": "willingness-5ebc0ad0c312e3901eee0f5511978a031f010a44-transition-momentum-holdout"
+    },
+    "size": 19545,
+    "sha256": "56a52b37f44ed908cc558db0f71cd81f74c3687d9399da0cbabe3d93c1e2005f",
+    "members": {
+      "bounded-willingness-v1/input.json": {
+        "sha256": "3c8564520b8f6183e809f0d5f83749dd3f5e76425421eb41b8a461b4d5ff90c8",
+        "crc32": "571951d3"
+      },
+      "bounded-willingness-v1/result.json": {
+        "sha256": "d46a2e85e8d12ea98685369abe53f15d70c169ac00ccd0e7ced0ba577ecfc72a",
+        "crc32": "87569da7"
+      },
+      "unbounded/input.json": {
+        "sha256": "7be9d54087d6f551f1c90b2f9221d3eefa3f18e190b0f10b7e31d5f34d0c4bb0",
+        "crc32": "727b9f5d"
+      },
+      "unbounded/result.json": {
+        "sha256": "3d59a69d3cd183cd59070fd0e6c5b6cc305ddb8bde0d24238bbc54ab69750478",
+        "crc32": "a1f7dc90"
+      }
+    }
+  },
+  {
+    "artifact": {
+      "id": 17994121032,
+      "name": "willingness-aggregate-5ebc0ad0c312e3901eee0f5511978a031f010a44"
+    },
+    "size": 1739,
+    "sha256": "a8f96abb5fd73b671e2b77a8b3b1485342890970ffed35bc89ba74f7f426781b",
+    "members": {
+      "willingness-aggregate.json": {
+        "sha256": "1614c5ee30e9b14f40d711ef2ed9e54688403e3b3690c2ad06af9342463fa7a8",
+        "crc32": "48d782e4"
+      }
+    }
+  },
+  {
+    "artifact": {
+      "id": 17994096368,
+      "name": "willingness-5ebc0ad0c312e3901eee0f5511978a031f010a44-supply-momentum-holdout"
+    },
+    "size": 19621,
+    "sha256": "ccabdc582dab8e3b2c264a5b021f192f927ffb801ce12e4735feac5e1adc4cb1",
+    "members": {
+      "bounded-willingness-v1/input.json": {
+        "sha256": "288f951736a3927c1230ad86f78be75bf471fcf9c7941201ea1d4b066fee3aa7",
+        "crc32": "a5d88378"
+      },
+      "unbounded/input.json": {
+        "sha256": "3afc78a7441fc504adb7ac111aab22520067545eadd61132b716a1dba2e31464",
+        "crc32": "174dd02e"
+      },
+      "bounded-willingness-v1/result.json": {
+        "sha256": "b65ad0cf2eedde1453be82ad46579e5050e77396e930320aea5160bc8399f2dc",
+        "crc32": "c0b02e35"
+      },
+      "unbounded/result.json": {
+        "sha256": "0c00128271f1b556d30e3e227652f32e6723c25dac8ef460c089bf6ef0c85502",
+        "crc32": "5731d623"
+      }
+    }
+  },
+  {
+    "artifact": {
+      "id": 17993698332,
+      "name": "willingness-5ebc0ad0c312e3901eee0f5511978a031f010a44-normal-momentum-7"
+    },
+    "size": 20130,
+    "sha256": "1ba92a4e8dde18a0cbcdfe31900fe0e8897e0edf1f6521f5f29e08e04065bc38",
+    "members": {
+      "bounded-willingness-v1/input.json": {
+        "sha256": "477d4e18f60f1d721a7f039fc70a7fdabd5e4e81f4216eb871f8d5965d0b3074",
+        "crc32": "ce723990"
+      },
+      "bounded-willingness-v1/result.json": {
+        "sha256": "96be6814e5806e68a0bf2879f809b900e2bcf016fb4a1ba6da399f518359b8ed",
+        "crc32": "0c939901"
+      },
+      "unbounded/input.json": {
+        "sha256": "ad26a8d9513dea68a078f574dfee5897352e7cd91917e53a1cd05bd04b8d1527",
+        "crc32": "871ca010"
+      },
+      "unbounded/result.json": {
+        "sha256": "b43ca35ebbfc9c24f17bf6e50824a6c3f5a161967d7de75b666ff91231debbf5",
+        "crc32": "9c27f446"
+      }
+    }
+  },
+  {
+    "artifact": {
+      "id": 17993631871,
+      "name": "willingness-5ebc0ad0c312e3901eee0f5511978a031f010a44-supply-attack-7"
+    },
+    "size": 31286,
+    "sha256": "eeacf91c38d566632886c2ec9f30950db68aeaf8a791f737692625b9af222342",
+    "members": {
+      "bounded-willingness-v1/input.json": {
+        "sha256": "a26cab7ca37c158ac79666330123432d843709921d212b90102dc546255a126d",
+        "crc32": "f55590ac"
+      },
+      "unbounded/input.json": {
+        "sha256": "ead47f112122c116565238535504fb28a7c752e0a413e39c65bb73dff119ebaf",
+        "crc32": "e76b0eda"
+      },
+      "bounded-willingness-v1/result.json": {
+        "sha256": "bb32f60d20d97f611d0b9c02b15b12debde799e21d61828efe07a16024d1d75a",
+        "crc32": "ec075bc9"
+      },
+      "unbounded/result.json": {
+        "sha256": "8a8868df97fdffcdbdc37a2bb0b514f48bea42a6798573d44dccf01c5174ed5f",
+        "crc32": "112d3250"
+      }
+    }
+  },
+  {
+    "artifact": {
+      "id": 17993556451,
+      "name": "willingness-5ebc0ad0c312e3901eee0f5511978a031f010a44-normal-cash-7"
+    },
+    "size": 6072,
+    "sha256": "f82c3d68a4fa19902fb94ff7ed908fc2134f2bffcff47e5784111ef2b000eb02",
+    "members": {
+      "bounded-willingness-v1/input.json": {
+        "sha256": "1341df9df87d9e186758375610627292294fcb15c6f5f511c15a4037c7087d6d",
+        "crc32": "bdd1be65"
+      },
+      "bounded-willingness-v1/result.json": {
+        "sha256": "7c09b470aef1ad797d1847024a3a51acb1aa698abcb14d463bb35639e5c729cf",
+        "crc32": "027cdded"
+      },
+      "unbounded/input.json": {
+        "sha256": "e778e97b545d0a35fddac7fc7a28fc36a96d0cd50cdff00fa590aaf9ad803a85",
+        "crc32": "6913e5e9"
+      },
+      "unbounded/result.json": {
+        "sha256": "0e1f568511433b10d9106af7d9bb845086e2f403c8b50b63cd2badc93c96bc15",
+        "crc32": "d50ccc23"
+      }
+    }
+  },
+  {
+    "artifact": {
+      "id": 17992793640,
+      "name": "willingness-5ebc0ad0c312e3901eee0f5511978a031f010a44-normal-attack-7"
+    },
+    "size": 36149,
+    "sha256": "e272d25389bed573a8ebe20854cd071c2436665ff576ab6f1eba6e547409b16b",
+    "members": {
+      "bounded-willingness-v1/input.json": {
+        "sha256": "cc18f1760656ca0d3253ce370e1383bbd5addfa9f4d409b7e907c0b0d3f62bb0",
+        "crc32": "cc4014bc"
+      },
+      "unbounded/input.json": {
+        "sha256": "ca4e59d92264ce7676e9d9802f886f5e06e02d7811c446ee30b357a0a42c92ee",
+        "crc32": "ffb17977"
+      },
+      "bounded-willingness-v1/result.json": {
+        "sha256": "1fce66bb22b568e3319523a45cc3365ebfe48cea2ef8fd7e64e018190bb3119a",
+        "crc32": "9be7ba89"
+      },
+      "unbounded/result.json": {
+        "sha256": "9933a116f8c47aff3d78ca79f8e6783036f19c3cde55eaac1bf8f33fff5ee97e",
+        "crc32": "6cfab796"
+      }
+    }
+  }
+]
