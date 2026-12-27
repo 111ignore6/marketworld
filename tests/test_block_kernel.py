@@ -253,3 +253,61 @@ def test_native_word_window_all_widths_and_tails() -> None:
                     kernel.unpack(corrupt, count, width)
             with pytest.raises(ValueError):
                 kernel.unpack(raw + b"\x00", count, width)
+
+
+def test_native_compact_hex_encoder_exact_reference_bytes() -> None:
+    from random import Random
+
+    kernel = pytest.importorskip("marketworld_block_kernel")
+    if getattr(kernel, "COMPACT_HEX_ENCODE_API", None) != 1:
+        pytest.skip("installed native kernel predates optional compact encoder")
+    rng = Random(717)
+    lower = bytes(range(64)).hex()
+    upper = lower.upper()
+    mixed = lower[:64].upper() + lower[64:]
+    numeric = "1234567890" * 12 + "01234567"
+    duplicate = [lower] * 20
+    cases = [
+        [(lower,), (None,), ("fedcba9876543210" * 8,)],
+        [(upper,), (None,), ("FEDCBA9876543210" * 8,)],
+        [(lower,), (upper,), (None,), (numeric,)],
+        [(mixed,), (upper,), ("中文🐉",), (b"x",), (17,)],
+        [(None,), (None,)],
+        [(x,) for x in duplicate],
+        [(0,), (-(2**63),), (2**63-1,)],
+        [("ab " * 42 + "aa",), ("z" * 128,), (None,)],
+    ]
+    for length in (1, 3, 7, 8, 9, 64, 127, 256):
+        cases.append([
+            (rng.choice([lower, upper, mixed, numeric, None, "", b"\x00", -23]),
+             i, rng.choice([None, lower, upper, numeric, i]), "café", bytes([i % 256]))
+            for i in range(length)
+        ])
+    for rows in cases:
+        columns = len(rows[0])
+        with use_kernel("python"):
+            expected = encode_rows(rows, "column", columns, compact_hex_identifiers=True)
+        native = bytes(kernel.encode_columns(rows, columns, True))
+        assert native == expected
+        with use_kernel("rust"):
+            assert encode_rows(rows, "column", columns, compact_hex_identifiers=True) == expected
+            assert decode_rows(
+                native, len(rows), columns, "column", compact_hex_identifiers=True,
+            ) == rows
+
+
+def test_native_compact_encoder_legacy_wheel_fallback(monkeypatch) -> None:
+    import marketworld.storage.event_blocks as blocks
+
+    rows = [("ab" * 64,), ("CD" * 64,), (None,)]
+    with use_kernel("python"):
+        expected = encode_rows(rows, "column", 1, compact_hex_identifiers=True)
+
+    class ExistingKernel:
+        COMPACT_HEX_API = 1
+
+        def encode_columns(self, *_):
+            raise AssertionError("old native wheels cannot encode compact identifiers")
+
+    monkeypatch.setattr(blocks, "native_column_kernel", lambda: ExistingKernel())
+    assert encode_rows(rows, "column", 1, compact_hex_identifiers=True) == expected

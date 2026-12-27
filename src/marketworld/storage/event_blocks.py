@@ -462,13 +462,18 @@ def _encode_budgeted_rows(
             for row in rows for value in row
         )
     elif layout == "column":
-        # ABI 2 only understands the original scalar tags. Versioned compact
-        # identifier blocks use the reference path until a native ABI supports
-        # the new tags.
-        kernel = None if compact_hex_identifiers else native_column_kernel()
-        if kernel is not None:
+        # Existing ABI 2 wheels retain the reference compact encoder.
+        # Only the explicit capability enables exact native compact bytes.
+        kernel = native_column_kernel()
+        native_compact = (
+            kernel is not None and getattr(kernel, "COMPACT_HEX_ENCODE_API", None) == 1
+        )
+        if kernel is not None and (not compact_hex_identifiers or native_compact):
             try:
-                data = bytes(kernel.encode_columns(rows, columns))
+                data = bytes(
+                    kernel.encode_columns(rows, columns, True) if compact_hex_identifiers
+                    else kernel.encode_columns(rows, columns)
+                )
             except ValueError as exc:
                 raise BlockError(str(exc)) from exc
             except (TypeError, OverflowError) as exc:

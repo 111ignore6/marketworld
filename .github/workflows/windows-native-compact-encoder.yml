@@ -1,0 +1,37 @@
+name: Native Rust compact V14 encoder exact-byte acceptance
+on:
+  push:
+    branches: ["experiment/windows-native-compact-encoder"]
+permissions:
+  contents: read
+jobs:
+  native-encoder:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]" "maturin>=1.8,<2"
+      - run: rustc --version && cargo --version
+      - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/mw-compact-rust-target" >> "$GITHUB_ENV"
+      - run: maturin build --locked --manifest-path native/block-kernel/Cargo.toml --release --out "$RUNNER_TEMP/mw-compact-wheels" --interpreter python
+      - run: python -c "import glob,os,subprocess,sys; subprocess.check_call([sys.executable,'-m','pip','install',*glob.glob(os.path.join(os.environ['RUNNER_TEMP'],'mw-compact-wheels','*.whl'))])"
+      - run: python -c "import marketworld_block_kernel as k; assert k.BLOCK_API==2 and k.COMPACT_HEX_ENCODE_API==1"
+      - run: python -m pytest -q tests/test_block_kernel.py tests/test_event_blocks.py tests/test_native_v10_range.py
+      - name: Actual original-size V14 economic workload and same-row compact codec
+        timeout-minutes: 12
+        run: |
+          python tools/native_compact_economic_pair.py --output "$RUNNER_TEMP/mw-native-compact-result"
+      - name: Retain public paired evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-compact-economic-${{ github.sha }}
+          path: ${{ runner.temp }}/mw-native-compact-result/summary.json
+          retention-days: 7
+          if-no-files-found: warn
