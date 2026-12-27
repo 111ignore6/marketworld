@@ -115,7 +115,11 @@ def validate(report, score, storage_before, storage_after, file_bytes, report_ha
     )
     return {
         "independent_score": metric,
-        "terminal_liquidation": score["terminal_liquidation"],
+        "terminal_liquidation": {
+            key: value
+            for key, value in score["terminal_liquidation"].items()
+            if key not in {"positions", "participant_id"}
+        },
         "independent_replay": True,
         "terminal_acknowledged": True,
         "database_sha256": storage_before,
@@ -133,6 +137,13 @@ def validate(report, score, storage_before, storage_after, file_bytes, report_ha
         "wall_seconds": report["wall_seconds"],
         "storage": storage,
     }
+
+
+def publish(path, result):
+    """Safe aggregate milestones, atomic on a hard-kill between arms."""
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(path)
 
 
 def main():
@@ -262,6 +273,7 @@ def main():
                     }
                     result["arms"].append(arm)
                     result_path = out / "acceptance.json"
+                    publish(result_path, result)
                     stage = "typed paired registration"
                     arm_root = out / f"private-{scenario}-{name}"
                     arm_root.mkdir()
@@ -393,11 +405,7 @@ def main():
                     arm["operator_elapsed_seconds"] = time.perf_counter() - arm_started
                     arm["status"] = "passed"
                     # Milestone summaries survive a later arm failure, no private data.
-                    temp = result_path.with_suffix(".tmp")
-                    temp.write_text(
-                        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
-                    )
-                    temp.replace(result_path)
+                    publish(result_path, result)
                     print(f"{scenario} contestant {name}: passed", flush=True)
                     entrant = None
             stage = "paired comparison"
@@ -475,9 +483,7 @@ def main():
                 result.update({"status": "failed", "cleanup_failed": True})
         for session in out.glob("private-*/session.private.json"):
             session.unlink(missing_ok=True)
-        (out / "acceptance.json").write_text(
-            json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        publish(out / "acceptance.json", result)
         print(json.dumps(result, ensure_ascii=True), flush=True)
     return 0 if result["status"] == "passed" else 1
 

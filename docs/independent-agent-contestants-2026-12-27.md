@@ -29,3 +29,26 @@ Compare independently recovered and evaluated results; report absence/failure
 explicitly, do not fabricate a score. Four arms constitute an engineering
 acceptance and descriptive matched comparison, not a formal statistical
 ranking or a general model quality claim.
+
+## Actual source diagnostic
+
+All four paired trials passed on the POSIX source control host on the same
+precommitted bytes. This was a real independent HTTP process per trial, not
+simulated receipts, with authenticated terminal ACK, independent operator
+recovery and score, unchanged database/report hashes, and normal host shutdown.
+
+| Scenario | Entrant | Accepted fills | Durable actions (history + formal) | Formal marked return | Maximum drawdown | Full executable liquidation return | Worker seconds |
+|---|---|---:|---:|---:|---:|---:|---:|
+| normal | Harbor | 185 | 58721 | 6.272734% | 0.055046% | 6.224955% | 35.208 |
+| normal | Rotation | 393 | 58888 | 4.213020% | 0.071307% | 4.412441% | 36.183 |
+| supply_crisis | Harbor | 352 | 59913 | 2.493579% | 1.057652% | 2.398624% | 35.898 |
+| supply_crisis | Rotation | 413 | 60557 | 3.044957% | 0.642706% | 2.970625% | 36.939 |
+
+Each paired exogenous public projection SHA matched (normal prefix 291c866b1916,
+supply_crisis b664099fee88); all terminal inventories were fully executable.
+Peak sampled workspace 42030252–43404766 B, RSS 108052480–108740608 B, retained
+DB 3514368–3649536 B. The sign of the marked-return contrast reverses in the
+crisis, accompanied by a higher drawdown for Harbor. This illustrates a policy
+tradeoff for these engineering seeds, **not** a general inference about AI
+capability. The final aggregate-only output format and native Windows packaged
+run still need their own exact-source acceptance.
