@@ -11,6 +11,7 @@ from __future__ import annotations
 import hmac
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Response, status
@@ -24,6 +25,7 @@ from marketworld.control.artifacts import (
     ArtifactMismatch,
     ArtifactNotFound,
 )
+from marketworld.control.batches import BatchProgress, batch_progress, register_batch
 from marketworld.control.evaluation import EvaluationUnavailable, RunEvaluation, evaluate_run
 from marketworld.control.registry import (
     ACTIONS,
@@ -67,6 +69,15 @@ class CreateRunRequest(BaseModel):
     config: dict[str, Any]
     label: str | None = Field(default=None, max_length=200)
     seed: int | None = None
+
+
+class CreateBatchRequest(BaseModel):
+    """Register a trusted operator's plan after preflighting its private inputs."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    request_id: str = Field(min_length=1, max_length=128)
+    plan_path: str = Field(min_length=1, max_length=4096)
+    label: str | None = Field(default=None, max_length=200)
 
 
 class TransitionRequest(BaseModel):
@@ -213,6 +224,21 @@ def build_control_router(
             response.status_code = status.HTTP_200_OK
         return RunView.from_record(record)
 
+    @router.post(
+        "/batches", response_model=RunView, status_code=status.HTTP_201_CREATED,
+        summary="Register an independent batch by a private local plan",
+    )
+    def create_batch(payload: CreateBatchRequest, response: Response) -> RunView:
+        already_known = registry.get_by_request(payload.request_id) is not None
+        try:
+            record = register_batch(registry, request_id=payload.request_id,
+                                    plan_path=Path(payload.plan_path), label=payload.label)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+        if already_known:
+            response.status_code = status.HTTP_200_OK
+        return RunView.from_record(record)
+
     @router.get("", response_model=list[RunView], summary="List runs, newest first")
     def list_runs(
         state: Annotated[list[RunState] | None, Query()] = None,
@@ -267,6 +293,16 @@ def build_control_router(
     def resources(run_id: str) -> RunResources:
         try:
             return read_resources(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/batch-status", response_model=BatchProgress,
+        summary="Read registered independent batch progress without exposing seeds",
+    )
+    def read_batch_status(run_id: str) -> BatchProgress:
+        try:
+            return batch_progress(registry, run_id)
         except ControlError as exc:
             raise _translate(exc) from exc
 

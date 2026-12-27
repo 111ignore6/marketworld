@@ -473,6 +473,14 @@ include digests, not private paths. This is not code sandboxing or model/runtime
 attestation. See the [entrant contract](docs/scenario-events.md#declared-entrant-build-artifacts)
 and two independently authored [demonstration entrants](examples/entrants/README.md).
 
+### Queue independent batches through the control service
+
+On Windows, `marketworld-control --root ./data create-batch --request-id test-1
+--plan examples/batch-plan.json` registers a preflighted private plan rather
+than a custom command. Start the supervisor with `--until-idle`, and inspect
+`marketworld-control --root ./data batch-status RUN_ID` or the authenticated
+HTTP batch endpoints. See [control-plane contract](docs/CONTROL-PLANE.md#registered-independent-batches).
+
 ### Operate, inspect and resume an independent batch
 
 Run from the installed Python environment in the repository:
