@@ -22,6 +22,7 @@ from marketworld.control.batches import (
     BATCH_KIND,
     batch_progress,
     batch_worker_spec,
+    evaluate_batch,
     register_batch,
 )
 from marketworld.control.isolation import free_bytes
@@ -206,6 +207,10 @@ def build_parser() -> argparse.ArgumentParser:
     create_batch.add_argument("--label")
     batch_status = sub.add_parser("batch-status", help="inspect registered batch progress")
     batch_status.add_argument("run_id")
+    batch_evaluation = sub.add_parser(
+        "batch-evaluate", help="replay and compare completed batch scores",
+    )
+    batch_evaluation.add_argument("run_id")
 
     listing = sub.add_parser("list", help="list registered runs")
     listing.add_argument("--state", action="append", choices=[state.value for state in RunState])
@@ -317,6 +322,10 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
 
     if arguments.command == "batch-status":
         print(json.dumps(asdict(batch_progress(registry, arguments.run_id)), allow_nan=False))
+        return 0
+
+    if arguments.command == "batch-evaluate":
+        print(json.dumps(asdict(evaluate_batch(registry, arguments.run_id)), allow_nan=False))
         return 0
 
     if arguments.command == "list":

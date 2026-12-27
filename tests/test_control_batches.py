@@ -34,7 +34,11 @@ def make_plan(tmp_path: Path) -> Path:
     plan = tmp_path / "private-plan.json"
     plan.write_text(json.dumps({
         "schema_version": 1,
-        "cases": [{"case_id": "case", "manifest": str(manifest), "seeds": [123, 456]}],
+        "cases": [
+            {"case_id": "v1", "manifest": str(manifest), "seeds": [123]},
+            {"case_id": "v2", "manifest": str(manifest), "seeds": [456],
+             "information": str(ROOT / "scenarios/information-shock-v1.json")},
+        ],
         "entrants": entrants,
     }), encoding="utf-8")
     return plan
@@ -69,12 +73,56 @@ def test_registered_batch_with_two_real_external_processes(tmp_path: Path) -> No
             assert len(result["trials"]) == 4
             assert all("seed" not in row for row in result["trials"])
             assert str(plan) not in response.text
+            # Replay scores independently without using live plan files or modifying DBs.
+            workspace = Path(create.json()["workspace"]) / "batch"
+            dbs = sorted(workspace.glob("trial-*/world/market.sqlite3"))
+            old_hashes = [sha256(db.read_bytes()).hexdigest() for db in dbs]
+            evaluation_url = f"/control/runs/{run_id}/batch-evaluation"
+            assert client.get(evaluation_url).status_code == 401
+            score = client.get(evaluation_url, headers=AUTH)
+            assert score.status_code == 200, score.text
+            scored = score.json()
+            assert scored["scored_trials"] == scored["independently_replayed_trials"] == 4
+            assert all(case["ranking_eligible"] for case in scored["case_comparisons"])
+            assert [sha256(db.read_bytes()).hexdigest() for db in dbs] == old_hashes
+            assert str(plan) not in score.text and '"seed":' not in score.text
+            # Tampering with a terminal result plus its derived report does not create a score.
+            row_path = workspace / "trial-0001/result.json"
+            report_path = workspace / "batch-report.json"
+            original_row, original_report = row_path.read_bytes(), report_path.read_bytes()
+            world_path = workspace / "trial-0001/world/report.json"
+            original_world = world_path.read_bytes()
+            row = json.loads(original_row)
+            report = json.loads(original_report)
+            metric = next(key for key, val in row["metrics"].items() if isinstance(val, float))
+            row["metrics"][metric] += 10
+            report["trials"][0] = row
+            row_path.write_text(json.dumps(row), encoding="utf-8")
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            world_report = json.loads(original_world)
+            world_report["independent_metrics"] = row["metrics"]
+            world_path.write_text(json.dumps(world_report), encoding="utf-8")
+            assert client.get(evaluation_url, headers=AUTH).status_code == 409
+            row_path.write_bytes(original_row)
+            report_path.write_bytes(original_report)
+            world_path.write_bytes(original_world)
+            # Catalog seed mutation cannot be authorized by merely repeating the old fingerprint.
+            catalog_path = workspace / "batch-identity.json"
+            original_catalog = catalog_path.read_bytes()
+            catalog = json.loads(original_catalog)
+            catalog["trials"][0]["seed"] += 1
+            catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+            assert client.get(evaluation_url, headers=AUTH).status_code == 409
+            catalog_path.write_bytes(original_catalog)
             assert registry.audit_summary()["intact"]
             updated = json.loads(plan.read_text(encoding="utf-8"))
             updated["cases"][0]["seeds"] = [999]
             plan.write_text(json.dumps(updated), encoding="utf-8")
             conflict = client.post("/control/runs/batches", json=payload, headers=AUTH)
             assert conflict.status_code == 409
+            assert client.get(evaluation_url, headers=AUTH).status_code == 200
+            plan.unlink()
+            assert client.get(evaluation_url, headers=AUTH).status_code == 200
 
 
 def test_registered_batch_rejects_changed_plan_before_worker_launch(tmp_path: Path) -> None:
@@ -94,3 +142,28 @@ def test_registered_batch_rejects_changed_plan_before_worker_launch(tmp_path: Pa
             assert batch_progress(registry, record.run_id).batch_state == "unavailable"
         finally:
             supervisor.shutdown()
+
+
+def test_failed_terminal_batch_reports_no_invented_score(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    data = json.loads(plan.read_text(encoding="utf-8"))
+    data["entrants"][1] = {"entrant_id": "bad", "command": [sys.executable, "-c", "pass"],
+                           "timeout_seconds": 10.0}
+    plan.write_text(json.dumps(data), encoding="utf-8")
+    with RunRegistry(tmp_path / "registry") as registry:
+        record = register_batch(registry, request_id="failed-trials", plan_path=plan)
+        supervisor = Supervisor(registry, spec_for=_worker_spec(None))
+        try:
+            assert supervisor.run_until_idle(max_seconds=30)
+            assert registry.get(record.run_id).state is RunState.FAILED
+        finally:
+            supervisor.shutdown()
+        with TestClient(control_app(registry, token=TOKEN)) as client:
+            result = client.get(f"/control/runs/{record.run_id}/batch-evaluation", headers=AUTH)
+            assert result.status_code == 200, result.text
+            view = result.json()
+            assert view["scored_trials"] == view["independently_replayed_trials"] == 2
+            assert view["failed_trials"] == 2
+            assert view["control_state"] == "failed"
+            assert not view["case_comparisons"][0]["ranking_eligible"]
+            assert all(not dim["ranking"] for dim in view["case_comparisons"][0]["dimensions"])

@@ -58,6 +58,29 @@ remains subject to the supervisor's lifecycle and Windows Job Object cleanup;
 resume reuses an existing committed batch identity and refuses ambiguous stale
 locks, never removing one implicitly.
 
+## Independent batch evaluation
+
+`marketworld-control --root ./data batch-evaluate RUN_ID` and authenticated
+`GET /control/runs/{run_id}/batch-evaluation` recompute all completed trial
+metrics using the existing read-only market DB replay and independent audit.
+The registered catalog digest binds the complete private case/seed matrix;
+world manifests and information digests must match each descriptor. Trial and
+world reports are cross-checked but cannot supply the verified score; altered
+metrics or catalog identities fail closed with an evaluation conflict. The
+aggregate is recomputed from terminal records; changing the report alone cannot
+alter the ranking. New registrations retain a catalog digest, so independent
+evaluation remains possible even when the original operator plan is moved.
+Older draft registrations without a catalog digest require the original matching
+plan. The endpoint never reruns entrants or modifies the trial databases.
+
+The result is a typed, seed-free view with separate metrics, descriptive paired
+comparisons, counts of scored, failed, timeout, interrupted and unscored trials,
+and the number independently replayed. Complete terminal batches with failed
+trials can still return verified results for successful trials, but incomplete
+case cohorts have no rankings. An active/partial batch, missing evidence, or
+mismatched identity does not return a score. The authenticated operator API
+is not a public leaderboard; do not expose private inputs or arbitrary artifacts.
+
 ## 1. Resource model
 
 | Resource | Meaning | Where it lives |
@@ -109,6 +132,7 @@ UTC strings.
 | POST | `/control/runs` | register a run, idempotent on `request_id` | 201 (200 when the request already existed) |
 | POST | `/control/runs/batches` | register a preflighted private batch plan | 201 (200 on identical retry) |
 | GET | `/control/runs/{run_id}/batch-status` | seed-free batch progress | 200 |
+| GET | `/control/runs/{run_id}/batch-evaluation` | read-only independent scoring and comparison | 200 (409 if evidence fails) |
 | GET | `/control/runs` | list runs, newest first; `state` (repeatable) and `limit` | 200 |
 | GET | `/control/runs/summary` | count per state | 200 |
 | GET | `/control/runs/audit` | verify the append-only audit chain | 200 (409 when broken) |

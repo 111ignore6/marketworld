@@ -142,6 +142,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/control/runs/{run_id}/batch-evaluation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Independently replay terminal batch scores and compare without exposing seeds */
+        get: operations["read_batch_evaluation_control_runs__run_id__batch_evaluation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/control/runs/{run_id}/batch-status": {
         parameters: {
             query?: never;
@@ -214,6 +231,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** BatchEvaluation */
+        BatchEvaluation: {
+            /** Case Comparisons */
+            case_comparisons: components["schemas"]["CaseComparison"][];
+            /** Control State */
+            control_state: string;
+            /** Failed Trials */
+            failed_trials: number;
+            /** Independently Replayed Trials */
+            independently_replayed_trials: number;
+            /** Interrupted Trials */
+            interrupted_trials: number;
+            /** Metric Version */
+            metric_version: string;
+            /** Plan Fingerprint */
+            plan_fingerprint: string;
+            /** Planned Trials */
+            planned_trials: number;
+            /** Run Id */
+            run_id: string;
+            /** Scored Trials */
+            scored_trials: number;
+            /** Summaries */
+            summaries: components["schemas"]["EntrantSummary"][];
+            /** Timeout Trials */
+            timeout_trials: number;
+            /** Unscored Trials */
+            unscored_trials: number;
+        };
         /** BatchProgress */
         BatchProgress: {
             /** Batch State */
@@ -248,6 +294,21 @@ export interface components {
             /** Trial */
             trial: number;
         };
+        /** CaseComparison */
+        CaseComparison: {
+            /** Case Id */
+            case_id: string;
+            /** Coverage */
+            coverage: components["schemas"]["EntrantCoverage"][];
+            /** Dimensions */
+            dimensions: components["schemas"]["DimensionComparison"][];
+            /** Planned Seeds */
+            planned_seeds: number;
+            /** Ranking Eligible */
+            ranking_eligible: boolean;
+            /** Ranking Policy */
+            ranking_policy: string;
+        };
         /**
          * CreateBatchRequest
          * @description Register a trusted operator's plan after preflighting its private inputs.
@@ -275,6 +336,47 @@ export interface components {
             request_id: string;
             /** Seed */
             seed?: number | null;
+        };
+        /** DimensionComparison */
+        DimensionComparison: {
+            /** Direction */
+            direction: string;
+            /** Metric Id */
+            metric_id: string;
+            /** Paired Comparisons */
+            paired_comparisons: components["schemas"]["PairedComparison"][];
+            /** Ranking */
+            ranking: components["schemas"]["MetricRank"][];
+            /** Version */
+            version: number;
+        };
+        /** EntrantCoverage */
+        EntrantCoverage: {
+            /** Entrant Id */
+            entrant_id: string;
+            /** Planned */
+            planned: number;
+            /** Scored */
+            scored: number;
+        };
+        /** EntrantSummary */
+        EntrantSummary: {
+            /** Case Id */
+            case_id: string;
+            /** Entrant Id */
+            entrant_id: string;
+            /** Failed Trials */
+            failed_trials: number;
+            /** Metrics */
+            metrics: {
+                [key: string]: components["schemas"]["MetricSummary"];
+            };
+            /** Planned Trials */
+            planned_trials: number;
+            /** Scored Trials */
+            scored_trials: number;
+            /** Unscored Completed Trials */
+            unscored_completed_trials: number;
         };
         /** EvaluationResult */
         EvaluationResult: {
@@ -309,6 +411,53 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** MetricRank */
+        MetricRank: {
+            /** Entrant Id */
+            entrant_id: string;
+            /** Mean */
+            mean: number;
+            /** Rank */
+            rank: number;
+        };
+        /** MetricSummary */
+        MetricSummary: {
+            /** Direction */
+            direction: string;
+            /** Max */
+            max: number | null;
+            /** Mean */
+            mean: number | null;
+            /** Median */
+            median: number | null;
+            /** Min */
+            min: number | null;
+            /** N */
+            n: number;
+            /** Sample Stddev */
+            sample_stddev: number | null;
+        };
+        /** PairedComparison */
+        PairedComparison: {
+            /** Entrant A */
+            entrant_a: string;
+            /** Entrant B */
+            entrant_b: string;
+            /** Mean Advantage A */
+            mean_advantage_a: number | null;
+            /** Median Advantage A */
+            median_advantage_a: number | null;
+            /** Planned Pairs */
+            planned_pairs: number;
+            /** Scored Pairs */
+            scored_pairs: number;
+            /** Ties */
+            ties: number;
+            /** Wins A */
+            wins_a: number;
+            /** Wins B */
+            wins_b: number;
         };
         /**
          * ResourceSample
@@ -755,6 +904,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_batch_evaluation_control_runs__run_id__batch_evaluation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchEvaluation"];
+                };
             };
             /** @description Validation Error */
             422: {
