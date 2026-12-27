@@ -55,3 +55,29 @@ all 720 cohorts and actual fills, and publishes only aggregated safe evidence.
 The native result must complete before attributing five-second wall scheduling
 or throughput to Windows. The 175-arm baseline matrix remains on the original
 six-window policy; do not silently mix cadence versions.
+
+## Operator live market read (frontend integration seam)
+
+For a typed intraday control run, GET
+`/control/runs/{run_id}/economic-market?after_window=0` uses normal operator
+authentication. Poll it with the last observed market window in
+`after_window`; unchanged windows return a null snapshot, while new windows
+return one complete public instrument cohort, current run state, logical
+tick/revision and cadence. The active read is diagnostic: no private account,
+agent command, session credential or hidden world state is included. It reads
+a bounded tail of the appended tape (not a live SQLite scan); an incomplete
+last line is ignored until the next poll. A completed run must open the
+hash-verified retained artifact and end at market window 720. A separate
+economic-evaluation remains the independent score verification endpoint.
+
+A real Linux operator launch of the continuous 12/50 mode produced three
+separately observed market windows 1/2/3, ticks 121/122/123, revisions
+12587/12691/12794, twelve actual quotes each; the first-to-third observation
+elapsed more than nine real seconds. The operator cancelled the worker after
+these live observations; registry retained cancelled and there was no
+completed score report. The test also exposed and fixes a transient workspace
+sampler race: a temporary SQLite child directory can disappear between
+enumeration and scanning. Only a missing queued child is ignored; a missing
+workspace root or other I/O error still fails. The local isolated installed
+wheel regression passed all four live/authorization/artifact/resource tests.
+This is not a completed full intraday real-time contest or native Windows test.

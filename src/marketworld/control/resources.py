@@ -240,7 +240,15 @@ def workspace_size(root: Path) -> int:
     pending = [root]
     while pending:
         directory = pending.pop()
-        with os.scandir(directory) as entries:
+        try:
+            scan = os.scandir(directory)
+        except FileNotFoundError:
+            # A worker may remove its short-lived subdirectory between the
+            # parent enumeration and this scan. A vanished root still fails.
+            if directory == root:
+                raise
+            continue
+        with scan as entries:
             for entry in entries:
                 if directory == root and entry.name == LOCK_NAME:
                     continue

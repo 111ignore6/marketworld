@@ -595,6 +595,7 @@ def run_economic_trial(
                             payload = _canonical(tape_row) + b"\n"
                             quote_digest.update(payload)
                             market_tape.write(payload.decode("utf-8"))
+                            market_tape.flush()
                         window_evidence: dict[str, Any] = {
                             "round": number,
                             "public_window_sha256": sha256(_canonical(asdict(public))).hexdigest(),

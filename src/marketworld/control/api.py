@@ -37,6 +37,7 @@ from marketworld.control.batches import (
 )
 from marketworld.control.economics import (
     EconomicSettings,
+    economic_market,
     economic_session,
     evaluate_economic,
     register_economic,
@@ -292,6 +293,19 @@ def build_control_router(
         response.headers["Cache-Control"] = "no-store"
         try:
             return economic_session(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/economic-market", summary="Read latest complete public market quote cohort",
+    )
+    def get_economic_market(
+        run_id: str, response: Response,
+        after_window: Annotated[int, Query(ge=0, le=720)] = 0,
+    ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return economic_market(registry, run_id, after_window)
         except ControlError as exc:
             raise _translate(exc) from exc
 

@@ -1,0 +1,19 @@
+name: Windows live operator intraday quote acceptance
+on:
+  push:
+    branches: ["experiment/intraday-operator-market-feed"]
+permissions:
+  contents: read
+jobs:
+  poll-live-market:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Actual live typed worker, quote polling and cancellation
+        run: python -m pytest -q tests/test_control_intraday_market.py

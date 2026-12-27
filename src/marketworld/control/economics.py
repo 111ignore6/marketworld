@@ -21,6 +21,7 @@ from marketworld.scenarios.financial_statements import (
     FinancialStatementProjector,
     statement_release_bytes,
 )
+from marketworld.scenarios.intraday_audit import MAX_TAPE_ROW
 from marketworld.scenarios.pacing import TimingMode, TrialTiming
 from marketworld.scenarios.traded_history import HistoryMode
 from marketworld.storage.sqlite import StorageError
@@ -197,6 +198,130 @@ def economic_session(registry: RunRegistry, run_id: str) -> dict[str, Any]:
         return session
     except (ArtifactError, ValueError, OSError, KeyError, TypeError) as exc:
         raise InvalidRequest("HTTP entrant session not ready") from exc
+
+
+class LiveQuote(BaseModel):
+    """Public instrument state only; reject additional or private fields."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    instrument_id: str
+    name: str
+    revision: int
+    best_bid: list[int] | None
+    best_ask: list[int] | None
+    last_price_ticks: int | None
+    open_price_ticks: int | None
+    high_price_ticks: int | None
+    low_price_ticks: int | None
+    cumulative_volume: int
+    cumulative_turnover_minor: int
+    last_trade_tick: int | None
+    trading_halted: bool
+    halt_reason: str | None
+
+    @model_validator(mode="after")
+    def validate_quote(self) -> LiveQuote:
+        if not self.instrument_id or len(self.instrument_id) > 128 or len(self.name) > 128:
+            raise ValueError("invalid quote identity")
+        for levels in (self.best_bid, self.best_ask):
+            if levels is not None and (len(levels) != 2 or any(
+                not 0 < value < 2**63 for value in levels
+            )):
+                raise ValueError("invalid top of book")
+        for ticks in (
+            self.last_price_ticks, self.open_price_ticks, self.high_price_ticks,
+            self.low_price_ticks,
+        ):
+            if ticks is not None and not 0 < ticks < 2**63:
+                raise ValueError("invalid quoted price")
+        if (
+            not 0 <= self.revision < 2**63
+            or not 0 <= self.cumulative_volume < 2**63
+            or not 0 <= self.cumulative_turnover_minor < 2**63
+            or (self.last_trade_tick is not None and self.last_trade_tick < 0)
+        ):
+            raise ValueError("invalid quoted counters")
+        return self
+
+
+class LiveMarketWindow(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    market_window: Annotated[int, Field(ge=1, le=720)]
+    logical_tick: Annotated[int, Field(ge=1, le=840)]
+    market_revision: Annotated[int, Field(ge=0)]
+    quotes: Annotated[list[LiveQuote], Field(min_length=5, max_length=20)]
+
+
+def economic_market(
+    registry: RunRegistry, run_id: str, after_window: int = 0,
+) -> dict[str, Any]:
+    """Read the latest complete public cohort without scanning live history or DB.
+
+    Unfinished or failed runs expose diagnostic quotes, never certified scores.
+    A completed run must open a hash-verified artifact. The bounded reader can
+    return an earlier complete row while a writer is publishing the next one.
+    """
+    record = registry.get(run_id)
+    settings = settings_for(record)
+    if settings.timing_mode != "paced-intraday":
+        raise InvalidRequest("live market tape requires intraday cadence")
+    if type(after_window) is not int or not 0 <= after_window <= 720:
+        raise InvalidRequest("market cursor outside formal cadence")
+    result: dict[str, Any] = {
+        "run_id": record.run_id, "run_state": record.state.value,
+        "market_windows": 720, "decision_windows": 180,
+        "market_period_seconds": 5, "latest_window": 0,
+        "verified_completed_artifact": False, "snapshot": None,
+    }
+    try:
+        root = registry.runs_dir.resolve() / record.run_id
+        parent = root / "world"
+        tape = parent / "public-market-tape.jsonl"
+        if parent.is_symlink() or tape.is_symlink() or tape.resolve().parent != parent:
+            raise ValueError("invalid market tape location")
+        if record.state is RunState.COMPLETED:
+            tape = ArtifactManager(registry).open_artifact(run_id, "world/public-market-tape.jsonl")
+            result["verified_completed_artifact"] = True
+        elif not tape.exists():
+            return result
+        with tape.open("rb") as stream:
+            stream.seek(0, 2)
+            size = stream.tell()
+            # Last complete newline plus one preceding full row can fit in
+            # this fixed bound, even if the newest row is only partly written.
+            start = max(0, size - (2 * MAX_TAPE_ROW + 2))
+            stream.seek(start)
+            tail = stream.read(size - start)
+        ending = tail.rfind(b"\n")
+        if ending < 0:
+            if size > MAX_TAPE_ROW:
+                raise ValueError("oversized partial tape row")
+            return result
+        beginning = tail.rfind(b"\n", 0, ending)
+        if beginning < 0 and start:
+            raise ValueError("oversized complete tape row")
+        line = tail[beginning + 1:ending]
+        if not line or len(line) > MAX_TAPE_ROW:
+            raise ValueError("invalid complete tape row size")
+        snapshot = LiveMarketWindow.model_validate_json(line)
+        expected_symbols = {f"F{i+1:02}" for i in range(settings.world_config().firms)}
+        expected_offset = 120 if settings.history_mode == "continuous-v1" else 0
+        if (
+            snapshot.logical_tick != expected_offset + snapshot.market_window
+            or {q.instrument_id for q in snapshot.quotes} != expected_symbols
+            or len(snapshot.quotes) != len(expected_symbols)
+            or any(q.revision != snapshot.market_revision or (
+                q.last_trade_tick is not None and q.last_trade_tick > snapshot.logical_tick
+            ) for q in snapshot.quotes)
+            or record.state is RunState.COMPLETED and snapshot.market_window != 720
+        ):
+            raise ValueError("market cohort does not match the registered run")
+        result["latest_window"] = snapshot.market_window
+        if after_window < snapshot.market_window:
+            result["snapshot"] = snapshot.model_dump(mode="json")
+        return result
+    except (ArtifactError, OSError, ValueError, TypeError) as exc:
+        raise InvalidRequest("public market tape unavailable or invalid") from exc
 
 
 def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
