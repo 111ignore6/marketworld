@@ -18,6 +18,29 @@ jobs:
   focused:
     runs-on: windows-latest
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - suite: willingness
+            test_file: tests/test_bounded_willingness.py
+            keyword: ""
+          - suite: background
+            test_file: tests/test_background_market.py
+            keyword: ""
+          - suite: quote-anchor
+            test_file: tests/test_maker_quote_anchor.py
+            keyword: ""
+          - suite: role-allocation
+            test_file: tests/test_background_role_allocation.py
+            keyword: ""
+          - suite: matrix-admission
+            test_file: tests/test_economic_matrix_dispatch.py
+            keyword: uncommitted_market_research_policy
+          - suite: typed-control
+            test_file: tests/test_control_economic.py
+            keyword: economic_control_dispatch_and_replay_actual_worker
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,15 +48,18 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: python -m pip install ".[dev,storage-next]"
-      - name: Actual thin-book, history and independent replay policy gates
+      - name: Required focused policy and replay gate
         shell: pwsh
+        env:
+          TEST_FILE: ${{ matrix.test_file }}
+          KEYWORD: ${{ matrix.keyword }}
         run: |
-          python -m pytest -q tests/test_bounded_willingness.py tests/test_background_market.py tests/test_maker_quote_anchor.py tests/test_background_role_allocation.py
-          if ($LASTEXITCODE) { throw 'Research policy tests failed' }
-          python -m pytest -q tests/test_economic_matrix_dispatch.py -k uncommitted_market_research_policy
-          if ($LASTEXITCODE) { throw 'Research matrix admission failed' }
-          python -m pytest -q tests/test_control_economic.py -k economic_control_dispatch_and_replay_actual_worker
-          if ($LASTEXITCODE) { throw 'Historical typed-control evidence failed' }
+          if ($env:KEYWORD) {
+            python -m pytest -vv --durations=10 $env:TEST_FILE -k $env:KEYWORD
+          } else {
+            python -m pytest -vv --durations=10 $env:TEST_FILE
+          }
+          if ($LASTEXITCODE) { throw 'Required research policy test shard failed' }
   native-paired:
     needs: focused
     runs-on: windows-latest
