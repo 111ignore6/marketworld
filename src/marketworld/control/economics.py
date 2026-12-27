@@ -7,6 +7,7 @@ import sqlite3
 import sys
 from dataclasses import asdict
 from hashlib import file_digest, sha256
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from urllib.parse import urlsplit
 
@@ -20,8 +21,19 @@ from marketworld.evaluation.liquidation import TerminalLiquidation
 from marketworld.evaluation.metrics import EvaluationResult
 from marketworld.scenarios.economic_world import Scenario, WorldConfig, generate_world
 from marketworld.scenarios.financial_statements import (
+    STATEMENT_VERSION,
     FinancialStatementProjector,
     statement_release_bytes,
+)
+from marketworld.scenarios.network_statements import (
+    NETWORK_STATEMENT_VERSION,
+    NetworkStatementProjector,
+)
+from marketworld.scenarios.network_world import WORLD_MODEL as NETWORK_MODEL
+from marketworld.scenarios.network_world import (
+    NetworkWorld,
+    generate_network_world,
+    verify_network_ledger,
 )
 from marketworld.scenarios.pacing import TimingMode, TrialTiming
 from marketworld.scenarios.traded_history import HistoryMode
@@ -33,6 +45,9 @@ if TYPE_CHECKING:
 ECONOMIC_KIND = "economic-v1"
 MIB = 1024 * 1024
 SESSION_NAME = "operator-session.private.json"
+NETWORK_LEDGER_NAME = "private-network-ledger.jsonl"
+MAX_NETWORK_LEDGER_BYTES = 256 * MIB
+DEFAULT_WORLD_MODEL = "economic-world-v1"
 PROFILES = {
     "phase4": (12, 50, 30), "standard": (20, 100, 30),
     "pressure": (50, 500, 60), "extreme": (100, 1000, 60),
@@ -45,6 +60,9 @@ class EconomicSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     profile: Literal["phase4", "standard", "pressure", "extreme"] = "standard"
     scenario: Scenario = "normal"
+    world_model: Literal["economic-world-v1", "economic-network-accounting-v2"] = (
+        "economic-world-v1"
+    )
     seed: Annotated[int, Field(ge=0, le=2**63 - 1)]
     entrant: Literal["cash", "http"] = "cash"
     background_group_traders: Annotated[int, Field(ge=1, le=64)] = 16
@@ -118,6 +136,26 @@ class EconomicSessionView(BaseModel):
     readiness_timeout_seconds: float | None = None
 
 
+class NetworkAccountingEvaluation(BaseModel):
+    """Recomputed aggregate only, never raw firm rows, seed, or credentials."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    days: int
+    firms: int
+    initial_money_minor: int
+    final_money_minor: int
+    opening_external_cash_minor: int
+    closing_external_cash_minor: int
+    intercompany_paid_minor: int
+    final_paid_minor: int
+    service_paid_minor: int
+    internal_shipped_units: int
+    final_consumed_units: int
+    produced_units: int
+    ledger_sha256: str
+    independent_recovery_verified: Literal[True]
+
+
 class EconomicEvaluationView(BaseModel):
     """Independent score and worker-recorded diagnostic metadata."""
 
@@ -131,15 +169,21 @@ class EconomicEvaluationView(BaseModel):
     report_sha256: str
     worker_reported_storage: dict[str, int | float | None]
     worker_reported_timing: dict[str, Any]
+    world_model: Literal["economic-network-accounting-v2"] | None = None
+    network_accounting: NetworkAccountingEvaluation | None = None
 
 
 def register_economic(
     registry: RunRegistry, *, request_id: str, settings: EconomicSettings,
     label: str | None = None,
 ) -> RunRecord:
+    stored_settings = settings.model_dump(mode="json")
+    if settings.world_model == DEFAULT_WORLD_MODEL:
+        # Preserve historical v1 registration/config identity and idempotency.
+        stored_settings.pop("world_model")
     return registry.create(
         request_id=request_id, label=label, seed=settings.seed,
-        config={"kind": ECONOMIC_KIND, "settings": settings.model_dump(mode="json"),
+        config={"kind": ECONOMIC_KIND, "settings": stored_settings,
                 "result_database": "world/market.sqlite3"},
     )
 
@@ -173,6 +217,8 @@ def economic_worker_spec(record: RunRecord) -> WorkerSpec:
         "--max-wall-seconds", str(budget.wall_seconds), "--max-rss-mib", str(settings.max_rss_mib),
         "--max-workspace-mib", str(settings.max_workspace_mib),
     ]
+    if settings.world_model != DEFAULT_WORLD_MODEL:
+        args += ["--world-model", settings.world_model]
     if settings.decision_timeout_seconds is not None:
         args += ["--decision-timeout", str(settings.decision_timeout_seconds)]
     if settings.public_information_http:
@@ -218,6 +264,34 @@ def economic_session(registry: RunRegistry, run_id: str) -> dict[str, Any]:
         raise InvalidRequest("HTTP entrant session not ready") from exc
 
 
+def _private_network_ledger(registry: RunRegistry, record: RunRecord) -> Path:
+    """Read an exclusively operator-local evidence file, not an artifact endpoint."""
+    run_root = registry.runs_dir.resolve() / record.run_id
+    root = Path(record.workspace)
+    world = run_root / "world"
+    ledger = world / NETWORK_LEDGER_NAME
+    if (
+        root.resolve(strict=True) != run_root or root.is_symlink() or root.is_junction()
+        or world.is_symlink() or world.is_junction() or ledger.is_symlink()
+        or ledger.resolve(strict=True) != ledger or not ledger.is_file()
+        or not 0 < ledger.stat().st_size <= MAX_NETWORK_LEDGER_BYTES
+    ):
+        raise ValueError("invalid operator-private network evidence path or size")
+    return ledger
+
+
+def _ledger_digest(path: Path) -> str:
+    digest = sha256()
+    used = 0
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(MIB), b""):
+            used += len(chunk)
+            if used > MAX_NETWORK_LEDGER_BYTES:
+                raise ValueError("network ledger exceeds evidence budget")
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
     """Replay the typed world; generic full-curve scoring is not substituted."""
     from marketworld.scenarios.economic_trial import _canonical, _replay
@@ -238,7 +312,28 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
         config_path = artifacts.open_artifact(run_id, "world/world-config.json")
         if json.loads(config_path.read_text(encoding="utf-8")) != asdict(settings.world_config()):
             raise ValueError("world configuration differs")
-        world = generate_world(settings.world_config())
+        world = (
+            generate_network_world(settings.world_config())
+            if settings.world_model == NETWORK_MODEL else generate_world(settings.world_config())
+        )
+        network_result = None
+        ledger_path = None
+        if isinstance(world, NetworkWorld):
+            if report.get("world_model") != NETWORK_MODEL:
+                raise ValueError("economic world version differs")
+            ledger_path = _private_network_ledger(registry, record)
+            ledger_hash, world = verify_network_ledger(world, ledger_path)
+            network_result = {
+                **world.summary, "ledger_sha256": ledger_hash,
+                "independent_recovery_verified": True,
+            }
+            if _canonical(report.get("network_accounting")) != _canonical(network_result):
+                raise ValueError("network accounting report differs from independent replay")
+        elif (
+            report.get("world_model", DEFAULT_WORLD_MODEL) != DEFAULT_WORLD_MODEL
+            or "network_accounting" in report
+        ):
+            raise ValueError("incompatible network accounting in v1 result")
         public_digest = sha256(_canonical({
             "history": [asdict(view) for view in world.history],
             "trading": [asdict(view) for view in world.trading],
@@ -271,7 +366,10 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
         ):
             raise ValueError("economic timing or information policy differs")
         if settings.public_statements_http:
-            projector = FinancialStatementProjector(world)
+            projector = (
+                NetworkStatementProjector(world) if isinstance(world, NetworkWorld)
+                else FinancialStatementProjector(world)
+            )
             statement_digest = sha256()
             statement_count = 0
             for public in (*world.history, *world.trading):
@@ -280,7 +378,11 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
                 statement_digest.update(statement_release_bytes(public, statements))
             summary = report["public_information_http"]
             if (
-                summary["published_financial_statements"] != statement_count
+                summary.get("financial_statement_version", STATEMENT_VERSION) != (
+                    NETWORK_STATEMENT_VERSION if isinstance(world, NetworkWorld)
+                    else STATEMENT_VERSION
+                )
+                or summary["published_financial_statements"] != statement_count
                 or summary["financial_statement_release_sha256"] != statement_digest.hexdigest()
             ):
                 raise ValueError("financial statement projection differs")
@@ -306,7 +408,13 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
         with report_path.open("rb") as stream:
             if file_digest(stream, "sha256").hexdigest() != report_hash:
                 raise ValueError("economic report changed during verification")
+        if ledger_path is not None and (
+            network_result is None or _ledger_digest(ledger_path) != network_result["ledger_sha256"]
+        ):
+            raise ValueError("network ledger changed during independent verification")
         return {
+            **({"world_model": NETWORK_MODEL, "network_accounting": network_result}
+               if network_result is not None else {}),
             "run_id": run_id, "state_fingerprint": replay[0],
             "independent_metrics": replay[1], "evaluation_error": replay[2],
             "terminal_liquidation": replay[3],

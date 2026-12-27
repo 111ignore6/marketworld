@@ -396,6 +396,16 @@
               }
             ]
           },
+          "network_accounting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NetworkAccountingEvaluation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "report_sha256": {
             "title": "Report Sha256",
             "type": "string"
@@ -432,6 +442,18 @@
             "additionalProperties": true,
             "title": "Worker Reported Timing",
             "type": "object"
+          },
+          "world_model": {
+            "anyOf": [
+              {
+                "const": "economic-network-accounting-v2",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "World Model"
           }
         },
         "required": [
@@ -644,6 +666,15 @@
               "budgeted"
             ],
             "title": "Timing Mode",
+            "type": "string"
+          },
+          "world_model": {
+            "default": "economic-world-v1",
+            "enum": [
+              "economic-world-v1",
+              "economic-network-accounting-v2"
+            ],
+            "title": "World Model",
             "type": "string"
           }
         },
@@ -1067,6 +1098,87 @@
           "sample_stddev"
         ],
         "title": "MetricSummary",
+        "type": "object"
+      },
+      "NetworkAccountingEvaluation": {
+        "additionalProperties": false,
+        "description": "Recomputed aggregate only, never raw firm rows, seed, or credentials.",
+        "properties": {
+          "closing_external_cash_minor": {
+            "title": "Closing External Cash Minor",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "final_consumed_units": {
+            "title": "Final Consumed Units",
+            "type": "integer"
+          },
+          "final_money_minor": {
+            "title": "Final Money Minor",
+            "type": "integer"
+          },
+          "final_paid_minor": {
+            "title": "Final Paid Minor",
+            "type": "integer"
+          },
+          "firms": {
+            "title": "Firms",
+            "type": "integer"
+          },
+          "independent_recovery_verified": {
+            "const": true,
+            "title": "Independent Recovery Verified",
+            "type": "boolean"
+          },
+          "initial_money_minor": {
+            "title": "Initial Money Minor",
+            "type": "integer"
+          },
+          "intercompany_paid_minor": {
+            "title": "Intercompany Paid Minor",
+            "type": "integer"
+          },
+          "internal_shipped_units": {
+            "title": "Internal Shipped Units",
+            "type": "integer"
+          },
+          "ledger_sha256": {
+            "title": "Ledger Sha256",
+            "type": "string"
+          },
+          "opening_external_cash_minor": {
+            "title": "Opening External Cash Minor",
+            "type": "integer"
+          },
+          "produced_units": {
+            "title": "Produced Units",
+            "type": "integer"
+          },
+          "service_paid_minor": {
+            "title": "Service Paid Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "firms",
+          "initial_money_minor",
+          "final_money_minor",
+          "opening_external_cash_minor",
+          "closing_external_cash_minor",
+          "intercompany_paid_minor",
+          "final_paid_minor",
+          "service_paid_minor",
+          "internal_shipped_units",
+          "final_consumed_units",
+          "produced_units",
+          "ledger_sha256",
+          "independent_recovery_verified"
+        ],
+        "title": "NetworkAccountingEvaluation",
         "type": "object"
       },
       "PairedComparison": {

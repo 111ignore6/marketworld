@@ -1,0 +1,117 @@
+name: Windows opt-in network accounting v2 acceptance
+
+on:
+  push:
+    branches: ["experiment/windows-network-accounting-v2"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build one exact portable candidate
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Source SHA mismatch' }
+          python -m pip install uv
+          if ($LASTEXITCODE) { throw 'Build tool failed' }
+          $archive = Join-Path $env:RUNNER_TEMP 'MarketWorld-network-v2.zip'
+          python tools/build_windows.py --output $archive
+          if ($LASTEXITCODE) { throw 'Portable package build failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mw-network-v2-package-${{ github.sha }}
+          path: ${{ runner.temp }}/MarketWorld-network-v2.zip
+          retention-days: 7
+          if-no-files-found: error
+
+  standard:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mw-network-v2-package-${{ github.sha }}
+          path: ${{ runner.temp }}/network-v2-candidate
+      - name: Real packaged 20 firm / 100 background continuous external statement probe
+        timeout-minutes: 14
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Source SHA mismatch' }
+          $archive = Join-Path $env:RUNNER_TEMP 'network-v2-candidate/MarketWorld-network-v2.zip'
+          $app = Join-Path $env:RUNNER_TEMP 'MarketWorld network v2 app'
+          Expand-Archive -LiteralPath $archive -DestinationPath $app
+          $output = Join-Path $env:RUNNER_TEMP 'network-v2-standard'
+          & "$app/runtime/python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $output --profile standard --world-model economic-network-accounting-v2 --scenario supply_crisis --background-group-traders 64 --history-mode continuous-v1 --liquidity-profile notional-v1 --entrant information-probe
+          $code = $LASTEXITCODE
+          $file = Join-Path $output 'acceptance.json'
+          $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($code) {
+            New-Item -ItemType Directory -Force -Path $output | Out-Null
+            @{status='incomplete'; source_commit=$env:GITHUB_SHA; package_sha256=$digest; exit_code=$code} | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath $file
+            throw 'Standard v2 incomplete; do not treat as passed'
+          }
+          $report = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
+          $report | Add-Member -NotePropertyName source_commit -NotePropertyValue $env:GITHUB_SHA
+          $report | Add-Member -NotePropertyName package_sha256 -NotePropertyValue $digest
+          $report | ConvertTo-Json -Depth 50 | Set-Content -Encoding utf8 -LiteralPath $file
+      - name: Retain safe aggregate only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: network-v2-standard-${{ github.sha }}
+          path: ${{ runner.temp }}/network-v2-standard/acceptance.json
+          if-no-files-found: error
+          retention-days: 7
+
+  typed-operator:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mw-network-v2-package-${{ github.sha }}
+          path: ${{ runner.temp }}/network-v2-candidate
+      - name: Actual typed ControlServer 12 firm / 50 background HTTP entrant
+        timeout-minutes: 17
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Source SHA mismatch' }
+          $archive = Join-Path $env:RUNNER_TEMP 'network-v2-candidate/MarketWorld-network-v2.zip'
+          $app = Join-Path $env:RUNNER_TEMP 'MarketWorld network v2 app'
+          Expand-Archive -LiteralPath $archive -DestinationPath $app
+          $output = Join-Path $env:RUNNER_TEMP 'network-v2-typed'
+          & "$app/runtime/python.exe" -IB -X utf8 tools/test_economic_control_portable.py --app $app --output $output --network-accounting
+          $code = $LASTEXITCODE
+          $file = Join-Path $output 'acceptance.json'
+          $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($code) {
+            New-Item -ItemType Directory -Force -Path $output | Out-Null
+            @{status='incomplete'; source_commit=$env:GITHUB_SHA; package_sha256=$digest; exit_code=$code} | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath $file
+            throw 'Typed v2 incomplete; do not treat as passed'
+          }
+          $report = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
+          $report | Add-Member -NotePropertyName source_commit -NotePropertyValue $env:GITHUB_SHA
+          $report | Add-Member -NotePropertyName package_sha256 -NotePropertyValue $digest
+          $report | ConvertTo-Json -Depth 50 | Set-Content -Encoding utf8 -LiteralPath $file
+      - name: Retain safe aggregate only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: network-v2-typed-${{ github.sha }}
+          path: ${{ runner.temp }}/network-v2-typed/acceptance.json
+          if-no-files-found: error
+          retention-days: 7

@@ -91,6 +91,7 @@ def test_economic_control_dispatch_and_replay_actual_worker(tmp_path: Path) -> N
             result = client.get(f"/control/runs/{run}/economic-evaluation", headers=AUTH)
             assert result.status_code == 200, result.text
             verified = result.json()
+            assert "world_model" not in verified and "network_accounting" not in verified
             assert verified["formal_tick_offset"] == 120
             assert verified["independent_metrics"]["observation_count"] == 182
             assert verified["independent_metrics"]["total_return"] == 0
@@ -116,3 +117,50 @@ def test_economic_control_openapi_declares_typed_private_handoff_and_scores(tmp_
         assert "independent_metrics" in result and "terminal_liquidation" in result
         assert "worker_reported_storage" in result and "worker_reported_timing" in result
         assert result["terminal_liquidation"]["$ref"] == "#/components/schemas/TerminalLiquidation"
+
+
+def test_network_model_explicit_admission_and_private_evidence(tmp_path: Path) -> None:
+    from marketworld.control.economics import NETWORK_MODEL
+
+    with RunRegistry(tmp_path / "registry") as registry:
+        with TestClient(control_app(registry, token=TOKEN)) as client:
+            base = {"request_id": "legacy-wire", "settings": {"seed": 42}}
+            result = client.post("/control/runs/economic", json=base, headers=AUTH)
+            assert result.status_code == 201
+            legacy = registry.get(result.json()["run_id"])
+            assert "world_model" not in legacy.config["settings"]
+            explicit = {"request_id": "legacy-wire", "settings": {
+                "seed": 42, "world_model": "economic-world-v1",
+            }}
+            repeat = client.post("/control/runs/economic", json=explicit, headers=AUTH)
+            assert repeat.status_code == 200 and repeat.json()["run_id"] == legacy.run_id
+            assert "--world-model" not in _worker_spec(None)(legacy).command
+            bad = {"request_id": "bad-model", "settings": {
+                "seed": 42, "world_model": "invented-world-v3",
+            }}
+            assert client.post("/control/runs/economic", json=bad, headers=AUTH).status_code == 422
+            payload = {"request_id": "network-v2", "settings": {
+                "seed": 42, "world_model": NETWORK_MODEL,
+            }}
+            created = client.post("/control/runs/economic", json=payload, headers=AUTH)
+            assert created.status_code == 201
+            run_id = created.json()["run_id"]
+            record = registry.get(run_id)
+            assert record.config["settings"]["world_model"] == NETWORK_MODEL
+            command = _worker_spec(None)(record).command
+            assert command[command.index("--world-model") + 1] == NETWORK_MODEL
+            private = Path(record.workspace) / "world/private-network-ledger.jsonl"
+            private.parent.mkdir()
+            private.write_text('{"private":true}\n', encoding="utf-8")
+            artifact_route = f"/control/runs/{run_id}/artifacts"
+            assert client.get(artifact_route + "/world/private-network-ledger.jsonl",
+                              headers=AUTH).status_code == 404
+            manifest = client.post(artifact_route, headers=AUTH).json()
+            assert not any(row["path"] == "world/private-network-ledger.jsonl"
+                           for row in manifest["artifacts"])
+            assert client.get(f"/control/runs/{run_id}/economic-evaluation",
+                              headers=AUTH).status_code == 400
+            schema = client.get("/openapi.json").json()["components"]["schemas"]
+            assert "world_model" in schema["EconomicSettings"]["properties"]
+            assert "network_accounting" in schema["EconomicEvaluationView"]["properties"]
+            assert "ledger_sha256" in schema["NetworkAccountingEvaluation"]["properties"]

@@ -51,3 +51,17 @@ silently including historical equity samples or misleading the frontend.
 
 This is local operator control, not a remote hosted competition gateway,
 multi-tenant sandbox, or a finalized frontend.
+
+## Explicit network accounting v2
+
+The optional typed `world_model` field selects
+`economic-network-accounting-v2`; omit it for the default v1. The independent
+evaluation response adds an optional `world_model` and safe
+`network_accounting` aggregate only for the explicit v2 setting. It
+regenerates actual settlement and the T+2 v2 statement ledger, verifies the
+retained private ledger bytes and the formal security-exchange score, and
+refuses a different/tampered ledger. The raw private network ledger is not
+listed or downloadable as an ordinary artifact, including through the
+operator API. See [network accounting v2](network-accounting-v2.md) for the
+finite model and its limitations. The v1 request, persisted config and
+evaluation response shape are unchanged.

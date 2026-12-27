@@ -301,6 +301,7 @@ def build_control_router(
 
     @router.get(
         "/{run_id}/economic-evaluation", response_model=EconomicEvaluationView,
+        response_model_exclude_unset=True,
         summary="Independently verify formal economic score",
     )
     def get_economic_evaluation(run_id: str) -> dict[str, Any]:

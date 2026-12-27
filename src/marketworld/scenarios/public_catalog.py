@@ -13,7 +13,15 @@ from threading import RLock
 from typing import Any, Literal
 
 from marketworld.scenarios.economic_world import INDUSTRIES, PublicWindow
-from marketworld.scenarios.financial_statements import PublicFinancialStatement
+from marketworld.scenarios.financial_statements import (
+    STATEMENT_VERSION,
+    PublicFinancialStatement,
+    ReleasedStatement,
+)
+from marketworld.scenarios.network_statements import (
+    NETWORK_STATEMENT_VERSION,
+    PublicNetworkStatement,
+)
 
 RecordKind = Literal[
     "company", "disclosure", "news", "reference", "index", "macro", "traded-bar", "statement",
@@ -47,6 +55,7 @@ class PublicInformationCatalog:
 
     def __init__(
         self, companies: Sequence[PublicCompany], *, continuous_history: bool = False,
+        statement_version: str = STATEMENT_VERSION,
     ) -> None:
         if (
             not 5 <= len(companies) <= 100
@@ -55,6 +64,13 @@ class PublicInformationCatalog:
                    or type(p.shares) is not int or not 0 < p.shares < 2**63 for p in companies)
         ):
             raise ValueError("invalid public company universe")
+        if statement_version not in (STATEMENT_VERSION, NETWORK_STATEMENT_VERSION):
+            raise ValueError("unsupported public financial statement version")
+        self._statement_type = (
+            PublicFinancialStatement if statement_version == STATEMENT_VERSION
+            else PublicNetworkStatement
+        )
+        self._statement_version = statement_version
         self._companies = {p.symbol: p for p in companies}
         self._continuous_history = continuous_history
         self._last: tuple[int, int] | None = None
@@ -72,7 +88,7 @@ class PublicInformationCatalog:
 
     def release(
         self, public: PublicWindow, *, traded_bars: Sequence[TradedBar] = (),
-        statements: Sequence[PublicFinancialStatement] = (),
+        statements: Sequence[ReleasedStatement] = (),
     ) -> int:
         """Publish only a single next released window, atomically.
 
@@ -158,13 +174,21 @@ class PublicInformationCatalog:
                 by_disclosure = {(d.symbol, d.effective_day): d for d in public.disclosures}
                 if (
                     len(statements) != len(by_disclosure)
-                    or any(type(s) is not PublicFinancialStatement for s in statements)
+                    or any(
+                        type(s) is not self._statement_type or s.version != self._statement_version
+                        for s in statements
+                    )
                     or {(s.symbol, s.effective_day) for s in statements} != set(by_disclosure)
                 ):
                     raise ValueError("statements must match current disclosure cohort")
                 for statement in sorted(statements, key=lambda s: (s.symbol, s.effective_day)):
                     disclosure = by_disclosure[(statement.symbol, statement.effective_day)]
                     statement.validate_for(disclosure)
+                    if isinstance(statement, PublicNetworkStatement) and (
+                        statement.production.primary_raw_reserve
+                        != (symbols[statement.symbol].industry in ("materials", "energy"))
+                    ):
+                        raise ValueError("network statement raw reserve class differs")
                     add("statement", statement.public_data(), symbol=statement.symbol)
             news = self._news.copy()
             corrected = self._corrected.copy()
