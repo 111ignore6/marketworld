@@ -1,0 +1,24 @@
+{
+  "all_summary_fields_equal": true,
+  "equal_fields": [
+    "background_fills_on_actions",
+    "background_rejected",
+    "background_submitted",
+    "database_bytes",
+    "independent_metrics",
+    "public_projection_sha256",
+    "recovery_verified",
+    "state_fingerprint",
+    "status",
+    "terminal_liquidation"
+  ],
+  "default_before_commit": "f954e4ad16809e992b684d7beb8bfda09c67987b",
+  "default_after_local_commit": "947f98519d270ddb1a152619deca34ad85993b56",
+  "state_fingerprint": "b4214396a517fc1744a5e25c6cd2a911d1a1ccd4230ca96cae9bb222c871f16d",
+  "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
+  "database_bytes": 1884160,
+  "before_summary_sha256": "8be2e922ae6434f9c7d0278ab106c5bb8ec036c8e03de09dce9c52865535f135",
+  "after_summary_sha256": "8be2e922ae6434f9c7d0278ab106c5bb8ec036c8e03de09dce9c52865535f135",
+  "independent_metrics_equal_digest": "aa15194b7976ffd92ce5d4f08ce75f9e2704dc6cdab5490dfc50088300dfcd45",
+  "terminal_liquidation_equal_digest": "75fd6e80e90be3ea8be91b652d6a22e8802080b360e3e488f2b8a532228f7bd6"
+}

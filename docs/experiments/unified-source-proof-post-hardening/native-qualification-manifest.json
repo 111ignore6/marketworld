@@ -1,0 +1,55 @@
+{
+  "version": "unified-research-native-qualification-v1",
+  "scope": "prospective Windows engineering qualification; research-only no payoff or ranking gate",
+  "world": {
+    "firms": 20,
+    "background_traders": 100,
+    "history_days": 120,
+    "trade_days": 30,
+    "windows_per_day": 6,
+    "formal_market_windows": 180,
+    "decisions": 180
+  },
+  "entrant": {
+    "path": "examples/entrants/economic_baseline.py",
+    "sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
+    "strategy": "buy-hold",
+    "policy_seed": 42
+  },
+  "profiles": {
+    "canonical-normal-v1": {
+      "seed": 42,
+      "scenario": "normal",
+      "severity": null
+    },
+    "canonical-normal-v2": {
+      "seed": 42,
+      "scenario": "normal",
+      "severity": null
+    },
+    "stochastic-v1": {
+      "seed": 42,
+      "scenario": "supply_crisis",
+      "severity": null
+    },
+    "stochastic-v2": {
+      "seed": 43,
+      "scenario": "information_noise",
+      "severity": null
+    },
+    "service-cost-v2": {
+      "seed": 42,
+      "scenario": "normal",
+      "severity": "elevated"
+    }
+  },
+  "focused_suites": {
+    "service-world": 7,
+    "stochastic-joint": 7,
+    "stochastic-schedule": 11,
+    "service-composition": 2,
+    "background-market": 19,
+    "edition-contract": 22,
+    "native-reducer": 9
+  }
+}

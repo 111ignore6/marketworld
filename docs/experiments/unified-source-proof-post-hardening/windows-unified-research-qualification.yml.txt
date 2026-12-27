@@ -1,0 +1,172 @@
+name: Windows unified research edition qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/unified-marketworld-research-v1"]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - suite: service-world
+            test: tests/test_research_service_world.py
+          - suite: stochastic-joint
+            test: tests/test_stochastic_joint_research.py
+          - suite: stochastic-schedule
+            test: tests/test_stochastic_schedule_research.py
+          - suite: service-composition
+            test: tests/test_service_market_composition.py
+          - suite: background-market
+            test: tests/test_background_market.py
+          - suite: edition-contract
+            test: tests/test_research_edition_contract.py
+          - suite: native-reducer
+            test: tests/test_unified_native_qualification.py
+    steps:
+      - name: Prepare independent suite evidence
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'unified-focused') | Out-Null
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Exact focused suite
+        shell: pwsh
+        env:
+          SUITE_TEST: ${{ matrix.test }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'unified-focused'
+          python -m pytest -q $env:SUITE_TEST --junitxml (Join-Path $out 'junit.xml') 2>&1 | Tee-Object -FilePath (Join-Path $out 'test.log')
+          if ($LASTEXITCODE) { throw 'focused research suite failed' }
+      - name: Always retain focused status
+        if: always()
+        shell: pwsh
+        env:
+          SUITE: ${{ matrix.suite }}
+          JOB_STATUS: ${{ job.status }}
+          EXACT_SOURCE: ${{ github.sha }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'unified-focused'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          @{suite=$env:SUITE;status=$env:JOB_STATUS;source=$env:EXACT_SOURCE} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $out 'status.json')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-focused-${{ matrix.suite }}
+          path: ${{ runner.temp }}/unified-focused/
+          if-no-files-found: error
+  profile:
+    needs: focused
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        profile: [canonical-normal-v1, canonical-normal-v2, stochastic-v1, stochastic-v2, service-cost-v2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Exact source and profile gates
+        run: python -m pytest -q tests/test_research_edition_contract.py tests/test_unified_native_qualification.py
+      - name: Actual world, independent valuation, negative evidence
+        shell: pwsh
+        env:
+          PROFILE: ${{ matrix.profile }}
+          EXACT_SOURCE: ${{ github.sha }}
+        run: |
+          $tree = git rev-parse 'HEAD^{tree}'
+          $world = Join-Path $env:RUNNER_TEMP 'unified-private-world'
+          $out = Join-Path $env:RUNNER_TEMP 'unified-public-evidence'
+          $log = Join-Path $env:RUNNER_TEMP 'unified-native.log'
+          python tools/unified_native_qualification.py --source $env:EXACT_SOURCE --tree $tree --profile $env:PROFILE --world $world --evidence $out 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE) { throw 'native profile rejected' }
+      - name: Always preserve public partial/failure evidence
+        if: always()
+        shell: pwsh
+        env:
+          PROFILE: ${{ matrix.profile }}
+          JOB_STATUS: ${{ job.status }}
+          EXACT_SOURCE: ${{ github.sha }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'unified-public-evidence'
+          $log = Join-Path $env:RUNNER_TEMP 'unified-native.log'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          if (Test-Path $log) { Copy-Item $log (Join-Path $out 'native.log') }
+          if (!(Test-Path (Join-Path $out 'arm.json')) -and !(Test-Path (Join-Path $out 'failure.json'))) {
+            @{status='incomplete-or-rejected';profile=$env:PROFILE;source=$env:EXACT_SOURCE;job_status=$env:JOB_STATUS;ranking_eligible=$false;score_eligible=$false;native_research_completed=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $out 'failure.json')
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-arm-${{ matrix.profile }}
+          path: ${{ runner.temp }}/unified-public-evidence/
+          if-no-files-found: error
+  qualified:
+    if: always()
+    needs: [focused, profile]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: unified-arm-*
+          path: ${{ runner.temp }}/unified-native-arm-evidence
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: unified-focused-*
+          path: ${{ runner.temp }}/unified-focused-shard-evidence
+      - name: Always require five exact native arms
+        shell: pwsh
+        env:
+          EXACT_SOURCE: ${{ github.sha }}
+          FOCUSED_RESULT: ${{ needs.focused.result }}
+          PROFILE_RESULT: ${{ needs.profile.result }}
+        run: |
+          $tree = git rev-parse 'HEAD^{tree}'
+          $in = Join-Path $env:RUNNER_TEMP 'unified-native-arm-evidence'
+          $focused = Join-Path $env:RUNNER_TEMP 'unified-focused-shard-evidence'
+          $out = Join-Path $env:RUNNER_TEMP 'unified-qualified/result.json'
+          $log = Join-Path $env:RUNNER_TEMP 'unified-aggregate.log'
+          python tools/unified_native_qualification.py --source $env:EXACT_SOURCE --tree $tree --aggregate $in --focused-evidence $focused --evidence $out --focused-result $env:FOCUSED_RESULT --profile-result $env:PROFILE_RESULT 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE) { throw 'unified native qualification rejected' }
+      - name: Always preserve aggregate status
+        if: always()
+        shell: pwsh
+        env:
+          EXACT_SOURCE: ${{ github.sha }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'unified-qualified'
+          $log = Join-Path $env:RUNNER_TEMP 'unified-aggregate.log'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          if (Test-Path $log) { Copy-Item $log (Join-Path $out 'aggregate.log') }
+          if (!(Test-Path (Join-Path $out 'result.json')) -and !(Test-Path (Join-Path $out 'failure.json'))) {
+            @{status='incomplete-or-rejected';source=$env:EXACT_SOURCE;job_status=$env:JOB_STATUS;ranking_eligible=$false;score_eligible=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $out 'failure.json')
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-native-qualification
+          path: ${{ runner.temp }}/unified-qualified/
+          if-no-files-found: error

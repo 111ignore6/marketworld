@@ -1,0 +1,34 @@
+import json,sys
+from pathlib import Path
+from marketworld.scenarios.research_edition_contract import resolve_profile
+from marketworld.scenarios.run_unified_research import run_unified_research
+from marketworld.scenarios.unified_research_profiles import profile_version_proof
+from marketworld.evaluation.unified_research_scoring import unified_artifact_commitment,verify_unified_edition
+sys.path.insert(0,str(Path("tools").resolve()))
+from unified_native_qualification import negative_checks
+# Frozen profiles match prospective engineering manifest.
+m=json.loads(Path("tools/unified_research_native_manifest.json").read_text())
+name=sys.argv[1]
+p=resolve_profile(name,**m["profiles"][name])
+out=Path("source-evidence/post-hardening")/name
+cmd=[sys.executable,str(Path(m["entrant"]["path"]).resolve()),"--strategy",m["entrant"]["strategy"],"--policy-seed",str(m["entrant"]["policy_seed"])]
+r=run_unified_research(p,out,cmd)
+frozen=unified_artifact_commitment(out,p.profile)
+proof=verify_unified_edition(out,p,frozen,version_proof=profile_version_proof(p))
+neg=negative_checks(out,p)
+assert unified_artifact_commitment(out,p.profile)==frozen
+# Retain independent private proof locally; public archive will use aggregate-only.
+(out.parent/(name+"-verified.json")).write_text(json.dumps(proof,indent=2))
+summary={
+ "profile":name,"seed":p.seed,"scenario":p.scenario,"severity":p.severity,
+ "status":r["status"],"score_eligible":r["score_eligible"],"ranking_eligible":r["ranking_eligible"],
+ "state_fingerprint":r["state_fingerprint"],"recovery_verified":r["recovery_verified"],
+ "history_days":120,"decision_windows":r["decision_windows"],"database_bytes":r["database_bytes"],
+ "background_fills":r["background_fills_on_actions"],"entrant_fills":r["entrant_fills_on_actions"],
+ "research_period_count":r["research_metrics"]["period_count"],
+ "world_model":r["world_model"],"plan_sha":p.commitment,"artifact_commitment":frozen,
+ "proof_provenance":proof["provenance"],"negative_checks":neg,
+ "official_report_present":(out/"report.json").exists(),
+}
+(out.parent/(name+"-summary.json")).write_text(json.dumps(summary,indent=2))
+print(json.dumps(summary),flush=True)

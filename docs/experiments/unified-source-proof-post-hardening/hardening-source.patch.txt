@@ -1,0 +1,790 @@
+diff --git a/.github/workflows/windows-unified-research-qualification.yml b/.github/workflows/windows-unified-research-qualification.yml
+index ed5fb6c3..bce9b0d6 100644
+--- a/.github/workflows/windows-unified-research-qualification.yml
++++ b/.github/workflows/windows-unified-research-qualification.yml
+@@ -9,15 +9,60 @@ jobs:
+   focused:
+     runs-on: windows-latest
+     timeout-minutes: 12
++    strategy:
++      fail-fast: false
++      max-parallel: 4
++      matrix:
++        include:
++          - suite: service-world
++            test: tests/test_research_service_world.py
++          - suite: stochastic-joint
++            test: tests/test_stochastic_joint_research.py
++          - suite: stochastic-schedule
++            test: tests/test_stochastic_schedule_research.py
++          - suite: service-composition
++            test: tests/test_service_market_composition.py
++          - suite: background-market
++            test: tests/test_background_market.py
++          - suite: edition-contract
++            test: tests/test_research_edition_contract.py
++          - suite: native-reducer
++            test: tests/test_unified_native_qualification.py
+     steps:
++      - name: Prepare independent suite evidence
++        shell: pwsh
++        run: New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'unified-focused') | Out-Null
+       - uses: actions/checkout@v4
+       - uses: actions/setup-python@v5
+         with:
+           python-version: "3.12"
+           cache: pip
+       - run: python -m pip install ".[dev,storage-next]"
+-      - name: Existing merged scientific policies and new admission gates
+-        run: python -m pytest -q tests/test_research_service_world.py tests/test_stochastic_joint_research.py tests/test_stochastic_schedule_research.py tests/test_service_market_composition.py tests/test_background_market.py tests/test_research_edition_contract.py tests/test_unified_native_qualification.py
++      - name: Exact focused suite
++        shell: pwsh
++        env:
++          SUITE_TEST: ${{ matrix.test }}
++        run: |
++          $out = Join-Path $env:RUNNER_TEMP 'unified-focused'
++          python -m pytest -q $env:SUITE_TEST --junitxml (Join-Path $out 'junit.xml') 2>&1 | Tee-Object -FilePath (Join-Path $out 'test.log')
++          if ($LASTEXITCODE) { throw 'focused research suite failed' }
++      - name: Always retain focused status
++        if: always()
++        shell: pwsh
++        env:
++          SUITE: ${{ matrix.suite }}
++          JOB_STATUS: ${{ job.status }}
++          EXACT_SOURCE: ${{ github.sha }}
++        run: |
++          $out = Join-Path $env:RUNNER_TEMP 'unified-focused'
++          New-Item -ItemType Directory -Force $out | Out-Null
++          @{suite=$env:SUITE;status=$env:JOB_STATUS;source=$env:EXACT_SOURCE} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $out 'status.json')
++      - uses: actions/upload-artifact@v4
++        if: always()
++        with:
++          name: unified-focused-${{ matrix.suite }}
++          path: ${{ runner.temp }}/unified-focused/
++          if-no-files-found: error
+   profile:
+     needs: focused
+     runs-on: windows-latest
+@@ -45,15 +90,33 @@ jobs:
+           $tree = git rev-parse 'HEAD^{tree}'
+           $world = Join-Path $env:RUNNER_TEMP 'unified-private-world'
+           $out = Join-Path $env:RUNNER_TEMP 'unified-public-evidence'
+-          python tools/unified_native_qualification.py --source $env:EXACT_SOURCE --tree $tree --profile $env:PROFILE --world $world --evidence $out
++          $log = Join-Path $env:RUNNER_TEMP 'unified-native.log'
++          python tools/unified_native_qualification.py --source $env:EXACT_SOURCE --tree $tree --profile $env:PROFILE --world $world --evidence $out 2>&1 | Tee-Object -FilePath $log
+           if ($LASTEXITCODE) { throw 'native profile rejected' }
++      - name: Always preserve public partial/failure evidence
++        if: always()
++        shell: pwsh
++        env:
++          PROFILE: ${{ matrix.profile }}
++          JOB_STATUS: ${{ job.status }}
++          EXACT_SOURCE: ${{ github.sha }}
++        run: |
++          $out = Join-Path $env:RUNNER_TEMP 'unified-public-evidence'
++          $log = Join-Path $env:RUNNER_TEMP 'unified-native.log'
++          New-Item -ItemType Directory -Force $out | Out-Null
++          if (Test-Path $log) { Copy-Item $log (Join-Path $out 'native.log') }
++          if (!(Test-Path (Join-Path $out 'arm.json')) -and !(Test-Path (Join-Path $out 'failure.json'))) {
++            @{status='incomplete-or-rejected';profile=$env:PROFILE;source=$env:EXACT_SOURCE;job_status=$env:JOB_STATUS;ranking_eligible=$false;score_eligible=$false;native_research_completed=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $out 'failure.json')
++          }
+       - uses: actions/upload-artifact@v4
++        if: always()
+         with:
+-          name: unified-${{ matrix.profile }}
++          name: unified-arm-${{ matrix.profile }}
+           path: ${{ runner.temp }}/unified-public-evidence/
+           if-no-files-found: error
+   qualified:
+-    needs: profile
++    if: always()
++    needs: [focused, profile]
+     runs-on: windows-latest
+     timeout-minutes: 10
+     steps:
+@@ -64,20 +127,45 @@ jobs:
+           cache: pip
+       - run: python -m pip install ".[dev,storage-next]"
+       - uses: actions/download-artifact@v4
++        continue-on-error: true
+         with:
+-          pattern: unified-*
++          pattern: unified-arm-*
+           path: ${{ runner.temp }}/unified-native-arm-evidence
+-      - name: All five exact native arms gate
++      - uses: actions/download-artifact@v4
++        continue-on-error: true
++        with:
++          pattern: unified-focused-*
++          path: ${{ runner.temp }}/unified-focused-shard-evidence
++      - name: Always require five exact native arms
+         shell: pwsh
+         env:
+           EXACT_SOURCE: ${{ github.sha }}
++          FOCUSED_RESULT: ${{ needs.focused.result }}
++          PROFILE_RESULT: ${{ needs.profile.result }}
+         run: |
+           $tree = git rev-parse 'HEAD^{tree}'
+           $in = Join-Path $env:RUNNER_TEMP 'unified-native-arm-evidence'
++          $focused = Join-Path $env:RUNNER_TEMP 'unified-focused-shard-evidence'
+           $out = Join-Path $env:RUNNER_TEMP 'unified-qualified/result.json'
+-          python tools/unified_native_qualification.py --source $env:EXACT_SOURCE --tree $tree --aggregate $in --evidence $out
++          $log = Join-Path $env:RUNNER_TEMP 'unified-aggregate.log'
++          python tools/unified_native_qualification.py --source $env:EXACT_SOURCE --tree $tree --aggregate $in --focused-evidence $focused --evidence $out --focused-result $env:FOCUSED_RESULT --profile-result $env:PROFILE_RESULT 2>&1 | Tee-Object -FilePath $log
+           if ($LASTEXITCODE) { throw 'unified native qualification rejected' }
++      - name: Always preserve aggregate status
++        if: always()
++        shell: pwsh
++        env:
++          EXACT_SOURCE: ${{ github.sha }}
++          JOB_STATUS: ${{ job.status }}
++        run: |
++          $out = Join-Path $env:RUNNER_TEMP 'unified-qualified'
++          $log = Join-Path $env:RUNNER_TEMP 'unified-aggregate.log'
++          New-Item -ItemType Directory -Force $out | Out-Null
++          if (Test-Path $log) { Copy-Item $log (Join-Path $out 'aggregate.log') }
++          if (!(Test-Path (Join-Path $out 'result.json')) -and !(Test-Path (Join-Path $out 'failure.json'))) {
++            @{status='incomplete-or-rejected';source=$env:EXACT_SOURCE;job_status=$env:JOB_STATUS;ranking_eligible=$false;score_eligible=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $out 'failure.json')
++          }
+       - uses: actions/upload-artifact@v4
++        if: always()
+         with:
+           name: unified-native-qualification
+           path: ${{ runner.temp }}/unified-qualified/
+diff --git a/src/marketworld/scenarios/research_edition_contract.py b/src/marketworld/scenarios/research_edition_contract.py
+index fd4d7f0d..c4ae5463 100644
+--- a/src/marketworld/scenarios/research_edition_contract.py
++++ b/src/marketworld/scenarios/research_edition_contract.py
+@@ -57,7 +57,13 @@ class ResearchEditionPlan:
+     severity: str | None = None
+ 
+     def __post_init__(self) -> None:
+-        if self.profile not in PROFILES or self.scenario not in SCENARIOS:
++        if (
++            type(self.profile) is not str
++            or type(self.scenario) is not str
++            or (self.severity is not None and type(self.severity) is not str)
++            or self.profile not in PROFILES
++            or self.scenario not in SCENARIOS
++        ):
+             raise ValueError("unsupported research edition profile/scenario")
+         if type(self.seed) is not int or not 0 <= self.seed < 2**256:
+             raise ValueError("invalid seed")
+@@ -147,8 +153,27 @@ def resolve_profile(
+     return ResearchEditionPlan(profile, seed, scenario, severity)
+ 
+ 
++def validate_exact_plan(plan: ResearchEditionPlan) -> None:
++    """Do not accept subclass-overridden policy/identity methods."""
++    if type(plan) is not ResearchEditionPlan:
++        raise ValueError("exact ResearchEditionPlan required")
++    resolved = resolve_profile(
++        plan.profile,
++        seed=plan.seed,
++        scenario=plan.scenario,
++        severity=plan.severity,
++    )
++    if (
++        plan != resolved
++        or plan.identity() != resolved.identity()
++        or plan.commitment != resolved.commitment
++    ):
++        raise ValueError("research edition plan differs from canonical resolution")
++
++
+ def validate_runner_contract(plan: ResearchEditionPlan, runner: Callable[..., Any]) -> None:
+     """Structural check only; never launches or claims native qualification."""
++    validate_exact_plan(plan)
+     required = set(plan.options()) | {"research_edition_plan", "timing"}
+     params = inspect.signature(runner).parameters
+     missing = sorted(required - params.keys())
+@@ -166,7 +191,8 @@ def validate_unified_entry(
+     timing_mode: str,
+ ) -> None:
+     """Run before world directory creation. No extra research knobs allowed."""
+-    if not isinstance(plan, ResearchEditionPlan) or dict(config) != plan.config():
++    validate_exact_plan(plan)
++    if dict(config) != plan.config():
+         raise ValueError("research edition config differs from exact committed profile")
+     if not process_decider or decision_timeout != 30.0 or timing_mode != "fast-forward":
+         raise ValueError("research edition requires independent 30s process and six-window clock")
+@@ -236,6 +262,7 @@ def edition_manifest(
+     market_manifest: Mapping[str, Any],
+     public_digest: str,
+ ) -> dict[str, Any]:
++    validate_exact_plan(plan)
+     package = Path(__file__).resolve().parent.parent
+     return {
+         "edition_plan": plan.identity(),
+@@ -255,6 +282,7 @@ def validate_quarantined_payload(plan: ResearchEditionPlan, report: Mapping[str,
+     Provenance claims still require independent ledger/manifest replay; this
+     does not certify a completed report or trust caller-supplied metrics.
+     """
++    validate_exact_plan(plan)
+     expected = {
+         "status": "research-completed",
+         "research_only": True,
+diff --git a/tests/test_research_edition_contract.py b/tests/test_research_edition_contract.py
+index de7d346f..738632d6 100644
+--- a/tests/test_research_edition_contract.py
++++ b/tests/test_research_edition_contract.py
+@@ -229,3 +229,32 @@ def test_profile_actual_cli_refuses_mixed_scenario_and_service(tmp_path):
+         text=True,
+     )
+     assert p.returncode != 0 and not path.exists()
++
++
++def test_direct_subclass_and_invalid_frozen_plan_rejected_before_launch(tmp_path):
++    from marketworld.scenarios.economic_trial import cash_baseline, run_economic_trial
++    from marketworld.scenarios.economic_world import WorldConfig
++    from marketworld.scenarios.research_edition_contract import ResearchEditionPlan
++    from marketworld.scenarios.run_unified_research import run_unified_research
++
++    class UnapprovedPlan(ResearchEditionPlan):
++        pass
++
++    bad = UnapprovedPlan("canonical-normal-v1", 42, "normal")
++    out = tmp_path / "no-world"
++    with pytest.raises(ValueError, match="exact ResearchEditionPlan"):
++        run_unified_research(bad, out, ["python", "-c", "pass"])
++    with pytest.raises(ValueError, match="exact ResearchEditionPlan"):
++        run_economic_trial(
++            WorldConfig(**bad.config()),
++            out,
++            cash_baseline,
++            research_edition_plan=bad,
++            **bad.options(),
++        )
++    assert not out.exists()
++    invalid = resolve_profile("canonical-normal-v1", seed=42)
++    object.__setattr__(invalid, "severity", "severe")
++    with pytest.raises(ValueError, match="service cost cannot compose"):
++        run_unified_research(invalid, out, ["python", "-c", "pass"])
++    assert not out.exists()
+diff --git a/tests/test_unified_native_qualification.py b/tests/test_unified_native_qualification.py
+index d8b5d044..c98abe4f 100644
+--- a/tests/test_unified_native_qualification.py
++++ b/tests/test_unified_native_qualification.py
+@@ -51,12 +51,31 @@ def fixture_record(profile, inp):
+             "all_artifact_hashes_unchanged": True,
+             "durable_action_count": 1,
+             "complete_tape_trade_count": 1,
++            "complete_sealed_head_sequence": 1,
++            "public_projection_sha256": H,
+             "ordered_actions_and_trades_sha256": H,
+             "complete_sealed_head_sha256": H,
+         },
+         "state_fingerprint": H,
+         "official_report_present": False,
+         "research_report_sha256": H,
++        "resource_summary": {
++            "wall_seconds": 1.0,
++            "window_p95_ms": 1.0,
++            "window_p99_ms": 2.0,
++            "database_bytes": 1,
++            "sampled_peak_rss_bytes": 1,
++            "sampled_peak_workspace_bytes": 1,
++            "resource_sample_count": 1,
++            "formal_counts": {key: 0 for key in mod.RESOURCE_COUNTS},
++        },
++        "valuation_summary": {
++            "marked_return": 0.0,
++            "maximum_drawdown": 0.0,
++            "full_liquidation_return": None,
++            "marked_inventory_executable_fraction": None,
++            "fully_executable": False,
++        },
+     }
+ 
+ 
+@@ -72,18 +91,38 @@ def evidence(tmp_path, monkeypatch):
+         "platform": "Windows",
+         "machine": "AMD64",
+         "pointer_bits": 8 * 8,
++        "python": "3.12.10",
+     }
+     monkeypatch.setattr(mod, "attest", lambda source, tree: inp)
+     for profile in mod.PROFILES:
+         path = tmp_path / profile
+         path.mkdir()
+-        (path / "arm.json").write_text(json.dumps(fixture_record(profile, inp)), encoding="utf8")
++        record = fixture_record(profile, inp)
++        (path / "arm.json").write_text(json.dumps(record), encoding="utf8")
++        (path / "input.json").write_text(
++            json.dumps(
++                {key: record[key] for key in ("input", "profile", "plan", "plan_sha256", "world")}
++            ),
++            encoding="utf8",
++        )
++    focused = tmp_path / "focused"
++    for suite, count in mod.M["focused_suites"].items():
++        path = focused / suite
++        path.mkdir(parents=True)
++        (path / "status.json").write_text(
++            json.dumps({"suite": suite, "status": "success", "source": SRC})
++        )
++        (path / "junit.xml").write_text(
++            f'<testsuites><testsuite tests="{count}" errors="0" failures="0" '
++            'skipped="0"/></testsuites>'
++        )
++        (path / "test.log").write_text("passed")
+     return tmp_path
+ 
+ 
+ def test_complete_exact_five_profiles(evidence):
+     out = evidence / "aggregate.json"
+-    mod.aggregate(SRC, TREE, evidence, out)
++    mod.aggregate(SRC, TREE, evidence, out, evidence / "focused")
+     assert json.loads(out.read_text())["status"] == "native-engineering-qualified-research-only"
+ 
+ 
+@@ -104,10 +143,43 @@ def test_malformed_arm_fails(evidence, field, value, reason):
+     r[field] = value
+     path.write_text(json.dumps(r), encoding="utf8")
+     with pytest.raises(ValueError, match=reason):
+-        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json")
++        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json", evidence / "focused")
+ 
+ 
+ def test_missing_profile_fails(evidence):
+     (evidence / "service-cost-v2" / "arm.json").unlink()
+     with pytest.raises(ValueError, match="missing"):
+-        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json")
++        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json", evidence / "focused")
++
++
++def test_input_identity_resource_and_failure_denials(evidence):
++    path = evidence / "service-cost-v2"
++    inp = path / "input.json"
++    original = inp.read_text()
++    changed = json.loads(original)
++    changed["plan_sha256"] = "bad"
++    inp.write_text(json.dumps(changed))
++    with pytest.raises(ValueError, match="separate input"):
++        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json", evidence / "focused")
++    inp.write_text(original)
++    arm = path / "arm.json"
++    original_arm = arm.read_text()
++    changed = json.loads(original_arm)
++    changed["resource_summary"]["wall_seconds"] = float("nan")
++    arm.write_text(json.dumps(changed))
++    with pytest.raises(ValueError, match="finite"):
++        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json", evidence / "focused")
++    arm.write_text(original_arm)
++    changed = json.loads(original_arm)
++    changed["valuation_summary"]["full_liquidation_return"] = 0.0
++    arm.write_text(json.dumps(changed))
++    with pytest.raises(ValueError, match="liquidation return"):
++        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json", evidence / "focused")
++    arm.write_text(original_arm)
++    (path / "failure.json").write_text("{}")
++    with pytest.raises(ValueError, match="failure/partial"):
++        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json", evidence / "focused")
++    (path / "failure.json").unlink()
++    (evidence / "focused" / "service-world" / "junit.xml").unlink()
++    with pytest.raises(ValueError, match="focused shard raw evidence"):
++        mod.aggregate(SRC, TREE, evidence, evidence / "aggregate.json", evidence / "focused")
+diff --git a/tools/unified_native_qualification.py b/tools/unified_native_qualification.py
+index 4e37e638..2468691e 100644
+--- a/tools/unified_native_qualification.py
++++ b/tools/unified_native_qualification.py
+@@ -6,11 +6,13 @@ import argparse
+ import hashlib
+ import importlib
+ import json
++import math
+ import platform
+ import shutil
+ import struct
+ import subprocess
+ import sys
++import xml.etree.ElementTree as ET
+ from pathlib import Path
+ from tempfile import TemporaryDirectory
+ from typing import Any
+@@ -182,9 +184,153 @@ def negative_checks(root: Path, plan: ResearchEditionPlan) -> dict[str, str]:
+     return result
+ 
+ 
++RESOURCE_COUNTS = (
++    "background_submitted",
++    "background_accepted",
++    "background_rejected",
++    "background_cancelled",
++    "background_cancelled_accepted",
++    "background_fills_on_actions",
++    "entrant_actions",
++    "entrant_accepted",
++    "entrant_fills_on_actions",
++)
++
++
++def finite_number(value: object, *, nullable: bool = False) -> bool:
++    return (nullable and value is None) or (
++        type(value) in (int, float) and math.isfinite(value)  # type: ignore[arg-type]
++    )
++
++
++def valid_count(value: object) -> bool:
++    return type(value) is int and value >= 0
++
++
++def validate_resource_summary(resource: dict[str, Any], valuation: dict[str, Any]) -> None:
++    require(
++        set(resource)
++        == {
++            "wall_seconds",
++            "window_p95_ms",
++            "window_p99_ms",
++            "database_bytes",
++            "sampled_peak_rss_bytes",
++            "sampled_peak_workspace_bytes",
++            "resource_sample_count",
++            "formal_counts",
++        },
++        "resource summary incomplete",
++    )
++    nums = ("wall_seconds", "window_p95_ms", "window_p99_ms")
++    require(
++        all(finite_number(resource.get(k)) and resource[k] > 0 for k in nums)
++        and resource["window_p99_ms"] >= resource["window_p95_ms"],
++        "invalid finite wall/window timings",
++    )
++    require(
++        all(
++            valid_count(resource.get(k)) and resource[k] > 0
++            for k in (
++                "database_bytes",
++                "sampled_peak_rss_bytes",
++                "sampled_peak_workspace_bytes",
++                "resource_sample_count",
++            )
++        ),
++        "invalid sampled resource counts",
++    )
++    counts = resource["formal_counts"]
++    require(
++        isinstance(counts, dict)
++        and set(counts) == set(RESOURCE_COUNTS)
++        and all(valid_count(v) for v in counts.values()),
++        "invalid formal action/fill counts",
++    )
++    require(
++        counts["background_accepted"]
++        + counts["background_cancelled_accepted"]
++        + counts["background_rejected"]
++        == counts["background_submitted"] + counts["background_cancelled"],
++        "background count reconciliation differs",
++    )
++    require(
++        set(valuation)
++        == {
++            "marked_return",
++            "maximum_drawdown",
++            "full_liquidation_return",
++            "marked_inventory_executable_fraction",
++            "fully_executable",
++        },
++        "valuation summary incomplete",
++    )
++    require(
++        finite_number(valuation["marked_return"])
++        and finite_number(valuation["maximum_drawdown"])
++        and 0 <= valuation["maximum_drawdown"] <= 1,
++        "invalid finite research marked metrics",
++    )
++    coverage = valuation["marked_inventory_executable_fraction"]
++    require(
++        finite_number(coverage, nullable=True) and (coverage is None or 0 <= coverage <= 1),
++        "invalid liquidation coverage",
++    )
++    full = valuation["full_liquidation_return"]
++    fully = valuation["fully_executable"]
++    require(
++        type(fully) is bool
++        and finite_number(full, nullable=True)
++        and ((full is not None) == fully),
++        "invalid liquidation return/feasibility",
++    )
++
++
++def resource_and_valuation(
++    report: dict[str, Any], proof: dict[str, Any]
++) -> tuple[dict[str, Any], dict[str, Any]]:
++    samples = report["resource_samples"]
++    resource = {
++        k: report[k]
++        for k in (
++            "wall_seconds",
++            "window_p95_ms",
++            "window_p99_ms",
++            "database_bytes",
++        )
++    }
++    for k in ("sampled_peak_rss_bytes", "sampled_peak_workspace_bytes"):
++        values = [v[k] for v in samples.values() if valid_count(v.get(k))]
++        require(bool(values), "missing sampled resources")
++        resource[k] = max(values)
++    resource["resource_sample_count"] = sum(v.get("resource_samples", 0) for v in samples.values())
++    resource["formal_counts"] = {k: report[k] for k in RESOURCE_COUNTS}
++    research = proof["research_report"]
++    mark = research["marked_curve_diagnostic"]
++    terminal = research["terminal_execution"]
++    valuation = {
++        "marked_return": mark["total_return"],
++        "maximum_drawdown": mark["maximum_drawdown"],
++        "full_liquidation_return": terminal["full_liquidation_return"],
++        "marked_inventory_executable_fraction": terminal["marked_inventory_executable_fraction"],
++        "fully_executable": terminal["fully_executable"],
++    }
++    validate_resource_summary(resource, valuation)
++    return resource, valuation
++
++
+ def produce(source: str, tree: str, profile: str, out: Path, evidence: Path) -> None:
++    evidence.mkdir(parents=True, exist_ok=False)
+     inp = attest(source, tree)
+     plan = plan_for(profile)
++    separate_input = {
++        "input": inp,
++        "profile": profile,
++        "plan": plan.identity(),
++        "plan_sha256": plan.commitment,
++        "world": M["world"],
++    }
++    (evidence / "input.json").write_bytes(canonical(separate_input) + b"\n")
+     cmd = [
+         sys.executable,
+         str(REPO / M["entrant"]["path"]),
+@@ -211,6 +357,7 @@ def produce(source: str, tree: str, profile: str, out: Path, evidence: Path) ->
+         and metrics["period_count"] == 180,
+         "unqualified research result",
+     )
++    resource, valuation = resource_and_valuation(report, proof)
+     result = {
+         "qualification_schema": "unified-research-native-arm-v1",
+         "input": inp,
+@@ -229,19 +376,73 @@ def produce(source: str, tree: str, profile: str, out: Path, evidence: Path) ->
+         "state_fingerprint": report["state_fingerprint"],
+         "official_report_present": False,
+         "research_report_sha256": frozen["research-report.json"],
++        "resource_summary": resource,
++        "valuation_summary": valuation,
+     }
+-    evidence.mkdir(parents=True, exist_ok=False)
+     (evidence / "arm.json").write_bytes(canonical(result) + b"\n")
+ 
+ 
+-def aggregate(source: str, tree: str, directory: Path, output: Path) -> None:
++def verify_focused_shards(directory: Path, source: str) -> dict[str, Any]:
++    """Require every preregistered independent suite's successful exact JUnit."""
++    rows = {}
++    expected = M["focused_suites"]
++    for p in directory.rglob("status.json"):
++        status = json.loads(p.read_text(encoding="utf-8-sig"))
++        suite = status.get("suite")
++        require(suite in expected and suite not in rows, "unknown/duplicate focused suite")
++        require(
++            status.get("source") == source and status.get("status") == "success",
++            "focused shard did not complete on exact source",
++        )
++        junit = p.parent / "junit.xml"
++        log = p.parent / "test.log"
++        require(
++            junit.is_file() and log.is_file() and log.stat().st_size > 0,
++            "focused shard raw evidence missing",
++        )
++        xml = ET.fromstring(junit.read_bytes())
++        suites = [xml] if xml.tag == "testsuite" else list(xml.findall("testsuite"))
++        require(bool(suites), "focused JUnit missing suites")
++        totals = {
++            k: sum(int(x.attrib[k]) for x in suites)
++            for k in (
++                "tests",
++                "failures",
++                "errors",
++                "skipped",
++            )
++        }
++        require(
++            totals == {"tests": expected[suite], "failures": 0, "errors": 0, "skipped": 0},
++            "focused shard JUnit counts differ",
++        )
++        rows[suite] = {
++            **totals,
++            "junit_sha256": digest(junit.read_bytes()),
++            "log_sha256": digest(log.read_bytes()),
++        }
++    require(set(rows) == set(expected), "focused suite evidence incomplete")
++    return rows
++
++
++def aggregate(source: str, tree: str, directory: Path, output: Path, focused_dir: Path) -> None:
+     inp = attest(source, tree)
++    focused = verify_focused_shards(focused_dir, source)
++    require(
++        not list(directory.rglob("failure.json")), "native arm emitted failure/partial evidence"
++    )
+     rows = {}
+     for path in directory.rglob("arm.json"):
+         r = json.loads(path.read_text(encoding="utf-8"))
+         profile = r.get("profile")
+         require(profile in PROFILES and profile not in rows, "unknown or duplicate native arm")
+         plan = plan_for(profile)
++        separate = json.loads((path.parent / "input.json").read_text(encoding="utf-8"))
++        expected_input = {k: r[k] for k in ("input", "profile", "plan", "plan_sha256", "world")}
++        require(
++            separate == expected_input, "separate input.json does not match arm provenance/plan"
++        )
++        validate_resource_summary(r["resource_summary"], r["valuation_summary"])
+         # Different Windows runners can use slightly different Python patch versions;
+         # all checkout/module/manifest/input facts must be exact.
+         comparable = (
+@@ -253,6 +454,7 @@ def aggregate(source: str, tree: str, directory: Path, output: Path) -> None:
+             "entrant_sha256",
+             "platform",
+             "pointer_bits",
++            "python",
+         )
+         require(all(r["input"].get(k) == inp[k] for k in comparable), "arm source differs")
+         require(r["input"]["machine"].lower() in ("amd64", "x86_64"), "arm architecture differs")
+@@ -289,7 +491,10 @@ def aggregate(source: str, tree: str, directory: Path, output: Path) -> None:
+             and tape["all_artifact_hashes_unchanged"] is True
+             and type(tape["durable_action_count"]) is int
+             and tape["durable_action_count"] > 0
+-            and type(tape["complete_tape_trade_count"]) is int
++            and valid_count(tape["complete_tape_trade_count"])
++            and valid_count(tape["complete_sealed_head_sequence"])
++            and tape["complete_sealed_head_sequence"] >= tape["durable_action_count"]
++            and sha(tape["public_projection_sha256"])
+             and sha(tape["ordered_actions_and_trades_sha256"])
+             and sha(tape["complete_sealed_head_sha256"]),
+             "actual sealed tape proof missing",
+@@ -310,6 +515,7 @@ def aggregate(source: str, tree: str, directory: Path, output: Path) -> None:
+                 "source": source,
+                 "tree": tree,
+                 "profiles": rows,
++                "focused_suites": focused,
+                 "ranking_eligible": False,
+                 "score_eligible": False,
+             }
+@@ -326,13 +532,46 @@ def main() -> None:
+     p.add_argument("--world", type=Path)
+     p.add_argument("--evidence", type=Path, required=True)
+     p.add_argument("--aggregate", type=Path, help="directory of all native arm artifacts")
++    p.add_argument("--focused-evidence", type=Path, help="directory of all focused shard artifacts")
++    p.add_argument("--focused-result", choices=("success", "failure", "cancelled", "skipped"))
++    p.add_argument("--profile-result", choices=("success", "failure", "cancelled", "skipped"))
+     a = p.parse_args()
+-    if a.aggregate is not None:
+-        aggregate(a.source, a.tree, a.aggregate, a.evidence)
+-    elif a.profile is not None and a.world is not None:
+-        produce(a.source, a.tree, a.profile, a.world, a.evidence)
+-    else:
+-        p.error("profile and world required for native production")
++    try:
++        if a.aggregate is not None:
++            require(
++                a.focused_result == "success" and a.profile_result == "success",
++                "required focused/profile native jobs not all successful",
++            )
++            require(a.focused_evidence is not None, "required focused shard artifacts missing")
++            aggregate(a.source, a.tree, a.aggregate, a.evidence, a.focused_evidence)
++        elif a.profile is not None and a.world is not None:
++            produce(a.source, a.tree, a.profile, a.world, a.evidence)
++        else:
++            p.error("profile and world required for native production")
++    except BaseException as exc:
++        target = a.evidence.parent if a.aggregate is not None else a.evidence
++        target.mkdir(parents=True, exist_ok=True)
++        # The traceback remains in stdout/stderr. Archive bounded public error
++        # class/message and never include raw account/report/ledger files.
++        (target / "failure.json").write_bytes(
++            canonical(
++                {
++                    "status": "incomplete-or-rejected",
++                    "profile": a.profile,
++                    "source": a.source,
++                    "tree": a.tree,
++                    "error_type": type(exc).__name__,
++                    "message": str(exc)[:500],
++                    "native_research_completed": False,
++                    "ranking_eligible": False,
++                    "score_eligible": False,
++                    "focused_result": a.focused_result,
++                    "profile_result": a.profile_result,
++                }
++            )
++            + b"\n"
++        )
++        raise
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tools/unified_research_native_manifest.json b/tools/unified_research_native_manifest.json
+index 84614200..17455b9f 100644
+--- a/tools/unified_research_native_manifest.json
++++ b/tools/unified_research_native_manifest.json
+@@ -1,13 +1,55 @@
+ {
+   "version": "unified-research-native-qualification-v1",
+   "scope": "prospective Windows engineering qualification; research-only no payoff or ranking gate",
+-  "world": {"firms":20,"background_traders":100,"history_days":120,"trade_days":30,"windows_per_day":6,"formal_market_windows":180,"decisions":180},
+-  "entrant": {"path":"examples/entrants/economic_baseline.py","sha256":"32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74","strategy":"buy-hold","policy_seed":42},
++  "world": {
++    "firms": 20,
++    "background_traders": 100,
++    "history_days": 120,
++    "trade_days": 30,
++    "windows_per_day": 6,
++    "formal_market_windows": 180,
++    "decisions": 180
++  },
++  "entrant": {
++    "path": "examples/entrants/economic_baseline.py",
++    "sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
++    "strategy": "buy-hold",
++    "policy_seed": 42
++  },
+   "profiles": {
+-    "canonical-normal-v1":{"seed":42,"scenario":"normal","severity":null},
+-    "canonical-normal-v2":{"seed":42,"scenario":"normal","severity":null},
+-    "stochastic-v1":{"seed":42,"scenario":"supply_crisis","severity":null},
+-    "stochastic-v2":{"seed":43,"scenario":"information_noise","severity":null},
+-    "service-cost-v2":{"seed":42,"scenario":"normal","severity":"elevated"}
++    "canonical-normal-v1": {
++      "seed": 42,
++      "scenario": "normal",
++      "severity": null
++    },
++    "canonical-normal-v2": {
++      "seed": 42,
++      "scenario": "normal",
++      "severity": null
++    },
++    "stochastic-v1": {
++      "seed": 42,
++      "scenario": "supply_crisis",
++      "severity": null
++    },
++    "stochastic-v2": {
++      "seed": 43,
++      "scenario": "information_noise",
++      "severity": null
++    },
++    "service-cost-v2": {
++      "seed": 42,
++      "scenario": "normal",
++      "severity": "elevated"
++    }
++  },
++  "focused_suites": {
++    "service-world": 7,
++    "stochastic-joint": 7,
++    "stochastic-schedule": 11,
++    "service-composition": 2,
++    "background-market": 19,
++    "edition-contract": 22,
++    "native-reducer": 9
+   }
+ }
