@@ -1,0 +1,159 @@
+{
+  "results": [
+    {
+      "database_bytes": 3297280,
+      "durable_actions": 59099,
+      "eligibility": {
+        "rule": "counterfactual-cap-binding-paid-flow-v1-research",
+        "status": "not-applicable"
+      },
+      "entrant_actions": 220,
+      "model": "economic-world-v1",
+      "news": [
+        {
+          "correction": null,
+          "day": 12,
+          "event": "a1d20f16a87add76c7c1ae97",
+          "window": 4
+        },
+        {
+          "correction": "a1d20f16a87add76c7c1ae97",
+          "day": 14,
+          "event": "5fdb12a69e43c7e9c87ff149",
+          "window": 0
+        }
+      ],
+      "scene": "information_noise",
+      "schedule_commitment": {
+        "eligibility_diagnostic": "counterfactual-cap-binding-paid-flow-v1-research",
+        "private_events_sha256": "1f479202b083b1d910ebf39ed49d4e8e16c1c3d396ce8b25e4395da9ee72fab4",
+        "private_truth_sha256": "54c2be0682f279ddf1153bc65fb993370e1085e51c43667281b8e80791f753d4",
+        "public_projection_sha256": "670cb490c542292c73d2e4c51128c8bb26ecae7e2a7a13ae32cf4039cce7b176",
+        "schedule_parameters_sha256": "12d0608481b22ac5522632c77bdbdb3a50dce51657f0535bc3115702619ed65b",
+        "schedule_version": "stochastic-shock-v1-research",
+        "world_config_sha256": "2a69a7d36941a524159787b6abe861ad162e93cc27e76f004a5b189425fb059c",
+        "world_model": "economic-world-v1"
+      },
+      "seed": "9410705045785690263250597042880226376088332971789474095015470152072749778833",
+      "world_projection_sha256": "bff66755ce4f441f742854e9a5dc887ae467548391d02d24e78029bcb06ba1ad"
+    },
+    {
+      "database_bytes": 3284992,
+      "durable_actions": 58787,
+      "eligibility": {
+        "rule": "counterfactual-cap-binding-paid-flow-v1-research",
+        "status": "not-applicable"
+      },
+      "entrant_actions": 189,
+      "model": "economic-network-accounting-v2",
+      "news": [
+        {
+          "correction": null,
+          "day": 12,
+          "event": "a1d20f16a87add76c7c1ae97",
+          "window": 4
+        },
+        {
+          "correction": "a1d20f16a87add76c7c1ae97",
+          "day": 14,
+          "event": "5fdb12a69e43c7e9c87ff149",
+          "window": 0
+        }
+      ],
+      "scene": "information_noise",
+      "schedule_commitment": {
+        "eligibility_diagnostic": "counterfactual-cap-binding-paid-flow-v1-research",
+        "private_events_sha256": "1f479202b083b1d910ebf39ed49d4e8e16c1c3d396ce8b25e4395da9ee72fab4",
+        "private_truth_sha256": "9a393c479c7980c6be3b8c85e1da559ebbb51c2cfbe34ec6d41cab94d5c1777a",
+        "public_projection_sha256": "7e8e7113297709f191206e045a59f437cbf1ac3a31a55120d71bb3efb9b3f9d0",
+        "schedule_parameters_sha256": "12d0608481b22ac5522632c77bdbdb3a50dce51657f0535bc3115702619ed65b",
+        "schedule_version": "stochastic-shock-v1-research",
+        "world_config_sha256": "2a69a7d36941a524159787b6abe861ad162e93cc27e76f004a5b189425fb059c",
+        "world_model": "economic-network-accounting-v2"
+      },
+      "seed": "9410705045785690263250597042880226376088332971789474095015470152072749778833",
+      "world_projection_sha256": "d20cc3d6449c3607240c32abdce942f4795ede5e265485aae39dc08260c2d51f"
+    },
+    {
+      "database_bytes": 3391488,
+      "durable_actions": 60476,
+      "eligibility": {
+        "baseline_above_raw_cap_firm_days": 36,
+        "baseline_excess_units": 19692,
+        "exposed_firm_days": 36,
+        "receipt_basis": "modeled revenue, not paid settlements",
+        "rule": "counterfactual-cap-binding-paid-flow-v1-research",
+        "shock_period_production_delta_units": -19692,
+        "shock_plus_two_day_absolute_receipts_delta_minor": 25909919,
+        "shock_plus_two_day_receipts_delta_minor": -25909919,
+        "shock_plus_two_day_sold_delta_units": -22852,
+        "status": "binding-observed-receipt-change"
+      },
+      "entrant_actions": 276,
+      "model": "economic-world-v1",
+      "news": [
+        {
+          "correction": null,
+          "day": 12,
+          "event": "338c5a8474629edbd94db75a",
+          "window": 5
+        }
+      ],
+      "scene": "supply_crisis",
+      "schedule_commitment": {
+        "eligibility_diagnostic": "counterfactual-cap-binding-paid-flow-v1-research",
+        "private_events_sha256": "e11b4ebdcf65243f8e160cfcd9123359d2f6e0657ea23ab6b2936191d6ab9674",
+        "private_truth_sha256": "ae94e159246ebb42d221f1160d17032eb073b0b57fb49879071be2ebea882657",
+        "public_projection_sha256": "78ce4412ca64ad92d208e82a18b7197ae2a542aad79c3a1881f864ebd98b6e22",
+        "schedule_parameters_sha256": "12d0608481b22ac5522632c77bdbdb3a50dce51657f0535bc3115702619ed65b",
+        "schedule_version": "stochastic-shock-v1-research",
+        "world_config_sha256": "157f65c1d28296435f27f4d22f6a6bf8348058dcbd70a85c37728ef6d742a28e",
+        "world_model": "economic-world-v1"
+      },
+      "seed": "52696185656081860277381866891106129506682744239742572933383998617924671655537",
+      "world_projection_sha256": "bcfcab8890c3ba615db60cf9e36171664958cde43d04e291a7404968908215c6"
+    },
+    {
+      "database_bytes": 3338240,
+      "durable_actions": 59587,
+      "eligibility": {
+        "baseline_above_raw_cap_firm_days": 18,
+        "baseline_excess_units": 10259,
+        "exposed_firm_days": 36,
+        "receipt_basis": "actual paid settlements",
+        "rule": "counterfactual-cap-binding-paid-flow-v1-research",
+        "shock_period_production_delta_units": -10259,
+        "shock_plus_two_day_absolute_receipts_delta_minor": 14415216,
+        "shock_plus_two_day_receipts_delta_minor": -14083248,
+        "shock_plus_two_day_sold_delta_units": -9818,
+        "status": "binding-observed-receipt-change"
+      },
+      "entrant_actions": 197,
+      "model": "economic-network-accounting-v2",
+      "news": [
+        {
+          "correction": null,
+          "day": 12,
+          "event": "338c5a8474629edbd94db75a",
+          "window": 5
+        }
+      ],
+      "scene": "supply_crisis",
+      "schedule_commitment": {
+        "eligibility_diagnostic": "counterfactual-cap-binding-paid-flow-v1-research",
+        "private_events_sha256": "e11b4ebdcf65243f8e160cfcd9123359d2f6e0657ea23ab6b2936191d6ab9674",
+        "private_truth_sha256": "0cc95a8317a0d47eb1687ccf4400faca819e618ef62bec3e1dc141c2f40f3cf9",
+        "public_projection_sha256": "b9644c21a499339f51988449e831caf7f3f65f4799c33b63a43dfa2e3f0d792a",
+        "schedule_parameters_sha256": "12d0608481b22ac5522632c77bdbdb3a50dce51657f0535bc3115702619ed65b",
+        "schedule_version": "stochastic-shock-v1-research",
+        "world_config_sha256": "157f65c1d28296435f27f4d22f6a6bf8348058dcbd70a85c37728ef6d742a28e",
+        "world_model": "economic-network-accounting-v2"
+      },
+      "seed": "52696185656081860277381866891106129506682744239742572933383998617924671655537",
+      "world_projection_sha256": "929dfbebfa2ab2c34b5c9a01626d12d97c32c2f4e3d424928d4110ca8f8b6bb8"
+    }
+  ],
+  "run": 52150333973,
+  "source": "ec71d0a3b4ab293208ca78b1d7af5bb3ed8374d3",
+  "status": "verified public engineering comparator not blind holdout"
+}
