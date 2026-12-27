@@ -243,6 +243,7 @@ class EconomicWorld:
     truth: tuple[TruthDay, ...]
     history: tuple[PublicWindow, ...]
     trading: tuple[PublicWindow, ...]
+    schedule_version: str = "fixed-engineering-v1"
 
 
 def _scenario_events(scenario: Scenario) -> tuple[Shock, ...]:
@@ -328,7 +329,9 @@ def _step(firm: Firm, old: Balance, macro: int, industry_demand: int, capacity_b
                    firm.fixed_assets_minor + cash + end.inventory_cost_minor - debt)
 
 
-def generate_world(config: WorldConfig) -> EconomicWorld:
+def generate_world(
+    config: WorldConfig, *, schedule_version: str = "fixed-engineering-v1",
+) -> EconomicWorld:
     """Generate immutable private truth + public history/180 window projections.
 
     One step per day; disclosure is two days after accounting close. Each
@@ -336,7 +339,13 @@ def generate_world(config: WorldConfig) -> EconomicWorld:
     disclosure/news. Operator must release windows sequentially, never this object.
     """
     firms = build_firms(config)
-    events = _scenario_events(config.scenario)
+    if schedule_version == "fixed-engineering-v1":
+        events = _scenario_events(config.scenario)
+    elif schedule_version == "stochastic-shock-v1-research":
+        from marketworld.scenarios.stochastic_schedule import stochastic_events
+        events = stochastic_events(config)
+    else:
+        raise ValueError("unsupported schedule version")
     streams = SeededRandomStreams(config.seed)
     balances = {f.symbol: Balance(f.fixed_cost_minor * 25, f.fixed_cost_minor * 5, 0, 0)
                 for f in firms}
@@ -404,4 +413,5 @@ def generate_world(config: WorldConfig) -> EconomicWorld:
             previous_prices[sector] = sum(r.selling_price_minor for r in cohort) // len(cohort)
         truth.append(TruthDay(day, macro, tuple(rows)))
         prior_macro = macro
-    return EconomicWorld(config, firms, events, tuple(truth), tuple(history), tuple(trading))
+    return EconomicWorld(config, firms, events, tuple(truth), tuple(history), tuple(trading),
+                         schedule_version)

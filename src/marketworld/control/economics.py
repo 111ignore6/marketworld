@@ -515,6 +515,12 @@ def economic_market(
         raise InvalidRequest("public market tape unavailable or invalid") from exc
 
 
+def _reject_research_report(report: dict[str, Any]) -> None:
+    """Fail before replay or score reconstruction for noncompetitive experiment evidence."""
+    if report.get("research_only") is True or report.get("score_eligible") is False:
+        raise ValueError("research-only trial evidence is not a typed control result")
+
+
 def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
     """Replay the typed world; generic full-curve scoring is not substituted."""
     from marketworld.scenarios.economic_trial import _canonical, _replay
@@ -532,6 +538,9 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
             raise ValueError("report exceeds budget")
         report_hash = sha256(raw).hexdigest()
         report = json.loads(raw)
+        _reject_research_report(report)
+        if any(name.startswith("research_") for name in report):
+            raise ValueError("standalone research evidence is not a typed control result")
         if "experimental_terminal_copy_seal" in report or "terminal_copy_seal" in report:
             raise ValueError("standalone terminal copy evidence is not a typed control result")
         config_path = artifacts.open_artifact(run_id, "world/world-config.json")

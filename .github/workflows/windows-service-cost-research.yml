@@ -1,0 +1,99 @@
+name: Windows service cost research qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/service-cost-research-v2"]
+permissions:
+  contents: read
+jobs:
+  focused-gates:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Canonical isolation, independent accounting, research admission
+        shell: pwsh
+        run: |
+          python -m pytest -q tests/test_research_service_world.py tests/test_network_accounting.py tests/test_service_cost_research_ci.py
+          if ($LASTEXITCODE) { throw 'Research gates failed' }
+          python -m ruff check src/marketworld/scenarios/research_service_world.py src/marketworld/scenarios/network_accounting.py src/marketworld/scenarios/network_world.py src/marketworld/scenarios/economic_trial.py src/marketworld/scenarios/economic_matrix_dispatch.py tools/service_cost_research_ci.py tests/test_service_cost_research_ci.py
+          if ($LASTEXITCODE) { throw 'Lint failed' }
+          python -m mypy -p marketworld
+          if ($LASTEXITCODE) { throw 'Strict type check failed' }
+  paired-markets:
+    needs: focused-gates
+    runs-on: windows-latest
+    timeout-minutes: 42
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        seed: ["1262515133", "1837748126", "1879929603", "771236"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Run all three matched actual market arms
+        shell: pwsh
+        env:
+          RESEARCH_SEED: ${{ matrix.seed }}
+          RESEARCH_SHA: ${{ github.sha }}
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'service-cost-market-private'
+          $evidence = Join-Path $env:RUNNER_TEMP 'service-cost-evidence'
+          python -B -X utf8 tools/service_cost_research_ci.py cell --seed $env:RESEARCH_SEED --source $env:RESEARCH_SHA --work $work --output $evidence
+          if ($LASTEXITCODE) { throw 'At least one actual arm failed or paired evidence differs' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: service-cost-cell-${{ github.sha }}-${{ matrix.seed }}
+          path: ${{ runner.temp }}/service-cost-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: service-cost-raw-${{ github.sha }}-${{ matrix.seed }}
+          path: ${{ runner.temp }}/service-cost-market-private/
+          if-no-files-found: error
+          retention-days: 7
+  aggregate:
+    needs: [focused-gates, paired-markets]
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: service-cost-cell-${{ github.sha }}-*
+          path: ${{ runner.temp }}/service-cost-cells
+      - name: Verify prospective coverage and separate diagnostic evidence
+        if: always()
+        shell: pwsh
+        env:
+          RESEARCH_SHA: ${{ github.sha }}
+        run: |
+          $inputs = Join-Path $env:RUNNER_TEMP 'service-cost-cells'
+          $output = Join-Path $env:RUNNER_TEMP 'service-cost-aggregate.json'
+          python -B -X utf8 tools/service_cost_research_ci.py aggregate --source $env:RESEARCH_SHA --inputs $inputs --output $output
+          if ($LASTEXITCODE) { throw 'Incomplete native Windows qualification' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: service-cost-aggregate-${{ github.sha }}
+          path: ${{ runner.temp }}/service-cost-aggregate.json
+          if-no-files-found: error
+          retention-days: 14

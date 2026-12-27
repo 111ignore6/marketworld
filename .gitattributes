@@ -1,3 +1,53 @@
 # Preserve the exact independently precommitted experimental-input bytes on Windows.
 examples/entrants/independent_agent_one.py text eol=lf
 examples/entrants/independent_agent_two.py text eol=lf
+
+# Exact raw source module bytes used by joint scientific provenance (Windows and Linux).
+src/marketworld/scenarios/research_joint.py text eol=lf
+src/marketworld/scenarios/research_schedule.py text eol=lf
+src/marketworld/scenarios/stochastic_schedule.py text eol=lf
+src/marketworld/scenarios/economic_trial.py text eol=lf
+src/marketworld/scenarios/economic_world.py text eol=lf
+src/marketworld/scenarios/network_world.py text eol=lf
+src/marketworld/scenarios/background_market.py text eol=lf
+src/marketworld/scenarios/continuous_history.py text eol=lf
+src/marketworld/scenarios/randomness.py text eol=lf
+# Preserve exact prospective service-cost comparator and manifest bytes on Windows.
+examples/entrants/economic_baseline.py text eol=lf
+tools/service_cost_research_manifest.json text eol=lf
+
+# Exact source/module and manifest provenance for the native service-market factorial.
+src/marketworld/scenarios/research_service_world.py text eol=lf
+src/marketworld/scenarios/network_accounting.py text eol=lf
+src/marketworld/scenarios/network_statements.py text eol=lf
+src/marketworld/scenarios/traded_history.py text eol=lf
+src/marketworld/control/economics.py text eol=lf
+src/marketworld/scenarios/economic_matrix_dispatch.py text eol=lf
+tools/service_market_factorial_ci.py text eol=lf
+tools/service_market_factorial_manifest.json text eol=lf
+.gitattributes text eol=lf
+docs/research/service-cost/linux-composition/linux-composition-proof-manifest.json text eol=lf
+docs/research/service-cost/linux-composition/format-only-semantics.json text eol=lf
+src/marketworld/scenarios/research_edition_contract.py text eol=lf
+src/marketworld/evaluation/unified_research_scoring.py text eol=lf
+src/marketworld/evaluation/research_scoring.py text eol=lf
+src/marketworld/scenarios/run_unified_research.py text eol=lf
+src/marketworld/scenarios/unified_research_profiles.py text eol=lf
+src/marketworld/scenarios/process_decider.py text eol=lf
+src/marketworld/market/models.py text eol=lf
+src/marketworld/market/market.py text eol=lf
+src/marketworld/market/exchange.py text eol=lf
+src/marketworld/market/order_book.py text eol=lf
+src/marketworld/market/compact_book.py text eol=lf
+src/marketworld/runs/state_stream.py text eol=lf
+src/marketworld/storage/hybrid_recovery.py text eol=lf
+src/marketworld/storage/hybrid_writer.py text eol=lf
+src/marketworld/participants/service.py text eol=lf
+src/marketworld/evaluation/liquidation.py text eol=lf
+src/marketworld/evaluation/metrics.py text eol=lf
+tools/unified_native_qualification.py text eol=lf
+tools/unified_research_native_manifest.json text eol=lf
+tests/test_research_edition_contract.py text eol=lf
+.github/workflows/windows-unified-research-qualification.yml text eol=lf
+
+tests/test_unified_native_qualification.py text eol=lf

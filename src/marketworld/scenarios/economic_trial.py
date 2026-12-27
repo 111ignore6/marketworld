@@ -103,6 +103,14 @@ from marketworld.scenarios.pacing import (
 )
 from marketworld.scenarios.process_decider import DecisionTimeout, ProcessDecider
 from marketworld.scenarios.public_catalog import PublicCompany
+from marketworld.scenarios.research_edition_contract import ResearchEditionPlan
+from marketworld.scenarios.research_service_world import RESEARCH_VERSION as SERVICE_RESEARCH_MODEL
+from marketworld.scenarios.research_service_world import Severity as ServiceResearchSeverity
+from marketworld.scenarios.research_service_world import (
+    generate_research_service_world,
+    verify_research_service_ledger,
+    write_research_service_ledger,
+)
 from marketworld.scenarios.traded_history import HistoryMode, build_traded_history
 from marketworld.scenarios.windows import (
     ENTRANT,
@@ -129,6 +137,8 @@ RUN_ID = "economic-trial"
 MIB = 1024 * 1024
 DEFAULT_TIMING = TrialTiming()
 DEFAULT_WORLD_MODEL = "economic-world-v1"
+SERVICE_MARKET_COMPOSITION = "service-cost-market-composition-v1"
+SERVICE_MARKET_FACTORIAL = "service-cost-market-factorial-v1"
 TrialWorld = EconomicWorld | NetworkWorld
 
 
@@ -477,6 +487,12 @@ def run_economic_trial(
     public_statements_http: bool = False,
     http_ready_timeout: float = 30.0,
     world_model: str = DEFAULT_WORLD_MODEL,
+    research_edition_plan: ResearchEditionPlan | None = None,
+    research_schedule_version: str | None = None,
+    research_joint_version: str | None = None,
+    service_cost_research: ServiceResearchSeverity | None = None,
+    service_market_composition: Literal["service-cost-market-composition-v1"] | None = None,
+    service_market_factorial: Literal["service-cost-market-factorial-v1"] | None = None,
     checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     experimental_large_background_groups: bool = False,
     experimental_verified_count_fusion: bool = False,
@@ -489,6 +505,102 @@ def run_economic_trial(
         raise ValueError("invalid operator progress option")
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
         raise ValueError("unsupported economic world model")
+    if research_edition_plan is not None:
+        from marketworld.scenarios.research_edition_contract import validate_unified_entry
+        validate_unified_entry(
+            research_edition_plan, config=asdict(config), runtime=locals(),
+            process_decider=isinstance(decide, ProcessDecider),
+            decision_timeout=(
+                decide.timeout_seconds if isinstance(decide, ProcessDecider) else None
+            ),
+            timing_mode=timing.mode,
+        )
+    if research_schedule_version is not None and any(
+        value is not None for value in (
+            service_cost_research, service_market_composition, service_market_factorial
+        )
+    ):
+        raise ValueError("stochastic and service-cost research cannot compose")
+    if research_joint_version is not None:
+        from marketworld.scenarios.research_joint import (
+            JOINT_ANCHOR,
+            JOINT_ROLES,
+            JOINT_VERSION,
+            JOINT_WILLINGNESS_VERSION,
+        )
+        expected_joint_version = (
+            JOINT_WILLINGNESS_VERSION if research_edition_plan is not None else JOINT_VERSION
+        )
+        if (
+            research_joint_version != expected_joint_version or research_schedule_version is None
+            or (research_edition_plan is None and willingness_policy != DEFAULT_WILLINGNESS_POLICY)
+            or maker_quote_anchor_policy != JOINT_ANCHOR
+            or background_role_allocation_policy != JOINT_ROLES
+            or history_mode != HISTORY_MODE or not isinstance(decide, ProcessDecider)
+            or maker_policy != "inventory-v1" or liquidity_profile != "notional-v1"
+        ):
+            raise ValueError("joint research requires explicit schedule+anchor+roles and process")
+    if research_schedule_version is not None:
+        from marketworld.scenarios.stochastic_schedule import SCHEDULE_VERSION
+        if research_schedule_version != SCHEDULE_VERSION:
+            raise ValueError("unsupported standalone research schedule")
+        if (experimental_terminal_copy_seal or experimental_verified_count_fusion
+                or experimental_phase_progress or experimental_large_background_groups):
+            raise ValueError("research schedule excludes experimental storage shortcuts")
+        if (
+            (research_joint_version is None and (
+                maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
+                or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+                or willingness_policy != DEFAULT_WILLINGNESS_POLICY
+            ))
+            or timing.mode != "fast-forward"
+            or public_information_http or public_statements_http
+            or history_mode not in ("reference", HISTORY_MODE)
+        ):
+            raise ValueError("research schedule requires isolated six-window baseline policy")
+    schedule = research_schedule_version or "fixed-engineering-v1"
+    if service_market_composition is not None and (
+        service_market_composition != SERVICE_MARKET_COMPOSITION
+        or maker_quote_anchor_policy != "reference-on-untraded-v1"
+        or background_role_allocation_policy != "seeded-stratified-v1"
+        or willingness_policy != "bounded-willingness-v1"
+        or maker_policy != "inventory-v1"
+        or liquidity_profile != "notional-v1"
+        or history_mode != HISTORY_MODE
+    ):
+        raise ValueError(
+            "service market composition requires exactly the committed market policies"
+        )
+    if service_market_factorial is not None and (
+        service_market_factorial != SERVICE_MARKET_FACTORIAL
+        or maker_policy != "inventory-v1"
+        or liquidity_profile != "notional-v1"
+        or history_mode != HISTORY_MODE
+        or (service_market_composition is None and (
+            maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
+            or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+            or willingness_policy != DEFAULT_WILLINGNESS_POLICY
+        ))
+    ):
+        raise ValueError("service market factorial requires the exact committed market arms")
+    research_trial = (
+        service_cost_research is not None or service_market_composition is not None
+        or service_market_factorial is not None
+    )
+    if research_trial and (
+        service_cost_research not in (None, "elevated", "severe")
+        or world_model != NETWORK_MODEL
+        or config.scenario != "normal"
+        or timing.mode != "fast-forward"
+        or (service_market_composition is None and (
+            maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
+            or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+            or willingness_policy != DEFAULT_WILLINGNESS_POLICY
+        ))
+    ):
+        raise ValueError("service research requires canonical normal V2 and isolated policy")
+    actual_world_model = SERVICE_RESEARCH_MODEL if service_cost_research else world_model
+
     intraday = timing.mode == "paced-intraday"
     if config.windows_per_day != timing.market_windows_per_day:
         raise ValueError("world market cadence must match timing policy")
@@ -703,12 +815,30 @@ def run_economic_trial(
         with profiler:
             _check_budget(root, construction_started, budget)
             with profiler.measure("world_and_genesis"):
-                world: TrialWorld = (
-                    generate_network_world(config) if world_model == NETWORK_MODEL
-                    else generate_world(config)
-                )
+                world: TrialWorld
+                if service_cost_research is not None:
+                    research_world = generate_research_service_world(config, service_cost_research)
+                    world = research_world._projection
+                    network_sha = write_research_service_ledger(
+                        research_world, root / "private-network-ledger.jsonl"
+                    )
+                else:
+                    if research_schedule_version is None:
+                        world = (
+                            generate_network_world(config) if world_model == NETWORK_MODEL
+                            else generate_world(config)
+                        )
+                    else:
+                        world = (
+                            generate_network_world(config, schedule_version=schedule)
+                            if world_model == NETWORK_MODEL
+                            else generate_world(config, schedule_version=schedule)
+                        )
+                    if isinstance(world, NetworkWorld):
+                        network_sha = write_network_ledger(
+                            world, root / "private-network-ledger.jsonl"
+                        )
                 if isinstance(world, NetworkWorld):
-                    network_sha = write_network_ledger(world, root / "private-network-ledger.jsonl")
                     _check_budget(root, construction_started, budget)
                 if len(world.trading) != config.trading_days * config.windows_per_day:
                     raise RuntimeError("economic world omitted formal decision windows")
@@ -717,11 +847,45 @@ def run_economic_trial(
                     background_role_allocation_policy=background_role_allocation_policy,
                 )
                 _write_private(root / "world-config.json", asdict(config))
+                if research_schedule_version is not None:
+                    from marketworld.scenarios.research_schedule import schedule_commitment
+                    schedule_proof = schedule_commitment(world)
+                    _write_private(root / "private-research-schedule.json", schedule_proof)
                 _write_private(root / "market-manifest.json", manifest.model_dump(mode="json"))
+                if research_joint_version is not None:
+                    from marketworld.scenarios.research_joint import joint_manifest
+                    joint_settings: dict[str, Any] = {
+                        "maker_quote_anchor_policy": maker_quote_anchor_policy,
+                        "background_role_allocation_policy": background_role_allocation_policy,
+                        "maker_policy": maker_policy, "liquidity_profile": liquidity_profile,
+                        "background_group_traders": background_group_traders,
+                        "maker_depth_multiplier": maker_depth_multiplier,
+                        "enable_public_sentiment": enable_public_sentiment,
+                        "history_mode": history_mode, "range_codec": range_codec,
+                        "timing_mode": timing.mode,
+                        "compact_terminal_storage": compact_terminal_storage,
+                        "decision_timeout_seconds": decision_limit,
+                    }
+                    if research_edition_plan is not None:
+                        joint_settings.update(
+                            willingness_policy=willingness_policy,
+                            research_edition_plan_sha256=research_edition_plan.commitment,
+                        )
+                    joint_proof = joint_manifest(
+                        world, joint_settings, manifest.model_dump(mode="json"),
+                        joint_version=research_joint_version,
+                    )
+                    _write_private(root / "private-research-joint.json", joint_proof)
                 public_digest = sha256(_canonical({
                     "history": [asdict(view) for view in world.history],
                     "trading": [asdict(view) for view in world.trading],
                 })).hexdigest()
+                if research_edition_plan is not None:
+                    from marketworld.scenarios.research_edition_contract import edition_manifest
+                    unified_manifest = edition_manifest(
+                        research_edition_plan, manifest.model_dump(mode="json"), public_digest,
+                    )
+                    _write_private(root / "private-unified-edition.json", unified_manifest)
                 initialized = initialize_v10(
                     db, manifest, engine="v14-lab", codec=range_codec,
                     checkpoint_layout=checkpoint_layout if experimental_history else None,
@@ -1001,7 +1165,7 @@ def run_economic_trial(
                             },
                         }
                         if isinstance(world, NetworkWorld):
-                            request["world_model"] = NETWORK_MODEL
+                            request["world_model"] = actual_world_model
                         request["trading_rules"] = {
                             "fee_bps": run.config.fee_bps,
                             "lot_sizes": {item.instrument_id: item.lot_size
@@ -1246,10 +1410,39 @@ def run_economic_trial(
                     if operator_sample is not None:
                         operator_sample.sample("verifying")
                     progress("independent_replay_started")
-                    if isinstance(world, NetworkWorld):
-                        replay_sha, replay_world = verify_network_ledger(
-                            world, root / "private-network-ledger.jsonl",
+                    if research_schedule_version is not None:
+                        from marketworld.scenarios.research_schedule import independently_regenerate
+                        replay_world = independently_regenerate(world, root / "world-config.json",
+                            root / "private-research-schedule.json")
+                    if research_joint_version is not None:
+                        from marketworld.scenarios.research_joint import verify_joint_manifest
+                        replay_manifest = _init_manifest(
+                            replay_world, maker_depth_multiplier, liquidity_profile, history_mode,
+                            background_role_allocation_policy=background_role_allocation_policy,
                         )
+                        verified_joint = verify_joint_manifest(
+                            replay_world, joint_settings, replay_manifest.model_dump(mode="json"),
+                            root / "private-research-joint.json", root / "market-manifest.json",
+                            joint_version=research_joint_version,
+                        )
+                        if verified_joint != joint_proof:
+                            raise RuntimeError("joint research commitment differs")
+                    if isinstance(world, NetworkWorld):
+                        if service_cost_research is not None:
+                            replay_sha, regenerated_research = verify_research_service_ledger(
+                                config, service_cost_research, root / "private-network-ledger.jsonl"
+                            )
+                            replay_world = regenerated_research._projection
+                            if (
+                                replay_world.summary != world.summary
+                                or replay_world.history != world.history
+                                or replay_world.trading != world.trading
+                            ):
+                                raise RuntimeError("regenerated research public projection differs")
+                        else:
+                            replay_sha, replay_world = verify_network_ledger(
+                                world, root / "private-network-ledger.jsonl",
+                            )
                         if replay_sha != network_sha:
                             raise RuntimeError("independent network ledger commitment differs")
                         network_recovery_verified = True
@@ -1309,12 +1502,23 @@ def run_economic_trial(
         report = {
             "protocol": PROTOCOL, "status": "completed", "storage_engine": "v14-lab",
             **({
-                "world_model": NETWORK_MODEL,
+                "world_model": actual_world_model,
                 "network_accounting": {
                     **world.summary, "ledger_sha256": network_sha,
                     "independent_recovery_verified": network_recovery_verified,
                 },
             } if isinstance(world, NetworkWorld) else {}),
+            **({
+                "research_only": True,
+                "score_eligible": False,
+                "service_cost_research": service_cost_research,
+                "research_world_model": actual_world_model,
+                "research_diagnostic_metrics": scores,
+            } if research_trial else {}),
+            **({"service_market_composition": service_market_composition}
+               if service_market_composition is not None else {}),
+            **({"service_market_factorial": service_market_factorial}
+               if service_market_factorial is not None else {}),
             "scenario": config.scenario, "companies": config.firms,
             "background_traders": config.background_traders,
             "background_group_traders": background_group_traders,
@@ -1341,7 +1545,8 @@ def run_economic_trial(
             "paced": pacer is not None, "timing": timing_evidence(),
             "public_projection_sha256": public_digest,
             "state_fingerprint": fingerprint, "recovery_verified": True,
-            "checkpoint_skipped": checkpoint_skipped, "independent_metrics": scores,
+            "checkpoint_skipped": checkpoint_skipped,
+            "independent_metrics": None if research_trial else scores,
             **({
                 "checkpoint_layout": checkpoint_layout,
                 "experimental_checkpoint_cadence": {
@@ -1401,7 +1606,75 @@ def run_economic_trial(
         if experimental_phase_progress:
             _check_budget(root, construction_started, budget)
             report["wall_seconds"] = time.perf_counter() - construction_started
-        _write_private(root / "report.json", report)
+        if research_edition_plan is not None:
+            from marketworld.evaluation.unified_research_scoring import audit_market_snapshot
+            from marketworld.scenarios.research_edition_contract import (
+                EDITION_VERSION,
+                REPORT_SCHEMA,
+                edition_manifest,
+                validate_quarantined_payload,
+            )
+            # The runtime independently replayed retained market and economic
+            # evidence above. Bind its sealed state to the new research scorer,
+            # not the old 181-period diagnostic or legacy liquidation view.
+            proof = audit_market_snapshot(root, world, manifest, report)
+            diagnostic = proof["research_report"]
+            report.pop("independent_metrics", None)
+            report.pop("terminal_liquidation", None)
+            report.pop("research_diagnostic_metrics", None)
+            report.pop("evaluation_error", None)
+            report.update({
+                "status": "research-completed", "research_only": True,
+                "score_eligible": False, "ranking_eligible": False,
+                "research_edition_version": EDITION_VERSION,
+                "research_edition_profile": research_edition_plan.profile,
+                "research_report_schema": REPORT_SCHEMA,
+                "research_edition_plan": research_edition_plan.identity(),
+                "research_edition_plan_sha256": research_edition_plan.commitment,
+                "world_model": actual_world_model,
+                "research_metrics": diagnostic["marked_curve_diagnostic"],
+                "research_terminal_liquidation": diagnostic["terminal_execution"],
+                "research_evaluation_error": diagnostic.get("marked_curve_error"),
+            })
+            if research_schedule_version is not None:
+                from marketworld.scenarios.research_schedule import eligibility_diagnostic
+                report.update(
+                    research_schedule_version=research_schedule_version,
+                    research_schedule_commitment=schedule_proof,
+                    research_schedule_regeneration_verified=True,
+                    research_eligibility=eligibility_diagnostic(world),
+                    research_joint_version=research_joint_version,
+                    research_joint_manifest=verified_joint,
+                    research_joint_manifest_verified=True,
+                )
+            manifest_path = root / "private-unified-edition.json"
+            if json.loads(manifest_path.read_text(encoding="utf-8")) != unified_manifest:
+                raise RuntimeError("unified edition commitment modified")
+            if edition_manifest(
+                research_edition_plan, manifest.model_dump(mode="json"), public_digest,
+            ) != unified_manifest:
+                raise RuntimeError("unified edition source or market provenance differs")
+            report["research_edition_manifest"] = unified_manifest
+            validate_quarantined_payload(research_edition_plan, report)
+            if (root / "report.json").exists() or (root / "report.json").is_symlink():
+                raise ValueError("official report forbidden in unified research edition")
+            _write_private(root / "research-report.json", report)
+        elif research_schedule_version is not None:
+            from marketworld.scenarios.research_schedule import eligibility_diagnostic
+            report["status"] = "research-completed"
+            report["research_schedule_version"] = research_schedule_version
+            report["research_schedule_commitment"] = schedule_proof
+            report["research_schedule_regeneration_verified"] = True
+            report["research_eligibility"] = eligibility_diagnostic(world)
+            report["research_metrics"] = report.pop("independent_metrics")
+            report["research_terminal_liquidation"] = report.pop("terminal_liquidation")
+            if research_joint_version is not None:
+                report["research_joint_version"] = research_joint_version
+                report["research_joint_manifest"] = verified_joint
+                report["research_joint_manifest_verified"] = True
+            _write_private(root / "research-report.json", report)
+        else:
+            _write_private(root / "report.json", report)
         if operator_sample is not None:
             operator_sample.sample("report_written")
         return report
@@ -1410,6 +1683,16 @@ def run_economic_trial(
             operator_sample.sample("failed")
         failure = {
             "status": "failed", "error_type": type(exc).__name__,
+            **({
+                "research_only": True,
+                "score_eligible": False,
+                "service_cost_research": service_cost_research,
+                "world_model": actual_world_model,
+            } if research_trial else {}),
+            **({"service_market_composition": service_market_composition}
+               if service_market_composition is not None else {}),
+            **({"service_market_factorial": service_market_factorial}
+               if service_market_factorial is not None else {}),
             "completed_windows": completed_decisions if intraday else len(latencies),
             **({"completed_market_windows": len(latencies),
                 "completed_decisions": completed_decisions} if intraday else {}),
@@ -1421,6 +1704,9 @@ def run_economic_trial(
                 information_host.public_summary() if information_host is not None else None
             ),
         }
+        if research_edition_plan is not None:
+            failure.update(research_only=True, score_eligible=False, ranking_eligible=False,
+                           research_edition_plan_sha256=research_edition_plan.commitment)
         if experimental_terminal_copy_seal:
             failure["experimental_terminal_copy_seal"] = True
         if experimental_verified_count_fusion:
@@ -1631,6 +1917,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--world-model", choices=(DEFAULT_WORLD_MODEL, NETWORK_MODEL),
                         default=DEFAULT_WORLD_MODEL)
+    parser.add_argument("--service-cost-research", choices=("elevated", "severe"),
+                        help="research-only V2 cost regime, not score-eligible")
+    parser.add_argument(
+        "--service-market-composition", choices=(SERVICE_MARKET_COMPOSITION,),
+        help="research-only matched market composition; no official score",
+    )
+    parser.add_argument(
+        "--service-market-factorial", choices=(SERVICE_MARKET_FACTORIAL,),
+        help="explicit factorial research profile; all arms reject official score",
+    )
     transport = parser.add_mutually_exclusive_group()
     transport.add_argument("--entrant-command", help="trusted command as a JSON string array")
     transport.add_argument("--http-entrant-session", type=Path,
@@ -1780,6 +2076,9 @@ def main(argv: Sequence[str] | None = None) -> None:
             public_statements_http=args.public_statements_http,
             http_ready_timeout=args.http_ready_timeout,
             world_model=args.world_model,
+            service_cost_research=args.service_cost_research,
+            service_market_composition=args.service_market_composition,
+            service_market_factorial=args.service_market_factorial,
             experimental_verified_count_fusion=args.experimental_verified_count_fusion,
             experimental_phase_progress=args.experimental_phase_progress,
             experimental_terminal_copy_seal=args.experimental_terminal_copy_seal,
