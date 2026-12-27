@@ -672,12 +672,14 @@ def run_economic_trial(
                     entrant = manager.authenticate(RUN_ID, tokens[ENTRANT])
                     run = manager.get_run(RUN_ID)
                     assert manager._store is not None
-                    if experimental_large_background_groups and (
+                    # No group policy can weaken the actual connection's
+                    # FULL/DELETE durability, including ordinary typed runs.
+                    if (
                         manager._store._connection.execute("PRAGMA synchronous").fetchone()[0] != 2
                         or manager._store._connection.execute("PRAGMA journal_mode").fetchone()[0]
                         != "delete"
                     ):
-                        raise RuntimeError("large-group diagnostic requires FULL DELETE durability")
+                        raise RuntimeError("economic matching requires FULL DELETE durability")
                     if history_mode == HISTORY_MODE:
                         with profiler.measure("continuous_traded_prehistory"):
                             traded_bars, history_report = execute_continuous_history(

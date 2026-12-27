@@ -81,6 +81,7 @@ def test_economic_control_dispatch_and_replay_actual_worker(tmp_path: Path) -> N
             })
             assert registered.status_code == 201
             run = registered.json()["run_id"]
+            assert registry.get(run).config["settings"]["background_group_traders"] == 64
             deadline = time.monotonic() + 190
             while not registry.get(run).terminal:
                 if time.monotonic() > deadline:
@@ -105,6 +106,18 @@ def test_economic_control_dispatch_and_replay_actual_worker(tmp_path: Path) -> N
             assert verified["independent_metrics"]["observation_count"] == 182
             assert verified["independent_metrics"]["total_return"] == 0
             assert verified["worker_reported_storage"]["durable_submit_cancel_actions"] > 10_000
+            report_path = Path(record.workspace) / "world/report.json"
+            raw_report = report_path.read_bytes()
+            report = json.loads(raw_report)
+            assert report["background_group_traders"] == 64
+            report["background_group_traders"] = 16
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            try:
+                assert client.get(
+                    f"/control/runs/{run}/economic-evaluation", headers=AUTH,
+                ).status_code == 400
+            finally:
+                report_path.write_bytes(raw_report)
             assert client.get(f"/control/runs/{run}/evaluation", headers=AUTH).status_code == 409
 
 
@@ -173,3 +186,86 @@ def test_network_model_explicit_admission_and_private_evidence(tmp_path: Path) -
             assert "world_model" in schema["EconomicSettings"]["properties"]
             assert "network_accounting" in schema["EconomicEvaluationView"]["properties"]
             assert "ledger_sha256" in schema["NetworkAccountingEvaluation"]["properties"]
+
+
+def test_versioned_group_defaults_preserve_persisted_request_identity(tmp_path):
+    from marketworld.control.economics import (
+        SETTINGS_DEFAULTS_KEY,
+        SETTINGS_DEFAULTS_VERSION,
+        EconomicSettings,
+        settings_for,
+    )
+    from marketworld.control.registry import InvalidRequest
+
+    root = tmp_path / "registry"
+    with RunRegistry(root) as registry:
+        old = {}
+        for group in (16, 32, 64):
+            settings = EconomicSettings(seed=42, background_group_traders=group).model_dump()
+            settings.pop("world_model")
+            record = registry.create(
+                request_id=f"old-{group}", seed=42,
+                config={"kind": "economic-v1", "settings": settings,
+                        "result_database": "world/market.sqlite3"},
+            )
+            old[group] = (record.run_id, record.config_fingerprint)
+        # The old resolution path also survives deserializing sparse historical
+        # settings without reinterpreting an absent value via the new schema.
+        sparse = registry.create(
+            request_id="sparse", seed=42,
+            config={"kind": "economic-v1", "settings": {"seed": 42},
+                    "result_database": "world/market.sqlite3"},
+        )
+        assert settings_for(sparse).background_group_traders == 16
+        invalid = registry.create(
+            request_id="invalid-version", seed=42,
+            config={"kind": "economic-v1", "settings": {"seed": 42},
+                    "result_database": "world/market.sqlite3",
+                    SETTINGS_DEFAULTS_KEY: SETTINGS_DEFAULTS_VERSION},
+        )
+        with pytest.raises(InvalidRequest):
+            settings_for(invalid)
+    # Reopen the pre-upgrade registry: old fingerprints and settings remain exact.
+    with RunRegistry(root) as registry:
+        with TestClient(control_app(registry, token=TOKEN)) as client:
+            route = "/control/runs/economic"
+
+            def post(request_id, group=None, seed=42):
+                settings = {"seed": seed}
+                if group is not None:
+                    settings["background_group_traders"] = group
+                return client.post(route, headers=AUTH, json={
+                    "request_id": request_id, "settings": settings,
+                })
+
+            for group, (run_id, fingerprint) in old.items():
+                replay = post(f"old-{group}", group)
+                assert replay.status_code == 200 and replay.json()["run_id"] == run_id
+                assert post(f"old-{group}").status_code == (200 if group == 16 else 409)
+                assert post(f"old-{group}", group, seed=43).status_code == 409
+                persisted = registry.get(run_id)
+                assert persisted.config_fingerprint == fingerprint
+                assert SETTINGS_DEFAULTS_KEY not in persisted.config
+                assert settings_for(persisted).background_group_traders == group
+                command = _worker_spec(None)(persisted).command
+                assert command[command.index("--background-group-traders") + 1] == str(group)
+
+            for name, provided, expected in (
+                ("new-default", None, 64), ("new-explicit-16", 16, 16),
+                ("new-explicit-32", 32, 32), ("new-explicit-64", 64, 64),
+            ):
+                response = post(name, provided)
+                assert response.status_code == 201
+                run_id = response.json()["run_id"]
+                persisted = registry.get(run_id)
+                assert persisted.config[SETTINGS_DEFAULTS_KEY] == SETTINGS_DEFAULTS_VERSION
+                assert persisted.config["settings"]["background_group_traders"] == expected
+                command = _worker_spec(None)(persisted).command
+                assert command[command.index("--background-group-traders") + 1] == str(expected)
+                exact = post(name, expected)
+                assert exact.status_code == 200 and exact.json()["run_id"] == run_id
+                assert post(name).status_code == (200 if expected == 64 else 409)
+                assert post(name, expected, seed=43).status_code == 409
+            schemas = client.get("/openapi.json").json()["components"]["schemas"]
+            defaults = schemas["EconomicSettings"]
+            assert defaults["properties"]["background_group_traders"]["default"] == 64
