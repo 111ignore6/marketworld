@@ -197,3 +197,16 @@ The interactive completed message exposes protocol, rounds, entrant action
 counts, own receipts, optional own fill updates and independent metrics.
 The operator retains the complete report in the work directory. Keep the
 operator's stderr and all local paths outside the participant channel.
+
+## New local product batches (schema 2)
+
+For new Windows product batches, use the same private plan format with
+`"schema_version": 2`. V14 Lab is the default and only schema-2 engine.
+The engine is included in the seed commitment and each private trial descriptor.
+Omitting the engine in a historical schema-1 plan retains the earlier V8 world
+and the exact historical fingerprint; schema 1 with explicit V14 Lab remains
+readable. Do not change the saved plan to convert or retry a completed trial.
+The product plan is private and only trusted local commands are supported.
+Run a control host with `control.cmd --root ... serve --supervise` or use the
+portable `ControlServer.cmd`; submit through authenticated
+`POST /control/runs/batches` or the CLI `create-batch`.

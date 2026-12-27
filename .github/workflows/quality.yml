@@ -57,14 +57,14 @@ jobs:
           if ($LASTEXITCODE) { throw "Portable build failed" }
           ./tools/test_windows.ps1 -Archive $archive -OfflineCI
       - name: Hash verified portable archive
-        if: success() && github.ref == 'refs/heads/work/v14-product-integration'
+        if: success() && (github.ref == 'refs/heads/work/v14-product-integration' || github.ref == 'refs/heads/work/windows-control-host')
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP "MarketWorld.zip"
           $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLower()
           "$digest  MarketWorld.zip" | Set-Content -Encoding ascii "$archive.sha256"
       - name: Retain verified Windows portable delivery
-        if: success() && github.ref == 'refs/heads/work/v14-product-integration'
+        if: success() && (github.ref == 'refs/heads/work/v14-product-integration' || github.ref == 'refs/heads/work/windows-control-host')
         uses: actions/upload-artifact@v4
         with:
           name: MarketWorld-windows-x64-${{ github.sha }}

@@ -29,8 +29,8 @@ from typing import Any, Final, Literal
 MINIMUM_PYTHON: Final = (3, 12)
 MINIMUM_SQLITE: Final = (3, 35)
 DEFAULT_MIN_FREE_BYTES: Final = 2 * 1024 * 1024 * 1024
-REQUIRED_PACKAGES: Final = ("fastapi", "pydantic", "uvicorn")
-OPTIONAL_PACKAGES: Final = ("zstandard", "lz4")
+REQUIRED_PACKAGES: Final = ("fastapi", "pydantic", "uvicorn", "zstandard")
+OPTIONAL_PACKAGES: Final = ("lz4",)
 
 CheckStatus = Literal["ok", "warn", "fail"]
 
@@ -90,7 +90,7 @@ def check_optional_packages() -> CheckResult:
             "codecs",
             "warn",
             "missing optional: " + ", ".join(missing)
-            + " (the V14 layout pair needs them)",
+            + " (optional storage comparison codec)",
         )
     return CheckResult("codecs", "ok", "optional storage codecs available")
 

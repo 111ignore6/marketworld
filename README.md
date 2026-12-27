@@ -63,7 +63,7 @@ On the 100k `resting / long-ID / Zstd 5` weak cell, the isolated `lab-reservatio
 
 This is a clean implementation. No source code, database, archive, or generated artifact from the previous implementation has been imported.
 
-**Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. The current feature target is `work/next-stage-observatory`; it continues `work/backend-preview`, which builds on `work/storage-next`, the storage architecture and certification context. See [Storage Next architecture and delivery gates](docs/storage-next.md) and [Backend Preview](docs/backend-preview.md).
+**Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. The current Windows product candidate is `work/windows-control-host`, building on the stacked product integration and the existing V14 engine research; the frozen certification branch remains separate. See [Storage Next architecture and delivery gates](docs/storage-next.md) and [Backend Preview](docs/backend-preview.md).
 
 Implemented backend foundations:
 
@@ -93,9 +93,28 @@ python -m pip install ".[dev,storage-next]"
 marketworld demo --output runtime/backend-preview
 ```
 
-The output directory must not already exist. The command starts one local V10 HTTP service on an ephemeral loopback port and connects two separate `MarketWorldClient` instances through the participant API. The runner retains the scenario manifest, per-Agent JSONL transcripts, lifecycle and metric reports, and the SQLite database. It performs an independent recovery and SQLite integrity check before restarting the service and comparing the recovered results. Review `manifest.json`, `report.json`, and `agents/` under the output directory. On failure, the command retains diagnostic artifacts in the new output directory. The demo is deterministic and local; it does not launch untrusted Agent code or expose a remote service.
+New CLI demo, init, and preview experiments default to schema 14 with Lab checkpoints.
+Use `--engine v10` for an explicit regression baseline. Existing databases are opened
+by their actual supported schema and are not converted. Batch plan schema 2 selects
+V14 Lab; historical schema 1 without an engine preserves its original identity and
+execution. This is a development-branch product candidate pending Windows CI, not a
+claim of full million-action certification. See [V14 product integration](docs/V14-PRODUCT-INTEGRATION.md).
+
+The output directory must not already exist. The command starts one local V14 Lab HTTP service on an ephemeral loopback port and connects two separate `MarketWorldClient` instances through the participant API. The runner retains the scenario manifest, per-Agent JSONL transcripts, lifecycle and metric reports, and the SQLite database. It performs an independent recovery and SQLite integrity check before restarting the service and comparing the recovered results. Review `manifest.json`, `report.json`, and `agents/` under the output directory. On failure, the command retains diagnostic artifacts in the new output directory. The demo is deterministic and local; it does not launch untrusted Agent code or expose a remote service.
 
 The demo executes all configured HTTP decision rounds, advances the logical clock across the full duration, and dispatches every scheduled event. Its output records the complete round schedule.
+
+## Quick start: multi-run local control host
+
+The portable Windows ZIP includes `ControlServer.cmd`, which starts the API and
+continuous scheduler in one trusted loopback process. For a source installation:
+
+```powershell
+marketworld-control --root runtime/control serve --supervise --generate-token
+```
+
+Use the printed private operator session token with the control API. See
+[control-plane guide](docs/CONTROL-PLANE.md).
 
 ## Quick start: browser-managed local Preview
 

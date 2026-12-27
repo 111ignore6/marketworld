@@ -26,6 +26,7 @@ def test_portable_application_layout_runs_scored_batch(tmp_path: Path) -> None:
     output = tmp_path / "独立 参赛"
     assert launch(app, output) == 0
     report = json.loads((output / "verified-scores.json").read_text(encoding="utf-8"))
+    assert report["storage_engine"] == "v14-lab"
     assert report["planned_trials"] == report["scored_trials"] == 8
     assert report["independently_replayed_trials"] == 8
     assert report["commitment"] == (output / "commitment.txt").read_text().strip()

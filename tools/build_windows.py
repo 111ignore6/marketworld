@@ -62,6 +62,14 @@ def build(output: Path, offline: bool) -> None:
                     f'"%~dp0runtime\\python.exe" -IB -X utf8 -m marketworld.{module} %*\r\n'
                     "exit /b %errorlevel%\r\n",
                 )
+            archive.writestr(
+                "ControlServer.cmd",
+                '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
+                '"%~dp0runtime\\python.exe" -IB -X utf8 -m marketworld.control.cli '
+                '--root "%LOCALAPPDATA%\\MarketWorld\\Control" serve --supervise '
+                '--generate-token %*\r\n'
+                "exit /b %errorlevel%\r\n",
+            )
             archive.write(ROOT / "tools" / "portable_demo.py", "portable_demo.py")
             archive.writestr(
                 "Start.cmd",

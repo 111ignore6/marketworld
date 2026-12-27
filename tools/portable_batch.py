@@ -35,8 +35,7 @@ def example_plan(app: Path) -> BatchPlan:
             "artifacts": [{"path": str(script), "sha256": sha256(script.read_bytes()).hexdigest()}],
         })
     return BatchPlan.model_validate_json(json.dumps({
-        "schema_version": 1,
-        "storage_engine": "v14-lab",
+        "schema_version": 2,
         "cases": [
             {"case_id": "liquidity-halt", "manifest": str(manifest), "seeds": [1, 2]},
             {"case_id": "information-shock", "manifest": str(manifest), "seeds": [3, 4],
@@ -69,6 +68,7 @@ def launch(app: Path, output: Path) -> int:
             supervisor.shutdown()
         payload = asdict(result)
         payload["commitment"] = commitment
+        payload["storage_engine"] = plan.storage_engine
         atomic_json(output / "verified-scores.json", payload)
         print(f"已独立核验 {result.scored_trials}/{result.planned_trials} 场参赛评分。", flush=True)
         print(f"结果  {output / 'verified-scores.json'}", flush=True)

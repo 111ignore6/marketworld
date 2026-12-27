@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/control/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Health */
+        get: operations["health_control_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/control/runs": {
         parameters: {
             query?: never;
@@ -412,6 +429,19 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HostHealth
+         * @description Operator-visible service readiness without exposing token or private paths.
+         */
+        HostHealth: {
+            /** Active Runs */
+            active_runs: number;
+            /**
+             * Scheduler
+             * @enum {string}
+             */
+            scheduler: "manual" | "running" | "failed" | "stopped";
+        };
         /** MetricRank */
         MetricRank: {
             /** Entrant Id */
@@ -612,6 +642,35 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    health_control_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostHealth"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostHealth"];
+                };
+            };
+        };
+    };
     list_runs_control_runs_get: {
         parameters: {
             query?: {
