@@ -4,19 +4,19 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import runpy
 import sqlite3
-import sys
 import time
 from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
 
 from marketworld.scenarios import economic_trial
 from marketworld.scenarios.economic_trial import TrialBudget, run_economic_trial
 from marketworld.scenarios.economic_world import WorldConfig
-from marketworld.scenarios.process_decider import ProcessDecider
 from marketworld.storage.block_kernel import use_kernel
 from marketworld.storage.event_blocks import decode_rows, encode_rows
 from marketworld.storage.hybrid_recovery import _HybridReadStore
@@ -72,22 +72,36 @@ def _run_arm(root: Path, backend: str, native: Any) -> dict[str, Any]:
         counters["cpu_seconds"] += time.process_time() - cpu
         return value
 
-    entry = Path(__file__).resolve().parents[1] / "examples/entrants/economic_information_probe.py"
+    entry = Path(__file__).resolve().parents[1] / "examples/entrants/economic_execution_probe.py"
+    decide = runpy.run_path(str(entry))["decide"]
+
+    def deterministic_decide(request):
+        return json.dumps(decide(request), allow_nan=False)
+
     config = WorldConfig(42, "information_noise", firms=20, background_traders=100)
     world = root / "world"
+    phase = "filesystem_preflight"
     try:
+        with closing(sqlite3.connect(root / "sqlite-probe.db")) as database:
+            database.execute("PRAGMA journal_mode=DELETE")
+            database.execute("PRAGMA synchronous=FULL")
+            database.execute("CREATE TABLE probe (n INTEGER)")
+            database.execute("INSERT INTO probe VALUES (1)")
+            database.commit()
+        (root / "sqlite-probe.db").unlink()
+        phase = "actual_economic_trial"
         with (
             patch.object(economic_trial, "initialize_v10", _fixed_init),
             patch.object(native, "encode_columns", measured),
             use_kernel(backend), use_locator_kernel("python"),
-            ProcessDecider([sys.executable, "-I", "-S", str(entry)], root, 10) as agent,
         ):
             report = run_economic_trial(
-                config, world, agent, background_group_traders=64,
+                config, world, deterministic_decide, background_group_traders=64,
                 maker_policy="inventory-v1", liquidity_profile="notional-v1",
                 history_mode="continuous-v1", range_codec="zstd-9",
-                budget=TrialBudget(wall_seconds=300), public_information_http=True,
+                budget=TrialBudget(wall_seconds=300),
             )
+        phase = "independent_action_digest"
         keys = (
             "state_fingerprint", "independent_metrics", "terminal_liquidation",
             "public_projection_sha256", "decision_windows", "entrant_accepted",
@@ -102,6 +116,11 @@ def _run_arm(root: Path, backend: str, native: Any) -> dict[str, Any]:
         result["status"] = "completed_verified"
     except Exception as exc:
         result["error_type"] = type(exc).__name__
+        result["phase"] = phase
+        for field in ("errno", "winerror", "sqlite_errorcode", "sqlite_errorname"):
+            value = getattr(exc, field, None)
+            if type(value) in (int, str) and len(str(value)) <= 100:
+                result[field] = value
         failure = world / "failure.json"
         if failure.is_file():
             detail = json.loads(failure.read_text(encoding="utf-8"))
@@ -162,33 +181,41 @@ def main(output: Path) -> int:
 
     if getattr(native, "COMPACT_HEX_ENCODE_API", None) != 1:
         raise RuntimeError("new native compact encode capability required")
+    output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     result: dict[str, Any] = {"status": "incomplete", "scope": (
-        "20/100 continuous v1, original 180 decision windows, native encode/decode vs Python; "
-        "same actual reference rows separately encoded; locator stays Python"
+        "20/100 continuous v1, 180 real market decisions from the same deterministic in-process "
+        "execution policy; native encode/decode vs Python; same actual rows separately encoded; "
+        "locator stays Python and FULL durability unchanged. "
+        "This does not measure entrant transport."
     ), "arms": {}}
-    # Both bounded arms are attempted, regardless of failure in the first.
-    for backend in ("python", "rust"):
-        result["arms"][backend] = _run_arm(output / backend, backend, native)
-    a, b = result["arms"]["python"], result["arms"]["rust"]
-    if a["status"] == b["status"] == "completed_verified":
-        keys = (
-            "state_fingerprint", "independent_metrics", "terminal_liquidation",
-            "public_projection_sha256", "decision_windows", "entrant_accepted",
-            "entrant_fills_on_actions", "background_submitted", "background_cancelled",
-            "background_fills_on_actions", "actual_action_count", "business_action_sha256",
-        )
-        result["parity"] = {key: a[key] == b[key] for key in keys}
-        result["actual_native_path_used"] = (
-            a["actual_native_compact_encoder"]["calls"] == 0
-            and b["actual_native_compact_encoder"]["calls"] > 0
-        )
-        try:
-            result["same_actual_rows"] = _same_rows(output / "python/world/market.sqlite3")
-            if all(result["parity"].values()) and result["actual_native_path_used"]:
-                result["status"] = "verified_pair"
-        except Exception as exc:
-            result["component_error_type"] = type(exc).__name__
+    # Keep private workspaces short and independent of artifact output, and
+    # attempt both bounded arms even if the first fails.
+    with TemporaryDirectory(prefix="mwc-") as directory:
+        private = Path(directory).resolve()
+        for backend in ("python", "rust"):
+            result["arms"][backend] = _run_arm(private / backend, backend, native)
+        a, b = result["arms"]["python"], result["arms"]["rust"]
+        if a["status"] == b["status"] == "completed_verified":
+            keys = (
+                "state_fingerprint", "independent_metrics", "terminal_liquidation",
+                "public_projection_sha256", "decision_windows", "entrant_accepted",
+                "entrant_fills_on_actions", "background_submitted", "background_cancelled",
+                "background_fills_on_actions", "actual_action_count", "business_action_sha256",
+            )
+            result["parity"] = {key: a[key] == b[key] for key in keys}
+            result["actual_native_path_used"] = (
+                a["actual_native_compact_encoder"]["calls"] == 0
+                and b["actual_native_compact_encoder"]["calls"] > 0
+            )
+        if a["status"] == "completed_verified":
+            try:
+                result["same_actual_rows"] = _same_rows(private / "python/world/market.sqlite3")
+                if (result.get("parity") and all(result["parity"].values())
+                        and result.get("actual_native_path_used")):
+                    result["status"] = "verified_pair"
+            except Exception as exc:
+                result["component_error_type"] = type(exc).__name__
     (output / "summary.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps({"status": result["status"], "parity": result.get("parity")}))
     return 0 if result["status"] == "verified_pair" else 1

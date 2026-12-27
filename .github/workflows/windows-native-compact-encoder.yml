@@ -25,8 +25,11 @@ jobs:
       - run: python -m pytest -q tests/test_block_kernel.py tests/test_event_blocks.py tests/test_native_v10_range.py
       - name: Actual original-size V14 economic workload and same-row compact codec
         timeout-minutes: 12
+        shell: pwsh
         run: |
-          python tools/native_compact_economic_pair.py --output "$RUNNER_TEMP/mw-native-compact-result"
+          $output = Join-Path $env:RUNNER_TEMP 'mw-native-compact-result'
+          python tools/native_compact_economic_pair.py --output $output
+          if ($LASTEXITCODE) { throw 'Native compact trial incomplete; inspect safe diagnostic' }
       - name: Retain public paired evidence
         if: always()
         uses: actions/upload-artifact@v4
