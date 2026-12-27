@@ -247,6 +247,67 @@
         "title": "CreateBatchRequest",
         "type": "object"
       },
+      "CreateEconomicMatrixRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_plan_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Plan Sha256",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "pair_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 14,
+            "minItems": 1,
+            "title": "Pair Ids",
+            "type": "array"
+          },
+          "plan_path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Plan Path",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "strategies": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Strategies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request_id",
+          "plan_path",
+          "expected_plan_sha256",
+          "pair_ids",
+          "strategies"
+        ],
+        "title": "CreateEconomicMatrixRequest",
+        "type": "object"
+      },
       "CreateEconomicRequest": {
         "additionalProperties": false,
         "properties": {
@@ -502,6 +563,160 @@
           "worker_reported_timing"
         ],
         "title": "EconomicEvaluationView",
+        "type": "object"
+      },
+      "EconomicMatrixEvaluation": {
+        "properties": {
+          "claimed_counts": {
+            "$ref": "#/components/schemas/MatrixStatusCounts"
+          },
+          "claimed_trials": {
+            "title": "Claimed Trials",
+            "type": "integer"
+          },
+          "contrasts": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixContrastView"
+            },
+            "title": "Contrasts",
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/MatrixStatusCounts"
+          },
+          "dimensions": {
+            "$ref": "#/components/schemas/MatrixDimensions"
+          },
+          "history_mode": {
+            "enum": [
+              "reference",
+              "continuous-v1"
+            ],
+            "title": "History Mode",
+            "type": "string"
+          },
+          "matrix_complete": {
+            "title": "Matrix Complete",
+            "type": "boolean"
+          },
+          "operator_group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operator Group Ids",
+            "type": "array"
+          },
+          "plan_sha256": {
+            "title": "Plan Sha256",
+            "type": "string"
+          },
+          "planned_trials": {
+            "title": "Planned Trials",
+            "type": "integer"
+          },
+          "registered_selected_trials": {
+            "title": "Registered Selected Trials",
+            "type": "integer"
+          },
+          "report_version": {
+            "const": 1,
+            "title": "Report Version",
+            "type": "integer"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixTrialView"
+            },
+            "title": "Trials",
+            "type": "array"
+          },
+          "unadmitted_group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unadmitted Group Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "report_version",
+          "plan_sha256",
+          "history_mode",
+          "scope",
+          "planned_trials",
+          "claimed_trials",
+          "counts",
+          "claimed_counts",
+          "matrix_complete",
+          "trials",
+          "contrasts",
+          "dimensions",
+          "operator_group_ids",
+          "registered_selected_trials",
+          "unadmitted_group_ids"
+        ],
+        "title": "EconomicMatrixEvaluation",
+        "type": "object"
+      },
+      "EconomicMatrixProgress": {
+        "properties": {
+          "control_state": {
+            "title": "Control State",
+            "type": "string"
+          },
+          "plan_sha256": {
+            "title": "Plan Sha256",
+            "type": "string"
+          },
+          "planned_trials": {
+            "title": "Planned Trials",
+            "type": "integer"
+          },
+          "public_report_present": {
+            "title": "Public Report Present",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "selected_trials": {
+            "title": "Selected Trials",
+            "type": "integer"
+          },
+          "trials": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Trials",
+            "type": "array"
+          },
+          "worker_reported_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Worker Reported Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "control_state",
+          "plan_sha256",
+          "planned_trials",
+          "selected_trials",
+          "worker_reported_counts",
+          "trials",
+          "public_report_present"
+        ],
+        "title": "EconomicMatrixProgress",
         "type": "object"
       },
       "EconomicSessionView": {
@@ -785,6 +1000,25 @@
           "metrics"
         ],
         "title": "EntrantSummary",
+        "type": "object"
+      },
+      "EvaluateEconomicMatrixRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 160,
+            "minItems": 1,
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_ids"
+        ],
+        "title": "EvaluateEconomicMatrixRequest",
         "type": "object"
       },
       "EvaluationResult": {
@@ -1268,6 +1502,506 @@
           "halt_reason"
         ],
         "title": "LiveQuote",
+        "type": "object"
+      },
+      "MatrixContrastMetric": {
+        "properties": {
+          "cross_seed_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatrixSampleSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "defined_pairs": {
+            "title": "Defined Pairs",
+            "type": "integer"
+          },
+          "undefined_or_missing_pairs": {
+            "title": "Undefined Or Missing Pairs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "defined_pairs",
+          "undefined_or_missing_pairs",
+          "cross_seed_summary"
+        ],
+        "title": "MatrixContrastMetric",
+        "type": "object"
+      },
+      "MatrixContrastView": {
+        "properties": {
+          "expected_pairs": {
+            "title": "Expected Pairs",
+            "type": "integer"
+          },
+          "matched_scored_pairs": {
+            "title": "Matched Scored Pairs",
+            "type": "integer"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MatrixContrastMetric"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "pair_coverage_complete": {
+            "title": "Pair Coverage Complete",
+            "type": "boolean"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixPairView"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "strategy",
+          "reference",
+          "expected_pairs",
+          "matched_scored_pairs",
+          "pair_coverage_complete",
+          "pairs",
+          "metrics"
+        ],
+        "title": "MatrixContrastView",
+        "type": "object"
+      },
+      "MatrixDimensionGroup": {
+        "properties": {
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MatrixDimensionMetric"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "strategy",
+          "planned",
+          "metrics"
+        ],
+        "title": "MatrixDimensionGroup",
+        "type": "object"
+      },
+      "MatrixDimensionMetric": {
+        "properties": {
+          "defined_count": {
+            "title": "Defined Count",
+            "type": "integer"
+          },
+          "missing_or_undefined_count": {
+            "title": "Missing Or Undefined Count",
+            "type": "integer"
+          },
+          "sample_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatrixSampleSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "single_observation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Single Observation"
+          }
+        },
+        "required": [
+          "defined_count",
+          "missing_or_undefined_count",
+          "single_observation",
+          "sample_summary"
+        ],
+        "title": "MatrixDimensionMetric",
+        "type": "object"
+      },
+      "MatrixDimensions": {
+        "properties": {
+          "cross_scenario_robustness": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixRobustness"
+            },
+            "title": "Cross Scenario Robustness",
+            "type": "array"
+          },
+          "economic_return": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixDimensionGroup"
+            },
+            "title": "Economic Return",
+            "type": "array"
+          },
+          "independent_metrics_not_composite": {
+            "title": "Independent Metrics Not Composite",
+            "type": "boolean"
+          },
+          "liquidity": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixDimensionGroup"
+            },
+            "title": "Liquidity",
+            "type": "array"
+          },
+          "operational_reliability": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixReliability"
+            },
+            "title": "Operational Reliability",
+            "type": "array"
+          },
+          "risk": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixDimensionGroup"
+            },
+            "title": "Risk",
+            "type": "array"
+          },
+          "version": {
+            "const": "economic-dimensions-v1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "independent_metrics_not_composite",
+          "economic_return",
+          "risk",
+          "liquidity",
+          "operational_reliability",
+          "cross_scenario_robustness"
+        ],
+        "title": "MatrixDimensions",
+        "type": "object"
+      },
+      "MatrixPairView": {
+        "properties": {
+          "pair_id": {
+            "title": "Pair Id",
+            "type": "string"
+          },
+          "strategy_minus_reference": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Strategy Minus Reference",
+            "type": "object"
+          }
+        },
+        "required": [
+          "pair_id",
+          "strategy_minus_reference"
+        ],
+        "title": "MatrixPairView",
+        "type": "object"
+      },
+      "MatrixReliability": {
+        "properties": {
+          "all_planned_status_counts": {
+            "$ref": "#/components/schemas/MatrixStatusCounts"
+          },
+          "claimed": {
+            "title": "Claimed",
+            "type": "integer"
+          },
+          "claimed_status_counts": {
+            "$ref": "#/components/schemas/MatrixStatusCounts"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "scored_fraction_of_claimed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scored Fraction Of Claimed"
+          },
+          "scored_fraction_of_planned": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scored Fraction Of Planned"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "strategy",
+          "planned",
+          "all_planned_status_counts",
+          "claimed_status_counts",
+          "claimed",
+          "scored_fraction_of_claimed",
+          "scored_fraction_of_planned"
+        ],
+        "title": "MatrixReliability",
+        "type": "object"
+      },
+      "MatrixRobustness": {
+        "properties": {
+          "complete_all_scenarios": {
+            "title": "Complete All Scenarios",
+            "type": "boolean"
+          },
+          "mean_of_scenario_median_deltas": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Of Scenario Median Deltas"
+          },
+          "positive_scenario_fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Positive Scenario Fraction"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixRobustnessScenario"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "worst_scenario_median_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Scenario Median Delta"
+          }
+        },
+        "required": [
+          "strategy",
+          "reference",
+          "complete_all_scenarios",
+          "scenarios",
+          "mean_of_scenario_median_deltas",
+          "worst_scenario_median_delta",
+          "positive_scenario_fraction"
+        ],
+        "title": "MatrixRobustness",
+        "type": "object"
+      },
+      "MatrixRobustnessScenario": {
+        "properties": {
+          "complete_coverage": {
+            "title": "Complete Coverage",
+            "type": "boolean"
+          },
+          "defined_pairs": {
+            "title": "Defined Pairs",
+            "type": "integer"
+          },
+          "expected_pairs": {
+            "title": "Expected Pairs",
+            "type": "integer"
+          },
+          "median_book_return_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Book Return Delta"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "expected_pairs",
+          "defined_pairs",
+          "complete_coverage",
+          "median_book_return_delta"
+        ],
+        "title": "MatrixRobustnessScenario",
+        "type": "object"
+      },
+      "MatrixSampleSummary": {
+        "properties": {
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "median": {
+            "title": "Median",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          },
+          "sample_sd": {
+            "title": "Sample Sd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mean",
+          "median",
+          "sample_sd",
+          "min",
+          "max"
+        ],
+        "title": "MatrixSampleSummary",
+        "type": "object"
+      },
+      "MatrixStatusCounts": {
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "invalid_evidence": {
+            "title": "Invalid Evidence",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "scored": {
+            "title": "Scored",
+            "type": "integer"
+          },
+          "unscored": {
+            "title": "Unscored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scored",
+          "unscored",
+          "failed",
+          "missing",
+          "invalid_evidence"
+        ],
+        "title": "MatrixStatusCounts",
+        "type": "object"
+      },
+      "MatrixTrialView": {
+        "properties": {
+          "status": {
+            "enum": [
+              "scored",
+              "unscored",
+              "failed",
+              "missing",
+              "invalid_evidence"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trial_id",
+          "status"
+        ],
+        "title": "MatrixTrialView",
         "type": "object"
       },
       "MetricRank": {
@@ -2427,6 +3161,98 @@
         ]
       }
     },
+    "/control/runs/economic-matrix": {
+      "post": {
+        "operationId": "create_economic_matrix_control_runs_economic_matrix_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEconomicMatrixRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Register a bounded group of a committed private economic matrix",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/economic-matrix/evaluate": {
+      "post": {
+        "operationId": "post_economic_matrix_evaluation_control_runs_economic_matrix_evaluate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateEconomicMatrixRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicMatrixEvaluation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Independently aggregate explicit terminal groups",
+        "tags": [
+          "control"
+        ]
+      }
+    },
     "/control/runs/summary": {
       "get": {
         "operationId": "summarize_control_runs_summary_get",
@@ -2901,6 +3727,53 @@
           }
         ],
         "summary": "Read latest complete public market quote cohort",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-matrix-status": {
+      "get": {
+        "operationId": "get_economic_matrix_status_control_runs__run_id__economic_matrix_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicMatrixProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Inspect reported matrix coverage without replaying the live database",
         "tags": [
           "control"
         ]

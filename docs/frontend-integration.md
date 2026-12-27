@@ -136,6 +136,9 @@ for offline frontend type generation; regenerate it on route changes.
 |---|---|
 | `POST /economic` | Typed economic settings, idempotent request ID; no arbitrary command |
 | `POST /batches` | Register trusted local private batch plan |
+| `POST /economic-matrix` | Register a bounded disjoint group from a frozen private matrix plan |
+| `GET /{id}/economic-matrix-status` | Poll worker-reported coverage (not independently scored yet) |
+| `POST /economic-matrix/evaluate` | Explicit terminal groups; independent five-dimension aggregate with missing/invalid counts |
 | `GET /`, `GET /summary` | Select runs and aggregate lifecycle counts |
 | `GET /{id}`, `GET /{id}/resources` | Poll active state and sample-based resources |
 | `GET /{id}/events` | Read bounded registry events |
@@ -152,9 +155,9 @@ and resources while running, then request evaluation once after completion;
 cache by report/database digest and refresh only on explicit operator request.
 Display failed/cancelled/incomplete runs as such, never as a zero return or
 ranked score. Keep worker-reported resource/timing samples separate from
-independently verified economic metrics. The live intraday market feed is
-under separate experimental validation and not assumed present in this
-source version. Do not expose private plan paths, tokens, or operator
+independently verified economic metrics. The optional live intraday market feed is available with the explicit
+five-second tape mode; its separate real-hour acceptance is not implied
+by the fast-forward standard scope. Do not expose private plan paths, tokens, or operator
 credentials to browser participants.
 
 ## 6. Not implemented

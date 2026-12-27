@@ -90,6 +90,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/control/runs/economic-matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register a bounded group of a committed private economic matrix */
+        post: operations["create_economic_matrix_control_runs_economic_matrix_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/economic-matrix/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Independently aggregate explicit terminal groups */
+        post: operations["post_economic_matrix_evaluation_control_runs_economic_matrix_evaluate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/control/runs/summary": {
         parameters: {
             query?: never;
@@ -236,6 +270,23 @@ export interface paths {
         };
         /** Read latest complete public market quote cohort */
         get: operations["get_economic_market_control_runs__run_id__economic_market_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/{run_id}/economic-matrix-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect reported matrix coverage without replaying the live database */
+        get: operations["get_economic_matrix_status_control_runs__run_id__economic_matrix_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -423,6 +474,21 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** CreateEconomicMatrixRequest */
+        CreateEconomicMatrixRequest: {
+            /** Expected Plan Sha256 */
+            expected_plan_sha256: string;
+            /** Label */
+            label?: string | null;
+            /** Pair Ids */
+            pair_ids: string[];
+            /** Plan Path */
+            plan_path: string;
+            /** Request Id */
+            request_id: string;
+            /** Strategies */
+            strategies: string[];
+        };
         /** CreateEconomicRequest */
         CreateEconomicRequest: {
             /** Label */
@@ -496,6 +562,65 @@ export interface components {
             };
             /** World Model */
             world_model?: "economic-network-accounting-v2" | null;
+        };
+        /** EconomicMatrixEvaluation */
+        EconomicMatrixEvaluation: {
+            claimed_counts: components["schemas"]["MatrixStatusCounts"];
+            /** Claimed Trials */
+            claimed_trials: number;
+            /** Contrasts */
+            contrasts: components["schemas"]["MatrixContrastView"][];
+            counts: components["schemas"]["MatrixStatusCounts"];
+            dimensions: components["schemas"]["MatrixDimensions"];
+            /**
+             * History Mode
+             * @enum {string}
+             */
+            history_mode: "reference" | "continuous-v1";
+            /** Matrix Complete */
+            matrix_complete: boolean;
+            /** Operator Group Ids */
+            operator_group_ids: string[];
+            /** Plan Sha256 */
+            plan_sha256: string;
+            /** Planned Trials */
+            planned_trials: number;
+            /** Registered Selected Trials */
+            registered_selected_trials: number;
+            /**
+             * Report Version
+             * @constant
+             */
+            report_version: 1;
+            /** Scope */
+            scope: string;
+            /** Trials */
+            trials: components["schemas"]["MatrixTrialView"][];
+            /** Unadmitted Group Ids */
+            unadmitted_group_ids: string[];
+        };
+        /** EconomicMatrixProgress */
+        EconomicMatrixProgress: {
+            /** Control State */
+            control_state: string;
+            /** Plan Sha256 */
+            plan_sha256: string;
+            /** Planned Trials */
+            planned_trials: number;
+            /** Public Report Present */
+            public_report_present: boolean;
+            /** Run Id */
+            run_id: string;
+            /** Selected Trials */
+            selected_trials: number;
+            /** Trials */
+            trials: {
+                [key: string]: string;
+            }[];
+            /** Worker Reported Counts */
+            worker_reported_counts: {
+                [key: string]: number;
+            };
         };
         /**
          * EconomicSessionView
@@ -642,6 +767,11 @@ export interface components {
             scored_trials: number;
             /** Unscored Completed Trials */
             unscored_completed_trials: number;
+        };
+        /** EvaluateEconomicMatrixRequest */
+        EvaluateEconomicMatrixRequest: {
+            /** Run Ids */
+            run_ids: string[];
         };
         /** EvaluationResult */
         EvaluationResult: {
@@ -792,6 +922,170 @@ export interface components {
             revision: number;
             /** Trading Halted */
             trading_halted: boolean;
+        };
+        /** MatrixContrastMetric */
+        MatrixContrastMetric: {
+            cross_seed_summary: components["schemas"]["MatrixSampleSummary"] | null;
+            /** Defined Pairs */
+            defined_pairs: number;
+            /** Undefined Or Missing Pairs */
+            undefined_or_missing_pairs: number;
+        };
+        /** MatrixContrastView */
+        MatrixContrastView: {
+            /** Expected Pairs */
+            expected_pairs: number;
+            /** Matched Scored Pairs */
+            matched_scored_pairs: number;
+            /** Metrics */
+            metrics: {
+                [key: string]: components["schemas"]["MatrixContrastMetric"];
+            };
+            /** Pair Coverage Complete */
+            pair_coverage_complete: boolean;
+            /** Pairs */
+            pairs: components["schemas"]["MatrixPairView"][];
+            /** Reference */
+            reference: string;
+            /** Scenario */
+            scenario: string;
+            /** Strategy */
+            strategy: string;
+        };
+        /** MatrixDimensionGroup */
+        MatrixDimensionGroup: {
+            /** Metrics */
+            metrics: {
+                [key: string]: components["schemas"]["MatrixDimensionMetric"];
+            };
+            /** Planned */
+            planned: number;
+            /** Scenario */
+            scenario: string;
+            /** Strategy */
+            strategy: string;
+        };
+        /** MatrixDimensionMetric */
+        MatrixDimensionMetric: {
+            /** Defined Count */
+            defined_count: number;
+            /** Missing Or Undefined Count */
+            missing_or_undefined_count: number;
+            sample_summary: components["schemas"]["MatrixSampleSummary"] | null;
+            /** Single Observation */
+            single_observation: number | null;
+        };
+        /** MatrixDimensions */
+        MatrixDimensions: {
+            /** Cross Scenario Robustness */
+            cross_scenario_robustness: components["schemas"]["MatrixRobustness"][];
+            /** Economic Return */
+            economic_return: components["schemas"]["MatrixDimensionGroup"][];
+            /** Independent Metrics Not Composite */
+            independent_metrics_not_composite: boolean;
+            /** Liquidity */
+            liquidity: components["schemas"]["MatrixDimensionGroup"][];
+            /** Operational Reliability */
+            operational_reliability: components["schemas"]["MatrixReliability"][];
+            /** Risk */
+            risk: components["schemas"]["MatrixDimensionGroup"][];
+            /**
+             * Version
+             * @constant
+             */
+            version: "economic-dimensions-v1";
+        };
+        /** MatrixPairView */
+        MatrixPairView: {
+            /** Pair Id */
+            pair_id: string;
+            /** Strategy Minus Reference */
+            strategy_minus_reference: {
+                [key: string]: number | null;
+            };
+        };
+        /** MatrixReliability */
+        MatrixReliability: {
+            all_planned_status_counts: components["schemas"]["MatrixStatusCounts"];
+            /** Claimed */
+            claimed: number;
+            claimed_status_counts: components["schemas"]["MatrixStatusCounts"];
+            /** Planned */
+            planned: number;
+            /** Scenario */
+            scenario: string;
+            /** Scored Fraction Of Claimed */
+            scored_fraction_of_claimed: number | null;
+            /** Scored Fraction Of Planned */
+            scored_fraction_of_planned: number | null;
+            /** Strategy */
+            strategy: string;
+        };
+        /** MatrixRobustness */
+        MatrixRobustness: {
+            /** Complete All Scenarios */
+            complete_all_scenarios: boolean;
+            /** Mean Of Scenario Median Deltas */
+            mean_of_scenario_median_deltas: number | null;
+            /** Positive Scenario Fraction */
+            positive_scenario_fraction: number | null;
+            /** Reference */
+            reference: string;
+            /** Scenarios */
+            scenarios: components["schemas"]["MatrixRobustnessScenario"][];
+            /** Strategy */
+            strategy: string;
+            /** Worst Scenario Median Delta */
+            worst_scenario_median_delta: number | null;
+        };
+        /** MatrixRobustnessScenario */
+        MatrixRobustnessScenario: {
+            /** Complete Coverage */
+            complete_coverage: boolean;
+            /** Defined Pairs */
+            defined_pairs: number;
+            /** Expected Pairs */
+            expected_pairs: number;
+            /** Median Book Return Delta */
+            median_book_return_delta: number | null;
+            /** Scenario */
+            scenario: string;
+        };
+        /** MatrixSampleSummary */
+        MatrixSampleSummary: {
+            /** Max */
+            max: number;
+            /** Mean */
+            mean: number;
+            /** Median */
+            median: number;
+            /** Min */
+            min: number;
+            /** Sample Sd */
+            sample_sd: number;
+        };
+        /** MatrixStatusCounts */
+        MatrixStatusCounts: {
+            /** Failed */
+            failed: number;
+            /** Invalid Evidence */
+            invalid_evidence: number;
+            /** Missing */
+            missing: number;
+            /** Scored */
+            scored: number;
+            /** Unscored */
+            unscored: number;
+        };
+        /** MatrixTrialView */
+        MatrixTrialView: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scored" | "unscored" | "failed" | "missing" | "invalid_evidence";
+            /** Trial Id */
+            trial_id: string;
         };
         /** MetricRank */
         MetricRank: {
@@ -1270,6 +1564,72 @@ export interface operations {
             };
         };
     };
+    create_economic_matrix_control_runs_economic_matrix_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEconomicMatrixRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_economic_matrix_evaluation_control_runs_economic_matrix_evaluate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluateEconomicMatrixRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EconomicMatrixEvaluation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     summarize_control_runs_summary_get: {
         parameters: {
             query?: never;
@@ -1567,6 +1927,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveMarketView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_economic_matrix_status_control_runs__run_id__economic_matrix_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EconomicMatrixProgress"];
                 };
             };
             /** @description Validation Error */

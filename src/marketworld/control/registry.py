@@ -377,7 +377,7 @@ class RunRegistry:
                 raise RunNotFound(f"unknown run: {run_id}")
             if action in ("pause", "resume") and json.loads(row["config_json"]).get(
                 "kind"
-            ) == "economic-v1":
+            ) in ("economic-v1", "economic-matrix-v1"):
                 raise UnknownTransition(
                     "economic transport deadlines cannot be paused or resumed; cancel instead"
                 )

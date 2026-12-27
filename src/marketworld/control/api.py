@@ -35,6 +35,13 @@ from marketworld.control.batches import (
     evaluate_batch,
     register_batch,
 )
+from marketworld.control.economic_matrix import (
+    EconomicMatrixEvaluation,
+    EconomicMatrixProgress,
+    economic_matrix_progress,
+    evaluate_economic_matrix,
+    register_economic_matrix,
+)
 from marketworld.control.economics import (
     EconomicEvaluationView,
     EconomicSessionView,
@@ -111,6 +118,21 @@ class CreateEconomicRequest(BaseModel):
     request_id: str = Field(min_length=1, max_length=128)
     label: str | None = Field(default=None, max_length=200)
     settings: EconomicSettings
+
+
+class CreateEconomicMatrixRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    request_id: str = Field(min_length=1, max_length=128)
+    label: str | None = Field(default=None, max_length=200)
+    plan_path: str = Field(min_length=1, max_length=4096)
+    expected_plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    pair_ids: list[str] = Field(min_length=1, max_length=14)
+    strategies: list[str] = Field(min_length=1, max_length=7)
+
+
+class EvaluateEconomicMatrixRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    run_ids: list[str] = Field(min_length=1, max_length=160)
 
 
 class TransitionRequest(BaseModel):
@@ -288,6 +310,47 @@ def build_control_router(
         if already_known:
             response.status_code = status.HTTP_200_OK
         return RunView.from_record(record)
+
+    @router.post(
+        "/economic-matrix", response_model=RunView, status_code=status.HTTP_201_CREATED,
+        summary="Register a bounded group of a committed private economic matrix",
+    )
+    def create_economic_matrix(
+        payload: CreateEconomicMatrixRequest, response: Response,
+    ) -> RunView:
+        already_known = registry.get_by_request(payload.request_id) is not None
+        try:
+            record = register_economic_matrix(
+                registry, request_id=payload.request_id, label=payload.label,
+                plan_path=Path(payload.plan_path),
+                expected_plan_sha256=payload.expected_plan_sha256,
+                pair_ids=payload.pair_ids, strategies=payload.strategies,
+            )
+        except ControlError as exc:
+            raise _translate(exc) from exc
+        if already_known:
+            response.status_code = status.HTTP_200_OK
+        return RunView.from_record(record)
+
+    @router.get(
+        "/{run_id}/economic-matrix-status", response_model=EconomicMatrixProgress,
+        summary="Inspect reported matrix coverage without replaying the live database",
+    )
+    def get_economic_matrix_status(run_id: str) -> EconomicMatrixProgress:
+        try:
+            return economic_matrix_progress(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.post(
+        "/economic-matrix/evaluate", response_model=EconomicMatrixEvaluation,
+        summary="Independently aggregate explicit terminal groups",
+    )
+    def post_economic_matrix_evaluation(payload: EvaluateEconomicMatrixRequest) -> dict[str, Any]:
+        try:
+            return evaluate_economic_matrix(registry, payload.run_ids)
+        except ControlError as exc:
+            raise _translate(exc) from exc
 
     @router.get(
         "/{run_id}/economic-session", response_model=EconomicSessionView,
