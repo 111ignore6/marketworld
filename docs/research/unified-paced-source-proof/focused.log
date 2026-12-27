@@ -1,0 +1,7 @@
+.........sss.................................                            [100%]
+- JUnit retained locally -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_intraday_research_scoring.py:201: actual engineering input needed
+SKIPPED [1] tests/test_intraday_research_scoring.py:185: actual engineering input needed
+SKIPPED [1] tests/test_intraday_research_scoring.py:173: actual engineering input needed
+42 passed, 3 skipped in 3.11s

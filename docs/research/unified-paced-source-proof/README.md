@@ -1,0 +1,7 @@
+# Unified paced source-only proof
+
+Exact local source parent b460a541d7ad20e7b02febac245ed5e15abd117a, source commit 214a006d60b2870972e2b49e1fc035f5660be1bd tree 77980b7ec21f7aefcb5709019b1798cf9e262c23. Decompressed binary patch SHA256 70994cf33c4f8af47ff2d5124eb1782e127db475e9bf4638a10158f659f9a152. Apply on exact parent; no executable changes in this archive.
+
+One fixed normal V1 20/100, seed42, 120 history +720 market ticks/180 external participant decisions, process deadline 2 seconds, nominal virtual 3600 seconds. Injected logical clock only. Native real-hour timing not established. No official score/rank admission. Actual external probe source SHA256 fc38cfe94d64c58510c9e22e96287978022188a48dd396561f35500584914233, imported information probe d28139d6be68a43a10997bac281ba5f690b952f9aee0650b52377d01164b107f, execution probe 05c09bfae3eae4adcfd701f9baffd40df0a0fe607e49493b2f07342b1bdfbb74.
+
+Independent full replay and 11 negative artifact tests all passed. 42 focused tests passed, three prior engineering-input-only tests skipped. Full artifact digest and safe aggregate resource, risk and settlement evidence in summary.json. Raw private tape, DB, participant transcript and account data not published; private proof SHA256 f704f751a15d2b7441fa2ed307984657b5b3ef28a0d607f73c6836b90aaaa1aa. This archive is not an executable branch or a native acceptance claim.

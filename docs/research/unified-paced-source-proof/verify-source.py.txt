@@ -1,0 +1,107 @@
+"""Local only: independently re-audit sealed paced source evidence and negative copies."""
+import hashlib,json,shutil
+from collections import Counter
+from dataclasses import asdict
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from marketworld.scenarios.economic_world import WorldConfig,generate_world
+from marketworld.scenarios.economic_trial import _init_manifest
+from marketworld.scenarios.paced_research_contract import PacedResearchPlan,validate_paced_report
+from marketworld.evaluation.unified_intraday_snapshot import audit_paced_market_snapshot,paced_snapshot_commitment
+from marketworld.control.economics import _reject_research_report
+from marketworld.scenarios.economic_matrix_dispatch import _validate_report
+
+root=Path("source-evidence/normal-v1-paced")
+def sha(data):return hashlib.sha256(data).hexdigest()
+def canonical(x):return json.dumps(x,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
+def audit(path,report):
+    cfg=WorldConfig(**json.loads((path/"world-config.json").read_text()))
+    plan=PacedResearchPlan(cfg.seed)
+    assert asdict(cfg)==plan.config()
+    world=generate_world(cfg)
+    m=_init_manifest(world,1,"notional-v1","continuous-v1",background_role_allocation_policy="seeded-stratified-v1")
+    validate_paced_report(plan,report)
+    return audit_paced_market_snapshot(path,world,m,report)
+def reject(label,call,neg):
+    try:call()
+    except ValueError as exc:
+        neg[label]=str(exc)
+    else:raise AssertionError("accepted tamper "+label)
+report=json.loads((root/"research-report.json").read_text())
+frozen=paced_snapshot_commitment(root);rh=sha((root/"research-report.json").read_bytes())
+proof=audit(root,report)
+neg={}
+reject("official_control",lambda:_reject_research_report(report),neg)
+reject("official_matrix",lambda:_validate_report(report,{},{}),neg)
+with TemporaryDirectory(prefix="paced-negative-",dir=root.parent) as tmp:
+    copy=Path(tmp)/"world"
+    shutil.copytree(root,copy)
+    t=copy/"private-operator-decision-exchanges.jsonl"; original=t.read_bytes(); rows=original.splitlines()
+    for label,change in [
+        ("missing_decision_exchange",rows[:-1]),
+        ("repeated_decision_exchange",rows[:1]+rows[:1]+rows[2:]),
+        ("misaligned_decision_exchange",[canonical({**json.loads(rows[0]),"market_window":2})]+rows[1:]),
+    ]:
+        t.write_bytes(b"\n".join(change)+b"\n")
+        altered=json.loads((copy/"research-report.json").read_text())
+        altered["research_clock_provenance"]["transcript_sha256"]=sha(t.read_bytes())
+        reject(label,lambda:audit(copy,altered),neg)
+    t.write_bytes(original)
+    altered=json.loads((copy/"research-report.json").read_text())
+    altered["research_market_time_metrics"]["period_count"]=721
+    reject("invalid_market_risk_grid",lambda:audit(copy,altered),neg)
+    altered=json.loads((copy/"research-report.json").read_text())
+    altered["research_decision_close_metrics"]["period_count"]=181
+    reject("invalid_decision_risk_grid",lambda:audit(copy,altered),neg)
+    altered=json.loads((copy/"research-report.json").read_text())
+    for key in ("research_market_time_metrics","research_decision_close_metrics"):
+        altered[key]["total_return"] += 0.01
+    reject("semantic_dual_return_tamper",lambda:audit(copy,altered),neg)
+    altered=json.loads((copy/"research-report.json").read_text())
+    original=altered["research_terminal_liquidation"]["full_liquidation_return"]
+    altered["research_terminal_liquidation"]["full_liquidation_return"]=(
+        0.123 if original is None else original+0.01
+    )
+    reject("semantic_terminal_return_tamper",lambda:audit(copy,altered),neg)
+    q=copy/"public-market-tape.jsonl";orig=q.read_bytes()
+    qrows=orig.splitlines();one=json.loads(qrows[0]);one["logical_tick"]+=1
+    q.write_bytes(b"\n".join([canonical(one)]+qrows[1:])+b"\n")
+    altered=json.loads((copy/"research-report.json").read_text())
+    altered["market_quote_tape_sha256"]=sha(q.read_bytes())
+    reject("misaligned_quote_with_refreshed_hash",lambda:audit(copy,altered),neg)
+    q.write_bytes(orig)
+    (copy/"report.json").write_text("{}")
+    reject("injected_official_report",lambda:audit(copy,report),neg)
+assert paced_snapshot_commitment(root)==frozen and sha((root/"research-report.json").read_bytes())==rh
+trans=[json.loads(x) for x in (root/"private-operator-decision-exchanges.jsonl").read_text().splitlines()]
+assert len(trans)==180
+holds=sum(not r["decision"]["actions"] for r in trans)
+actions=Counter(a["kind"] for r in trans for a in r["decision"]["actions"])
+assert sum(actions.values())==report["entrant_actions"]
+resource={k:report[k] for k in ("wall_seconds","window_p95_ms","window_p99_ms","database_bytes")}
+for k in ("sampled_peak_rss_bytes","sampled_peak_workspace_bytes"):
+ resource[k]=max(v[k] for v in report["resource_samples"].values() if type(v.get(k)) is int)
+v=proof["valuation"]
+term=v["terminal_execution"]
+summary=dict(
+    status=report["status"],research_only=True,score_eligible=False,ranking_eligible=False,
+    real_time_qualified=False,clock_mode=report["research_clock_provenance"]["clock_mode"],
+    market_windows=report["market_windows"],decision_windows=report["decision_windows"],
+    history_days=120,market_risk_periods=v["market_time_mark_curve"]["period_count"],
+    decision_risk_periods=v["decision_close_mark_curve"]["period_count"],
+    actual_hold_decisions=holds,actual_nonhold_decisions=len(trans)-holds,
+    actual_actions=dict(actions),actual_entrant_fills=report["entrant_fills_on_actions"],
+    state_fingerprint=report["state_fingerprint"],quote_tape_sha256=report["market_quote_tape_sha256"],
+    market_return=v["market_time_mark_curve"]["total_return"],
+    decision_return=v["decision_close_mark_curve"]["total_return"],
+    market_mdd=v["market_time_mark_curve"]["maximum_drawdown"],
+    decision_mdd=v["decision_close_mark_curve"]["maximum_drawdown"],
+    full_liquidation_return=term["full_liquidation_return"],
+    marked_inventory_executable_fraction=term["marked_inventory_executable_fraction"],
+    source_provenance=report["paced_edition_manifest"]["source_file_sha256"],
+    artifact_commitment=frozen,research_report_sha256=rh,
+    proof_provenance=proof["provenance"],negative_checks=neg,resource=resource,
+)
+(root.parent/"paced-verified-private.json").write_text(json.dumps(proof,indent=2))
+(root.parent/"paced-source-summary.json").write_text(json.dumps(summary,indent=2))
+print(json.dumps(summary))
