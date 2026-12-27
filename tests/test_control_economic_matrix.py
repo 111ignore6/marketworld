@@ -121,7 +121,32 @@ def test_real_worker_committed_groups_independently_aggregate(tmp_path: Path):
             deadline = time.monotonic() + 180
             while not registry.get(run).terminal:
                 if time.monotonic() > deadline:
-                    pytest.fail("actual matrix group did not finish")
+                    progress = client.get(
+                        f"/control/runs/{run}/economic-matrix-status", headers=AUTH,
+                    )
+                    counts = (
+                        progress.json().get("worker_reported_counts", {})
+                        if progress.status_code == 200 else {}
+                    )
+                    client.post(f"/control/runs/{run}/actions", headers=AUTH,
+                                json={"action": "cancel"})
+                    record = registry.get(run)
+                    slots = Path(record.workspace) / "economic-matrix"
+                    sanitized = {}
+                    for strategy in ("cash", "equal-weight"):
+                        slot = slots / f"normal-pair-01-{strategy}"
+                        try:
+                            sanitized[strategy] = {
+                                "world": _safe_world_evidence(slot / "world"),
+                                "dispatch": _safe_dispatch_summary(slot),
+                            }
+                        except OSError:
+                            sanitized[strategy] = {"diagnostic": "concurrent file unavailable"}
+                    pytest.fail(json.dumps({
+                        "error": "actual matrix group did not finish within 180 seconds",
+                        "reported_counts": counts, "control_state": record.state.value,
+                        "failure_code": record.failure_code, "evidence": sanitized,
+                    }))
                 time.sleep(.1)
             record = registry.get(run)
             assert record.state is RunState.COMPLETED, record.failure_code

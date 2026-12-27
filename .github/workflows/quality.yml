@@ -90,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -102,7 +102,7 @@ jobs:
         shell: pwsh
         run: |
           $output = Join-Path $env:RUNNER_TEMP "economic-test-shard-${{ matrix.shard }}"
-          python tools/windows_test_shards.py run --count 7 --index ${{ matrix.shard }} --output $output
+          python tools/windows_test_shards.py run --count 8 --index ${{ matrix.shard }} --output $output
           if ($LASTEXITCODE) { throw "Native shard did not pass" }
       - name: Retain actual node outcome inventory
         if: always()
@@ -178,7 +178,7 @@ jobs:
         shell: pwsh
         run: |
           $inventories = Join-Path $env:RUNNER_TEMP "economic-quality-inventories"
-          python tools/windows_test_shards.py verify --count 7 --root $inventories
+          python tools/windows_test_shards.py verify --count 8 --root $inventories
           if ($LASTEXITCODE) { throw "Exact native test coverage failed" }
           if ('${{ needs.economic-shards.result }}' -ne 'success' -or '${{ needs.economic-package.result }}' -ne 'success') {
             throw "Native tests or original preview package gate failed"

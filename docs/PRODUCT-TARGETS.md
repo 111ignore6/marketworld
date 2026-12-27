@@ -547,3 +547,36 @@ workspace 453,897,982 B and RSS 221,224,960 B. This is a third
 independently hosted fixed workload success, not a controlled 512→274s
 speedup claim; host I/O and CPU conditions varied.
 [Public evidence](economic-combined-extreme-6c1008-2026-12-27.json).
+
+### One million actual durable operations verified in the fixed budget
+
+The [native Windows 600-window fused-count experiment](https://github.com/111ignore6/marketworld/actions/runs/52120420704)
+passed every one of its ten strict gates: 100 companies, 1,000 background
+traders, 600/600 windows, 1,086,713 actual durable submit/cancel operations
+(646,315 background submissions + 439,806 background cancellations +
+592 actual external entrant actions), 190,787 fills counted on actions,
+599/599 automatic checkpoints plus terminal, FULL/DELETE durability,
+complete independent state and score recovery. Run wall 750.653s within
+900s and outer751.454s, DB64,536,576 B (61.55 MiB), peak RSS306,757,632 B
+(292.55 MiB), sampled peak workspace777,087,826 B (741.09 MiB), peak
+SQLite sidecar378,039,416 B (360.53 MiB). Independent recovery matched all
+counts and state; this is not extrapolation. The hard one-GiB safety and
+256-MiB retained DB research targets passed, but **the separate 512-MiB
+sampled active workspace research target remains unmet**. The prior 960s
+failure is retained. Actual phase milestones recorded the preseal count,
+sealing, verified compaction, and final read-only replay.
+[Public acceptance](economic-extended-million-fused-success-2026-12-27.json)
+and [phase evidence](economic-extended-million-fused-phases-2026-12-27.json).
+Candidate remains a distinct opt-in branch pending product integration;
+no blanket whole-engine speed or final frontend certification.
+
+The 6c1008 scope, optional native and dedicated matrix jobs passed, but
+the separate full seven-shard quality run had one real test failure:
+shared shard 2's small supervised matrix group exceeded its unchanged
+180-second outer guard (450 passed/14 skipped/1 failure in that shard).
+The next exact eight-partition gate isolates that actual test on a fresh
+runner, retaining both the 180-second and per-arm limits, adding sanitized
+diagnostic evidence and cancellation before failure. Every collected test
+must still be accounted for. This is not deletion or a guarantee of
+host-independent performance; earlier successful full coverage remains
+valid for the earlier exact source only.
