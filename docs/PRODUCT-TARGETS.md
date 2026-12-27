@@ -396,3 +396,28 @@ reference). 128 mixed queries were effectively unchanged, as exact positive
 recovery still costs decode/lookup. All answers exactly matched and the real
 native implementation was invoked. [Public evidence](economic-native-locator-2026-12-27.json).
 Native locator remains opt-in; no complete-engine performance claim.
+
+### Native optional portable build and integrated package scope
+
+The [verified optional Rust portable run](https://github.com/111ignore6/marketworld/actions/runs/52117547203)
+produced and exercised an isolated x64 embedded Python/ABI3 package, with
+no system Python, Rust or Cargo on PATH. Native codec counters recorded
+175 encode calls (78,886 rows) and 889 decode calls in an actual 20/100
+continuous run of 58,441 actions and 180 entrant fills. It completed
+in 51.942s with independently recovered 3,502,080 B DB, no checkpoint skip,
+and all eight gates. Exact package SHA256
+d3c3d3c2c565746984c31977bbc788c4e5748214de7e2c940e5e18eff28cb12a;
+the embedded extension and retained wheel match their admission digests.
+The old launchers remain byte-identical; the standard package stays Python.
+The first Windows admission check led to a raw ZIP-name validation fix
+(backslash and NUL normalization) before successful build.
+[Public acceptance evidence](economic-native-portable-windows-2026-12-27.json).
+This is the separate v1 native branch, not the unified product package.
+
+The [unified product native scope](https://github.com/111ignore6/marketworld/actions/runs/52116983914)
+passed all six acceptance reports at exact source e3625e1: reference and
+continuous v1, actual v1 typed packaged operator, two original-size matrix
+arms, network-accounting v2 standard and v2 typed packaged operator (including
+tamper rejection). Exact default package source parity verified across all
+224 shipped Python source files. [Scope evidence index and artifact digests](economic-unified-portable-scope-2026-12-27.json).
+Full regression and real-hour five-second tape acceptance are separate gates.
