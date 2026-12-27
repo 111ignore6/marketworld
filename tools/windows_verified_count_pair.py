@@ -44,6 +44,7 @@ from marketworld.storage.stage_profile import StageProfiler
 from marketworld.storage.v10_init import initialize_v10
 
 FIXTURE_WINDOWS = 120
+JOURNAL_SHORT_WINDOWS = 60
 FIXTURE_SECONDS = 420
 ARM_SECONDS = 180
 BYTE_CAP = 1024**3
@@ -339,7 +340,7 @@ def _arm(root: Path, report: Path, mode: str) -> int:
 
 def _execute_child(
     root: Path, report: Path, mode: str, seconds: int, local_smoke: bool,
-    *, journal_proof: bool = False,
+    *, journal_proof: bool = False, journal_short60: bool = False,
 ) -> dict[str, Any]:
     """Monitor the actual child during long blocking recovery/seal calls."""
     command = [
@@ -347,6 +348,7 @@ def _execute_child(
         "--root", str(root), "--output", str(report),
         *(["--local-smoke"] if local_smoke else []),
         *(["--journal-projection-pair"] if journal_proof else []),
+        *(["--journal-projection-short60"] if journal_short60 else []),
     ]
     start = time.perf_counter()
     monitor: dict[str, Any] = {
@@ -474,18 +476,32 @@ def compare(
     return flags
 
 
+def fixture_windows(*, local_smoke: bool, journal_proof: bool, journal_short60: bool) -> int:
+    """Explicit distinct native diagnostic; ordinary 120-window scope unchanged."""
+    if journal_short60 and not journal_proof:
+        raise ValueError("short60 requires the journal projection pair")
+    return 6 if local_smoke else JOURNAL_SHORT_WINDOWS if journal_short60 else FIXTURE_WINDOWS
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--local-smoke", action="store_true")
     parser.add_argument("--journal-projection-pair", action="store_true")
+    parser.add_argument("--journal-projection-short60", action="store_true")
     parser.add_argument(
         "--worker", choices=("fixture", "reference", "fused", *JOURNAL_ORDER[:2]),
         help=argparse.SUPPRESS,
     )
     parser.add_argument("--root", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    windows = 6 if args.local_smoke else FIXTURE_WINDOWS
+    try:
+        windows = fixture_windows(
+            local_smoke=args.local_smoke, journal_proof=args.journal_projection_pair,
+            journal_short60=args.journal_projection_short60,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.worker:
         if args.root is None:
             parser.error("child worker requires private root")
@@ -503,6 +519,11 @@ def main() -> int:
         "status": "partial", "runtime": _runtime(), "target_windows": windows,
         "scope": "real sealed running prefix and exact read-only counts; no formal score",
         "registration_projection_experiment": args.journal_projection_pair,
+        "native_fixture_windows": JOURNAL_SHORT_WINDOWS if args.journal_projection_short60
+                                  else FIXTURE_WINDOWS,
+        "local_smoke": args.local_smoke,
+        "fixture_profile": "journal-projection-short60" if args.journal_projection_short60
+                           else "original-sealed120",
         "arm_order": list(order), "fixture_limit_seconds": FIXTURE_SECONDS,
         "arm_limit_seconds": ARM_SECONDS, "rss_limit_bytes": BYTE_CAP,
         "workspace_limit_bytes": BYTE_CAP, "arms": [],
@@ -517,10 +538,15 @@ def main() -> int:
         fixture = _execute_child(
             root, root / "fixture.json", "fixture", FIXTURE_SECONDS, args.local_smoke,
             journal_proof=args.journal_projection_pair,
+            journal_short60=args.journal_projection_short60,
         )
         result["fixture"] = fixture
         _write(output, result)
-        if not _passed(fixture, "sealed_fixture_verified"):
+        if (
+            not _passed(fixture, "sealed_fixture_verified")
+            or fixture.get("target_windows") != windows
+            or fixture.get("completed_windows") != windows
+        ):
             result["status"] = "fixture_failed"
             _write(output, result)
             return 1
@@ -528,6 +554,7 @@ def main() -> int:
             arm = _execute_child(
                 root, root / f"arm-{index+1}.json", name, ARM_SECONDS, args.local_smoke,
                 journal_proof=args.journal_projection_pair,
+                journal_short60=args.journal_projection_short60,
             )
             result["arms"].append(arm)
             _write(output, result)
@@ -538,7 +565,9 @@ def main() -> int:
         result["strict_parity"] = flags
         if all(flags.values()):
             result["status"] = (
-                "local_smoke_verified" if args.local_smoke else "verified_native_pair"
+                "local_smoke_verified" if args.local_smoke else
+                "verified_native_short60_pair" if args.journal_projection_short60 else
+                "verified_native_pair"
             )
             result["medians"] = {
                 mode: {
@@ -562,7 +591,8 @@ def main() -> int:
         else:
             result["status"] = "arm_or_parity_failed"
         _write(output, result)
-    return 0 if result["status"] in ("local_smoke_verified", "verified_native_pair") else 1
+    passed = ("local_smoke_verified", "verified_native_pair", "verified_native_short60_pair")
+    return 0 if result["status"] in passed else 1
 
 
 if __name__ == "__main__":

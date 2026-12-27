@@ -86,3 +86,18 @@ def test_journal_pair_requires_live_digest_full_hash_verification_and_counts() -
     changed = copy.deepcopy(arms)
     changed[2]["resource_samples"]["hash_verification"]["calls"] = 0
     assert not pair.compare(fixture, changed, pair.JOURNAL_ORDER)["all_complete_hash_verification"]
+
+
+def test_distinct_short60_admission_unchanged_original_and_guards() -> None:
+    assert pair.fixture_windows(
+        local_smoke=False, journal_proof=False, journal_short60=False,
+    ) == 120
+    assert pair.fixture_windows(local_smoke=False, journal_proof=True, journal_short60=False) == 120
+    assert pair.fixture_windows(local_smoke=False, journal_proof=True, journal_short60=True) == 60
+    assert pair.fixture_windows(local_smoke=True, journal_proof=True, journal_short60=True) == 6
+    with pytest.raises(ValueError, match="requires the journal projection pair"):
+        pair.fixture_windows(local_smoke=False, journal_proof=False, journal_short60=True)
+    assert (pair.FIXTURE_SECONDS, pair.ARM_SECONDS, pair.BYTE_CAP) == (420, 180, 1024**3)
+    assert pair.JOURNAL_ORDER == (
+        "journal-reference", "journal-projection", "journal-projection", "journal-reference",
+    )

@@ -1,0 +1,35 @@
+name: Windows 60-window paired checkpoint registration projection
+on:
+  push:
+    branches: ["experiment/windows-journal-projection-short60"]
+permissions:
+  contents: read
+jobs:
+  journal-projection-pair:
+    if: github.ref == 'refs/heads/experiment/windows-journal-projection-short60'
+    runs-on: windows-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact source and pinned codec
+        run: python -m pip install ".[dev,storage-next]" "zstandard==0.26.0"
+      - name: Check intact recovery, late registration and strict acceptance
+        run: python -m pytest -q tests/test_checkpoint_registration_projection.py tests/test_verified_action_count_fusion.py tests/test_continuous_history.py tests/test_equity_history_lab.py tests/test_windows_verified_count_pair.py
+      - name: Generate native real sealed fixture and run ABBA projection pair
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'MarketWorld journal projection short60'
+          python tools/windows_verified_count_pair.py --journal-projection-pair --journal-projection-short60 --output $output
+          if ($LASTEXITCODE) { throw 'Actual bounded fixture or journal projection parity failed' }
+      - name: Retain aggregate native evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-journal-projection-short60-${{ github.sha }}
+          path: ${{ runner.temp }}/MarketWorld journal projection short60/summary.json
+          if-no-files-found: warn
+          retention-days: 7

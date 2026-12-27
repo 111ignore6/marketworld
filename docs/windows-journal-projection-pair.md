@@ -47,3 +47,25 @@ experiment reduced the stage to 7.048s but this native candidate deliberately
 **excludes** digest packing and changes only the source projection. Native ABBA
 is needed to quantify end-to-end benefit with other verified optimizations
 held constant.
+
+
+## Separate bounded 60-window diagnostic
+
+The native original sealed120 experiment at exact 429e02d, run 52121862295,
+failed in **fixture construction**, guard 420.15s at 117/120 windows. Partial
+live receipt totals 120,788 submitted / 78,635 cancelled / 38,682 fills;
+no complete sealed fixture or independent count proof, and no ABBA arm ran.
+This is not a candidate performance/correctness result and remains failed;
+its original workflow and 120-window target are unchanged.
+
+A new explicit branch experiment/windows-journal-projection-short60 adds
+--journal-projection-short60 only together with --journal-projection-pair.
+It declares a 60-window running prefix of the identical original 360-window
+100/1000 world with identical genesis/seed, FULL/DELETE group256, depth4,
+zstd-9, required checkpoints, marker/count fusion and ABBA arms. The fixture
+limit stays 420s; each of four independent arms 180s, 1GiB RSS/workspace,
+job cap28min exactly as before. No retries, no fallback from 120 within the
+old run. Strict live state, action counts and journal digest proof unchanged.
+A successful shorter native pair reports verified_native_short60_pair
+and never qualifies the original 120-window target. Local six-window smoke
+reports local_smoke_verified, native_fixture_windows=60, target_windows=6.
