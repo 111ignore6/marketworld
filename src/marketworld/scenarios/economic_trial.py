@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import statistics
 import time
 from collections.abc import Mapping, Sequence
@@ -374,8 +375,13 @@ def run_economic_trial(
     checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     experimental_large_background_groups: bool = False,
     experimental_verified_count_fusion: bool = False,
+    experimental_phase_progress: bool = False,
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
+    if type(experimental_phase_progress) is not bool or (
+        experimental_phase_progress and history_mode != "reference"
+    ):
+        raise ValueError("phase progress experiment requires reference history")
     if type(experimental_verified_count_fusion) is not bool:
         raise ValueError("invalid verified count fusion experiment option")
     if type(experimental_large_background_groups) is not bool or (
@@ -454,6 +460,36 @@ def run_economic_trial(
     decision_wall_seconds = 0.0
     decision_started: float | None = None
 
+    milestones: list[dict[str, Any]] = []
+    diagnostic_genesis_prefix: int | None = None
+
+    def progress(phase: str, **details: Any) -> None:
+        if not experimental_phase_progress:
+            return
+        milestones.append({
+            "phase": phase, "elapsed_seconds": time.perf_counter() - construction_started,
+            "completed_windows": len(latencies),
+            "execution_receipt_submit_cancel_actions": (
+                totals["background_submitted"] + totals["background_cancelled"]
+                + totals["entrant_actions"]
+            ),
+            "execution_receipt_fills": (
+                totals["background_fills_on_actions"] + totals["entrant_fills_on_actions"]
+            ),
+            "checkpoint_due_automatic": checkpoint_expected_count,
+            "checkpoint_committed_automatic": checkpoint_committed_count,
+            "checkpoint_terminal_written": checkpoint_terminal_written,
+            **details,
+        })
+        temporary = root / "phase-progress.tmp"
+        with temporary.open("w", encoding="utf-8") as stream:
+            json.dump({
+                "schema": "economic-phase-progress-v1",
+                "scope": "execution diagnostics only; not a completed independent trial report",
+                "milestones": milestones,
+            }, stream, allow_nan=False)
+        temporary.replace(root / "phase-progress.json")
+
     def timing_evidence() -> dict[str, Any]:
         return {
             "mode": timing.mode, "decision_budget_seconds": decision_limit,
@@ -482,6 +518,7 @@ def run_economic_trial(
         }
 
     try:
+        progress("initializing")
         with profiler:
             _check_budget(root, construction_started, budget)
             with profiler.measure("world_and_genesis"):
@@ -501,6 +538,16 @@ def run_economic_trial(
                     db, manifest, engine="v14-lab", codec=range_codec,
                     checkpoint_layout=checkpoint_layout if experimental_history else None,
                 )
+                if experimental_phase_progress:
+                    with closing(sqlite3.connect(
+                        db.resolve().as_uri() + "?mode=ro", uri=True,
+                    )) as diagnostic:
+                        # initialize_v10 independently verified the sealed
+                        # genesis (registration only, before any market action).
+                        prefix = diagnostic.execute(
+                            "SELECT last_sequence FROM sealed_prefix WHERE run_id=?", (RUN_ID,),
+                        ).fetchone()
+                        diagnostic_genesis_prefix = prefix[0] if prefix is not None else 0
                 tokens = initialized["participant_tokens"]
                 assert isinstance(tokens, dict)
                 roster = build_roster(
@@ -613,6 +660,7 @@ def run_economic_trial(
                     started = time.perf_counter()
                     formal_started = started
                     preformal_seconds = started - construction_started
+                    progress("matching_started")
                     if timing.period_seconds is not None:
                         pacer = WindowPacer(timing.period_seconds, len(world.trading))
                     for number, public in enumerate(world.trading, 1):
@@ -774,12 +822,16 @@ def run_economic_trial(
                         if pacer is not None:
                             pacer.complete(number)
                         latencies.append((time.perf_counter() - before) * 1000)
+                        if experimental_phase_progress and (number % 30 == 0):
+                            require_idle_transaction(manager)
+                            progress("matching_window_milestone")
                     if pacer is not None:
                         require_idle_transaction(manager)
                         pacer.finish()
                     formal_finished = time.perf_counter()
                     formal_seconds = formal_finished - started
                     active_window = None
+                    progress("terminal_finalize_started")
                     advance_verified(manager, manifest.duration_ticks)
                     fingerprint, scores, evaluation_error, liquidation = _score(
                         manager, formal_tick_offset,
@@ -796,9 +848,37 @@ def run_economic_trial(
                     head = manager._store.timeline_head_sequence(RUN_ID)
                 del manager, run
                 finalize_seconds = time.perf_counter() - formal_finished
+            if experimental_phase_progress:
+                # Standalone reference run has no earlier sealed actions. Audit
+                # actual committed action rows after closing the matching writer,
+                # before sealing removes them. Never infer count from head/logs.
+                with closing(sqlite3.connect(
+                    db.resolve().as_uri() + "?mode=ro", uri=True,
+                )) as diagnostic:
+                    prefix = diagnostic.execute(
+                        "SELECT last_sequence FROM sealed_prefix WHERE run_id=?", (RUN_ID,),
+                    ).fetchone()
+                    durable_head = diagnostic.execute(
+                        "SELECT head_sequence FROM runs WHERE run_id=?", (RUN_ID,),
+                    ).fetchone()
+                    durable_actions = diagnostic.execute(
+                        "SELECT COUNT(*) FROM timeline WHERE run_id=? AND event_type IN "
+                        "('submit_order','cancel_order')", (RUN_ID,),
+                    ).fetchone()[0]
+                    if ((prefix[0] if prefix is not None else 0) != diagnostic_genesis_prefix
+                        or durable_head != (head,)
+                        or durable_actions != totals["background_submitted"]
+                        + totals["background_cancelled"] + totals["entrant_actions"]):
+                        raise RuntimeError("preseal committed action diagnostic differs")
+                progress("matching_committed", committed_hot_submit_cancel_actions=durable_actions,
+                         committed_head_sequence=head,
+                         genesis_only_prefix=diagnostic_genesis_prefix,
+                         count_scope="read-only committed hot SQL rows, matched to live receipts; "
+                                     "independent replay not yet completed")
             _check_budget(root, construction_started, budget)
             seal_started = time.perf_counter()
             with profiler.measure("seal_and_independent_replay"):
+                progress("seal_started")
                 seal = seal_hybrid_hot(
                     db, RUN_ID, through_sequence=head, codec=range_codec,
                     omit_chain_hashes=True, compact_hex_identifiers=True,
@@ -806,12 +886,18 @@ def run_economic_trial(
                 )
                 if seal.get("verified") is not True:
                     raise RuntimeError("economic trial sealing failed")
+                progress("seal_verified", sealed_through=seal["sealed_through"],
+                         sealed_head_sequence=seal["head_sequence"],
+                         sealed_blocks=seal["new_blocks"])
                 compaction = None
                 if compact_terminal_storage:
+                    progress("compaction_started")
                     compaction = asdict(compact_completed_hybrid(
                         db, RUN_ID, expected_head=head,
                         check_budget=lambda: _check_budget(root, construction_started, budget),
                     ))
+                    progress("compaction_finished", fully_reclaimed=compaction["fully_reclaimed"])
+                progress("independent_replay_started")
                 if _replay(
                     db, world, maker_depth_multiplier, totals, liquidity_profile,
                     history_mode=history_mode,
@@ -819,6 +905,7 @@ def run_economic_trial(
                     verified_count_fusion=experimental_verified_count_fusion,
                 ) != (fingerprint, scores, evaluation_error, liquidation):
                     raise RuntimeError("economic trial independent replay differs")
+                progress("independent_replay_matched")
                 if formal_tick_offset:
                     assert history_report is not None
                     history_report["recovery_verified"] = True
@@ -923,6 +1010,10 @@ def run_economic_trial(
                 ),
             )
             report["http_terminal_ack_seconds"] = time.perf_counter() - terminal_started
+            _check_budget(root, construction_started, budget)
+            report["wall_seconds"] = time.perf_counter() - construction_started
+        progress("final_report_ready")
+        if experimental_phase_progress:
             _check_budget(root, construction_started, budget)
             report["wall_seconds"] = time.perf_counter() - construction_started
         _write_private(root / "report.json", report)
