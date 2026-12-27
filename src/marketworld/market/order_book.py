@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from heapq import heapify, heappop, heappush
 
-from marketworld.market.models import Order, Side, Trade
+from marketworld.market.models import Order, Side, TopPriceDepth, Trade
 
 
 @dataclass(slots=True)
@@ -266,6 +266,32 @@ class OrderBook:
         if incoming.side is Side.BUY:
             return incoming.price_ticks >= resting.price_ticks
         return incoming.price_ticks <= resting.price_ticks
+
+    def top_price_depth(self, side: Side) -> TopPriceDepth | None:
+        """Opt-in aggregate at best live price, retaining the FIFO amount.
+
+        Traverse only best-price heap branches: descendants of a worse
+        price cannot have the best price. Skip lazy-cancelled entries.
+        """
+        best = self._best_resting(side)
+        if best is None:
+            return None
+        heap = self._heap(side)
+        key = -best.order.price_ticks if side is Side.BUY else best.order.price_ticks
+        total = 0
+        pending = [0]
+        while pending:
+            index = pending.pop()
+            if index >= len(heap):
+                continue
+            price_key, sequence, order_id = heap[index]
+            if price_key != key:
+                continue
+            entry = self._resting.get(order_id)
+            if entry is not None and entry.sequence == sequence:
+                total += entry.remaining
+            pending.extend((2 * index + 1, 2 * index + 2))
+        return TopPriceDepth(best.order.price_ticks, best.remaining, total)
 
     @property
     def best_bid(self) -> tuple[int, int] | None:

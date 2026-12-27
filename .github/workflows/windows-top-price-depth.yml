@@ -1,0 +1,32 @@
+name: Windows research-only best-price depth
+on:
+  push:
+    branches: ["experiment/best-price-depth-v1"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focused-depth:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact research checkout
+        run: python -m pip install ".[dev,storage-next]"
+      - name: Check affected source and tests
+        run: ruff check src/marketworld/market/models.py src/marketworld/market/order_book.py src/marketworld/market/compact_book.py src/marketworld/market/exchange.py src/marketworld/market/market.py tests/test_top_price_depth.py tools/top_price_depth_research.py
+      - name: Existing matching and new aggregate depth tests
+        run: python -m pytest -q tests/test_order_book.py tests/test_compact_book.py tests/test_order_book_frontier.py tests/test_market.py tests/test_top_price_depth.py --junitxml=depth-evidence/junit.xml
+      - name: Measure large-level read cost
+        run: python tools/top_price_depth_research.py --output depth-evidence/windows-measurement.json
+      - name: Archive test and measurement evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: top-price-depth-windows-${{ github.sha }}
+          path: depth-evidence/
+          if-no-files-found: warn
