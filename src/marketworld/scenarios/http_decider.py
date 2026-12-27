@@ -6,12 +6,13 @@ import socket
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from typing import Annotated, Any, Self
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.background import BackgroundTask
 
@@ -89,6 +90,46 @@ class HTTPDecisionBridge:
     def _app(self) -> FastAPI:
         app = FastAPI(title="Economic HTTP decision transport", openapi_url=None)
         bearer = HTTPBearer(auto_error=False)
+
+        participant_root = Path(__file__).resolve().parent / "participant_terminal"
+        participant_assets = {
+            "index.html": "text/html",
+            "participant.css": "text/css",
+            "participant.js": "text/javascript",
+        }
+        participant_headers = {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": (
+                "default-src 'none'; script-src 'self'; style-src 'self'; "
+                "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
+                "frame-ancestors 'none'; form-action 'self'"
+            ),
+        }
+
+        def participant_file(name: str) -> FileResponse:
+            # This whitelist serves static code, never the session credential or
+            # market state. All actual participant calls remain bearer guarded.
+            if name not in participant_assets:
+                raise HTTPException(404, detail="participant asset not found")
+            path = participant_root / name
+            if not path.is_file():
+                raise HTTPException(404, detail="participant asset not installed")
+            return FileResponse(
+                path, media_type=participant_assets[name], headers=participant_headers,
+            )
+
+        @app.get("/participant", include_in_schema=False)
+        @app.get("/participant/", include_in_schema=False)
+        def participant() -> FileResponse:
+            return participant_file("index.html")
+
+        @app.get("/participant/{asset}", include_in_schema=False)
+        def participant_asset(asset: str) -> FileResponse:
+            return participant_file(asset)
 
         def authenticate(
             credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],

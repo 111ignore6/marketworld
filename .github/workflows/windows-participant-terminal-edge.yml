@@ -1,0 +1,72 @@
+name: Windows packaged participant terminal Edge acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: ["work/economic-market-foundation", "experiment/windows-participant-terminal-edge"]
+    paths:
+      - "src/marketworld/control/**"
+      - "src/marketworld/scenarios/**"
+      - "tools/build_windows.py"
+      - "tools/test_participant_terminal_edge.py"
+      - ".github/workflows/windows-participant-terminal-edge.yml"
+permissions:
+  contents: read
+jobs:
+  actual-participant-edge:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify scoped participant and operator HTTP regressions
+        shell: pwsh
+        run: |
+          python -m pip install ".[dev,storage-next]"
+          if ($LASTEXITCODE) { throw 'HTTP regression dependencies failed' }
+          ruff check .
+          if ($LASTEXITCODE) { throw 'Lint failed' }
+          mypy
+          if ($LASTEXITCODE) { throw 'Types failed' }
+          python -m pytest -q tests/test_http_decider.py tests/test_control_terminal.py
+          if ($LASTEXITCODE) { throw 'Scoped HTTP regressions failed' }
+      - name: Build exact package and drive installed Edge
+        shell: pwsh
+        run: |
+          python -m pip install uv "playwright==1.56.0"
+          if ($LASTEXITCODE) { throw 'Test dependencies failed' }
+          $archive = Join-Path $env:RUNNER_TEMP 'MarketWorld participant.zip'
+          python tools/build_windows.py --output $archive
+          if ($LASTEXITCODE) { throw 'Package build failed' }
+          $app = Join-Path $env:RUNNER_TEMP 'MarketWorld participant app'
+          Expand-Archive -LiteralPath $archive -DestinationPath $app
+          $output = Join-Path $env:RUNNER_TEMP 'MarketWorld participant acceptance'
+          python -B -X utf8 tools/test_participant_terminal_edge.py --app $app --output $output
+          if ($LASTEXITCODE) { throw 'Actual packaged participant Edge acceptance failed' }
+          $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLower()
+          "$digest  MarketWorld participant.zip" | Set-Content -Encoding ascii "$archive.sha256"
+      - name: Retain verified Windows participant package
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: participant-terminal-windows-x64-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld participant.zip
+            ${{ runner.temp }}/MarketWorld participant.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - name: Retain sanitized browser evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: participant-terminal-edge-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld participant acceptance/acceptance.json
+            ${{ runner.temp }}/MarketWorld participant acceptance/participant-connect.png
+            ${{ runner.temp }}/MarketWorld participant acceptance/participant-live.png
+            ${{ runner.temp }}/MarketWorld participant acceptance/participant-mobile.png
+            ${{ runner.temp }}/MarketWorld participant acceptance/participant-completed.png
+          if-no-files-found: warn
+          retention-days: 7

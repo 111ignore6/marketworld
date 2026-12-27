@@ -2,9 +2,11 @@ name: Windows packaged economic terminal Edge acceptance
 on:
   workflow_dispatch:
   push:
-    branches: ["experiment/windows-economic-terminal-edge", "work/economic-market-foundation"]
+    branches: ["experiment/windows-economic-terminal-edge", "experiment/windows-participant-terminal-edge", "work/economic-market-foundation"]
     paths:
       - "src/marketworld/control/**"
+      - "src/marketworld/scenarios/http_decider.py"
+      - "src/marketworld/scenarios/participant_terminal/**"
       - "tools/build_windows.py"
       - "tools/test_economic_terminal_edge.py"
       - ".github/workflows/windows-economic-terminal-edge.yml"

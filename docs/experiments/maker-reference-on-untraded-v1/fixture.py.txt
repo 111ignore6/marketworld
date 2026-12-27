@@ -1,0 +1,49 @@
+import argparse, json, tempfile
+from pathlib import Path
+from dataclasses import asdict
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.market.models import Side
+from marketworld.runs.checkpoint import RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+from marketworld.scenarios.background_market import BackgroundTrader, execute_background_window
+from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+from marketworld.storage.v10_init import InitManifest, initialize_v10
+
+arg=argparse.ArgumentParser()
+arg.add_argument('policy')
+a=arg.parse_args()
+def run(qty, initial, reference):
+    with tempfile.TemporaryDirectory(prefix='fixture-',dir=Path(__file__).parent) as work:
+        path=Path(work)/'world.sqlite3'
+        spec=InstrumentSpec('F07','F07',initial_price_ticks=initial)
+        maker=BackgroundTrader('maker','F07','maker',6301,100_000_000,63010)
+        roster=(maker,)
+        manifest=InitManifest.model_validate(dict(run_id='world',seed=7,duration_ticks=5,fee_bps=5,equity_sample_interval_ticks=1,instruments=[dict(instrument_id='F07',name='F07',initial_price_ticks=initial)],participants=[maker.participant().model_dump(),dict(participant_id='entrant',cash_minor=100_000_000)]))
+        tokens=initialize_v10(path,manifest,engine='v14-lab')['participant_tokens']
+        rows=[]
+        receipt=None
+        realized=None
+        with open_hybrid_manager(path,checkpoint_layout=RESERVATION_HISTORY_CHECKPOINT_COMPRESSION) as manager:
+            mp=manager.authenticate('world',tokens['maker'])
+            entrant=manager.authenticate('world',tokens['entrant'])
+            for w in range(1,6):
+                manager.advance_run('world',w)
+                bg=execute_background_window(manager,'world',roster,{'maker':mp},{'F07':reference},7,w,maker_policy='inventory-v1')
+                quote=manager.get_run('world').snapshot('F07')
+                rows.append(dict(window=w,bid=quote.best_bid,ask=quote.best_ask,last=quote.last_price_ticks,volume=quote.cumulative_volume,last_tick=quote.last_trade_tick,refresh_cancel=bg.cancelled))
+                if w==1 and qty:
+                    r=manager.submit_order(entrant,'entry','entrant:buy','F07',Side.BUY,quote.best_ask[0],qty)
+                    assert r.accepted and sum(t.quantity for t in r.trades)==qty
+                    receipt=[(t.price_ticks,t.quantity) for t in r.trades]
+                if w==2 and qty:
+                    r=manager.submit_order(entrant,'exit','entrant:sell','F07',Side.SELL,quote.best_bid[0],qty)
+                    assert r.accepted and sum(t.quantity for t in r.trades)==qty
+                    realized=manager.get_run('world').account('entrant').cash_minor-100_000_000
+            head=manager.checkpoint_run('world')
+        before=recover_hybrid(path)
+        sealed=seal_hybrid_hot(path,'world',through_sequence=head,codec='zstd-19',omit_chain_hashes=True,compact_hex_identifiers=True,reference_trade_order_ids=True)
+        assert sealed['verified'] and before==recover_hybrid(path)
+        return dict(policy=a.policy,initial=initial,reference=reference,quantity=qty,receipt=receipt,realized_minor=realized,rows=rows,seal_and_recover_equal=True)
+for initial, reference in [(1587,2040),(2040,2040)]:
+    for q in (0,1,1500):
+        print(json.dumps(run(q,initial,reference)))
