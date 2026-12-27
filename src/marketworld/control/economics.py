@@ -50,6 +50,10 @@ NETWORK_LEDGER_NAME = "private-network-ledger.jsonl"
 MAX_NETWORK_LEDGER_BYTES = 256 * MIB
 MAX_MARKET_TAPE_BYTES = 720 * (MAX_TAPE_ROW + 1)
 DEFAULT_WORLD_MODEL = "economic-world-v1"
+LEGACY_BACKGROUND_GROUP_TRADERS = 16
+DEFAULT_BACKGROUND_GROUP_TRADERS = 64
+SETTINGS_DEFAULTS_VERSION = "group64-v1"
+SETTINGS_DEFAULTS_KEY = "economic_settings_defaults"
 PROFILES = {
     "phase4": (12, 50, 30), "standard": (20, 100, 30),
     "pressure": (50, 500, 60), "extreme": (100, 1000, 60),
@@ -67,7 +71,7 @@ class EconomicSettings(BaseModel):
     )
     seed: Annotated[int, Field(ge=0, le=2**63 - 1)]
     entrant: Literal["cash", "http"] = "cash"
-    background_group_traders: Annotated[int, Field(ge=1, le=64)] = 16
+    background_group_traders: Annotated[int, Field(ge=1, le=64)] = DEFAULT_BACKGROUND_GROUP_TRADERS
     maker_depth_multiplier: Annotated[int, Field(ge=1, le=16)] = 1
     maker_policy: Literal["legacy", "inventory-v1"] = "inventory-v1"
     liquidity_profile: Literal["legacy", "notional-v1"] = "notional-v1"
@@ -189,14 +193,29 @@ def register_economic(
     registry: RunRegistry, *, request_id: str, settings: EconomicSettings,
     label: str | None = None,
 ) -> RunRecord:
+    # Persist the version of implicit defaults for *new* registrations.
+    # Old registrations used 16 and did not record a version or field-set
+    # metadata. On replay, apply the old omission rule, not the old row's
+    # chosen group: an old explicit 64 + omitted retry used to conflict.
+    existing = registry.get_by_request(request_id)
+    legacy = False
+    if existing is not None and existing.config.get("kind") == ECONOMIC_KIND:
+        version = existing.config.get(SETTINGS_DEFAULTS_KEY)
+        if SETTINGS_DEFAULTS_KEY not in existing.config:
+            legacy = True
+        elif version != SETTINGS_DEFAULTS_VERSION:
+            raise InvalidRequest("unknown economic settings defaults version")
     stored_settings = settings.model_dump(mode="json")
+    if legacy and "background_group_traders" not in settings.model_fields_set:
+        stored_settings["background_group_traders"] = LEGACY_BACKGROUND_GROUP_TRADERS
     if settings.world_model == DEFAULT_WORLD_MODEL:
         # Preserve historical v1 registration/config identity and idempotency.
         stored_settings.pop("world_model")
     return registry.create(
         request_id=request_id, label=label, seed=settings.seed,
         config={"kind": ECONOMIC_KIND, "settings": stored_settings,
-                "result_database": "world/market.sqlite3"},
+                "result_database": "world/market.sqlite3",
+                **({SETTINGS_DEFAULTS_KEY: SETTINGS_DEFAULTS_VERSION} if not legacy else {})},
     )
 
 
@@ -204,7 +223,17 @@ def settings_for(record: RunRecord) -> EconomicSettings:
     if record.config.get("kind") != ECONOMIC_KIND:
         raise InvalidRequest("not a typed economic run")
     try:
-        settings = EconomicSettings.model_validate(record.config["settings"])
+        raw = record.config["settings"]
+        version = record.config.get(SETTINGS_DEFAULTS_KEY)
+        if not isinstance(raw, dict):
+            raise ValueError("invalid persisted economic settings")
+        if SETTINGS_DEFAULTS_KEY not in record.config:
+            # Old persisted defaults must never be reinterpreted by the
+            # current request schema, including incomplete legacy records.
+            raw = {"background_group_traders": LEGACY_BACKGROUND_GROUP_TRADERS, **raw}
+        elif version != SETTINGS_DEFAULTS_VERSION or "background_group_traders" not in raw:
+            raise ValueError("invalid economic settings defaults version or resolved group")
+        settings = EconomicSettings.model_validate(raw)
         if (
             settings.seed != record.seed
             or record.config.get("result_database") != "world/market.sqlite3"
@@ -532,6 +561,8 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
             or report["liquidity_profile"] != settings.liquidity_profile
             or report["maker_policy"] != settings.maker_policy
             or report["maker_depth_multiplier"] != settings.maker_depth_multiplier
+            or type(report.get("background_group_traders")) is not int
+            or report["background_group_traders"] != settings.background_group_traders
             or report["decision_windows"] != (
                 world.config.trading_days * world.config.windows_per_day // timing.decision_stride
             )

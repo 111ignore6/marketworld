@@ -646,7 +646,7 @@ export interface components {
         EconomicSettings: {
             /**
              * Background Group Traders
-             * @default 16
+             * @default 64
              */
             background_group_traders: number;
             /** Decision Timeout Seconds */

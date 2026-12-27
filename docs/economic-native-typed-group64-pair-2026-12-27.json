@@ -1,0 +1,588 @@
+{
+  "status": "verified_pair",
+  "native_windows": true,
+  "trial_wall_guard_seconds": 180,
+  "poll_guard_seconds": 190,
+  "arm_and_independent_proof_guard_seconds": 310,
+  "arm_order": [
+    16,
+    64
+  ],
+  "arms": [
+    {
+      "group": 16,
+      "control_state": "completed",
+      "failure_code": null,
+      "outer_poll_timeout": false,
+      "supervised_wall_seconds": 22.327999999999975,
+      "status": "independently_verified",
+      "matching_durability_guard": {
+        "synchronous": "FULL",
+        "journal_mode": "delete"
+      },
+      "wall_seconds": 21.422855000000027,
+      "stages": {
+        "continuous_traded_prehistory": {
+          "calls": 1,
+          "wall_seconds": 4.0939114000000245,
+          "cpu_seconds": 3.359375,
+          "sampled_peak_rss_bytes": 68653056,
+          "sampled_peak_workspace_bytes": 4887351,
+          "resource_samples": 22
+        },
+        "matching_and_decisions": {
+          "calls": 1,
+          "wall_seconds": 12.355880399999933,
+          "cpu_seconds": 9.953125,
+          "sampled_peak_rss_bytes": 90898432,
+          "sampled_peak_workspace_bytes": 12072823,
+          "resource_samples": 64
+        },
+        "sqlite_commit_sync": {
+          "calls": 2697,
+          "wall_seconds": 3.66118359999939,
+          "cpu_seconds": 1.890625,
+          "sampled_peak_rss_bytes": 87277568,
+          "sampled_peak_workspace_bytes": 9922785,
+          "resource_samples": 17
+        },
+        "sqlite_transaction_body": {
+          "calls": 2696,
+          "wall_seconds": 8.01507490000074,
+          "cpu_seconds": 8.359375,
+          "sampled_peak_rss_bytes": 93351936,
+          "sampled_peak_workspace_bytes": 22235367,
+          "resource_samples": 46
+        },
+        "sqlite_write": {
+          "calls": 2343,
+          "wall_seconds": 2.0091969000005747,
+          "cpu_seconds": 3.28125,
+          "sampled_peak_rss_bytes": 90603520,
+          "sampled_peak_workspace_bytes": 17825695,
+          "resource_samples": 21
+        },
+        "seal_and_independent_replay": {
+          "calls": 1,
+          "wall_seconds": 8.969707400000061,
+          "cpu_seconds": 8.90625,
+          "sampled_peak_rss_bytes": 93351936,
+          "sampled_peak_workspace_bytes": 22235367,
+          "resource_samples": 56
+        }
+      },
+      "database_sha256": "1803f5729e28c298892a6da0c4c3521e999d476596fea828df9e901465e0a256",
+      "database_bytes": 1937408,
+      "report_sha256": "3176698d0460a1ebdf6b347a622d2175f8192e23d271248e519c1d8e3b436b3b",
+      "actual_actions": 31205,
+      "actual_fills": 5374,
+      "action_receipt_sha256": "abb4a808be0d1f47f422e103687fdde90daf0f4cbb6ba04b1701e0c8d50a4907",
+      "checkpoint_count": 32,
+      "checkpoint_cadence": [
+        [
+          54,
+          0,
+          "lab-reservation-history-v1"
+        ],
+        [
+          1079,
+          11,
+          "lab-reservation-history-v1"
+        ],
+        [
+          2136,
+          21,
+          "lab-reservation-history-v1"
+        ],
+        [
+          3184,
+          31,
+          "lab-reservation-history-v1"
+        ],
+        [
+          4232,
+          41,
+          "lab-reservation-history-v1"
+        ],
+        [
+          5286,
+          51,
+          "lab-reservation-history-v1"
+        ],
+        [
+          6336,
+          61,
+          "lab-reservation-history-v1"
+        ],
+        [
+          7394,
+          71,
+          "lab-reservation-history-v1"
+        ],
+        [
+          8456,
+          81,
+          "lab-reservation-history-v1"
+        ],
+        [
+          9509,
+          91,
+          "lab-reservation-history-v1"
+        ],
+        [
+          10564,
+          101,
+          "lab-reservation-history-v1"
+        ],
+        [
+          11619,
+          111,
+          "lab-reservation-history-v1"
+        ],
+        [
+          12671,
+          121,
+          "lab-reservation-history-v1"
+        ],
+        [
+          13712,
+          131,
+          "lab-reservation-history-v1"
+        ],
+        [
+          14766,
+          141,
+          "lab-reservation-history-v1"
+        ],
+        [
+          15819,
+          151,
+          "lab-reservation-history-v1"
+        ],
+        [
+          16857,
+          161,
+          "lab-reservation-history-v1"
+        ],
+        [
+          17903,
+          171,
+          "lab-reservation-history-v1"
+        ],
+        [
+          18958,
+          181,
+          "lab-reservation-history-v1"
+        ],
+        [
+          20011,
+          191,
+          "lab-reservation-history-v1"
+        ],
+        [
+          21069,
+          201,
+          "lab-reservation-history-v1"
+        ],
+        [
+          22122,
+          211,
+          "lab-reservation-history-v1"
+        ],
+        [
+          23160,
+          221,
+          "lab-reservation-history-v1"
+        ],
+        [
+          24213,
+          231,
+          "lab-reservation-history-v1"
+        ],
+        [
+          25266,
+          241,
+          "lab-reservation-history-v1"
+        ],
+        [
+          26328,
+          251,
+          "lab-reservation-history-v1"
+        ],
+        [
+          27382,
+          261,
+          "lab-reservation-history-v1"
+        ],
+        [
+          28439,
+          271,
+          "lab-reservation-history-v1"
+        ],
+        [
+          29486,
+          281,
+          "lab-reservation-history-v1"
+        ],
+        [
+          30528,
+          291,
+          "lab-reservation-history-v1"
+        ],
+        [
+          31590,
+          301,
+          "lab-reservation-history-v1"
+        ],
+        [
+          31591,
+          301,
+          "lab-reservation-history-v1"
+        ]
+      ],
+      "state_fingerprint": "10e1147b87109e2aa3c3843f12d678bb3c9588a63d7fe53ae1f67a69093e1a3c",
+      "metrics": {
+        "metric_version": "marketworld-equity-v1",
+        "observation_count": 182,
+        "period_count": 181,
+        "period_ticks": 1,
+        "start_tick": 120,
+        "end_tick": 301,
+        "initial_equity_minor": 100000000,
+        "final_equity_minor": 100000000,
+        "total_return": 0.0,
+        "maximum_drawdown": 0.0,
+        "period_volatility": 0.0,
+        "downside_deviation": 0.0,
+        "positive_period_ratio": 0.0
+      },
+      "terminal_liquidation": {
+        "policy_version": "marketworld-terminal-bid-liquidation-v1",
+        "participant_id": "entrant",
+        "logical_tick": 301,
+        "market_revision": 31205,
+        "fee_bps": 5,
+        "initial_marked_equity_minor": 100000000,
+        "terminal_marked_equity_minor": 100000000,
+        "terminal_marked_return": 0.0,
+        "settled_cash_minor": 100000000,
+        "reserved_cash_minor": 0,
+        "gross_proceeds_minor": 0,
+        "fees_minor": 0,
+        "partial_liquidation_cash_minor": 100000000,
+        "residual_marked_value_minor": 0,
+        "fully_executable": true,
+        "full_liquidation_equity_minor": 100000000,
+        "full_liquidation_return": 0.0,
+        "marked_inventory_executable_fraction": null,
+        "positions": []
+      },
+      "history_boundary_state": "e495068a241f7c75fcc4522f7ea4342e40d3f310e7e3190621ec0bbd0bbe465e",
+      "history_bars_sha256": "2f7ec657ba7fb65780aa046d1aec4c1300cc6de6aa67d4a7b41486230f7f14fc",
+      "public_projection_sha256": "3e6f7781257fb8e49938cc74d3fc4f84f126f1945da8108f5087b79081153b88",
+      "financial_statement_release_sha256": "395616ac8044d12ec3fc86b0cc73d57a7fc237106fea51691aa5244531442e74",
+      "arm_process": {
+        "returncode": 0,
+        "outer_timeout": false,
+        "cleanup_completed": true,
+        "wall_seconds": 29.25
+      }
+    },
+    {
+      "group": 64,
+      "control_state": "completed",
+      "failure_code": null,
+      "outer_poll_timeout": false,
+      "supervised_wall_seconds": 19.90700000000004,
+      "status": "independently_verified",
+      "matching_durability_guard": {
+        "synchronous": "FULL",
+        "journal_mode": "delete"
+      },
+      "wall_seconds": 19.064625999999976,
+      "stages": {
+        "continuous_traded_prehistory": {
+          "calls": 1,
+          "wall_seconds": 3.1062486000000717,
+          "cpu_seconds": 2.546875,
+          "sampled_peak_rss_bytes": 69324800,
+          "sampled_peak_workspace_bytes": 4887351,
+          "resource_samples": 17
+        },
+        "matching_and_decisions": {
+          "calls": 1,
+          "wall_seconds": 9.916942800000015,
+          "cpu_seconds": 7.96875,
+          "sampled_peak_rss_bytes": 92450816,
+          "sampled_peak_workspace_bytes": 12168112,
+          "resource_samples": 53
+        },
+        "sqlite_commit_sync": {
+          "calls": 1287,
+          "wall_seconds": 2.433556400001862,
+          "cpu_seconds": 1.234375,
+          "sampled_peak_rss_bytes": 90583040,
+          "sampled_peak_workspace_bytes": 12168112,
+          "resource_samples": 16
+        },
+        "sqlite_transaction_body": {
+          "calls": 1286,
+          "wall_seconds": 6.925803999999516,
+          "cpu_seconds": 6.859375,
+          "sampled_peak_rss_bytes": 90079232,
+          "sampled_peak_workspace_bytes": 22235367,
+          "resource_samples": 39
+        },
+        "sqlite_write": {
+          "calls": 933,
+          "wall_seconds": 1.406520499999374,
+          "cpu_seconds": 1.828125,
+          "sampled_peak_rss_bytes": 90042368,
+          "sampled_peak_workspace_bytes": 15674239,
+          "resource_samples": 18
+        },
+        "seal_and_independent_replay": {
+          "calls": 1,
+          "wall_seconds": 9.047954199999936,
+          "cpu_seconds": 8.9375,
+          "sampled_peak_rss_bytes": 90718208,
+          "sampled_peak_workspace_bytes": 22235367,
+          "resource_samples": 55
+        }
+      },
+      "database_sha256": "11a40a65d29fae5176b592e1e031a9c1bd317efa53f2508f68f557be55f28876",
+      "database_bytes": 1937408,
+      "report_sha256": "8274172e437d40fa7114130d8335a92cbaab6c15d8d6f09a57d415bb7040dcb2",
+      "actual_actions": 31205,
+      "actual_fills": 5374,
+      "action_receipt_sha256": "abb4a808be0d1f47f422e103687fdde90daf0f4cbb6ba04b1701e0c8d50a4907",
+      "checkpoint_count": 32,
+      "checkpoint_cadence": [
+        [
+          54,
+          0,
+          "lab-reservation-history-v1"
+        ],
+        [
+          1079,
+          11,
+          "lab-reservation-history-v1"
+        ],
+        [
+          2136,
+          21,
+          "lab-reservation-history-v1"
+        ],
+        [
+          3184,
+          31,
+          "lab-reservation-history-v1"
+        ],
+        [
+          4232,
+          41,
+          "lab-reservation-history-v1"
+        ],
+        [
+          5286,
+          51,
+          "lab-reservation-history-v1"
+        ],
+        [
+          6336,
+          61,
+          "lab-reservation-history-v1"
+        ],
+        [
+          7394,
+          71,
+          "lab-reservation-history-v1"
+        ],
+        [
+          8456,
+          81,
+          "lab-reservation-history-v1"
+        ],
+        [
+          9509,
+          91,
+          "lab-reservation-history-v1"
+        ],
+        [
+          10564,
+          101,
+          "lab-reservation-history-v1"
+        ],
+        [
+          11619,
+          111,
+          "lab-reservation-history-v1"
+        ],
+        [
+          12671,
+          121,
+          "lab-reservation-history-v1"
+        ],
+        [
+          13712,
+          131,
+          "lab-reservation-history-v1"
+        ],
+        [
+          14766,
+          141,
+          "lab-reservation-history-v1"
+        ],
+        [
+          15819,
+          151,
+          "lab-reservation-history-v1"
+        ],
+        [
+          16857,
+          161,
+          "lab-reservation-history-v1"
+        ],
+        [
+          17903,
+          171,
+          "lab-reservation-history-v1"
+        ],
+        [
+          18958,
+          181,
+          "lab-reservation-history-v1"
+        ],
+        [
+          20011,
+          191,
+          "lab-reservation-history-v1"
+        ],
+        [
+          21069,
+          201,
+          "lab-reservation-history-v1"
+        ],
+        [
+          22122,
+          211,
+          "lab-reservation-history-v1"
+        ],
+        [
+          23160,
+          221,
+          "lab-reservation-history-v1"
+        ],
+        [
+          24213,
+          231,
+          "lab-reservation-history-v1"
+        ],
+        [
+          25266,
+          241,
+          "lab-reservation-history-v1"
+        ],
+        [
+          26328,
+          251,
+          "lab-reservation-history-v1"
+        ],
+        [
+          27382,
+          261,
+          "lab-reservation-history-v1"
+        ],
+        [
+          28439,
+          271,
+          "lab-reservation-history-v1"
+        ],
+        [
+          29486,
+          281,
+          "lab-reservation-history-v1"
+        ],
+        [
+          30528,
+          291,
+          "lab-reservation-history-v1"
+        ],
+        [
+          31590,
+          301,
+          "lab-reservation-history-v1"
+        ],
+        [
+          31591,
+          301,
+          "lab-reservation-history-v1"
+        ]
+      ],
+      "state_fingerprint": "10e1147b87109e2aa3c3843f12d678bb3c9588a63d7fe53ae1f67a69093e1a3c",
+      "metrics": {
+        "metric_version": "marketworld-equity-v1",
+        "observation_count": 182,
+        "period_count": 181,
+        "period_ticks": 1,
+        "start_tick": 120,
+        "end_tick": 301,
+        "initial_equity_minor": 100000000,
+        "final_equity_minor": 100000000,
+        "total_return": 0.0,
+        "maximum_drawdown": 0.0,
+        "period_volatility": 0.0,
+        "downside_deviation": 0.0,
+        "positive_period_ratio": 0.0
+      },
+      "terminal_liquidation": {
+        "policy_version": "marketworld-terminal-bid-liquidation-v1",
+        "participant_id": "entrant",
+        "logical_tick": 301,
+        "market_revision": 31205,
+        "fee_bps": 5,
+        "initial_marked_equity_minor": 100000000,
+        "terminal_marked_equity_minor": 100000000,
+        "terminal_marked_return": 0.0,
+        "settled_cash_minor": 100000000,
+        "reserved_cash_minor": 0,
+        "gross_proceeds_minor": 0,
+        "fees_minor": 0,
+        "partial_liquidation_cash_minor": 100000000,
+        "residual_marked_value_minor": 0,
+        "fully_executable": true,
+        "full_liquidation_equity_minor": 100000000,
+        "full_liquidation_return": 0.0,
+        "marked_inventory_executable_fraction": null,
+        "positions": []
+      },
+      "history_boundary_state": "e495068a241f7c75fcc4522f7ea4342e40d3f310e7e3190621ec0bbd0bbe465e",
+      "history_bars_sha256": "2f7ec657ba7fb65780aa046d1aec4c1300cc6de6aa67d4a7b41486230f7f14fc",
+      "public_projection_sha256": "3e6f7781257fb8e49938cc74d3fc4f84f126f1945da8108f5087b79081153b88",
+      "financial_statement_release_sha256": "395616ac8044d12ec3fc86b0cc73d57a7fc237106fea51691aa5244531442e74",
+      "arm_process": {
+        "returncode": 0,
+        "outer_timeout": false,
+        "cleanup_completed": true,
+        "wall_seconds": 27.140999999999963
+      }
+    }
+  ],
+  "candidate_verified": true,
+  "semantic_parity": {
+    "actual_actions": true,
+    "actual_fills": true,
+    "action_receipt_sha256": true,
+    "checkpoint_count": true,
+    "checkpoint_cadence": true,
+    "state_fingerprint": true,
+    "metrics": true,
+    "terminal_liquidation": true,
+    "history_boundary_state": true,
+    "history_bars_sha256": true,
+    "public_projection_sha256": true,
+    "financial_statement_release_sha256": true,
+    "matching_durability_guard": true
+  },
+  "commit_count_reduction": true
+}
