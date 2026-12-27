@@ -1,0 +1,50 @@
+name: Windows full test inventory sharding experiment
+on:
+  push:
+    branches: ["experiment/windows-quality-shards-current"]
+permissions:
+  contents: read
+jobs:
+  shards:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Run deterministic complete-inventory shard
+        run: python tools/windows_test_shards.py run --count 3 --index ${{ matrix.shard }} --output "test-shard"
+      - name: Retain test inventory and status
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-shard-${{ matrix.shard }}
+          path: test-shard/inventory.json
+          if-no-files-found: error
+          retention-days: 7
+  coverage:
+    needs: shards
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-test-shard-*
+          path: test-inventories
+      - name: Independently reconcile the union of successful test nodes
+        run: python tools/windows_test_shards.py verify --count 3 --root test-inventories
+      - name: Ensure native shard jobs all succeeded
+        shell: pwsh
+        run: if ('${{ needs.shards.result }}' -ne 'success') { throw 'A test shard did not succeed' }
