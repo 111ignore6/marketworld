@@ -248,3 +248,20 @@ Full 3600-second paced acceptance, multi-seed original-scale comparison,
 full intraday update cadence, integrated physical supply-chain and richer
 economic dynamics, end-to-end real model competition and operator UI remain
 open. An operational local backend is not a formal benchmark release.
+
+### Five-second market cadence development experiment
+
+On the isolated five-second cadence implementation (not yet promoted to the
+product default), a 20-firm/100-background, continuous-120-day history world
+executed all 720 formal market windows and 180 separate entrant decisions,
+including 180 actual entrant fills. An independently reconstructed public
+quote tape matched every durable exchange boundary. Overall 166,298 durable
+submit/cancel actions include the 22,326 predecessor actions; 840 released
+public windows, 45,422 queryable records and 2,960 T+2 statements were retained.
+DB 9,768,960 B, sampled workspace 123,956,409 B, RSS 161,472,512 B and
+4,644,969 B public tape passed the 1 GiB resource limit. Whole execution and
+independent replay took 306.95s with an injected simulated clock on Linux,
+**not elapsed one-hour pacing**. The real fixed 3600-second native Windows
+experiment is [52110849787](https://github.com/111ignore6/marketworld/actions/runs/52110849787).
+The 180-window matrix remains a distinct six-window policy. See the
+[public diagnostic](economic-intraday-standard-diagnostic-2026-12-27.json).
