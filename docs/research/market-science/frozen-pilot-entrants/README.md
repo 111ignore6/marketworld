@@ -1,0 +1,8 @@
+# Frozen independent entrant policies (engineering pilot)
+
+Two separate agents authored these autonomous JSONL scripts from public protocol and synthetic fixtures only, before any fresh operator seed or actual blind-pilot result. Neither was given any hidden seed or actual new trial. Both have fixed exact source bytes. Scripts depend only on the Python standard library, use only the incoming public observation/own account, and make no network/model calls. They are trusted research scripts, not evidence of a hardened malicious-code sandbox, and this evaluates policy authoring, not live interactive model inference. No official ranking.
+
+- Contender A (Kestrel): causal prior-window forecast maturation, income/book quality, trend/reversal, spreads, six-window rebalance, depth/risk caps, no assumed proceeds; SHA256 `6889abb978d9558519eb0034793cd81126123089ef604d9ed6306e8b124e14ce`.
+- Contender B: causal volatility-normalized trend and due-only financial quality, spread/noise penalty, diversified capped positions, cash/drawdown risk control, six-window rebalance and fee-aware execution; SHA256 `e256b030cd9dd71e4bc205b66b913e3afd3e534fb067f7bca6476bc306bf6116`.
+
+Each author independently reports 180-window synthetic JSONL protocol checks passed; these are author tests, not actual test-world results. No weight tuning or artifact replacement after operator precommit; keep all failures. Copy the `.py.txt` bytes into fresh operator directories under `.py` filenames to execute only on authorized synthetic markets. No real/private holdout material resides in this branch. The upcoming pilot compares cash/buy-hold and these two frozen policies on preregistered engine settings and unseen seed clusters, not official scores.

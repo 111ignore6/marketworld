@@ -1,0 +1,177 @@
+"""Independent blind-seed MarketWorld JSONL research policy: defensive trend/quality.
+No external network, dependencies, configuration or world access."""
+import json
+import math
+import statistics as stat
+import sys
+from collections import defaultdict, deque
+
+PROTOCOL = "marketworld-economic-window-v1"
+
+def limitq(v):
+    if isinstance(v,(list,tuple)) and len(v)==2 and all(type(a)==int and a>0 for a in v):
+        return tuple(v)
+    return None
+
+def clamp(x,a,b): return max(a,min(x,b))
+def cost(p,q,f): return p*q+(p*q*f+9999)//10000
+
+def maxbuy(c,p,q,lot,fee):
+    lo,hi=0,q//lot
+    while lo<hi:
+        mid=(lo+hi+1)//2
+        if cost(p,mid*lot,fee)<=c: lo=mid
+        else: hi=mid-1
+    return lo*lot
+
+class Agent:
+    def __init__(self):
+        self.n=0
+        self.h=defaultdict(lambda:deque(maxlen=37))
+        self.latest={}
+        self.reports={}
+        self.previous={}
+        self.peak=0
+        self.targets={}
+        self.pending=[]
+        self.risk=.45
+
+    def choose(self,w):
+        if w["protocol"]!=PROTOCOL or w["round"]!=self.n+1:
+            raise ValueError("invalid window sequence")
+        self.n=w["round"]
+        obs=w["observation"]
+        def reply(actions):
+            return {"protocol":PROTOCOL,"round":self.n,"observed_revision":obs["market_revision"],"actions":actions}
+        items={q["instrument_id"]:q for q in obs["instruments"]}
+        ss=sorted(items)
+        ac=obs["account"]
+        held={s:0 for s in ss}; free=held.copy()
+        for p in ac["positions"]:
+            held[p["instrument_id"]]=p["quantity"]
+            free[p["instrument_id"]]=p["available_quantity"]
+        cash=ac["available_cash_minor"]
+        reserved=ac["reserved_cash_minor"]
+        if cash+reserved!=ac["cash_minor"] or cash<0 or any(not 0<=free[s]<=held[s] for s in ss):
+            raise ValueError("invalid own ledger")
+        cap=min(16,w["max_actions"])
+        rules=w.get("trading_rules") or {}
+        fee=rules.get("fee_bps",5)
+        lots={s:rules.get("lot_sizes",{}).get(s,1) for s in ss}
+        # Due-only latest accounting disclosures, separated by publication day.
+        world=w["world"]
+        for d in world.get("disclosures",[]):
+            if d["published_day"]>world["day"]: raise ValueError("future report")
+            s=d["symbol"]
+            p=self.reports.get(s)
+            if not p or d["published_day"]>p["published_day"]:
+                if p: self.previous[s]=p
+                self.reports[s]=d
+
+        quotes={}
+        ref=dict(world.get("reference_ticks",[]))
+        marks={s:ref.get(s,self.latest.get(s)) for s in ss}
+        signals={}; trends=[]
+        for s in ss:
+            q=items[s]
+            bid,ask=limitq(q.get("best_bid")),limitq(q.get("best_ask"))
+            if q.get("trading_halted") is not False or not bid or not ask or bid[0]>ask[0]:
+                continue
+            m=(bid[0]+ask[0])/2
+            self.latest[s]=marks[s]=m
+            spread=(ask[0]-bid[0])/m
+            quotes[s]=(bid,ask,spread)
+            hist=self.h[s]
+            hist.append((self.n,m))
+            recent=[v for n,v in hist if self.n-n<=36]
+            # Directional consistency rather than attempting to forecast one tick.
+            if len(recent)>=7:
+                median_short=stat.median(recent[-3:])
+                median_long=stat.median(recent[-min(18,len(recent)):])
+                momentum=median_short/median_long-1
+                returns=[b/a-1 for a,b in zip(recent,recent[1:])]
+                noise=stat.pstdev(returns)
+                trend=clamp(momentum/max(.005,noise),-3,3)
+                trends.append(momentum)
+            else:
+                trend=0; noise=.008
+            quality=0.0
+            d=self.reports.get(s)
+            p=self.previous.get(s)
+            if d:
+                eq=d.get("book_equity_minor",0); earnings=d.get("income_minor",0)
+                rev=d.get("revenue_minor",0)
+                roe=earnings/max(abs(eq),1)
+                margin=earnings/max(abs(rev),1)
+                quality=clamp(roe*20,-1,1)+clamp(margin*2,-1,1)
+                if p:
+                    previous_margin=p.get("income_minor",0)/max(abs(p.get("revenue_minor",0)),1)
+                    quality+=clamp(2*(margin-previous_margin),-.5,.5)
+            signals[s]=.55*trend+.45*quality-15*spread-8*noise
+
+        if any(held[s] and not marks[s] for s in ss):
+            return reply([])
+        equity=ac["cash_minor"]+sum(held[s]*(marks[s] or 0) for s in ss)
+        self.peak=max(equity,self.peak)
+        dd=1-equity/self.peak if self.peak else 0
+        breadth=sum(x>=0 for x in trends)/len(trends) if trends else .5
+        self.risk=.75*self.risk+.25*clamp(.30+.5*breadth-2.8*dd,.15,.75)
+        if reserved or any(held[s]!=free[s] for s in ss):
+            return reply([{"kind":"cancel","order_id":oid} for oid in self.pending[:cap]])
+        self.pending=[]
+        # Warm start diversified; after enough observations favor the top half.
+        if self.n==1 or (self.n-1)%6==0 or (dd>.12 and self.n%3==0):
+            eligible=[s for s in quotes if quotes[s][2]<.08]
+            order=sorted(eligible,key=lambda s:(-signals[s],s))
+            count=min(len(order),max(1,(len(ss)+1)//2))
+            selected=order[:count]
+            # Sector labels if present limit portfolio to two or three names per
+            # sector where alternative names are available.
+            profiles={p["symbol"]:p.get("industry") for p in w.get("public_company_profiles",[])}
+            if profiles:
+                count_sector=defaultdict(int); selected=[]
+                for s in order:
+                    sector=profiles.get(s)
+                    if len(selected)>=count: break
+                    if sector is not None and count_sector[sector]>=max(2,math.ceil(count*.3)): continue
+                    selected.append(s); count_sector[sector]+=1
+            locked=sum(held[s]*(marks[s] or 0) for s in ss if s not in quotes)
+            available_budget=max(0,equity*self.risk-locked)
+            allocation=min(equity*.18,available_budget/max(1,len(selected)))
+            self.targets={s:(int(allocation/marks[s])//lots[s]*lots[s] if s in selected else 0) for s in quotes}
+        actions=[]
+        # Independent account and book are authoritative; target inventories never
+        # assume fills or same-batch sales. Partial fills are simply reassessed.
+        for side in ("sell","buy"):
+            candidates=[]
+            for s,target in self.targets.items():
+                if s not in quotes: continue
+                bid,ask,_=quotes[s]
+                px,depth=bid if side=="sell" else ask
+                delta=held[s]-target if side=="sell" else target-held[s]
+                if delta<=0 or (target and delta*px<equity*.0075): continue
+                candidates.append((delta*px,s,px,depth,delta))
+            for _,s,px,depth,delta in sorted(candidates,reverse=True):
+                if len(actions)>=cap: break
+                lot=lots[s]
+                qty=min(depth,delta)
+                qty=min(qty,free[s])//lot*lot if side=="sell" else maxbuy(cash,px,qty,lot,fee)
+                if not qty: continue
+                if side=="buy": cash-=cost(px,qty,fee)
+                oid=f"defensive-quality-{self.n}-{len(actions)}"
+                actions.append({"kind":"submit","order_id":oid,"instrument_id":s,"side":side,"price_ticks":px,"quantity":qty})
+                self.pending.append(oid)
+        return reply(actions)
+
+if __name__=="__main__":
+    agent=Agent()
+    try:
+        for line in sys.stdin:
+            msg=json.loads(line)
+            if "terminal" in msg:
+                if msg.get("terminal")!="completed" or msg.get("completed_rounds")!=agent.n: raise ValueError("bad terminal")
+                break
+            print(json.dumps(agent.choose(msg),separators=(",",":"),allow_nan=False),flush=True)
+    except Exception as exc:
+        print(json.dumps({"error_type":type(exc).__name__}),file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,153 @@
+"""Kestrel: blinded research entrant for the simulated economic JSONL protocol."""
+import sys,json,math
+from collections import defaultdict,deque
+from statistics import median
+
+P='marketworld-economic-window-v1'
+B=10000
+def clip(x,a,b): return max(a,min(b,x))
+def quote(v):
+    if isinstance(v,(tuple,list)) and len(v)==2 and all(type(x) is int and x>0 for x in v):
+        return tuple(v)
+    return None
+
+class Kestrel:
+    def __init__(self):
+        self.r=0
+        self.h=defaultdict(lambda:deque(maxlen=30))
+        self.filings={}
+        self.pred=defaultdict(dict)
+        self.fit=[0.12,0.04,0.08]
+        self.targets={}
+        self.pending=[]
+        self.peak=0
+    def choose(self,w):
+        assert w['protocol']==P and w['round']==self.r+1
+        self.r=w['round']; r=self.r
+        o=w['observation']; a=o['account']; cap=min(16,max(0,w['max_actions']))
+        out={'protocol':P,'round':r,'observed_revision':o['market_revision'],'actions':[]}
+        acts=out['actions']
+        cash=a['available_cash_minor']; settled=a['cash_minor']
+        assert 0<=cash<=settled and settled-cash==a['reserved_cash_minor']
+        positions={v['instrument_id']:(v['quantity'],v['available_quantity']) for v in a['positions']}
+        assert all(0<=av<=q for q,av in positions.values())
+        world=w.get('world',{})
+        for f in world.get('disclosures',[]):
+            if f.get('published_day',-1)<=world.get('day',-2):
+                s=f['symbol']
+                if s not in self.filings or self.filings[s]['published_day']<=f['published_day']:
+                    self.filings[s]=f
+        quality={s:f['income_minor']/f['book_equity_minor'] for s,f in self.filings.items()
+                 if f.get('book_equity_minor',0)>0 and type(f.get('income_minor')) is int}
+        vals=sorted(quality.values())
+        refs=dict(world.get('reference_ticks',[]))
+        marks={}; live={}; factors={}; vol={}
+        for row in o['instruments']:
+            s=row['instrument_id']; bid=quote(row.get('best_bid')); ask=quote(row.get('best_ask'))
+            halted=row.get('trading_halted') is not False
+            if bid and ask and bid[0]<=ask[0] and not halted:
+                mid=(bid[0]+ask[0])/2
+                marks[s]=mid; live[s]=(bid,ask,mid)
+                self.h[s].append((r,mid,bid[1]))
+                hist=[x for x in self.h[s] if r-x[0]<=24]
+                prices=[x[1] for x in hist]
+                changes=[math.log(y/x) for x,y in zip(prices,prices[1:])]
+                scale=max(0.001, median(abs(x) for x in changes) if changes else 0.001)
+                vol[s]=scale
+                trend=0.; reversal=0.
+                if len(prices)>=8:
+                    short=median(prices[-4:])
+                    longer=median(prices[:-4])
+                    trend=clip(math.log(short/longer)/(scale*4),-1,1)
+                    reversal=clip(-math.log(mid/short)/(scale*2),-1,1)
+                qual=0.
+                if s in quality and len(vals)>2:
+                    rank=(sum(v<quality[s] for v in vals)+0.5*sum(v==quality[s] for v in vals))/len(vals)
+                    qual=2*rank-1
+                factors[s]=(trend,reversal,qual)
+            elif type(refs.get(s)) is int and refs[s]>0:
+                marks[s]=refs[s]
+            elif self.h[s]:
+                marks[s]=self.h[s][-1][1]
+            # One-sided quotes are deliberately excluded from routine trading.
+        # Learn only from matured SIX-window forecasts, never future observations.
+        matured=[]
+        for s,(_,_,mid) in live.items():
+            old=self.pred[s].pop(r-6,None)
+            if old:
+                p,fac=old; y=clip(math.log(mid/p)/(6*vol[s]),-1,1)
+                matured.append([v*y for v in fac])
+            self.pred[s][r]=(mid,factors[s])
+            for k in list(self.pred[s]):
+                if k<r-6: del self.pred[s][k]
+        if matured:
+            for k in range(3):
+                self.fit[k]=clip(.94*self.fit[k]+.06*sum(v[k] for v in matured)/len(matured),-.35,.5)
+        if cap==0: return out
+        if a['reserved_cash_minor'] or any(av<q for q,av in positions.values()):
+            if self.pending:
+                acts.extend({'kind':'cancel','order_id':x} for x in self.pending[:cap])
+            return out
+        self.pending=[]
+        if any(q and s not in marks for s,(q,av) in positions.items()): return out
+        equity=settled+sum(q*marks.get(s,0) for s,(q,av) in positions.items())
+        self.peak=max(equity,self.peak)
+        if equity<=0: return out
+        symbols={v['instrument_id'] for v in o['instruments']}
+        rules=w.get('trading_rules')
+        if rules:
+            fee=rules['fee_bps']; lots=rules['lot_sizes']
+            assert 0<=fee<=B and set(lots)==symbols and all(type(x) is int and x>0 for x in lots.values())
+        else: fee=5; lots=dict.fromkeys(symbols,1)
+        score={s:sum(v*c for v,c in zip(factors[s],self.fit))
+                 - min(.6,(ask[0]-bid[0])/mid*15 + fee/B*8)
+               for s,(bid,ask,mid) in live.items()}
+        # Drawdown-linked risk budget with predetermined final-horizon reduction.
+        drawdown=1-equity/self.peak
+        risk=clip(.62*(1-8*max(0,drawdown)),.15,.62)*clip((180-r)/30,0,1)
+        if (r-1)%6==0 or r>=151 or not self.targets:
+            order=sorted(live,key=lambda s:(-(score[s]+(.035 if positions.get(s,(0,0))[0] else 0)),s))
+            k=max(1,math.ceil(len(order)/3))
+            selected=order[:k]
+            self.targets={s:0 for s in live}
+            for s in selected:
+                bid,ask,mid=live[s]
+                depth=median([v[2] for v in self.h[s]])
+                fraction=min(.12,risk/k)
+                # Depth caps holdings independently of marked wealth; scale down
+                # conviction if score is negative. Do not force exposure.
+                if score[s]<0: fraction*=.5
+                q=int(min(equity*fraction/mid,depth*8))
+                self.targets[s]=q//lots[s]*lots[s]
+        budget=max(0,cash-math.ceil(.25*equity))
+        for side in ('sell','buy'):
+            order=sorted(live,key=lambda s:((score[s] if side=='sell' else -score[s]),s))
+            for s in order:
+                if len(acts)>=cap: return out
+                if s not in self.targets: continue
+                q,av=positions.get(s,(0,0))
+                target=self.targets[s]
+                bid,ask,mid=live[s]
+                p,depth=bid if side=='sell' else ask
+                diff=q-target if side=='sell' else target-q
+                n=min(depth,diff)
+                if side=='sell': n=min(n,av)
+                else: n=min(n,budget*B//(p*(B+fee)))
+                n=(n//lots[s])*lots[s]
+                if n<=0: continue
+                oid=f'kestrel-{r:x}-{len(acts):x}'
+                acts.append({'kind':'submit','order_id':oid,'instrument_id':s,'side':side,'price_ticks':p,'quantity':n})
+                self.pending.append(oid)
+                if side=='buy':
+                    x=p*n
+                    budget-=x+x*fee//B
+        return out
+
+def main():
+    agent=Kestrel()
+    for line in sys.stdin:
+        w=json.loads(line)
+        if 'terminal' in w: break
+        print(json.dumps(agent.choose(w),allow_nan=False,separators=(',',':')),flush=True)
+if __name__=='__main__':
+    main()
