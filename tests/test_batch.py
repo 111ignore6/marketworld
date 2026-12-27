@@ -189,6 +189,7 @@ def test_empty_environment_allowlist_preserves_legacy_resume_fingerprint(
     for entrant in legacy_plan["entrants"]:
         entrant.pop("environment_allowlist", None)
         entrant.pop("environment_revision", None)
+        entrant.pop("artifacts", None)
     expected = sha256(canonical({
         "plan": legacy_plan,
         "trials": identity["trials"],
@@ -560,3 +561,111 @@ def test_external_stdlib_agent_needs_no_operator_package_or_files(tmp_path: Path
     assert trial["status"] == "scored"
     assert trial["entrant_accepted"] == 1
     assert trial["recovery_verified"] is True
+
+
+def test_declared_entrant_artifacts_bind_code_without_publishing_paths(tmp_path: Path) -> None:
+    from marketworld.scenarios.batch import prepare_catalog
+    from marketworld.scenarios.holdout import prepare_holdout, run_holdout
+
+    script = tmp_path / "private-agent-source.py"
+    script.write_text(HOLD, encoding="utf-8")
+    digest = sha256(script.read_bytes()).hexdigest()
+    plan = _plan(tmp_path, [{
+        "entrant_id": "hold", "command": [sys.executable, str(script)],
+        "timeout_seconds": 5.0,
+        "artifacts": [{"path": script.name, "sha256": digest}],
+    }], [1])
+    _, identity = prepare_catalog(plan, tmp_path)
+    assert identity["trials"][0]["entrant_artifact_sha256"] == [digest]
+    root = tmp_path / "batch"
+    result = run_batch(plan, tmp_path, root)
+    assert result["scored_trials"] == 1
+    assert result["entrant_artifact_sha256"] == {"hold": [digest]}
+    assert script.name not in json.dumps(result)
+    assert script.name not in (root / "batch-identity.json").read_text(encoding="utf-8")
+    resumed = run_batch(plan, tmp_path, root, resume=True)
+    assert resumed["trials"] == result["trials"]
+    private = tmp_path / "holdout"
+    commitment = prepare_holdout(plan, tmp_path, private)
+    publication = run_holdout(private, tmp_path, commitment)
+    assert publication["entrant_artifact_sha256"] == {"hold": [digest]}
+    assert script.name not in json.dumps(publication)
+    script.write_text(HOLD + "\n# changed", encoding="utf-8")
+    with pytest.raises(ValueError, match="SHA-256 differs"):
+        run_batch(plan, tmp_path, root, resume=True)
+    with pytest.raises(ValueError, match="SHA-256 differs"):
+        run_batch(plan, tmp_path, tmp_path / "new-batch")
+    assert not (tmp_path / "new-batch").exists()
+
+
+def test_declared_entrant_artifact_changed_during_trial_is_unscored(tmp_path: Path) -> None:
+    artifact = tmp_path / "declared.txt"
+    artifact.write_text("original", encoding="utf-8")
+    digest = sha256(artifact.read_bytes()).hexdigest()
+    script = f"from pathlib import Path\nPath({str(artifact)!r}).write_text('changed')\n" + HOLD
+    plan = _plan(tmp_path, [{
+        "entrant_id": "mutator", "command": _command(script), "timeout_seconds": 5.0,
+        "artifacts": [{"path": artifact.name, "sha256": digest}],
+    }], [1])
+    result = run_batch(plan, tmp_path, tmp_path / "batch")
+    assert result["scored_trials"] == 0
+    assert result["failed_trials"] == 1
+    assert result["trials"][0]["error_type"] == "EntrantArtifactMismatch"
+    assert result["trials"][0]["metrics"] is None
+    assert (tmp_path / "batch/trial-0001/world/market.sqlite3").is_file()
+
+
+def test_declared_artifact_regular_file_and_alias_checks(tmp_path: Path) -> None:
+    from marketworld.scenarios.batch import prepare_catalog
+
+    artifact = tmp_path / "file"
+    artifact.write_bytes(b"abc")
+    digest = sha256(artifact.read_bytes()).hexdigest()
+    plan = _plan(tmp_path, [{
+        "entrant_id": "duplicate", "command": _command(HOLD), "timeout_seconds": 5.0,
+        "artifacts": [{"path": "file", "sha256": digest},
+                      {"path": "./file", "sha256": digest}],
+    }], [1])
+    with pytest.raises(ValueError, match="duplicate resolved"):
+        prepare_catalog(plan, tmp_path)
+    artifact.unlink()
+    artifact.mkdir()
+    with pytest.raises(ValueError, match="regular file"):
+        prepare_catalog(plan, tmp_path)
+    artifact.rmdir()
+    with pytest.raises(ValueError, match="missing or unreadable"):
+        prepare_catalog(plan, tmp_path)
+
+
+def test_independently_authored_example_entrants_score(tmp_path: Path) -> None:
+    from marketworld.scenarios.holdout import prepare_holdout, run_holdout
+
+    repo = Path(__file__).resolve().parents[1]
+    entrants = []
+    for name, flags in (("a", ["--agent"]), ("b", [])):
+        script = repo / "examples" / "entrants" / f"entrant_{name}.py"
+        entrants.append({
+            "entrant_id": f"entrant-{name}",
+            "command": [sys.executable, "-I", "-S", str(script), *flags],
+            "timeout_seconds": 5.0,
+            "artifacts": [{"path": str(script), "sha256": sha256(script.read_bytes()).hexdigest()}],
+        })
+    plan = BatchPlan.model_validate_json(json.dumps({
+        "schema_version": 1,
+        "cases": [
+            {"case_id": "v1", "manifest": str(PACK), "seeds": [11]},
+            {"case_id": "v2", "manifest": str(PACK), "seeds": [12],
+             "information": str(repo / "scenarios/information-shock-v1.json")},
+        ],
+        "entrants": entrants,
+    }))
+    private = tmp_path / "holdout"
+    commitment = prepare_holdout(plan, tmp_path, private)
+    publication = run_holdout(private, tmp_path, commitment)
+    assert len(publication["groups"]) == 4
+    assert all(group["planned"] == group["scored"] == 1 for group in publication["groups"])
+    report = json.loads((private / "batch/batch-report.json").read_text(encoding="utf-8"))
+    assert report["scored_trials"] == 4
+    assert all(trial["recovery_verified"] for trial in report["trials"])
+    assert all(case["ranking_eligible"] for case in report["case_comparisons"])
+    assert sum(trial["entrant_accepted"] for trial in report["trials"]) > 0

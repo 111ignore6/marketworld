@@ -1,12 +1,12 @@
 # MarketWorld project status and delivery gates
 
-**Updated:** 2026-12-14 (Asia/Shanghai)
+**Updated:** 2026-12-27 (Asia/Shanghai)
 Only Windows is in scope for P1–P5 as of 2026-12-13. Other platforms are deferred.
 
 [Windows screen 49092073346](windows-100k-49092073346.csv) passed on 5941d58.
 [Pilot 49110221214](https://github.com/111ignore6/marketworld/actions/runs/49110221214)
 passed on ad196f6, including independent verification of both repetitions.
-Paused with [3 of 20 batches verified](windows-million-ad196f6.csv). Two batches were still running at pause. Earlier runs on 1f235a7 remain historical evidence.
+At pause, [3 of 20 batches verified](windows-million-ad196f6.csv). The two pending runs were later checked: [multi long](https://github.com/111ignore6/marketworld/actions/runs/49134930745) passed; [cancel long](https://github.com/111ignore6/marketworld/actions/runs/49139879606) failed only the Default file-family threshold in both repetitions (78.018% reduction; Lab 80.828%). Four paired batches passed, one failed, fifteen unrun. Pilot is not a matrix cell. The 21 remaining original ZIP artifacts were preserved and their SHA-256 verified separately; the exact pinned 100k artifact has expired. Do not combine sources or resume certification without verified proof. Earlier runs on 1f235a7 remain historical evidence.
 
 **Integration branch:** `work/product-integration`
 
@@ -19,7 +19,7 @@ results to the development run. Clean offline system acceptance remains open.
 The [private seed workflow](scenario-events.md#private-seed-splits) locks the
 batch before execution. Windows scored all eight example trials after fixing
 interpreter selection. This covers trusted subprocesses only. Independent
-external participant acceptance and OS isolation remain open.
+external participant acceptance now has a [Linux trusted-subprocess pilot](entrant-acceptance-2026-12-27.md): two independent entrant scripts, six paired withheld seeds, 12/12 scored with verified recovery and declared artifact digests; Windows portable and OS isolation remain open.
 
 The [compact backend recovery update](COMPACT-BACKEND-INTEGRATION.md) covers
 order-history fingerprints and restoring compact books. Five small V14

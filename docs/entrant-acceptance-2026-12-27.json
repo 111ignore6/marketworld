@@ -1,0 +1,235 @@
+{
+  "protocol": "marketworld-holdout-v1",
+  "commitment": "f1982f27c895d4391757ee872aab2575cb45884c695b3a9a63692ab49d7af2a6",
+  "timeouts": 0,
+  "groups": [
+    {
+      "case": 1,
+      "entrant_id": "entrant-a",
+      "planned": 3,
+      "scored": 3,
+      "failed_including_timeouts": 0,
+      "unscored": 0,
+      "metrics": {
+        "total_return": {
+          "direction": "higher_is_better",
+          "n": 3,
+          "mean": -9.688013136240533e-06,
+          "median": -1.3054187192107491e-05,
+          "min": -3.2266009852177646e-05,
+          "max": 1.625615763556354e-05,
+          "sample_stddev": 2.4435599650057615e-05
+        },
+        "maximum_drawdown": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 3.415358997190318e-05,
+          "median": 4.408814871154233e-05,
+          "min": 9.851959530120641e-06,
+          "max": 4.852066167404657e-05,
+          "sample_stddev": 2.1162200367339424e-05
+        },
+        "period_volatility": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 7.545015979258162e-06,
+          "median": 6.380951340476275e-06,
+          "min": 5.065896713778931e-06,
+          "max": 1.118819988351928e-05,
+          "sample_stddev": 3.2228766479652904e-06
+        },
+        "downside_deviation": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 5.2819901291524436e-06,
+          "median": 6.100338397327596e-06,
+          "min": 1.7987134900916907e-06,
+          "max": 7.946918500038044e-06,
+          "sample_stddev": 3.1547387573460523e-06
+        },
+        "positive_period_ratio": {
+          "direction": "higher_is_better",
+          "n": 3,
+          "mean": 0.07777777777777778,
+          "median": 0.03333333333333333,
+          "min": 0.03333333333333333,
+          "max": 0.16666666666666666,
+          "sample_stddev": 0.0769800358919501
+        }
+      }
+    },
+    {
+      "case": 1,
+      "entrant_id": "entrant-b",
+      "planned": 3,
+      "scored": 3,
+      "failed_including_timeouts": 0,
+      "unscored": 0,
+      "metrics": {
+        "total_return": {
+          "direction": "higher_is_better",
+          "n": 3,
+          "mean": 1.1494252873944788e-06,
+          "median": 6.65024630541744e-06,
+          "min": -0.00010566502463049687,
+          "max": 0.00010246305418726287,
+          "sample_stddev": 0.00010417302228502899
+        },
+        "maximum_drawdown": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 5.336561948287183e-05,
+          "median": 4.704277074530773e-05,
+          "min": 2.462954698381642e-06,
+          "max": 0.00011059113300492611,
+          "sample_stddev": 5.4340680416162945e-05
+        },
+        "period_volatility": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 1.1579731879148627e-05,
+          "median": 1.1840013747444662e-05,
+          "min": 1.098905452261773e-05,
+          "max": 1.1910127367383487e-05,
+          "sample_stddev": 5.127414402639769e-07
+        },
+        "downside_deviation": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 6.260291710954319e-06,
+          "median": 6.826562325357797e-06,
+          "min": 4.4967194880565264e-07,
+          "max": 1.1504640858699504e-05,
+          "sample_stddev": 5.549196446895044e-06
+        },
+        "positive_period_ratio": {
+          "direction": "higher_is_better",
+          "n": 3,
+          "mean": 0.06666666666666667,
+          "median": 0.06666666666666667,
+          "min": 0.03333333333333333,
+          "max": 0.1,
+          "sample_stddev": 0.03333333333333334
+        }
+      }
+    },
+    {
+      "case": 2,
+      "entrant_id": "entrant-a",
+      "planned": 3,
+      "scored": 3,
+      "failed_including_timeouts": 0,
+      "unscored": 0,
+      "metrics": {
+        "total_return": {
+          "direction": "higher_is_better",
+          "n": 3,
+          "mean": 0.00041305418719206344,
+          "median": 0.00039802955665013684,
+          "min": 0.0003960591133005398,
+          "max": 0.0004450738916255137,
+          "sample_stddev": 2.7747374033458164e-05
+        },
+        "maximum_drawdown": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 3.2582748934810206e-05,
+          "median": 3.5206612343438286e-05,
+          "min": 1.72411754737875e-05,
+          "max": 4.5300458987204834e-05,
+          "sample_stddev": 1.4212471361868647e-05
+        },
+        "period_volatility": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 7.599163989760315e-05,
+          "median": 7.412565635534288e-05,
+          "min": 7.180410864293612e-05,
+          "max": 8.204515469453046e-05,
+          "sample_stddev": 5.369467105096061e-06
+        },
+        "downside_deviation": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 4.785107735205944e-06,
+          "median": 4.892740813666641e-06,
+          "min": 4.495843412298647e-06,
+          "max": 4.966738979652545e-06,
+          "sample_stddev": 2.532277996638251e-07
+        },
+        "positive_period_ratio": {
+          "direction": "higher_is_better",
+          "n": 3,
+          "mean": 0.13333333333333333,
+          "median": 0.13333333333333333,
+          "min": 0.13333333333333333,
+          "max": 0.13333333333333333,
+          "sample_stddev": 0.0
+        }
+      }
+    },
+    {
+      "case": 2,
+      "entrant_id": "entrant-b",
+      "planned": 3,
+      "scored": 3,
+      "failed_including_timeouts": 0,
+      "unscored": 0,
+      "metrics": {
+        "total_return": {
+          "direction": "higher_is_better",
+          "n": 3,
+          "mean": 0.00038694581280792245,
+          "median": 0.00036330049261090736,
+          "min": 0.0003620689655172704,
+          "max": 0.00043546798029558964,
+          "sample_stddev": 4.2025941012920924e-05
+        },
+        "maximum_drawdown": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 5.178427412195062e-05,
+          "median": 6.0811645897971356e-05,
+          "min": 3.3483269444300826e-05,
+          "max": 6.105790702357968e-05,
+          "sample_stddev": 1.5849613253767934e-05
+        },
+        "period_volatility": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 7.404808284989317e-05,
+          "median": 7.463201951048019e-05,
+          "min": 7.004265552482758e-05,
+          "max": 7.746957351437172e-05,
+          "sample_stddev": 3.7477345455003534e-06
+        },
+        "downside_deviation": {
+          "direction": "lower_is_better",
+          "n": 3,
+          "mean": 7.828547522103516e-06,
+          "median": 7.620733424438539e-06,
+          "min": 6.451492729869256e-06,
+          "max": 9.41341641200275e-06,
+          "sample_stddev": 1.4918572314692317e-06
+        },
+        "positive_period_ratio": {
+          "direction": "higher_is_better",
+          "n": 3,
+          "mean": 0.08888888888888889,
+          "median": 0.06666666666666667,
+          "min": 0.06666666666666667,
+          "max": 0.13333333333333333,
+          "sample_stddev": 0.03849001794597505
+        }
+      }
+    }
+  ],
+  "entrant_artifact_sha256": {
+    "entrant-a": [
+      "7a56a32ebcb6b6acfda68cc1e017b1ff48726d67f7bb39283d6d05ddc0a1340e"
+    ],
+    "entrant-b": [
+      "e3b0952a2755e9bb1e33933a2eae3e25f10128eea8839fedc2fbb846ac77fec1"
+    ]
+  }
+}

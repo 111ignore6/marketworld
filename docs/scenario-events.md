@@ -118,6 +118,32 @@ A cooperative exclusive .operator-lock directory prevents concurrent batch opera
 
 Case comparisons in evaluation/comparison.py require identical seed matrices and scenario/manifest/information/time budget for each seed. Finite verified equity-v1 metrics only. Rank each independent metric by arithmetic mean across the common seeds only if every entrant has every seed scored, respecting direction and exact competition ties. Incomplete cohorts suppress all rankings, preserve coverage, and report signed favorable paired differences and win/tie/loss counts on jointly scored seeds only, with planned and actual pair counts. No composite, cross-case aggregation, missing-score imputation or statistical inference. These are descriptive case comparisons, not an official cross-batch leaderboard. Tests cover interrupted trial, no retries, repeated resume, lock, changed scenario, world-report mismatch, status and ranking direction/ties/coverage.
 
+## Declared entrant build artifacts
+
+An entrant may declare up to 16 non-secret local files (each at most 64 MiB):
+
+```json
+"artifacts": [{"path": "D:/entrant/agent.py", "sha256": "<64 lowercase hex digits>"}]
+```
+
+Use the program's exact absolute path in `command` (relative artifact paths are
+resolved against the batch plan base), not a different copy. Compute the digest
+from the delivered file bytes, e.g. PowerShell `Get-FileHash -Algorithm SHA256`.
+The declared paths and digests are included in the private plan commitment;
+only the digest list is present in trial/batch reports and holdout publications.
+The runner checks bounded regular-file contents at plan admission, before each
+launch, and before awarding a score. A mismatch before admission/resume fails
+without starting a new trial; a mismatch during an attempted trial is a retained
+failure without a score. An empty declaration preserves legacy batch fingerprints.
+
+This verifies declared files at checkpoint boundaries only. It does not prove
+that arbitrary commands load those files, lock a runtime/interpreter, authenticate
+model weights or undeclared dependencies, detect transient modifications that
+are reverted between checks, or replace an OS sandbox. Keep builds read-only and
+private plans and files outside the entrant's access in formal evaluations.
+Never declare credential files or other secrets; digests may be disclosed.
+For two runnable illustrative policies, see [examples/entrants](../examples/entrants/README.md).
+
 ## Private seed splits
 
 JSONL v1.1 and v2.1 replace v1 and v2. Update the echoed protocol and
@@ -141,7 +167,7 @@ Record the printed SHA-256 digest before starting. The plan includes fresh
 256-bit seeds shared across entrants, excluding public template and manifest
 seeds. The digest binds the plan, resolved seeded manifests, information
 schedules and protocol. Archive the exact inputs and agent builds privately.
-The digest does not bind executable contents or environment values.
+The digest binds the explicitly declared artifact digests (when present), not undeclared executable contents or environment values.
 
 ```powershell
 python -m marketworld.scenarios.holdout --base examples --private $private --run $hash

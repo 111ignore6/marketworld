@@ -1,3 +1,15 @@
+# Product resumption — 2026-12-27
+
+Product development resumes from `work/product-integration` at 6ae4de4; frozen
+Windows storage certification remains on `work/next-stage-observatory` at ad196f6.
+Prioritize backend completeness, then frontend, then product performance/UX and
+end-to-end Windows acceptance. Do not weaken the storage gates or restart the
+million matrix simply to advance the product. Independent trusted entrants must
+be able to complete scored, recoverable trials through the public protocol. The
+optional artifact SHA-256 declaration binds non-secret declared build files;
+check them at admission, launch and scoring, without claiming sandboxing or
+attestation of arbitrary runtime/model code. See docs/scenario-events.md.
+
 # Current controlling development decision — 2026-12-02
 
 V10 is the sole normal operating backend in `work/storage-next`.

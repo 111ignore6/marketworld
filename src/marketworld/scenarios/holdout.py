@@ -50,10 +50,13 @@ def run_holdout(private: Path, base: Path, commitment: str) -> dict[str, Any]:
             "unscored": summary["unscored_completed_trials"],
             "metrics": summary["metrics"],
         })
-    return {
+    publication = {
         "protocol": "marketworld-holdout-v1", "commitment": commitment,
         "timeouts": result["timeout_trials"], "groups": groups,
     }
+    if "entrant_artifact_sha256" in result:
+        publication["entrant_artifact_sha256"] = result["entrant_artifact_sha256"]
+    return publication
 
 
 def main(argv: Sequence[str] | None = None) -> None:
