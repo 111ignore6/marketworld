@@ -1,0 +1,442 @@
+"""Exact installed native 720/180 Windows clock qualification; no official score."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib
+import json
+import math
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from marketworld.control.economics import _reject_research_report
+from marketworld.evaluation.native_intraday_snapshot import (
+    audit_native_paced_market_snapshot,
+    native_paced_snapshot_commitment,
+)
+from marketworld.scenarios.economic_matrix_dispatch import _validate_report
+from marketworld.scenarios.economic_trial import _init_manifest
+from marketworld.scenarios.economic_world import WorldConfig, generate_world
+from marketworld.scenarios.native_paced_research_contract import (
+    NativePacedResearchPlan,
+    native_paced_manifest,
+    require_native_host,
+    validate_native_timing,
+)
+from marketworld.scenarios.run_native_paced_research import run_native_paced_research
+
+REPO = Path(__file__).resolve().parent.parent
+PROBES = {
+    "economic_intraday_probe.py": (
+        "fc38cfe94d64c58510c9e22e96287978022188a48dd396561f35500584914233"
+    ),
+    "economic_information_probe.py": (
+        "d28139d6be68a43a10997bac281ba5f690b952f9aee0650b52377d01164b107f"
+    ),
+    "economic_execution_probe.py": (
+        "05c09bfae3eae4adcfd701f9baffd40df0a0fe607e49493b2f07342b1bdfbb74"
+    ),
+}
+SEED = 42
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write(path: Path, value: Any) -> None:
+    path.write_text(json.dumps(value, indent=2, allow_nan=False), encoding="utf-8")
+
+
+def require(ok: bool, label: str) -> None:
+    if not ok:
+        raise ValueError(label)
+
+
+def git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], cwd=REPO, text=True).strip()
+
+
+def attest(source: str, tree: str, plan: NativePacedResearchPlan) -> dict[str, Any]:
+    require_native_host()
+    require(
+        git("rev-parse", "HEAD^1^{tree}") == "77980b7ec21f7aefcb5709019b1798cf9e262c23"
+        and git("rev-parse", "HEAD^1^1") == "b460a541d7ad20e7b02febac245ed5e15abd117a",
+        "tested injected source parent tree/ancestry differs",
+    )
+    require(
+        git("rev-parse", "HEAD") == source and git("rev-parse", "HEAD^{tree}") == tree,
+        "source/tree differs",
+    )
+    require(
+        subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=REPO).returncode == 0,
+        "tracked checkout modified",
+    )
+    module_hashes = native_paced_manifest(plan, {}, "")["source_file_sha256"]
+    for rel, expected in module_hashes.items():
+        resolved_module = importlib.import_module("marketworld." + rel[:-3].replace("/", "."))
+        assert resolved_module.__file__ is not None
+        loaded = Path(resolved_module.__file__).resolve()
+        require(not loaded.is_relative_to(REPO.resolve()), "installed module required")
+        require(
+            sha(loaded) == expected == sha(REPO / "src/marketworld" / rel),
+            f"loaded module differs: {rel}",
+        )
+    for name, expected in PROBES.items():
+        require(sha(REPO / "examples/entrants" / name) == expected, f"probe changed: {name}")
+    return {
+        "source": source,
+        "tree": tree,
+        "remote_injected_source_parent": git("rev-parse", "HEAD^1"),
+        "remote_injected_source_tree": git("rev-parse", "HEAD^1^{tree}"),
+        "tested_local_injected_source_identity": "214a006d60b2870972e2b49e1fc035f5660be1bd",
+        "loaded_module_sha256": module_hashes,
+        "probe_sha256": PROBES,
+        "qualification_tool_sha256": sha(Path(__file__)),
+        "plan": plan.identity(),
+        "plan_sha256": plan.commitment,
+    }
+
+
+def independent(world_root: Path, report: dict[str, Any]) -> dict[str, Any]:
+    config = WorldConfig(
+        **json.loads((world_root / "world-config.json").read_text(encoding="utf-8"))
+    )
+    plan = NativePacedResearchPlan(config.seed)
+    require(config.seed == SEED and plan.identity() == report["paced_edition_plan"], "wrong case")
+    world = generate_world(config)
+    manifest = _init_manifest(
+        world,
+        1,
+        "notional-v1",
+        "continuous-v1",
+        background_role_allocation_policy="seeded-stratified-v1",
+    )
+    validate_native_timing(report, final=True)
+    return audit_native_paced_market_snapshot(world_root, world, manifest, report)
+
+
+def run(source: str, tree: str, world: Path, evidence: Path) -> None:
+    plan = NativePacedResearchPlan(SEED)
+    evidence.mkdir(parents=True, exist_ok=False)
+    inputs = attest(source, tree, plan)
+    write(evidence / "input.json", inputs)
+    try:
+        command = [
+            sys.executable,
+            "-I",
+            "-S",
+            str(REPO / "examples/entrants/economic_intraday_probe.py"),
+        ]
+        report = run_native_paced_research(plan, world, command)
+        report_path = world / "research-report.json"
+        retained = json.loads(report_path.read_text(encoding="utf-8"))
+        require(report == retained, "writer report differs")
+        commitment = native_paced_snapshot_commitment(world)
+        report_hash = sha(report_path)
+        proof = independent(world, retained)
+        require(proof.get("real_time_qualified") is True, "independent native replay failed")
+        require(
+            native_paced_snapshot_commitment(world) == commitment
+            and sha(report_path) == report_hash,
+            "independent replay changed evidence",
+        )
+        require(attest(source, tree, plan) == inputs, "source changed during run")
+        for gate in (
+            lambda: _reject_research_report(report),
+            lambda: _validate_report(report, {}, {}),
+        ):
+            try:
+                gate()
+            except ValueError:
+                pass
+            else:
+                raise ValueError("official admission accepted research-only report")
+        # Never publish private account/tape/transcript. Publish raw clock and public
+        # release/quote rows, plus exact hashes of private evidence and proof.
+        for name in (
+            "native-decision-clock.jsonl",
+            "public-window-evidence.jsonl",
+            "public-market-tape.jsonl",
+        ):
+            shutil.copyfile(world / name, evidence / name)
+            require(sha(evidence / name) == commitment[name], "raw evidence copy differs")
+        resources = {
+            name: report.get(name)
+            for name in (
+                "wall_seconds",
+                "window_p95_ms",
+                "window_p99_ms",
+                "database_bytes",
+                "resource_samples",
+                "timing",
+                "research_clock_provenance",
+            )
+        }
+        for field in (
+            "sampled_peak_rss_bytes",
+            "sampled_peak_workspace_bytes",
+            "durable_submit_cancel_actions",
+        ):
+            resources[field] = report["storage_profile"][field]
+        exchanges = [
+            json.loads(line)
+            for line in (world / "private-operator-decision-exchanges.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ]
+        hold_decisions = sum(not row["decision"]["actions"] for row in exchanges)
+        require(len(exchanges) == 180, "actual transport coverage differs")
+        counters = {
+            name: report[name]
+            for name in (
+                "entrant_actions",
+                "entrant_accepted",
+                "entrant_fills_on_actions",
+                "background_fills_on_actions",
+            )
+        }
+        counters.update(
+            actual_hold_decisions=hold_decisions,
+            actual_nonhold_decisions=len(exchanges) - hold_decisions,
+        )
+        raw_value = proof["valuation"]
+        value = {
+            "decision_close_mark_curve": raw_value["decision_close_mark_curve"],
+            "market_time_mark_curve": raw_value["market_time_mark_curve"],
+            "formal_cadence": raw_value["formal_cadence"],
+            "terminal_execution": {
+                k: raw_value["terminal_execution"][k]
+                for k in (
+                    "fully_executable",
+                    "full_liquidation_return",
+                    "marked_inventory_executable_fraction",
+                    "book_mark_return_not_executable",
+                )
+            },
+        }
+        result = {
+            "status": "native-real-hour-research-qualified",
+            "input": inputs,
+            "research_only": True,
+            "score_eligible": False,
+            "ranking_eligible": False,
+            "real_time_qualified": True,
+            "market_windows": report["market_windows"],
+            "decision_windows": report["decision_windows"],
+            "report_sha256": report_hash,
+            "artifacts": commitment,
+            "proof_provenance": proof["provenance"],
+            "valuation": value,
+            "actual_transport_counts": counters,
+            "resources": resources,
+        }
+        validate_qualification_summary(result)
+        write(evidence / "result.json", result)
+    except BaseException:
+        # Do not mark incomplete or unverified source as a completed result.
+        failure = {
+            "status": "incomplete-or-rejected",
+            "input": inputs,
+            "real_time_qualified": False,
+            "score_eligible": False,
+            "ranking_eligible": False,
+        }
+        p = world / "failure.json"
+        if p.is_file():
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            for key in (
+                "completed_market_windows",
+                "completed_decisions",
+                "timing_failure",
+                "budget_exceeded",
+                "wall_seconds",
+            ):
+                if key in raw:
+                    failure[key] = raw[key]
+        write(evidence / "failure.json", failure)
+        raise
+
+
+def _finite(value: Any) -> bool:
+    return type(value) in (float, int) and math.isfinite(value)
+
+
+def validate_qualification_summary(result: dict[str, Any]) -> None:
+    resources = result["resources"]
+    for key in (
+        "wall_seconds",
+        "window_p95_ms",
+        "window_p99_ms",
+        "database_bytes",
+        "sampled_peak_rss_bytes",
+        "sampled_peak_workspace_bytes",
+        "durable_submit_cancel_actions",
+    ):
+        value = resources.get(key)
+        require(_finite(value) and value > 0, f"missing/nonpositive resource: {key}")
+    require(resources["wall_seconds"] <= 4500, "wall budget exceeded")
+    counts = result["actual_transport_counts"]
+    for key in (
+        "entrant_actions",
+        "entrant_accepted",
+        "entrant_fills_on_actions",
+        "background_fills_on_actions",
+        "actual_hold_decisions",
+        "actual_nonhold_decisions",
+    ):
+        count = counts.get(key)
+        require(type(count) is int and count >= 0, f"bad actual count: {key}")
+    require(
+        counts["actual_hold_decisions"] + counts["actual_nonhold_decisions"] == 180
+        and 0 < counts["actual_nonhold_decisions"] <= counts["entrant_actions"]
+        and 0 < counts["entrant_accepted"] <= counts["entrant_actions"]
+        and counts["entrant_fills_on_actions"] > 0
+        and counts["background_fills_on_actions"] > 0,
+        "incomplete actual probe counts",
+    )
+    value = result["valuation"]
+    curves = []
+    for key, count, stride in (
+        ("decision_close_mark_curve", 180, 4),
+        ("market_time_mark_curve", 720, 1),
+    ):
+        item = value.get(key)
+        require(isinstance(item, dict), "missing risk curve")
+        require(
+            item["period_count"] == count
+            and item["period_ticks"] == stride
+            and item["observation_count"] == count + 1
+            and item["start_tick"] == 120
+            and item["end_tick"] == 840,
+            "wrong risk grid",
+        )
+        for field in (
+            "initial_equity_minor",
+            "final_equity_minor",
+            "total_return",
+            "maximum_drawdown",
+            "period_volatility",
+            "downside_deviation",
+            "positive_period_ratio",
+        ):
+            require(_finite(item.get(field)), f"invalid risk metric: {field}")
+        require(
+            item["initial_equity_minor"] > 0
+            and item["final_equity_minor"] >= 0
+            and math.isclose(
+                item["total_return"],
+                item["final_equity_minor"] / item["initial_equity_minor"] - 1,
+                rel_tol=1e-12,
+                abs_tol=1e-12,
+            ),
+            "risk equity/return differs",
+        )
+        curves.append(item)
+    for field in ("initial_equity_minor", "final_equity_minor", "total_return"):
+        require(curves[0][field] == curves[1][field], "dual grid equity/return differs")
+    terminal = value["terminal_execution"]
+    require(type(terminal["fully_executable"]) is bool, "invalid liquidation state")
+    coverage = terminal["marked_inventory_executable_fraction"]
+    require(
+        coverage is None or (_finite(coverage) and 0 <= coverage <= 1),
+        "invalid liquidation coverage",
+    )
+    liquid = terminal["full_liquidation_return"]
+    require(
+        (liquid is not None and _finite(liquid))
+        if terminal["fully_executable"]
+        else liquid is None,
+        "invalid fully executable return",
+    )
+
+
+def validate_raw_decision_rows(rows: list[dict[str, Any]]) -> None:
+    require(len(rows) == 180, "raw decision row coverage differs")
+    for i, row in enumerate(rows, 1):
+        window = 1 + (i - 1) * 4
+        require(
+            row["round"] == i
+            and row["market_window"] == window
+            and row["logical_tick"] == window + 120
+            and row["deadline_ns"] == window * 5_000_000_000
+            and row["budget_ns"] == 2_000_000_000
+            and row["scheduled_start_ns"] == (window - 1) * 5_000_000_000
+            and row["scheduled_start_ns"]
+            <= row["admitted_ns"]
+            <= row["deadline_ns"] - row["budget_ns"]
+            and row["admitted_ns"] <= row["response_ns"] <= row["deadline_ns"]
+            and row["response_ns"] - row["admitted_ns"] <= row["budget_ns"],
+            "raw decision clock gate failed",
+        )
+
+
+def check(evidence: Path, source: str, tree: str) -> None:
+    result = json.loads((evidence / "result.json").read_text(encoding="utf-8"))
+    original = json.loads((evidence / "input.json").read_text(encoding="utf-8"))
+    require(
+        result["input"] == original == attest(source, tree, NativePacedResearchPlan(SEED)),
+        "qualification identity differs",
+    )
+    require(not (evidence / "failure.json").exists(), "failure evidence exists")
+    require(
+        result["real_time_qualified"] is True
+        and result["score_eligible"] is False
+        and result["ranking_eligible"] is False
+        and result["market_windows"] == 720
+        and result["decision_windows"] == 180,
+        "qualification result incomplete",
+    )
+    for name in (
+        "native-decision-clock.jsonl",
+        "public-window-evidence.jsonl",
+        "public-market-tape.jsonl",
+    ):
+        require(sha(evidence / name) == result["artifacts"][name], "raw evidence hash differs")
+    for name, count in (
+        ("native-decision-clock.jsonl", 180),
+        ("public-window-evidence.jsonl", 720),
+        ("public-market-tape.jsonl", 720),
+    ):
+        require(len((evidence / name).read_bytes().splitlines()) == count, "raw cadence differs")
+    clock = result["resources"]["research_clock_provenance"]
+    validate_native_timing(
+        {
+            "real_time_qualified": True,
+            "research_clock_provenance": clock,
+            "timing": result["resources"]["timing"],
+        },
+        final=True,
+    )
+    validate_qualification_summary(result)
+    rows = [
+        json.loads(line)
+        for line in (evidence / "native-decision-clock.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    validate_raw_decision_rows(rows)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--tree", required=True)
+    parser.add_argument("--world", type=Path)
+    parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    if args.check:
+        check(args.evidence, args.source, args.tree)
+    else:
+        if args.world is None:
+            parser.error("world output required")
+        run(args.source, args.tree, args.world, args.evidence)
+
+
+if __name__ == "__main__":
+    main()
