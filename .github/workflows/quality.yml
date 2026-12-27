@@ -56,6 +56,24 @@ jobs:
           python tools/build_windows.py --output $archive
           if ($LASTEXITCODE) { throw "Portable build failed" }
           ./tools/test_windows.ps1 -Archive $archive -OfflineCI
+      - name: Hash verified portable archive
+        if: success() && github.ref == 'refs/heads/work/v14-product-integration'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "MarketWorld.zip"
+          $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLower()
+          "$digest  MarketWorld.zip" | Set-Content -Encoding ascii "$archive.sha256"
+      - name: Retain verified Windows portable delivery
+        if: success() && github.ref == 'refs/heads/work/v14-product-integration'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MarketWorld-windows-x64-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld.zip
+            ${{ runner.temp }}/MarketWorld.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
       - name: Publish diagnostic run pointer
         if: always() && github.event_name == 'push'
         env:

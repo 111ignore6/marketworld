@@ -55,11 +55,12 @@ def test_empty_backend_reports_not_created(tmp_path: Path) -> None:
         backend.close()
 
 
-def test_create_and_same_request_retry_survive_backend_restart(tmp_path: Path) -> None:
+@pytest.mark.parametrize("engine", ["v10", "v14-lab"])
+def test_create_and_same_request_retry_survive_backend_restart(tmp_path: Path, engine) -> None:
     output = tmp_path / "run.db"
     manifest = _manifest()
     tokens = _tokens()
-    backend = LocalRunBackend(output)
+    backend = LocalRunBackend(output, engine=engine)
     backend.start()
     first = backend.create_run(manifest, tokens, manifest.run_id)
     assert first == {

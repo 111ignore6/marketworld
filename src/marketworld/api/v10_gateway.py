@@ -29,9 +29,14 @@ from marketworld.participants.service import (
     RunManager,
     RunNotFoundError,
 )
+from marketworld.runs.checkpoint import (
+    DEFAULT_CHECKPOINT_LAYOUT,
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+)
 from marketworld.runs.experiment import AdvanceResult, RunStatus
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
+    K_WAY_SINGLE_RUN_VERSION,
     SINGLE_RUN_FINGERPRINT_VERSION,
     SINGLE_RUN_ROW_LOCATOR_VERSION,
 )
@@ -303,9 +308,14 @@ class V10Gateway:
                 }
             report = _seal_in_transaction(
                 self._store, db, self._run_id, through_sequence=reader.head,
-                block_rows=1024, codec="deflate", old=None, key=None,
-                omit_chain_hashes=omit_chain_hashes,
-                compact_hex_identifiers=compact_hex_identifiers,
+                block_rows=1024,
+                codec="zstd-19" if reader.version == K_WAY_SINGLE_RUN_VERSION else "deflate",
+                old=None, key=None,
+                omit_chain_hashes=omit_chain_hashes or reader.version == K_WAY_SINGLE_RUN_VERSION,
+                compact_hex_identifiers=(
+                    compact_hex_identifiers or reader.version == K_WAY_SINGLE_RUN_VERSION
+                ),
+                reference_trade_order_ids=reader.version == K_WAY_SINGLE_RUN_VERSION,
             )
             self._manager.get_run(self._run_id)
             return dict(report)
@@ -332,14 +342,20 @@ def open_v10_gateway(
             version = int(db.execute("PRAGMA user_version").fetchone()[0])
             if version not in (
                 FINGERPRINT_VERSION, SINGLE_RUN_FINGERPRINT_VERSION,
-                SINGLE_RUN_ROW_LOCATOR_VERSION,
+                SINGLE_RUN_ROW_LOCATOR_VERSION, K_WAY_SINGLE_RUN_VERSION,
             ):
                 raise StorageError("V10 service requires a supported single-run schema")
             rows = db.execute("SELECT run_id FROM runs LIMIT 2").fetchall()
             if len(rows) != 1:
                 raise StorageError("V10 service requires exactly one run")
             run_id = str(rows[0][0])
-            manager = RunManager(store, checkpoint_interval_events=None)
+            manager = RunManager(
+                store, checkpoint_interval_events=None,
+                checkpoint_layout=(
+                    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+                    if version == K_WAY_SINGLE_RUN_VERSION else DEFAULT_CHECKPOINT_LAYOUT
+                ),
+            )
             manager.get_run(run_id)
             gateway = V10Gateway(
                 store, manager, run_id, group_size=group_size, wait_seconds=wait_seconds,

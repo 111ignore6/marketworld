@@ -18,7 +18,7 @@ from marketworld.api.v10_gateway import ControlConflict, V10Gateway, open_v10_ga
 from marketworld.runs.experiment import RunStatus
 from marketworld.storage.hybrid_recovery import _recover_hybrid
 from marketworld.storage.sqlite import StorageError
-from marketworld.storage.v10_init import InitManifest, initialize_v10
+from marketworld.storage.v10_init import InitManifest, ProductEngine, initialize_v10
 from marketworld.tokens import is_base64url_token
 
 _IDEMPOTENCY_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
@@ -38,9 +38,12 @@ class LocalRunBackend:
     digests, never participant credentials.
     """
 
-    def __init__(self, output: Path, *, codec: str = "deflate") -> None:
+    def __init__(
+        self, output: Path, *, codec: str = "deflate", engine: ProductEngine = "v10",
+    ) -> None:
         self._output = Path(output).absolute()
         self._codec = codec
+        self._engine = engine
         self._lock = RLock()
         self._gateway_context: AbstractContextManager[V10Gateway] | None = None
         self._gateway: V10Gateway | None = None
@@ -126,6 +129,7 @@ class LocalRunBackend:
                     self._output,
                     manifest,
                     codec=self._codec,
+                    engine=self._engine,
                     participant_tokens=participant_tokens,
                     local_control_request=(key_digest, request_digest),
                 )

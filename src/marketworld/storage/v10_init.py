@@ -7,17 +7,22 @@ from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import RunManager
+from marketworld.runs.checkpoint import (
+    DEFAULT_CHECKPOINT_LAYOUT,
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+)
 from marketworld.runs.experiment import ExperimentConfig
 from marketworld.scenarios.events import ScenarioEvent
 from marketworld.storage.archive import _destination, _publish
 from marketworld.storage.hybrid_candidate import _seal
+from marketworld.storage.hybrid_direct import build_hybrid_direct
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.sqlite import SQLiteStore, StorageError
 from marketworld.tokens import is_base64url_token
@@ -26,6 +31,7 @@ Identifier = Annotated[str, Field(min_length=1, max_length=128)]
 Amount = Annotated[int, Field(ge=0, le=2**63 - 1)]
 Positive = Annotated[int, Field(ge=1, le=2**63 - 1)]
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
+ProductEngine = Literal["v10", "v14-lab"]
 
 
 class InstrumentInput(BaseModel):
@@ -86,6 +92,7 @@ def initialize_v10(
     output: Path, manifest: InitManifest, *, codec: str = "deflate",
     participant_tokens: Mapping[str, str] | None = None,
     local_control_request: tuple[bytes, bytes] | None = None,
+    engine: ProductEngine = "v10",
 ) -> dict[str, object]:
     """Create, start and verify one run, then publish only its V10 file.
 
@@ -93,6 +100,10 @@ def initialize_v10(
     Seal genesis in place; no source database or full clone is created.
     A process crash may leave the private workspace for operator cleanup.
     """
+    if engine not in ("v10", "v14-lab"):
+        raise ValueError("unsupported product engine")
+    lab = engine == "v14-lab"
+    layout = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION if lab else DEFAULT_CHECKPOINT_LAYOUT
     instruments = tuple(
         InstrumentSpec(**item.model_dump()) for item in manifest.instruments
     )
@@ -139,10 +150,11 @@ def initialize_v10(
     check_sidecars()
     tokens: dict[str, str] = {}
     with TemporaryDirectory(prefix=".mw-init-", dir=output.parent) as directory:
-        staged = Path(directory) / "v10.db"
-        store = SQLiteStore(staged)
+        bootstrap = Path(directory) / "bootstrap.db"
+        staged = Path(directory) / "candidate.db" if lab else bootstrap
+        store = SQLiteStore(bootstrap)
         try:
-            manager = RunManager(store, checkpoint_interval_events=None)
+            manager = RunManager(store, checkpoint_interval_events=None, checkpoint_layout=layout)
             manager.create_run(config)
             for item in manifest.participants:
                 if participant_tokens is None:
@@ -170,12 +182,22 @@ def initialize_v10(
             )
         finally:
             store.close()
+        if lab:
+            built = build_hybrid_direct(
+                bootstrap, staged, config.run_id, through_sequence=head,
+                codec=codec, compact=True, omit_chain_hashes=True,
+                compact_hex_identifiers=True, reference_trade_order_ids=True,
+                kway_locator_fanout=8,
+            )
+            if built.get("version") != 14 or built.get("exact_raw_evidence_match") is not True:
+                raise StorageError("V14 genesis construction differs")
         with closing(sqlite3.connect(staged, isolation_level=None)) as db:
             if db.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
                 raise StorageError("V10 initialization requires DELETE journal")
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA synchronous=FULL")
-            _seal(db, config.run_id, head, 1024, codec, compact=True)
+            if not lab:
+                _seal(db, config.run_id, head, 1024, codec, compact=True)
             if local_control_request is not None:
                 key_digest, request_digest = local_control_request
                 db.execute("BEGIN IMMEDIATE")
@@ -209,7 +231,7 @@ def initialize_v10(
         check_sidecars()
         _publish(staged, output)
     return {
-        "version": 10, "run_id": config.run_id, "database": str(output),
+        "version": 14 if lab else 10, "run_id": config.run_id, "database": str(output),
         "head_sequence": head, "verified": True,
         "database_bytes": output.stat().st_size,
         "retained_v8_source": False,

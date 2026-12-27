@@ -362,11 +362,16 @@ def evaluate_batch(registry: RunRegistry, run_id: str) -> BatchEvaluation:
                     or world_report.get("independent_metrics") != row.get("metrics")
                     or world_report.get("manifest_sha256") != manifest_hash
                     or world_report.get("information_sha256") != information_hash
+                    or world_report.get("storage_engine", "v8") != descriptor.get(
+                        "storage_engine", "v8",
+                    )
                     or world_report.get("recovery_verified") is not True
                 ):
                     raise ValueError("saved world report differs from trial record")
                 database = _workspace_file(batch, f"{world}/market.sqlite3")
-                state, metrics, error = replay_scores(database, manifest)
+                state, metrics, error = replay_scores(
+                    database, manifest, storage_engine=descriptor.get("storage_engine", "v8"),
+                )
                 if (
                     state != row.get("state_fingerprint")
                     or canonical(metrics) != canonical(row["metrics"])

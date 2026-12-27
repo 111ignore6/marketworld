@@ -6,8 +6,8 @@ import argparse
 import json
 import sys
 import time
-from collections.abc import Callable, Sequence
-from contextlib import closing
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
@@ -20,7 +20,11 @@ from marketworld.benchmarks.checkpoints import _state_fingerprint
 from marketworld.evaluation.audit import audit_metrics
 from marketworld.evaluation.metrics import EvaluationInputError
 from marketworld.market.models import Side
-from marketworld.participants.service import ActionReceipt, RunManager
+from marketworld.participants.service import ActionReceipt, ParticipantPrincipal, RunManager
+from marketworld.runs.checkpoint import (
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    CheckpointSizeBudgetError,
+)
 from marketworld.runs.experiment import RunStatus
 from marketworld.scenarios.information import (
     InformationPlan,
@@ -30,8 +34,11 @@ from marketworld.scenarios.information import (
 from marketworld.scenarios.manifest import MAX_REFERENCE_ACTIONS, ScenarioManifest
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.scenarios.reference import load_manifest
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
 from marketworld.storage.readonly import ReadOnlyV8Store
 from marketworld.storage.sqlite import SQLiteStore
+from marketworld.storage.v10_init import InitManifest, initialize_v10
 
 PROTOCOL = "marketworld-decision-window-v1.1"
 PROTOCOL_V2 = "marketworld-decision-window-v2.1"
@@ -71,6 +78,7 @@ class Decision(WindowModel):
 
 
 DecisionProvider = Callable[[dict[str, Any]], str]
+WindowEngine = Literal["v8", "v14-lab"]
 
 
 def _public_receipt(receipt: ActionReceipt) -> dict[str, Any]:
@@ -86,9 +94,25 @@ def _public_receipt(receipt: ActionReceipt) -> dict[str, Any]:
 
 def replay_scores(
     db: Path, manifest: ScenarioManifest, run_id: str = "interactive",
+    *, storage_engine: WindowEngine = "v8",
 ) -> tuple[str, dict[str, Any] | None, str | None]:
     """Recover and score a closed decision world without reading any report."""
-    with closing(ReadOnlyV8Store(db)) as store:
+    # Require the committed engine; do not silently score a rehydrated or
+    # substituted database as an optimized product run.
+    if storage_engine not in ("v8", "v14-lab"):
+        raise ValueError("unsupported decision world engine")
+    expected_version = 14 if storage_engine == "v14-lab" else 8
+    with closing(
+        _HybridReadStore(db) if storage_engine == "v14-lab" else ReadOnlyV8Store(db)
+    ) as store:
+        if store._connection.execute("PRAGMA user_version").fetchone()[0] != expected_version:
+            raise ValueError("decision world storage version differs")
+        if storage_engine == "v14-lab":
+            codecs = store._connection.execute(
+                "SELECT DISTINCT compression FROM checkpoints WHERE run_id=?", (run_id,),
+            ).fetchall()
+            if [row[0] for row in codecs] != [RESERVATION_HISTORY_CHECKPOINT_COMPRESSION]:
+                raise ValueError("decision world checkpoint layout differs")
         if len(store.list_runs()) != 1:
             raise ValueError("expected a single decision world")
         recovered = RunManager(store).get_run(run_id)
@@ -106,12 +130,71 @@ def replay_scores(
             return fingerprint, None, str(exc)
 
 
+@contextmanager
+def _open_window_market(
+    manifest: ScenarioManifest, db: Path, run_id: str, storage_engine: WindowEngine,
+) -> Iterator[tuple[RunManager, ParticipantPrincipal, ParticipantPrincipal]]:
+    """One live authority; the V14 genesis bootstrap is private and temporary."""
+    cash = sum(
+        item.max_price_ticks * item.lot_size * manifest.rounds * 3
+        for item in manifest.instruments
+    )
+    inventory = {
+        item.instrument_id: item.lot_size * manifest.rounds
+        for item in manifest.instruments
+    }
+    if storage_engine == "v14-lab":
+        config = InitManifest.model_validate({
+            "run_id": run_id, "seed": manifest.seed,
+            "duration_ticks": manifest.duration_ticks,
+            "fee_bps": manifest.fee_bps,
+            "equity_sample_interval_ticks": manifest.equity_sample_interval_ticks,
+            "instruments": [item.model_dump() for item in manifest.instruments],
+            "participants": [
+                {"participant_id": pid, "cash_minor": cash, "positions": inventory}
+                for pid in (PROVIDER, ENTRANT)
+            ],
+            "events": [
+                {"event_id": event.event_id, "event_type": event.event_type,
+                 "schema_version": event.schema_version, "tick": event.tick,
+                 "payload": event.payload}
+                for event in (item.event() for item in manifest.events)
+            ],
+        })
+        initialized = initialize_v10(db, config, codec="zstd-19", engine="v14-lab")
+        tokens = initialized["participant_tokens"]
+        assert isinstance(tokens, dict)
+        with open_hybrid_manager(
+            db, checkpoint_layout=RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+        ) as manager:
+            yield manager, manager.authenticate(run_id, tokens[PROVIDER]), manager.authenticate(
+                run_id, tokens[ENTRANT]
+            )
+        return
+    if storage_engine != "v8":
+        raise ValueError("unsupported decision world engine")
+    with closing(SQLiteStore(db)) as store:
+        manager = RunManager(store)
+        manager.create_run(manifest.experiment(run_id))
+        provider = manager.authenticate(run_id, manager.register_participant(
+            run_id, PROVIDER, cash, inventory.copy(),
+        ))
+        entrant = manager.authenticate(run_id, manager.register_participant(
+            run_id, ENTRANT, cash, inventory.copy(),
+        ))
+        for event in manifest.events:
+            manager.schedule_scenario_event(run_id, event.event())
+        manager.start_run(run_id)
+        yield manager, provider, entrant
+
+
 def run_windows(
     manifest: ScenarioManifest,
     root: Path,
     decide: DecisionProvider,
     run_id: str = "interactive",
     *, information: InformationPlan | None = None,
+    storage_engine: WindowEngine = "v8",
 ) -> dict[str, Any]:
     """One entrant, one isolated market, deterministic logical-time arbitration.
 
@@ -141,33 +224,16 @@ def run_windows(
     if information_json is not None:
         (root / "information.json").write_text(information_json + "\n", encoding="utf-8")
     db = root / "market.sqlite3"
-    store = SQLiteStore(db)
     started = time.perf_counter()
     entrant_actions = accepted = fills = provider_actions = 0
     previous_receipts: list[dict[str, Any]] = []
     fill_sequence, fill_index = 1, 0
     fill_count_delivered = 0
     news_count_delivered = 0
-    try:
-        manager = RunManager(store)
-        run = manager.create_run(config)
-        cash = sum(
-            item.max_price_ticks * item.lot_size * manifest.rounds * 3
-            for item in manifest.instruments
-        )
-        inventory = {
-            item.instrument_id: item.lot_size * manifest.rounds
-            for item in manifest.instruments
-        }
-        provider = manager.authenticate(run_id, manager.register_participant(
-            run_id, PROVIDER, cash, inventory.copy(),
-        ))
-        entrant = manager.authenticate(run_id, manager.register_participant(
-            run_id, ENTRANT, cash, inventory.copy(),
-        ))
-        for event in manifest.events:
-            manager.schedule_scenario_event(run_id, event.event())
-        manager.start_run(run_id)
+    with _open_window_market(manifest, db, run_id, storage_engine) as (manager, provider, entrant):
+        run = manager.get_run(run_id)
+        store = manager._store
+        assert store is not None
         policy = manifest.reference_policy
         rng = SeededRandomStreams(manifest.seed)
         mid = {item.instrument_id: item.initial_price_ticks for item in manifest.instruments}
@@ -279,9 +345,26 @@ def run_windows(
             # a fabricated metric or a storage failure.
             evaluation_error = str(exc)
         market = [asdict(run.snapshot(item.instrument_id)) for item in manifest.instruments]
-    finally:
-        store.close()
-    if replay_scores(db, manifest, run_id) != (state, metrics, evaluation_error):
+        if storage_engine == "v14-lab":
+            try:
+                manager.checkpoint_run(run_id)
+            except CheckpointSizeBudgetError:
+                # The full durable history remains independently replayable.
+                pass
+            head = store.timeline_head_sequence(run_id)
+    if storage_engine == "v14-lab":
+        # Release the full live state before independent seal/recovery.
+        del manager, run, store
+        sealed = seal_hybrid_hot(
+            db, run_id, through_sequence=head, codec="zstd-19",
+            omit_chain_hashes=True, compact_hex_identifiers=True,
+            reference_trade_order_ids=True,
+        )
+        if sealed.get("verified") is not True:
+            raise RuntimeError("decision world sealing did not verify")
+    if replay_scores(db, manifest, run_id, storage_engine=storage_engine) != (
+        state, metrics, evaluation_error,
+    ):
         raise RuntimeError("interactive experiment recovery or scoring differs")
     report = {
         "protocol": protocol, "report_version": 1, "run_id": run_id,
@@ -297,6 +380,8 @@ def run_windows(
         "wall_seconds_including_decisions_and_recovery": time.perf_counter() - started,
         "scope": "single entrant isolated quote-window-v1; not leaderboard certified",
     }
+    if storage_engine != "v8":
+        report["storage_engine"] = storage_engine
     if information_json is not None:
         report.update({
             "information_sha256": sha256(information_json.encode("utf-8")).hexdigest(),

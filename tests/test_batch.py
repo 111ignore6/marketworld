@@ -186,6 +186,8 @@ def test_empty_environment_allowlist_preserves_legacy_resume_fingerprint(
     run_batch(plan, tmp_path, root)
     identity = json.loads((root / "batch-identity.json").read_text(encoding="utf-8"))
     legacy_plan = plan.model_dump(mode="json")
+    assert legacy_plan.pop("storage_engine") == "v8"
+    assert all("storage_engine" not in trial for trial in identity["trials"])
     for entrant in legacy_plan["entrants"]:
         entrant.pop("environment_allowlist", None)
         entrant.pop("environment_revision", None)

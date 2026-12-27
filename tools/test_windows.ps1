@@ -56,7 +56,7 @@ with socket.socket() as s:
     & "$app\doctor.cmd" --data-root $data
     if ($LASTEXITCODE) { throw 'Portable preflight failed' }
     $report = Get-Content -Raw -LiteralPath "$data\trial\report.json" | ConvertFrom-Json
-    if ($report.fills -le 0 -or $report.recovery_verified -ne $true) {
+    if ($report.storage_engine -ne "v14-lab" -or $report.fills -le 0 -or $report.recovery_verified -ne $true) {
         throw 'Missing fills or recovery proof'
     }
     $backup = & "$app\marketworld.cmd" backup --source "$data\trial" --output "$root\backup"
@@ -91,6 +91,13 @@ with socket.socket() as s:
     }
     $dbs = @(Get-ChildItem -Recurse -File -LiteralPath "$batch\control\runs" -Filter 'market.sqlite3')
     if ($dbs.Count -ne 8) { throw 'Independent entrant database evidence missing' }
+    foreach ($db in $dbs) {
+        $format = & "$app\marketworld.cmd" inspect --database $db.FullName
+        if ($LASTEXITCODE -or ($format | ConvertFrom-Json).version -ne 14 -or
+            ($format | ConvertFrom-Json).hot_events -ne 0) {
+            throw "Expected sealed V14 Lab entrant database"
+        }
+    }
     $first = @($dbs | Sort-Object FullName | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
     $again = & "$app\control.cmd" --root "$batch\control" batch-evaluate $scores.run_id
     if ($LASTEXITCODE -or ($again | ConvertFrom-Json).scored_trials -ne 8) {
@@ -98,7 +105,7 @@ with socket.socket() as s:
     }
     $second = @($dbs | Sort-Object FullName | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
     if (($first -join "|") -ne ($second -join "|")) { throw 'Batch replay altered DB hashes' }
-    Write-Output "Verified external entrant batch: $($scores.scored_trials) worlds, unchanged databases"
+    Write-Output "Verified V14 Lab external entrant batch: $($scores.scored_trials) sealed worlds, unchanged databases"
 
 } finally {
     $env:PATH = $oldPath

@@ -15,6 +15,7 @@ from threading import RLock
 
 from marketworld.market.models import Side
 from marketworld.participants.service import ActionReceipt, RunManager
+from marketworld.runs.checkpoint import DEFAULT_CHECKPOINT_LAYOUT
 from marketworld.storage import action_locator
 from marketworld.storage.hybrid_writer import (
     _HybridWriteStore,
@@ -263,6 +264,7 @@ class GroupWriter:
 @contextmanager
 def open_group_writer(
     path: Path, run_id: str, *, required_version: int | None = None,
+    checkpoint_layout: str = DEFAULT_CHECKPOINT_LAYOUT,
 ) -> Iterator[GroupWriter]:
     """Exclusive cooperative operator session, with original FULL/DELETE durability."""
     with _operator_store(path) as store:
@@ -271,7 +273,7 @@ def open_group_writer(
                 "PRAGMA user_version"
             ).fetchone()[0] != required_version:
                 raise StorageError("group writer schema version differs")
-            manager = RunManager(store)
+            manager = RunManager(store, checkpoint_layout=checkpoint_layout)
             manager.get_run(run_id)
             writer = GroupWriter(store, manager, run_id)
         try:

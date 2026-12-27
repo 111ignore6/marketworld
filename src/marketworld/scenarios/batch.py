@@ -40,6 +40,7 @@ from marketworld.scenarios.windows import (
     MAX_ACTIONS,
     PROTOCOL,
     PROTOCOL_V2,
+    WindowEngine,
     replay_scores,
     run_windows,
 )
@@ -133,6 +134,7 @@ class Entrant(BatchModel):
 
 class BatchPlan(BatchModel):
     schema_version: Literal[1]
+    storage_engine: WindowEngine = "v8"
     cases: Annotated[tuple[Case, ...], Field(min_length=1, max_length=32)]
     entrants: Annotated[tuple[Entrant, ...], Field(min_length=1, max_length=32)]
 
@@ -387,12 +389,16 @@ def prepare_catalog(
                     information.canonical().encode("utf-8"),
                 ).hexdigest() if information is not None else None,
             }
+            if plan.storage_engine != "v8":
+                descriptor["storage_engine"] = plan.storage_engine
             if entrant.artifacts:
                 descriptor["entrant_artifact_sha256"] = [
                     artifact.sha256 for artifact in entrant.artifacts
                 ]
             descriptors.append(descriptor)
     plan_identity = plan.model_dump(mode="json")
+    if plan.storage_engine == "v8":
+        plan_identity.pop("storage_engine")
     # Normalize omitted environment settings within this protocol revision.
     for entrant_identity in plan_identity["entrants"]:
         if not entrant_identity.get("environment_allowlist"):
@@ -472,10 +478,13 @@ def run_batch(
                             or saved_report.get("information_sha256") != descriptor[
                                 "information_sha256"
                             ]
+                            or saved_report.get("storage_engine", "v8") != plan.storage_engine
                             or saved_report.get("recovery_verified") is not True
                         ):
                             raise ValueError("saved world report differs from trial record")
-                        state, metrics, error = replay_scores(world / "market.sqlite3", manifest)
+                        state, metrics, error = replay_scores(
+                            world / "market.sqlite3", manifest, storage_engine=plan.storage_engine,
+                        )
                         if (
                             state != completed["state_fingerprint"]
                             or canonical(metrics) != canonical(completed["metrics"])
@@ -521,6 +530,8 @@ def run_batch(
                                 report = run_windows(
                                     manifest, trial_root / "world", decide,
                                     information=information,
+                                    **({"storage_engine": plan.storage_engine}
+                                       if plan.storage_engine != "v8" else {}),
                                 )
                             verify_entrant_artifacts(entrant, base)
                             row.update({

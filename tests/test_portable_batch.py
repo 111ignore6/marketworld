@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import runpy
 import shutil
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -27,7 +29,16 @@ def test_portable_application_layout_runs_scored_batch(tmp_path: Path) -> None:
     assert report["planned_trials"] == report["scored_trials"] == 8
     assert report["independently_replayed_trials"] == 8
     assert report["commitment"] == (output / "commitment.txt").read_text().strip()
-    assert len(list((output / "control/runs").rglob("market.sqlite3"))) == 8
+    dbs = list((output / "control/runs").rglob("market.sqlite3"))
+    assert len(dbs) == 8
+    for db in dbs:
+        with closing(sqlite3.connect(db)) as sql:
+            assert sql.execute("PRAGMA user_version").fetchone()[0] == 14
+            assert sql.execute("SELECT DISTINCT compression FROM checkpoints").fetchall() == [
+                ("lab-reservation-history-v1",),
+            ]
+            # Every completed world is sealed, not a V8 staging DB.
+            assert sql.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == 0
     assert '"seed":' not in json.dumps(report)
     with pytest.raises(FileExistsError):
         launch(app, output)

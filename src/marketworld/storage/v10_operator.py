@@ -9,6 +9,10 @@ from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
 
+from marketworld.runs.checkpoint import (
+    DEFAULT_CHECKPOINT_LAYOUT,
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+)
 from marketworld.storage.action_locator import (
     FINGERPRINT_VERSION,
     K_WAY_SINGLE_RUN_VERSION,
@@ -39,6 +43,7 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     )
     preview.add_argument("--output", type=Path, required=True, help="single-run V10 database path")
     preview.add_argument("--port", type=int, default=8000, metavar="PORT")
+    preview.add_argument("--engine", choices=("v10", "v14-lab"), default="v10")
     preview.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="deflate")
     demo = commands.add_parser(
         "demo", help="run two reference Agents through a local V10 HTTP service",
@@ -46,9 +51,11 @@ def add_v10_commands(parser: argparse.ArgumentParser) -> None:
     demo.add_argument("--output", type=Path, required=True)
     demo.add_argument("--scenario", type=Path, help="optional deterministic scenario JSON")
     demo.add_argument("--run-id", default="demo")
+    demo.add_argument("--engine", choices=("v10", "v14-lab"), default="v10")
     init = commands.add_parser("init", help="initialize one V10 experiment without retaining V8")
     init.add_argument("--manifest", type=Path, required=True)
     init.add_argument("--output", type=Path, required=True)
+    init.add_argument("--engine", choices=("v10", "v14-lab"), default="v10")
     init.add_argument("--codec", choices=("deflate", "zstd", "lz4"), default="deflate")
     build = commands.add_parser("build", help="construct a new V10 from a single-run V8")
     build.add_argument("--source", type=Path, required=True)
@@ -185,9 +192,13 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
     if command == "demo":
         from marketworld.demo import run_demo
 
-        return run_demo(args.output, scenario_path=args.scenario, run_id=args.run_id)
+        return run_demo(
+            args.output, scenario_path=args.scenario, run_id=args.run_id, engine=args.engine,
+        )
     if command == "init":
-        return initialize_v10(args.output, read_manifest(args.manifest), codec=args.codec)
+        return initialize_v10(
+            args.output, read_manifest(args.manifest), codec=args.codec, engine=args.engine,
+        )
     if command == "migrate-v11":
         return migrate_v10_to_v11(args.database, args.output)
     if command == "migrate-v12":
@@ -227,6 +238,10 @@ def execute_v10(args: argparse.Namespace) -> dict[str, object]:
         raise StorageError("schema 12 is a read-only migration candidate")
     with open_group_writer(
         args.database, run_id, required_version=version,
+        checkpoint_layout=(
+            RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+            if version == K_WAY_SINGLE_RUN_VERSION else DEFAULT_CHECKPOINT_LAYOUT
+        ),
     ) as writer:
         if command == "checkpoint":
             return {"run_id": run_id, "checkpoint_sequence": writer.checkpoint()}
@@ -269,7 +284,9 @@ def main(argv: Sequence[str] | None = None) -> None:
             capability = token_urlsafe(32)
             host = f"127.0.0.1:{args.port}"
             app = create_app(
-                local_control_backend=LocalRunBackend(args.output, codec=args.codec),
+                local_control_backend=LocalRunBackend(
+                    args.output, codec=args.codec, engine=args.engine,
+                ),
                 local_bootstrap_capability=capability,
                 local_control_authority=LocalControlAuthority(host, f"http://{host}"),
             )
