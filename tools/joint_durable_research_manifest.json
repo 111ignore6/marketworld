@@ -1,0 +1,54 @@
+{
+  "version": "marketworld-joint-durable-qualification-v1",
+  "scope": "research only; no ranking or default promotion",
+  "parent_heads": [
+    "5ebc0ad0c312e3901eee0f5511978a031f010a44",
+    "b4ec6eacabaeadf1e1fd2dc16f920e007889fd9e",
+    "a24bb3e95d148997979fb1c16f7f5125d4c09634"
+  ],
+  "parent_merged_tree": "4ed4bc46eddc639ea7f484f4374afeb38f735f3d",
+  "world": {
+    "firms": 20,
+    "background_traders": 100,
+    "history_days": 120,
+    "formal_windows": 180,
+    "wall_seconds_per_world": 600
+  },
+  "profiles": {
+    "held-position-v1": {
+      "scene": "normal",
+      "seed": 42,
+      "liquidity_profile": "notional-v1",
+      "background_group_traders": 64,
+      "range_codec": "zstd-9"
+    },
+    "designated-high-sell-v1": {
+      "scene": "supply_crisis",
+      "seed": 7,
+      "liquidity_profile": "legacy",
+      "background_group_traders": 16,
+      "range_codec": "zstd-19"
+    }
+  },
+  "arms": {
+    "combined": {
+      "maker_quote_anchor_policy": "reference-on-untraded-v1",
+      "background_role_allocation_policy": "seeded-stratified-v1",
+      "willingness_policy": "unbounded"
+    },
+    "combined-bounded": {
+      "maker_quote_anchor_policy": "reference-on-untraded-v1",
+      "background_role_allocation_policy": "seeded-stratified-v1",
+      "willingness_policy": "bounded-willingness-v1"
+    }
+  },
+  "native_planned_arms": 4,
+  "fresh_worlds_per_arm": 2,
+  "known_source_reproduction_gate": {
+    "profile": "designated-high-sell-v1",
+    "unbounded_high_sell_fills": 186,
+    "bounded_high_sell_fills": 0
+  },
+  "depth_qualification": "Record absolute and common-minimum exposure bid depth, no liquidated-return or coverage threshold, no post-observation tuning.",
+  "historical_source_proof_merged_tree": "d1dcf20237e930bffdaffbd4055e5507270ca2fe"
+}

@@ -1,0 +1,147 @@
+name: Windows joint market research qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/market-joint-qualification"]
+    paths:
+      - "src/marketworld/**"
+      - "tools/joint_*"
+      - "tools/run_joint_durable_research.py"
+      - "tools/audit_joint_terminal_depth.py"
+      - "tests/test_joint_durable_candidate.py"
+      - ".github/workflows/windows-market-joint-qualification.yml"
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        test_file:
+          - tests/test_joint_durable_candidate.py
+          - tests/test_research_scoring_candidate.py
+          - tests/test_top_price_depth.py
+          - tests/test_bounded_willingness.py
+          - tests/test_maker_quote_anchor.py
+          - tests/test_background_role_allocation.py
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Required independent research compatibility gate
+        shell: pwsh
+        env:
+          TEST_FILE: ${{ matrix.test_file }}
+        run: |
+          python -m pytest -vv --durations=10 $env:TEST_FILE
+          if ($LASTEXITCODE) { throw 'Focused research compatibility gate failed' }
+  legacy-actual:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Preserve exact original legacy state, score and evidence
+        shell: pwsh
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'joint-legacy-work'
+          $evidence = Join-Path $env:RUNNER_TEMP 'joint-legacy-score'
+          $result = Join-Path $env:RUNNER_TEMP 'legacy-result.json'
+          python -B -X utf8 tools/run_research_scoring_actual.py --scene normal --seed 42 --arm legacy --work $work --output $evidence
+          if ($LASTEXITCODE) { throw 'Independent historical score regression failed' }
+          $env:MARKETWORLD_RESEARCH_WORLD = Join-Path $work 'world'
+          python -m pytest -vv --durations=10 tests/test_research_durable_candidate.py
+          if ($LASTEXITCODE) { throw 'Actual durable historical evidence checks failed' }
+          python -B -X utf8 tools/joint_native_qualification.py legacy --source $env:SOURCE_SHA --world $env:MARKETWORLD_RESEARCH_WORLD --research (Join-Path $evidence 'research.json') --output $result
+          if ($LASTEXITCODE) { throw 'Exact archived score, state, or public evidence differs' }
+      - name: Retain legacy historical regression proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: joint-${{ github.sha }}-legacy
+          path: |
+            ${{ runner.temp }}/legacy-result.json
+            ${{ runner.temp }}/joint-legacy-score/research.json
+          if-no-files-found: error
+          retention-days: 14
+  native-pairs:
+    needs: [focused, legacy-actual]
+    runs-on: windows-latest
+    timeout-minutes: 48
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        profile: [held-position-v1, designated-high-sell-v1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Actual native originals and freshly regenerated worlds
+        shell: pwsh
+        env:
+          PROFILE: ${{ matrix.profile }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'joint-private'
+          $output = Join-Path $env:RUNNER_TEMP 'joint-sanitized-evidence'
+          python -B -X utf8 tools/joint_native_qualification.py pair --source $env:SOURCE_SHA --profile $env:PROFILE --work $work --output $output
+          if ($LASTEXITCODE) { throw 'One or more joint arms failed; see retained sanitized outcomes' }
+      - name: Retain sanitized arm proof and terminal decomposition
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: joint-${{ github.sha }}-${{ matrix.profile }}
+          path: |
+            ${{ runner.temp }}/joint-sanitized-evidence/*/input.json
+            ${{ runner.temp }}/joint-sanitized-evidence/*/result.json
+          if-no-files-found: error
+          retention-days: 14
+  aggregate:
+    needs: [focused, legacy-actual, native-pairs]
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[storage-next]"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: joint-${{ github.sha }}-*
+          path: ${{ runner.temp }}/joint-inputs
+          merge-multiple: false
+      - name: Require all four joint arms, exact reproduction and same exogenous world
+        if: always()
+        shell: pwsh
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          $inputs = Join-Path $env:RUNNER_TEMP 'joint-inputs'
+          $output = Join-Path $env:RUNNER_TEMP 'joint-aggregate.json'
+          python -B -X utf8 tools/joint_native_qualification.py aggregate --source $env:SOURCE_SHA --inputs $inputs --output $output
+          if ($LASTEXITCODE) { throw 'Joint evidence incomplete or exploit gate failed; no promotion' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: joint-qualification-${{ github.sha }}
+          path: ${{ runner.temp }}/joint-aggregate.json
+          if-no-files-found: error
+          retention-days: 14
