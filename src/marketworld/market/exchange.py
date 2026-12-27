@@ -11,7 +11,7 @@ from marketworld.market.accounting import (
     OrderReservation,
     PortfolioLedger,
 )
-from marketworld.market.models import Order, Trade
+from marketworld.market.models import Order, Side, TopPriceDepth, Trade
 from marketworld.market.order_book import OrderBook
 
 
@@ -169,6 +169,10 @@ class Exchange:
             if reservation is None or reservation.participant_id != participant_id:
                 return None
             return cast(OrderReservation, reservation)
+
+    def top_price_depth_for(self, instrument_id: str, side: Side) -> TopPriceDepth | None:
+        with self._lock:
+            return self._book_for(instrument_id).top_price_depth(side)
 
     def best_bid_for(self, instrument_id: str) -> tuple[int, int] | None:
         with self._lock:

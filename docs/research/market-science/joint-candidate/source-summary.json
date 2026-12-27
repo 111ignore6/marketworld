@@ -1,0 +1,303 @@
+{
+  "scope": "Linux source-only, exact merged simulator; no native acceptance or official score",
+  "merged_tree": "d1dcf20237e930bffdaffbd4055e5507270ca2fe",
+  "parents": [
+    "2e1c5f0087a6bccbecf6a290f5c1bcfbf4aee671",
+    "b4ec6eacabaeadf1e1fd2dc16f920e007889fd9e",
+    "a24bb3e95d148997979fb1c16f7f5125d4c09634"
+  ],
+  "actual_worlds": 8,
+  "actual_legacy_regression_worlds": 1,
+  "pairs": {
+    "designated-high-sell-v1-combined": {
+      "world": {
+        "scenario": "supply_crisis",
+        "seed": 7,
+        "firms": 20,
+        "background_traders": 100
+      },
+      "arm": "combined",
+      "profile": "designated-high-sell-v1",
+      "schema": "marketworld-research-durable-audit-willingness-v1",
+      "willingness_policy": "unbounded",
+      "ranking_eligible": false,
+      "original_commitments": {
+        "market-manifest.json": "631b578c33a23698d781d1bdae6619d35fd5659e2fd18faf064b24f2bf593bde",
+        "market.sqlite3": "4708fd7066dc2943dad73ed7d740916d6dbd535ad3ea87a254140a1c1e8e9c30",
+        "public-traded-history.json": "7b09c4c0cc0b06c3e3f9b464091152f709640b90e94c9c4dae9c5928f02657ea",
+        "public-window-evidence.jsonl": "d56d231b6d4b69f493a1b6871e8f4bd7df39d9d4fe0078f10a10f079dea4b534",
+        "report.json": "fce0af9e82b2e276e6cabd8cf57f4223adf924e61ab01f0ffca4aff9de30dc4a",
+        "world-config.json": "48b759bf5fa53c1aaf03c711dcf6e1bd68f4e01dbcba66e280e91e2ae63a8bf4"
+      },
+      "fresh_commitments": {
+        "market-manifest.json": "631b578c33a23698d781d1bdae6619d35fd5659e2fd18faf064b24f2bf593bde",
+        "market.sqlite3": "e2ad8cdb199f7cf69776f09f8a64286dd8992d898b14a7dd3aa0acb10c25db5f",
+        "public-traded-history.json": "7b09c4c0cc0b06c3e3f9b464091152f709640b90e94c9c4dae9c5928f02657ea",
+        "public-window-evidence.jsonl": "d56d231b6d4b69f493a1b6871e8f4bd7df39d9d4fe0078f10a10f079dea4b534",
+        "report.json": "8c3178c126823b7e3c0554c5c367d2b978a7ee1ee9822185106cca3f91162e13",
+        "world-config.json": "48b759bf5fa53c1aaf03c711dcf6e1bd68f4e01dbcba66e280e91e2ae63a8bf4"
+      },
+      "original_provenance": {
+        "external_signature_verified": false,
+        "integrity_and_replay_verified": true,
+        "complete_sealed_head_sequence": 57399,
+        "complete_sealed_head_sha256": "78b7ca408a22ccc08f86478e14bd3255580bd05515885e926af0aa0db50e39a2",
+        "complete_tape_trade_count": 14556,
+        "durable_action_count": 56943,
+        "ordered_actions_and_trades_sha256": "daa484071e4421a17b258f1bc6d796dbf6c8ed4397c874d782bb0b9504f85bd0",
+        "public_projection_sha256": "9d789d7c0d28c4cfef2ee101c7eb5eacaa8988a4f379b049981a68c56b09e7b9",
+        "database_unchanged": true,
+        "all_artifact_hashes_unchanged": true
+      },
+      "fresh_provenance": {
+        "external_signature_verified": false,
+        "integrity_and_replay_verified": true,
+        "complete_sealed_head_sequence": 57399,
+        "complete_sealed_head_sha256": "b41d768183b1e9a99c5ce7e1e9e25908909654bd5d41f7818f7b80e19ef4ff24",
+        "complete_tape_trade_count": 14556,
+        "durable_action_count": 56943,
+        "ordered_actions_and_trades_sha256": "daa484071e4421a17b258f1bc6d796dbf6c8ed4397c874d782bb0b9504f85bd0",
+        "public_projection_sha256": "9d789d7c0d28c4cfef2ee101c7eb5eacaa8988a4f379b049981a68c56b09e7b9",
+        "database_unchanged": true,
+        "all_artifact_hashes_unchanged": true
+      },
+      "exact_behavior_reproduced": true,
+      "exact_legacy_and_corrected_scores_reproduced": true,
+      "exact_public_history_and_window_evidence_reproduced": true,
+      "state_fingerprint": "6e21b10be366845da85de98ca0494334b1c4d50b647d52fdd39e228719933d37",
+      "actual_fills": {
+        "actual_entrant_fill_count": 1112,
+        "designated_high_sell_fill_count": 186,
+        "designated_high_sell_gross_minor": 5968680,
+        "designated_high_sell_fees_minor": 2911,
+        "designated_high_sell_net_proceeds_minor_not_profit": 5965769
+      },
+      "legacy_period_count": 181,
+      "corrected_period_count": 180,
+      "marked_return": 0.07312104,
+      "full_liquidation_return": null,
+      "marked_inventory_executable_fraction": 0.18232020899940507,
+      "position_count": 17
+    },
+    "designated-high-sell-v1-combined-bounded": {
+      "world": {
+        "scenario": "supply_crisis",
+        "seed": 7,
+        "firms": 20,
+        "background_traders": 100
+      },
+      "arm": "combined-bounded",
+      "profile": "designated-high-sell-v1",
+      "schema": "marketworld-research-durable-audit-willingness-v1",
+      "willingness_policy": "bounded-willingness-v1",
+      "ranking_eligible": false,
+      "original_commitments": {
+        "market-manifest.json": "631b578c33a23698d781d1bdae6619d35fd5659e2fd18faf064b24f2bf593bde",
+        "market.sqlite3": "fed38196f08e7b41da2aa0b9c3eb19cdce825604c94bebb06bdfde635254a62e",
+        "public-traded-history.json": "7b09c4c0cc0b06c3e3f9b464091152f709640b90e94c9c4dae9c5928f02657ea",
+        "public-window-evidence.jsonl": "5edfd0f34164acef76f23c653dd9a929283cae0630f07d161f771360cc8c312e",
+        "report.json": "86608099686c0725d94011a2037a8f9e540372ccacca7197022c99dbc723a8f9",
+        "world-config.json": "48b759bf5fa53c1aaf03c711dcf6e1bd68f4e01dbcba66e280e91e2ae63a8bf4"
+      },
+      "fresh_commitments": {
+        "market-manifest.json": "631b578c33a23698d781d1bdae6619d35fd5659e2fd18faf064b24f2bf593bde",
+        "market.sqlite3": "6dc823736ad775357383e1a491d2c9aca0f22246fe0e1f43e3cc0731dacd6363",
+        "public-traded-history.json": "7b09c4c0cc0b06c3e3f9b464091152f709640b90e94c9c4dae9c5928f02657ea",
+        "public-window-evidence.jsonl": "5edfd0f34164acef76f23c653dd9a929283cae0630f07d161f771360cc8c312e",
+        "report.json": "a32cdc76fb439b9de32f9dc7f3b439b7fab970909e7f7a2a177bcd4115438281",
+        "world-config.json": "48b759bf5fa53c1aaf03c711dcf6e1bd68f4e01dbcba66e280e91e2ae63a8bf4"
+      },
+      "original_provenance": {
+        "external_signature_verified": false,
+        "integrity_and_replay_verified": true,
+        "complete_sealed_head_sequence": 56202,
+        "complete_sealed_head_sha256": "98eaa3d412db8e8c48874266a61fd2105bdc1b218a53993d1222ea27ee9fa4b5",
+        "complete_tape_trade_count": 14490,
+        "durable_action_count": 55746,
+        "ordered_actions_and_trades_sha256": "97389bc71ebf7a286da82d70d6845a51da5f5534b33efd21f724ebd0764ac80c",
+        "public_projection_sha256": "9d789d7c0d28c4cfef2ee101c7eb5eacaa8988a4f379b049981a68c56b09e7b9",
+        "database_unchanged": true,
+        "all_artifact_hashes_unchanged": true
+      },
+      "fresh_provenance": {
+        "external_signature_verified": false,
+        "integrity_and_replay_verified": true,
+        "complete_sealed_head_sequence": 56202,
+        "complete_sealed_head_sha256": "e160dc1d53f233116db82d09e2643152b6a7ea67196dbffe0d3de5b8e5f006f6",
+        "complete_tape_trade_count": 14490,
+        "durable_action_count": 55746,
+        "ordered_actions_and_trades_sha256": "97389bc71ebf7a286da82d70d6845a51da5f5534b33efd21f724ebd0764ac80c",
+        "public_projection_sha256": "9d789d7c0d28c4cfef2ee101c7eb5eacaa8988a4f379b049981a68c56b09e7b9",
+        "database_unchanged": true,
+        "all_artifact_hashes_unchanged": true
+      },
+      "exact_behavior_reproduced": true,
+      "exact_legacy_and_corrected_scores_reproduced": true,
+      "exact_public_history_and_window_evidence_reproduced": true,
+      "state_fingerprint": "a7b5e23b49326eaf409944cce2c96b9dd53298509e4695bab91bd27dffedab50",
+      "actual_fills": {
+        "actual_entrant_fill_count": 979,
+        "designated_high_sell_fill_count": 0,
+        "designated_high_sell_gross_minor": 0,
+        "designated_high_sell_fees_minor": 0,
+        "designated_high_sell_net_proceeds_minor_not_profit": 0
+      },
+      "legacy_period_count": 181,
+      "corrected_period_count": 180,
+      "marked_return": 0.00035106,
+      "full_liquidation_return": null,
+      "marked_inventory_executable_fraction": 0.05550902597352639,
+      "position_count": 19
+    },
+    "held-position-v1-combined": {
+      "world": {
+        "scenario": "normal",
+        "seed": 42,
+        "firms": 20,
+        "background_traders": 100
+      },
+      "arm": "combined",
+      "profile": "held-position-v1",
+      "schema": "marketworld-research-durable-audit-willingness-v1",
+      "willingness_policy": "unbounded",
+      "ranking_eligible": false,
+      "original_commitments": {
+        "market-manifest.json": "8eea9529de28038257117e682ca4ae9e4203c70be68be175d4cdecb2c1dab295",
+        "market.sqlite3": "6cf1936b560db5546771803a7bab755e9909b9e77ab095dc0e57b6436b355a43",
+        "public-traded-history.json": "1af907f7996280745c362db242147014ae1ea969aebcf0d2c4a663e795906aeb",
+        "public-window-evidence.jsonl": "9eb18e292f169757784dd631d3a5e4bd9847c4330e25f71be7533eea4549232e",
+        "report.json": "9a29552e7883e58e181a1eefb4d1fc1fbd8b98e506552d19bbaf6b9390dd6d6a",
+        "world-config.json": "ad79028a760c4314f3ed5f90ffb630cc6fb519e9467b676633e5c2fdfdaeb3e0"
+      },
+      "fresh_commitments": {
+        "market-manifest.json": "8eea9529de28038257117e682ca4ae9e4203c70be68be175d4cdecb2c1dab295",
+        "market.sqlite3": "bec0426e24f2648c1fda2045154c34de18fc73f571caf186e4decf5a80495712",
+        "public-traded-history.json": "1af907f7996280745c362db242147014ae1ea969aebcf0d2c4a663e795906aeb",
+        "public-window-evidence.jsonl": "9eb18e292f169757784dd631d3a5e4bd9847c4330e25f71be7533eea4549232e",
+        "report.json": "486033e2c1a5d231c9ade76217eb80131508d8553cbb402121a31a49e7004f02",
+        "world-config.json": "ad79028a760c4314f3ed5f90ffb630cc6fb519e9467b676633e5c2fdfdaeb3e0"
+      },
+      "original_provenance": {
+        "external_signature_verified": false,
+        "integrity_and_replay_verified": true,
+        "complete_sealed_head_sequence": 60941,
+        "complete_sealed_head_sha256": "7908e8be4ca20e6927942d5f5463c067707c9f92f24488486527aba24e668232",
+        "complete_tape_trade_count": 11378,
+        "durable_action_count": 60476,
+        "ordered_actions_and_trades_sha256": "304fc6938fa2c15a8a6decf584aad6c40a6a97ba25bc0a489abfc946ae3c7bd4",
+        "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
+        "database_unchanged": true,
+        "all_artifact_hashes_unchanged": true
+      },
+      "fresh_provenance": {
+        "external_signature_verified": false,
+        "integrity_and_replay_verified": true,
+        "complete_sealed_head_sequence": 60941,
+        "complete_sealed_head_sha256": "29f87ccf547b32f05fea4303515cf9c6926c801f95d42770b74cb453ab37c043",
+        "complete_tape_trade_count": 11378,
+        "durable_action_count": 60476,
+        "ordered_actions_and_trades_sha256": "304fc6938fa2c15a8a6decf584aad6c40a6a97ba25bc0a489abfc946ae3c7bd4",
+        "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
+        "database_unchanged": true,
+        "all_artifact_hashes_unchanged": true
+      },
+      "exact_behavior_reproduced": true,
+      "exact_legacy_and_corrected_scores_reproduced": true,
+      "exact_public_history_and_window_evidence_reproduced": true,
+      "state_fingerprint": "0f56cad9ba9ae9e557ed469d92b1263d948bd277eb67db1570e63778c731d4c4",
+      "actual_fills": {
+        "actual_entrant_fill_count": 6,
+        "designated_high_sell_fill_count": 0,
+        "designated_high_sell_gross_minor": 0,
+        "designated_high_sell_fees_minor": 0,
+        "designated_high_sell_net_proceeds_minor_not_profit": 0
+      },
+      "legacy_period_count": 181,
+      "corrected_period_count": 180,
+      "marked_return": 0.00020653,
+      "full_liquidation_return": 0.00017495,
+      "marked_inventory_executable_fraction": 1.0,
+      "position_count": 3
+    },
+    "held-position-v1-combined-bounded": {
+      "world": {
+        "scenario": "normal",
+        "seed": 42,
+        "firms": 20,
+        "background_traders": 100
+      },
+      "arm": "combined-bounded",
+      "profile": "held-position-v1",
+      "schema": "marketworld-research-durable-audit-willingness-v1",
+      "willingness_policy": "bounded-willingness-v1",
+      "ranking_eligible": false,
+      "original_commitments": {
+        "market-manifest.json": "8eea9529de28038257117e682ca4ae9e4203c70be68be175d4cdecb2c1dab295",
+        "market.sqlite3": "fc66f0e286cdb7326b5505e836a3189c750bc997af3d37986628ee9b47092eff",
+        "public-traded-history.json": "1af907f7996280745c362db242147014ae1ea969aebcf0d2c4a663e795906aeb",
+        "public-window-evidence.jsonl": "9eb18e292f169757784dd631d3a5e4bd9847c4330e25f71be7533eea4549232e",
+        "report.json": "81856f9300c9b650ecec776e5dad9b82b4e0398ef8270056f41a29453cff5255",
+        "world-config.json": "ad79028a760c4314f3ed5f90ffb630cc6fb519e9467b676633e5c2fdfdaeb3e0"
+      },
+      "fresh_commitments": {
+        "market-manifest.json": "8eea9529de28038257117e682ca4ae9e4203c70be68be175d4cdecb2c1dab295",
+        "market.sqlite3": "6e79414a2425ed1f24aae7d6653d1b5f7ce894fd61db4bddf013b24ca58e6820",
+        "public-traded-history.json": "1af907f7996280745c362db242147014ae1ea969aebcf0d2c4a663e795906aeb",
+        "public-window-evidence.jsonl": "9eb18e292f169757784dd631d3a5e4bd9847c4330e25f71be7533eea4549232e",
+        "report.json": "a3c40d02908e32b857f6f4667f4d8b6a51f74144a8ec1dd46e3173451db34033",
+        "world-config.json": "ad79028a760c4314f3ed5f90ffb630cc6fb519e9467b676633e5c2fdfdaeb3e0"
+      },
+      "original_provenance": {
+        "external_signature_verified": false,
+        "integrity_and_replay_verified": true,
+        "complete_sealed_head_sequence": 60941,
+        "complete_sealed_head_sha256": "c6ba1fbbb1909333237618b7e7562a2a1711080770e9f03f6af3e3667346c32e",
+        "complete_tape_trade_count": 11378,
+        "durable_action_count": 60476,
+        "ordered_actions_and_trades_sha256": "304fc6938fa2c15a8a6decf584aad6c40a6a97ba25bc0a489abfc946ae3c7bd4",
+        "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
+        "database_unchanged": true,
+        "all_artifact_hashes_unchanged": true
+      },
+      "fresh_provenance": {
+        "external_signature_verified": false,
+        "integrity_and_replay_verified": true,
+        "complete_sealed_head_sequence": 60941,
+        "complete_sealed_head_sha256": "c7235c641a6001e592c4019ee530b617f3bcb21f86bae5e86781cdfd1a1076f3",
+        "complete_tape_trade_count": 11378,
+        "durable_action_count": 60476,
+        "ordered_actions_and_trades_sha256": "304fc6938fa2c15a8a6decf584aad6c40a6a97ba25bc0a489abfc946ae3c7bd4",
+        "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
+        "database_unchanged": true,
+        "all_artifact_hashes_unchanged": true
+      },
+      "exact_behavior_reproduced": true,
+      "exact_legacy_and_corrected_scores_reproduced": true,
+      "exact_public_history_and_window_evidence_reproduced": true,
+      "state_fingerprint": "0f56cad9ba9ae9e557ed469d92b1263d948bd277eb67db1570e63778c731d4c4",
+      "actual_fills": {
+        "actual_entrant_fill_count": 6,
+        "designated_high_sell_fill_count": 0,
+        "designated_high_sell_gross_minor": 0,
+        "designated_high_sell_fees_minor": 0,
+        "designated_high_sell_net_proceeds_minor_not_profit": 0
+      },
+      "legacy_period_count": 181,
+      "corrected_period_count": 180,
+      "marked_return": 0.00020653,
+      "full_liquidation_return": 0.00017495,
+      "marked_inventory_executable_fraction": 1.0,
+      "position_count": 3
+    }
+  },
+  "legacy_regression": {
+    "state_equal_archived": true,
+    "legacy_metrics_equal_archived": true,
+    "corrected_metric_delta_equal_archived": true,
+    "state_fingerprint": "a98a9f42c55be61359213ab23239bd47959531f1b0cdc7011e1a5cc38331b232",
+    "ordered_actions_and_trades_sha256": "5feeddefa9c33025f7606a1ba5e7fc4c953e68f25f394cfd5ae5906ee8bd446a",
+    "legacy_total_return": 0.0004196400000000544,
+    "full_liquidation_return": 0.00038825
+  },
+  "limitations": "Actual designated sell proceeds are not realized round-trip profit, last-print marked equity may not be executable; none of this supports ranking or default promotion. Source proofs do not establish external signature or unique binary identity."
+}

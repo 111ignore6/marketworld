@@ -1,0 +1,67 @@
+name: Windows independent research scoring evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/research-durable-score"]
+    paths:
+      - "src/marketworld/evaluation/research_*.py"
+      - "tests/test_research_*candidate.py"
+      - "tools/*research_scoring_actual.py"
+      - ".github/workflows/windows-research-durable-score.yml"
+permissions:
+  contents: read
+jobs:
+  actual-world:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: legacy
+            scene: normal
+            seed: "42"
+          - arm: combined
+            scene: supply_crisis
+            seed: "43"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact source
+        run: python -m pip install ".[dev,storage-next]"
+      - name: Focused lint, type and defensive tests
+        shell: pwsh
+        run: |
+          python -m ruff check src/marketworld/evaluation/research_durable.py src/marketworld/evaluation/research_scoring.py tests/test_research_durable_candidate.py tests/test_research_scoring_candidate.py tools/run_research_scoring_actual.py tools/audit_research_scoring_actual.py
+          if ($LASTEXITCODE) { throw 'Research lint failed' }
+          python -m mypy src/marketworld/evaluation/research_durable.py src/marketworld/evaluation/research_scoring.py
+          if ($LASTEXITCODE) { throw 'Research types failed' }
+          python -m pytest -q tests/test_research_durable_candidate.py tests/test_research_scoring_candidate.py
+          if ($LASTEXITCODE) { throw 'Research defensive tests failed' }
+      - name: Run actual held-position world
+        shell: pwsh
+        env:
+          RESEARCH_ARM: ${{ matrix.arm }}
+          RESEARCH_SCENE: ${{ matrix.scene }}
+          RESEARCH_SEED: ${{ matrix.seed }}
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP "scoring-private-$env:RESEARCH_ARM"
+          $out = Join-Path $env:RUNNER_TEMP "scoring-evidence-$env:RESEARCH_ARM"
+          python -B -X utf8 tools/run_research_scoring_actual.py --seed $env:RESEARCH_SEED --scene $env:RESEARCH_SCENE --arm $env:RESEARCH_ARM --work $work --output $out
+          if ($LASTEXITCODE) { throw 'Actual scoring qualification failed' }
+          if ($env:RESEARCH_ARM -eq 'legacy') {
+            $env:MARKETWORLD_RESEARCH_WORLD = Join-Path $work "world"
+            python -m pytest -q tests/test_research_durable_candidate.py tests/test_research_scoring_candidate.py
+            if ($LASTEXITCODE) { throw 'Real artifact fail-closed tests failed' }
+          }
+      - name: Publish verified research report only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-score-${{ github.sha }}-${{ matrix.arm }}
+          path: ${{ runner.temp }}/scoring-evidence-${{ matrix.arm }}/research.json
+          if-no-files-found: error
+          retention-days: 14
