@@ -1,0 +1,28 @@
+{
+  "source_commit": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+  "trace_sha256": "52f69443b942c16976849eb0d935b808bf68d0dd20bd871bb4d12f27986525e6",
+  "evidence_type": "exact sanitized extraction from the actual trace; temporary trial workspace intentionally removed; no complete raw failure report retained",
+  "failure_excerpt": {
+    "operator-terminal": {
+      "elapsed": 22.293,
+      "kind": "operator-terminal",
+      "error": "DecisionTimeout",
+      "description": "HTTP entrant missed its decision deadline"
+    },
+    "late-reply": {
+      "elapsed": 22.511,
+      "kind": "late-reply",
+      "round": 2,
+      "status": 410
+    },
+    "retained-failure": {
+      "elapsed": 22.513,
+      "kind": "retained-failure",
+      "status": "failed",
+      "error": "DecisionTimeout",
+      "completed_market_windows": 4,
+      "completed_decisions": 1,
+      "official_report_exists": false
+    }
+  }
+}

@@ -1,0 +1,1 @@
+18 illustrative pure-contract checks passed (no market, real transport, or score)

@@ -1,0 +1,113 @@
+"""Deliberately incomplete small real-clock cutoff/deadline trace; never a benchmark."""
+from pathlib import Path
+import threading,time,json,tempfile
+import httpx
+from marketworld.scenarios.economic_world import WorldConfig
+from marketworld.scenarios.economic_trial import TrialBudget, run_economic_trial
+from marketworld.scenarios.http_decider import HTTPDecisionBridge
+from marketworld.scenarios.pacing import TrialTiming
+
+out=[]
+start=time.monotonic()
+def log(kind,**data):
+    out.append({'elapsed':round(time.monotonic()-start,3),'kind':kind,**data})
+
+with tempfile.TemporaryDirectory(prefix='mw-cadence-real-clock-') as temp:
+    root=Path(temp)/'trial'
+    with HTTPDecisionBridge(2.0) as bridge:
+        done=threading.Event()
+        error=[]
+        def entrant():
+            session={'Authorization':'Bearer '+bridge.token}
+            client=httpx.Client(trust_env=False,timeout=2.0)
+            try:
+                rr=client.post(bridge.url+'/ready',headers=session)
+                log('ready',status=rr.status_code)
+                assert rr.status_code==200
+                info=None; token=None; head=None; seen=set(); last=None
+                while not done.is_set():
+                    w=client.get(bridge.url+'/window',headers=session)
+                    if w.status_code==200:
+                        r=w.json()
+                        if 'terminal' in r: break
+                        n=r['round']
+                        if n in seen: continue
+                        seen.add(n)
+                        if last is None: last=time.monotonic()
+                        info=r['public_information_http']['url'];token=r['public_information_http']['observation_token']
+                        ih={'Authorization':'Bearer '+token}
+                        head=r['public_information_http']['through']
+                        log('decision',round=n,market_window=r['market_window'],tick=r['tick'],
+                            revision=r['observation']['market_revision'],through=head,
+                            period=r['timing']['market_window_period_seconds'],
+                            budget=r['timing']['decision_budget_seconds'],
+                            decision_spacing=r['timing']['decision_period_seconds'])
+                        latest=client.get(info,headers=ih,params={'limit':1}).json()
+                        log('cutoff-at-open',round=n,through=latest['through'],release=latest['snapshot_release'])
+                        forbidden=client.get(info,headers=ih,params={'through':head+1,'limit':1})
+                        log('request-unreleased',round=n,status=forbidden.status_code)
+                        assert latest['through']==head and forbidden.status_code==400
+                        payload={'protocol':r['protocol'],'round':n,
+                                 'observed_revision':r['observation']['market_revision'],'actions':[]}
+                        if n==1:
+                            time.sleep(.7)
+                            latest=client.get(info,headers=ih,params={'limit':1}).json()
+                            log('cutoff-while-pending',round=n,through=latest['through'],release=latest['snapshot_release'])
+                            assert latest['through']==head
+                            response=client.post(bridge.url+'/decision',headers=session,json=payload)
+                            log('transport-ack',round=n,status=response.status_code,response=response.json())
+                            assert response.status_code==202
+                            retry=client.post(bridge.url+'/decision',headers=session,json=payload)
+                            log('idempotent-retry',status=retry.status_code,response=retry.json())
+                            assert retry.json()=={'status':'already_received'}
+                            wrong=dict(payload,observed_revision=payload['observed_revision']-1)
+                            stale=client.post(bridge.url+'/decision',headers=session,json=wrong)
+                            log('stale-revision-after-reply',status=stale.status_code)
+                            assert stale.status_code==409
+                        elif n==2:
+                            # Deliberately exceed the budget; market must fail rather
+                            # than shift subsequent windows or silently score a hold.
+                            time.sleep(1.0)
+                            latest=client.get(info,headers=ih,params={'limit':1}).json()
+                            log('cutoff-while-pending',round=n,through=latest['through'],release=latest['snapshot_release'])
+                            assert latest['through']==head
+                            time.sleep(1.3)
+                            try:
+                                late=client.post(bridge.url+'/decision',headers=session,json=payload)
+                                log('late-reply',round=n,status=late.status_code)
+                                assert late.status_code in (409,410)
+                            except httpx.HTTPError as e:
+                                log('late-reply',round=n,transport=type(e).__name__)
+                            break
+                    elif w.status_code!=204: break
+                    if info is not None:
+                        latest=client.get(info,headers={'Authorization':'Bearer '+token},params={'limit':1}).json()
+                        if latest['through']!=head:
+                            head=latest['through']
+                            log('between-decisions-public-advance',through=head,release=latest['snapshot_release'])
+                    time.sleep(.1)
+            except BaseException as e:
+                error.append(type(e).__name__+': '+str(e))
+            finally:
+                client.close()
+        client_thread=threading.Thread(target=entrant,daemon=True);client_thread.start()
+        try:
+            run_economic_trial(WorldConfig(42,'normal',firms=5,background_traders=5,windows_per_day=24),
+                root,bridge,budget=TrialBudget(wall_seconds=4500),timing=TrialTiming('paced-intraday'),public_information_http=True)
+            raise AssertionError('deliberate timeout unexpectedly completed')
+        except BaseException as exc:
+            log('operator-terminal',error=type(exc).__name__,description=str(exc))
+        finally:
+            done.set();client_thread.join(5)
+        if not (root/'failure.json').exists():
+            print(json.dumps(out,indent=2)); raise AssertionError('no retained failure')
+        failure=json.loads((root/'failure.json').read_text())
+        log('retained-failure',status=failure['status'],error=failure['error_type'],
+            completed_market_windows=failure.get('completed_market_windows'),
+            completed_decisions=failure.get('completed_decisions'),
+            official_report_exists=(root/'report.json').exists())
+        assert failure['error_type']=='DecisionTimeout' and not (root/'report.json').exists()
+        assert not error,error
+        assert failure.get('completed_decisions')==1
+        assert len([x for x in out if x['kind']=='between-decisions-public-advance'])==3
+print(json.dumps(out,indent=2))

@@ -1,0 +1,168 @@
+"""Pure research fixture; not exchange code, transport, or a score path."""
+
+from dataclasses import dataclass
+from typing import Literal
+
+MAX_ACTIONS = 16
+
+
+@dataclass(frozen=True)
+class Limit:
+    order_id: str
+    instrument: str
+    side: Literal["buy", "sell"]
+    price_ticks: int
+    quantity: int
+
+
+@dataclass(frozen=True)
+class Cancel:
+    order_id: str
+    origin_generation: int
+
+
+@dataclass(frozen=True)
+class Intent:
+    round: int
+    ticket: str
+    origin_revision: int
+    through: int
+    apply_window: int
+    actions: tuple[Limit | Cancel, ...]
+
+
+@dataclass(frozen=True)
+class Ticket:
+    round: int
+    identity: str
+    origin_revision: int
+    through: int
+    origin_window: int
+    apply_window: int
+    published_ns: int
+    budget_ns: int
+    admission_margin_ns: int
+    apply_ns: int
+    end_ns: int
+    apply_reserve_ns: int
+
+    def __post_init__(self):
+        if self.origin_window != 1 + 4*(self.round-1) or self.apply_window != 4*self.round:
+            raise ValueError("invalid origin/application group")
+        if self.budget_ns <= 0 or self.admission_margin_ns < 0 or self.apply_reserve_ns <= 0:
+            raise ValueError("invalid declared budget/reserve")
+        if self.deadline_ns + self.admission_margin_ns > self.apply_ns:
+            raise ValueError("full response budget cannot fit fixed apply slot")
+        if self.apply_ns+self.apply_reserve_ns > self.end_ns:
+            raise ValueError("fixed apply reserve cannot fit group")
+
+    @property
+    def deadline_ns(self):
+        return self.published_ns+self.budget_ns
+
+    def read_cursor(self, requested: int | None):
+        cursor = self.through if requested is None else requested
+        if type(cursor) is not int or not 0<=cursor<=self.through:
+            raise ValueError("read beyond immutable origin cursor")
+        return cursor
+
+
+class Gate:
+    """Illustrative slot state machine, no real order placement or authentication."""
+    def __init__(self,ticket: Ticket):
+        self.ticket=ticket
+        self.accepted: Intent | None=None
+        self.applied=False
+
+    def submit(self,intent: Intent,now: int):
+        t=self.ticket
+        if self.accepted is not None:
+            if self.accepted==intent:
+                return "already_received"
+            raise ValueError("duplicate altered response")
+        if now<t.published_ns or now>=t.deadline_ns:
+            raise ValueError("deadline closed")
+        if (intent.round,intent.ticket,intent.origin_revision,intent.through,intent.apply_window)!=(
+            t.round,t.identity,t.origin_revision,t.through,t.apply_window
+        ):
+            raise ValueError("origin ticket or application window differs")
+        if len(intent.actions)>MAX_ACTIONS:
+            raise ValueError("action budget")
+        for action in intent.actions:
+            if isinstance(action,Limit):
+                if (type(action.price_ticks) is not int or action.price_ticks<=0
+                        or type(action.quantity) is not int or action.quantity<=0
+                        or action.side not in ("buy","sell")):
+                    raise ValueError("invalid explicit limit")
+            elif isinstance(action,Cancel):
+                if type(action.origin_generation) is not int or action.origin_generation<1:
+                    raise ValueError("missing immutable cancel generation")
+            else:
+                raise ValueError("unknown intent action")
+        self.accepted=intent
+        return "received"
+
+    def apply(self,*,window: int,revision: int,now: int,current_order_generations: dict[str,int]):
+        t=self.ticket
+        if self.applied:
+            raise ValueError("intent already applied")
+        if window!=t.apply_window or now!=t.apply_ns or revision<t.origin_revision:
+            raise ValueError("outside fixed application cohort")
+        if self.accepted is None:
+            raise ValueError("missing intent; cannot fabricate hold")
+        self.applied=True
+        result=[]
+        for action in self.accepted.actions:
+            if isinstance(action,Cancel) and current_order_generations.get(action.order_id)!=action.origin_generation:
+                result.append(("stale_or_closed_cancel",action))
+            else:
+                # Forward immutable limit/cancel to live gateway, NOT an execution fill.
+                result.append(("forward_unchanged_to_current_gateway",action))
+        return {"origin_revision":t.origin_revision,"apply_revision":revision,
+                "apply_window":window,"actions":result}
+
+
+def check(condition):
+    if not condition: raise AssertionError("fixture invariant")
+
+
+def rejected(call,substring):
+    try: call()
+    except ValueError as error:
+        check(substring in str(error))
+    else: raise AssertionError("expected rejection")
+
+
+def main():
+    # Illustrative synthetic clock units; not a calibrated reserve or real-time claim.
+    S=1_000_000_000
+    t=Ticket(1,"ticket-1",10,2057,1,4,200_000_000,15*S,200_000_000,18*S,20*S,2*S)
+    gate=Gate(t)
+    check(t.read_cursor(None)==2057 and t.read_cursor(2056)==2056)
+    rejected(lambda:t.read_cursor(2058),"beyond")
+    rejected(lambda:Ticket(1,"x",10,2057,1,4,4*S,15*S,200_000_000,18*S,20*S,2*S),"cannot fit")
+    order=Limit("origin-limit","F01","buy",125,3)
+    stale_cancel=Cancel("old",1)
+    intent=Intent(1,"ticket-1",10,2057,4,(order,stale_cancel))
+    rejected(lambda:gate.submit(Intent(1,"ticket-1",11,2057,4,()),S),"differs")
+    rejected(lambda:gate.submit(Intent(1,"ticket-1",10,2058,4,()),S),"differs")
+    rejected(lambda:gate.submit(Intent(1,"ticket-1",10,2057,4,(Limit("x","F01","buy",0,3),)),S),"limit")
+    rejected(lambda:Gate(t).submit(intent,t.deadline_ns),"deadline")
+    check(gate.submit(intent,14*S)=="received")
+    check(gate.submit(intent,17*S)=="already_received")
+    rejected(lambda:gate.submit(Intent(1,"ticket-1",10,2057,4,()),17*S),"altered")
+    rejected(lambda:gate.apply(window=3,revision=90,now=18*S,current_order_generations={}),"cohort")
+    rejected(lambda:gate.apply(window=4,revision=90,now=17*S,current_order_generations={}),"cohort")
+    result=gate.apply(window=4,revision=90,now=18*S,current_order_generations={"old":2})
+    check(result["origin_revision"]==10 and result["apply_revision"]==90)
+    check(result["actions"]==[("forward_unchanged_to_current_gateway",order),("stale_or_closed_cancel",stale_cancel)])
+    rejected(lambda:gate.apply(window=4,revision=90,now=18*S,current_order_generations={}),"already applied")
+    rejected(lambda:Gate(t).apply(window=4,revision=90,now=18*S,current_order_generations={}),"missing intent")
+    hold=Gate(t)
+    check(hold.submit(Intent(1,"ticket-1",10,2057,4,()),S)=="received")
+    check(hold.apply(window=4,revision=90,now=18*S,current_order_generations={})["actions"]==[])
+    print("18 illustrative pure-contract checks passed (no market, real transport, or score)")
+
+
+if __name__=="__main__":
+    main()
