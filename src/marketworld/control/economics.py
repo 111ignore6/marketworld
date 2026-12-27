@@ -525,6 +525,8 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
             raise ValueError("report exceeds budget")
         report_hash = sha256(raw).hexdigest()
         report = json.loads(raw)
+        if "experimental_terminal_copy_seal" in report or "terminal_copy_seal" in report:
+            raise ValueError("standalone terminal copy evidence is not a typed control result")
         config_path = artifacts.open_artifact(run_id, "world/world-config.json")
         if json.loads(config_path.read_text(encoding="utf-8")) != asdict(settings.world_config()):
             raise ValueError("world configuration differs")

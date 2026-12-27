@@ -107,6 +107,10 @@ from marketworld.storage.hybrid_recovery import _HybridReadStore
 from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
 from marketworld.storage.stage_profile import StageProfiler
 from marketworld.storage.terminal_compaction import compact_completed_hybrid
+from marketworld.storage.terminal_copy_seal_experiment import (
+    build_terminal_copy_candidate,
+    verify_retained_terminal_copy,
+)
 from marketworld.storage.v10_init import InitManifest, initialize_v10
 
 PROTOCOL = "marketworld-economic-window-v1"
@@ -253,6 +257,112 @@ def _score(
         return fingerprint, None, str(exc), liquidation
 
 
+def _audit_recovered_economic(
+    store: _HybridReadStore, manager: RunManager, world: TrialWorld,
+    expected: InitManifest, history_mode: HistoryMode, offset: int,
+    expected_actions: Mapping[str, int] | None,
+    expected_checkpoint_layout: str, verified_count_fusion: bool,
+) -> tuple[str, dict[str, Any] | None, str | None, dict[str, Any]]:
+    """Unchanged independent layout/genesis/count/score audit on restored state."""
+    if verified_count_fusion and expected_actions is None:
+        raise ValueError("verified count fusion requires expected action counts")
+    run = manager.get_run(RUN_ID)
+    # The ordinary matrix/control evidence must never silently admit an
+    # opt-in checkpoint layout (even if its report flags were stripped).
+    # The manager independently recovered and verified immutable deltas.
+    if expected_checkpoint_layout not in (
+        RESERVATION_HISTORY_CHECKPOINT_COMPRESSION, EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
+    ) or (RUN_ID in manager._equity_prefixes) != (
+        expected_checkpoint_layout == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+    ):
+        raise ValueError("replayed economic checkpoint layout differs")
+    if (
+        run.config.seed != expected.seed
+        or run.config.instruments != _specs(world, history_mode)
+        or run.config.fee_bps != expected.fee_bps
+        or run.config.duration_ticks != expected.duration_ticks
+        or run.config.equity_sample_interval_ticks != expected.equity_sample_interval_ticks
+        or len(store.list_runs()) != 1
+        or run._participant_ids != {item.participant_id for item in expected.participants}
+    ):
+        raise ValueError("replayed economic world does not match private manifest")
+    by_id = {row["participant_id"]: row for row in store.participants_for_run(RUN_ID)}
+    for participant in expected.participants:
+        row = by_id.get(participant.participant_id)
+        if (
+            row is None or row["initial_cash_minor"] != participant.cash_minor
+            or row["initial_positions"] != participant.positions
+            or not isinstance(row["scopes"], list)
+            or sorted(row["scopes"]) != sorted(participant.scopes)
+        ):
+            raise ValueError("economic trial opening assets differ")
+    if expected_actions is not None:
+        observed = {
+            "background_submitted": 0, "background_accepted": 0,
+            "background_cancelled": 0, "background_cancelled_accepted": 0,
+            "background_rejected": 0, "background_fills_on_actions": 0,
+            "entrant_actions": 0, "entrant_accepted": 0, "entrant_fills_on_actions": 0,
+        }
+        if verified_count_fusion:
+            # These counts were admitted by the complete independent
+            # chain/locator audit of this read-only snapshot. Genesis and
+            # state/journal/score validation still run on the same evidence.
+            by_actor = store.take_verified_action_counts(RUN_ID)
+            if set(by_actor) != set(by_id):
+                raise ValueError("verified action count roster differs from genesis")
+            for pid, count in by_actor.items():
+                if pid == ENTRANT:
+                    observed["entrant_actions"] += count.submitted + count.cancelled
+                    observed["entrant_accepted"] += count.accepted + count.cancelled_accepted
+                    observed["entrant_fills_on_actions"] += count.fills
+                else:
+                    observed["background_submitted"] += count.submitted
+                    observed["background_accepted"] += count.accepted
+                    observed["background_cancelled"] += count.cancelled
+                    observed["background_cancelled_accepted"] += count.cancelled_accepted
+                    observed["background_rejected"] += (
+                        count.submitted + count.cancelled
+                        - count.accepted - count.cancelled_accepted
+                    )
+                    observed["background_fills_on_actions"] += count.fills
+        else:
+            for record in store.iter_timeline(RUN_ID, include_trades=True):
+                event_type = record["event_type"]
+                if event_type not in ("submit_order", "cancel_order"):
+                    continue
+                action_tick = record["tick"]
+                if type(action_tick) is not int:
+                    raise ValueError("invalid action evidence tick")
+                if offset and action_tick <= offset:
+                    # The separately audited historical action counts are not
+                    # part of formal entrant performance or formal background counts.
+                    if record["participant_id"] == ENTRANT:
+                        raise ValueError("entrant action exists in preformal history")
+                    continue
+                accepted = record["accepted"] is True
+                trades = record.get("trades")
+                if not isinstance(trades, (tuple, list)):
+                    raise ValueError("economic action is missing its trade evidence")
+                if record["participant_id"] == ENTRANT:
+                    observed["entrant_actions"] += 1
+                    observed["entrant_accepted"] += int(accepted)
+                    observed["entrant_fills_on_actions"] += len(trades)
+                elif record["participant_id"] in by_id:
+                    if event_type == "submit_order":
+                        observed["background_submitted"] += 1
+                        observed["background_accepted"] += int(accepted)
+                    else:
+                        observed["background_cancelled"] += 1
+                        observed["background_cancelled_accepted"] += int(accepted)
+                    observed["background_rejected"] += int(not accepted)
+                    observed["background_fills_on_actions"] += len(trades)
+                else:
+                    raise ValueError("economic action participant is not in genesis")
+        if any(observed[key] != expected_actions[key] for key in observed):
+            raise ValueError("live action counts differ from durable replay evidence")
+    return _score(manager, offset)
+
+
 def _replay(
     db: Path, world: TrialWorld, maker_depth_multiplier: int = 1,
     expected_actions: Mapping[str, int] | None = None,
@@ -293,108 +403,17 @@ def _replay(
         )
         with experimental_checkpoint_registration_projection() if projection else nullcontext():
             manager = RunManager(store)
-        run = manager.get_run(RUN_ID)
-        # The ordinary matrix/control evidence must never silently admit an
-        # opt-in checkpoint layout (even if its report flags were stripped).
-        # The manager independently recovered and verified immutable deltas.
-        if expected_checkpoint_layout not in (
-            RESERVATION_HISTORY_CHECKPOINT_COMPRESSION, EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
-        ) or (RUN_ID in manager._equity_prefixes) != (
-            expected_checkpoint_layout == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
-        ):
-            raise ValueError("replayed economic checkpoint layout differs")
         if expected is None:
             expected = _init_manifest(
                 world, maker_depth_multiplier, liquidity_profile, history_mode,
             )
-        if (
-            run.config.seed != expected.seed
-            or run.config.instruments != _specs(world, history_mode)
-            or run.config.fee_bps != expected.fee_bps
-            or run.config.duration_ticks != expected.duration_ticks
-            or run.config.equity_sample_interval_ticks != expected.equity_sample_interval_ticks
-            or len(store.list_runs()) != 1
-            or run._participant_ids != {item.participant_id for item in expected.participants}
-        ):
-            raise ValueError("replayed economic world does not match private manifest")
-        by_id = {row["participant_id"]: row for row in store.participants_for_run(RUN_ID)}
-        for participant in expected.participants:
-            row = by_id.get(participant.participant_id)
-            if (
-                row is None or row["initial_cash_minor"] != participant.cash_minor
-                or row["initial_positions"] != participant.positions
-                or not isinstance(row["scopes"], list)
-                or sorted(row["scopes"]) != sorted(participant.scopes)
-            ):
-                raise ValueError("economic trial opening assets differ")
-        if expected_actions is not None:
-            observed = {
-                "background_submitted": 0, "background_accepted": 0,
-                "background_cancelled": 0, "background_cancelled_accepted": 0,
-                "background_rejected": 0, "background_fills_on_actions": 0,
-                "entrant_actions": 0, "entrant_accepted": 0, "entrant_fills_on_actions": 0,
-            }
-            if verified_count_fusion:
-                # These counts were admitted by the complete independent
-                # chain/locator audit of this read-only snapshot. Genesis and
-                # state/journal/score validation still run on the same evidence.
-                by_actor = store.take_verified_action_counts(RUN_ID)
-                if set(by_actor) != set(by_id):
-                    raise ValueError("verified action count roster differs from genesis")
-                for pid, count in by_actor.items():
-                    if pid == ENTRANT:
-                        observed["entrant_actions"] += count.submitted + count.cancelled
-                        observed["entrant_accepted"] += count.accepted + count.cancelled_accepted
-                        observed["entrant_fills_on_actions"] += count.fills
-                    else:
-                        observed["background_submitted"] += count.submitted
-                        observed["background_accepted"] += count.accepted
-                        observed["background_cancelled"] += count.cancelled
-                        observed["background_cancelled_accepted"] += count.cancelled_accepted
-                        observed["background_rejected"] += (
-                            count.submitted + count.cancelled
-                            - count.accepted - count.cancelled_accepted
-                        )
-                        observed["background_fills_on_actions"] += count.fills
-            else:
-                for record in store.iter_timeline(RUN_ID, include_trades=True):
-                    event_type = record["event_type"]
-                    if event_type not in ("submit_order", "cancel_order"):
-                        continue
-                    action_tick = record["tick"]
-                    if type(action_tick) is not int:
-                        raise ValueError("invalid action evidence tick")
-                    if offset and action_tick <= offset:
-                        # The separately audited historical action counts are not
-                        # part of formal entrant performance or formal background counts.
-                        if record["participant_id"] == ENTRANT:
-                            raise ValueError("entrant action exists in preformal history")
-                        continue
-                    accepted = record["accepted"] is True
-                    trades = record.get("trades")
-                    if not isinstance(trades, (tuple, list)):
-                        raise ValueError("economic action is missing its trade evidence")
-                    if record["participant_id"] == ENTRANT:
-                        observed["entrant_actions"] += 1
-                        observed["entrant_accepted"] += int(accepted)
-                        observed["entrant_fills_on_actions"] += len(trades)
-                    elif record["participant_id"] in by_id:
-                        if event_type == "submit_order":
-                            observed["background_submitted"] += 1
-                            observed["background_accepted"] += int(accepted)
-                        else:
-                            observed["background_cancelled"] += 1
-                            observed["background_cancelled_accepted"] += int(accepted)
-                        observed["background_rejected"] += int(not accepted)
-                        observed["background_fills_on_actions"] += len(trades)
-                    else:
-                        raise ValueError("economic action participant is not in genesis")
-            if any(observed[key] != expected_actions[key] for key in observed):
-                raise ValueError("live action counts differ from durable replay evidence")
-        result = _score(manager, offset)
+        result = _audit_recovered_economic(
+            store, manager, world, expected, history_mode, offset,
+            expected_actions, expected_checkpoint_layout, verified_count_fusion,
+        )
         # Do not retain the complete reconstructed market while independently
         # reconstructing its preformal prefix.
-        del manager, run
+        del manager
         if world.config.windows_per_day == 24:
             if expected_market_tape_sha256 is None:
                 raise ValueError("intraday trial lacks committed market tape evidence")
@@ -436,6 +455,7 @@ def run_economic_trial(
     experimental_large_background_groups: bool = False,
     experimental_verified_count_fusion: bool = False,
     experimental_phase_progress: bool = False,
+    experimental_terminal_copy_seal: bool = False,
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
@@ -450,6 +470,19 @@ def run_economic_trial(
         raise ValueError(
             "intraday mode requires public information and a 30-day standard-scale world"
         )
+    if type(experimental_terminal_copy_seal) is not bool or (
+        experimental_terminal_copy_seal and (
+            world_model != DEFAULT_WORLD_MODEL or history_mode != "reference"
+            or not compact_terminal_storage or not experimental_verified_count_fusion
+            or not experimental_phase_progress or not experimental_large_background_groups
+            or background_group_traders not in (128, 256)
+            or checkpoint_layout != EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+            or not isinstance(decide, ProcessDecider) or timing.mode != "fast-forward"
+            or config.windows_per_day != 6
+            or public_information_http or public_statements_http
+        )
+    ):
+        raise ValueError("terminal copy seal requires explicit v1 reference fused lab process mode")
     if type(experimental_phase_progress) is not bool:
         raise ValueError("invalid phase progress experiment option")
     if type(experimental_verified_count_fusion) is not bool:
@@ -509,6 +542,8 @@ def run_economic_trial(
     root.mkdir(parents=True, exist_ok=False)
     construction_started = time.perf_counter()
     db = root / "market.sqlite3"
+    evidence_db = db
+    terminal_copy_report: dict[str, object] | None = None
     latencies: list[float] = []
     completed_decisions = 0
     quote_digest = sha256()
@@ -1035,44 +1070,86 @@ def run_economic_trial(
             _check_budget(root, construction_started, budget)
             seal_started = time.perf_counter()
             with profiler.measure("seal_and_independent_replay"):
-                progress("seal_started")
-                seal = seal_hybrid_hot(
-                    db, RUN_ID, through_sequence=head, codec=range_codec,
-                    omit_chain_hashes=True, compact_hex_identifiers=True,
-                    reference_trade_order_ids=True,
-                )
-                if seal.get("verified") is not True:
-                    raise RuntimeError("economic trial sealing failed")
-                progress("seal_verified", sealed_through=seal["sealed_through"],
-                         sealed_head_sequence=seal["head_sequence"],
-                         sealed_blocks=seal["new_blocks"])
                 compaction = None
-                if compact_terminal_storage:
-                    progress("compaction_started")
-                    compaction = asdict(compact_completed_hybrid(
-                        db, RUN_ID, expected_head=head,
-                        check_budget=lambda: _check_budget(root, construction_started, budget),
-                    ))
-                    progress("compaction_finished", fully_reclaimed=compaction["fully_reclaimed"])
-                progress("independent_replay_started")
                 replay_world = world
-                if isinstance(world, NetworkWorld):
-                    replay_sha, replay_world = verify_network_ledger(
-                        world, root / "private-network-ledger.jsonl",
+                if experimental_terminal_copy_seal:
+                    evidence_db = root / "market-sealed-candidate.sqlite3"
+                    expected_copy_manifest = _init_manifest(
+                        world, maker_depth_multiplier, liquidity_profile, history_mode,
                     )
-                    if replay_sha != network_sha:
-                        raise RuntimeError("independent network ledger commitment differs")
-                    network_recovery_verified = True
-                if _replay(
-                    db, replay_world, maker_depth_multiplier, totals, liquidity_profile,
-                    history_mode=history_mode,
-                    expected_history=history_report if formal_tick_offset else None,
-                    expected_market_tape_sha256=quote_digest.hexdigest() if intraday else None,
-                    expected_checkpoint_layout=checkpoint_layout,
-                    verified_count_fusion=experimental_verified_count_fusion,
-                ) != (fingerprint, scores, evaluation_error, liquidation):
-                    raise RuntimeError("economic trial independent replay differs")
-                progress("independent_replay_matched")
+                    expected_roster = frozenset(
+                        item.participant_id for item in expected_copy_manifest.participants
+                    )
+
+                    def prepare_candidate(store: _HybridReadStore) -> None:
+                        store.arm_verified_action_counts(RUN_ID, expected_roster, ENTRANT)
+
+                    def audit_candidate(store: _HybridReadStore, manager: RunManager) -> None:
+                        # Same complete verified economic audit, on candidate's
+                        # single independent recovery in the pinned snapshot.
+                        audited = _audit_recovered_economic(
+                            store, manager, world, expected_copy_manifest, history_mode, 0, totals,
+                            checkpoint_layout, True,
+                        )
+                        if audited != (fingerprint, scores, evaluation_error, liquidation):
+                            raise RuntimeError("economic trial independent copy replay differs")
+
+                    progress("copy_seal_started")
+                    terminal_copy_report = build_terminal_copy_candidate(
+                        db, evidence_db, RUN_ID, codec=range_codec,
+                        check_budget=lambda: _check_budget(root, construction_started, budget),
+                        prepare_candidate_recovery=prepare_candidate,
+                        audit_candidate_recovered=audit_candidate,
+                        phase_progress=progress,
+                    )
+                    if (
+                        terminal_copy_report.get("verified") is not True
+                        or terminal_copy_report.get("source_unchanged") is not True
+                        or terminal_copy_report.get("head_sequence") != head
+                        or terminal_copy_report.get("state_fingerprint") != fingerprint
+                    ):
+                        raise RuntimeError("economic terminal copy seal differs")
+                    progress("independent_replay_matched")
+                else:
+                    progress("seal_started")
+                    seal = seal_hybrid_hot(
+                        db, RUN_ID, through_sequence=head, codec=range_codec,
+                        omit_chain_hashes=True, compact_hex_identifiers=True,
+                        reference_trade_order_ids=True,
+                    )
+                    if seal.get("verified") is not True:
+                        raise RuntimeError("economic trial sealing failed")
+                    progress("seal_verified", sealed_through=seal["sealed_through"],
+                             sealed_head_sequence=seal["head_sequence"],
+                             sealed_blocks=seal["new_blocks"])
+                    compaction = None
+                    if compact_terminal_storage:
+                        progress("compaction_started")
+                        compaction = asdict(compact_completed_hybrid(
+                            db, RUN_ID, expected_head=head,
+                            check_budget=lambda: _check_budget(root, construction_started, budget),
+                        ))
+                        progress(
+                            "compaction_finished", fully_reclaimed=compaction["fully_reclaimed"],
+                        )
+                    progress("independent_replay_started")
+                    if isinstance(world, NetworkWorld):
+                        replay_sha, replay_world = verify_network_ledger(
+                            world, root / "private-network-ledger.jsonl",
+                        )
+                        if replay_sha != network_sha:
+                            raise RuntimeError("independent network ledger commitment differs")
+                        network_recovery_verified = True
+                    if _replay(
+                        db, replay_world, maker_depth_multiplier, totals, liquidity_profile,
+                        history_mode=history_mode,
+                        expected_history=history_report if formal_tick_offset else None,
+                        expected_market_tape_sha256=quote_digest.hexdigest() if intraday else None,
+                        expected_checkpoint_layout=checkpoint_layout,
+                        verified_count_fusion=experimental_verified_count_fusion,
+                    ) != (fingerprint, scores, evaluation_error, liquidation):
+                        raise RuntimeError("economic trial independent replay differs")
+                    progress("independent_replay_matched")
                 if formal_tick_offset:
                     assert history_report is not None
                     history_report["recovery_verified"] = True
@@ -1107,7 +1184,7 @@ def run_economic_trial(
                 raise TrialBudgetExceeded(resource, observed, limit)
         ordered = sorted(latencies)
         storage = storage_profile(
-            db, resource_samples,
+            evidence_db, resource_samples,
             totals["background_submitted"] + totals["background_cancelled"]
             + totals["entrant_actions"] + (
                 history_report["actions"]
@@ -1165,9 +1242,16 @@ def run_economic_trial(
                if experimental_verified_count_fusion else {}),
             **({"experimental_phase_progress": True} if experimental_phase_progress else {}),
             "evaluation_error": evaluation_error, "terminal_liquidation": liquidation,
-            "database_bytes": db.stat().st_size,
+            "database_bytes": evidence_db.stat().st_size,
             "storage_profile": storage,
             "terminal_compaction": compaction,
+            **({
+                "experimental_terminal_copy_seal": True,
+                "terminal_copy_seal": terminal_copy_report,
+                "retained_authoritative_database_bytes": db.stat().st_size,
+                "retained_candidate_database_bytes": evidence_db.stat().st_size,
+                "retained_total_workspace_before_report_bytes": workspace_size(root),
+            } if experimental_terminal_copy_seal else {}),
             "range_codec": range_codec,
             "wall_seconds": time.perf_counter() - construction_started,
             "genesis_seconds": genesis_seconds, "matching_and_decisions_seconds": matching_seconds,
@@ -1214,6 +1298,8 @@ def run_economic_trial(
                 information_host.public_summary() if information_host is not None else None
             ),
         }
+        if experimental_terminal_copy_seal:
+            failure["experimental_terminal_copy_seal"] = True
         if experimental_verified_count_fusion:
             failure["experimental_verified_count_fusion"] = True
         if experimental_phase_progress:
@@ -1263,9 +1349,157 @@ def cash_baseline(request: dict[str, Any]) -> str:
     })
 
 
+def verify_terminal_copy_trial(root: Path) -> dict[str, Any]:
+    """Explicit offline standalone verification, never typed/matrix admission."""
+    root = root.resolve(strict=True)
+    original_inputs: dict[str, bytes] = {}
+
+    def load_private(name: str) -> Any:
+        path = root / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("terminal copy evidence requires regular operator-owned files")
+        with path.open("rb") as stream:
+            raw = stream.read(8 * MIB + 1)
+        if len(raw) > 8 * MIB:
+            raise ValueError("terminal copy metadata exceeds budget")
+        original_inputs[name] = raw
+        return json.loads(raw)
+
+    report = load_private("report.json")
+    config_payload = load_private("world-config.json")
+    if not isinstance(report, dict) or not isinstance(config_payload, dict):
+        raise ValueError("terminal copy metadata differs")
+    config = WorldConfig(**config_payload)
+    if (
+        report.get("status") != "completed" or report.get("recovery_verified") is not True
+        or report.get("protocol") != PROTOCOL or report.get("storage_engine") != "v14-lab"
+        or report.get("world_model", DEFAULT_WORLD_MODEL) != DEFAULT_WORLD_MODEL
+        or report.get("history_mode") != "reference" or report.get("formal_tick_offset") != 0
+        or config.windows_per_day != 6
+        or report.get("checkpoint_layout") != EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+        or report.get("experimental_verified_count_fusion") is not True
+        or report.get("experimental_phase_progress") is not True
+        or report.get("experimental_terminal_copy_seal") is not True
+        or report.get("experimental_large_background_groups") is not True
+        or report.get("background_group_traders") not in (128, 256)
+        or report.get("experimental_durability")
+        != {"synchronous": "FULL", "journal_mode": "delete"}
+        or report.get("terminal_compaction") is not None
+        or report.get("public_information_http") is not None
+        or report.get("timing", {}).get("mode") != "fast-forward"
+        or report.get("timing", {}).get("transport") != "process"
+        or report.get("decision_windows") != config.trading_days * config.windows_per_day
+        or report.get("companies") != config.firms
+        or report.get("background_traders") != config.background_traders
+        or report.get("trade_days") != config.trading_days
+        or report.get("scenario") != config.scenario
+        or report.get("checkpoint_skipped") is not False
+    ):
+        raise ValueError("report is not a completed standalone terminal copy experiment")
+    cadence = report.get("experimental_checkpoint_cadence")
+    if (
+        not isinstance(cadence, dict) or cadence.get("terminal_written") is not True
+        or type(cadence.get("due_automatic")) is not int or cadence["due_automatic"] < 0
+        or cadence.get("committed_automatic") != cadence["due_automatic"]
+    ):
+        raise ValueError("terminal copy checkpoint cadence differs")
+    copy = report.get("terminal_copy_seal")
+    if (
+        not isinstance(copy, dict)
+        or any(copy.get(flag) is not True for flag in (
+            "verified", "candidate_only", "candidate_compact", "source_retained",
+            "source_unchanged", "exact_metadata_match", "exact_existing_blocks_match",
+        ))
+        or copy.get("authoritative_source") != "market.sqlite3"
+        or copy.get("candidate_database") != "market-sealed-candidate.sqlite3"
+        or copy.get("durability") != {"journal_mode": "delete", "synchronous": "FULL"}
+    ):
+        raise ValueError("terminal copy report lacks retained-file proof")
+    depth = report.get("maker_depth_multiplier")
+    liquidity = report.get("liquidity_profile")
+    if type(depth) is not int or not 1 <= depth <= 16 or liquidity not in ("legacy", "notional-v1"):
+        raise ValueError("terminal copy report has unsupported liquidity settings")
+    world = generate_world(config)
+    manifest = _init_manifest(world, depth, liquidity, "reference")
+    if load_private("market-manifest.json") != manifest.model_dump(mode="json"):
+        raise ValueError("terminal copy private manifest differs")
+    projection = sha256(_canonical({
+        "history": [asdict(view) for view in world.history],
+        "trading": [asdict(view) for view in world.trading],
+    })).hexdigest()
+    if projection != report.get("public_projection_sha256"):
+        raise ValueError("terminal copy public world projection differs")
+    expected_result = (
+        report.get("state_fingerprint"), report.get("independent_metrics"),
+        report.get("evaluation_error"), report.get("terminal_liquidation"),
+    )
+
+    def prepare(store: _HybridReadStore) -> None:
+        store.arm_verified_action_counts(
+            RUN_ID, frozenset(item.participant_id for item in manifest.participants), ENTRANT,
+        )
+
+    def audit(store: _HybridReadStore, manager: RunManager) -> None:
+        recovered = _audit_recovered_economic(
+            store, manager, world, manifest, "reference", 0, report,
+            EQUITY_HISTORY_CHECKPOINT_COMPRESSION, True,
+        )
+        if _canonical(recovered) != _canonical(expected_result):
+            raise ValueError("retained terminal copy score or count differs")
+
+    for key in ("source_sha256", "candidate_sha256"):
+        if not isinstance(copy.get(key), str) or len(copy[key]) != 64:
+            raise ValueError("terminal copy database fingerprint missing")
+    result = verify_retained_terminal_copy(
+        root / "market.sqlite3", root / "market-sealed-candidate.sqlite3", RUN_ID,
+        source_sha256=copy["source_sha256"], candidate_sha256=copy["candidate_sha256"],
+        prepare_candidate_recovery=prepare, audit_candidate_recovered=audit,
+    )
+    for key in (
+        "head_sequence", "state_fingerprint", "journal_digest", "journal_entry_count",
+        "source_database_bytes", "candidate_database_bytes",
+        "source_hot_submit_cancel_actions", "verified_locator_identities",
+        "verified_sealed_fill_count",
+    ):
+        if result[key] != copy.get(key):
+            raise ValueError("terminal copy retained verification differs from report")
+    action_count = result["verified_locator_identities"]
+    storage = report["storage_profile"]
+    if (
+        action_count != storage["durable_submit_cancel_actions"]
+        or action_count != (
+            report["background_submitted"] + report["background_cancelled"]
+            + report["entrant_actions"]
+        )
+        or result["verified_sealed_fill_count"] != (
+            report["background_fills_on_actions"] + report["entrant_fills_on_actions"]
+        )
+        or result["source_database_bytes"] != report["retained_authoritative_database_bytes"]
+        or result["candidate_database_bytes"] != report["retained_candidate_database_bytes"]
+        or result["candidate_database_bytes"] != report["database_bytes"]
+        or result["candidate_database_bytes"] != storage["retained_database_bytes"]
+    ):
+        raise ValueError("terminal copy report count or retained storage differs")
+    for name, before in original_inputs.items():
+        path = root / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("terminal copy report metadata changed during verification")
+        with path.open("rb") as stream:
+            if stream.read(8 * MIB + 1) != before:
+                raise ValueError("terminal copy report metadata changed during verification")
+    return {
+        **result, "status": "verified_terminal_copy", "standalone_only": True,
+        "independent_score_verified": report["evaluation_error"] is None,
+        "durable_submit_cancel_actions": action_count,
+        "retained_total_workspace_bytes": workspace_size(root),
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--verify-terminal-copy", action="store_true",
+                        help="read-only verify an existing standalone terminal copy file pair")
     parser.add_argument("--scenario", choices=(
         "normal", "speculation", "supply_crisis", "information_noise", "transition",
     ), default="supply_crisis")
@@ -1304,6 +1538,8 @@ def main(argv: Sequence[str] | None = None) -> None:
                         help="retain reusable SQLite pages for a paired diagnostic run")
     parser.add_argument("--experimental-verified-count-fusion", action="store_true",
                         help="opt-in verified action count projection (reference equity lab only)")
+    parser.add_argument("--experimental-terminal-copy-seal", action="store_true",
+                        help="retain hot authority and separate verified compact candidate")
     parser.add_argument("--experimental-phase-progress", action="store_true",
                         help="private diagnostic phase milestones (reference equity lab only)")
     parser.add_argument("--experimental-equity-checkpoints", action="store_true",
@@ -1314,6 +1550,20 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--max-rss-mib", type=int, default=1024)
     parser.add_argument("--max-workspace-mib", type=int, default=1024)
     args = parser.parse_args(argv)
+    if args.verify_terminal_copy:
+        if (
+            args.entrant_command or args.http_entrant_session
+            or args.experimental_terminal_copy_seal
+        ):
+            parser.error("terminal copy verification is read-only; do not supply an entrant")
+        try:
+            verified = verify_terminal_copy_trial(args.output)
+        except (
+            OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, sqlite3.Error,
+        ):
+            parser.error("retained terminal copy verification failed")
+        print(json.dumps(verified, indent=2, allow_nan=False))
+        return
     companies, background, days = {
         "phase4": (12, 50, 30), "standard": (20, 100, 30),
         "pressure": (50, 500, 60), "extreme": (100, 1000, 60),
@@ -1325,6 +1575,19 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     try:
         timing = TrialTiming(args.timing_mode, args.decision_timeout)
+        if args.experimental_terminal_copy_seal and (
+            not args.entrant_command or args.http_entrant_session is not None
+            or not args.experimental_equity_checkpoints
+            or not args.experimental_verified_count_fusion
+            or not args.experimental_phase_progress
+            or args.experimental_background_group_traders is None
+            or args.world_model != DEFAULT_WORLD_MODEL or args.history_mode != "reference"
+            or timing.mode != "fast-forward" or args.no_terminal_compaction
+            or args.public_info_http or args.public_statements_http
+        ):
+            raise ValueError(
+                "terminal copy seal requires explicit v1 reference fused lab process mode",
+            )
         if (args.experimental_verified_count_fusion or args.experimental_phase_progress) and not (
             args.experimental_equity_checkpoints and args.history_mode == "reference"
         ):
@@ -1378,6 +1641,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             world_model=args.world_model,
             experimental_verified_count_fusion=args.experimental_verified_count_fusion,
             experimental_phase_progress=args.experimental_phase_progress,
+            experimental_terminal_copy_seal=args.experimental_terminal_copy_seal,
             checkpoint_layout=(EQUITY_HISTORY_CHECKPOINT_COMPRESSION
                                if args.experimental_equity_checkpoints
                                else RESERVATION_HISTORY_CHECKPOINT_COMPRESSION),
@@ -1436,6 +1700,10 @@ def main(argv: Sequence[str] | None = None) -> None:
                 report = execute(decide)
     else:
         report = execute(cash_baseline)
+    if args.experimental_terminal_copy_seal:
+        report = {
+            **report, "retained_total_workspace_after_report_bytes": workspace_size(args.output),
+        }
     print(json.dumps(report, indent=2, allow_nan=False))
 
 

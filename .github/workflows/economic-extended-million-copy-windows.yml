@@ -1,0 +1,54 @@
+name: Windows extended 600-window immutable-source copy seal experiment
+on:
+  push:
+    branches: ["experiment/economic-extended-million-copy-product-windows", "work/economic-market-foundation"]
+    paths:
+      - ".github/workflows/economic-extended-million-copy-windows.yml"
+      - "src/marketworld/participants/service.py"
+      - "src/marketworld/scenarios/economic_trial.py"
+      - "src/marketworld/scenarios/background_market.py"
+      - "src/marketworld/scenarios/economic_world.py"
+      - "src/marketworld/storage/hybrid*.py"
+      - "src/marketworld/storage/sqlite.py"
+      - "src/marketworld/storage/sealed_range.py"
+      - "src/marketworld/storage/terminal_copy_seal_experiment.py"
+      - "src/marketworld/runs/checkpoint.py"
+      - "src/marketworld/runs/equity_history_lab.py"
+      - "tools/economic_extended_million_copy_acceptance.py"
+      - "tests/test_economic_extended_million_copy.py"
+      - "tests/test_terminal_copy_seal_experiment.py"
+      - "tests/test_economic_terminal_copy.py"
+      - "tests/test_verified_action_count_fusion.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bounded-extreme:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact economic-world source
+        run: python -m pip install ".[storage-next,dev]" "zstandard==0.26.0"
+      - name: Check unchanged admission and strict cadence
+        run: python -m pytest -q tests/test_economic_extended_million_copy.py tests/test_terminal_copy_seal_experiment.py tests/test_verified_action_count_fusion.py
+      - name: Attempt fixed 600-window million-action stress
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'MarketWorld extended million copy'
+          python tools/economic_extended_million_copy_acceptance.py --output $output
+          if ($LASTEXITCODE) { throw 'Extended trial failed or did not meet actual million-action target; see public evidence' }
+      - name: Retain public evidence even when trial fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: economic-extended-million-copy-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld extended million copy/public-evidence.json
+            ${{ runner.temp }}/MarketWorld extended million copy/world/phase-progress.json
+          if-no-files-found: warn
+          retention-days: 7

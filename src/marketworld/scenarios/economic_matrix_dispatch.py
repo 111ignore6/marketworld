@@ -304,6 +304,7 @@ def _validate_report(
         "checkpoint_layout", "experimental_checkpoint_cadence",
         "experimental_large_background_groups", "experimental_durability",
         "experimental_verified_count_fusion", "experimental_phase_progress",
+        "experimental_terminal_copy_seal", "terminal_copy_seal",
     )):
         raise ValueError("uncommitted experimental storage settings")
     cfg = row["world_config"]
