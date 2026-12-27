@@ -1,0 +1,105 @@
+{
+  "scope": "Native Windows AMD64 engineering qualification, no calibration/competitive ranking. Raw full DB and ledger artifacts retained by workflow and hash-verified locally; this compact archive retains exact cell summaries, reports, aggregate, failure logs and raw artifact IDs/hashes, not full raw DB/ledger bytes.",
+  "source_commit": "e91dffc2ed373b9d12ff6d2f8f336e42918de38a",
+  "native_workflow_run": 52150791768,
+  "failed_workflow_run": 52150198242,
+  "archive_sha256": "067ea941d729cd85ce006dbcfa1ffd8ced793947917f49c0e470682061c5e25c",
+  "members": {
+    "aggregate.json": {
+      "bytes": 17841,
+      "sha256": "6a43abdd62ba02534c1df5cf3d3873f4c50e14dc0fa0fc05e06704ab542f2e4d"
+    },
+    "artifact-index.json": {
+      "bytes": 2206,
+      "sha256": "22400e22621f6ba6f7a6b847c7e0a8c4dfeb7d7dcc06ba491d6b26bc61344edd"
+    },
+    "cells/1262515133/input.json": {
+      "bytes": 272,
+      "sha256": "9808adfcdd22472fb91793282ce11330e871ddc72baded113a751d52325a6761"
+    },
+    "cells/1262515133/result.json": {
+      "bytes": 4013,
+      "sha256": "82e1e1e62bbcbe3446224a5767ed10f8969628d3b42cd6b48032721028d7860e"
+    },
+    "cells/1837748126/input.json": {
+      "bytes": 272,
+      "sha256": "efa537286b0195ab25fc3f8244ce1ad7a8bf06bdfbb9ad2d7588228f56b8debd"
+    },
+    "cells/1837748126/result.json": {
+      "bytes": 4009,
+      "sha256": "1453e9dab45e62d3c8527e70273b97e98248aa2b92081c1863f0269ef45d1534"
+    },
+    "cells/1879929603/input.json": {
+      "bytes": 272,
+      "sha256": "9c11e66fe6831ebcf6fda8ba507bbff25617f618498f3641ef822440f987c074"
+    },
+    "cells/1879929603/result.json": {
+      "bytes": 4005,
+      "sha256": "25f83cd5c1095d419662ab4f74f78e3ec14547455bc9572955ea678fb970d784"
+    },
+    "cells/771236/input.json": {
+      "bytes": 268,
+      "sha256": "7741b31722a3b73cc0c440c3e9ad61d193b8f03d564394dd083062cecda12127"
+    },
+    "cells/771236/result.json": {
+      "bytes": 3982,
+      "sha256": "c198b03b6dfe209fd3d068c9439226564a850df26b2b8862b0a0d3995b7cafc4"
+    },
+    "failed-focused-job.log": {
+      "bytes": 37548,
+      "sha256": "dbb50d7512fca4ee6cb0283f8c639cb661cbd005c81d90826751bc52cb8b35ff"
+    },
+    "native-raw-hash-verification.json": {
+      "bytes": 16112,
+      "sha256": "4e463163c6adbb9c0c06498430bb0f26a4f2a219db835b558fa5b1064d5c89ff"
+    },
+    "raw-reports/1262515133/elevated/report.json": {
+      "bytes": 30441,
+      "sha256": "b17a970d0ac1eabf2019f13ae4ad92db1c3fc7b9382bc3dd8c2ef69450a2477c"
+    },
+    "raw-reports/1262515133/normal/report.json": {
+      "bytes": 30212,
+      "sha256": "a5c25dc25c496e277d1548bdf7fe2fecd1ddaa96736a95489c15e04d197270b8"
+    },
+    "raw-reports/1262515133/severe/report.json": {
+      "bytes": 30434,
+      "sha256": "86abb560d89172bb8c05f785350b420a8cd432486bd42d528cf0f9f9b1cd0676"
+    },
+    "raw-reports/1837748126/elevated/report.json": {
+      "bytes": 30445,
+      "sha256": "54e59d1c5b3f5030712b6462269bfa046ca16344238ffe81f374ef409670fb70"
+    },
+    "raw-reports/1837748126/normal/report.json": {
+      "bytes": 30200,
+      "sha256": "b8c7dedf65c510c5aa806aa031cb5b27552bfcf6b895eb6d556097c06e675999"
+    },
+    "raw-reports/1837748126/severe/report.json": {
+      "bytes": 30448,
+      "sha256": "f2bba4463a2909cd5ca34d8781258dad49ba5c035672c49d95c7d4fd6ac2696a"
+    },
+    "raw-reports/1879929603/elevated/report.json": {
+      "bytes": 30438,
+      "sha256": "7fc45cfcbdac2c6045059176d728c1aa7ca309e5c54f9b8ebee5a282391a751d"
+    },
+    "raw-reports/1879929603/normal/report.json": {
+      "bytes": 30213,
+      "sha256": "0e8aa3b29f25bc1831072fb926148536dd0a4c06de0cc37ed845f1627400895d"
+    },
+    "raw-reports/1879929603/severe/report.json": {
+      "bytes": 30450,
+      "sha256": "8767b1bf16fab3e8b042d09caa0cc2e38df1e5d789a1aa1c249b101e336dbc2d"
+    },
+    "raw-reports/771236/elevated/report.json": {
+      "bytes": 30458,
+      "sha256": "a7cff5b73a019b49c5e9d573365264572ef92e870a05cc565205ca3a1d62d2bb"
+    },
+    "raw-reports/771236/normal/report.json": {
+      "bytes": 30206,
+      "sha256": "70f9abb19ba5e9c9443e1c87a86e5039ee5c9a413c092f8ee7abffeea677c235"
+    },
+    "raw-reports/771236/severe/report.json": {
+      "bytes": 30449,
+      "sha256": "1b06fc63a3c2da72ca3ec356b0354e40c73580fda133a3598b8e3c123423e6f8"
+    }
+  }
+}
