@@ -1,0 +1,174 @@
+{
+  "schema": "marketworld-research-native-evidence-archive-v1",
+  "source_head": "a24bb3e95d148997979fb1c16f7f5125d4c09634",
+  "source_tree": "0a1c944599c50a549172b5844608f9b6fcf75e51",
+  "pr28_base": "66a5d3e6a0a897324e7e239c6f8d53fee346d50d",
+  "workflow": {
+    "run_id": 52150854950,
+    "conclusion": "success",
+    "legacy": {
+      "job_id": 161261194817,
+      "conclusion": "success",
+      "actual_evidence_tests": "15 passed in 18.14s"
+    },
+    "combined": {
+      "job_id": 161261194690,
+      "conclusion": "success",
+      "defensive_tests": "10 passed, 5 optional legacy input tests skipped; two independent full-world reconstructions completed"
+    }
+  },
+  "original_failure": {
+    "head": "e35234666e032020bd9548d367090b3364229a97",
+    "run_id": 52150322724,
+    "conclusion": "failure",
+    "legacy_job": 161259490795,
+    "combined_job": 161259490339,
+    "legacy_scoring_completed": true,
+    "legacy_test_summary": "14 passed, 1 teardown failure: WinError 32 while removing tampered test SQLite file. Corruption rejection assertion passed; sqlite3 context manager committed without closing connection.",
+    "combined_scoring_completed": true,
+    "original_artifacts": [
+      17992392643,
+      17991603298
+    ],
+    "fix": "Explicit contextlib.closing on tampered fixture SQLite connection, unchanged corruption assertion and scoring rules. Corrected two-job native run completed."
+  },
+  "archive_verification": "Downloaded both GitHub artifacts; outer SHA-256 matched GitHub digest, ZIP exact single research.json entry, testzip and member CRC verified. Extracted bytes preserved exactly (including Windows CRLF); per-file Git blob and SHA-256 recorded. Source DB/action chain/public evidence verification is reported by the workflow, not independently rerun from this archive because original private input DB and raw tape are not included. Combined ordered tape/history/state commitments independently compared between two reported executions. No external signature or rank eligibility.",
+  "artifacts": [
+    {
+      "id": 17991569969,
+      "arm": "legacy",
+      "source_url": "https://github.com/111ignore6/marketworld/actions/runs/52150854950/artifacts/17991569969",
+      "zip_sha256": "763247cd71a35e5a2687591b971d4cb837fea0d7defd8e9c755e2dbf33c7b219",
+      "zip_bytes": 2736,
+      "zip_crc_verified": true,
+      "zip_git_blob": "4547075e88ca21a0de302d79901e19dd42482138",
+      "entry": "research.json",
+      "entry_sha256": "76f083c421df075ef3f33f7b0a1e6661aa14d62d521ccc4802b47065fce27eb5",
+      "entry_bytes": 9234,
+      "entry_crc32": "158f6df4",
+      "entry_git_blob": "4d2ba09a83df6c88d8fd02aa7c7c12db82574152",
+      "world": {
+        "scenario": "normal",
+        "seed": 42,
+        "firms": 20,
+        "background_traders": 100
+      },
+      "source_artifact_commitment": {
+        "market-manifest.json": "4061f608a9f91703b69b8ce98122fc59f152a9a78beb292f2b7c0c0f453db450",
+        "market.sqlite3": "91b970d05768f02dde3c3f8da8506336937c3ac292dd4657ba2ea8ee53efc890",
+        "public-traded-history.json": "f2d5523cf4dbcb6c92c43a27aee316c1abf00829c0f1ab3bc3bbf6d8976668cc",
+        "public-window-evidence.jsonl": "fedb21402b6b505f70eabd1e1b972c7bfab08180e68fc04a45ec52213d4752f9",
+        "report.json": "88c8d21d5e48b4b428d3ab5a2917b630c72f5554f85604be509877815ab15dc9",
+        "world-config.json": "5fd9c58b9abdf6c74f60079387959101e5deeb636d7a3b7ce0d1b92a718634b7"
+      },
+      "source_provenance": {
+        "external_signature_verified": false,
+        "integrity_and_replay_verified": true,
+        "complete_sealed_head_sequence": 56811,
+        "complete_sealed_head_sha256": "234e378563923de9dbe3e838d481a70a19a2b3e6d1aa9fa6f40d7122411d3e6e",
+        "complete_tape_trade_count": 7898,
+        "durable_action_count": 56355,
+        "ordered_actions_and_trades_sha256": "5feeddefa9c33025f7606a1ba5e7fc4c953e68f25f394cfd5ae5906ee8bd446a",
+        "public_projection_sha256": "9e22cb69ce9c392520063c370ed97ae088dceef9bce295d2ace8b1b04329b1b2",
+        "database_unchanged": true,
+        "all_artifact_hashes_unchanged": true
+      },
+      "reproduction_provenance": null,
+      "formal": {
+        "start_tick": 120,
+        "formal_close_tick": 300,
+        "formal_periods": 180,
+        "terminal_duplicate_tick": 301,
+        "terminal_duplicate_verified_same_equity_and_revision": true
+      },
+      "legacy_periods": 181,
+      "legacy_return": 0.0004196400000000544,
+      "settled_cash_minor": 98521764,
+      "partial_execution_cash_minor": 100038825,
+      "full_liquidation_return": 0.00038825,
+      "executable_fraction": 1,
+      "positions": 3,
+      "ranking_eligible": false
+    },
+    {
+      "id": 17991977963,
+      "arm": "combined",
+      "source_url": "https://github.com/111ignore6/marketworld/actions/runs/52150854950/artifacts/17991977963",
+      "zip_sha256": "504280429df206c123dc3dc82f0d271fac4133cdf6909f7b375067d77499bdb4",
+      "zip_bytes": 3006,
+      "zip_crc_verified": true,
+      "zip_git_blob": "0d064ecd4c9e1a65031c39bd4cdbdf36a1047a53",
+      "entry": "research.json",
+      "entry_sha256": "d105d7ec8b6f146cc4f400b29fd18dd427a89a025eeca4183044d23aa98e014f",
+      "entry_bytes": 10753,
+      "entry_crc32": "7679abd6",
+      "entry_git_blob": "f13645eaec2a7a8b3ad30c11eff5b687d27a9a9c",
+      "world": {
+        "scenario": "supply_crisis",
+        "seed": 43,
+        "firms": 20,
+        "background_traders": 100
+      },
+      "source_artifact_commitment": {
+        "market-manifest.json": "6fc70c0399b785d8a383a3c157a1b8f489df38ccaf22dc2faa024cd9a45627c9",
+        "market.sqlite3": "5ab7bc9cdafae9fc6ca8c668e0b77cdde3a912d178aca7baf73c2e407e0d1a09",
+        "public-traded-history.json": "e3969a1706582ac3eb9bd2c43b6ce00bd25ccbadc57802c0e1742251f03803b6",
+        "public-window-evidence.jsonl": "aecc9d247e4252db766dc741098f7bbb33e31a90773042a75703acff8691e4d9",
+        "report.json": "ae214543bb79d99db94a669f251994bd5eb4c42c9046eb93b14378bf4def5bbd",
+        "world-config.json": "a6c5dbefb08c5bcd96c0447a368a3703333496e72b14e24ff20d24de0073259f"
+      },
+      "source_provenance": {
+        "external_signature_verified": false,
+        "integrity_and_replay_verified": true,
+        "complete_sealed_head_sequence": 61292,
+        "complete_sealed_head_sha256": "035b0820bf2d3dba6caef678065446f5a33e0d9257a938122d88522f01286d2d",
+        "complete_tape_trade_count": 11693,
+        "durable_action_count": 60827,
+        "ordered_actions_and_trades_sha256": "fb3de3afe9715f45b6ab6710499b1d7269ce8f9cb372fea87135a8fccac0b853",
+        "public_projection_sha256": "3344288deacf1b42371f3bc0e65f8c0a923b8598b179e34385c845dcb2581c20",
+        "database_unchanged": true,
+        "all_artifact_hashes_unchanged": true
+      },
+      "reproduction_provenance": {
+        "artifact_commitment": {
+          "market-manifest.json": "6fc70c0399b785d8a383a3c157a1b8f489df38ccaf22dc2faa024cd9a45627c9",
+          "market.sqlite3": "7b160c1c6fcda6db21ba41f7aec11dd3f2af897ce1d7993611f2cfab23e95da1",
+          "public-traded-history.json": "e3969a1706582ac3eb9bd2c43b6ce00bd25ccbadc57802c0e1742251f03803b6",
+          "public-window-evidence.jsonl": "aecc9d247e4252db766dc741098f7bbb33e31a90773042a75703acff8691e4d9",
+          "report.json": "8bf6df0d089763de4499ac385fab38f7488a9a3ffdf067a90373929cd7a32356",
+          "world-config.json": "a6c5dbefb08c5bcd96c0447a368a3703333496e72b14e24ff20d24de0073259f"
+        },
+        "provenance": {
+          "external_signature_verified": false,
+          "integrity_and_replay_verified": true,
+          "complete_sealed_head_sequence": 61292,
+          "complete_sealed_head_sha256": "951567ba29184b19513e96fb90298e6b5375802bbfffa12afc4b843a827a62b6",
+          "complete_tape_trade_count": 11693,
+          "durable_action_count": 60827,
+          "ordered_actions_and_trades_sha256": "fb3de3afe9715f45b6ab6710499b1d7269ce8f9cb372fea87135a8fccac0b853",
+          "public_projection_sha256": "3344288deacf1b42371f3bc0e65f8c0a923b8598b179e34385c845dcb2581c20",
+          "database_unchanged": true,
+          "all_artifact_hashes_unchanged": true
+        },
+        "state_fingerprint": "4203853e10ca590f33749144191cec6ab279dfc062c318ecbc4445e89231109c",
+        "exact_behavior_reproduced": true,
+        "external_signature_verified": false
+      },
+      "formal": {
+        "start_tick": 120,
+        "formal_close_tick": 300,
+        "formal_periods": 180,
+        "terminal_duplicate_tick": 301,
+        "terminal_duplicate_verified_same_equity_and_revision": true
+      },
+      "legacy_periods": 181,
+      "legacy_return": 0.00010004999999990716,
+      "settled_cash_minor": 98720921,
+      "partial_execution_cash_minor": 100007154,
+      "full_liquidation_return": 0.00007154,
+      "executable_fraction": 1,
+      "positions": 3,
+      "ranking_eligible": false
+    }
+  ]
+}

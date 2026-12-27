@@ -1,0 +1,245 @@
+{
+  "schema": "marketworld-research-durable-audit-v1",
+  "ranking_eligible": false,
+  "source_scope": "v1 continuous economic sealed full-world engineering, not formal competition",
+  "policy_arm": "combined",
+  "policy_provenance": "independently reproduced controlled order/fill tape and state",
+  "artifact_commitment": {
+    "market-manifest.json": "6fc70c0399b785d8a383a3c157a1b8f489df38ccaf22dc2faa024cd9a45627c9",
+    "market.sqlite3": "5ab7bc9cdafae9fc6ca8c668e0b77cdde3a912d178aca7baf73c2e407e0d1a09",
+    "public-traded-history.json": "e3969a1706582ac3eb9bd2c43b6ce00bd25ccbadc57802c0e1742251f03803b6",
+    "public-window-evidence.jsonl": "aecc9d247e4252db766dc741098f7bbb33e31a90773042a75703acff8691e4d9",
+    "report.json": "ae214543bb79d99db94a669f251994bd5eb4c42c9046eb93b14378bf4def5bbd",
+    "world-config.json": "a6c5dbefb08c5bcd96c0447a368a3703333496e72b14e24ff20d24de0073259f"
+  },
+  "provenance": {
+    "external_signature_verified": false,
+    "integrity_and_replay_verified": true,
+    "complete_sealed_head_sequence": 61292,
+    "complete_sealed_head_sha256": "035b0820bf2d3dba6caef678065446f5a33e0d9257a938122d88522f01286d2d",
+    "complete_tape_trade_count": 11693,
+    "durable_action_count": 60827,
+    "ordered_actions_and_trades_sha256": "fb3de3afe9715f45b6ab6710499b1d7269ce8f9cb372fea87135a8fccac0b853",
+    "public_projection_sha256": "3344288deacf1b42371f3bc0e65f8c0a923b8598b179e34385c845dcb2581c20",
+    "database_unchanged": true,
+    "all_artifact_hashes_unchanged": true
+  },
+  "world": {
+    "scenario": "supply_crisis",
+    "seed": 43,
+    "firms": 20,
+    "background_traders": 100
+  },
+  "legacy_v1_metrics": {
+    "metric_version": "marketworld-equity-v1",
+    "observation_count": 182,
+    "period_count": 181,
+    "period_ticks": 1,
+    "start_tick": 120,
+    "end_tick": 301,
+    "initial_equity_minor": 100000000,
+    "final_equity_minor": 100010005,
+    "total_return": 0.00010004999999990716,
+    "maximum_drawdown": 6.187845675128863e-05,
+    "period_volatility": 4.8736394384097585e-06,
+    "downside_deviation": 4.117537248881874e-06,
+    "positive_period_ratio": 0.5966850828729282
+  },
+  "research_report": {
+    "schema": "marketworld-research-scoring-audit-v1",
+    "scope": "read-only direct research; no ranking, admission, or replacement of stable score",
+    "ranking_eligible": false,
+    "provenance": {
+      "run_id": "economic-trial",
+      "state_fingerprint": "4203853e10ca590f33749144191cec6ab279dfc062c318ecbc4445e89231109c",
+      "market_revision": 60827,
+      "tape_provenance": "complete chain/locator and ledger replay verified, sealed head 61292:035b0820bf2d3dba6caef678065446f5a33e0d9257a938122d88522f01286d2d",
+      "reference_provenance": "180 regenerated public windows matched sequential release digests",
+      "tape_external_authentication_required": true
+    },
+    "formal_cadence": {
+      "start_tick": 120,
+      "formal_close_tick": 300,
+      "formal_periods": 180,
+      "terminal_duplicate_tick": 301,
+      "terminal_duplicate_verified_same_equity_and_revision": true
+    },
+    "marked_curve_diagnostic": {
+      "metric_version": "marketworld-equity-v1",
+      "observation_count": 181,
+      "period_count": 180,
+      "period_ticks": 1,
+      "start_tick": 120,
+      "end_tick": 300,
+      "initial_equity_minor": 100000000,
+      "final_equity_minor": 100010005,
+      "total_return": 0.00010004999999990716,
+      "maximum_drawdown": 6.187845675128863e-05,
+      "period_volatility": 4.8869839497771105e-06,
+      "downside_deviation": 4.128959010764549e-06,
+      "positive_period_ratio": 0.6
+    },
+    "marked_curve_error": null,
+    "terminal_execution": {
+      "policy": "marketworld-terminal-bid-liquidation-v1",
+      "settled_cash_minor_actual": 98720921,
+      "counterfactual_partial_sales_cash_minor": 100007154,
+      "net_counterfactual_sales_minor": 1286233,
+      "partial_cash_only_sensitivity_return": 7.154e-05,
+      "residual_marked_value_minor_not_cash": 0,
+      "partial_cash_plus_residual_mark_sensitivity_minor_not_bound": 100007154,
+      "partial_cash_plus_residual_mark_sensitivity_return_not_bound": 7.154e-05,
+      "fully_executable": true,
+      "full_liquidation_equity_minor": 100007154,
+      "full_liquidation_return": 7.154e-05,
+      "marked_inventory_executable_fraction": 1.0,
+      "book_mark_return_not_executable": 0.00010005,
+      "sensitivity_warning": "No valuation interval or guaranteed liquidation proceeds. Cancel own orders and sell at current third-party depth only; remaining inventory is not sold. Different participant counterfactuals are not simultaneous.",
+      "positions": [
+        {
+          "instrument_id": "F01",
+          "held_quantity": 200,
+          "reserved_sell_quantity": 0,
+          "lot_size": 1,
+          "trading_halted": false,
+          "mark_price_ticks": 2250,
+          "mark_source": "last_trade",
+          "mark_tick": 300,
+          "marked_value_minor": 450000,
+          "executable_quantity": 200,
+          "residual_quantity": 0,
+          "gross_proceeds_minor": 449200,
+          "fees_minor": 224,
+          "net_proceeds_minor": 448976,
+          "filled_bid_orders": 1,
+          "residual_marked_value_minor": 0,
+          "executed_mark_shortfall_minor": 1024,
+          "last_mark_age_ticks_at_formal_close": 0,
+          "last_trade_id": "F01-688",
+          "last_trade_quantity": 100,
+          "entrant_involved_last_trade": true,
+          "latest_third_party_trade_id": "F01-687",
+          "latest_third_party_trade_tick": 300,
+          "latest_third_party_price_ticks": 2250,
+          "mark_minus_third_party_ratio": 0.0,
+          "published_reference": {
+            "price_ticks": 2248,
+            "available_at_tick": 300
+          },
+          "mark_minus_reference_ratio": 0.0008896797153024911,
+          "diagnostic_flags": [
+            "entrant_involved_last_trade_not_proof_of_manipulation"
+          ]
+        },
+        {
+          "instrument_id": "F02",
+          "held_quantity": 200,
+          "reserved_sell_quantity": 0,
+          "lot_size": 1,
+          "trading_halted": false,
+          "mark_price_ticks": 2542,
+          "mark_source": "last_trade",
+          "mark_tick": 300,
+          "marked_value_minor": 508400,
+          "executable_quantity": 200,
+          "residual_quantity": 0,
+          "gross_proceeds_minor": 507603,
+          "fees_minor": 253,
+          "net_proceeds_minor": 507350,
+          "filled_bid_orders": 2,
+          "residual_marked_value_minor": 0,
+          "executed_mark_shortfall_minor": 1050,
+          "last_mark_age_ticks_at_formal_close": 0,
+          "last_trade_id": "F02-698",
+          "last_trade_quantity": 100,
+          "entrant_involved_last_trade": true,
+          "latest_third_party_trade_id": "F02-697",
+          "latest_third_party_trade_tick": 300,
+          "latest_third_party_price_ticks": 2542,
+          "mark_minus_third_party_ratio": 0.0,
+          "published_reference": {
+            "price_ticks": 2540,
+            "available_at_tick": 300
+          },
+          "mark_minus_reference_ratio": 0.0007874015748031496,
+          "diagnostic_flags": [
+            "entrant_involved_last_trade_not_proof_of_manipulation"
+          ]
+        },
+        {
+          "instrument_id": "F03",
+          "held_quantity": 102,
+          "reserved_sell_quantity": 0,
+          "lot_size": 1,
+          "trading_halted": false,
+          "mark_price_ticks": 3242,
+          "mark_source": "last_trade",
+          "mark_tick": 300,
+          "marked_value_minor": 330684,
+          "executable_quantity": 102,
+          "residual_quantity": 0,
+          "gross_proceeds_minor": 330072,
+          "fees_minor": 165,
+          "net_proceeds_minor": 329907,
+          "filled_bid_orders": 1,
+          "residual_marked_value_minor": 0,
+          "executed_mark_shortfall_minor": 777,
+          "last_mark_age_ticks_at_formal_close": 0,
+          "last_trade_id": "F03-404",
+          "last_trade_quantity": 100,
+          "entrant_involved_last_trade": true,
+          "latest_third_party_trade_id": "F03-403",
+          "latest_third_party_trade_tick": 300,
+          "latest_third_party_price_ticks": 3236,
+          "mark_minus_third_party_ratio": 0.001854140914709518,
+          "published_reference": {
+            "price_ticks": 3240,
+            "available_at_tick": 300
+          },
+          "mark_minus_reference_ratio": 0.0006172839506172839,
+          "diagnostic_flags": [
+            "entrant_involved_last_trade_not_proof_of_manipulation"
+          ]
+        }
+      ]
+    },
+    "diagnostic_thresholds": {
+      "low_depth_threshold_bps": 5000,
+      "small_print_to_inventory_threshold_bps": 100,
+      "not_calibrated_acceptance_gates": true
+    }
+  },
+  "metric_differences_candidate_minus_legacy": {
+    "period_count": -1,
+    "total_return": 0.0,
+    "maximum_drawdown": 0.0,
+    "period_volatility": 1.3344511367351986e-08,
+    "downside_deviation": 1.1421761882674467e-08,
+    "positive_period_ratio": 0.0033149171270717703
+  },
+  "reproduction_provenance": {
+    "artifact_commitment": {
+      "market-manifest.json": "6fc70c0399b785d8a383a3c157a1b8f489df38ccaf22dc2faa024cd9a45627c9",
+      "market.sqlite3": "7b160c1c6fcda6db21ba41f7aec11dd3f2af897ce1d7993611f2cfab23e95da1",
+      "public-traded-history.json": "e3969a1706582ac3eb9bd2c43b6ce00bd25ccbadc57802c0e1742251f03803b6",
+      "public-window-evidence.jsonl": "aecc9d247e4252db766dc741098f7bbb33e31a90773042a75703acff8691e4d9",
+      "report.json": "8bf6df0d089763de4499ac385fab38f7488a9a3ffdf067a90373929cd7a32356",
+      "world-config.json": "a6c5dbefb08c5bcd96c0447a368a3703333496e72b14e24ff20d24de0073259f"
+    },
+    "provenance": {
+      "external_signature_verified": false,
+      "integrity_and_replay_verified": true,
+      "complete_sealed_head_sequence": 61292,
+      "complete_sealed_head_sha256": "951567ba29184b19513e96fb90298e6b5375802bbfffa12afc4b843a827a62b6",
+      "complete_tape_trade_count": 11693,
+      "durable_action_count": 60827,
+      "ordered_actions_and_trades_sha256": "fb3de3afe9715f45b6ab6710499b1d7269ce8f9cb372fea87135a8fccac0b853",
+      "public_projection_sha256": "3344288deacf1b42371f3bc0e65f8c0a923b8598b179e34385c845dcb2581c20",
+      "database_unchanged": true,
+      "all_artifact_hashes_unchanged": true
+    },
+    "state_fingerprint": "4203853e10ca590f33749144191cec6ab279dfc062c318ecbc4445e89231109c",
+    "exact_behavior_reproduced": true,
+    "external_signature_verified": false
+  }
+}
