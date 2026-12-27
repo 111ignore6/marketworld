@@ -538,3 +538,12 @@ all 226 Python paths/bytes, embedded extension and wheel hashes verified.
 [Native v1](economic-unified-native-v1-windows-2026-12-27.json) and
 [native v2](economic-unified-native-v2-windows-2026-12-27.json) evidence.
 The latest full inventory and million-action gates remain separate.
+
+The [current 6c1008 native full extreme rerun](https://github.com/111ignore6/marketworld/actions/runs/52120622348)
+again completed all eight gates, 637,253 durable operations, all 359
+automatic checkpoints plus terminal, exact 38,252,544 B final DB.
+Observed wall 274.533s (seal/independent replay 134.893s), sampled peak
+workspace 453,897,982 B and RSS 221,224,960 B. This is a third
+independently hosted fixed workload success, not a controlled 512→274s
+speedup claim; host I/O and CPU conditions varied.
+[Public evidence](economic-combined-extreme-6c1008-2026-12-27.json).
