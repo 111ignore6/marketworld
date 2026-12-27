@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from marketworld.scenarios.background_market import LiquidityProfile, MakerPolicy
 from marketworld.scenarios.economic_world import Scenario, WorldConfig
@@ -26,6 +26,7 @@ def plan_baseline_matrix(
     interpreter: str = "python", firms: int = 12, background_traders: int = 50,
     trading_days: int = 30, maker_policy: MakerPolicy = "legacy",
     liquidity_profile: LiquidityProfile = "legacy",
+    history_mode: Literal["reference", "continuous-v1"] = "reference",
 ) -> dict[str, Any]:
     """Commit 5 scenarios × 7 baselines × paired exogenous seeds; no dispatch.
 
@@ -42,6 +43,7 @@ def plan_baseline_matrix(
         or maker_policy not in ("legacy", "inventory-v1")
         or liquidity_profile not in ("legacy", "notional-v1")
         or (liquidity_profile == "notional-v1" and maker_policy != "inventory-v1")
+        or history_mode not in ("reference", "continuous-v1")
     ):
         raise ValueError("invalid paired matrix or policy RNG seed")
     script = entrant_script.resolve(strict=True)
@@ -91,6 +93,10 @@ def plan_baseline_matrix(
     if liquidity_profile != "legacy":
         identity["plan_version"] = 2
         identity["trial_settings"]["liquidity_profile"] = liquidity_profile
+    if history_mode != "reference":
+        identity["plan_version"] = 3
+        identity["trial_settings"]["liquidity_profile"] = liquidity_profile
+        identity["trial_settings"]["history_mode"] = history_mode
     data = json.dumps(identity, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return {**identity, "plan_sha256": sha256(data.encode()).hexdigest()}
 
@@ -106,6 +112,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--trading-days", type=int, choices=(30, 60), default=30)
     parser.add_argument("--maker-policy", choices=("legacy", "inventory-v1"), default="legacy")
     parser.add_argument("--liquidity-profile", choices=("legacy", "notional-v1"), default="legacy")
+    parser.add_argument("--history-mode", choices=("reference", "continuous-v1"),
+                        default="reference")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     result = plan_baseline_matrix(
@@ -114,6 +122,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         firms=args.firms, background_traders=args.background_traders,
         trading_days=args.trading_days, maker_policy=args.maker_policy,
         liquidity_profile=args.liquidity_profile,
+        history_mode=args.history_mode,
     )
     # The file contains private operator seeds, never send it to a contestant.
     # Never overwrite existing commitments or automatically run the plan.

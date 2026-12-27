@@ -1202,6 +1202,108 @@ def _checkpoint_json_encoder() -> json.JSONEncoder:
     )
 
 
+# The standard encoder's incremental size prepass yields many tiny fragments.
+# Encode only conservatively bounded, ordinary JSON fragments through its C
+# path, while preserving canonical order and the overall uncompressed cap.
+_CHECKPOINT_FRAGMENT_BYTES = 64 * 1024
+_CHECKPOINT_FRAGMENT_ITEMS = 128
+
+
+def _checkpoint_fragment_bound(value: object, budget: int, depth: int = 4) -> int | None:
+    """Conservative UTF-8/escape bound; never serialize unbounded subtrees."""
+    if isinstance(value, str) and type(value) is str:
+        size = 6 * len(value) + 2
+    elif type(value) is int:
+        size = value.bit_length() + 2
+    elif type(value) is float:
+        size = 32
+    elif type(value) is bool or value is None:
+        size = 5
+    elif isinstance(value, (list, tuple, dict)) and type(value) in (list, tuple, dict):
+        if depth <= 0 or len(value) > _CHECKPOINT_FRAGMENT_ITEMS:
+            return None
+        size = 2 + len(value)
+        if type(value) is dict:
+            for key, item in value.items():
+                if type(key) is not str:
+                    return None
+                size += 6 * len(key) + 3
+                if size > budget:
+                    return None
+                bound = _checkpoint_fragment_bound(item, budget - size, depth - 1)
+                if bound is None:
+                    return None
+                size += bound
+        else:
+            for item in value:
+                bound = _checkpoint_fragment_bound(item, budget - size, depth - 1)
+                if bound is None:
+                    return None
+                size += bound
+    else:
+        return None
+    return size if size <= budget else None
+
+
+def _checkpoint_json_chunks(
+    value: object, encoder: json.JSONEncoder,
+) -> Iterator[bytes]:
+    """Emit exactly standard canonical JSON in bounded ordinary fragments.
+
+    Unusual Python objects use the standard encoder's own validation and
+    rendering. Fragment estimates are never used to admit a checkpoint: the
+    exact encoded UTF-8 byte count is still checked by the caller.
+    """
+    active: set[int] = set()
+
+    def emit(item: object) -> Iterator[bytes]:
+        if _checkpoint_fragment_bound(item, _CHECKPOINT_FRAGMENT_BYTES) is not None:
+            yield encoder.encode(item).encode("utf-8")
+            return
+        if type(item) is dict and all(type(key) is str for key in item):
+            if id(item) in active:
+                raise ValueError("Circular reference detected")
+            active.add(id(item))
+            try:
+                yield b"{"
+                for index, key in enumerate(sorted(item)):
+                    if index:
+                        yield b","
+                    yield encoder.encode(key).encode("utf-8")
+                    yield b":"
+                    yield from emit(item[key])
+                yield b"}"
+            finally:
+                active.remove(id(item))
+        elif isinstance(item, (tuple, list)) and type(item) in (tuple, list):
+            if id(item) in active:
+                raise ValueError("Circular reference detected")
+            active.add(id(item))
+            try:
+                yield b"["
+                for start in range(0, len(item), _CHECKPOINT_FRAGMENT_ITEMS):
+                    if start:
+                        yield b","
+                    group = item[start:start + _CHECKPOINT_FRAGMENT_ITEMS]
+                    if _checkpoint_fragment_bound(group, _CHECKPOINT_FRAGMENT_BYTES) is not None:
+                        # The outer container is already delimited; this group
+                        # contains complete canonical array element encodings.
+                        yield encoder.encode(group)[1:-1].encode("utf-8")
+                    else:
+                        for index, child in enumerate(group):
+                            if index:
+                                yield b","
+                            yield from emit(child)
+                yield b"]"
+            finally:
+                active.remove(id(item))
+        else:
+            for chunk in encoder.iterencode(item):
+                yield chunk.encode("utf-8")
+
+    yield from emit(value)
+
+
 # Both v1 layouts retain the entire resting row. Even empty string values
 # and single-digit numbers need these bytes; no separators or envelope counted.
 _MIN_RESTING_ROW_BYTES = len(
@@ -1219,8 +1321,8 @@ def check_checkpoint_capacity(run: ExperimentRun) -> None:
 def _checkpoint_json_size(state: dict[str, object]) -> int:
     size = 0
     try:
-        for chunk in _checkpoint_json_encoder().iterencode(state):
-            size += len(chunk.encode("utf-8"))
+        for chunk in _checkpoint_json_chunks(state, _checkpoint_json_encoder()):
+            size += len(chunk)
             if size > MAX_CHECKPOINT_BYTES:
                 raise CheckpointSizeBudgetError(
                     "checkpoint exceeds the uncompressed size budget",

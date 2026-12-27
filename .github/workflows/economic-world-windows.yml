@@ -28,7 +28,7 @@ jobs:
           & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $output --profile standard --entrant information-probe
           if ($LASTEXITCODE) { throw 'Economic world acceptance did not complete' }
           $historyOutput = Join-Path $env:RUNNER_TEMP 'MarketWorld history acceptance'
-          & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $historyOutput --profile phase4 --history-mode traded-v1 --entrant equal-weight --liquidity-profile notional-v1
+          & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $historyOutput --profile standard --history-mode continuous-v1 --entrant http-equal-weight --liquidity-profile notional-v1
           if ($LASTEXITCODE) { throw 'Traded history acceptance did not complete' }
           $matrixOutput = Join-Path $env:RUNNER_TEMP 'MarketWorld matrix acceptance'
           & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_matrix_portable.py --app $app --output $matrixOutput

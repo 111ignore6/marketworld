@@ -26,8 +26,9 @@ class InformationHost:
     def __init__(
         self, profiles: Sequence[PublicCompany], history: Sequence[PublicWindow],
         traded_bars: Sequence[Mapping[str, Any]] | None = None,
+        *, continuous_history: bool = False,
     ) -> None:
-        self.catalog = PublicInformationCatalog(profiles)
+        self.catalog = PublicInformationCatalog(profiles, continuous_history=continuous_history)
         self.token = token_urlsafe(32)
         bars: dict[int, list[TradedBar]] = {}
         for row in traded_bars or ():

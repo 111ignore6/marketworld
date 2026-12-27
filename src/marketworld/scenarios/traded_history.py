@@ -34,7 +34,7 @@ from marketworld.storage.terminal_compaction import compact_completed_hybrid
 from marketworld.storage.v10_init import InitManifest, initialize_v10
 
 HISTORY_RUN = "economic-prehistory"
-HistoryMode = Literal["reference", "traded-v1"]
+HistoryMode = Literal["reference", "traded-v1", "continuous-v1"]
 
 
 def audit_history(

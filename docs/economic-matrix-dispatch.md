@@ -26,14 +26,18 @@ not an OS sandbox. Independently pinned plan integrity and trusted local runner
 execution are not proof against a malicious operator forging both its plan and
 execution evidence.
 
-The current dispatcher deliberately fixes **reference-only prehistory**; all
-arms must use the same history basis. The optional matched predecessor exchange
-history is a different experimental design and is not mixed into this matrix
-version. A v1 plan always retains the legacy active-share supply. To commit an
+The v1/v2 dispatcher uses **reference-only prehistory**; all
+arms must use the same history basis. The optional separately initialized
+predecessor exchange is a different diagnostic and is not mixed into any
+matrix version. A v1 plan always retains the legacy active-share supply. To commit an
 explicitly different finite-stock allocation, use planner arguments
 `--maker-policy inventory-v1 --liquidity-profile notional-v1`; this creates a
 v2 plan with the new profile in its digest and requires depth multiplier one.
-Never reinterpret a v1 commitment under that profile. Wall, RSS and workspace limits are the plan's explicit observed
+Never reinterpret a v1 commitment under that profile. An explicitly requested
+`--history-mode continuous-v1` creates a v3 commitment binding continuous
+historical matching, the exact liquidity profile and formal scoring offset.
+Replay verifies actual retained prehistory and the formal score separately.
+Wall, RSS and workspace limits are the plan's explicit observed
 resource budgets, not hard OS quotas. The bounded dispatcher runs sequentially;
 no external agent is waited on inside a durable storage transaction.
 

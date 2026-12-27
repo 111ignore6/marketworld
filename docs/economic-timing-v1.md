@@ -25,7 +25,9 @@ marketworld-economic-trial --output budget30 --profile phase4 \
   --timing-mode budgeted --decision-timeout 30
 ```
 
-All non-fast modes require a real external ProcessDecider. If the CLI receives
+All non-fast modes require a real external decision transport, either the
+existing ProcessDecider or the [local HTTP entrant](economic-http-entrant-v1.md).
+If the CLI receives
 no `--entrant-command`, it launches a small standard-library no-trade process
 instead of exempting Cash from deadlines. A caller may use any trusted external
 agent via the existing JSON command field. Externally timed decisions receive

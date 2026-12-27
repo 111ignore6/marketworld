@@ -33,6 +33,9 @@ MAX_DISPATCH_TRIALS: Final = 14
 MAX_PLAN_BYTES: Final = 8 * MIB
 MAX_ARTIFACT_BYTES: Final = MIB
 REFERENCE_HISTORY: Final = "120 actual economic days; public reference marks, not traded OHLC"
+CONTINUOUS_HISTORY: Final = (
+    "120 continuous predecessor exchange days, matched OHLCV; no account reset"
+)
 EQUITY_METRICS: Final = (
     "total_return", "maximum_drawdown", "period_volatility",
     "downside_deviation", "positive_period_ratio",
@@ -121,8 +124,10 @@ def _settings(data: Any, plan_version: int) -> dict[str, Any]:
         "enable_public_sentiment", "compact_terminal_storage", "range_codec",
         "decision_timeout_seconds", "max_wall_seconds", "max_rss_mib", "max_workspace_mib",
     }
-    if plan_version == 2:
+    if plan_version >= 2:
         fields.add("liquidity_profile")
+    if plan_version == 3:
+        fields.add("history_mode")
     _keys(data, fields)
     _int(data["background_group_traders"], 1, 64)
     _int(data["maker_depth_multiplier"], 1, 16)
@@ -139,12 +144,17 @@ def _settings(data: Any, plan_version: int) -> dict[str, Any]:
     ):
         raise ValueError("invalid committed trial settings")
     profile = data.get("liquidity_profile", "legacy")
-    if plan_version == 2 and (
-        profile != "notional-v1" or data["maker_policy"] != "inventory-v1"
+    if (plan_version == 2 and profile != "notional-v1") or profile not in (
+        "legacy", "notional-v1",
+    ) or (profile == "notional-v1" and (
+        data["maker_policy"] != "inventory-v1"
         or data["maker_depth_multiplier"] != 1
-    ):
+    )):
         raise ValueError("invalid v2 finite liquidity commitment")
-    return {**data, "liquidity_profile": profile}
+    history = data.get("history_mode", "reference")
+    if plan_version == 3 and history != "continuous-v1":
+        raise ValueError("invalid v3 continuous history commitment")
+    return {**data, "liquidity_profile": profile, "history_mode": history}
 
 
 def load_matrix_plan(
@@ -159,7 +169,7 @@ def load_matrix_plan(
     digest = sha256(_canonical({k: v for k, v in data.items() if k != "plan_sha256"})).hexdigest()
     if (
         data["plan_sha256"] != digest or expected_digest != digest
-        or type(data["plan_version"]) is not int or data["plan_version"] not in (1, 2)
+        or type(data["plan_version"]) is not int or data["plan_version"] not in (1, 2, 3)
         or data["protocol"] != PROTOCOL
         or data["scope"] != "operator-private planning manifest, no execution or ranking"
         or data["pairing_basis"] != (
@@ -298,13 +308,21 @@ def _validate_report(
         "background_uses_public_sentiment": settings["enable_public_sentiment"],
         "trade_days": cfg["trading_days"],
         "decision_windows": cfg["trading_days"] * cfg["windows_per_day"],
-        "range_codec": settings["range_codec"], "history_basis": REFERENCE_HISTORY,
+        "range_codec": settings["range_codec"], "history_basis": (
+            CONTINUOUS_HISTORY if settings["history_mode"] == "continuous-v1" else REFERENCE_HISTORY
+        ),
         "paced": False, "observed_resource_budget": asdict(_budget(settings)),
     }
     if any(_canonical(report.get(k)) != _canonical(v) for k, v in expected.items()):
         raise ValueError("trial evidence settings differ")
-    if report.get("history_mode", "reference") != "reference":
+    if report.get("history_mode", "reference") != settings["history_mode"]:
         raise ValueError("trial history mode differs")
+    if settings["history_mode"] == "continuous-v1" and (
+        report.get("formal_tick_offset") != 120
+        or not isinstance(report.get("traded_prehistory"), dict)
+        or report["traded_prehistory"].get("recovery_verified") is not True
+    ):
+        raise ValueError("continuous prehistory is not independently verified")
     if report.get("liquidity_profile", "legacy") != settings["liquidity_profile"]:
         raise ValueError("trial liquidity profile differs")
     if report.get("public_information_http") is not None:
@@ -313,6 +331,7 @@ def _validate_report(
     if timing is not None and (
         not isinstance(timing, dict) or timing.get("mode") != "fast-forward"
         or timing.get("external_decision_enforced") is not True
+        or timing.get("transport") not in (None, "process")
         or timing.get("decision_budget_seconds") != settings["decision_timeout_seconds"]
     ):
         raise ValueError("trial decision timing differs")
@@ -325,7 +344,8 @@ def _validate_report(
 
 def _commitment(plan: MatrixPlan, selected: list[str]) -> dict[str, Any]:
     return {
-        "dispatch_version": 1, "plan_sha256": plan.digest, "history_mode": "reference",
+        "dispatch_version": 1, "plan_sha256": plan.digest,
+        "history_mode": plan.settings["history_mode"],
         "entrant_sha256": plan.artifact_hash, "selected_trial_ids": selected,
     }
 
@@ -385,7 +405,7 @@ def dispatch_matrix(
                 "liquidity_profile": settings["liquidity_profile"],
             }
             if "history_mode" in inspect.signature(run_economic_trial).parameters:
-                kwargs["history_mode"] = "reference"
+                kwargs["history_mode"] = settings["history_mode"]
             with TemporaryDirectory(prefix="economic-matrix-agent-") as directory:
                 agent = Path(directory)
                 agent_script = agent / "entrant.py"
@@ -458,6 +478,8 @@ def _verify_completed(
             if (
                 not isinstance(released, dict) or type(released.get("round")) is not int
                 or released["round"] != number
+                or (settings["history_mode"] == "continuous-v1"
+                    and released.get("logical_tick") != 120 + number)
                 or released.get("public_window_sha256") != sha256(
                     _canonical(asdict(public))
                 ).hexdigest()
@@ -467,6 +489,9 @@ def _verify_completed(
             raise ValueError("unexpected additional public window evidence")
     replay = _replay(
         db_path, world, settings["maker_depth_multiplier"], report, settings["liquidity_profile"],
+        history_mode=settings["history_mode"],
+        expected_history=report.get("traded_prehistory")
+        if settings["history_mode"] == "continuous-v1" else None,
     )
     expected = (
         report["state_fingerprint"], report["independent_metrics"],
@@ -588,7 +613,8 @@ def aggregate_matrix(plan: MatrixPlan, roots: Sequence[Path]) -> dict[str, Any]:
                              for trial_id in claimed)
     contrasts = _contrast(plan, evidence)
     return {
-        "report_version": 1, "plan_sha256": plan.digest, "history_mode": "reference",
+        "report_version": 1, "plan_sha256": plan.digest,
+        "history_mode": plan.settings["history_mode"],
         "scope": "independent paired evidence; no composite or ranking",
         "planned_trials": len(known), "claimed_trials": len(claimed),
         "counts": {key: counts[key] for key in STATUSES},

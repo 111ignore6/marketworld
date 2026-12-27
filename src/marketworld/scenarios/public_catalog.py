@@ -42,7 +42,9 @@ class TradedBar:
 class PublicInformationCatalog:
     """One operator-owned catalog per exchange; participant access is read-only."""
 
-    def __init__(self, companies: Sequence[PublicCompany]) -> None:
+    def __init__(
+        self, companies: Sequence[PublicCompany], *, continuous_history: bool = False,
+    ) -> None:
         if (
             not 5 <= len(companies) <= 100
             or len({p.symbol for p in companies}) != len(companies)
@@ -51,6 +53,7 @@ class PublicInformationCatalog:
         ):
             raise ValueError("invalid public company universe")
         self._companies = {p.symbol: p for p in companies}
+        self._continuous_history = continuous_history
         self._last: tuple[int, int] | None = None
         self._news: dict[str, tuple[str, int]] = {}
         self._corrected: set[str] = set()
@@ -204,7 +207,11 @@ class PublicInformationCatalog:
                     "open_ticks": bar.open_ticks, "high_ticks": bar.high_ticks,
                     "low_ticks": bar.low_ticks, "close_ticks": bar.close_ticks,
                     "volume": bar.volume, "trade_count": bar.trade_count,
-                    "basis": "separate predecessor exchange; not continuous with formal exchange",
+                    "basis": (
+                        "same continuous exchange; historical session"
+                        if self._continuous_history else
+                        "separate predecessor exchange; not continuous with formal exchange"
+                    ),
                 }, symbol=bar.symbol)
             if len(self._records) + len(staged) > MAX_RECORDS:
                 raise ValueError("public catalog exceeds record budget")

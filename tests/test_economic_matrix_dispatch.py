@@ -175,7 +175,7 @@ def test_aggregate_separate_roots_pairs_failure_missing_and_invalid_evidence(tmp
     receipt["report_sha256"] = _hash_file(slot / "world/report.json")
     _save(slot / "receipt.json", receipt)
 
-    def replay(path, world, depth, report, liquidity_profile):
+    def replay(path, world, depth, report, liquidity_profile, **kwargs):
         assert liquidity_profile == "legacy"
         original = reports[path.parent.parent.name]
         return (original["state_fingerprint"], original["independent_metrics"],
@@ -236,7 +236,7 @@ def test_archive_aggregation_does_not_need_original_script(tmp_path):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("liquidity_profile", ["legacy", "notional-v1"])
+@pytest.mark.parametrize("liquidity_profile", ["legacy", "notional-v1", "continuous-v1"])
 def test_real_two_arm_dispatch_reopens_and_does_not_score_missing_trials(
     tmp_path, liquidity_profile,
 ):
@@ -245,10 +245,12 @@ def test_real_two_arm_dispatch_reopens_and_does_not_score_missing_trials(
     else:
         data = plan_baseline_matrix(
             [7], policy_seed_root=789, entrant_script=SCRIPT,
-            firms=5, background_traders=5, maker_policy="inventory-v1",
+            firms=5, background_traders=10 if liquidity_profile == "continuous-v1" else 5,
+            maker_policy="inventory-v1",
             liquidity_profile="notional-v1",
+            history_mode="continuous-v1" if liquidity_profile == "continuous-v1" else "reference",
         )
-        assert data["plan_version"] == 2
+        assert data["plan_version"] == (3 if liquidity_profile == "continuous-v1" else 2)
         data["trial_settings"]["max_wall_seconds"] = 180
         data["trial_settings"]["range_codec"] = "zstd-9"
         path = tmp_path / "plan.json"
@@ -279,7 +281,12 @@ def test_real_two_arm_dispatch_reopens_and_does_not_score_missing_trials(
     for strategy in ("cash", "equal-weight"):
         report = json.loads((root / f"normal-pair-01-{strategy}/world/report.json").read_text())
         assert report["decision_windows"] == 180 and report["recovery_verified"]
-        assert report["liquidity_profile"] == liquidity_profile
+        assert report["liquidity_profile"] == (
+            "notional-v1" if liquidity_profile == "continuous-v1" else liquidity_profile
+        )
+        if liquidity_profile == "continuous-v1":
+            assert report["traded_prehistory"]["recovery_verified"] is True
+            assert report["formal_tick_offset"] == 120
         assert (report["entrant_accepted"] > 0) == (strategy == "equal-weight")
 
 

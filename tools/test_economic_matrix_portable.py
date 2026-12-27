@@ -1,4 +1,4 @@
-"""Actual bounded v2 matrix dispatch in the extracted Windows package."""
+"""Actual bounded continuous-v3 matrix dispatch in the extracted Windows package."""
 
 from __future__ import annotations
 
@@ -31,11 +31,12 @@ def main() -> None:
         *entry, "marketworld.scenarios.baseline_matrix", "--world-seeds", "7",
         "--policy-seed-root", "789", "--entrant-script",
         str(app / "entrants/economic_baseline.py"), "--interpreter", str(runtime),
-        "--firms", "5", "--background-traders", "5", "--maker-policy", "inventory-v1",
-        "--liquidity-profile", "notional-v1", "--output", str(seed_plan),
+        "--firms", "5", "--background-traders", "10", "--maker-policy", "inventory-v1",
+        "--liquidity-profile", "notional-v1", "--history-mode", "continuous-v1",
+        "--output", str(seed_plan),
     ], env=env, check=True, capture_output=True, timeout=20)
     plan = json.loads(seed_plan.read_text(encoding="utf-8"))
-    assert plan["plan_version"] == 2 and plan["trial_count"] == 35
+    assert plan["plan_version"] == 3 and plan["trial_count"] == 35
     subprocess.run([
         *entry, "marketworld.scenarios.economic_matrix_dispatch",
         "--plan", str(seed_plan), "--expected-plan-sha256", plan["plan_sha256"],
@@ -52,7 +53,8 @@ def main() -> None:
     assert independently_matched[0]["strategy"] == "equal-weight"
     assert independently_matched[0]["reference"] == "cash"
     summary = {
-        "status": "passed", "plan_version": 2, "liquidity_profile": "notional-v1",
+        "status": "passed", "plan_version": 3, "liquidity_profile": "notional-v1",
+        "history_mode": "continuous-v1",
         "planned_trials": 35, "claimed_counts": public["claimed_counts"],
         "unselected_missing": 33, "matched_contrasts": independently_matched,
     }

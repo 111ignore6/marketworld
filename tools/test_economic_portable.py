@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -16,8 +17,11 @@ def main() -> None:
     parser.add_argument("--app", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--profile", choices=("phase4", "standard"), default="standard")
-    parser.add_argument("--history-mode", choices=("reference", "traded-v1"), default="reference")
-    parser.add_argument("--entrant", choices=("probe", "equal-weight", "information-probe"),
+    parser.add_argument("--history-mode", choices=("reference", "traded-v1", "continuous-v1"),
+                        default="reference")
+    parser.add_argument("--entrant", choices=(
+        "probe", "equal-weight", "information-probe", "http-equal-weight",
+    ),
                         default="probe")
     parser.add_argument("--liquidity-profile", choices=("legacy", "notional-v1"), default="legacy")
     args = parser.parse_args()
@@ -30,6 +34,7 @@ def main() -> None:
         "probe": "economic_execution_probe.py",
         "equal-weight": "economic_baseline.py",
         "information-probe": "economic_information_probe.py",
+        "http-equal-weight": "economic_http_entrant.py",
     }[args.entrant]
     script = app / "entrants" / script_name
     output.mkdir(parents=True, exist_ok=False)
@@ -50,9 +55,12 @@ def main() -> None:
     if args.entrant == "equal-weight":
         argv += ["--strategy", "equal-weight", "--policy-seed", "123"]
     command = json.dumps(argv)
-    information_flags = ["--public-info-http"] if args.entrant == "information-probe" else []
+    information_flags = (
+        ["--public-info-http"] if args.entrant in ("information-probe", "http-equal-weight")
+        else []
+    )
     # Direct bundled module invocation gives JSON argv without CMD re-parsing.
-    result = subprocess.run([
+    trial_args = [
         str(runtime), "-IB", "-X", "utf8", "-m", "marketworld.scenarios.economic_trial",
         "--output", str(world), "--profile", args.profile, "--scenario", "information_noise",
         "--seed", "42", "--background-group-traders", "16", "--maker-depth-multiplier",
@@ -60,10 +68,47 @@ def main() -> None:
         "--maker-policy", "inventory-v1", "--range-codec", "zstd-9",
         "--liquidity-profile", args.liquidity_profile,
         "--history-mode", args.history_mode,
-        "--entrant-command", command, "--max-wall-seconds", "600",
+        "--max-wall-seconds", "600",
         "--max-rss-mib", "1024", "--max-workspace-mib", "1024",
         *information_flags,
-    ], env=env, capture_output=True, text=True, encoding="utf-8", timeout=660)
+    ]
+    if args.entrant == "http-equal-weight":
+        session = output / "operator-session.private.json"
+        trial_args += [
+            "--http-entrant-session", str(session), "--timing-mode", "budgeted",
+            "--decision-timeout", "10",
+        ]
+        runner = subprocess.Popen(trial_args, env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        entrant = None
+        try:
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    json.loads(session.read_text(encoding="utf-8"))
+                    break
+                except (FileNotFoundError, json.JSONDecodeError):
+                    if runner.poll() is not None or time.monotonic() >= deadline:
+                        raise RuntimeError("HTTP entrant session not created") from None
+                    time.sleep(0.05)
+            entrant = subprocess.Popen([
+                str(runtime), "-I", "-S", str(script), "--session", str(session),
+                "--strategy", "equal-weight", "--check-information", "--idle-timeout", "60",
+            ], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            stdout, stderr = runner.communicate(timeout=660)
+            result = subprocess.CompletedProcess(trial_args, runner.returncode, stdout, stderr)
+            if result.returncode == 0 and entrant.wait(timeout=10) != 0:
+                raise RuntimeError("external HTTP entrant did not finish normally")
+        finally:
+            for process in (runner, entrant):
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=5)
+    else:
+        result = subprocess.run(
+            [*trial_args, "--entrant-command", command],
+            env=env, capture_output=True, text=True, encoding="utf-8", timeout=660,
+        )
     if result.returncode:
         # Print only structured operator failure fields; never arbitrary
         # entrant stderr, commands, credentials, or seed material.
@@ -86,14 +131,18 @@ def main() -> None:
     assert report["maker_policy"] == "inventory-v1" and report["range_codec"] == "zstd-9"
     assert report["history_mode"] == args.history_mode
     assert report["liquidity_profile"] == args.liquidity_profile
-    if args.entrant == "information-probe":
+    if args.entrant in ("information-probe", "http-equal-weight"):
         assert report["public_information_http"]["published_windows"] == 300
         assert report["public_information_http"]["published_records"] > 1000
+    if args.entrant == "http-equal-weight":
+        assert report["timing"]["transport"] == "http"
+        assert report["timing"]["mode"] == "budgeted"
     assert report["entrant_actions"] > 0 and report["entrant_fills_on_actions"] > 0
     assert report["background_submitted"] > population
     storage = report["storage_profile"]
     assert storage["durable_submit_cancel_actions"] == (
         report["background_submitted"] + report["background_cancelled"] + report["entrant_actions"]
+        + (report["traded_prehistory"]["actions"] if args.history_mode == "continuous-v1" else 0)
     )
     assert storage["retained_database_bytes"] == report["database_bytes"]
     assert report["terminal_compaction"]["fully_reclaimed"] is True
@@ -111,10 +160,10 @@ def main() -> None:
         assert sql.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == 0
     with database.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    if args.history_mode == "traded-v1":
+    if args.history_mode in ("traded-v1", "continuous-v1"):
         history = report["traded_prehistory"]
         assert history["history_days"] == 120 and history["recovery_verified"] is True
-        assert history["continuous_with_formal_exchange"] is False
+        assert history["continuous_with_formal_exchange"] == (args.history_mode == "continuous-v1")
         bars = json.loads((world / "public-traded-history.json").read_text(encoding="utf-8"))
         assert len(bars) == 120 * companies and {bar["day"] for bar in bars} == set(range(-120, 0))
         assert history["trade_count"] == sum(bar["trade_count"] for bar in bars) > 0
@@ -125,12 +174,18 @@ def main() -> None:
                 assert all(bar[key] is None for key in (
                     "open_ticks", "high_ticks", "low_ticks", "close_ticks",
                 ))
-        historical_db = world / "prehistory.sqlite3"
-        assert history["database_bytes"] == historical_db.stat().st_size
-        with closing(sqlite3.connect(historical_db)) as sql:
-            assert sql.execute("PRAGMA user_version").fetchone()[0] == 14
-            assert sql.execute("SELECT COUNT(*) FROM participants").fetchone()[0] == population
-            assert sql.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == 0
+        if args.history_mode == "traded-v1":
+            historical_db = world / "prehistory.sqlite3"
+            assert history["database_bytes"] == historical_db.stat().st_size
+            with closing(sqlite3.connect(historical_db)) as sql:
+                assert sql.execute("PRAGMA user_version").fetchone()[0] == 14
+                assert sql.execute("SELECT COUNT(*) FROM participants").fetchone()[0] == population
+                assert sql.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == 0
+        else:
+            assert report["formal_tick_offset"] == 120
+            assert report["independent_metrics"]["start_tick"] == 120
+            assert report["independent_metrics"]["observation_count"] == 182
+            assert not (world / "prehistory.sqlite3").exists()
     public = {key: report[key] for key in (
         "companies", "background_traders", "decision_windows", "background_submitted",
         "background_cancelled", "background_fills_on_actions", "entrant_actions",

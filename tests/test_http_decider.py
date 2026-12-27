@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
 
+from marketworld.scenarios.batch import _agent_environment
+from marketworld.scenarios.economic_trial import run_economic_trial
+from marketworld.scenarios.economic_world import WorldConfig
 from marketworld.scenarios.http_decider import HTTPDecisionBridge
+from marketworld.scenarios.pacing import TrialTiming
 from marketworld.scenarios.process_decider import DecisionTimeout
 
 PROTOCOL = "marketworld-economic-window-v1"
@@ -82,3 +89,53 @@ def test_http_entrant_timeout_is_not_an_empty_successful_decision():
         with pytest.raises(HTTPError) as late:
             _post(bridge.url, {"Authorization": "Bearer " + bridge.token}, _decision(1))
         assert late.value.code == 410
+
+
+@pytest.mark.integration
+def test_actual_separate_http_entrant_continuous_market_and_information(tmp_path):
+    entry = Path(__file__).resolve().parents[1] / "examples/entrants/economic_http_entrant.py"
+    session = tmp_path / "session.private.json"
+    agent = tmp_path / "agent"
+    agent.mkdir()
+    bridge = HTTPDecisionBridge(10)
+    process = None
+    try:
+        with bridge:
+            session.write_text(json.dumps({
+                "url": bridge.url, "entrant_token": bridge.token,
+            }), encoding="utf-8")
+            process = subprocess.Popen([
+                sys.executable, "-I", "-S", str(entry), "--session", str(session),
+                "--strategy", "equal-weight", "--check-information", "--idle-timeout", "30",
+            ], cwd=agent, env=_agent_environment(agent, {}), stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+            report = run_economic_trial(
+                WorldConfig(42, "information_noise", firms=5, background_traders=10),
+                tmp_path / "world", bridge, history_mode="continuous-v1",
+                maker_policy="inventory-v1", liquidity_profile="notional-v1",
+                range_codec="zstd-9", timing=TrialTiming("budgeted", 10),
+                public_information_http=True,
+            )
+        assert process.wait(timeout=5) == 0
+    finally:
+        if process is not None and process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+    assert report["recovery_verified"] and report["decision_windows"] == 180
+    assert report["entrant_accepted"] > 0
+    assert report["traded_prehistory"]["continuous_with_formal_exchange"]
+    assert report["traded_prehistory"]["recovery_verified"]
+    assert report["traded_prehistory"]["trade_count"] > 0
+    assert report["formal_tick_offset"] == 120
+    assert report["independent_metrics"]["observation_count"] == 182
+    assert report["independent_metrics"]["start_tick"] == 120
+    assert report["storage_profile"]["durable_submit_cancel_actions"] == (
+        report["background_submitted"] + report["background_cancelled"]
+        + report["entrant_actions"] + report["traded_prehistory"]["actions"]
+    )
+    assert report["timing"]["transport"] == "http"
+    assert report["timing"]["external_decision_enforced"]
+    assert report["public_information_http"]["published_windows"] == 300
+    assert not (tmp_path / "world/prehistory.sqlite3").exists()
+    retained = (tmp_path / "world/report.json").read_text()
+    assert bridge.token not in retained and "http://127.0.0.1:" not in retained

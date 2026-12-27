@@ -403,3 +403,55 @@ def test_checkpoint_rejects_ledger_fee_policy_mismatch() -> None:
 
     with pytest.raises(CheckpointError, match="fee rate"):
         ExperimentRun.from_state(run.config, tampered, registry)
+
+
+def test_bounded_checkpoint_size_fragments_match_standard_json_and_compressed_bytes(monkeypatch):
+    import json
+
+    import marketworld.runs.checkpoint as checkpoint
+
+    state = {
+        "unicode": "中文🐉\n\t\x00\\\"",
+        "large": [
+            {"t": index, "equity": index * 123456789, "nested": [True, None, -0.0, "测试"]}
+            for index in range(6000)
+        ],
+        "large_map": {f"symbol-{i:03}": [i, i * 2] for i in range(270)},
+        "large_string": "\n中" * 35000,
+        "tuple": (1, 2, ("x", 3.25)),
+        "non_string_keys": {1: "one", 2: "two"},
+        "deep": [[[[[[[1, 2, 3]]]]]]],
+    }
+    encoder = checkpoint._checkpoint_json_encoder()
+    expected = json.dumps(
+        state, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")
+    assert b"".join(checkpoint._checkpoint_json_chunks(state, encoder)) == expected
+    assert checkpoint._checkpoint_json_size(state) == len(expected)
+    accelerated = checkpoint.encode_checkpoint(state, checkpoint.ZSTD_CHECKPOINT_COMPRESSION)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            checkpoint, "_checkpoint_json_size",
+            lambda value: sum(len(chunk.encode("utf-8")) for chunk in encoder.iterencode(value)),
+        )
+        reference = checkpoint.encode_checkpoint(state, checkpoint.ZSTD_CHECKPOINT_COMPRESSION)
+    assert accelerated == reference
+    assert checkpoint.checkpoint_uncompressed_size(accelerated) == len(expected)
+
+
+def test_checkpoint_size_prepass_preserves_exact_cap_and_invalid_json(monkeypatch):
+    import marketworld.runs.checkpoint as checkpoint
+
+    value = {"value": "中文🐉" * 128}
+    original = checkpoint._checkpoint_json_size(value)
+    monkeypatch.setattr(checkpoint, "MAX_CHECKPOINT_BYTES", original)
+    assert checkpoint._checkpoint_json_size(value) == original
+    monkeypatch.setattr(checkpoint, "MAX_CHECKPOINT_BYTES", original - 1)
+    with pytest.raises(checkpoint.CheckpointSizeBudgetError):
+        checkpoint._checkpoint_json_size(value)
+    monkeypatch.setattr(checkpoint, "MAX_CHECKPOINT_BYTES", 64 * 1024 * 1024)
+    circular = []
+    circular.append(circular)
+    for invalid in ({"x": circular}, {"x": float("inf")}, {"x": object()}, {"x": "\ud800"}):
+        with pytest.raises(checkpoint.CheckpointError):
+            checkpoint._checkpoint_json_size(invalid)
