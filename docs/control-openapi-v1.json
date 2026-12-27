@@ -247,6 +247,67 @@
         "title": "CreateBatchRequest",
         "type": "object"
       },
+      "CreateEconomicMatrixRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_plan_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Plan Sha256",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "pair_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 14,
+            "minItems": 1,
+            "title": "Pair Ids",
+            "type": "array"
+          },
+          "plan_path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Plan Path",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "strategies": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Strategies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request_id",
+          "plan_path",
+          "expected_plan_sha256",
+          "pair_ids",
+          "strategies"
+        ],
+        "title": "CreateEconomicMatrixRequest",
+        "type": "object"
+      },
       "CreateEconomicRequest": {
         "additionalProperties": false,
         "properties": {
@@ -447,6 +508,63 @@
           "worker_reported_timing"
         ],
         "title": "EconomicEvaluationView",
+        "type": "object"
+      },
+      "EconomicMatrixProgress": {
+        "properties": {
+          "control_state": {
+            "title": "Control State",
+            "type": "string"
+          },
+          "plan_sha256": {
+            "title": "Plan Sha256",
+            "type": "string"
+          },
+          "planned_trials": {
+            "title": "Planned Trials",
+            "type": "integer"
+          },
+          "public_report_present": {
+            "title": "Public Report Present",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "selected_trials": {
+            "title": "Selected Trials",
+            "type": "integer"
+          },
+          "trials": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Trials",
+            "type": "array"
+          },
+          "worker_reported_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Worker Reported Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "control_state",
+          "plan_sha256",
+          "planned_trials",
+          "selected_trials",
+          "worker_reported_counts",
+          "trials",
+          "public_report_present"
+        ],
+        "title": "EconomicMatrixProgress",
         "type": "object"
       },
       "EconomicSessionView": {
@@ -720,6 +838,25 @@
           "metrics"
         ],
         "title": "EntrantSummary",
+        "type": "object"
+      },
+      "EvaluateEconomicMatrixRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 160,
+            "minItems": 1,
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_ids"
+        ],
+        "title": "EvaluateEconomicMatrixRequest",
         "type": "object"
       },
       "EvaluationResult": {
@@ -2044,6 +2181,100 @@
         ]
       }
     },
+    "/control/runs/economic-matrix": {
+      "post": {
+        "operationId": "create_economic_matrix_control_runs_economic_matrix_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEconomicMatrixRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Register a bounded group of a committed private economic matrix",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/economic-matrix/evaluate": {
+      "post": {
+        "operationId": "post_economic_matrix_evaluation_control_runs_economic_matrix_evaluate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateEconomicMatrixRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Economic Matrix Evaluation Control Runs Economic Matrix Evaluate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Independently aggregate explicit terminal groups",
+        "tags": [
+          "control"
+        ]
+      }
+    },
     "/control/runs/summary": {
       "get": {
         "operationId": "summarize_control_runs_summary_get",
@@ -2459,6 +2690,53 @@
           }
         ],
         "summary": "Independently verify formal economic score",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-matrix-status": {
+      "get": {
+        "operationId": "get_economic_matrix_status_control_runs__run_id__economic_matrix_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicMatrixProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Inspect reported matrix coverage without replaying the live database",
         "tags": [
           "control"
         ]

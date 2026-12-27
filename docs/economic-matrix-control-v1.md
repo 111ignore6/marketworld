@@ -1,0 +1,45 @@
+# Operator economic matrix groups
+
+An explicit private matrix commitment may now be submitted in groups of at
+most fourteen trial arms through the typed control API. This is distinct
+from the generic legacy batch, does not change the committed v3 economic
+matrix, and does not launch the entire matrix implicitly.
+
+- POST `/control/runs/economic-matrix`: operator-owned plan file path,
+  expected plan SHA-256, request ID, explicit pair IDs and strategies.
+  Admission verifies the entire commitment and the entrant artifact.
+- GET `/control/runs/{id}/economic-matrix-status`: bounded registry and
+  per-trial receipt reads; no complete private plan scan or ledger replay
+  per poll. Individual receipts are labeled `reported_scored`,
+  `reported_unscored`, or `reported_failed`, not independent verification.
+- POST `/control/runs/economic-matrix/evaluate` with an explicit list of
+  terminal group IDs: independently reconstruct and verify the claimed
+  public evidence from durable market artifacts. Mixed commitments,
+  duplicate trial selection, nonterminal groups and changed evidence do
+  not become valid results. Failed or cancelled groups retain admitted
+  partial evidence; unadmitted selected arms remain missing. The response
+  contains the full matrix coverage plus registered selection and unadmitted
+  groups. The full matrix is complete only when every committed arm is scored.
+
+The normal supervisor owns a group's process and resource limits; the
+existing per-trial hard limits still apply, with a separate group workspace/RSS
+bound using committed plan limits and bounded replay allowance. Every group
+is fresh, with no automatic retries or in-place resume. Pause/resume remains
+rejected; cancel instead. Group size remains capped at fourteen. Multiple
+disjoint groups can be scheduled concurrently through ordinary supervision;
+operator chooses how many, and retains the full plan identity. A worker
+freezes and revalidates the private plan in its own workspace before dispatch.
+It can independently aggregate even if the original plan file is deleted.
+The private plan and retained databases are operator-only, not exposed to
+entrants. Local trusted operator and trusted entrant assumptions remain;
+this is not an OS or network security sandbox.
+
+A real installed Linux operator API test registered and executed two
+continuous 5/5 actual arms from the 35-trial engineering plan, independently
+verified both after deleting the original plan, and rejected a deliberately
+tampered DB receipt as invalid. The remaining 33 arms stayed missing, not
+ranked. Authorization, admission bounds, duplicate selection, cancellation,
+unadmitted coverage and overlap tests also passed. A dedicated native Windows
+workflow runs the same test with the original 20 companies and 100 funded
+background traders, two explicit arms, fixed 180-second per-arm guard, and
+no retry; this is not the separately running 175-arm full engineering matrix.
