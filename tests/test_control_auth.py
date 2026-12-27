@@ -90,3 +90,49 @@ def test_no_token_keeps_the_trusted_local_behaviour(registry: RunRegistry) -> No
         )
 
     assert response.status_code == 201
+
+
+def test_economic_series_requires_operator_and_bounds_query(registry: RunRegistry) -> None:
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    with _client(registry, TOKEN) as client:
+        result = client.post(
+            "/control/runs/economic", headers=headers,
+            json={"request_id": "series-auth", "settings": {"seed": 42, "profile": "phase4"}},
+        )
+        assert result.status_code == 201
+        path = f"/control/runs/{result.json()['run_id']}/economic-series"
+        query = {"symbol": "F01", "basis": "prehistory-traded"}
+        assert client.get(path, params=query).status_code == 401
+        assert client.get(
+            path, params=query, headers={"Authorization": "Bearer wrong-token"},
+        ).status_code == 401
+        response = client.get(path, params=query, headers=headers)
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.json()["status"] in {"not-ready", "unsupported"}
+        assert response.json()["bars"] == []
+        assert client.get(path, params={**query, "limit": 129}, headers=headers).status_code == 422
+        assert client.get(
+            path, params={**query, "symbol": "F99"}, headers=headers,
+        ).status_code == 400
+
+
+def test_economic_progress_requires_operator_and_does_not_invent_counts(
+    registry: RunRegistry,
+) -> None:
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    with _client(registry, TOKEN) as client:
+        result = client.post(
+            "/control/runs/economic", headers=headers,
+            json={"request_id": "progress-auth", "settings": {"seed": 42, "profile": "phase4"}},
+        )
+        assert result.status_code == 201
+        path = f"/control/runs/{result.json()['run_id']}/economic-progress"
+        assert client.get(path).status_code == 401
+        result = client.get(path, headers=headers)
+        assert result.status_code == 200
+        assert result.headers["Cache-Control"] == "no-store"
+        assert result.json()["state"] == "queued"
+        assert result.json()["market_completed"] is None
+        assert result.json()["stale"] is True
+        assert "worker_pid" not in result.json()

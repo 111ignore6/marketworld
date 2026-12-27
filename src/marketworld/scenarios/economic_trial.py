@@ -23,6 +23,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
+from marketworld.control.economic_progress import PROGRESS_ENV, EconomicProgressWriter
 from marketworld.control.resources import sample_process, workspace_size
 from marketworld.evaluation.audit import audit_metrics
 from marketworld.evaluation.liquidation import evaluate_terminal_liquidation
@@ -456,8 +457,11 @@ def run_economic_trial(
     experimental_verified_count_fusion: bool = False,
     experimental_phase_progress: bool = False,
     experimental_terminal_copy_seal: bool = False,
+    operator_progress: bool = False,
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
+    if type(operator_progress) is not bool:
+        raise ValueError("invalid operator progress option")
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
         raise ValueError("unsupported economic world model")
     intraday = timing.mode == "paced-intraday"
@@ -541,6 +545,18 @@ def run_economic_trial(
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=False)
     construction_started = time.perf_counter()
+    operator_sample = (
+        EconomicProgressWriter(
+            root, history_planned=0 if history_mode == "reference" else config.history_days,
+            market_planned=config.trading_days * config.windows_per_day,
+            decision_stride=timing.decision_stride,
+        ) if operator_progress else None
+    )
+
+    def history_committed(number: int) -> None:
+        assert operator_sample is not None
+        operator_sample.sample("history", history_completed=number)
+
     db = root / "market.sqlite3"
     evidence_db = db
     terminal_copy_report: dict[str, object] | None = None
@@ -640,6 +656,8 @@ def run_economic_trial(
         }
 
     try:
+        if operator_sample is not None:
+            operator_sample.sample("initializing")
         progress("initializing")
         with profiler:
             _check_budget(root, construction_started, budget)
@@ -690,6 +708,8 @@ def run_economic_trial(
             history_report = None
             traded_bars = None
             if history_mode == "traded-v1":
+                if operator_sample is not None:
+                    operator_sample.sample("history")
                 with profiler.measure("traded_prehistory"):
                     traded_bars, history_report = build_traded_history(
                         root, world.history, seed=config.seed,
@@ -700,6 +720,7 @@ def run_economic_trial(
                         group_traders=background_group_traders, codec=range_codec,
                         check_budget=lambda: _check_budget(root, construction_started, budget),
                         compact=compact_terminal_storage,
+                        on_committed_session=history_committed if operator_sample else None,
                     )
                     _write_private(root / "public-traded-history.json", traded_bars)
                     history_report["public_bars_sha256"] = sha256(
@@ -729,6 +750,8 @@ def run_economic_trial(
                     ):
                         raise RuntimeError("economic matching requires FULL DELETE durability")
                     if history_mode == HISTORY_MODE:
+                        if operator_sample is not None:
+                            operator_sample.sample("history")
                         with profiler.measure("continuous_traded_prehistory"):
                             traded_bars, history_report = execute_continuous_history(
                                 manager, manifest, ENTRANT, world.history, roster, principals,
@@ -738,6 +761,7 @@ def run_economic_trial(
                                 check_budget=lambda: _check_budget(
                                     root, construction_started, budget,
                                 ),
+                                on_committed_session=history_committed if operator_sample else None,
                             )
                             history_report["liquidity_profile"] = liquidity_profile
                             _write_private(root / "public-traded-history.json", traded_bars)
@@ -770,6 +794,13 @@ def run_economic_trial(
                                 "experimental equity checkpoint cadence differed",
                             )
 
+                    if operator_sample is not None:
+                        operator_sample.sample(
+                            "preparing",
+                            history_completed=(
+                                0 if history_mode == "reference" else config.history_days
+                            ),
+                        )
                     if public_information_http:
                         with profiler.measure("public_information_catalog_setup"):
                             information_host = services.enter_context(InformationHost(
@@ -790,6 +821,8 @@ def run_economic_trial(
                                 ),
                             ))
                     if isinstance(decide, HTTPDecisionBridge):
+                        if operator_sample is not None:
+                            operator_sample.sample("waiting_for_entrant")
                         require_idle_transaction(manager)
                         ready_started = time.perf_counter()
                         decide.wait_ready(http_ready_timeout)
@@ -800,6 +833,8 @@ def run_economic_trial(
                     formal_started = started
                     preformal_seconds = started - construction_started
                     progress("matching_started")
+                    if operator_sample is not None:
+                        operator_sample.sample("market")
                     if timing.period_seconds is not None:
                         pacer = WindowPacer(timing.period_seconds, len(world.trading))
                     market_tape = (services.enter_context(
@@ -890,6 +925,14 @@ def run_economic_trial(
                             log.write(json.dumps(window_evidence, separators=(",", ":")) + "\n")
                             pacer.complete(number)
                             latencies.append((time.perf_counter() - before) * 1000)
+                            if (
+                                operator_sample is not None
+                                and not manager._store._connection.in_transaction
+                            ):
+                                operator_sample.sample(
+                                    "market", market_completed=len(latencies),
+                                    decisions_completed=completed_decisions,
+                                )
                             continue
                         page = manager.fills(entrant, fill_sequence, fill_index, limit=256)
                         private_fills = [asdict(fill) for fill in page.fills]
@@ -1014,6 +1057,14 @@ def run_economic_trial(
                             pacer.complete(number)
                         latencies.append((time.perf_counter() - before) * 1000)
                         completed_decisions += 1
+                        if (
+                            operator_sample is not None
+                            and not manager._store._connection.in_transaction
+                        ):
+                            operator_sample.sample(
+                                "market", market_completed=len(latencies),
+                                decisions_completed=completed_decisions,
+                            )
                         if experimental_phase_progress and (number % 30 == 0):
                             require_idle_transaction(manager)
                             progress("matching_window_milestone")
@@ -1024,6 +1075,11 @@ def run_economic_trial(
                     formal_seconds = formal_finished - started
                     active_window = None
                     progress("terminal_finalize_started")
+                    if operator_sample is not None:
+                        operator_sample.sample(
+                            "finalizing", market_completed=len(latencies),
+                            decisions_completed=completed_decisions,
+                        )
                     advance_verified(manager, manifest.duration_ticks)
                     fingerprint, scores, evaluation_error, liquidation = _score(
                         manager, formal_tick_offset,
@@ -1070,6 +1126,8 @@ def run_economic_trial(
             _check_budget(root, construction_started, budget)
             seal_started = time.perf_counter()
             with profiler.measure("seal_and_independent_replay"):
+                if operator_sample is not None:
+                    operator_sample.sample("sealing")
                 compaction = None
                 replay_world = world
                 if experimental_terminal_copy_seal:
@@ -1124,6 +1182,8 @@ def run_economic_trial(
                              sealed_blocks=seal["new_blocks"])
                     compaction = None
                     if compact_terminal_storage:
+                        if operator_sample is not None:
+                            operator_sample.sample("compacting")
                         progress("compaction_started")
                         compaction = asdict(compact_completed_hybrid(
                             db, RUN_ID, expected_head=head,
@@ -1132,6 +1192,8 @@ def run_economic_trial(
                         progress(
                             "compaction_finished", fully_reclaimed=compaction["fully_reclaimed"],
                         )
+                    if operator_sample is not None:
+                        operator_sample.sample("verifying")
                     progress("independent_replay_started")
                     if isinstance(world, NetworkWorld):
                         replay_sha, replay_world = verify_network_ledger(
@@ -1266,6 +1328,8 @@ def run_economic_trial(
             report["market_windows"] = len(latencies)
             report["market_quote_tape_sha256"] = quote_digest.hexdigest()
         if isinstance(decide, HTTPDecisionBridge):
+            if operator_sample is not None:
+                operator_sample.sample("awaiting_terminal_ack")
             # Market completion and independent retained replay are verified;
             # keep the listener open for negotiated terminal acknowledgement.
             terminal_started = time.perf_counter()
@@ -1283,8 +1347,12 @@ def run_economic_trial(
             _check_budget(root, construction_started, budget)
             report["wall_seconds"] = time.perf_counter() - construction_started
         _write_private(root / "report.json", report)
+        if operator_sample is not None:
+            operator_sample.sample("report_written")
         return report
     except BaseException as exc:
+        if operator_sample is not None:
+            operator_sample.sample("failed")
         failure = {
             "status": "failed", "error_type": type(exc).__name__,
             "completed_windows": completed_decisions if intraday else len(latencies),
@@ -1642,6 +1710,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             experimental_verified_count_fusion=args.experimental_verified_count_fusion,
             experimental_phase_progress=args.experimental_phase_progress,
             experimental_terminal_copy_seal=args.experimental_terminal_copy_seal,
+            operator_progress=os.environ.get(PROGRESS_ENV) == "1",
             checkpoint_layout=(EQUITY_HISTORY_CHECKPOINT_COMPRESSION
                                if args.experimental_equity_checkpoints
                                else RESERVATION_HISTORY_CHECKPOINT_COMPRESSION),

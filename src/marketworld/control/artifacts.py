@@ -76,6 +76,8 @@ def _economic_private(root: Path, path: Path) -> bool:
         root / "world" / "private-network-ledger.jsonl",
         root / "world" / "phase-progress.json",
         root / "world" / "phase-progress.tmp",
+        root / "world" / "economic-progress.json",
+        root / "world" / "economic-progress.tmp",
     }
 
 
@@ -242,6 +244,8 @@ class ArtifactManager:
                 (workspace / "world" / "private-network-ledger.jsonl").resolve(),
                 (workspace / "world" / "phase-progress.json").resolve(),
                 (workspace / "world" / "phase-progress.tmp").resolve(),
+                (workspace / "world" / "economic-progress.json").resolve(),
+                (workspace / "world" / "economic-progress.tmp").resolve(),
             }
         ):
             raise ArtifactNotFound("operator-private evidence is not an artifact")

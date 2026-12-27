@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from marketworld.control.api import control_app
 from marketworld.control.artifacts import ArtifactManager, ArtifactNotFound
 from marketworld.control.cli import _worker_spec
+from marketworld.control.economic_series import economic_series
 from marketworld.control.economics import SESSION_NAME
 from marketworld.control.registry import RunRegistry, RunState
 from marketworld.control.worker import Supervisor
@@ -110,6 +111,10 @@ def test_economic_control_dispatch_and_replay_actual_worker(tmp_path: Path) -> N
             raw_report = report_path.read_bytes()
             report = json.loads(raw_report)
             assert report["background_group_traders"] == 64
+            series = economic_series(registry, run, "F01", "prehistory-traded")
+            assert series.verification == "report-digest-matched"
+            assert series.available_points == 120 and series.bars[-1].day == -1
+            assert economic_series(registry, run, "F01", "intraday-quotes").status == "unsupported"
             report["background_group_traders"] = 16
             report_path.write_text(json.dumps(report), encoding="utf-8")
             try:

@@ -295,6 +295,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/control/runs/{run_id}/economic-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read sampled actual committed economic progress */
+        get: operations["get_economic_progress_control_runs__run_id__economic_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/{run_id}/economic-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read bounded actual public historical bars or intraday quote series */
+        get: operations["get_economic_series_control_runs__run_id__economic_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/control/runs/{run_id}/economic-session": {
         parameters: {
             query?: never;
@@ -621,6 +655,78 @@ export interface components {
             worker_reported_counts: {
                 [key: string]: number;
             };
+        };
+        /**
+         * EconomicProgressView
+         * @description Safe typed operator view; registry lifecycle is always authoritative.
+         */
+        EconomicProgressView: {
+            /** Decisions Completed */
+            decisions_completed?: number | null;
+            /** Decisions Planned */
+            decisions_planned?: number | null;
+            /** Elapsed Ms */
+            elapsed_ms?: number | null;
+            /** History Completed */
+            history_completed?: number | null;
+            /** History Planned */
+            history_planned?: number | null;
+            /** Market Completed */
+            market_completed?: number | null;
+            /** Market Planned */
+            market_planned?: number | null;
+            /** Phase */
+            phase?: ("initializing" | "history" | "preparing" | "waiting_for_entrant" | "market" | "finalizing" | "sealing" | "compacting" | "verifying" | "awaiting_terminal_ack" | "report_written" | "failed") | null;
+            /** Run Id */
+            run_id: string;
+            /** Sample Seq */
+            sample_seq?: number | null;
+            /**
+             * Stale
+             * @default true
+             */
+            stale: boolean;
+            state: components["schemas"]["RunState"];
+        };
+        /** EconomicSeriesView */
+        EconomicSeriesView: {
+            /** Available Points */
+            available_points: number;
+            /** Bars */
+            bars: components["schemas"]["TradedHistoryBar"][];
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "prehistory-traded" | "intraday-quotes";
+            /** Has More */
+            has_more: boolean;
+            /**
+             * History Mode
+             * @enum {string}
+             */
+            history_mode: "reference" | "traded-v1" | "continuous-v1";
+            /** Next Cursor */
+            next_cursor: number;
+            /** Planned Points */
+            planned_points: number;
+            /** Quotes */
+            quotes: components["schemas"]["QuoteSeriesPoint"][];
+            /** Run Id */
+            run_id: string;
+            run_state: components["schemas"]["RunState"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not-ready" | "unsupported" | "available";
+            /** Symbol */
+            symbol: string;
+            /**
+             * Verification
+             * @enum {string}
+             */
+            verification: "unverified" | "report-digest-matched";
         };
         /**
          * EconomicSessionView
@@ -1171,6 +1277,14 @@ export interface components {
             /** Wins B */
             wins_b: number;
         };
+        /** QuoteSeriesPoint */
+        QuoteSeriesPoint: {
+            /** Logical Tick */
+            logical_tick: number;
+            /** Market Window */
+            market_window: number;
+            quote: components["schemas"]["LiveQuote"];
+        };
         /**
          * ResourceSample
          * @description One point-in-time measurement of a worker process.
@@ -1346,6 +1460,25 @@ export interface components {
             run_id: string;
             /** State Fingerprint */
             state_fingerprint: string;
+        };
+        /** TradedHistoryBar */
+        TradedHistoryBar: {
+            /** Close Ticks */
+            close_ticks: number | null;
+            /** Day */
+            day: number;
+            /** High Ticks */
+            high_ticks: number | null;
+            /** Low Ticks */
+            low_ticks: number | null;
+            /** Open Ticks */
+            open_ticks: number | null;
+            /** Symbol */
+            symbol: string;
+            /** Trade Count */
+            trade_count: number;
+            /** Volume */
+            volume: number;
         };
         /**
          * TransitionRequest
@@ -1958,6 +2091,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EconomicMatrixProgress"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_economic_progress_control_runs__run_id__economic_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EconomicProgressView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_economic_series_control_runs__run_id__economic_series_get: {
+        parameters: {
+            query: {
+                symbol: string;
+                basis: "prehistory-traded" | "intraday-quotes";
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EconomicSeriesView"];
                 };
             };
             /** @description Validation Error */

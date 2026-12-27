@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from marketworld.control.artifacts import ArtifactError, ArtifactManager
+from marketworld.control.economic_progress import PROGRESS_ENV
 from marketworld.control.registry import InvalidRequest, RunRecord, RunRegistry, RunState
 from marketworld.control.resources import ResourceLimits
 from marketworld.control.worker import WorkerSpec
@@ -270,7 +271,8 @@ def economic_worker_spec(record: RunRecord) -> WorkerSpec:
         args += ["--http-entrant-session", SESSION_NAME,
                  "--http-ready-timeout", str(settings.http_ready_timeout_seconds)]
     return WorkerSpec(
-        command=tuple(args), timeout_seconds=budget.wall_seconds + 30,
+        command=tuple(args), environment={PROGRESS_ENV: "1"},
+        timeout_seconds=budget.wall_seconds + 30,
         limits=ResourceLimits(rss_bytes=budget.rss_bytes, workspace_bytes=budget.workspace_bytes),
     )
 

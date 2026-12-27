@@ -719,6 +719,258 @@
         "title": "EconomicMatrixProgress",
         "type": "object"
       },
+      "EconomicProgressView": {
+        "additionalProperties": false,
+        "description": "Safe typed operator view; registry lifecycle is always authoritative.",
+        "properties": {
+          "decisions_completed": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions Completed"
+          },
+          "decisions_planned": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions Planned"
+          },
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Ms"
+          },
+          "history_completed": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Completed"
+          },
+          "history_planned": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Planned"
+          },
+          "market_completed": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Completed"
+          },
+          "market_planned": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Planned"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "enum": [
+                  "initializing",
+                  "history",
+                  "preparing",
+                  "waiting_for_entrant",
+                  "market",
+                  "finalizing",
+                  "sealing",
+                  "compacting",
+                  "verifying",
+                  "awaiting_terminal_ack",
+                  "report_written",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sample_seq": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9.223372036854776e+18,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Seq"
+          },
+          "stale": {
+            "default": true,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          }
+        },
+        "required": [
+          "run_id",
+          "state"
+        ],
+        "title": "EconomicProgressView",
+        "type": "object"
+      },
+      "EconomicSeriesView": {
+        "additionalProperties": false,
+        "properties": {
+          "available_points": {
+            "title": "Available Points",
+            "type": "integer"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/TradedHistoryBar"
+            },
+            "maxItems": 128,
+            "title": "Bars",
+            "type": "array"
+          },
+          "basis": {
+            "enum": [
+              "prehistory-traded",
+              "intraday-quotes"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "history_mode": {
+            "enum": [
+              "reference",
+              "traded-v1",
+              "continuous-v1"
+            ],
+            "title": "History Mode",
+            "type": "string"
+          },
+          "next_cursor": {
+            "title": "Next Cursor",
+            "type": "integer"
+          },
+          "planned_points": {
+            "title": "Planned Points",
+            "type": "integer"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteSeriesPoint"
+            },
+            "maxItems": 128,
+            "title": "Quotes",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "status": {
+            "enum": [
+              "not-ready",
+              "unsupported",
+              "available"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "verification": {
+            "enum": [
+              "unverified",
+              "report-digest-matched"
+            ],
+            "title": "Verification",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_state",
+          "symbol",
+          "basis",
+          "status",
+          "history_mode",
+          "planned_points",
+          "available_points",
+          "next_cursor",
+          "has_more",
+          "verification",
+          "bars",
+          "quotes"
+        ],
+        "title": "EconomicSeriesView",
+        "type": "object"
+      },
       "EconomicSessionView": {
         "description": "Scoped authenticated participant handoff; no operator credential.",
         "properties": {
@@ -2253,6 +2505,33 @@
         "title": "PairedComparison",
         "type": "object"
       },
+      "QuoteSeriesPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "logical_tick": {
+            "maximum": 840.0,
+            "minimum": 1.0,
+            "title": "Logical Tick",
+            "type": "integer"
+          },
+          "market_window": {
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Market Window",
+            "type": "integer"
+          },
+          "quote": {
+            "$ref": "#/components/schemas/LiveQuote"
+          }
+        },
+        "required": [
+          "market_window",
+          "logical_tick",
+          "quote"
+        ],
+        "title": "QuoteSeriesPoint",
+        "type": "object"
+      },
       "ResourceSample": {
         "description": "One point-in-time measurement of a worker process.",
         "properties": {
@@ -2799,6 +3078,97 @@
           "participants"
         ],
         "title": "TerminalRunEvaluation",
+        "type": "object"
+      },
+      "TradedHistoryBar": {
+        "additionalProperties": false,
+        "properties": {
+          "close_ticks": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Ticks"
+          },
+          "day": {
+            "maximum": -1.0,
+            "minimum": -120.0,
+            "title": "Day",
+            "type": "integer"
+          },
+          "high_ticks": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High Ticks"
+          },
+          "low_ticks": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Ticks"
+          },
+          "open_ticks": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Ticks"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trade_count": {
+            "exclusiveMaximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Trade Count",
+            "type": "integer"
+          },
+          "volume": {
+            "exclusiveMaximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Volume",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "symbol",
+          "open_ticks",
+          "high_ticks",
+          "low_ticks",
+          "close_ticks",
+          "volume",
+          "trade_count"
+        ],
+        "title": "TradedHistoryBar",
         "type": "object"
       },
       "TransitionRequest": {
@@ -3774,6 +4144,148 @@
           }
         ],
         "summary": "Inspect reported matrix coverage without replaying the live database",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-progress": {
+      "get": {
+        "operationId": "get_economic_progress_control_runs__run_id__economic_progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicProgressView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read sampled actual committed economic progress",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-series": {
+      "get": {
+        "operationId": "get_economic_series_control_runs__run_id__economic_series_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "maxLength": 4,
+              "minLength": 3,
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "basis",
+            "required": true,
+            "schema": {
+              "enum": [
+                "prehistory-traded",
+                "intraday-quotes"
+              ],
+              "title": "Basis",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 720,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 128,
+              "maximum": 128,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicSeriesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read bounded actual public historical bars or intraday quote series",
         "tags": [
           "control"
         ]

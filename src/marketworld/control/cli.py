@@ -342,6 +342,7 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
             raise ControlError("set MARKETWORLD_CONTROL_TOKEN to 16+ printable non-space ASCII")
         if not 1 <= arguments.port <= 65535:
             raise ControlError("port must be in 1..65535")
+        print(f"MarketWorld terminal: http://127.0.0.1:{arguments.port}/terminal", flush=True)
         if arguments.supervise:
             # One scheduling owner per root. The separate CLI supervisor uses
             # the same lock; plain read/control-only servers do not dispatch.

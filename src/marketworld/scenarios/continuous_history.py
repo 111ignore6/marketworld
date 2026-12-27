@@ -234,6 +234,7 @@ def execute_continuous_history(
     maker_policy: MakerPolicy, group_traders: int,
     sentiment: PublicSentiment, industries: Mapping[str, str], enable_public_sentiment: bool,
     check_budget: Callable[[], None],
+    on_committed_session: Callable[[int], None] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run 120 actual historical sessions on the already-open formal exchange."""
     if (
@@ -267,6 +268,8 @@ def execute_continuous_history(
         )
         for key, value in asdict(result).items():
             counts[key] += value
+        if on_committed_session is not None and not store._connection.in_transaction:
+            on_committed_session(tick)
     check_budget()
     initial = next(p.cash_minor for p in manifest.participants if p.participant_id == entrant_id)
     _boundary_entrant(run, entrant_id, initial)

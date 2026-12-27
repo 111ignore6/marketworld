@@ -42,6 +42,8 @@ from marketworld.control.economic_matrix import (
     evaluate_economic_matrix,
     register_economic_matrix,
 )
+from marketworld.control.economic_progress import EconomicProgressView, economic_progress
+from marketworld.control.economic_series import EconomicSeriesView, SeriesBasis, economic_series
 from marketworld.control.economics import (
     EconomicEvaluationView,
     EconomicSessionView,
@@ -379,6 +381,34 @@ def build_control_router(
             raise _translate(exc) from exc
 
     @router.get(
+        "/{run_id}/economic-progress", response_model=EconomicProgressView,
+        summary="Read sampled actual committed economic progress",
+    )
+    def get_economic_progress(run_id: str, response: Response) -> EconomicProgressView:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return economic_progress(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/economic-series", response_model=EconomicSeriesView,
+        summary="Read bounded actual public historical bars or intraday quote series",
+    )
+    def get_economic_series(
+        run_id: str, response: Response,
+        symbol: Annotated[str, Query(min_length=3, max_length=4)],
+        basis: SeriesBasis,
+        after: Annotated[int, Query(ge=0, le=720)] = 0,
+        limit: Annotated[int, Query(ge=1, le=128)] = 128,
+    ) -> EconomicSeriesView:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return economic_series(registry, run_id, symbol, basis, after, limit)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
         "/{run_id}/economic-evaluation", response_model=EconomicEvaluationView,
         response_model_exclude_unset=True,
         summary="Independently verify formal economic score",
@@ -611,5 +641,41 @@ def control_app(
         return HostHealth(
             scheduler=scheduler, active_runs=len(supervisor.active_run_ids) if supervisor else 0,
         )
+
+    terminal_root = Path(__file__).resolve().parent / "terminal"
+    terminal_assets = {
+        "index.html": "text/html",
+        "terminal.css": "text/css",
+        "terminal.js": "text/javascript",
+    }
+    terminal_headers = {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": (
+            "default-src 'none'; script-src 'self'; style-src 'self'; "
+            "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
+            "frame-ancestors 'none'; form-action 'self'"
+        ),
+    }
+
+    def terminal_file(name: str) -> FileResponse:
+        # This UI contains no credentials or run data. Only the fixed built-in
+        # assets are public; every actual operator request remains bearer-guarded.
+        if name not in terminal_assets:
+            raise HTTPException(status_code=404, detail="terminal asset not found")
+        path = terminal_root / name
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="terminal asset not installed")
+        return FileResponse(path, media_type=terminal_assets[name], headers=terminal_headers)
+
+    @app.get("/terminal", include_in_schema=False)
+    @app.get("/terminal/", include_in_schema=False)
+    def terminal() -> FileResponse:
+        return terminal_file("index.html")
+
+    @app.get("/terminal/{asset}", include_in_schema=False)
+    def terminal_asset(asset: str) -> FileResponse:
+        return terminal_file(asset)
 
     return app

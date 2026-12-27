@@ -144,6 +144,8 @@ for offline frontend type generation; regenerate it on route changes.
 | `GET /{id}/events` | Read bounded registry events |
 | `GET /{id}/economic-session` | Active scoped no-store participant handoff, not operator token |
 | `GET /{id}/economic-market` | Optional intraday latest public quote cohort; bounded cursor, no-store |
+| `GET /{id}/economic-progress` | Actual committed history, market and decision counts; sampled, no-store |
+| `GET /{id}/economic-series` | Actual public prehistory bars or paged intraday quote samples; no-store |
 | `POST /{id}/actions` | Guarded lifecycle action; economic pause/resume deliberately rejected |
 | `GET /{id}/economic-evaluation` | Read independently replayed formal-only result; only terminal completed runs |
 | `GET /{id}/batch-status`, `/batch-evaluation` | Batch progress and verified independent completed scores |
@@ -159,6 +161,23 @@ independently verified economic metrics. The optional live intraday market feed 
 five-second tape mode; its separate real-hour acceptance is not implied
 by the fast-forward standard scope. Do not expose private plan paths, tokens, or operator
 credentials to browser participants.
+
+The paged series accepts `symbol`, explicit `basis=prehistory-traded|intraday-quotes`,
+`after` ordinal cursor (0 starts), and `limit` (1–128). The 120 predecessor
+sessions expose actual nullable OHLCV; reference history is deliberately
+unsupported. Intraday is an actual pre-entrant sampled quote series, not
+period candles: OHLC and volume in each quote are run-lifetime counters,
+and a null last-trade tick means no observed trade. Ordinary unpaced mode
+has no formal quote tape. Follow `next_cursor` for catch-up; stop when
+`has_more` is false. A terminal `report-digest-matched` result means the
+returned artifact matches the reported digest, not a separate independent
+financial score. Missing/unavailable data is never fabricated.
+
+The [progress contract](economic-progress-v1.md) is typed-worker-only sampled
+diagnostics. Registry state remains authoritative. Null counts indicate no
+admitted sample; do not impute values. A completed matching schedule or
+`report_written` is not an independent score, and stale samples must be shown
+as stale rather than live.
 
 ## 6. Not implemented
 

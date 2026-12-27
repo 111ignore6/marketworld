@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from marketworld.control.api import control_app
 from marketworld.control.artifacts import ArtifactManager
 from marketworld.control.cli import _worker_spec
+from marketworld.control.economic_series import economic_series
 from marketworld.control.registry import RunRegistry, RunState
 from marketworld.control.worker import Supervisor
 
@@ -178,6 +179,16 @@ def test_real_worker_live_market_poll_and_cancel(tmp_path: Path):
                     time.sleep(0.1)
                 assert observed[2][0] - observed[0][0] > 9
                 assert observed[2][1]["market_revision"] > observed[0][1]["market_revision"]
+                series = economic_series(registry, run, "F01", "intraday-quotes", limit=2)
+                assert [point.market_window for point in series.quotes] == [1, 2]
+                assert series.quotes[0].quote.model_dump() == observed[0][1]["quotes"][0]
+                assert series.has_more and series.next_cursor == 2
+                next_page = economic_series(registry, run, "F01", "intraday-quotes", after=2)
+                assert next_page.quotes[0].market_window == 3
+                assert next_page.verification == "unverified"
+                bars = economic_series(registry, run, "F01", "prehistory-traded")
+                assert bars.available_points == 120 and len(bars.bars) == 120
+                assert any(bar.trade_count > 0 for bar in bars.bars)
             finally:
                 if not registry.get(run).terminal:
                     client.post(f"/control/runs/{run}/actions", headers=AUTH,

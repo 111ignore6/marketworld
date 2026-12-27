@@ -95,10 +95,17 @@ def test_full_intraday_matching_and_external_quote_http_on_simulated_clock(
             budget=TrialBudget(wall_seconds=4500), public_information_http=True,
             public_statements_http=True, history_mode="continuous-v1",
             maker_policy="inventory-v1", liquidity_profile="notional-v1",
-            range_codec="zstd-9",
+            range_codec="zstd-9", operator_progress=True,
         )
     assert report["recovery_verified"]
     assert report["decision_windows"] == 180 and report["market_windows"] == 720
+    from marketworld.control.economic_progress import PROGRESS_NAME, EconomicProgressSnapshot
+
+    progress = EconomicProgressSnapshot.model_validate_json((root / PROGRESS_NAME).read_bytes())
+    assert progress.phase == "report_written"
+    assert progress.history_completed == progress.history_planned == 120
+    assert progress.market_completed == progress.market_planned == 720
+    assert progress.decisions_completed == progress.decisions_planned == 180
     assert report["background_submitted"] > 0
     assert report["entrant_actions"] > 0 and report["entrant_fills_on_actions"] > 0
     tape = (root / "public-market-tape.jsonl").read_bytes()

@@ -112,6 +112,7 @@ def build_traded_history(
     check_budget: Callable[[], None], compact: bool,
     liquidity_profile: LiquidityProfile = "legacy",
     listed_shares: Mapping[str, int],
+    on_committed_session: Callable[[int], None] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     days = [view.day for view in history]
     if days != list(range(-120, 0)) or any(view.window != 0 for view in history):
@@ -150,6 +151,9 @@ def build_traded_history(
             )
             fills += result.fills_on_actions
             actions += result.submitted + result.cancelled
+            if (on_committed_session is not None and manager._store is not None
+                    and not manager._store._connection.in_transaction):
+                on_committed_session(number)
         manager.advance_run(HISTORY_RUN, manifest.duration_ticks)
         fingerprint = stream_state_fingerprint(manager.get_run(HISTORY_RUN))
         try:
