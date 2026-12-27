@@ -13,9 +13,12 @@ from threading import RLock
 from typing import Any, Literal
 
 from marketworld.scenarios.economic_world import INDUSTRIES, PublicWindow
+from marketworld.scenarios.financial_statements import PublicFinancialStatement
 
-RecordKind = Literal["company", "disclosure", "news", "reference", "index", "macro", "traded-bar"]
-KINDS = ("company", "disclosure", "news", "reference", "index", "macro", "traded-bar")
+RecordKind = Literal[
+    "company", "disclosure", "news", "reference", "index", "macro", "traded-bar", "statement",
+]
+KINDS = ("company", "disclosure", "news", "reference", "index", "macro", "traded-bar", "statement")
 MAX_PAGE = 128
 MAX_RECORDS = 100_000
 
@@ -69,6 +72,7 @@ class PublicInformationCatalog:
 
     def release(
         self, public: PublicWindow, *, traded_bars: Sequence[TradedBar] = (),
+        statements: Sequence[PublicFinancialStatement] = (),
     ) -> int:
         """Publish only a single next released window, atomically.
 
@@ -150,6 +154,18 @@ class PublicInformationCatalog:
                     "book_equity_minor": d.book_equity_minor, "income_minor": d.income_minor,
                     "revenue_minor": d.revenue_minor, "reference_ticks": d.reference_ticks,
                 }, symbol=d.symbol)
+            if statements:
+                by_disclosure = {(d.symbol, d.effective_day): d for d in public.disclosures}
+                if (
+                    len(statements) != len(by_disclosure)
+                    or any(type(s) is not PublicFinancialStatement for s in statements)
+                    or {(s.symbol, s.effective_day) for s in statements} != set(by_disclosure)
+                ):
+                    raise ValueError("statements must match current disclosure cohort")
+                for statement in sorted(statements, key=lambda s: (s.symbol, s.effective_day)):
+                    disclosure = by_disclosure[(statement.symbol, statement.effective_day)]
+                    statement.validate_for(disclosure)
+                    add("statement", statement.public_data(), symbol=statement.symbol)
             news = self._news.copy()
             corrected = self._corrected.copy()
             if len(public.news) > 16:

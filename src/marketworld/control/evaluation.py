@@ -74,6 +74,8 @@ def _completed_market(
 
 def evaluate_run(registry: RunRegistry, run_id: str) -> RunEvaluation:
     """Existing equity-curve contract; score availability rules unchanged."""
+    if registry.get(run_id).config.get("kind") == "economic-v1":
+        raise EvaluationUnavailable("use economic-evaluation for formal-only economic scoring")
     with _completed_market(registry, run_id) as (record, store, run):
         market_id = run.config.run_id
         metrics = {
@@ -94,6 +96,8 @@ def evaluate_run(registry: RunRegistry, run_id: str) -> RunEvaluation:
 
 def evaluate_terminal_run(registry: RunRegistry, run_id: str) -> TerminalRunEvaluation:
     """Score terminal depth independently, even when equity return is undefined."""
+    if registry.get(run_id).config.get("kind") == "economic-v1":
+        raise EvaluationUnavailable("use economic-evaluation for typed economic scoring")
     with _completed_market(registry, run_id) as (record, store, run):
         market_id = run.config.run_id
         participants = {

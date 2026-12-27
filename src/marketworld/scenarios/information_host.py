@@ -5,13 +5,19 @@ from __future__ import annotations
 import socket
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from hashlib import sha256
 from secrets import token_urlsafe
 from typing import Any
 
 import uvicorn
 
 from marketworld.scenarios.economic_world import PublicWindow
+from marketworld.scenarios.financial_statements import (
+    STATEMENT_VERSION,
+    PublicFinancialStatement,
+    statement_release_bytes,
+)
 from marketworld.scenarios.information_api import create_information_app
 from marketworld.scenarios.public_catalog import (
     PublicCompany,
@@ -27,6 +33,9 @@ class InformationHost:
         self, profiles: Sequence[PublicCompany], history: Sequence[PublicWindow],
         traded_bars: Sequence[Mapping[str, Any]] | None = None,
         *, continuous_history: bool = False,
+        statement_provider: (
+            Callable[[PublicWindow], Sequence[PublicFinancialStatement]] | None
+        ) = None,
     ) -> None:
         self.catalog = PublicInformationCatalog(profiles, continuous_history=continuous_history)
         self.token = token_urlsafe(32)
@@ -36,8 +45,20 @@ class InformationHost:
             bars.setdefault(bar.day, []).append(bar)
         self._published = 0
         self._head = 0
+        self._statement_provider = statement_provider
+        self._statement_count = 0
+        self._statement_digest = sha256()
+        self._last_statement_sha256: str | None = None
         for public in history:
-            self._head = self.catalog.release(public, traded_bars=bars.pop(public.day, ()))
+            statements = () if statement_provider is None else statement_provider(public)
+            self._head = self.catalog.release(
+                public, traded_bars=bars.pop(public.day, ()), statements=statements,
+            )
+            self._statement_count += len(statements)
+            if statement_provider is not None:
+                payload = statement_release_bytes(public, statements)
+                self._statement_digest.update(payload)
+                self._last_statement_sha256 = sha256(payload).hexdigest()
             self._published += 1
         if bars:
             raise ValueError("unreleased predecessor bars")
@@ -95,13 +116,29 @@ class InformationHost:
     def release(self, public: PublicWindow) -> dict[str, Any]:
         if self.url is None or not self._server.started:
             raise RuntimeError("information service is not active")
-        self._head = self.catalog.release(public)
+        provider = self._statement_provider
+        statements = () if provider is None else provider(public)
+        self._head = self.catalog.release(public, statements=statements)
+        self._statement_count += len(statements)
         self._published += 1
-        return {
+        metadata: dict[str, Any] = {
             "url": self.url, "observation_token": self.token,
             "through": self._head,
         }
+        if provider is not None:
+            metadata["financial_statement_version"] = STATEMENT_VERSION
+            payload = statement_release_bytes(public, statements)
+            self._statement_digest.update(payload)
+            self._last_statement_sha256 = sha256(payload).hexdigest()
+            metadata["financial_statement_release_sha256"] = self._last_statement_sha256
+        return metadata
 
-    def public_summary(self) -> dict[str, int]:
+    def public_summary(self) -> dict[str, int | str]:
         # Never retain the token or port in a report.
-        return {"published_windows": self._published, "published_records": self._head}
+        result: dict[str, int | str] = {
+            "published_windows": self._published, "published_records": self._head,
+        }
+        if self._statement_provider is not None:
+            result["published_financial_statements"] = self._statement_count
+            result["financial_statement_release_sha256"] = self._statement_digest.hexdigest()
+        return result

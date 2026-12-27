@@ -35,6 +35,12 @@ from marketworld.control.batches import (
     evaluate_batch,
     register_batch,
 )
+from marketworld.control.economics import (
+    EconomicSettings,
+    economic_session,
+    evaluate_economic,
+    register_economic,
+)
 from marketworld.control.evaluation import (
     EvaluationUnavailable,
     RunEvaluation,
@@ -94,6 +100,13 @@ class CreateBatchRequest(BaseModel):
     request_id: str = Field(min_length=1, max_length=128)
     plan_path: str = Field(min_length=1, max_length=4096)
     label: str | None = Field(default=None, max_length=200)
+
+
+class CreateEconomicRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    request_id: str = Field(min_length=1, max_length=128)
+    label: str | None = Field(default=None, max_length=200)
+    settings: EconomicSettings
 
 
 class TransitionRequest(BaseModel):
@@ -254,6 +267,42 @@ def build_control_router(
         if already_known:
             response.status_code = status.HTTP_200_OK
         return RunView.from_record(record)
+
+    @router.post(
+        "/economic", response_model=RunView, status_code=status.HTTP_201_CREATED,
+        summary="Register a typed economic experiment without a command string",
+    )
+    def create_economic(payload: CreateEconomicRequest, response: Response) -> RunView:
+        already_known = registry.get_by_request(payload.request_id) is not None
+        try:
+            record = register_economic(
+                registry, request_id=payload.request_id, label=payload.label,
+                settings=payload.settings,
+            )
+        except ControlError as exc:
+            raise _translate(exc) from exc
+        if already_known:
+            response.status_code = status.HTTP_200_OK
+        return RunView.from_record(record)
+
+    @router.get(
+        "/{run_id}/economic-session", summary="Read an active private loopback entrant handoff",
+    )
+    def get_economic_session(run_id: str, response: Response) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return economic_session(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/economic-evaluation", summary="Independently verify formal economic score",
+    )
+    def get_economic_evaluation(run_id: str) -> dict[str, Any]:
+        try:
+            return evaluate_economic(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
 
     @router.get("", response_model=list[RunView], summary="List runs, newest first")
     def list_runs(

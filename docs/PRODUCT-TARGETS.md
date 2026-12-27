@@ -182,7 +182,15 @@ remains null until every required scenario/seed pair is defined). The
 [public information catalog](public-information-catalog-v1.md) now supports
 authenticated causal read-only queries over a trial-hosted loopback service,
 and [explicit timing modes](economic-timing-v1.md) preserve fixed monotonic
-boundaries and fail closed on late external decisions. Short real pacing
-and actual budgeted trials passed; full 360-second/3600-second paced acceptance,
-remote HTTP trading and end-to-end timed competition remain open.
-An operational local backend is not a formal benchmark release.
+boundaries and fail closed on late external decisions. The full [360-second
+Windows accelerated schedule](economic-paced-windows-2026-12-27.json) passed
+all 180 original-scale windows with maximum 15 ms start lag and independent
+recovery. The [direct local HTTP entrant](economic-http-entrant-v1.md) and
+continuous history have passed a real Phase 4 CLI test, and the
+[typed operator control](economic-control-v1.md) can supervise and reverify
+formal-only scores without an arbitrary command. Public detailed
+[financial statements](public-financial-statements-v1.md) reconcile exact
+modeled values at the original release dates, not fabricated accounting fields.
+Full 3600-second paced acceptance, continuous HTTP at original Windows scale,
+full multi-seed/multi-scenario comparison and end-to-end real model competition
+remain open. An operational local backend is not a formal benchmark release.

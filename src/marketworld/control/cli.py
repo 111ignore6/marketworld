@@ -27,6 +27,7 @@ from marketworld.control.batches import (
     evaluate_batch,
     register_batch,
 )
+from marketworld.control.economics import ECONOMIC_KIND, economic_worker_spec
 from marketworld.control.isolation import IsolationError, WorkspaceLock, free_bytes
 from marketworld.control.registry import (
     ACTIONS,
@@ -91,6 +92,8 @@ def _worker_spec(command: str | None) -> Callable[[RunRecord], WorkerSpec]:
     def spec_for(record: RunRecord) -> WorkerSpec:
         if record.config.get("kind") == BATCH_KIND:
             return batch_worker_spec(record)
+        if record.config.get("kind") == ECONOMIC_KIND:
+            return economic_worker_spec(record)
         configured = record.config.get("command")
         if (
             isinstance(configured, list) and configured

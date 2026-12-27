@@ -8,7 +8,7 @@ import runpy
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -24,6 +24,9 @@ def main() -> None:
         str(Path(__file__).with_name("economic_baseline.py")),
     )["Baseline"]
     baseline = baseline_class(args.strategy, args.policy_seed)
+    verify_information = runpy.run_path(
+        str(Path(__file__).with_name("economic_information_probe.py")),
+    )["verify_information"]
     session = json.loads(args.session.read_text(encoding="utf-8"))
     base_url = session["url"]
     base = urlsplit(base_url)
@@ -55,20 +58,7 @@ def main() -> None:
         if request["round"] != completed + 1:
             raise RuntimeError("nonsequential HTTP decision request")
         if args.check_information:
-            info = request["public_information_http"]
-            info_url = urlsplit(info["url"])
-            if info_url.scheme != "http" or info_url.hostname != "127.0.0.1":
-                raise RuntimeError("information service is not loopback")
-            query = urlencode({"through": info["through"], "kind": "news", "limit": 16})
-            with urlopen(Request(
-                info["url"] + "?" + query,
-                headers={"Authorization": "Bearer " + info["observation_token"]},
-            ), timeout=2) as response:
-                page = json.load(response)
-            if page["snapshot_release"] != {
-                "day": request["world"]["day"], "window": request["world"]["window"],
-            }:
-                raise RuntimeError("wrong public information snapshot")
+            verify_information(request)
         decision = baseline.decide(request)
         payload = json.dumps(decision, allow_nan=False).encode()
         with urlopen(Request(

@@ -115,6 +115,7 @@ def test_actual_separate_http_entrant_continuous_market_and_information(tmp_path
                 maker_policy="inventory-v1", liquidity_profile="notional-v1",
                 range_codec="zstd-9", timing=TrialTiming("budgeted", 10),
                 public_information_http=True,
+                public_statements_http=True,
             )
         assert process.wait(timeout=5) == 0
     finally:
@@ -136,6 +137,7 @@ def test_actual_separate_http_entrant_continuous_market_and_information(tmp_path
     assert report["timing"]["transport"] == "http"
     assert report["timing"]["external_decision_enforced"]
     assert report["public_information_http"]["published_windows"] == 300
+    assert report["public_information_http"]["published_financial_statements"] > 0
     assert not (tmp_path / "world/prehistory.sqlite3").exists()
     retained = (tmp_path / "world/report.json").read_text()
     assert bridge.token not in retained and "http://127.0.0.1:" not in retained

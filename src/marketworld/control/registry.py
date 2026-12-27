@@ -375,6 +375,12 @@ class RunRegistry:
             row = db.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
             if row is None:
                 raise RunNotFound(f"unknown run: {run_id}")
+            if action in ("pause", "resume") and json.loads(row["config_json"]).get(
+                "kind"
+            ) == "economic-v1":
+                raise UnknownTransition(
+                    "economic transport deadlines cannot be paused or resumed; cancel instead"
+                )
             if request_id is not None:
                 prior = db.execute(
                     "SELECT kind, detail_json FROM run_events WHERE run_id = ?"

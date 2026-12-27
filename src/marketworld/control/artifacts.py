@@ -69,11 +69,14 @@ def _sha256_of(path: Path) -> tuple[int, str]:
     return size, digest.hexdigest()
 
 
-def _iter_regular_files(root: Path) -> Iterator[Path]:
+def _iter_regular_files(root: Path, *, economic: bool = False) -> Iterator[Path]:
     for path in sorted(root.rglob("*")):
         if path.is_symlink() or not path.is_file():
             continue
         if path.name == MANIFEST_NAME:
+            continue
+        if economic and path == root / "operator-session.private.json":
+            # Live scoped credential is a handoff, never an evidence artifact.
             continue
         yield path
 
@@ -106,7 +109,9 @@ class ArtifactManager:
                 sha256=digest,
             )
             for path, (size, digest) in (
-                (path, _sha256_of(path)) for path in _iter_regular_files(workspace)
+                (path, _sha256_of(path)) for path in _iter_regular_files(
+                    workspace, economic=record.config.get("kind") == "economic-v1",
+                )
             )
         ]
         manifest = {
@@ -163,7 +168,9 @@ class ArtifactManager:
             size, digest = _sha256_of(resolved)
             if size != entry["size"] or digest != entry["sha256"]:
                 problems.append(f"{name}: digest or size changed")
-        for path in _iter_regular_files(workspace):
+        for path in _iter_regular_files(
+            workspace, economic=record.config.get("kind") == "economic-v1",
+        ):
             name = str(path.relative_to(workspace)).replace(os.sep, "/")
             if name not in seen:
                 problems.append(f"{name}: not recorded in the manifest")
@@ -176,6 +183,10 @@ class ArtifactManager:
         record = ensure_run(self._registry, run_id)
         workspace = self._workspace(record)
         candidate = _ensure_within(workspace, workspace / name)
+        if record.config.get("kind") == "economic-v1" and candidate == (
+            workspace / "operator-session.private.json"
+        ).resolve():
+            raise ArtifactNotFound("active session credential is not an artifact")
         if not candidate.is_file():
             raise ArtifactNotFound(f"run {run_id} has no artifact named {name!r}")
         return candidate

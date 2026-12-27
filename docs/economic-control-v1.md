@@ -1,0 +1,53 @@
+# Typed economic operator control
+
+The existing authenticated control host can register and supervise a real
+economic trial without the frontend constructing an arbitrary command string.
+The typed endpoint `POST /control/runs/economic` accepts a request ID, optional
+label and a strict settings object. For example:
+
+```json
+{
+  "request_id": "engineering-window-01",
+  "label": "Continuous economic smoke",
+  "settings": {
+    "seed": 42,
+    "profile": "phase4",
+    "scenario": "information_noise",
+    "entrant": "http",
+    "history_mode": "continuous-v1",
+    "maker_policy": "inventory-v1",
+    "liquidity_profile": "notional-v1",
+    "public_information_http": true,
+    "public_statements_http": true
+  }
+}
+```
+
+The normal supervisor owns the worker, its private workspace and sampled
+resource limits. The operator receives the ordinary run ID, can inspect
+health/resources and cancel using the existing lifecycle routes. Typed
+economic runs reject pause/resume because pausing an externally timed
+participant could change a fixed decision deadline. Use a new run for a
+different timing or world configuration. The worker reports failure with no
+score if a committed limit or deadline is missed.
+
+For `entrant: "http"`, the operator fetches the active handoff from
+`GET /control/runs/{run_id}/economic-session`: a loopback URL and run-specific
+participant credential. It is not a trading administrator credential. The
+endpoint uses the control host's operator authentication and a no-store
+response; the private handoff file is excluded from ordinary artifact
+collection/download and the worker removes it on ordinary exit.
+
+`GET /control/runs/{run_id}/economic-evaluation` is the independently
+replayed result for a completed economic run. It checks operator settings,
+public projection, actual ledger action counts, continuous prehistory
+boundary and retained bars when applicable, formal-only equity metrics,
+terminal liquidation, and SHA-256 before/after read-only verification.
+If financial statements were enabled, their released projection is
+independently regenerated and checked. Worker-reported timing and storage
+are explicitly labeled and are not independently measured by this endpoint.
+The legacy generic equity evaluator rejects typed economic runs rather than
+silently including historical equity samples or misleading the frontend.
+
+This is local operator control, not a remote hosted competition gateway,
+multi-tenant sandbox, or a finalized frontend.

@@ -69,3 +69,42 @@ def test_actual_external_http_information_trial_recovers(tmp_path):
     assert report["public_information_http"]["published_records"] > 1000
     retained = (tmp_path / "world/report.json").read_text()
     assert "observation_token" not in retained and "http://127.0.0.1:" not in retained
+
+
+@pytest.mark.integration
+def test_opt_in_statements_visible_in_real_trial_without_changing_formal_score(tmp_path):
+    from marketworld.scenarios.economic_trial import cash_baseline
+    from marketworld.scenarios.financial_statements import STATEMENT_VERSION
+
+    world = WorldConfig(42, "supply_crisis", firms=5, background_traders=10)
+    seen = []
+
+    def decide(request):
+        meta = request["public_information_http"]
+        assert meta["financial_statement_version"] == STATEMENT_VERSION
+        day = request["world"]["day"]
+        if request["world"]["window"] == 0:
+            url = meta["url"] + f"?kind=statement&from_day={day}&to_day={day}"
+            headers = {"Authorization": "Bearer " + meta["observation_token"]}
+            with urlopen(Request(url, headers=headers), timeout=2) as response:
+                page = json.load(response)
+            assert len(page["records"]) == 5
+            assert all(r["data"]["effective_day"] == day - 2 for r in page["records"])
+            assert all(r["data"]["published_day"] == day for r in page["records"])
+            seen.append(day)
+        return cash_baseline(request)
+
+    with pytest.raises(ValueError, match="public information HTTP service"):
+        run_economic_trial(world, tmp_path / "invalid", cash_baseline, public_statements_http=True)
+    opted = run_economic_trial(
+        world, tmp_path / "statements", decide, public_information_http=True,
+        public_statements_http=True,
+    )
+    plain = run_economic_trial(world, tmp_path / "plain", cash_baseline)
+    assert seen == list(range(30))
+    assert opted["public_information_http"]["published_financial_statements"] == 740
+    for key in ("public_projection_sha256", "state_fingerprint", "independent_metrics",
+                "terminal_liquidation", "background_fills_on_actions"):
+        assert opted[key] == plain[key]
+    assert opted["recovery_verified"] and plain["recovery_verified"]
+    assert opted["background_fills_on_actions"] > 0

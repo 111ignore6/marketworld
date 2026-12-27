@@ -56,7 +56,8 @@ def main() -> None:
         argv += ["--strategy", "equal-weight", "--policy-seed", "123"]
     command = json.dumps(argv)
     information_flags = (
-        ["--public-info-http"] if args.entrant in ("information-probe", "http-equal-weight")
+        ["--public-info-http", "--public-statements-http"]
+        if args.entrant in ("information-probe", "http-equal-weight")
         else []
     )
     # Direct bundled module invocation gives JSON argv without CMD re-parsing.
@@ -134,6 +135,8 @@ def main() -> None:
     if args.entrant in ("information-probe", "http-equal-weight"):
         assert report["public_information_http"]["published_windows"] == 300
         assert report["public_information_http"]["published_records"] > 1000
+        assert report["public_information_http"]["published_financial_statements"] > 0
+        assert len(report["public_information_http"]["financial_statement_release_sha256"]) == 64
     if args.entrant == "http-equal-weight":
         assert report["timing"]["transport"] == "http"
         assert report["timing"]["mode"] == "budgeted"

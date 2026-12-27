@@ -55,6 +55,10 @@ from marketworld.scenarios.economic_world import (
     WorldConfig,
     generate_world,
 )
+from marketworld.scenarios.financial_statements import (
+    FinancialStatementProjector,
+    statement_release_bytes,
+)
 from marketworld.scenarios.http_decider import HTTPDecisionBridge, HTTPReadyTimeout
 from marketworld.scenarios.information_host import InformationHost
 from marketworld.scenarios.pacing import (
@@ -310,9 +314,12 @@ def run_economic_trial(
     range_codec: Literal["zstd-3", "zstd-5", "zstd-9", "zstd-19"] = "zstd-19",
     timing: TrialTiming = DEFAULT_TIMING,
     public_information_http: bool = False,
+    public_statements_http: bool = False,
     http_ready_timeout: float = 30.0,
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
+    if public_statements_http and not public_information_http:
+        raise ValueError("public statements require the public information HTTP service")
     if maker_policy not in ("legacy", "inventory-v1"):
         raise ValueError("invalid maker policy")
     if history_mode not in ("reference", "traded-v1", HISTORY_MODE):
@@ -484,6 +491,8 @@ def run_economic_trial(
                                  for firm in world.firms],
                                 world.history, traded_bars,
                                 continuous_history=bool(formal_tick_offset),
+                                statement_provider=(FinancialStatementProjector(world).release
+                                                    if public_statements_http else None),
                             ))
                     if isinstance(decide, HTTPDecisionBridge):
                         require_idle_transaction(manager)
@@ -643,6 +652,10 @@ def run_economic_trial(
                         }
                         if formal_tick_offset:
                             window_evidence["logical_tick"] = absolute_tick
+                        if public_statements_http:
+                            window_evidence["financial_statement_release_sha256"] = request[
+                                "public_information_http"
+                            ]["financial_statement_release_sha256"]
                         if timing.externally_budgeted:
                             window_evidence["decision_wall_seconds"] = decision_elapsed
                         if pacer is not None:
@@ -695,6 +708,21 @@ def run_economic_trial(
                 if formal_tick_offset:
                     assert history_report is not None
                     history_report["recovery_verified"] = True
+                if public_statements_http:
+                    assert information_host is not None
+                    verify_statements = FinancialStatementProjector(world)
+                    digest = sha256()
+                    count = 0
+                    for public in (*world.history, *world.trading):
+                        statements = verify_statements.release(public)
+                        count += len(statements)
+                        digest.update(statement_release_bytes(public, statements))
+                    summary = information_host.public_summary()
+                    if (
+                        summary["financial_statement_release_sha256"] != digest.hexdigest()
+                        or summary["published_financial_statements"] != count
+                    ):
+                        raise RuntimeError("independent financial statement projection differs")
             seal_replay_seconds = time.perf_counter() - seal_started
         _check_budget(root, construction_started, budget)
         resource_samples = profiler.report()
@@ -823,6 +851,8 @@ def main(argv: Sequence[str] | None = None) -> None:
                         default="reference")
     parser.add_argument("--public-info-http", action="store_true",
                         help="serve authenticated released public information on loopback")
+    parser.add_argument("--public-statements-http", action="store_true",
+                        help="opt in to detailed T+2 statements via --public-info-http")
     parser.add_argument("--liquidity-profile", choices=("legacy", "notional-v1"), default="legacy")
     parser.add_argument("--no-public-sentiment", action="store_true")
     parser.add_argument("--no-terminal-compaction", action="store_true",
@@ -870,6 +900,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             compact_terminal_storage=not args.no_terminal_compaction,
             range_codec=args.range_codec, timing=timing,
             public_information_http=args.public_info_http,
+            public_statements_http=args.public_statements_http,
             http_ready_timeout=args.http_ready_timeout,
         )
 
@@ -891,7 +922,15 @@ def main(argv: Sequence[str] | None = None) -> None:
                 }, stream, allow_nan=False)
                 stream.flush()
                 os.fsync(stream.fileno())
-            report = execute(bridge)
+            try:
+                report = execute(bridge)
+            finally:
+                # The handoff is run-scoped, never a durable result. If a hard
+                # stop prevents cleanup, the listener credential still expires.
+                try:
+                    session.unlink(missing_ok=True)
+                except OSError:
+                    pass
     elif args.entrant_command or timing.externally_budgeted:
         # The no-trade comparator also traverses real external deadlines in
         # timed modes; it does not receive an in-process timing exemption.

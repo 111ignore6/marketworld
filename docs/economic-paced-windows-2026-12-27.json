@@ -1,0 +1,65 @@
+{
+  "status": "completed_recovered",
+  "nominal_formal_seconds": 360,
+  "window_period_seconds": 2,
+  "decision_budget_seconds": 1,
+  "process_exit_code": 0,
+  "report": {
+    "status": "completed",
+    "companies": 20,
+    "background_traders": 100,
+    "decision_windows": 180,
+    "timing": {
+      "completed_decision_wall_seconds": 0.8244458000004329,
+      "decision_budget_seconds": 1.0,
+      "elapsed_since_formal_start_including_failure_cleanup": null,
+      "external_decision_enforced": true,
+      "formal_window_seconds": 359.99993329999995,
+      "mode": "paced-accelerated",
+      "preformal_setup_seconds": 0.3610087000000135,
+      "process_spawn_seconds": 0.0,
+      "schedule": {
+        "active_window": null,
+        "closing_lag_seconds": 0.0,
+        "completed_windows": 180,
+        "last_sampled_elapsed_seconds": 360.0,
+        "max_start_lag_seconds": 0.015,
+        "nominal_formal_seconds": 360.0,
+        "observed_formal_seconds": 360.0,
+        "period_seconds": 2.0,
+        "schedule_finished": true,
+        "scheduled_wait_seconds": 341.393,
+        "scheduled_windows": 180,
+        "wake_tolerance_seconds": 0.05
+      },
+      "seal_and_independent_replay_seconds": 11.889663999999982,
+      "terminal_finalize_seconds": 0.6557096999999885
+    },
+    "paced": true,
+    "public_information_http": {
+      "published_records": 11082,
+      "published_windows": 300
+    },
+    "storage_profile": {
+      "durable_submit_cancel_actions": 36467,
+      "retained_database_bytes": 2236416,
+      "retained_database_bytes_per_submit_cancel_action": 61.32711766802863,
+      "retained_workspace_before_report_bytes": 2355644,
+      "sampled_peak_rss_bytes": 82034688,
+      "sampled_peak_sqlite_sidecar_bytes": 11985280,
+      "sampled_peak_workspace_bytes": 25322300,
+      "sqlite_freelist_pages": 0,
+      "sqlite_nonfree_page_bytes": 2236416,
+      "sqlite_page_count": 546,
+      "sqlite_page_size_bytes": 4096,
+      "sqlite_reusable_page_bytes": 0
+    },
+    "recovery_verified": true,
+    "wall_seconds": 372.9081923,
+    "background_submitted": 21338,
+    "background_cancelled": 14950,
+    "entrant_actions": 179,
+    "entrant_accepted": 179,
+    "entrant_fills_on_actions": 179
+  }
+}
