@@ -54,6 +54,12 @@ jobs:
             if (Test-Path $path) { Copy-Item $path (Join-Path $out $name) }
           }
           if ($env:JOB_STATUS -ne 'success' -or !(Test-Path (Join-Path $out 'result.json'))) {
+            $world = Join-Path $env:RUNNER_TEMP 'native-paced-private-world'
+            $tree = git rev-parse 'HEAD^{tree}'
+            if (Test-Path $world) {
+              python tools/native_paced_qualification.py --source $env:EXACT_SOURCE --tree $tree --world $world --evidence $out --retain-failure
+              if ($LASTEXITCODE) { Write-Warning 'partial evidence retention failed' }
+            }
             @{status='incomplete-or-rejected';source=$env:EXACT_SOURCE;job_status=$env:JOB_STATUS;real_time_qualified=$false;score_eligible=$false;ranking_eligible=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $out 'job-failure.json')
             if (Test-Path (Join-Path $out 'result.json')) { Move-Item (Join-Path $out 'result.json') (Join-Path $out 'unqualified-result.json') }
           }

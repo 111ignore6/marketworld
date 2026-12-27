@@ -7,7 +7,7 @@ import math
 import platform
 import struct
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -25,6 +25,7 @@ VERSION: Final = "marketworld-unified-paced-native-v1"
 PROFILE: Final = "canonical-normal-v1-paced-native"
 REPORT_SCHEMA: Final = "marketworld-unified-paced-native-report-v1"
 CLOCK_MODE: Final = "native-monotonic-wall-clock-v1"
+DECISION_CLOCK_SCHEMA: Final = "native-monotonic-nested-v2"
 PARENT_HEAD: Final = "214a006d60b2870972e2b49e1fc035f5660be1bd"
 
 
@@ -48,6 +49,7 @@ class NativePacedResearchPlan:
             "profile": PROFILE,
             "schema": REPORT_SCHEMA,
             "clock_mode": CLOCK_MODE,
+            "decision_clock_schema": DECISION_CLOCK_SCHEMA,
             "parent_source_head": PARENT_HEAD,
             "platform": "Windows-x64",
         }
@@ -120,6 +122,26 @@ def native_pacer(plan: NativePacedResearchPlan, timespan: float, count: int) -> 
     return pacer
 
 
+def measure_monotonic_exchange(
+    exchange: Callable[[dict[str, Any], float], str],
+    anchor_ns: int,
+    request: dict[str, Any],
+    timeout_seconds: float,
+) -> tuple[str, int, int, float]:
+    """Actual same-clock transport interval, nested by the caller's admission/reply bracket."""
+    process_started_ns = time.monotonic_ns() - anchor_ns
+    reply = exchange(request, timeout_seconds)
+    process_response_ns = time.monotonic_ns() - anchor_ns
+    if not 0 <= process_started_ns <= process_response_ns:
+        raise ValueError("native transport monotonic clock reversed")
+    return (
+        reply,
+        process_started_ns,
+        process_response_ns,
+        ((process_response_ns - process_started_ns) / 1_000_000_000),
+    )
+
+
 def native_paced_manifest(
     plan: NativePacedResearchPlan, market_manifest: Mapping[str, Any], public_digest: str
 ) -> dict[str, Any]:
@@ -150,6 +172,7 @@ def validate_native_timing(report: Mapping[str, Any], *, final: bool) -> None:
         raise ValueError("native timing evidence missing")
     expected = {
         "clock_mode": CLOCK_MODE,
+        "decision_clock_schema": DECISION_CLOCK_SCHEMA,
         "monotonic_clock": "time.monotonic_ns",
         "sleeper": "time.sleep",
         "actual_unpatched_clock_verified": True,

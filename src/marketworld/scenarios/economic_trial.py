@@ -1299,25 +1299,44 @@ def run_economic_trial(
                             if native_clock_log is not None and pacer is not None else None
                         )
                         decision_started = time.perf_counter()
-                        if timing.externally_budgeted:
-                            assert isinstance(decide, (ProcessDecider, HTTPDecisionBridge))
+                        native_process_started_ns = native_process_response_ns = None
+                        if native_clock_log is not None:
+                            from marketworld.scenarios.native_paced_research_contract import (
+                                measure_monotonic_exchange,
+                            )
+
+                            assert pacer is not None and isinstance(decide, ProcessDecider)
                             assert decision_limit is not None
-                            reply = decide.decide_with_timeout(request, decision_limit)
+                            reply, native_process_started_ns, native_process_response_ns, (
+                                decision_elapsed
+                            ) = measure_monotonic_exchange(
+                                decide.decide_with_timeout, pacer.anchor_ns,
+                                request, decision_limit,
+                            )
                         else:
-                            reply = decide(request)
+                            if timing.externally_budgeted:
+                                assert isinstance(decide, (ProcessDecider, HTTPDecisionBridge))
+                                assert decision_limit is not None
+                                reply = decide.decide_with_timeout(request, decision_limit)
+                            else:
+                                reply = decide(request)
+                            decision_elapsed = time.perf_counter() - decision_started
                         native_end_ns = (
                             time.monotonic_ns() - pacer.anchor_ns
                             if native_clock_log is not None and pacer is not None else None
                         )
-                        decision_elapsed = time.perf_counter() - decision_started
                         if native_clock_log is not None:
                             assert native_start_ns is not None and native_end_ns is not None
+                            assert native_process_started_ns is not None
+                            assert native_process_response_ns is not None
                             payload = _canonical({
                                 "round": decision_round, "market_window": number,
                                 "logical_tick": absolute_tick,
                                 "scheduled_start_ns": (number - 1) * 5_000_000_000,
                                 "deadline_ns": number * 5_000_000_000,
                                 "admitted_ns": native_start_ns, "response_ns": native_end_ns,
+                                "process_started_ns": native_process_started_ns,
+                                "process_response_ns": native_process_response_ns,
                                 "budget_ns": 2_000_000_000,
                             }) + b"\n"
                             native_clock_log.write(payload.decode("utf-8"))
@@ -1789,6 +1808,7 @@ def run_economic_trial(
             )
             from marketworld.scenarios.native_paced_research_contract import (
                 CLOCK_MODE,
+                DECISION_CLOCK_SCHEMA,
                 PROFILE,
                 REPORT_SCHEMA,
                 VERSION,
@@ -1824,6 +1844,7 @@ def run_economic_trial(
                 "world_model": DEFAULT_WORLD_MODEL, "real_time_qualified": False,
                 "research_clock_provenance": {
                     "clock_mode": CLOCK_MODE,
+                    "decision_clock_schema": DECISION_CLOCK_SCHEMA,
                     "monotonic_clock": "time.monotonic_ns", "sleeper": "time.sleep",
                     "actual_unpatched_clock_verified": True,
                     "formal_monotonic_elapsed_seconds": (
@@ -1839,10 +1860,15 @@ def run_economic_trial(
                     "nominal_formal_seconds": 3600,
                 },
             })
-            validate_native_timing(report, final=False)
-            paced_audit = audit_native_paced_market_snapshot(
-                root, replay_paced_world, replay_paced_manifest, report,
-            )
+            try:
+                validate_native_timing(report, final=False)
+                paced_audit = audit_native_paced_market_snapshot(
+                    root, replay_paced_world, replay_paced_manifest, report,
+                )
+            except BaseException:
+                # Private only: retain the exact unqualified draft for hash commitment.
+                _write_private(root / "private-native-failed-draft-report.json", report)
+                raise
             value = paced_audit["valuation"]
             report.update(
                 research_decision_close_metrics=value["decision_close_mark_curve"],

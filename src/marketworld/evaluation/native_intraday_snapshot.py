@@ -80,7 +80,7 @@ def _audit_native_clock_rows(
         raise ValueError("native decision clock coverage incomplete")
     ns = 1_000_000_000
     budget = 2 * ns
-    max_lag = max_duration = 0
+    max_lag = max_duration = max_process_duration = 0
     for w, window in enumerate(windows, 1):
         paced = window["paced_window"]
         start = round(_number(paced["observed_start_seconds"]) * ns)
@@ -95,7 +95,7 @@ def _audit_native_clock_rows(
         i = (w - 1) // 4
         item = _keys(rows[i], {
             "round", "market_window", "logical_tick", "scheduled_start_ns", "deadline_ns",
-            "admitted_ns", "response_ns", "budget_ns",
+            "admitted_ns", "response_ns", "process_started_ns", "process_response_ns", "budget_ns",
         })
         expected = {"round": i + 1, "market_window": w, "logical_tick": 120 + w,
                     "scheduled_start_ns": scheduled, "deadline_ns": deadline, "budget_ns": budget}
@@ -107,18 +107,22 @@ def _audit_native_clock_rows(
         if not start <= admitted <= deadline - budget or not admitted <= response <= completed \
                 or duration > budget:
             raise ValueError("native decision admission, response or budget missed")
-        # perf_counter is sampled immediately inside the enclosing monotonic
-        # interval, so it must not substantially exceed that interval. Clocks
-        # may have differing resolution; nanosecond rounding only is allowed.
+        process_started = _integer(item["process_started_ns"])
+        process_response = _integer(item["process_response_ns"])
+        if not admitted <= process_started <= process_response <= response:
+            raise ValueError("native process interval not enclosed by actual monotonic bracket")
+        # Same-clock nested evidence, exact integer elapsed conversion (no tolerance).
         transport = _number(decisions[i]["transport_elapsed_seconds"])
         wall = _number(window["decision_wall_seconds"])
-        if transport != wall or transport * ns > duration + 1000:
-            raise ValueError("native monotonic and process timing differ")
+        if transport != wall or transport != (process_response - process_started) / ns:
+            raise ValueError("native process duration differs from exact nested monotonic samples")
         max_duration = max(max_duration, duration)
+        max_process_duration = max(max_process_duration, process_response - process_started)
     if round(_number(schedule["max_start_lag_seconds"]) * ns) != max_lag:
         raise ValueError("native actual start lag summary differs")
     return {"windows": 720, "decisions": 180, "maximum_observed_start_lag_ns": max_lag,
-            "maximum_observed_response_duration_ns": max_duration}
+            "maximum_observed_response_duration_ns": max_duration,
+            "maximum_observed_process_duration_ns": max_process_duration}
 
 
 def audit_native_paced_market_snapshot(

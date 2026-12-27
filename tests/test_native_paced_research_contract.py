@@ -7,6 +7,7 @@ import pytest
 
 from marketworld.scenarios.native_paced_research_contract import (
     CLOCK_MODE,
+    DECISION_CLOCK_SCHEMA,
     NativePacedResearchPlan,
     validate_exact_native_plan,
     validate_native_timing,
@@ -19,6 +20,7 @@ def timing_case() -> dict:
         "real_time_qualified": False,
         "research_clock_provenance": {
             "clock_mode": CLOCK_MODE,
+            "decision_clock_schema": DECISION_CLOCK_SCHEMA,
             "monotonic_clock": "time.monotonic_ns",
             "sleeper": "time.sleep",
             "actual_unpatched_clock_verified": True,
@@ -131,6 +133,8 @@ def test_native_clock_rows_fixture_only() -> None:
                     "scheduled_start_ns": start * 10**9,
                     "deadline_ns": (start + 5) * 10**9,
                     "admitted_ns": start * 10**9 + 100_000_000,
+                    "process_started_ns": start * 10**9 + 150_000_000,
+                    "process_response_ns": start * 10**9 + 650_000_000,
                     "response_ns": start * 10**9 + 700_000_000,
                     "budget_ns": 2 * 10**9,
                 }
@@ -145,6 +149,12 @@ def test_native_clock_rows_fixture_only() -> None:
         {"admitted_ns": 4 * 10**9},
         {"response_ns": 5 * 10**9},
         {"response_ns": 200_000_000},
+        {"process_started_ns": 99_999_999},
+        {"process_response_ns": 700_000_001},
+        {"process_response_ns": 650_000_001},
+        {"round": True},
+        {"process_started_ns": None},
+        {"logical_tick": 122},
     ):
         mutated = copy.deepcopy(clock_rows)
         mutated[0].update(change)
@@ -237,11 +247,18 @@ def test_native_raw_gate_requires_exact_start() -> None:
                 "scheduled_start_ns": start,
                 "deadline_ns": start + 5_000_000_000,
                 "admitted_ns": start + 500_000_000,
+                "process_started_ns": start + 510_000_000,
+                "process_response_ns": start + 690_000_000,
                 "response_ns": start + 700_000_000,
                 "budget_ns": 2_000_000_000,
             }
         )
     validate_raw_decision_rows(rows)
+    for change in ({"process_started_ns": 1}, {"round": True}, {"unexpected": 1}):
+        mutated = copy.deepcopy(rows)
+        mutated[1].update(change)
+        with pytest.raises(ValueError):
+            validate_raw_decision_rows(mutated)
     rows[1]["scheduled_start_ns"] -= 1
     with pytest.raises(ValueError):
         validate_raw_decision_rows(rows)
@@ -251,16 +268,22 @@ def test_preflight_continuation_requires_exact_history_and_only_harness(monkeypa
     from tools import native_paced_qualification as qualification
 
     revisions = {
-        "HEAD^1": "ed9084ab79e826ea57dcc4f2a5405841c9597a7f",
-        "HEAD^1^{tree}": "88a9534b5ddcf5c1d9787b07f9cf50bfb81877b0",
-        "HEAD^1^1": "b7e78e0528b81b5047c967042e261eb34a14c1d9",
-        "HEAD^1^1^{tree}": "77980b7ec21f7aefcb5709019b1798cf9e262c23",
-        "HEAD^1^1^1": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+        "HEAD^1": "e9f87ad8a078895a18d2c668026726a814d2f1e8",
+        "HEAD^1^{tree}": "855c7ca6c5db1f57703dac48af05d993e557b8ed",
+        "HEAD^1^1": "ed9084ab79e826ea57dcc4f2a5405841c9597a7f",
+        "HEAD^1^1^{tree}": "88a9534b5ddcf5c1d9787b07f9cf50bfb81877b0",
+        "HEAD^1^1^1": "b7e78e0528b81b5047c967042e261eb34a14c1d9",
+        "HEAD^1^1^1^{tree}": "77980b7ec21f7aefcb5709019b1798cf9e262c23",
+        "HEAD^1^1^1^1": "b460a541d7ad20e7b02febac245ed5e15abd117a",
     }
     changed = [
         ".github/workflows/windows-native-paced-research.yml",
+        ".github/workflows/windows-native-paced-clock-diagnostic-v2.yml",
         "tools/native_paced_qualification.py",
         "tests/test_native_paced_research_contract.py",
+        "src/marketworld/scenarios/economic_trial.py",
+        "src/marketworld/scenarios/native_paced_research_contract.py",
+        "src/marketworld/evaluation/native_intraday_snapshot.py",
     ]
 
     def git(*args):
@@ -270,7 +293,7 @@ def test_preflight_continuation_requires_exact_history_and_only_harness(monkeypa
 
     monkeypatch.setattr(qualification, "git", git)
     proof = qualification.verify_preflight_continuation()
-    assert proof["original_native_anchor"] == revisions["HEAD^1"]
+    assert proof["original_native_anchor"] == revisions["HEAD^1^1"]
     changed.append("src/marketworld/scenarios/pacing.py")
     with pytest.raises(ValueError, match="runtime/probe"):
         qualification.verify_preflight_continuation()
@@ -278,3 +301,116 @@ def test_preflight_continuation_requires_exact_history_and_only_harness(monkeypa
     revisions["HEAD^1^1^{tree}"] = "0" * 40
     with pytest.raises(ValueError, match="ancestry"):
         qualification.verify_preflight_continuation()
+
+
+def test_actual_process_monotonic_nesting_reproduces_old_measurement_bug(tmp_path) -> None:
+    """Real subprocess exchange and actual OS clock; no simulated hour or native claim."""
+    import json
+    import sys
+    import time
+
+    from marketworld.scenarios.native_paced_research_contract import measure_monotonic_exchange
+    from marketworld.scenarios.process_decider import ProcessDecider
+
+    command = [
+        sys.executable,
+        "-I",
+        "-S",
+        "-u",
+        "-c",
+        "import sys\nfor line in sys.stdin: print(line.strip(), flush=True)",
+    ]
+    with ProcessDecider(command, tmp_path, 2.0) as decider:
+        # Original order: perf end may occur after the supposed enclosing monotonic end.
+        start = time.monotonic_ns()
+        perf_start = time.perf_counter()
+        assert decider.decide_with_timeout({"probe": 1}, 2.0) == '{"probe":1}'
+        end = time.monotonic_ns()
+        time.sleep(0.010)  # controlled scheduler interruption after the old end sample
+        old_elapsed = time.perf_counter() - perf_start
+        assert old_elapsed * 1e9 > (end - start) + 1000
+        anchor = time.monotonic_ns()
+        admitted = time.monotonic_ns() - anchor
+        reply, inner_start, inner_end, elapsed = measure_monotonic_exchange(
+            decider.decide_with_timeout, anchor, {"probe": 2}, 2.0
+        )
+        time.sleep(0.010)  # same overhead is outside the measured transport interval
+        response = time.monotonic_ns() - anchor
+        assert reply == '{"probe":2}'
+        assert 0 <= admitted <= inner_start <= inner_end <= response <= 2_000_000_000
+        assert elapsed == (inner_end - inner_start) / 1e9
+        assert response - admitted >= inner_end - inner_start
+        print(
+            "ACTUAL_PROCESS_CLOCK_DIAGNOSTIC "
+            + json.dumps(
+                {
+                    "platform": sys.platform,
+                    "actual_subprocess_exchanges": 2,
+                    "controlled_post_response_sleep_seconds": 0.010,
+                    "old_measured_perf_ns": old_elapsed * 1e9,
+                    "old_measured_monotonic_ns": end - start,
+                    "old_false_gate_excess_ns": old_elapsed * 1e9 - (end - start),
+                    "old_gate_pass": False,
+                    "new_admitted_ns": admitted,
+                    "new_process_started_ns": inner_start,
+                    "new_process_response_ns": inner_end,
+                    "new_response_ns": response,
+                    "new_exact_elapsed_seconds": elapsed,
+                    "new_nested": True,
+                    "new_exact_transport_conversion": True,
+                    "new_old_budget_unmodified": True,
+                    "real_time_qualified": False,
+                },
+                allow_nan=False,
+            )
+        )
+
+
+def test_failure_evidence_retention_hashes_private_only(tmp_path) -> None:
+    import hashlib
+    import json
+
+    from tools.native_paced_qualification import retain_failure_evidence
+
+    world, evidence = tmp_path / "private", tmp_path / "evidence"
+    world.mkdir()
+    public = b'{"round":1}\n'
+    (world / "native-decision-clock.jsonl").write_bytes(public)
+    for name in ("market.sqlite3", "private-operator-decision-exchanges.jsonl"):
+        (world / name).write_bytes(b"PRIVATE-ACCOUNT-SENTINEL")
+    timing = {"schedule": {"completed_windows": 720, "schedule_finished": True}}
+    (world / "failure.json").write_text(
+        json.dumps(
+            {
+                "completed_market_windows": 720,
+                "completed_decisions": 180,
+                "wall_seconds": 3685.0,
+                "timing": {**timing, "private_account": "PRIVATE-ACCOUNT-SENTINEL"},
+                "private_account": "PRIVATE-ACCOUNT-SENTINEL",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (world / "private-native-failed-draft-report.json").write_text(
+        json.dumps(
+            {
+                "research_clock_provenance": {
+                    "real_time_qualified": False,
+                    "private_account": "PRIVATE-ACCOUNT-SENTINEL",
+                },
+                "private_account": "PRIVATE-ACCOUNT-SENTINEL",
+            }
+        ),
+        encoding="utf-8",
+    )
+    proof = retain_failure_evidence(world, evidence)
+    assert proof["real_time_qualified"] is False and proof["timing"] == timing
+    assert proof["completed_market_windows"] == 720
+    assert proof["public_files"]["native-decision-clock.jsonl"]["rows"] == 1
+    assert (evidence / "native-decision-clock.jsonl").read_bytes() == public
+    expected = hashlib.sha256(b"PRIVATE-ACCOUNT-SENTINEL").hexdigest()
+    assert proof["private_commitments"]["market.sqlite3"]["sha256"] == expected
+    assert not (evidence / "market.sqlite3").exists()
+    assert not (evidence / "private-native-failed-draft-report.json").exists()
+    assert b"PRIVATE-ACCOUNT-SENTINEL" not in (evidence / "partial-evidence.json").read_bytes()
+    assert "public-market-tape.jsonl" in proof["missing_files"]

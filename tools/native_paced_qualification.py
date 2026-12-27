@@ -45,7 +45,11 @@ SEED = 42
 
 
 def sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def write(path: Path, value: Any) -> None:
@@ -62,8 +66,10 @@ def git(*args: str) -> str:
 
 
 def verify_preflight_continuation() -> dict[str, str]:
-    """Exact failed preflight is retained as parent; only harness files may differ."""
+    """Both failed attempts remain exact ancestors; repair scope is locked."""
     refs = {
+        "unqualified_real_hour_anchor": "e9f87ad8a078895a18d2c668026726a814d2f1e8",
+        "unqualified_real_hour_tree": "855c7ca6c5db1f57703dac48af05d993e557b8ed",
         "original_native_anchor": "ed9084ab79e826ea57dcc4f2a5405841c9597a7f",
         "original_native_tree": "88a9534b5ddcf5c1d9787b07f9cf50bfb81877b0",
         "remote_injected_source_parent": "b7e78e0528b81b5047c967042e261eb34a14c1d9",
@@ -71,11 +77,13 @@ def verify_preflight_continuation() -> dict[str, str]:
         "research_base": "b460a541d7ad20e7b02febac245ed5e15abd117a",
     }
     for key, revision in (
-        ("original_native_anchor", "HEAD^1"),
-        ("original_native_tree", "HEAD^1^{tree}"),
-        ("remote_injected_source_parent", "HEAD^1^1"),
-        ("remote_injected_source_tree", "HEAD^1^1^{tree}"),
-        ("research_base", "HEAD^1^1^1"),
+        ("unqualified_real_hour_anchor", "HEAD^1"),
+        ("unqualified_real_hour_tree", "HEAD^1^{tree}"),
+        ("original_native_anchor", "HEAD^1^1"),
+        ("original_native_tree", "HEAD^1^1^{tree}"),
+        ("remote_injected_source_parent", "HEAD^1^1^1"),
+        ("remote_injected_source_tree", "HEAD^1^1^1^{tree}"),
+        ("research_base", "HEAD^1^1^1^1"),
     ):
         require(
             git("rev-parse", revision) == refs[key], f"exact continuation ancestry differs: {key}"
@@ -85,10 +93,14 @@ def verify_preflight_continuation() -> dict[str, str]:
         changed
         == {
             ".github/workflows/windows-native-paced-research.yml",
+            ".github/workflows/windows-native-paced-clock-diagnostic-v2.yml",
             "tools/native_paced_qualification.py",
             "tests/test_native_paced_research_contract.py",
+            "src/marketworld/scenarios/economic_trial.py",
+            "src/marketworld/scenarios/native_paced_research_contract.py",
+            "src/marketworld/evaluation/native_intraday_snapshot.py",
         },
-        "preflight continuation changed unexpected source/runtime/probe files",
+        "clock repair changed unexpected source/runtime/probe files",
     )
     return refs
 
@@ -145,6 +157,213 @@ def independent(world_root: Path, report: dict[str, Any]) -> dict[str, Any]:
     )
     validate_native_timing(report, final=True)
     return audit_native_paced_market_snapshot(world_root, world, manifest, report)
+
+
+PUBLIC_FAILURE_FILES = (
+    "native-decision-clock.jsonl",
+    "public-window-evidence.jsonl",
+    "public-market-tape.jsonl",
+)
+PRIVATE_FAILURE_FILES = (
+    "market.sqlite3",
+    "market.sqlite3-wal",
+    "market.sqlite3-shm",
+    "market.sqlite3-journal",
+    "world-config.json",
+    "market-manifest.json",
+    "public-traded-history.json",
+    "private-operator-decision-exchanges.jsonl",
+    "private-paced-edition.json",
+    "private-native-failed-draft-report.json",
+    "research-report.json",
+    "failure.json",
+)
+
+
+def _safe_fields(
+    value: Any, keys: tuple[str, ...], *, strings: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        return {}
+    safe = {}
+    for key in keys:
+        if key not in value:
+            continue
+        field = value[key]
+        if field is None or type(field) is bool or _finite(field):
+            safe[key] = field
+        elif type(field) is str and (
+            field in strings
+            or (
+                key.endswith("_sha256")
+                and len(field) == 64
+                and all(c in "0123456789abcdef" for c in field)
+            )
+        ):
+            safe[key] = field
+    return safe
+
+
+def _safe_native_timing(value: Any) -> dict[str, Any]:
+    safe = _safe_fields(
+        value,
+        (
+            "mode",
+            "decision_budget_seconds",
+            "market_window_period_seconds",
+            "decision_stride",
+            "decision_period_seconds",
+            "external_decision_enforced",
+            "transport",
+            "process_spawn_seconds",
+            "http_listener_start_seconds",
+            "http_ready_wait_seconds",
+            "preformal_setup_seconds",
+            "formal_window_seconds",
+            "elapsed_since_formal_start_including_failure_cleanup",
+            "terminal_finalize_seconds",
+            "seal_and_independent_replay_seconds",
+            "completed_decision_wall_seconds",
+        ),
+        strings=("paced-intraday", "process"),
+    )
+    if isinstance(value, dict) and "schedule" in value:
+        safe["schedule"] = _safe_fields(
+            value["schedule"],
+            (
+                "scheduled_windows",
+                "completed_windows",
+                "active_window",
+                "schedule_finished",
+                "period_seconds",
+                "nominal_formal_seconds",
+                "observed_formal_seconds",
+                "last_sampled_elapsed_seconds",
+                "scheduled_wait_seconds",
+                "max_start_lag_seconds",
+                "closing_lag_seconds",
+                "wake_tolerance_seconds",
+            ),
+        )
+    return safe
+
+
+def retain_failure_evidence(world: Path, evidence: Path) -> dict[str, Any]:
+    """Preserve incomplete evidence, never private raw contents or a qualified result."""
+    evidence.mkdir(parents=True, exist_ok=True)
+    result: dict[str, Any] = {
+        "status": "partial-unqualified-evidence",
+        "real_time_qualified": False,
+        "score_eligible": False,
+        "ranking_eligible": False,
+        "public_files": {},
+        "private_commitments": {},
+        "missing_files": [],
+    }
+    for public, names in ((True, PUBLIC_FAILURE_FILES), (False, PRIVATE_FAILURE_FILES)):
+        for name in names:
+            path = world / name
+            if not path.is_file() or path.is_symlink():
+                result["missing_files"].append(name)
+                continue
+            entry = {"sha256": sha(path), "bytes": path.stat().st_size}
+            if public:
+                shutil.copyfile(path, evidence / name)
+                require(sha(evidence / name) == entry["sha256"], "partial evidence copy differs")
+                with (evidence / name).open("rb") as stream:
+                    entry["rows"] = sum(1 for _ in stream)
+                result["public_files"][name] = entry
+            else:
+                result["private_commitments"][name] = entry
+    # Only generated timing numbers and booleans are public. Do not publish
+    # failure reports, account snapshots, raw action transcripts or DB bytes.
+    raw = world / "failure.json"
+    if raw.is_file() and not raw.is_symlink():
+        try:
+            failure = json.loads(raw.read_text(encoding="utf-8"))
+            result.update(
+                _safe_fields(
+                    failure,
+                    (
+                        "completed_market_windows",
+                        "completed_decisions",
+                        "wall_seconds",
+                    ),
+                )
+            )
+            if "timing" in failure:
+                result["timing"] = _safe_native_timing(failure["timing"])
+            for name, allowed, enums in (
+                (
+                    "timing_failure",
+                    (
+                        "window",
+                        "stage",
+                        "scheduled_seconds",
+                        "observed_seconds",
+                        "late_seconds",
+                        "decision_budget_seconds",
+                        "observed_seconds_including_timeout_cleanup",
+                    ),
+                    (
+                        "window_start",
+                        "decision_admission",
+                        "window_actions",
+                        "window_commit",
+                        "formal_close",
+                        "monotonic_clock",
+                        "external_decision_timeout",
+                        "action_admission",
+                    ),
+                ),
+                (
+                    "budget_exceeded",
+                    ("resource", "observed", "limit"),
+                    ("wall_seconds", "rss_bytes", "workspace_bytes"),
+                ),
+            ):
+                if name in failure:
+                    result[name] = _safe_fields(failure[name], allowed, strings=enums)
+        except (ValueError, OSError):
+            result["timing_summary_unreadable"] = True
+    for name in ("private-native-failed-draft-report.json", "research-report.json"):
+        path = world / name
+        if path.is_file() and not path.is_symlink():
+            try:
+                draft = json.loads(path.read_text(encoding="utf-8"))
+                result["draft_clock_provenance"] = _safe_fields(
+                    draft.get("research_clock_provenance"),
+                    (
+                        "clock_mode",
+                        "decision_clock_schema",
+                        "monotonic_clock",
+                        "sleeper",
+                        "actual_unpatched_clock_verified",
+                        "formal_monotonic_elapsed_seconds",
+                        "formal_perf_counter_elapsed_seconds",
+                        "decision_clock_sha256",
+                        "actual_wall_elapsed_seconds",
+                        "external_transport",
+                        "transcript_sha256",
+                        "market_windows",
+                        "decision_windows",
+                        "real_time_qualified",
+                        "ranking_eligible",
+                        "nominal_formal_seconds",
+                    ),
+                    strings=(
+                        "native-monotonic-wall-clock-v1",
+                        "native-monotonic-nested-v2",
+                        "time.monotonic_ns",
+                        "time.sleep",
+                        "operator-recorded-process",
+                    ),
+                )
+            except (ValueError, OSError):
+                result["draft_timing_unreadable"] = True
+            break
+    write(evidence / "partial-evidence.json", result)
+    return result
 
 
 def run(source: str, tree: str, world: Path, evidence: Path) -> None:
@@ -285,6 +504,10 @@ def run(source: str, tree: str, world: Path, evidence: Path) -> None:
             ):
                 if key in raw:
                     failure[key] = raw[key]
+        try:
+            retain_failure_evidence(world, evidence)
+        except Exception as retention_error:
+            failure["retention_error_type"] = type(retention_error).__name__
         write(evidence / "failure.json", failure)
         raise
 
@@ -385,6 +608,23 @@ def validate_qualification_summary(result: dict[str, Any]) -> None:
 def validate_raw_decision_rows(rows: list[dict[str, Any]]) -> None:
     require(len(rows) == 180, "raw decision row coverage differs")
     for i, row in enumerate(rows, 1):
+        require(
+            set(row)
+            == {
+                "round",
+                "market_window",
+                "logical_tick",
+                "scheduled_start_ns",
+                "deadline_ns",
+                "admitted_ns",
+                "response_ns",
+                "process_started_ns",
+                "process_response_ns",
+                "budget_ns",
+            }
+            and all(type(v) is int for v in row.values()),
+            "malformed raw decision clock row",
+        )
         window = 1 + (i - 1) * 4
         require(
             row["round"] == i
@@ -396,7 +636,11 @@ def validate_raw_decision_rows(rows: list[dict[str, Any]]) -> None:
             and row["scheduled_start_ns"]
             <= row["admitted_ns"]
             <= row["deadline_ns"] - row["budget_ns"]
-            and row["admitted_ns"] <= row["response_ns"] <= row["deadline_ns"]
+            and row["admitted_ns"]
+            <= row["process_started_ns"]
+            <= row["process_response_ns"]
+            <= row["response_ns"]
+            <= row["deadline_ns"]
             and row["response_ns"] - row["admitted_ns"] <= row["budget_ns"],
             "raw decision clock gate failed",
         )
@@ -447,6 +691,20 @@ def check(evidence: Path, source: str, tree: str) -> None:
         .splitlines()
     ]
     validate_raw_decision_rows(rows)
+    releases = [
+        json.loads(line)
+        for line in (evidence / "public-window-evidence.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    for i, row in enumerate(rows):
+        release = releases[i * 4]
+        require(
+            release["decision_round"] == i + 1
+            and release["decision_wall_seconds"]
+            == (row["process_response_ns"] - row["process_started_ns"]) / 1_000_000_000,
+            "raw public release and nested process duration differ",
+        )
 
 
 def main() -> None:
@@ -456,8 +714,15 @@ def main() -> None:
     parser.add_argument("--world", type=Path)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--retain-failure", action="store_true")
     args = parser.parse_args()
-    if args.check:
+    if args.check and args.retain_failure:
+        parser.error("check and failure retention are mutually exclusive")
+    if args.retain_failure:
+        if args.world is None:
+            parser.error("world output required")
+        retain_failure_evidence(args.world, args.evidence)
+    elif args.check:
         check(args.evidence, args.source, args.tree)
     else:
         if args.world is None:
