@@ -1,0 +1,111 @@
+name: Windows research-only market science factorial
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/market-science-validity"]
+    paths:
+      - "src/marketworld/**"
+      - "tools/maker_anchor_research*"
+      - "tools/maker_role_factorial*"
+      - "tests/test_maker_quote_anchor.py"
+      - "tests/test_background_role_allocation.py"
+      - "tests/test_control_economic.py"
+      - "tests/test_economic_matrix_dispatch.py"
+      - "tests/test_maker_role_factorial_ci.py"
+      - ".github/workflows/windows-market-science-factorial.yml"
+permissions:
+  contents: read
+jobs:
+  focused-policy-gates:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact research checkout
+        run: python -m pip install ".[dev,storage-next]"
+      - name: Test both policies and fail-closed baseline admission
+        run: |
+          python -m pytest -q tests/test_maker_quote_anchor.py tests/test_background_role_allocation.py tests/test_maker_role_factorial_ci.py
+          if ($LASTEXITCODE) { throw 'Policy/aggregate tests failed' }
+          python -m pytest -q tests/test_economic_matrix_dispatch.py -k uncommitted_market_research_policy
+          if ($LASTEXITCODE) { throw 'Baseline matrix guard failed' }
+          python -m pytest -q tests/test_control_economic.py -k economic_control_dispatch_and_replay_actual_worker
+          if ($LASTEXITCODE) { throw 'Independent typed control baseline guard failed' }
+  factorial:
+    needs: focused-policy-gates
+    runs-on: windows-latest
+    timeout-minutes: 29
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        scene: [normal, speculation, supply_crisis, information_noise, transition]
+        # Keep the 64-bit held-out seed as a string, not a floating-point number.
+        seed: ["42", "43", "15491385149456380298"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact research checkout
+        run: python -m pip install ".[dev,storage-next]"
+      - name: Run four independent actual worlds sequentially
+        shell: pwsh
+        env:
+          FACTORIAL_SCENE: ${{ matrix.scene }}
+          FACTORIAL_SEED: ${{ matrix.seed }}
+          FACTORIAL_SHA: ${{ github.sha }}
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'market-science-private'
+          $evidence = Join-Path $env:RUNNER_TEMP 'market-science-evidence'
+          python -B -X utf8 tools/maker_role_factorial_ci.py cell --scene $env:FACTORIAL_SCENE --seed $env:FACTORIAL_SEED --source $env:FACTORIAL_SHA --work $work --output $evidence
+          if ($LASTEXITCODE) { throw 'One or more actual arms failed; retained sanitized outcomes' }
+      - name: Retain every sanitized arm outcome, including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: factorial-${{ github.sha }}-${{ matrix.scene }}-${{ matrix.seed }}
+          path: |
+            ${{ runner.temp }}/market-science-evidence/*/input.json
+            ${{ runner.temp }}/market-science-evidence/*/result.json
+          if-no-files-found: error
+          retention-days: 14
+  aggregate:
+    needs: [focused-policy-gates, factorial]
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Collect sanitized per-arm outcomes
+        uses: actions/download-artifact@v4
+        with:
+          pattern: factorial-${{ github.sha }}-*
+          path: ${{ runner.temp }}/market-science-inputs
+          merge-multiple: false
+      - name: Verify exact 60-arm coverage and paired effects
+        if: always()
+        shell: pwsh
+        env:
+          FACTORIAL_SHA: ${{ github.sha }}
+        run: |
+          $inputs = Join-Path $env:RUNNER_TEMP 'market-science-inputs'
+          $summary = Join-Path $env:RUNNER_TEMP 'market-science-aggregate.json'
+          python -B -X utf8 tools/maker_role_factorial_ci.py aggregate --source $env:FACTORIAL_SHA --inputs $inputs --output $summary
+          if ($LASTEXITCODE) { throw 'Factorial incomplete or evidence invalid; no pooled efficacy conclusion' }
+      - name: Retain aggregate even when incomplete
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: market-science-aggregate-${{ github.sha }}
+          path: ${{ runner.temp }}/market-science-aggregate.json
+          if-no-files-found: error
+          retention-days: 14

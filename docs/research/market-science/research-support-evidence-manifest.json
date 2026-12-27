@@ -1,0 +1,31 @@
+{
+  "sha256": "d284fb0767110c2817f92d2125a431552ac10870f168ff4f348bfc2068e68a67",
+  "contents": {
+    "transition_mechanism_audit-summary.json": "10999102d1fc8949d4606cef4a9a04f2ac4d9855c3f0233abd1c260fdb439fe0",
+    "reference_regime_audit-summary.json": "b7e835f0ba398a91c90e49d85df9f00f3985096f595090b845c5699eb34e8cd1",
+    "factorial-source-pilot.json": "393a3661ec6a4b25e005ff451425a750f0438db36255bb2d3530418555802ac8",
+    "reference_regime_audit.py.txt": "d10db597ea91d7cfedea7987d78a4396f97a0fde6a7def278cf3a2d75648d07c",
+    "transition_mechanism_audit.py.txt": "5fa73b95f005cb0ccb624feb0b54921916016bb2093c6ed59903c6e7866e8450",
+    "roster_baseline-summary.json": "dbbcab0596ed4fd6e6981d8c0491d88c229bb53fb0a6df527076f1c6eb8962f7",
+    "roster_candidate-summary.json": "3b5f200b8fad22b3250ab957f5efa2aa17cc7ba877858a549e2e65cf467ba54a",
+    "systemic_demand_stress.py.txt": "bed2177a8766d33fd251fa223b75da31eef3b39837b68c13d663c5c042f81728",
+    "systemic_demand_stress-summary.json": "97ce695ab592f0e393236cd05636dd7c938dd702e6290bfe630f42da69c0cd05",
+    "roster_scientific_audit.py.txt": "fdf285a053101ff6f5cd97d4dc3336c653c695bad1593881b5dc841070d225fe",
+    "prototypes/scoring/fixture-report.json": "94b9c330aaf54cd362b5a77dc91c046614d1f3316f48743633d14efd8de844c9",
+    "prototypes/scoring/published-aggregate-scope.json": "5a721dbf4aeada24e99a7ef7512249edd7939fc6d677954e8f439236bc2d7338",
+    "prototypes/scoring/audit.jsonl": "374263231158db5b99550db2f4c3d28d1f67ff28802f3bb147393bd63ae81180",
+    "prototypes/scoring/research-scoring-candidate.patch": "442ab44edf8271e5c77046526eb4ce5e276c98991dab4281655b910c481d4c07",
+    "prototypes/scoring/published_aggregate_audit.py.txt": "6a5a3dbedb62840f65c37c8fd363d7f26b73084267832d320c9ffd3950c7d852",
+    "prototypes/information/stochastic-results.txt": "f2d37ba73687408a14300d8cee27ba5626f8335072f079caab636c312e952518",
+    "prototypes/information/probe.py.txt": "292eabd5440ff767f10d6e99ceb9163085d36f7e34ac37e53e1e8245b249b9ec",
+    "prototypes/information/stochastic-shock-v1-research.patch": "c09668aeed452edd94f2a9d07e0ba36f9d3b091b98a8e9185603d3876874ff4d",
+    "prototypes/information/actual_request.py.txt": "3c5442db4af12bbc3a971592c7fecc51133d529aa9243d4faa852b010479a3cf",
+    "prototypes/information/test_stochastic.py.txt": "845a9f7a9b18aead1d84c9fe14c391740cadcb33d7606abcd790c468c0e0581e",
+    "prototypes/macro/candidate_validation.json": "64c0dc3cb8c6a2e543569d1eb4fd2b37eb0d45b6e9ef34ee013e7b8376002728",
+    "prototypes/macro/candidate_validation.py.txt": "4661ecd5eec2692529f2b94660829ebd33e7205f6e21d01c6ff57e363fdabfa2",
+    "prototypes/macro/service_stress.py.txt": "c65e3f8839f9b7ddb06ea9d98a33abffd630a78e6337ceafcf637fdea24c59c0",
+    "prototypes/macro/exploratory_service_stress.json": "ba5abe59e9e6a52998b27add34b03c1112601394cd245e09e744325c0b1c1e99",
+    "prototypes/macro/research-service-world.patch": "801658d574189220a64d1db8f2b69739a78a046e79388d102f35288018c91a3a"
+  },
+  "scope": "Research prototype source and actual engineering evidence; not actual official ranking or Windows certification."
+}

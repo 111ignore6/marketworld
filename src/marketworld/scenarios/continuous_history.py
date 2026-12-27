@@ -18,8 +18,12 @@ from marketworld.participants.service import ParticipantPrincipal, RunManager
 from marketworld.runs.experiment import ExperimentConfig, ExperimentRun, RunStatus
 from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.scenarios.background_market import (
+    DEFAULT_BACKGROUND_ROLE_ALLOCATION,
+    DEFAULT_MAKER_QUOTE_ANCHOR,
+    BackgroundRoleAllocationPolicy,
     BackgroundTrader,
     MakerPolicy,
+    MakerQuoteAnchorPolicy,
     execute_background_window,
 )
 from marketworld.scenarios.economic_world import PublicSentiment, PublicWindow
@@ -235,6 +239,10 @@ def execute_continuous_history(
     sentiment: PublicSentiment, industries: Mapping[str, str], enable_public_sentiment: bool,
     check_budget: Callable[[], None],
     on_committed_session: Callable[[int], None] | None = None,
+    maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
+    background_role_allocation_policy: BackgroundRoleAllocationPolicy = (
+        DEFAULT_BACKGROUND_ROLE_ALLOCATION
+    ),
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run 120 actual historical sessions on the already-open formal exchange."""
     if (
@@ -264,7 +272,7 @@ def execute_continuous_history(
         result = execute_background_window(
             manager, run_id, roster, principals, dict(public.reference_ticks),
             manifest.seed, tick, group_traders=group_traders, sentiments=signals,
-            maker_policy=maker_policy,
+            maker_policy=maker_policy, maker_quote_anchor_policy=maker_quote_anchor_policy,
         )
         for key, value in asdict(result).items():
             counts[key] += value
@@ -283,6 +291,8 @@ def execute_continuous_history(
     check_budget()
     return prefix.bars, {
         "mode": HISTORY_MODE, "continuous_with_formal_exchange": True,
+        "maker_quote_anchor_policy": maker_quote_anchor_policy,
+        "background_role_allocation_policy": background_role_allocation_policy,
         "sessions_per_day": 1, "history_days": HISTORY_TICKS, "formal_tick_offset": HISTORY_TICKS,
         "missing_bars_are_null": True, "volume_unit": "shares",
         "formal_genesis_basis": "same exchange, retained accounts, orders and traded marks",

@@ -20,6 +20,10 @@ from marketworld.control.resources import ResourceLimits
 from marketworld.control.worker import WorkerSpec
 from marketworld.evaluation.liquidation import TerminalLiquidation
 from marketworld.evaluation.metrics import EvaluationResult
+from marketworld.scenarios.background_market import (
+    DEFAULT_BACKGROUND_ROLE_ALLOCATION,
+    DEFAULT_MAKER_QUOTE_ANCHOR,
+)
 from marketworld.scenarios.economic_world import Scenario, WorldConfig, generate_world
 from marketworld.scenarios.financial_statements import (
     STATEMENT_VERSION,
@@ -564,6 +568,12 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
             or report["history_mode"] != settings.history_mode
             or report["liquidity_profile"] != settings.liquidity_profile
             or report["maker_policy"] != settings.maker_policy
+            # Research-only policies are never compatible with an existing
+            # registered baseline configuration. Historical reports predate this key.
+            or report.get("maker_quote_anchor_policy", DEFAULT_MAKER_QUOTE_ANCHOR)
+            != DEFAULT_MAKER_QUOTE_ANCHOR
+            or report.get("background_role_allocation_policy", DEFAULT_BACKGROUND_ROLE_ALLOCATION)
+            != DEFAULT_BACKGROUND_ROLE_ALLOCATION
             or report["maker_depth_multiplier"] != settings.maker_depth_multiplier
             or type(report.get("background_group_traders")) is not int
             or report["background_group_traders"] != settings.background_group_traders

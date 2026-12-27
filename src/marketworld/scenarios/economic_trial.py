@@ -44,8 +44,14 @@ from marketworld.runs.checkpoint import (
 from marketworld.runs.experiment import RunStatus
 from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.scenarios.background_market import (
+    BACKGROUND_ROLE_ALLOCATION_POLICIES,
+    DEFAULT_BACKGROUND_ROLE_ALLOCATION,
+    DEFAULT_MAKER_QUOTE_ANCHOR,
+    MAKER_QUOTE_ANCHOR_POLICIES,
+    BackgroundRoleAllocationPolicy,
     LiquidityProfile,
     MakerPolicy,
+    MakerQuoteAnchorPolicy,
     build_roster,
     execute_background_window,
 )
@@ -213,6 +219,10 @@ def _init_manifest(
     world: TrialWorld, maker_depth_multiplier: int = 1,
     liquidity_profile: LiquidityProfile = "legacy",
     history_mode: HistoryMode = "reference",
+    *,
+    background_role_allocation_policy: BackgroundRoleAllocationPolicy = (
+        DEFAULT_BACKGROUND_ROLE_ALLOCATION
+    ),
 ) -> InitManifest:
     specs = _specs(world, history_mode)
     offset = HISTORY_TICKS if history_mode == HISTORY_MODE else 0
@@ -221,6 +231,7 @@ def _init_manifest(
         specs, config.background_traders, config.seed,
         maker_depth_multiplier=maker_depth_multiplier, liquidity_profile=liquidity_profile,
         listed_shares={firm.symbol: firm.shares for firm in world.firms},
+        background_role_allocation_policy=background_role_allocation_policy,
     )
     return InitManifest.model_validate({
         "run_id": RUN_ID, "seed": config.seed, "duration_ticks": offset + len(world.trading) + 1,
@@ -374,6 +385,9 @@ def _replay(
     expected_market_tape_sha256: str | None = None,
     expected_checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     verified_count_fusion: bool = False,
+    background_role_allocation_policy: BackgroundRoleAllocationPolicy = (
+        DEFAULT_BACKGROUND_ROLE_ALLOCATION
+    ),
 ) -> tuple[str, dict[str, Any] | None, str | None, dict[str, Any]]:
     if type(verified_count_fusion) is not bool:
         raise ValueError("invalid independent count proof option")
@@ -389,6 +403,7 @@ def _replay(
         if verified_count_fusion:
             expected = _init_manifest(
                 world, maker_depth_multiplier, liquidity_profile, history_mode,
+                background_role_allocation_policy=background_role_allocation_policy,
             )
             store.arm_verified_action_counts(
                 RUN_ID, frozenset(item.participant_id for item in expected.participants),
@@ -408,6 +423,7 @@ def _replay(
         if expected is None:
             expected = _init_manifest(
                 world, maker_depth_multiplier, liquidity_profile, history_mode,
+                background_role_allocation_policy=background_role_allocation_policy,
             )
         result = _audit_recovered_economic(
             store, manager, world, expected, history_mode, offset,
@@ -444,6 +460,10 @@ def run_economic_trial(
     background_group_traders: int = 16, budget: TrialBudget = TrialBudget(),
     maker_depth_multiplier: int = 1, enable_public_sentiment: bool = True,
     maker_policy: MakerPolicy = "legacy",
+    maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
+    background_role_allocation_policy: BackgroundRoleAllocationPolicy = (
+        DEFAULT_BACKGROUND_ROLE_ALLOCATION
+    ),
     liquidity_profile: LiquidityProfile = "legacy",
     compact_terminal_storage: bool = True,
     history_mode: HistoryMode = "reference",
@@ -520,6 +540,15 @@ def run_economic_trial(
         raise ValueError("public statements require the public information HTTP service")
     if maker_policy not in ("legacy", "inventory-v1"):
         raise ValueError("invalid maker policy")
+    if maker_quote_anchor_policy not in MAKER_QUOTE_ANCHOR_POLICIES:
+        raise ValueError("invalid maker quote anchor policy")
+    if background_role_allocation_policy not in BACKGROUND_ROLE_ALLOCATION_POLICIES:
+        raise ValueError("invalid background role allocation policy")
+    if background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION and (
+        experimental_history or experimental_large_background_groups or
+        experimental_terminal_copy_seal
+    ):
+        raise ValueError("research role allocation requires ordinary storage settings")
     if history_mode not in ("reference", "traded-v1", HISTORY_MODE):
         raise ValueError("invalid history mode")
     if liquidity_profile not in ("legacy", "notional-v1") or (
@@ -674,6 +703,7 @@ def run_economic_trial(
                     raise RuntimeError("economic world omitted formal decision windows")
                 manifest = _init_manifest(
                     world, maker_depth_multiplier, liquidity_profile, history_mode,
+                    background_role_allocation_policy=background_role_allocation_policy,
                 )
                 _write_private(root / "world-config.json", asdict(config))
                 _write_private(root / "market-manifest.json", manifest.model_dump(mode="json"))
@@ -702,6 +732,7 @@ def run_economic_trial(
                     maker_depth_multiplier=maker_depth_multiplier,
                     liquidity_profile=liquidity_profile,
                     listed_shares={firm.symbol: firm.shares for firm in world.firms},
+                    background_role_allocation_policy=background_role_allocation_policy,
                 )
                 sentiment = PublicSentiment(config.windows_per_day)
                 industries = {firm.symbol: firm.industry for firm in world.firms}
@@ -716,6 +747,8 @@ def run_economic_trial(
                         root, world.history, seed=config.seed,
                         background_traders=config.background_traders, fee_bps=config.fee_bps,
                         maker_depth_multiplier=maker_depth_multiplier, maker_policy=maker_policy,
+                        maker_quote_anchor_policy=maker_quote_anchor_policy,
+                        background_role_allocation_policy=background_role_allocation_policy,
                         liquidity_profile=liquidity_profile,
                         listed_shares={firm.symbol: firm.shares for firm in world.firms},
                         group_traders=background_group_traders, codec=range_codec,
@@ -757,6 +790,8 @@ def run_economic_trial(
                             traded_bars, history_report = execute_continuous_history(
                                 manager, manifest, ENTRANT, world.history, roster, principals,
                                 maker_policy=maker_policy, group_traders=background_group_traders,
+                                maker_quote_anchor_policy=maker_quote_anchor_policy,
+                                background_role_allocation_policy=background_role_allocation_policy,
                                 sentiment=sentiment, industries=industries,
                                 enable_public_sentiment=enable_public_sentiment,
                                 check_budget=lambda: _check_budget(
@@ -861,6 +896,7 @@ def run_economic_trial(
                             manager, RUN_ID, roster, principals, dict(public.reference_ticks),
                             config.seed, absolute_tick, group_traders=background_group_traders,
                             sentiments=signals, maker_policy=maker_policy,
+                            maker_quote_anchor_policy=maker_quote_anchor_policy,
                             experimental_large_groups=experimental_large_background_groups,
                         )
                         for key, value in asdict(background).items():
@@ -1210,6 +1246,7 @@ def run_economic_trial(
                         expected_market_tape_sha256=quote_digest.hexdigest() if intraday else None,
                         expected_checkpoint_layout=checkpoint_layout,
                         verified_count_fusion=experimental_verified_count_fusion,
+                        background_role_allocation_policy=background_role_allocation_policy,
                     ) != (fingerprint, scores, evaluation_error, liquidation):
                         raise RuntimeError("economic trial independent replay differs")
                     progress("independent_replay_matched")
@@ -1269,6 +1306,8 @@ def run_economic_trial(
             "background_group_traders": background_group_traders,
             "maker_depth_multiplier": maker_depth_multiplier,
             "maker_policy": maker_policy,
+            "maker_quote_anchor_policy": maker_quote_anchor_policy,
+            "background_role_allocation_policy": background_role_allocation_policy,
             "liquidity_profile": liquidity_profile,
             "background_uses_public_sentiment": enable_public_sentiment,
             "trade_days": config.trading_days, "decision_windows": completed_decisions,
@@ -1595,6 +1634,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     parser.add_argument("--maker-depth-multiplier", type=int, default=1, choices=range(1, 17))
     parser.add_argument("--maker-policy", choices=("legacy", "inventory-v1"), default="legacy")
+    parser.add_argument(
+        "--maker-quote-anchor-policy", choices=MAKER_QUOTE_ANCHOR_POLICIES,
+        default=DEFAULT_MAKER_QUOTE_ANCHOR,
+        help="experimental research opt-in; default preserves accepted maker behavior",
+    )
+    parser.add_argument(
+        "--background-role-allocation-policy", choices=BACKGROUND_ROLE_ALLOCATION_POLICIES,
+        default=DEFAULT_BACKGROUND_ROLE_ALLOCATION,
+        help="experimental research opt-in; default preserves accepted role allocation",
+    )
     parser.add_argument("--history-mode", choices=("reference", "traded-v1", HISTORY_MODE),
                         default="reference")
     parser.add_argument("--public-info-http", action="store_true",
@@ -1701,6 +1750,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             is not None,
             maker_depth_multiplier=args.maker_depth_multiplier,
             maker_policy=args.maker_policy, liquidity_profile=args.liquidity_profile,
+            maker_quote_anchor_policy=args.maker_quote_anchor_policy,
+            background_role_allocation_policy=args.background_role_allocation_policy,
             history_mode=args.history_mode, enable_public_sentiment=not args.no_public_sentiment,
             compact_terminal_storage=not args.no_terminal_compaction,
             range_codec=args.range_codec, timing=timing,

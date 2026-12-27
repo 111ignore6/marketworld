@@ -1,0 +1,13 @@
+{
+  "frozen_sha256": "be127ca8d5f1f474dc68fc7945966bb0e76082515f90546deff3df75b4b30aca",
+  "formatted_sha256": "0263a30834878d6fe5ce1bfe642385b31ab165b716fccc13984a5cf1eabdc6eb",
+  "normalized_nonimport_ast_sha256": "68140a98544df4736fbea7670ceeae913a502e72402c12cbe88f55e7df70e62b",
+  "nonimport_ast_identical": true,
+  "removed_import_nodes": [
+    "Import(names=[alias(name='statistics')])",
+    "ImportFrom(module='marketworld.scenarios.economic_trial', names=[alias(name='run_economic_trial'), alias(name='TrialBudget')], level=0)"
+  ],
+  "added_import_nodes": [
+    "ImportFrom(module='marketworld.scenarios.economic_trial', names=[alias(name='TrialBudget'), alias(name='run_economic_trial')], level=0)"
+  ]
+}

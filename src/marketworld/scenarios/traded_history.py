@@ -21,8 +21,12 @@ from marketworld.runs.checkpoint import (
 from marketworld.runs.experiment import RunStatus
 from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.scenarios.background_market import (
+    DEFAULT_BACKGROUND_ROLE_ALLOCATION,
+    DEFAULT_MAKER_QUOTE_ANCHOR,
+    BackgroundRoleAllocationPolicy,
     LiquidityProfile,
     MakerPolicy,
+    MakerQuoteAnchorPolicy,
     build_roster,
     execute_background_window,
 )
@@ -113,6 +117,10 @@ def build_traded_history(
     liquidity_profile: LiquidityProfile = "legacy",
     listed_shares: Mapping[str, int],
     on_committed_session: Callable[[int], None] | None = None,
+    maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
+    background_role_allocation_policy: BackgroundRoleAllocationPolicy = (
+        DEFAULT_BACKGROUND_ROLE_ALLOCATION
+    ),
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     days = [view.day for view in history]
     if days != list(range(-120, 0)) or any(view.window != 0 for view in history):
@@ -124,7 +132,8 @@ def build_traded_history(
                   for symbol, mark in history[0].reference_ticks)
     roster = build_roster(specs, background_traders, history_seed,
                           maker_depth_multiplier=maker_depth_multiplier,
-                          liquidity_profile=liquidity_profile, listed_shares=listed_shares)
+                          liquidity_profile=liquidity_profile, listed_shares=listed_shares,
+                          background_role_allocation_policy=background_role_allocation_policy)
     manifest = InitManifest.model_validate({
         "run_id": HISTORY_RUN, "seed": history_seed, "duration_ticks": len(days) + 1,
         "fee_bps": fee_bps, "equity_sample_interval_ticks": len(days) + 1,
@@ -148,6 +157,7 @@ def build_traded_history(
             result = execute_background_window(
                 manager, HISTORY_RUN, roster, principals, dict(public.reference_ticks),
                 history_seed, number, group_traders=group_traders, maker_policy=maker_policy,
+                maker_quote_anchor_policy=maker_quote_anchor_policy,
             )
             fills += result.fills_on_actions
             actions += result.submitted + result.cancelled
@@ -177,6 +187,8 @@ def build_traded_history(
     check_budget()
     return bars, {
         "mode": "traded-v1", "liquidity_profile": liquidity_profile,
+        "maker_quote_anchor_policy": maker_quote_anchor_policy,
+        "background_role_allocation_policy": background_role_allocation_policy,
         "continuous_with_formal_exchange": False,
         "sessions_per_day": 1, "history_days": len(days),
         "missing_bars_are_null": True,

@@ -17,6 +17,10 @@ from tempfile import TemporaryDirectory
 from typing import Any, Final
 
 from marketworld.evaluation.economic_dimensions import economic_dimensions
+from marketworld.scenarios.background_market import (
+    DEFAULT_BACKGROUND_ROLE_ALLOCATION,
+    DEFAULT_MAKER_QUOTE_ANCHOR,
+)
 from marketworld.scenarios.baseline_matrix import MAX_PAIRED_SEEDS, SCENARIOS, STRATEGIES
 from marketworld.scenarios.batch import _agent_environment
 from marketworld.scenarios.economic_trial import (
@@ -324,6 +328,14 @@ def _validate_report(
     }
     if any(_canonical(report.get(k)) != _canonical(v) for k, v in expected.items()):
         raise ValueError("trial evidence settings differ")
+    if report.get("maker_quote_anchor_policy", DEFAULT_MAKER_QUOTE_ANCHOR) != (
+        DEFAULT_MAKER_QUOTE_ANCHOR
+    ):
+        raise ValueError("uncommitted experimental maker quote anchor")
+    if report.get("background_role_allocation_policy", DEFAULT_BACKGROUND_ROLE_ALLOCATION) != (
+        DEFAULT_BACKGROUND_ROLE_ALLOCATION
+    ):
+        raise ValueError("uncommitted experimental background role allocation")
     if report.get("history_mode", "reference") != settings["history_mode"]:
         raise ValueError("trial history mode differs")
     if settings["history_mode"] == "continuous-v1" and (

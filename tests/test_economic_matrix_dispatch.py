@@ -346,3 +346,32 @@ def test_matrix_rejects_uncommitted_storage_flags_even_with_rehashed_report(tmp_
     result = aggregate_matrix(plan, [root])
     assert result["claimed_counts"]["invalid_evidence"] == 1
     assert result["claimed_counts"]["scored"] == 0
+
+
+@pytest.mark.parametrize(("field", "candidate", "baseline"), [
+    ("maker_quote_anchor_policy", "reference-on-untraded-v1", "initial-or-last-v1"),
+    ("background_role_allocation_policy", "seeded-stratified-v1", "cyclic-v1"),
+])
+def test_matrix_rejects_uncommitted_market_research_policy(
+    tmp_path, field, candidate, baseline,
+):
+    _, _, plan = _plan(tmp_path)
+    root = tmp_path / "actual"
+    trial_id = "normal-pair-01-cash"
+    _mock_dispatch(root, plan, [trial_id])
+    report = _mock_report(root, plan, trial_id, value=0.1)
+    # Historical report missing optional version field remains baseline-valid.
+    dispatch._validate_report(report, plan.trials[0], plan.settings)
+    report[field] = baseline
+    dispatch._validate_report(report, plan.trials[0], plan.settings)
+    report[field] = candidate
+    slot = root / trial_id
+    _save(slot / "world/report.json", report)
+    receipt = json.loads((slot / "receipt.json").read_text())
+    receipt["report_sha256"] = _hash_file(slot / "world/report.json")
+    _save(slot / "receipt.json", receipt)
+    with pytest.raises(ValueError, match="uncommitted experimental"):
+        dispatch._validate_report(report, plan.trials[0], plan.settings)
+    result = aggregate_matrix(plan, [root])
+    assert result["claimed_counts"]["invalid_evidence"] == 1
+    assert result["claimed_counts"]["scored"] == 0
