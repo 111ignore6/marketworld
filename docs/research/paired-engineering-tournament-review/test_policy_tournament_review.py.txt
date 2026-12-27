@@ -1,0 +1,190 @@
+"""Throwaway manifest/summary tests; deliberately no real-world execution."""
+from __future__ import annotations
+
+import tempfile
+import io
+import sys
+from contextlib import redirect_stdout, redirect_stderr
+from copy import deepcopy
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import policy_tournament_review as t
+
+
+class ReviewTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="paired-review-tests-")
+        self.addCleanup(self.tmp.cleanup)
+        self.parent = Path(self.tmp.name)
+        self.root = self.parent / "private"
+        self.a, self.b = self.parent / "a.py", self.parent / "b.py"
+        self.a.write_bytes(b"# inert test entrant A\n")
+        self.b.write_bytes(b"# inert test entrant B\n")
+        self.hashes = {"policy-a": t.file_hash(self.a), "policy-b": t.file_hash(self.b)}
+        p = patch.object(t, "APPROVED_POLICY_SHA256", self.hashes)
+        p.start()
+        self.addCleanup(p.stop)
+        # Two predetermined, widely visible test values; no secrets drawn.
+        with patch.object(t.secrets, "token_bytes", side_effect=[b"\x01"*32, b"\x02"*32]) as rng:
+            self.sha = t.prepare(
+                self.root, self.a, self.b, self.hashes["policy-a"], self.hashes["policy-b"]
+            )
+            self.assertEqual(rng.call_count, 2)
+        self.manifest = t.verify(self.root, self.sha)
+        self.rows = []
+        for a in self.manifest["arms"]:
+            row = {k:a[k] for k in ("arm","cluster","scene","entrant")}
+            hashes = {"public_projection_sha256", "market-manifest.json",
+                      "public-traded-history.json", "private-network-ledger.jsonl"}
+            if t.SCENES[a["scene"]][0] == "stochastic-v2":
+                hashes |= {"private-research-schedule.json","private-research-joint.json"}
+            row.update(status="completed", exogenous={k:"a"*64 for k in hashes},
+                       metrics={k:0.1 for k in t.ANALYSIS["metrics"]},
+                       resource={"wall_seconds":1.0,"window_p95_ms":1.0,"window_p99_ms":2.0,
+                                 "database_bytes":1,"sampled_peak_rss_bytes":1,
+                                 "sampled_peak_workspace_bytes":1,"resource_sample_count":1},
+                       entrant_actions=1,entrant_accepted=1,entrant_actual_fills=1,
+                       independent_proof_sha256="b"*64,artifact_commitment_sha256="c"*64,
+                       research_report_sha256="d"*64)
+            row["metrics"].update(marked_curve_status="available",fully_executable=True,
+                                  settled_cash_minor_actual=1,
+                                  counterfactual_partial_sales_cash_minor=1,
+                                  residual_marked_value_minor_not_cash=0)
+            self.rows.append(row)
+
+    def test_exact_scope(self) -> None:
+        self.assertEqual(len(self.manifest["arms"]), 48)
+        for c in range(2):
+            seed_set = {x["plan"]["world_config"]["seed"] for x in self.manifest["arms"]
+                        if x["cluster"] == c}
+            self.assertEqual(len(seed_set), 1)
+        self.assertEqual(t.read_exact(self.root/"commitment.public.json"),
+                         {"schema":t.SCHEMA,"sha256":self.sha})
+        self.assertEqual(t.summarize(self.rows,self.manifest["arms"])["completed_arms"],48)
+
+    def test_wrong_approval(self) -> None:
+        with self.assertRaises(ValueError):
+            t.verify(self.root,"0"*64)
+
+    def test_noncanonical_bytes(self) -> None:
+        p=self.root/"manifest.private.json"
+        p.write_bytes(p.read_bytes()+b" ")
+        with self.assertRaises(ValueError):
+            t.verify(self.root,self.sha)
+
+    def test_scope_tamper_even_with_recommitment(self) -> None:
+        p=self.root/"manifest.private.json"
+        p.write_bytes(t.canonical(dict(self.manifest, unexpected=True))+b"\n")
+        sha=t.file_hash(p)
+        (self.root/"READY").write_bytes(t.canonical({"sha256":sha})+b"\n")
+        (self.root/"commitment.public.json").write_bytes(
+            t.canonical({"schema":t.SCHEMA,"sha256":sha})+b"\n")
+        with self.assertRaises(ValueError):
+            t.verify(self.root,sha)
+
+    def test_artifact_tamper(self) -> None:
+        p=self.root/"entrants/policy-a.py"
+        p.write_bytes(p.read_bytes()+b"# changed")
+        with self.assertRaises(ValueError):
+            t.verify(self.root,self.sha)
+
+    def test_duplicate_root_or_seeds(self) -> None:
+        with self.assertRaises(FileExistsError):
+            t.prepare(self.root,self.a,self.b,self.hashes["policy-a"],self.hashes["policy-b"])
+        with self.assertRaises(ValueError):
+            t.seed_list(["01"*32]*2)
+        with self.assertRaises(ValueError):
+            t.seed_list(["0"*64,"01"*32])
+
+    def test_missing_or_duplicate_receipts(self) -> None:
+        for rows in (self.rows[:-1],self.rows+[self.rows[0]]):
+            with self.assertRaises(ValueError):
+                t.summarize(rows,self.manifest["arms"])
+
+    def test_failed_block_and_nullable_liquidation(self) -> None:
+        original=deepcopy(self.rows[0])
+        self.rows[0]={k:original[k] for k in ("arm","cluster","scene","entrant")}
+        self.rows[0].update(status="failed",error_type="arm_failed")
+        result=t.summarize(self.rows,self.manifest["arms"])
+        self.assertEqual(result["completed_arms"],47)
+        self.assertFalse(result["all_exogenous_blocks_matched"])
+        for row in result["cluster_descriptive_means"]:
+            if row["cluster"]==0:
+                self.assertTrue(all(v is None for v in row["mean"].values()))
+        self.rows[0]=original
+        self.rows[0]["exogenous"]["public_projection_sha256"]="e"*64
+        self.assertFalse(t.summarize(self.rows,self.manifest["arms"])["all_exogenous_blocks_matched"])
+        self.rows[0]["exogenous"]["public_projection_sha256"]="a"*64
+        self.rows[1]["metrics"]["full_liquidation_return"]=None
+        self.rows[1]["metrics"]["fully_executable"]=False
+        self.assertTrue(any(row["differences"]["full_liquidation_return"] is None
+                            for row in t.summarize(self.rows,self.manifest["arms"])["paired_differences"]))
+
+    def test_pinned_interpreter_flags(self) -> None:
+        self.assertEqual(self.manifest["entrant_interpreter_flags"],["-I","-S","-B"])
+        for entrant in t.ENTRANTS:
+            cmd=t.entrant_command(self.root,self.manifest,entrant)
+            self.assertEqual(cmd[:4],[sys.executable,"-I","-S","-B"])
+            self.assertNotIn(self.manifest["seeds_hex_private"][0],cmd)
+        tampered=dict(self.manifest,entrant_interpreter_flags=["-I"])
+        with self.assertRaises(ValueError):
+            t.entrant_command(self.root,tampered,"cash")
+
+    def test_invalid_actual_evidence_rejected(self) -> None:
+        for group,key,value in (
+            ("resource","wall_seconds",float("inf")),
+            ("resource","sampled_peak_rss_bytes",-1),
+            ("resource","resource_sample_count",0),
+            ("metrics","maximum_drawdown",float("nan")),
+            ("metrics","full_liquidation_return",None),
+            ("metrics","marked_curve_status","unavailable"),
+        ):
+            rows=deepcopy(self.rows)
+            rows[0][group][key]=value
+            with self.assertRaises(ValueError):
+                t.summarize(rows,self.manifest["arms"])
+        rows=deepcopy(self.rows)
+        rows[0]["entrant_actions"]=0
+        with self.assertRaises(ValueError):
+            t.summarize(rows,self.manifest["arms"])
+        rows=deepcopy(self.rows)
+        rows[0]["seed_hex_private"]="test-secret"
+        with self.assertRaises(ValueError):
+            t.summarize(rows,self.manifest["arms"])
+
+    def test_explicit_unscored_curve(self) -> None:
+        self.rows[2]["metrics"].update(
+            marked_curve_status="unavailable", marked_return=None, maximum_drawdown=None,
+            period_volatility=None, downside_deviation=None, positive_period_ratio=None)
+        result=t.summarize(self.rows,self.manifest["arms"])
+        self.assertEqual(result["completed_arms"],48)
+        self.assertTrue(any(row["differences"]["marked_return"] is None
+                            for row in result["paired_differences"]))
+
+    def test_cli_output_no_private_values(self) -> None:
+        args=["cli","prepare","--root",str(self.root),"--policy-a",str(self.a),
+              "--sha-a",self.hashes["policy-a"],"--policy-b",str(self.b),"--sha-b",self.hashes["policy-b"]]
+        out,err=io.StringIO(),io.StringIO()
+        with patch.object(sys,"argv",args),patch.object(t,"prepare",return_value=self.sha), \
+                redirect_stdout(out),redirect_stderr(err):
+            t.main()
+        self.assertEqual(out.getvalue(),self.sha+"\n")
+        self.assertEqual(err.getvalue(),"")
+        out,err=io.StringIO(),io.StringIO()
+        with patch.object(sys,"argv",args),patch.object(t,"prepare",
+                side_effect=ValueError("test-secret-private-seed")),redirect_stdout(out),redirect_stderr(err):
+            with self.assertRaises(SystemExit):
+                t.main()
+        self.assertEqual(out.getvalue(),"")
+        self.assertNotIn("test-secret-private-seed",err.getvalue())
+
+    def test_repeated_execution_lock(self) -> None:
+        t.write_new(self.root/"EXECUTION-STARTED", {"sha256":self.sha})
+        with self.assertRaises(FileExistsError):
+            t.execute(self.root,self.sha)
+
+
+if __name__ == "__main__":
+    unittest.main()
