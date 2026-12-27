@@ -1,0 +1,492 @@
+﻿2026-12-27T21:09:43.9211691Z Current runner version: '2.338.2'
+2026-12-27T21:09:43.9234111Z ##[group]Runner Image Provisioner
+2026-12-27T21:09:43.9234790Z Hosted Compute Agent
+2026-12-27T21:09:43.9235234Z Version: 20261207.648
+2026-12-27T21:09:43.9235697Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-27T21:09:43.9236244Z Build Date: 2026-12-07T12:11:09Z
+2026-12-27T21:09:43.9237124Z Worker ID: {eae87dd9-7960-4858-a516-2ac22b20146d}
+2026-12-27T21:09:43.9237778Z Region: eastus2
+2026-12-27T21:09:43.9238207Z Cloud: Azure
+2026-12-27T21:09:43.9238601Z ##[endgroup]
+2026-12-27T21:09:43.9239851Z ##[group]Operating System
+2026-12-27T21:09:43.9240360Z Microsoft Windows Server 2025
+2026-12-27T21:09:43.9240846Z 10.0.26100
+2026-12-27T21:09:43.9241255Z Datacenter
+2026-12-27T21:09:43.9241649Z ##[endgroup]
+2026-12-27T21:09:43.9242062Z ##[group]Runner Image
+2026-12-27T21:09:43.9242520Z Image: windows-2025-vs2026
+2026-12-27T21:09:43.9242964Z Version: 20261213.340.1
+2026-12-27T21:09:43.9244169Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+2026-12-27T21:09:43.9245388Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+2026-12-27T21:09:43.9246138Z ##[endgroup]
+2026-12-27T21:09:43.9246972Z ##[group]GITHUB_TOKEN Permissions
+2026-12-27T21:09:43.9248561Z Contents: read
+2026-12-27T21:09:43.9249046Z Metadata: read
+2026-12-27T21:09:43.9249497Z ##[endgroup]
+2026-12-27T21:09:43.9251133Z Secret source: Actions
+2026-12-27T21:09:43.9251841Z Cache mode: write
+2026-12-27T21:09:43.9252358Z Prepare workflow directory
+2026-12-27T21:09:43.9556452Z Prepare all required actions
+2026-12-27T21:09:43.9614145Z Getting action download info
+2026-12-27T21:09:44.2338358Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-27T21:09:44.3263020Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-12-27T21:09:44.4401185Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-27T21:09:44.7076921Z Complete job name: short-clock-diagnostic
+2026-12-27T21:09:44.8296644Z ##[group]Run actions/checkout@v4
+2026-12-27T21:09:44.8297500Z with:
+2026-12-27T21:09:44.8297809Z   fetch-depth: 0
+2026-12-27T21:09:44.8298135Z   repository: 111ignore6/marketworld
+2026-12-27T21:09:44.8301089Z   token: ***
+2026-12-27T21:09:44.8301388Z   ssh-strict: true
+2026-12-27T21:09:44.8301697Z   ssh-user: git
+2026-12-27T21:09:44.8302008Z   persist-credentials: true
+2026-12-27T21:09:44.8302345Z   clean: true
+2026-12-27T21:09:44.8302655Z   sparse-checkout-cone-mode: true
+2026-12-27T21:09:44.8303032Z   fetch-tags: false
+2026-12-27T21:09:44.8303337Z   show-progress: true
+2026-12-27T21:09:44.8303646Z   lfs: false
+2026-12-27T21:09:44.8303926Z   submodules: false
+2026-12-27T21:09:44.8304236Z   set-safe-directory: true
+2026-12-27T21:09:44.8304585Z   allow-unsafe-pr-checkout: false
+2026-12-27T21:09:44.8305142Z ##[endgroup]
+2026-12-27T21:09:44.9493490Z Syncing repository: 111ignore6/marketworld
+2026-12-27T21:09:44.9495716Z ##[group]Getting Git version info
+2026-12-27T21:09:44.9496556Z Working directory is 'D:\a\marketworld\marketworld'
+2026-12-27T21:09:45.0399900Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-27T21:09:45.3135684Z git version 2.56.1.windows.2
+2026-12-27T21:09:45.3180921Z ##[endgroup]
+2026-12-27T21:09:45.3197583Z Temporarily overriding HOME='D:\a\_temp\1d478d17-bb94-4c0c-b82d-b2ae6bee3a26' before making global git config changes
+2026-12-27T21:09:45.3199435Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-27T21:09:45.3207787Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld
+2026-12-27T21:09:45.3793707Z Deleting the contents of 'D:\a\marketworld\marketworld'
+2026-12-27T21:09:45.3798625Z ##[group]Initializing the repository
+2026-12-27T21:09:45.3805910Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\marketworld\marketworld
+2026-12-27T21:09:45.4603101Z Initialized empty Git repository in D:/a/marketworld/marketworld/.git/
+2026-12-27T21:09:45.4642767Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/111ignore6/marketworld
+2026-12-27T21:09:45.5208695Z ##[endgroup]
+2026-12-27T21:09:45.5209697Z ##[group]Disabling automatic garbage collection
+2026-12-27T21:09:45.5215992Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-27T21:09:45.5498900Z ##[endgroup]
+2026-12-27T21:09:45.5500299Z ##[group]Setting up auth
+2026-12-27T21:09:45.5508516Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-27T21:09:45.5785635Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-27T21:09:46.9156925Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-27T21:09:46.9437840Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-27T21:09:47.3847256Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-27T21:09:47.4125806Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-27T21:09:47.8648685Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-27T21:09:47.8957937Z ##[endgroup]
+2026-12-27T21:09:47.8958556Z ##[group]Fetching the repository
+2026-12-27T21:09:47.8969118Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+2026-12-27T21:09:50.1453535Z From https://github.com/111ignore6/marketworld
+2026-12-27T21:09:50.1454418Z  * [new branch]      certify/million-actions-20261201 -> origin/certify/million-actions-20261201
+2026-12-27T21:09:50.1455145Z  * [new branch]      ci/v8-generator-diagnostic -> origin/ci/v8-generator-diagnostic
+2026-12-27T21:09:50.1455903Z  * [new branch]      codex/register-v14-layout-million-workflow -> origin/codex/register-v14-layout-million-workflow
+2026-12-27T21:09:50.1456749Z  * [new branch]      docs/market-joint-native-proof -> origin/docs/market-joint-native-proof
+2026-12-27T21:09:50.1457425Z  * [new branch]      docs/market-joint-source-proof -> origin/docs/market-joint-source-proof
+2026-12-27T21:09:50.1457959Z  * [new branch]      docs/market-willingness-native-proof -> origin/docs/market-willingness-native-proof
+2026-12-27T21:09:50.1458506Z  * [new branch]      evidence/best-price-depth-v1 -> origin/evidence/best-price-depth-v1
+2026-12-27T21:09:50.1459113Z  * [new branch]      evidence/economic-holdout-preregistration-review -> origin/evidence/economic-holdout-preregistration-review
+2026-12-27T21:09:50.1459774Z  * [new branch]      evidence/frozen-engineering-pilot-entrants -> origin/evidence/frozen-engineering-pilot-entrants
+2026-12-27T21:09:50.1460332Z  * [new branch]      evidence/intraday-24x6-cadence-review -> origin/evidence/intraday-24x6-cadence-review
+2026-12-27T21:09:50.1460876Z  * [new branch]      evidence/liquidity-reference-band-audit-v1 -> origin/evidence/liquidity-reference-band-audit-v1
+2026-12-27T21:09:50.1461679Z  * [new branch]      evidence/market-science-qualification-index-20261228 -> origin/evidence/market-science-qualification-index-20261228
+2026-12-27T21:09:50.1462495Z  * [new branch]      evidence/native-paced-clock-nested-local-v2 -> origin/evidence/native-paced-clock-nested-local-v2
+2026-12-27T21:09:50.1465544Z  * [new branch]      evidence/paired-engineering-tournament-harness-preflight-v2 -> origin/evidence/paired-engineering-tournament-harness-preflight-v2
+2026-12-27T21:09:50.1466816Z  * [new branch]      evidence/paired-engineering-tournament-harness-review -> origin/evidence/paired-engineering-tournament-harness-review
+2026-12-27T21:09:50.1468029Z  * [new branch]      evidence/paired-engineering-tournament-interrupted -> origin/evidence/paired-engineering-tournament-interrupted
+2026-12-27T21:09:50.1469415Z  * [new branch]      evidence/paired-engineering-tournament-precommit -> origin/evidence/paired-engineering-tournament-precommit
+2026-12-27T21:09:50.1470509Z  * [new branch]      evidence/research-durable-score-native-52150854950 -> origin/evidence/research-durable-score-native-52150854950
+2026-12-27T21:09:50.1471540Z  * [new branch]      evidence/service-cost-qualification-20261228 -> origin/evidence/service-cost-qualification-20261228
+2026-12-27T21:09:50.1472368Z  * [new branch]      evidence/unified-local-recovery-wip -> origin/evidence/unified-local-recovery-wip
+2026-12-27T21:09:50.1473227Z  * [new branch]      evidence/unified-native-full-proof-v1 -> origin/evidence/unified-native-full-proof-v1
+2026-12-27T21:09:50.1474162Z  * [new branch]      evidence/unified-paced-native-hour-failure -> origin/evidence/unified-paced-native-hour-failure
+2026-12-27T21:09:50.1475147Z  * [new branch]      evidence/unified-paced-native-preflight-failure -> origin/evidence/unified-paced-native-preflight-failure
+2026-12-27T21:09:50.1476276Z  * [new branch]      evidence/unified-paced-native-prospective-v1 -> origin/evidence/unified-paced-native-prospective-v1
+2026-12-27T21:09:50.1477122Z  * [new branch]      evidence/unified-paced-source-proof-v1 -> origin/evidence/unified-paced-source-proof-v1
+2026-12-27T21:09:50.1478004Z  * [new branch]      evidence/unified-research-edition-contract-v1 -> origin/evidence/unified-research-edition-contract-v1
+2026-12-27T21:09:50.1478610Z  * [new branch]      evidence/unified-scoring-boundary-review -> origin/evidence/unified-scoring-boundary-review
+2026-12-27T21:09:50.1480180Z  * [new branch]      evidence/unified-source-proof-post-hardening -> origin/evidence/unified-source-proof-post-hardening
+2026-12-27T21:09:50.1480861Z  * [new branch]      evidence/unified-source-proof-pre-hardening -> origin/evidence/unified-source-proof-pre-hardening
+2026-12-27T21:09:50.1481379Z  * [new branch]      experiment/best-price-depth-v1 -> origin/experiment/best-price-depth-v1
+2026-12-27T21:09:50.1481968Z  * [new branch]      experiment/delayed-intent-actual-feasibility-evidence -> origin/experiment/delayed-intent-actual-feasibility-evidence
+2026-12-27T21:09:50.1482631Z  * [new branch]      experiment/economic-combined-extreme-windows -> origin/experiment/economic-combined-extreme-windows
+2026-12-27T21:09:50.1483272Z  * [new branch]      experiment/economic-extended-million-copy-windows -> origin/experiment/economic-extended-million-copy-windows
+2026-12-27T21:09:50.1483933Z  * [new branch]      experiment/economic-extended-million-fused-windows -> origin/experiment/economic-extended-million-fused-windows
+2026-12-27T21:09:50.1484579Z  * [new branch]      experiment/economic-extended-million-windows -> origin/experiment/economic-extended-million-windows
+2026-12-27T21:09:50.1485174Z  * [new branch]      experiment/economic-extreme-optimized-windows -> origin/experiment/economic-extreme-optimized-windows
+2026-12-27T21:09:50.1485713Z  * [new branch]      experiment/economic-extreme-windows -> origin/experiment/economic-extreme-windows
+2026-12-27T21:09:50.1486172Z  * [new branch]      experiment/economic-intraday-5s -> origin/experiment/economic-intraday-5s
+2026-12-27T21:09:50.1486640Z  * [new branch]      experiment/economic-matrix-control -> origin/experiment/economic-matrix-control
+2026-12-27T21:09:50.1487186Z  * [new branch]      experiment/economic-paced-standard-windows -> origin/experiment/economic-paced-standard-windows
+2026-12-27T21:09:50.1487781Z  * [new branch]      experiment/economic-paced-windows -> origin/experiment/economic-paced-windows
+2026-12-27T21:09:50.1488585Z  * [new branch]      experiment/intraday-cadence-audit-evidence -> origin/experiment/intraday-cadence-audit-evidence
+2026-12-27T21:09:50.1489164Z  * [new branch]      experiment/intraday-operator-market-feed -> origin/experiment/intraday-operator-market-feed
+2026-12-27T21:09:50.1489695Z  * [new branch]      experiment/market-joint-qualification -> origin/experiment/market-joint-qualification
+2026-12-27T21:09:50.1490569Z  * [new branch]      experiment/market-science-validity -> origin/experiment/market-science-validity
+2026-12-27T21:09:50.1491226Z  * [new branch]      experiment/market-willingness-validity -> origin/experiment/market-willingness-validity
+2026-12-27T21:09:50.1491796Z  * [new branch]      experiment/native-paced-clock-diagnostic-v2 -> origin/experiment/native-paced-clock-diagnostic-v2
+2026-12-27T21:09:50.1492452Z  * [new branch]      experiment/network-primitives-reconciliation-evidence -> origin/experiment/network-primitives-reconciliation-evidence
+2026-12-27T21:09:50.1493095Z  * [new branch]      experiment/request-observation-lock -> origin/experiment/request-observation-lock
+2026-12-27T21:09:50.1493575Z  * [new branch]      experiment/research-durable-score -> origin/experiment/research-durable-score
+2026-12-27T21:09:50.1494183Z  * [new branch]      experiment/science-qualification-evidence -> origin/experiment/science-qualification-evidence
+2026-12-27T21:09:50.1494714Z  * [new branch]      experiment/service-cost-research-v2 -> origin/experiment/service-cost-research-v2
+2026-12-27T21:09:50.1495184Z  * [new branch]      experiment/service-market-joint-v1 -> origin/experiment/service-market-joint-v1
+2026-12-27T21:09:50.1495757Z  * [new branch]      experiment/stochastic-joint-native-evidence -> origin/experiment/stochastic-joint-native-evidence
+2026-12-27T21:09:50.1496459Z  * [new branch]      experiment/stochastic-joint-qualification -> origin/experiment/stochastic-joint-qualification
+2026-12-27T21:09:50.1497050Z  * [new branch]      experiment/stochastic-joint-source-evidence -> origin/experiment/stochastic-joint-source-evidence
+2026-12-27T21:09:50.1497718Z  * [new branch]      experiment/stochastic-native-evidence -> origin/experiment/stochastic-native-evidence
+2026-12-27T21:09:50.1498264Z  * [new branch]      experiment/stochastic-schedule-research -> origin/experiment/stochastic-schedule-research
+2026-12-27T21:09:50.1498823Z  * [new branch]      experiment/unified-marketworld-research-v1 -> origin/experiment/unified-marketworld-research-v1
+2026-12-27T21:09:50.1499641Z  * [new branch]      experiment/unified-paced-native-v1 -> origin/experiment/unified-paced-native-v1
+2026-12-27T21:09:50.1500189Z  * [new branch]      experiment/windows-action-payload-pair -> origin/experiment/windows-action-payload-pair
+2026-12-27T21:09:50.1500718Z  * [new branch]      experiment/windows-background-groups -> origin/experiment/windows-background-groups
+2026-12-27T21:09:50.1501265Z  * [new branch]      experiment/windows-batched-locator-absence -> origin/experiment/windows-batched-locator-absence
+2026-12-27T21:09:50.1501850Z  * [new branch]      experiment/windows-continuous-matrix-pilot -> origin/experiment/windows-continuous-matrix-pilot
+2026-12-27T21:09:50.1502441Z  * [new branch]      experiment/windows-equity-history-checkpoint -> origin/experiment/windows-equity-history-checkpoint
+2026-12-27T21:09:50.1503011Z  * [new branch]      experiment/windows-grouped-checkpoint -> origin/experiment/windows-grouped-checkpoint
+2026-12-27T21:09:50.1503510Z  * [new branch]      experiment/windows-http-terminal -> origin/experiment/windows-http-terminal
+2026-12-27T21:09:50.1504034Z  * [new branch]      experiment/windows-journal-projection-pair -> origin/experiment/windows-journal-projection-pair
+2026-12-27T21:09:50.1504635Z  * [new branch]      experiment/windows-journal-projection-short60 -> origin/experiment/windows-journal-projection-short60
+2026-12-27T21:09:50.1505230Z  * [new branch]      experiment/windows-native-compact-encoder -> origin/experiment/windows-native-compact-encoder
+2026-12-27T21:09:50.1505852Z  * [new branch]      experiment/windows-native-portable -> origin/experiment/windows-native-portable
+2026-12-27T21:09:50.1506554Z  * [new branch]      experiment/windows-network-accounting-v2 -> origin/experiment/windows-network-accounting-v2
+2026-12-27T21:09:50.1507216Z  * [new branch]      experiment/windows-participant-terminal-edge -> origin/experiment/windows-participant-terminal-edge
+2026-12-27T21:09:50.1507835Z  * [new branch]      experiment/windows-phase41-engineering-matrix -> origin/experiment/windows-phase41-engineering-matrix
+2026-12-27T21:09:50.1508414Z  * [new branch]      experiment/windows-quality-shards-current -> origin/experiment/windows-quality-shards-current
+2026-12-27T21:09:50.1508971Z  * [new branch]      experiment/windows-terminal-copy-seal-pair -> origin/experiment/windows-terminal-copy-seal-pair
+2026-12-27T21:09:50.1509507Z  * [new branch]      experiment/windows-typed-group64-pair -> origin/experiment/windows-typed-group64-pair
+2026-12-27T21:09:50.1510045Z  * [new branch]      experiment/windows-verified-count-pair -> origin/experiment/windows-verified-count-pair
+2026-12-27T21:09:50.1510446Z  * [new branch]      main                    -> origin/main
+2026-12-27T21:09:50.1510745Z  * [new branch]      work/backend-p0         -> origin/work/backend-p0
+2026-12-27T21:09:50.1511072Z  * [new branch]      work/backend-preview    -> origin/work/backend-preview
+2026-12-27T21:09:50.1511468Z  * [new branch]      work/benchmark-workload-matrix -> origin/work/benchmark-workload-matrix
+2026-12-27T21:09:50.1511857Z  * [new branch]      work/clean-foundation   -> origin/work/clean-foundation
+2026-12-27T21:09:50.1512194Z  * [new branch]      work/compact-order-book -> origin/work/compact-order-book
+2026-12-27T21:09:50.1512549Z  * [new branch]      work/compact-receipts-v7 -> origin/work/compact-receipts-v7
+2026-12-27T21:09:50.1512949Z  * [new branch]      work/economic-market-foundation -> origin/work/economic-market-foundation
+2026-12-27T21:09:50.1513529Z  * [new branch]      work/entrant-product-acceptance -> origin/work/entrant-product-acceptance
+2026-12-27T21:09:50.1514044Z  * [new branch]      work/main-million-dispatch-entrypoint -> origin/work/main-million-dispatch-entrypoint
+2026-12-27T21:09:50.1514534Z  * [new branch]      work/million-statistical-summary -> origin/work/million-statistical-summary
+2026-12-27T21:09:50.1515034Z  * [new branch]      work/native-checkpoint-layout-selection -> origin/work/native-checkpoint-layout-selection
+2026-12-27T21:09:50.1515496Z  * [new branch]      work/next-stage-observatory -> origin/work/next-stage-observatory
+2026-12-27T21:09:50.1515992Z  * [new branch]      work/phase0-master-plan -> origin/work/phase0-master-plan
+2026-12-27T21:09:50.1516351Z  * [new branch]      work/product-integration -> origin/work/product-integration
+2026-12-27T21:09:50.1516736Z  * [new branch]      work/run-archive-storage-lab -> origin/work/run-archive-storage-lab
+2026-12-27T21:09:50.1517109Z  * [new branch]      work/storage-next       -> origin/work/storage-next
+2026-12-27T21:09:50.1517448Z  * [new branch]      work/timeline-layout-lab -> origin/work/timeline-layout-lab
+2026-12-27T21:09:50.1517812Z  * [new branch]      work/typed-batch-control -> origin/work/typed-batch-control
+2026-12-27T21:09:50.1580977Z  * [new branch]      work/v14-pilot-failure-evidence -> origin/work/v14-pilot-failure-evidence
+2026-12-27T21:09:50.1581814Z  * [new branch]      work/v14-product-integration -> origin/work/v14-product-integration
+2026-12-27T21:09:50.1582471Z  * [new branch]      work/verified-batch-scores -> origin/work/verified-batch-scores
+2026-12-27T21:09:50.1583068Z  * [new branch]      work/verified-reclamation -> origin/work/verified-reclamation
+2026-12-27T21:09:50.1583615Z  * [new branch]      work/windows-control-host -> origin/work/windows-control-host
+2026-12-27T21:09:50.1584268Z  * [new branch]      work/windows-independent-acceptance -> origin/work/windows-independent-acceptance
+2026-12-27T21:09:50.1586000Z  * [new branch]      work/windows-portable-batch -> origin/work/windows-portable-batch
+2026-12-27T21:09:50.1586606Z  * [new branch]      work/windows-product    -> origin/work/windows-product
+2026-12-27T21:09:50.1588014Z [command]"C:\Program Files\Git\bin\git.exe" branch --list --remote origin/experiment/native-paced-clock-diagnostic-v2
+2026-12-27T21:09:50.1891612Z   origin/experiment/native-paced-clock-diagnostic-v2
+2026-12-27T21:09:50.1929055Z [command]"C:\Program Files\Git\bin\git.exe" rev-parse refs/remotes/origin/experiment/native-paced-clock-diagnostic-v2
+2026-12-27T21:09:50.2214995Z f7b21b5cd39de4492446547339bccf37c91fdccb
+2026-12-27T21:09:50.2242161Z ##[endgroup]
+2026-12-27T21:09:50.2242487Z ##[group]Determining the checkout info
+2026-12-27T21:09:50.2243832Z ##[endgroup]
+2026-12-27T21:09:50.2250812Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-27T21:09:50.2638112Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-27T21:09:50.2917244Z ##[group]Checking out the ref
+2026-12-27T21:09:50.2924690Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B experiment/native-paced-clock-diagnostic-v2 refs/remotes/origin/experiment/native-paced-clock-diagnostic-v2
+2026-12-27T21:09:50.6199539Z Switched to a new branch 'experiment/native-paced-clock-diagnostic-v2'
+2026-12-27T21:09:50.6252601Z branch 'experiment/native-paced-clock-diagnostic-v2' set up to track 'origin/experiment/native-paced-clock-diagnostic-v2'.
+2026-12-27T21:09:50.6298099Z ##[endgroup]
+2026-12-27T21:09:50.6674199Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-27T21:09:50.6924388Z f7b21b5cd39de4492446547339bccf37c91fdccb
+2026-12-27T21:09:50.7287097Z ##[group]Run actions/setup-python@v5
+2026-12-27T21:09:50.7287370Z with:
+2026-12-27T21:09:50.7287543Z   python-version: 3.12
+2026-12-27T21:09:50.7287716Z   cache: pip
+2026-12-27T21:09:50.7287890Z   check-latest: false
+2026-12-27T21:09:50.7289687Z   token: ***
+2026-12-27T21:09:50.7289853Z   update-environment: true
+2026-12-27T21:09:50.7290040Z   allow-prereleases: false
+2026-12-27T21:09:50.7290206Z   freethreaded: false
+2026-12-27T21:09:50.7290370Z ##[endgroup]
+2026-12-27T21:09:50.8616731Z ##[group]Installed versions
+2026-12-27T21:09:50.8704030Z (node:7816) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-27T21:09:50.8704587Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-27T21:09:50.8705848Z Successfully set up CPython (3.12.10)
+2026-12-27T21:09:50.8706561Z ##[endgroup]
+2026-12-27T21:09:53.7932668Z pip cache is not found
+2026-12-27T21:09:53.8196931Z ##[group]Run python -m pip install ".[dev,storage-next]"
+2026-12-27T21:09:53.8197329Z [36;1mpython -m pip install ".[dev,storage-next]"[0m
+2026-12-27T21:09:53.8715170Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-27T21:09:53.8715493Z env:
+2026-12-27T21:09:53.8715720Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:09:53.8716099Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-27T21:09:53.8716448Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:09:53.8716748Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:09:53.8717065Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:09:53.8717367Z ##[endgroup]
+2026-12-27T21:09:56.2282313Z Processing .\.
+2026-12-27T21:09:56.2307972Z   Installing build dependencies: started
+2026-12-27T21:09:59.4574205Z   Installing build dependencies: finished with status 'done'
+2026-12-27T21:09:59.4589113Z   Getting requirements to build wheel: started
+2026-12-27T21:09:59.6928941Z   Getting requirements to build wheel: finished with status 'done'
+2026-12-27T21:09:59.6952020Z   Preparing metadata (pyproject.toml): started
+2026-12-27T21:10:00.0488334Z   Preparing metadata (pyproject.toml): finished with status 'done'
+2026-12-27T21:10:00.3818806Z Collecting fastapi<1,>=0.115 (from marketworld==0.1.0)
+2026-12-27T21:10:00.5787404Z   Downloading fastapi-0.169.1-py3-none-any.whl.metadata (27 kB)
+2026-12-27T21:10:00.9351053Z Collecting pydantic<3,>=2.8 (from marketworld==0.1.0)
+2026-12-27T21:10:00.9548488Z   Downloading pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
+2026-12-27T21:10:01.0770284Z Collecting uvicorn<1,>=0.30 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-27T21:10:01.0974386Z   Downloading uvicorn-0.58.0-py3-none-any.whl.metadata (6.8 kB)
+2026-12-27T21:10:01.1964844Z Collecting zstandard<1,>=0.23 (from marketworld==0.1.0)
+2026-12-27T21:10:01.2162272Z   Downloading zstandard-0.26.0-cp312-cp312-win_amd64.whl.metadata (3.1 kB)
+2026-12-27T21:10:01.2783623Z Collecting httpx<1,>=0.27 (from marketworld==0.1.0)
+2026-12-27T21:10:01.2980499Z   Downloading httpx-0.29.0-py3-none-any.whl.metadata (7.1 kB)
+2026-12-27T21:10:01.4400570Z Collecting mypy<2,>=1.11 (from marketworld==0.1.0)
+2026-12-27T21:10:01.4635164Z   Downloading mypy-1.20.2-cp312-cp312-win_amd64.whl.metadata (2.4 kB)
+2026-12-27T21:10:01.5305432Z Collecting pytest<9,>=8.3 (from marketworld==0.1.0)
+2026-12-27T21:10:01.5709852Z   Downloading pytest-8.4.2-py3-none-any.whl.metadata (7.7 kB)
+2026-12-27T21:10:01.9045146Z Collecting ruff<1,>=0.6 (from marketworld==0.1.0)
+2026-12-27T21:10:01.9261872Z   Downloading ruff-0.17.8-py3-none-win_amd64.whl.metadata (21 kB)
+2026-12-27T21:10:02.0343287Z Collecting lz4<5,>=4.3 (from marketworld==0.1.0)
+2026-12-27T21:10:02.0561848Z   Downloading lz4-4.4.5-cp312-cp312-win_amd64.whl.metadata (3.9 kB)
+2026-12-27T21:10:02.1209435Z Collecting starlette>=1.6.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-27T21:10:02.1401944Z   Downloading starlette-1.11.2-py3-none-any.whl.metadata (6.8 kB)
+2026-12-27T21:10:02.2065059Z Collecting anyio>=4.1.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-27T21:10:02.2268175Z   Downloading anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
+2026-12-27T21:10:02.3027159Z Collecting typing-extensions>=4.13.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-27T21:10:02.3256462Z   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+2026-12-27T21:10:02.3944161Z Collecting typing-inspection>=0.4.2 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-27T21:10:02.4132386Z   Downloading typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
+2026-12-27T21:10:02.4745214Z Collecting annotated-doc>=0.0.2 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-27T21:10:02.4955399Z   Downloading annotated_doc-0.0.7-py3-none-any.whl.metadata (6.4 kB)
+2026-12-27T21:10:02.5650474Z Collecting opentelemetry-api>=1.44.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-27T21:10:02.5841515Z   Downloading opentelemetry_api-1.46.2-py3-none-any.whl.metadata (1.5 kB)
+2026-12-27T21:10:02.6574138Z Collecting certifi (from httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-27T21:10:02.6809620Z   Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+2026-12-27T21:10:02.7464763Z Collecting httpcore==1.* (from httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-27T21:10:02.7659229Z   Downloading httpcore-1.0.9-py3-none-any.whl.metadata (21 kB)
+2026-12-27T21:10:02.8259870Z Collecting idna (from httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-27T21:10:02.8454194Z   Downloading idna-3.22-py3-none-any.whl.metadata (7.2 kB)
+2026-12-27T21:10:02.9149282Z Collecting h11>=0.16 (from httpcore==1.*->httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-27T21:10:02.9409052Z   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+2026-12-27T21:10:03.0286715Z Collecting mypy_extensions>=1.0.0 (from mypy<2,>=1.11->marketworld==0.1.0)
+2026-12-27T21:10:03.0480220Z   Downloading mypy_extensions-1.2.0-py3-none-any.whl.metadata (1.1 kB)
+2026-12-27T21:10:03.0689350Z Collecting pathspec>=1.0.0 (from mypy<2,>=1.11->marketworld==0.1.0)
+2026-12-27T21:10:03.0707923Z   Using cached pathspec-1.1.1-py3-none-any.whl.metadata (14 kB)
+2026-12-27T21:10:03.2085212Z Collecting librt>=0.8.0 (from mypy<2,>=1.11->marketworld==0.1.0)
+2026-12-27T21:10:03.2288382Z   Downloading librt-0.17.0-cp312-cp312-win_amd64.whl.metadata (1.4 kB)
+2026-12-27T21:10:03.2842964Z Collecting annotated-types>=0.6.0 (from pydantic<3,>=2.8->marketworld==0.1.0)
+2026-12-27T21:10:03.3033245Z   Downloading annotated_types-0.8.0-py3-none-any.whl.metadata (15 kB)
+2026-12-27T21:10:03.9115496Z Collecting pydantic-core==2.50.5 (from pydantic<3,>=2.8->marketworld==0.1.0)
+2026-12-27T21:10:03.9350586Z   Downloading pydantic_core-2.50.5-cp312-cp312-win_amd64.whl.metadata (6.7 kB)
+2026-12-27T21:10:03.9574267Z Requirement already satisfied: colorama>=0.4 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from pytest<9,>=8.3->marketworld==0.1.0) (0.4.6)
+2026-12-27T21:10:04.0013705Z Collecting iniconfig>=1 (from pytest<9,>=8.3->marketworld==0.1.0)
+2026-12-27T21:10:04.0203531Z   Downloading iniconfig-2.3.1-py3-none-any.whl.metadata (2.8 kB)
+2026-12-27T21:10:04.0414174Z Requirement already satisfied: packaging>=20 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from pytest<9,>=8.3->marketworld==0.1.0) (26.4)
+2026-12-27T21:10:04.0447414Z Collecting pluggy<2,>=1.5 (from pytest<9,>=8.3->marketworld==0.1.0)
+2026-12-27T21:10:04.0466515Z   Using cached pluggy-1.7.0-py3-none-any.whl.metadata (5.0 kB)
+2026-12-27T21:10:04.1087343Z Collecting pygments>=2.7.2 (from pytest<9,>=8.3->marketworld==0.1.0)
+2026-12-27T21:10:04.1287696Z   Downloading pygments-2.21.1-py3-none-any.whl.metadata (2.5 kB)
+2026-12-27T21:10:04.1491151Z Requirement already satisfied: click>=7.0 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from uvicorn<1,>=0.30->uvicorn[standard]<1,>=0.30->marketworld==0.1.0) (8.5.1)
+2026-12-27T21:10:04.2272997Z Collecting httptools>=0.8.0 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-27T21:10:04.2469209Z   Downloading httptools-0.9.0-cp312-cp312-win_amd64.whl.metadata (3.7 kB)
+2026-12-27T21:10:04.2999469Z Collecting python-dotenv>=0.13 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-27T21:10:04.3193355Z   Downloading python_dotenv-1.2.5-py3-none-any.whl.metadata (33 kB)
+2026-12-27T21:10:04.4085867Z Collecting pyyaml>=5.1 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-27T21:10:04.4502223Z   Downloading pyyaml-6.0.5-cp312-cp312-win_amd64.whl.metadata (2.4 kB)
+2026-12-27T21:10:04.5705831Z Collecting watchfiles>=0.20 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-27T21:10:04.5928988Z   Downloading watchfiles-1.3.0-cp310-abi3-win_amd64.whl.metadata (5.0 kB)
+2026-12-27T21:10:04.7446640Z Collecting websockets>=13.0 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-27T21:10:04.7645628Z   Downloading websockets-17.4-cp312-cp312-win_amd64.whl.metadata (6.5 kB)
+2026-12-27T21:10:04.8200767Z Downloading fastapi-0.169.1-py3-none-any.whl (169 kB)
+2026-12-27T21:10:04.8898834Z Downloading httpx-0.29.0-py3-none-any.whl (73 kB)
+2026-12-27T21:10:04.9374257Z Downloading httpcore-1.0.9-py3-none-any.whl (78 kB)
+2026-12-27T21:10:04.9852293Z Downloading lz4-4.4.5-cp312-cp312-win_amd64.whl (99 kB)
+2026-12-27T21:10:05.0458391Z Downloading mypy-1.20.2-cp312-cp312-win_amd64.whl (10.9 MB)
+2026-12-27T21:10:05.7346765Z    ---------------------------------------- 10.9/10.9 MB 16.6 MB/s  0:00:00
+2026-12-27T21:10:05.7536625Z Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+2026-12-27T21:10:05.8040377Z Downloading pydantic_core-2.50.5-cp312-cp312-win_amd64.whl (2.3 MB)
+2026-12-27T21:10:05.8797568Z    ---------------------------------------- 2.3/2.3 MB 25.7 MB/s  0:00:00
+2026-12-27T21:10:05.9039279Z Downloading pytest-8.4.2-py3-none-any.whl (365 kB)
+2026-12-27T21:10:05.9338477Z Using cached pluggy-1.7.0-py3-none-any.whl (27 kB)
+2026-12-27T21:10:05.9553908Z Downloading ruff-0.17.8-py3-none-win_amd64.whl (10.5 MB)
+2026-12-27T21:10:06.1754832Z    ---------------------------------------- 10.5/10.5 MB 46.7 MB/s  0:00:00
+2026-12-27T21:10:06.1949393Z Downloading uvicorn-0.58.0-py3-none-any.whl (89 kB)
+2026-12-27T21:10:06.2304754Z Downloading zstandard-0.26.0-cp312-cp312-win_amd64.whl (541 kB)
+2026-12-27T21:10:06.2626549Z    ---------------------------------------- 541.8/541.8 kB 9.0 MB/s  0:00:00
+2026-12-27T21:10:06.2820352Z Downloading annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+2026-12-27T21:10:06.3167041Z Downloading annotated_types-0.8.0-py3-none-any.whl (13 kB)
+2026-12-27T21:10:06.3505758Z Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+2026-12-27T21:10:06.3890384Z Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+2026-12-27T21:10:06.4241259Z Downloading httptools-0.9.0-cp312-cp312-win_amd64.whl (92 kB)
+2026-12-27T21:10:06.5759599Z Downloading idna-3.22-py3-none-any.whl (70 kB)
+2026-12-27T21:10:06.6326999Z Downloading iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+2026-12-27T21:10:06.7006925Z Downloading librt-0.17.0-cp312-cp312-win_amd64.whl (139 kB)
+2026-12-27T21:10:06.8431542Z Downloading mypy_extensions-1.2.0-py3-none-any.whl (5.1 kB)
+2026-12-27T21:10:06.8744578Z Downloading opentelemetry_api-1.46.2-py3-none-any.whl (66 kB)
+2026-12-27T21:10:06.8902925Z Using cached pathspec-1.1.1-py3-none-any.whl (57 kB)
+2026-12-27T21:10:06.9096653Z Downloading pygments-2.21.1-py3-none-any.whl (1.3 MB)
+2026-12-27T21:10:07.0755400Z    ---------------------------------------- 1.3/1.3 MB 6.3 MB/s  0:00:00
+2026-12-27T21:10:07.0947689Z Downloading python_dotenv-1.2.5-py3-none-any.whl (25 kB)
+2026-12-27T21:10:07.2154831Z Downloading pyyaml-6.0.5-cp312-cp312-win_amd64.whl (154 kB)
+2026-12-27T21:10:07.2525347Z Downloading starlette-1.11.2-py3-none-any.whl (81 kB)
+2026-12-27T21:10:07.3262318Z Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+2026-12-27T21:10:07.3726108Z Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+2026-12-27T21:10:07.4160365Z Downloading watchfiles-1.3.0-cp310-abi3-win_amd64.whl (290 kB)
+2026-12-27T21:10:07.4657505Z Downloading websockets-17.4-cp312-cp312-win_amd64.whl (219 kB)
+2026-12-27T21:10:07.5050062Z Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+2026-12-27T21:10:07.6565626Z Building wheels for collected packages: marketworld
+2026-12-27T21:10:07.6592750Z   Building wheel for marketworld (pyproject.toml): started
+2026-12-27T21:10:07.7040175Z   Building wheel for marketworld (pyproject.toml): finished with status 'done'
+2026-12-27T21:10:07.7062506Z   Created wheel for marketworld: filename=marketworld-0.1.0-py3-none-any.whl size=1004823 sha256=52a884e6f4cd2dfa92ee489b4c1f09fc79e3c3bce16b5dbd80546377c7a6bf49
+2026-12-27T21:10:07.7063980Z   Stored in directory: C:\Users\runneradmin\AppData\Local\Temp\pip-ephem-wheel-cache-d1z76i6c\wheels\d9\6b\f9\f23e38bfc8d9a498b797fe0d87ef6a0524bc26d70d04f0d010
+2026-12-27T21:10:07.7109043Z Successfully built marketworld
+2026-12-27T21:10:07.7822941Z Installing collected packages: zstandard, websockets, typing-extensions, ruff, pyyaml, python-dotenv, pygments, pluggy, pathspec, mypy_extensions, lz4, iniconfig, idna, httptools, h11, certifi, annotated-types, annotated-doc, uvicorn, typing-inspection, pytest, pydantic-core, opentelemetry-api, librt, httpcore, anyio, watchfiles, starlette, pydantic, mypy, httpx, fastapi, marketworld
+2026-12-27T21:10:19.6877836Z 
+2026-12-27T21:10:19.6907603Z Successfully installed annotated-doc-0.0.7 annotated-types-0.8.0 anyio-4.16.0 certifi-2026.11.20 fastapi-0.169.1 h11-0.16.0 httpcore-1.0.9 httptools-0.9.0 httpx-0.29.0 idna-3.22 iniconfig-2.3.1 librt-0.17.0 lz4-4.4.5 marketworld-0.1.0 mypy-1.20.2 mypy_extensions-1.2.0 opentelemetry-api-1.46.2 pathspec-1.1.1 pluggy-1.7.0 pydantic-2.14.4 pydantic-core-2.50.5 pygments-2.21.1 pytest-8.4.2 python-dotenv-1.2.5 pyyaml-6.0.5 ruff-0.17.8 starlette-1.11.2 typing-extensions-4.16.0 typing-inspection-0.4.5 uvicorn-0.58.0 watchfiles-1.3.0 websockets-17.4 zstandard-0.26.0
+2026-12-27T21:10:19.9900569Z ##[group]Run $out = Join-Path $env:RUNNER_TEMP 'native-clock-diagnostic'
+2026-12-27T21:10:19.9901048Z [36;1m$out = Join-Path $env:RUNNER_TEMP 'native-clock-diagnostic'[0m
+2026-12-27T21:10:19.9902032Z [36;1mNew-Item -ItemType Directory -Force $out | Out-Null[0m
+2026-12-27T21:10:19.9902369Z [36;1m$env:EXACT_TREE = git rev-parse 'HEAD^{tree}'[0m
+2026-12-27T21:10:19.9902666Z [36;1m$env:INPUT_JSON = Join-Path $out 'input.json'[0m
+2026-12-27T21:10:19.9903625Z [36;1mpython -c "import os; from pathlib import Path; from tools.native_paced_qualification import attest,write; from marketworld.scenarios.native_paced_research_contract import NativePacedResearchPlan; write(Path(os.environ['INPUT_JSON']), attest(os.environ['EXACT_SOURCE'],os.environ['EXACT_TREE'],NativePacedResearchPlan(42)))"[0m
+2026-12-27T21:10:19.9904720Z [36;1mif ($LASTEXITCODE) { throw 'exact short diagnostic source attestation failed' }[0m
+2026-12-27T21:10:19.9962641Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-27T21:10:19.9962929Z env:
+2026-12-27T21:10:19.9963147Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:19.9963506Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-27T21:10:19.9963864Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:19.9964167Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:19.9964465Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:19.9964739Z   EXACT_SOURCE: f7b21b5cd39de4492446547339bccf37c91fdccb
+2026-12-27T21:10:19.9964959Z ##[endgroup]
+2026-12-27T21:10:22.0924650Z ##[group]Run $out = Join-Path $env:RUNNER_TEMP 'native-clock-diagnostic'
+2026-12-27T21:10:22.0925124Z [36;1m$out = Join-Path $env:RUNNER_TEMP 'native-clock-diagnostic'[0m
+2026-12-27T21:10:22.0925414Z [36;1m$junit = Join-Path $out 'junit.xml'[0m
+2026-12-27T21:10:22.0925632Z [36;1m$log = Join-Path $out 'test.log'[0m
+2026-12-27T21:10:22.0926560Z [36;1mpython -m pytest -q --capture=tee-sys -o junit_logging=all tests/test_native_paced_research_contract.py tests/test_unified_paced_research_contract.py tests/test_unified_intraday_snapshot.py tests/test_intraday_research_scoring.py tests/test_economic_pacing.py --junitxml $junit 2>&1 | Tee-Object -FilePath $log[0m
+2026-12-27T21:10:22.0927540Z [36;1mif ($LASTEXITCODE) { throw 'short native diagnostic failed' }[0m
+2026-12-27T21:10:22.0928106Z [36;1mif (!(Select-String -Path $log -Pattern 'ACTUAL_PROCESS_CLOCK_DIAGNOSTIC' -SimpleMatch -Quiet)) { throw 'actual process diagnostic sample missing' }[0m
+2026-12-27T21:10:22.0985881Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-27T21:10:22.0986151Z env:
+2026-12-27T21:10:22.0986366Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:22.0986746Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-27T21:10:22.0987086Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:22.0987387Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:22.0987681Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:22.0987928Z ##[endgroup]
+2026-12-27T21:10:30.5348659Z .s.....F............sss......{"summary": {"active_window": null, "closing_lag_seconds": 0.0, "completed_windows": 3, "last_sampled_elapsed_seconds": 6.0, "max_start_lag_seconds": 0.015, "nominal_formal_seconds": 6.0, "observed_formal_seconds": 6.0, "period_seconds": 2.0, "schedule_finished": true, "scheduled_wait_seconds": 5.985, "scheduled_windows": 3, "wake_tolerance_seconds": 0.05}, "windows": [{"observed_actions_completed_seconds": 0.015, "observed_start_seconds": 0.0, "scheduled_end_seconds": 2.0, "scheduled_start_seconds": 0.0}, {"observed_actions_completed_seconds": 2.0, "observed_start_seconds": 2.0, "scheduled_end_seconds": 4.0, "scheduled_start_seconds": 2.0}, {"observed_actions_completed_seconds": 4.015, "observed_start_seconds": 4.015, "scheduled_end_seconds": 6.0, "scheduled_start_seconds": 4.0}]}
+2026-12-27T21:10:54.4219630Z .....                                       [100%]
+2026-12-27T21:10:54.4221289Z ================================== FAILURES ===================================
+2026-12-27T21:10:54.4223512Z ____ test_actual_process_monotonic_nesting_reproduces_old_measurement_bug _____
+2026-12-27T21:10:54.4225119Z 
+2026-12-27T21:10:54.4227827Z tmp_path = WindowsPath('C:/Users/runneradmin/AppData/Local/Temp/pytest-of-runneradmin/pytest-0/test_actual_process_monotonic_0')
+2026-12-27T21:10:54.4228721Z 
+2026-12-27T21:10:54.4230797Z     def test_actual_process_monotonic_nesting_reproduces_old_measurement_bug(tmp_path) -> None:
+2026-12-27T21:10:54.4232673Z         """Real subprocess exchange and actual OS clock; no simulated hour or native claim."""
+2026-12-27T21:10:54.4234150Z         import json
+2026-12-27T21:10:54.4235633Z         import sys
+2026-12-27T21:10:54.4237131Z         import time
+2026-12-27T21:10:54.4238627Z     
+2026-12-27T21:10:54.4240271Z         from marketworld.scenarios.native_paced_research_contract import measure_monotonic_exchange
+2026-12-27T21:10:54.4242020Z         from marketworld.scenarios.process_decider import ProcessDecider
+2026-12-27T21:10:54.4244002Z     
+2026-12-27T21:10:54.4245418Z         command = [
+2026-12-27T21:10:54.4247966Z             sys.executable,
+2026-12-27T21:10:54.4249321Z             "-I",
+2026-12-27T21:10:54.4251144Z             "-S",
+2026-12-27T21:10:54.4252466Z             "-u",
+2026-12-27T21:10:54.4254210Z             "-c",
+2026-12-27T21:10:54.4258755Z             "import sys\nfor line in sys.stdin: print(line.strip(), flush=True)",
+2026-12-27T21:10:54.4259304Z         ]
+2026-12-27T21:10:54.4259617Z         with ProcessDecider(command, tmp_path, 2.0) as decider:
+2026-12-27T21:10:54.4261375Z             # Original order: perf end may occur after the supposed enclosing monotonic end.
+2026-12-27T21:10:54.4262727Z             start = time.monotonic_ns()
+2026-12-27T21:10:54.4264046Z             perf_start = time.perf_counter()
+2026-12-27T21:10:54.4265779Z >           assert decider.decide_with_timeout({"probe": 1}, 2.0) == '{"probe":1}'
+2026-12-27T21:10:54.4267825Z E           assert '{"probe":1}\r' == '{"probe":1}'
+2026-12-27T21:10:54.4269634Z E             
+2026-12-27T21:10:54.4271049Z E             - {"probe":1}
+2026-12-27T21:10:54.4272560Z E             + {"probe":1}
+2026-12-27T21:10:54.4274036Z E             ?            +
+2026-12-27T21:10:54.4275765Z 
+2026-12-27T21:10:54.4277661Z tests\test_native_paced_research_contract.py:327: AssertionError
+2026-12-27T21:10:54.4279264Z ------ generated xml file: D:\a\_temp\native-clock-diagnostic\junit.xml -------
+2026-12-27T21:10:54.4280829Z =========================== short test summary info ===========================
+2026-12-27T21:10:54.4282412Z SKIPPED [1] tests\test_native_paced_research_contract.py:77: non-Windows host rejection
+2026-12-27T21:10:54.4284423Z SKIPPED [1] tests\test_intraday_research_scoring.py:201: actual engineering input needed
+2026-12-27T21:10:54.4287099Z SKIPPED [1] tests\test_intraday_research_scoring.py:185: actual engineering input needed
+2026-12-27T21:10:54.4288654Z SKIPPED [1] tests\test_intraday_research_scoring.py:173: actual engineering input needed
+2026-12-27T21:10:54.4290626Z FAILED tests/test_native_paced_research_contract.py::test_actual_process_monotonic_nesting_reproduces_old_measurement_bug - assert '{"probe":1}\r' == '{"probe":1}'
+2026-12-27T21:10:54.4291591Z   
+2026-12-27T21:10:54.4293847Z   - {"probe":1}
+2026-12-27T21:10:54.4295926Z   + {"probe":1}
+2026-12-27T21:10:54.4297375Z   ?            +
+2026-12-27T21:10:54.4298866Z 1 failed, 29 passed, 4 skipped in 31.31s
+2026-12-27T21:10:54.7045031Z [31;1mException: [0mD:\a\_temp\e4b61440-a014-42bd-9345-28e7e290cc16.ps1:6[0m
+2026-12-27T21:10:54.7047124Z [31;1m[0m[36;1mLine |[0m
+2026-12-27T21:10:54.7047736Z [31;1m[0m[36;1m[36;1m   6 | [0m if ($LASTEXITCODE) { [36;1mthrow 'short native diagnostic failed'[0m }[0m
+2026-12-27T21:10:54.7048458Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+2026-12-27T21:10:54.7049524Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mshort native diagnostic failed[0m
+2026-12-27T21:10:54.7225380Z ##[error]Process completed with exit code 1.
+2026-12-27T21:10:54.7364819Z ##[group]Run $out = Join-Path $env:RUNNER_TEMP 'native-clock-diagnostic'
+2026-12-27T21:10:54.7365279Z [36;1m$out = Join-Path $env:RUNNER_TEMP 'native-clock-diagnostic'[0m
+2026-12-27T21:10:54.7365627Z [36;1mNew-Item -ItemType Directory -Force $out | Out-Null[0m
+2026-12-27T21:10:54.7366479Z [36;1m@{status=$env:JOB_STATUS;source=$env:EXACT_SOURCE;scope='short genuine-process clock demonstration only';real_time_qualified=$false;score_eligible=$false;ranking_eligible=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $out 'status.json')[0m
+2026-12-27T21:10:54.7423297Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-27T21:10:54.7423572Z env:
+2026-12-27T21:10:54.7423789Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:54.7424167Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-27T21:10:54.7424550Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:54.7424864Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:54.7425164Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:54.7425445Z   EXACT_SOURCE: f7b21b5cd39de4492446547339bccf37c91fdccb
+2026-12-27T21:10:54.7425674Z   JOB_STATUS: failure
+2026-12-27T21:10:54.7425833Z ##[endgroup]
+2026-12-27T21:10:55.0858859Z ##[group]Run actions/upload-artifact@v4
+2026-12-27T21:10:55.0859131Z with:
+2026-12-27T21:10:55.0859302Z   name: native-clock-diagnostic-v2
+2026-12-27T21:10:55.0859536Z   path: D:\a\_temp/native-clock-diagnostic/
+2026-12-27T21:10:55.0859763Z   if-no-files-found: error
+2026-12-27T21:10:55.0859942Z   compression-level: 6
+2026-12-27T21:10:55.0860106Z   overwrite: false
+2026-12-27T21:10:55.0860293Z   include-hidden-files: false
+2026-12-27T21:10:55.0860471Z env:
+2026-12-27T21:10:55.0860678Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:55.0861041Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-27T21:10:55.0861376Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:55.0861680Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:55.0861977Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-27T21:10:55.0862254Z ##[endgroup]
+2026-12-27T21:10:55.2390155Z (node:732) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-27T21:10:55.2390955Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-27T21:10:55.2457432Z With the provided path, there will be 4 files uploaded
+2026-12-27T21:10:55.2462241Z Artifact name is valid!
+2026-12-27T21:10:55.2463309Z Root directory input is valid!
+2026-12-27T21:10:55.4806234Z Beginning upload of artifact content to blob storage
+2026-12-27T21:10:55.5028663Z (node:732) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-27T21:10:55.5267839Z Uploaded bytes 7318
+2026-12-27T21:10:55.5376173Z Finished uploading artifact content to blob storage!
+2026-12-27T21:10:55.5377198Z SHA256 digest of uploaded artifact zip is fd2bada7c53b21facdd5a91112a05cd17c2cc3759351c7fda9b26091dabda67c
+2026-12-27T21:10:55.5378996Z Finalizing artifact upload
+2026-12-27T21:10:55.8474408Z Artifact native-clock-diagnostic-v2.zip successfully finalized. Artifact ID 18001555637
+2026-12-27T21:10:55.8475424Z Artifact native-clock-diagnostic-v2 has been successfully uploaded! Final size is 7318 bytes. Artifact ID is 18001555637
+2026-12-27T21:10:55.8484140Z Artifact download URL: https://github.com/111ignore6/marketworld/actions/runs/52171902446/artifacts/18001555637
+2026-12-27T21:10:55.8779063Z Post job cleanup.
+2026-12-27T21:10:56.0112167Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-27T21:10:56.0397200Z git version 2.56.1.windows.2
+2026-12-27T21:10:56.0450886Z Temporarily overriding HOME='D:\a\_temp\994c03d1-3940-4942-8930-e866236a2e70' before making global git config changes
+2026-12-27T21:10:56.0451808Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-27T21:10:56.0459623Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld
+2026-12-27T21:10:56.0755418Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-27T21:10:56.1063503Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-27T21:10:56.5763083Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-27T21:10:56.6045423Z http.https://github.com/.extraheader
+2026-12-27T21:10:56.6079103Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-27T21:10:56.6360813Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-27T21:10:57.0987534Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-27T21:10:57.1278913Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-27T21:10:57.5887566Z Cleaning up orphan processes
+2026-12-27T21:10:57.5973515Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v5, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
