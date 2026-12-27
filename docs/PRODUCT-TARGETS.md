@@ -700,3 +700,32 @@ Optional product integration pending; original safe default remains intact,
 and the larger retained source plus compact candidate must continue to be
 accounted for until an explicitly designed, separately approved safe
 retention mechanism exists.
+
+### Unified source repeated the actual million-operation hard gate
+
+At exact integrated 9265f13 the [native 600-window repeat](https://github.com/111ignore6/marketworld/actions/runs/52125400502)
+passed all ten independent correctness/recovery/score/compaction and fixed
+resource gates: 1,086,713 durable operations, 600 windows, 632.825s, final
+DB64,532,480 B, sampled peak workspace777,093,393 B (741.10 MiB), RSS
+310,145,024 B, 599 automatic checkpoints plus terminal. Ordinary in-place
+sealing does not meet the separate 512-MiB research goal; see successful
+copy-seal branch evidence for that. The earlier integrated 941s deadline
+failure remains recorded. [Exact public evidence](economic-integrated-million-success-9265f13-2026-12-27.json).
+The [same source original 360-window native extreme](https://github.com/111ignore6/marketworld/actions/runs/52125400380)
+also passed all eight strict gates: 637,253 actions, 536.965s,
+38,256,640 B final DB, peak453,894,382 B workspace, all359+terminal and
+independent recovery. [Evidence](economic-combined-extreme-9265f13-2026-12-27.json).
+
+At 9265f13 actual typed 64-group dedicated cash test, live/HTTP dedicated
+and matrix real groups passed. Two full-inventory regression failures
+were caused by new versioned default 64 not propagated to the checked JSON
+OpenAPI snapshot (generated TypeScript already used64) and the actual
+V2+intraday integration fixture creating a direct trial with the old
+implicit group16 rather than its typed resolved settings. The worker
+and independent audit correctly rejected that mismatched result. The
+fix synchronizes the JSON snapshot with the live schema (explicitly
+trigger full quality when that snapshot changes) and uses the typed
+resolved group in the real fixture while preserving the report group
+check and actual replay/tamper assertion. Actual local fixture and
+exact schema tests passed. This is not a relaxation of any gate; fresh
+complete Windows quality is still required for the fixed source.

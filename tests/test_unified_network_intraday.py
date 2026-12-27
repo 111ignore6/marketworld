@@ -149,6 +149,7 @@ def test_real_network_intraday_http_terminal_and_typed_audit(tmp_path: Path, mon
                         world,
                         bridge,
                         budget=settings.budget(),
+                        background_group_traders=settings.background_group_traders,
                         timing=TrialTiming("paced-intraday", 4),
                         public_information_http=True,
                         public_statements_http=True,
@@ -164,6 +165,7 @@ def test_real_network_intraday_http_terminal_and_typed_audit(tmp_path: Path, mon
                     if entrant.poll() is None:
                         entrant.kill()
                         entrant.wait(timeout=10)
+            assert report["background_group_traders"] == settings.background_group_traders
             assert report["http_terminal_acknowledged"] is True
             assert report["market_windows"] == 720 and report["decision_windows"] == 180
             assert report["timing"]["schedule"]["completed_windows"] == 720
