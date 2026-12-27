@@ -10,7 +10,9 @@ from typing import Annotated, Any, Self
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.background import BackgroundTask
 
 from marketworld.scenarios.process_decider import (
     MAX_REPLY_BYTES,
@@ -30,8 +32,16 @@ def _unique_object(items: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+TERMINAL_ACK_CAPABILITY = "v1"
+TERMINAL_ACK_TIMEOUT_SECONDS = 5.0
+
+
 class HTTPReadyTimeout(DecisionTimeout):
     """No authenticated external entrant acknowledged the session in time."""
+
+
+class HTTPTerminalAckTimeout(DecisionTimeout):
+    """Negotiated client did not acknowledge verified terminal completion."""
 
 
 class HTTPDecisionBridge:
@@ -62,6 +72,12 @@ class HTTPDecisionBridge:
         self._reply_time: float | None = None
         self._closed = False
         self._ready = False
+        self._terminal_ack_required = False
+        self._completed_rounds: int | None = None
+        self._terminal_acknowledged = False
+        self._terminal_deadline = 0.0
+        self._last_accepted_key: tuple[str, int, int] | None = None
+        self._last_accepted_reply: str | None = None
         self._socket: socket.socket | None = None
         self._thread: threading.Thread | None = None
         self._server = uvicorn.Server(uvicorn.Config(
@@ -84,19 +100,36 @@ class HTTPDecisionBridge:
                 raise HTTPException(status_code=401, detail="entrant credential required")
 
         @app.post("/ready", dependencies=[Depends(authenticate)])
-        def ready() -> dict[str, str]:
+        def ready(request: Request) -> dict[str, str]:
+            capability = request.headers.get("X-MarketWorld-Terminal-Ack")
+            if capability is not None and capability != TERMINAL_ACK_CAPABILITY:
+                raise HTTPException(400, detail="unsupported terminal acknowledgement capability")
+            required = capability == TERMINAL_ACK_CAPABILITY
             with self._lock:
                 if self._closed:
                     raise HTTPException(410, detail="decision transport closed")
+                if self._ready and required != self._terminal_ack_required:
+                    raise HTTPException(409, detail="readiness capability already fixed")
+                self._terminal_ack_required = required
                 self._ready = True
                 self._lock.notify_all()
-            return {"status": "ready"}
+            return (
+                {"status": "ready", "terminal_ack": TERMINAL_ACK_CAPABILITY}
+                if required else {"status": "ready"}
+            )
 
         @app.get("/window", dependencies=[Depends(authenticate)])
         def window() -> Response:
             with self._lock:
                 if self._closed:
                     raise HTTPException(410, detail="decision transport closed")
+                if self._completed_rounds is not None:
+                    if not self._terminal_ack_required:
+                        raise HTTPException(410, detail="decision transport completed")
+                    return JSONResponse({
+                        "terminal": "completed",
+                        "completed_rounds": self._completed_rounds,
+                    }, headers={"Cache-Control": "no-store"})
                 if (
                     self._pending is None or self._reply is not None
                     or time.monotonic() >= self._deadline
@@ -135,6 +168,13 @@ class HTTPDecisionBridge:
                 now = time.monotonic()
                 if self._closed:
                     raise HTTPException(410, detail="decision transport closed")
+                key = (data["protocol"], data["round"], data["observed_revision"])
+                # Retry only the exact last accepted transport message. The
+                # operator may already have consumed it; never re-enqueue.
+                if key == self._last_accepted_key:
+                    if reply == self._last_accepted_reply:
+                        return {"status": "already_received"}
+                    raise HTTPException(409, detail="decision already received")
                 if self._pending is None or now >= self._deadline:
                     raise HTTPException(409, detail="no active decision window")
                 if (data["protocol"], data["round"], data["observed_revision"]) != (
@@ -146,8 +186,39 @@ class HTTPDecisionBridge:
                         return {"status": "already_received"}
                     raise HTTPException(409, detail="decision already received")
                 self._reply, self._reply_time = reply, now
+                self._last_accepted_key = key
+                self._last_accepted_reply = reply
                 self._lock.notify_all()
             return {"status": "received"}
+
+        def confirm_ack(rounds: int) -> None:
+            # Runs after ASGI response send, not before the client can receive
+            # its acknowledgement. Graceful server shutdown follows.
+            with self._lock:
+                if (
+                    not self._closed and self._completed_rounds == rounds
+                    and time.monotonic() <= self._terminal_deadline
+                ):
+                    self._terminal_acknowledged = True
+                    self._lock.notify_all()
+
+        @app.post("/terminal-ack", dependencies=[Depends(authenticate)])
+        def terminal_ack(completed_rounds: int) -> Response:
+            with self._lock:
+                if self._closed:
+                    raise HTTPException(410, detail="decision transport closed")
+                if (
+                    not self._terminal_ack_required or self._completed_rounds is None
+                    or self._completed_rounds != completed_rounds
+                ):
+                    raise HTTPException(409, detail="terminal acknowledgement does not match")
+                if not self._terminal_acknowledged and time.monotonic() > self._terminal_deadline:
+                    raise HTTPException(410, detail="terminal acknowledgement deadline closed")
+            return JSONResponse(
+                {"status": "acknowledged"},
+                background=BackgroundTask(confirm_ack, completed_rounds),
+                headers={"Cache-Control": "no-store"},
+            )
 
         return app
 
@@ -197,6 +268,40 @@ class HTTPDecisionBridge:
             raise RuntimeError("HTTP decision service failed to stop")
         self.url = None
 
+    def finish(self, completed_rounds: int) -> bool:
+        """Signal successful verified market completion and await negotiated ack.
+
+        Legacy clients never promised acknowledgement. An enrolled client must
+        acknowledge the exact completed round count before the operator returns
+        a successful trial. No close/disconnect is itself a success signal.
+        """
+        deadline = time.monotonic() + TERMINAL_ACK_TIMEOUT_SECONDS
+        with self._lock:
+            if (
+                type(completed_rounds) is not int or completed_rounds <= 0
+                or completed_rounds != self._round or self._closed or not self._ready
+                or self._pending is not None or self._completed_rounds is not None
+                or self._last_accepted_key is None
+                or self._last_accepted_key[1] != completed_rounds
+            ):
+                raise DecisionProcessError("HTTP terminal completion does not match session")
+            self._completed_rounds = completed_rounds
+            self._terminal_deadline = deadline
+            self._lock.notify_all()
+            if not self._terminal_ack_required:
+                return False
+            while not self._closed and not self._terminal_acknowledged:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._closed = True
+                    raise HTTPTerminalAckTimeout(
+                        "HTTP entrant did not acknowledge terminal completion",
+                    )
+                self._lock.wait(remaining)
+            if self._closed:
+                raise DecisionProcessError("HTTP transport closed before terminal acknowledgement")
+            return True
+
     def __call__(self, request: dict[str, Any]) -> str:
         return self.decide_with_timeout(request, self.timeout_seconds)
 
@@ -239,7 +344,10 @@ class HTTPDecisionBridge:
         ):
             raise DecisionProcessError("invalid or oversized operator decision request")
         with self._lock:
-            if self._closed or not self._ready or self.url is None or self._pending is not None:
+            if (
+                self._closed or not self._ready or self.url is None or self._pending is not None
+                or self._completed_rounds is not None
+            ):
                 raise DecisionProcessError("HTTP entrant is not available")
             if number != self._round + 1:
                 raise DecisionProcessError("HTTP decision windows must be sequential")

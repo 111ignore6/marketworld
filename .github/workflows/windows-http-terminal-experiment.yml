@@ -1,0 +1,30 @@
+name: Native Windows HTTP terminal lifecycle regression
+
+on:
+  push:
+    branches: ["experiment/windows-http-terminal"]
+
+permissions:
+  contents: read
+
+jobs:
+  native-http-terminal:
+    if: github.ref == 'refs/heads/experiment/windows-http-terminal'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev]"
+      - name: Verify native lifecycle and real separate entrant
+        shell: pwsh
+        run: |
+          python -m pytest -q tests/test_http_decider.py
+          if ($LASTEXITCODE) { throw 'Native HTTP terminal lifecycle regression failed' }
+          for ($attempt = 1; $attempt -le 2; $attempt++) {
+            python -m pytest -q tests/test_http_decider.py::test_actual_separate_http_entrant_continuous_market_and_information
+            if ($LASTEXITCODE) { throw 'Repeated native separate HTTP entrant failed' }
+          }

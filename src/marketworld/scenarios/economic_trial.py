@@ -59,7 +59,11 @@ from marketworld.scenarios.financial_statements import (
     FinancialStatementProjector,
     statement_release_bytes,
 )
-from marketworld.scenarios.http_decider import HTTPDecisionBridge, HTTPReadyTimeout
+from marketworld.scenarios.http_decider import (
+    HTTPDecisionBridge,
+    HTTPReadyTimeout,
+    HTTPTerminalAckTimeout,
+)
 from marketworld.scenarios.information_host import InformationHost
 from marketworld.scenarios.pacing import (
     PacingBoundaryMissed,
@@ -783,6 +787,14 @@ def run_economic_trial(
             "observed_resource_budget": asdict(budget),
             **totals,
         }
+        if isinstance(decide, HTTPDecisionBridge):
+            # Market completion and independent retained replay are verified;
+            # keep the listener open for negotiated terminal acknowledgement.
+            terminal_started = time.perf_counter()
+            report["http_terminal_acknowledged"] = decide.finish(len(latencies))
+            report["http_terminal_ack_seconds"] = time.perf_counter() - terminal_started
+            _check_budget(root, construction_started, budget)
+            report["wall_seconds"] = time.perf_counter() - construction_started
         _write_private(root / "report.json", report)
         return report
     except BaseException as exc:
@@ -802,6 +814,8 @@ def run_economic_trial(
             failure["timing_failure"] = {"window": active_window, "stage": "monotonic_clock"}
         elif isinstance(exc, HTTPReadyTimeout):
             failure["timing_failure"] = {"window": None, "stage": "http_entrant_readiness_timeout"}
+        elif isinstance(exc, HTTPTerminalAckTimeout):
+            failure["timing_failure"] = {"window": None, "stage": "http_terminal_ack_timeout"}
         elif isinstance(exc, DecisionTimeout):
             failure["timing_failure"] = {
                 "window": active_window, "stage": "external_decision_timeout",
