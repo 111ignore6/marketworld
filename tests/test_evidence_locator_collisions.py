@@ -95,3 +95,40 @@ def test_extreme_collision_bucket_obeys_query_budget_before_evidence_reads(
     with pytest.raises(SealError, match="query safety budget"):
         reader.sealed_action_sequence("attacker", "absent")
     assert reads == []
+
+
+def test_batched_absence_checks_exact_collisions_and_hot_rows(monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    first = ("seller", "memory-ask-55086")
+    second = ("seller", "memory-ask-91342")
+    hot = ("seller", "new-hot-collision")
+    absent = ("seller", "missing-exact-collision")
+    fingerprint = action_locator.action_fingerprint(*first, digest_size=4)
+    assert action_locator.action_fingerprint(*second, digest_size=4) == fingerprint
+    locator = _locator_with_bucket(fingerprint, 2)
+    rows = {1: ("run", 1, 0, 0, *first), 2: ("run", 2, 0, 0, *second)}
+    reader, _ = _reader_with_locator(locator, rows)
+    original = action_locator.action_fingerprint
+
+    def collide(participant_id, action_id, *, digest_size=8):
+        if (participant_id, action_id) in (hot, absent):
+            return fingerprint
+        return original(participant_id, action_id, digest_size=digest_size)
+
+    monkeypatch.setattr(action_locator, "action_fingerprint", collide)
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE timeline (run_id TEXT, participant_id TEXT, action_id TEXT)")
+        db.execute("INSERT INTO timeline VALUES (?,?,?)", ("run", *hot))
+        reader.db = db
+        reader.run_id = "run"
+
+        def no_per_key(*_):
+            raise AssertionError("batch path must not individually resolve sealed keys")
+
+        reader.sealed_action_sequence = no_per_key
+        assert reader._absent_binary_batch(
+            locator, [first, second, hot, absent, absent],
+        ) == {absent}
+        db.rollback()

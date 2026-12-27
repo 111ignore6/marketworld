@@ -1,0 +1,38 @@
+name: Windows actual sealed locator Rust batch absence proof
+on:
+  push:
+    branches: ["experiment/windows-batched-locator-absence"]
+permissions:
+  contents: read
+jobs:
+  native-locator:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]" "maturin>=1.8,<2"
+      - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/mw-locator-target" >> "$GITHUB_ENV"
+      - run: maturin build --locked --manifest-path native/block-kernel/Cargo.toml --release --out "$RUNNER_TEMP/mw-locator-wheels" --interpreter python
+      - run: python -c "import glob,os,subprocess,sys; subprocess.check_call([sys.executable,'-m','pip','install',*glob.glob(os.path.join(os.environ['RUNNER_TEMP'],'mw-locator-wheels','*.whl'))])"
+      - run: MARKETWORLD_LOCATOR_KERNEL=rust python -m pytest -q tests/test_evidence_locator_collisions.py tests/test_v14_kway_locator.py tests/test_native_locator.py tests/test_background_market.py
+      - name: Compare actual same-input original scale sealed locator probes
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'mw-native-locator-absence'
+          python tools/native_locator_absence_pair.py --output $output
+          if ($LASTEXITCODE) { throw 'Native locator proof failed; preserve aggregate' }
+      - name: Retain public component evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-locator-absence-${{ github.sha }}
+          path: ${{ runner.temp }}/mw-native-locator-absence/summary.json
+          retention-days: 7
+          if-no-files-found: warn

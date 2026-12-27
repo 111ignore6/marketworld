@@ -13,6 +13,7 @@ from typing import cast
 from marketworld.storage import action_locator
 from marketworld.storage.event_blocks import Row, row_input_bytes
 from marketworld.storage.kway_locator_store import load_kway_locator
+from marketworld.storage.locator_kernel import native_locator_kernel
 from marketworld.storage.packed_locator import PackedLocator
 from marketworld.storage.sealed_catalog import FIELDS
 from marketworld.storage.sealed_range import (
@@ -858,6 +859,8 @@ class EvidenceReader:
         if self.version == VERSION or not keys:
             return set()
         binary_locator = self._binary_locator()
+        if binary_locator is not None and native_locator_kernel() is not None:
+            return self._absent_binary_batch(binary_locator, keys)
         if binary_locator is not None:
             absent: set[tuple[str, str]] = set()
             for pid, aid in keys:
@@ -883,6 +886,51 @@ class EvidenceReader:
             "AND NOT EXISTS (SELECT 1 FROM timeline t "
             "WHERE t.run_id=? AND t.participant_id=w.pid AND t.action_id=w.aid)",
             params,
+        )
+        return {(str(row[0]), str(row[1])) for row in rows}
+
+    def _absent_binary_batch(
+        self, binary_locator: PackedLocator | SegmentedLocator | KWaySegmentedLocator,
+        keys: Sequence[tuple[str, str]],
+    ) -> set[tuple[str, str]]:
+        """Exact bounded batch lookup on admitted immutable locator."""
+        if not self.db.in_transaction or len(keys) > LOCATOR_BATCH_ROWS:
+            raise SealError("invalid binary absence probe batch")
+        if not keys:
+            return set()
+        # The admitted immutable locator already supports bounded batch
+        # lookups (native Rust when opted in). Resolve every nonempty
+        # fingerprint bucket against original exact identities, never
+        # treating a short fingerprint as proof of an action match.
+        fingerprints = [self._action_fingerprint(pid, aid) for pid, aid in keys]
+        try:
+            candidates = binary_locator.candidates_many(
+                fingerprints, limit=MAX_COLLISION_BUCKET,
+            )
+        except ValueError as exc:
+            raise _locator_query_error(exc) from exc
+        cold_absent = [
+            (pid, aid) for (pid, aid), fp, matches in zip(
+                keys, fingerprints, candidates, strict=True,
+            )
+            if self._resolve_fingerprint(pid, aid, fp, matches) is None
+        ]
+        if not cold_absent:
+            return set()
+        # One exact SQL indexed existence batch for the remaining hot keys.
+        # Same transaction and unchanged committed head; prefetch is still
+        # one-shot and confined to its owned action group.
+        slots = ",".join("(?,?)" for _ in cold_absent)
+        hot_params: list[str] = [
+            item for key in cold_absent for item in key
+        ]
+        hot_params.append(self.run_id)
+        rows = self.db.execute(
+            f"WITH wanted(pid,aid) AS (VALUES {slots}) "
+            "SELECT w.pid,w.aid FROM wanted w "
+            "WHERE NOT EXISTS (SELECT 1 FROM timeline t "
+            "WHERE t.run_id=? AND t.participant_id=w.pid AND t.action_id=w.aid)",
+            hot_params,
         )
         return {(str(row[0]), str(row[1])) for row in rows}
 
