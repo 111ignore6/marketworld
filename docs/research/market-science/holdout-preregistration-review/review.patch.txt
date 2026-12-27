@@ -1,0 +1,1122 @@
+diff --git a/src/marketworld/scenarios/economic_holdout_preregister.py b/src/marketworld/scenarios/economic_holdout_preregister.py
+new file mode 100644
+--- /dev/null
++++ b/src/marketworld/scenarios/economic_holdout_preregister.py
+@@ -0,0 +1,644 @@
++"""Operator-only blinded economic preregistration; never dispatches, scores or ranks.
++
++No secret argument, stdout seed, generated plan, or automatic publication.
++"""
++
++from __future__ import annotations
++
++import argparse
++import hashlib
++import hmac
++import json
++import os
++import re
++import secrets
++import subprocess
++from collections.abc import Mapping, Sequence
++from pathlib import Path
++from typing import Any, Final, Never
++
++SCHEMA: Final = "marketworld-economic-holdout-preregistration-v1"
++COMMITMENT: Final = "marketworld-economic-holdout-commitment-v1"
++RECEIPT: Final = "marketworld-economic-holdout-completion-receipt-v1"
++SCENARIOS: Final = (
++    "normal",
++    "speculation",
++    "supply_crisis",
++    "information_noise",
++    "transition",
++)
++STATUSES: Final = ("scored", "failed", "timeout", "unscored", "invalid_evidence")
++FILE_LIMIT: Final = 64 * 1024**2
++ARTIFACT_LIMIT: Final = 1024**3
++MAX_CELLS: Final = 100_000
++ANALYSIS: Final[dict[str, Any]] = {
++    "version": "economic-paired-cluster-analysis-v1",
++    "primary": (
++        "paired buy-hold-relative book return diagnostic; report cash-relative separately "
++        "alongside full-liquidation evidence and coverage; not a winning score"
++    ),
++    "independent_unit": "one world seed cluster; all scenes share the same seed list",
++    "within_cluster": "equal scene weights; average policy replicates before scene average",
++    "uncertainty": "report paired cluster effects and interval, not pooled scene trial n",
++    "secondary": [
++        "maximum_drawdown",
++        "period_volatility",
++        "downside_deviation",
++        "full_liquidation_return",
++        "marked_inventory_executable_fraction",
++        "settled_cash_and_residual_mark_separately",
++        "operational_reliability",
++    ],
++    "liquidation": "undefined full liquidation remains undefined; do not impute",
++    "ranking": "none; no composite or inference certification in this protocol",
++}
++FAILURE: Final[dict[str, Any]] = {
++    "version": "economic-complete-catalog-no-reroll-v1",
++    "terminal_statuses": list(STATUSES),
++    "missing": "not terminal; no reveal until all planned cells have terminal receipts",
++    "failed_or_invalid": "retain counts; never turn into score or substitute seed",
++    "comparisons": "only paired verified scores; expose missing coverage, no complete-case ranking",
++    "reruns": "no replacement or selection of seeds, no uncommitted policy reruns",
++    "changes": "new edition and commitment; old publication must remain",
++}
++
++
++def _canonical(value: Any) -> bytes:
++    return (
++        json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
++        + "\n"
++    ).encode("ascii")
++
++
++def _digest(value: bytes) -> str:
++    return hashlib.sha256(value).hexdigest()
++
++
++def _keys(value: Any, expected: set[str]) -> dict[str, Any]:
++    if not isinstance(value, dict) or set(value) != expected:
++        raise ValueError("unexpected or missing fields")
++    return value
++
++
++def _unique(items: list[tuple[str, Any]]) -> dict[str, Any]:
++    data: dict[str, Any] = {}
++    for k, v in items:
++        if k in data:
++            raise ValueError("duplicate JSON key")
++        data[k] = v
++    return data
++
++
++def _invalid_constant(_: str) -> Any:
++    raise ValueError("nonfinite JSON")
++
++
++def _parse(data: bytes) -> Any:
++    return json.loads(data, object_pairs_hook=_unique, parse_constant=_invalid_constant)
++
++
++def _hex(value: Any, length: int = 64) -> str:
++    if not isinstance(value, str) or re.fullmatch(f"[0-9a-f]{{{length}}}", value) is None:
++        raise ValueError("invalid digest or seed encoding")
++    return value
++
++
++def _label(value: Any) -> str:
++    if not isinstance(value, str) or re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,95}", value) is None:
++        raise ValueError("invalid edition label")
++    return value
++
++
++def _int(value: Any, minimum: int, maximum: int) -> int:
++    if type(value) is not int or not minimum <= value <= maximum:
++        raise ValueError("integer outside committed bounds")
++    return value
++
++
++def _real_file(path: Path) -> None:
++    if not path.is_file() or path.is_symlink() or path.resolve() != path.absolute():
++        raise ValueError("regular non-symlink input required")
++
++
++def _read(path: Path) -> bytes:
++    _real_file(path)
++    with path.open("rb") as stream:
++        value = stream.read(FILE_LIMIT + 1)
++    if len(value) > FILE_LIMIT:
++        raise ValueError("input exceeds size limit")
++    return value
++
++
++def _hash_file(path: Path) -> str:
++    _real_file(path)
++    total = 0
++    digest = hashlib.sha256()
++    with path.open("rb") as stream:
++        while block := stream.read(1024**2):
++            total += len(block)
++            if total > ARTIFACT_LIMIT:
++                raise ValueError("artifact exceeds size limit")
++            digest.update(block)
++    if total == 0:
++        raise ValueError("empty artifact")
++    return digest.hexdigest()
++
++
++def _source_commit(source_tree: Path) -> str:
++    if not source_tree.is_dir() or source_tree.is_symlink():
++        raise ValueError("trusted source checkout required")
++
++    def git(*args: str) -> str:
++        return subprocess.run(
++            ["git", "-C", str(source_tree), *args],
++            capture_output=True,
++            text=True,
++            check=True,
++            timeout=20,
++            shell=False,
++        ).stdout.strip()
++
++    if git("status", "--porcelain", "--untracked-files=all"):
++        raise ValueError("source checkout must be clean")
++    return _hex(git("rev-parse", "--verify", "HEAD^{commit}"), 40)
++
++
++def _edition(value: Any) -> dict[str, Any]:
++    d = _keys(
++        value,
++        {
++            "version",
++            "edition_id",
++            "source_commit",
++            "clusters",
++            "policy_replicates",
++            "scenarios",
++            "world",
++            "policies",
++            "budgets",
++            "entrants",
++        },
++    )
++    if d["version"] != "economic-edition-v1" or d["scenarios"] != list(SCENARIOS):
++        raise ValueError("edition version or scene order differs")
++    _label(d["edition_id"])
++    _hex(d["source_commit"], 40)
++    clusters = _int(d["clusters"], 2, 256)
++    replicates = _int(d["policy_replicates"], 1, 8)
++    world = _keys(
++        d["world"],
++        {
++            "firms",
++            "background_traders",
++            "history_days",
++            "formal_days",
++            "market_windows_per_day",
++            "decisions_per_day",
++            "initial_cash_minor",
++            "fee_bps",
++            "settlement",
++            "real_seconds",
++        },
++    )
++    _int(world["firms"], 5, 100)
++    _int(world["background_traders"], 0, 1000)
++    if (
++        _int(world["history_days"], 120, 120) != 120
++        or _int(world["formal_days"], 30, 30) != 30
++        or _int(world["market_windows_per_day"], 6, 24) not in (6, 24)
++        or _int(world["decisions_per_day"], 6, 6) != 6
++        or _int(world["initial_cash_minor"], 100_000_000, 100_000_000) != 100_000_000
++        or _int(world["fee_bps"], 5, 5) != 5
++        or world["settlement"] != "T+0"
++        or _int(world["real_seconds"], 3600, 3600) != 3600
++    ):
++        raise ValueError("unsupported preregistration world contract")
++    policies = _keys(
++        d["policies"],
++        {
++            "world_model",
++            "stochastic_policy",
++            "macro_policy",
++            "history_mode",
++            "maker_policy",
++            "liquidity_profile",
++            "quote_anchor_policy",
++            "role_allocation_policy",
++            "information_policy",
++            "score_policy",
++            "clock_policy",
++            "isolation_policy",
++            "configuration_sha256",
++        },
++    )
++    for key, v in policies.items():
++        if key == "configuration_sha256":
++            _hex(v)
++        else:
++            _label(v)
++    budgets = _keys(
++        d["budgets"],
++        {
++            "decision_timeout_ms",
++            "max_wall_seconds",
++            "max_rss_bytes",
++            "max_workspace_bytes",
++            "max_actions_per_decision",
++            "max_inference_tokens_per_decision",
++        },
++    )
++    decision_ms = _int(budgets["decision_timeout_ms"], 1, 600_000)
++    wall = _int(budgets["max_wall_seconds"], 1, 86_400)
++    if decision_ms > wall * 1000:
++        raise ValueError("decision timeout exceeds whole-run budget")
++    _int(budgets["max_rss_bytes"], 1, 16 * 1024**3)
++    _int(budgets["max_workspace_bytes"], 1, 16 * 1024**3)
++    _int(budgets["max_actions_per_decision"], 1, 16)
++    _int(budgets["max_inference_tokens_per_decision"], 0, 10**7)
++    entrants = d["entrants"]
++    if not isinstance(entrants, list) or not 3 <= len(entrants) <= 64:
++        raise ValueError("entrant catalog requires two references and at least one contender")
++    ids: set[str] = set()
++    identities: set[tuple[str, str]] = set()
++    roles: list[str] = []
++    for item in entrants:
++        row = _keys(item, {"entrant_id", "role", "artifact_sha256", "invocation_sha256"})
++        entrant_id = _label(row["entrant_id"])
++        identity = (_hex(row["artifact_sha256"]), _hex(row["invocation_sha256"]))
++        if entrant_id in ids or identity in identities:
++            raise ValueError("duplicate entrant identity")
++        if row["role"] not in ("cash-baseline", "buy-hold-baseline", "contender"):
++            raise ValueError("invalid entrant role")
++        ids.add(entrant_id)
++        identities.add(identity)
++        roles.append(row["role"])
++    if roles.count("cash-baseline") != 1 or roles.count("buy-hold-baseline") != 1:
++        raise ValueError("exactly one cash and buy-hold reference required")
++    if len(SCENARIOS) * clusters * replicates * len(entrants) > MAX_CELLS:
++        raise ValueError("catalog exceeds bounded preregistration size")
++    return d
++
++
++def _mapping(values: Sequence[str]) -> dict[str, Path]:
++    output = {}
++    for value in values:
++        name, separator, path = value.partition("=")
++        key = _label(name)
++        if not separator or not path or key in output:
++            raise ValueError("invalid or duplicate artifact mapping")
++        output[key] = Path(path)
++    return output
++
++
++def _verify_artifacts(
++    edition: Mapping[str, Any],
++    artifacts: Mapping[str, Path],
++    invocations: Mapping[str, Path],
++    config: Path,
++) -> None:
++    entrants = edition["entrants"]
++    ids = {row["entrant_id"] for row in entrants}
++    if set(artifacts) != ids or set(invocations) != ids:
++        raise ValueError("artifact mappings do not match entrant catalog")
++    for row in entrants:
++        name = row["entrant_id"]
++        if (
++            _hash_file(artifacts[name]) != row["artifact_sha256"]
++            or _hash_file(invocations[name]) != row["invocation_sha256"]
++        ):
++            raise ValueError("entrant artifact or invocation bytes differ")
++    if _hash_file(config) != edition["policies"]["configuration_sha256"]:
++        raise ValueError("edition configuration bytes differ")
++
++
++def _operator_local() -> None:
++    if any(os.environ.get(key) for key in ("CI", "GITHUB_ACTIONS", "TF_BUILD", "BUILD_BUILDID")):
++        raise ValueError("private prepare/reveal prohibited in CI")
++
++
++def _private_location(path: Path) -> None:
++    absolute = path.absolute()
++    if path.resolve() != absolute:
++        raise ValueError("private location must not traverse symlinks")
++    for parent in (absolute, *absolute.parents):
++        if (parent / ".git").exists():
++            raise ValueError("private location must be outside git working trees")
++
++
++def _new(path: Path, data: bytes, *, mode: int = 0o600) -> None:
++    # O_EXCL provides no overwrite on all supported platforms. Windows ACL is
++    # set by the operator's directory; POSIX mode is only a defense in depth.
++    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
++    with os.fdopen(os.open(path, flags, mode), "wb") as stream:
++        stream.write(data)
++        stream.flush()
++        os.fsync(stream.fileno())
++
++
++def _secret(used: set[str]) -> str:
++    for _ in range(128):
++        v = _hex(secrets.token_hex(32))
++        if v not in used:
++            used.add(v)
++            return v
++    raise ValueError("cryptographic generator repeated values")
++
++
++def _manifest(raw: bytes) -> dict[str, Any]:
++    d = _keys(
++        _parse(raw),
++        {
++            "schema",
++            "edition",
++            "world_seed_hex",
++            "policy_root_hex",
++            "commitment_nonce_hex",
++            "analysis",
++            "failure_rules",
++        },
++    )
++    if d["schema"] != SCHEMA or _canonical(d) != raw:
++        raise ValueError("manifest bytes or schema differ")
++    edition = _edition(d["edition"])
++    seeds = d["world_seed_hex"]
++    if not isinstance(seeds, list) or len(seeds) != edition["clusters"]:
++        raise ValueError("seed cluster list incomplete")
++    unique = [_hex(v) for v in seeds] + [
++        _hex(d["policy_root_hex"]),
++        _hex(d["commitment_nonce_hex"]),
++    ]
++    if len(set(unique)) != len(unique):
++        raise ValueError("duplicate private cryptographic value")
++    # HMAC streams must not accidentally coincide with world/root/nonce or each other.
++    all_values = set(unique)
++    for scene in SCENARIOS:
++        for cluster in range(edition["clusters"]):
++            for replicate in range(edition["policy_replicates"]):
++                policy = policy_seed(d, scene, cluster, replicate)
++                if policy in all_values:
++                    raise ValueError("duplicate derived policy value")
++                all_values.add(policy)
++    if _canonical(d["analysis"]) != _canonical(ANALYSIS):
++        raise ValueError("analysis protocol differs")
++    if _canonical(d["failure_rules"]) != _canonical(FAILURE):
++        raise ValueError("failure protocol differs")
++    return d
++
++
++def policy_seed(manifest: Mapping[str, Any], scene: str, cluster: int, replicate: int) -> str:
++    """Private domain-separated policy stream; shared between paired entrants."""
++    edition = manifest["edition"]
++    if scene not in SCENARIOS:
++        raise ValueError("unknown scene")
++    _int(cluster, 0, edition["clusters"] - 1)
++    _int(replicate, 0, edition["policy_replicates"] - 1)
++    message = _canonical(["marketworld-economic-holdout-policy-v1", scene, cluster, replicate])
++    return hmac.new(bytes.fromhex(manifest["policy_root_hex"]), message, "sha256").hexdigest()
++
++
++def _public(raw: bytes) -> bytes:
++    return _canonical({"schema": COMMITMENT, "manifest_sha256": _digest(raw)})
++
++
++def prepare(
++    *,
++    template: Path,
++    source_tree: Path,
++    private: Path,
++    commitment: Path,
++    artifacts: Mapping[str, Path],
++    invocations: Mapping[str, Path],
++    config: Path,
++) -> str:
++    """Create fresh private registration and separate opaque public commitment."""
++    _operator_local()
++    _private_location(private)
++    if private.exists() or private.is_symlink() or commitment.exists() or commitment.is_symlink():
++        raise ValueError("plan or publication already exists")
++    if (
++        commitment.absolute() == private.absolute()
++        or private.absolute() in commitment.absolute().parents
++    ):
++        raise ValueError("commitment path must be separate")
++    edition = _edition(_parse(_read(template)))
++    if _source_commit(source_tree) != edition["source_commit"]:
++        raise ValueError("source commit differs")
++    _verify_artifacts(edition, artifacts, invocations, config)
++    used: set[str] = set()
++    raw = _canonical(
++        {
++            "schema": SCHEMA,
++            "edition": edition,
++            "world_seed_hex": [_secret(used) for _ in range(edition["clusters"])],
++            "policy_root_hex": _secret(used),
++            "commitment_nonce_hex": _secret(used),
++            "analysis": ANALYSIS,
++            "failure_rules": FAILURE,
++        }
++    )
++    _manifest(raw)
++    public = _public(raw)
++    private.mkdir(mode=0o700, parents=False, exist_ok=False)
++    _new(private / "manifest.json", raw)
++    # A crash before READY or the public file creates no usable registration.
++    _new(private / "READY", public)
++    _new(commitment, public)
++    return _digest(raw)
++
++
++def verify(*, private: Path, commitment: Path) -> tuple[dict[str, Any], bytes, bytes]:
++    """Verify every manifest byte and strict schema against external commitment."""
++    _operator_local()
++    _private_location(private)
++    if (
++        commitment.absolute() == private.absolute()
++        or private.absolute() in commitment.absolute().parents
++    ):
++        raise ValueError("commitment path must be external to registration")
++    if not private.is_dir() or {p.name for p in private.iterdir()} != {"manifest.json", "READY"}:
++        raise ValueError("incomplete or unexpected private registration")
++    raw = _read(private / "manifest.json")
++    public = _read(commitment)
++    d = _keys(_parse(public), {"schema", "manifest_sha256"})
++    if (
++        d["schema"] != COMMITMENT
++        or _hex(d["manifest_sha256"]) != _digest(raw)
++        or public != _public(raw)
++        or _read(private / "READY") != public
++    ):
++        raise ValueError("manifest/public commitment mismatch")
++    return _manifest(raw), raw, public
++
++
++def _completed(manifest: Mapping[str, Any], raw: bytes, expected: str, completion: bytes) -> None:
++    if _digest(completion) != _hex(expected):
++        raise ValueError("completion receipt bytes differ from operator commitment")
++    receipt = _keys(_parse(completion), {"schema", "manifest_sha256", "outcomes"})
++    if receipt["schema"] != RECEIPT or receipt["manifest_sha256"] != _digest(raw):
++        raise ValueError("completion receipt refers to a different registration")
++    edition = manifest["edition"]
++    planned = {
++        (scene, cluster, replicate, row["entrant_id"])
++        for scene in SCENARIOS
++        for cluster in range(edition["clusters"])
++        for replicate in range(edition["policy_replicates"])
++        for row in edition["entrants"]
++    }
++    rows = receipt["outcomes"]
++    if not isinstance(rows, list) or len(rows) != len(planned):
++        raise ValueError("completion catalog incomplete or oversized")
++    for value in rows:
++        item = _keys(
++            value,
++            {
++                "scene",
++                "cluster",
++                "replicate",
++                "entrant_id",
++                "status",
++                "evidence_sha256",
++            },
++        )
++        if item["scene"] not in SCENARIOS or item["status"] not in STATUSES:
++            raise ValueError("unknown scene or nonterminal outcome")
++        key = (
++            item["scene"],
++            _int(item["cluster"], 0, edition["clusters"] - 1),
++            _int(item["replicate"], 0, edition["policy_replicates"] - 1),
++            _label(item["entrant_id"]),
++        )
++        _hex(item["evidence_sha256"])
++        if key not in planned:
++            raise ValueError("unexpected or repeated terminal outcome")
++        planned.remove(key)
++    if planned:
++        raise ValueError("completion catalog incomplete")
++
++
++def reveal(
++    *, private: Path, commitment: Path, receipt: Path, receipt_sha256: str, output: Path
++) -> str:
++    """Stage exact reveal bytes locally after complete operator receipt, no publishing."""
++    _operator_local()
++    _private_location(output)
++    if output.exists() or output.is_symlink():
++        raise ValueError("reveal output already exists")
++    manifest, raw, public = verify(private=private, commitment=commitment)
++    completion = _read(receipt)
++    _completed(manifest, raw, receipt_sha256, completion)
++    output.mkdir(mode=0o700, parents=False, exist_ok=False)
++    _new(output / "manifest.json", raw)
++    _new(output / "commitment.json", public)
++    _new(output / "completion.json", completion)
++    _new(output / "READY", _reveal_ready(raw, completion))
++    return _digest(raw)
++
++
++def _reveal_ready(raw: bytes, completion: bytes) -> bytes:
++    return _canonical(
++        {
++            "schema": "marketworld-economic-holdout-reveal-staged-v1",
++            "manifest_sha256": _digest(raw),
++            "completion_sha256": _digest(completion),
++            "scope": (
++                "operator receipt structural integrity only; no execution or rank certification"
++            ),
++        }
++    )
++
++
++def verify_reveal(*, output: Path, commitment: Path, receipt_sha256: str) -> str:
++    """Check exact staged reveal against previously externalized commitments."""
++    _operator_local()
++    _private_location(output)
++    if not output.is_dir() or {p.name for p in output.iterdir()} != {
++        "manifest.json",
++        "commitment.json",
++        "completion.json",
++        "READY",
++    }:
++        raise ValueError("incomplete or unexpected reveal bundle")
++    if (
++        commitment.absolute() == output.absolute()
++        or output.absolute() in commitment.absolute().parents
++    ):
++        raise ValueError("external public commitment required")
++    raw = _read(output / "manifest.json")
++    public = _read(commitment)
++    if public != _public(raw) or _read(output / "commitment.json") != public:
++        raise ValueError("reveal/public commitment differs")
++    manifest = _manifest(raw)
++    completion = _read(output / "completion.json")
++    _completed(manifest, raw, receipt_sha256, completion)
++    if _read(output / "READY") != _reveal_ready(raw, completion):
++        raise ValueError("reveal completion marker differs")
++    return _digest(raw)
++
++
++class _PrivateParser(argparse.ArgumentParser):
++    def error(self, message: str) -> Never:
++        # Do not echo an accidentally pasted secret, malformed argument or private pathname.
++        self.exit(2, "invalid operator preregistration arguments; use --help\n")
++
++
++def main(argv: Sequence[str] | None = None) -> None:
++    parser = _PrivateParser(description=__doc__)
++    commands = parser.add_subparsers(dest="mode", required=True)
++    p = commands.add_parser("prepare")
++    p.add_argument("--template", type=Path, required=True)
++    p.add_argument("--source-tree", type=Path, required=True)
++    p.add_argument("--private", type=Path, required=True)
++    p.add_argument("--commitment", type=Path, required=True)
++    p.add_argument("--artifact", action="append", required=True)
++    p.add_argument("--invocation", action="append", required=True)
++    p.add_argument("--configuration", type=Path, required=True)
++    v = commands.add_parser("verify")
++    v.add_argument("--private", type=Path, required=True)
++    v.add_argument("--commitment", type=Path, required=True)
++    r = commands.add_parser("reveal")
++    r.add_argument("--private", type=Path, required=True)
++    r.add_argument("--commitment", type=Path, required=True)
++    r.add_argument("--receipt", type=Path, required=True)
++    r.add_argument("--receipt-sha256", required=True)
++    r.add_argument("--output", type=Path, required=True)
++    staged = commands.add_parser("verify-reveal")
++    staged.add_argument("--output", type=Path, required=True)
++    staged.add_argument("--commitment", type=Path, required=True)
++    staged.add_argument("--receipt-sha256", required=True)
++    args = parser.parse_args(argv)
++    try:
++        if args.mode == "prepare":
++            digest = prepare(
++                template=args.template,
++                source_tree=args.source_tree,
++                private=args.private,
++                commitment=args.commitment,
++                artifacts=_mapping(args.artifact),
++                invocations=_mapping(args.invocation),
++                config=args.configuration,
++            )
++        elif args.mode == "verify":
++            _, raw, _ = verify(private=args.private, commitment=args.commitment)
++            digest = _digest(raw)
++        elif args.mode == "reveal":
++            digest = reveal(
++                private=args.private,
++                commitment=args.commitment,
++                receipt=args.receipt,
++                receipt_sha256=args.receipt_sha256,
++                output=args.output,
++            )
++        else:
++            digest = verify_reveal(
++                output=args.output,
++                commitment=args.commitment,
++                receipt_sha256=args.receipt_sha256,
++            )
++    except (OSError, ValueError, TypeError, RecursionError, subprocess.SubprocessError):
++        # Never echo paths, manifest data, parse excerpts, or private values.
++        parser.exit(1, "operator preregistration rejected; inspect private inputs locally\n")
++    print(json.dumps({"status": "ok", "manifest_sha256": digest}))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/test_economic_holdout_preregister.py b/tests/test_economic_holdout_preregister.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_economic_holdout_preregister.py
+@@ -0,0 +1,418 @@
++"""Public throwaway seeds only; no real holdout generation in tests."""
++
++from __future__ import annotations
++
++import contextlib
++import hashlib
++import io
++import json
++import os
++import runpy
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++from marketworld.scenarios import economic_holdout_preregister as h
++
++MODULE = "marketworld.scenarios.economic_holdout_preregister"
++SEEDS = [f"{i + 1:064x}" for i in range(8)]
++
++
++def digest(value):
++    return hashlib.sha256(value).hexdigest()
++
++
++def canonical(value):
++    return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
++
++
++class PreregisterTests(unittest.TestCase):
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.root = Path(temp.name).resolve()
++        self.source = self.root / "source"
++        self.source.mkdir()
++        subprocess.run(["git", "-C", str(self.source), "init", "-q"], check=True)
++        (self.source / "file.txt").write_text("fixture", encoding="utf-8")
++        subprocess.run(["git", "-C", str(self.source), "add", "file.txt"], check=True)
++        subprocess.run(
++            [
++                "git",
++                "-C",
++                str(self.source),
++                "-c",
++                "user.name=Test",
++                "-c",
++                "user.email=fixture@example.test",
++                "-c",
++                "commit.gpgsign=false",
++                "commit",
++                "-qm",
++                "fixture",
++            ],
++            check=True,
++        )
++        source = subprocess.check_output(
++            ["git", "-C", str(self.source), "rev-parse", "HEAD"], text=True
++        ).strip()
++        self.template = self.root / "template.json"
++        self.config = self.root / "config.json"
++        self.config.write_bytes(b"fixture-config")
++        self.private = self.root / "private"
++        self.public = self.root / "commitment.json"
++        self.artifacts, self.invokes, entrants = {}, {}, []
++        for name, role in (
++            ("cash", "cash-baseline"),
++            ("hold", "buy-hold-baseline"),
++            ("fixture", "contender"),
++        ):
++            a, i = self.root / (name + ".txt"), self.root / (name + ".invocation")
++            a.write_bytes(b"fixture artifact")
++            i.write_bytes(name.encode())
++            self.artifacts[name], self.invokes[name] = a, i
++            entrants.append(
++                {
++                    "entrant_id": name,
++                    "role": role,
++                    "artifact_sha256": digest(a.read_bytes()),
++                    "invocation_sha256": digest(i.read_bytes()),
++                }
++            )
++        self.edition = {
++            "version": "economic-edition-v1",
++            "edition_id": "throwaway-test",
++            "source_commit": source,
++            "clusters": 3,
++            "policy_replicates": 2,
++            "scenarios": list(h.SCENARIOS),
++            "entrants": entrants,
++            "world": {
++                "firms": 20,
++                "background_traders": 100,
++                "history_days": 120,
++                "formal_days": 30,
++                "market_windows_per_day": 6,
++                "decisions_per_day": 6,
++                "initial_cash_minor": 100000000,
++                "fee_bps": 5,
++                "settlement": "T+0",
++                "real_seconds": 3600,
++            },
++            "policies": {
++                key: "fixture-v1"
++                for key in (
++                    "world_model",
++                    "stochastic_policy",
++                    "macro_policy",
++                    "history_mode",
++                    "maker_policy",
++                    "liquidity_profile",
++                    "quote_anchor_policy",
++                    "role_allocation_policy",
++                    "information_policy",
++                    "score_policy",
++                    "clock_policy",
++                    "isolation_policy",
++                )
++            },
++            "budgets": {
++                "decision_timeout_ms": 1000,
++                "max_wall_seconds": 900,
++                "max_rss_bytes": 1024**3,
++                "max_workspace_bytes": 1024**3,
++                "max_actions_per_decision": 16,
++                "max_inference_tokens_per_decision": 1000,
++            },
++        }
++        self.edition["policies"]["configuration_sha256"] = digest(self.config.read_bytes())
++        self.template.write_bytes(canonical(self.edition))
++        self.clean_env = {
++            k: v
++            for k, v in os.environ.items()
++            if k not in ("CI", "GITHUB_ACTIONS", "TF_BUILD", "BUILD_BUILDID")
++        }
++        env = patch.dict(os.environ, self.clean_env, clear=True)
++        env.start()
++        self.addCleanup(env.stop)
++
++    def prepare_args(self):
++        args = [
++            "prepare",
++            "--template",
++            str(self.template),
++            "--source-tree",
++            str(self.source),
++            "--private",
++            str(self.private),
++            "--commitment",
++            str(self.public),
++            "--configuration",
++            str(self.config),
++        ]
++        for name in self.artifacts:
++            args += [
++                "--artifact",
++                f"{name}={self.artifacts[name]}",
++                "--invocation",
++                f"{name}={self.invokes[name]}",
++            ]
++        return args
++
++    def prepare(self):
++        with patch.object(h.secrets, "token_hex", side_effect=SEEDS) as gen:
++            with contextlib.redirect_stdout(io.StringIO()) as output:
++                h.main(self.prepare_args())
++            self.assertEqual(gen.call_count, 5)
++        return json.loads(output.getvalue())
++
++    def cli(self, *args):
++        return subprocess.run(
++            [sys.executable, "-B", "-m", MODULE, *args],
++            capture_output=True,
++            text=True,
++            env=self.clean_env,
++            check=False,
++        )
++
++    def verify(self):
++        return h.verify(private=self.private, commitment=self.public)
++
++    def receipt(self, raw):
++        manifest = json.loads(raw)
++        rows = []
++        for scene in h.SCENARIOS:
++            for cluster in range(manifest["edition"]["clusters"]):
++                for repeat in range(manifest["edition"]["policy_replicates"]):
++                    for row in manifest["edition"]["entrants"]:
++                        rows.append(
++                            {
++                                "scene": scene,
++                                "cluster": cluster,
++                                "replicate": repeat,
++                                "entrant_id": row["entrant_id"],
++                                "status": "scored",
++                                "evidence_sha256": digest(str(len(rows)).encode()),
++                            }
++                        )
++        return {"schema": h.RECEIPT, "manifest_sha256": digest(raw), "outcomes": rows}
++
++    def reveal_args(self, receipt, output):
++        return (
++            "reveal",
++            "--private",
++            str(self.private),
++            "--commitment",
++            str(self.public),
++            "--receipt",
++            str(receipt),
++            "--receipt-sha256",
++            digest(receipt.read_bytes()),
++            "--output",
++            str(output),
++        )
++
++    def test_module_entrypoint_opaque_commitment_and_exact_reveal(self):
++        with (
++            patch("secrets.token_hex", side_effect=SEEDS),
++            patch.object(sys, "argv", [MODULE, *self.prepare_args()]),
++            contextlib.redirect_stdout(io.StringIO()) as captured,
++        ):
++            runpy.run_module(MODULE, run_name="__main__")
++        manifest, raw, public = self.verify()
++        result = json.loads(captured.getvalue())
++        self.assertEqual(result["manifest_sha256"], digest(raw))
++        self.assertEqual(set(json.loads(public)), {"schema", "manifest_sha256"})
++        for secret in SEEDS:
++            self.assertNotIn(secret, captured.getvalue())
++            self.assertNotIn(secret, public.decode())
++        self.assertNotIn("throwaway-test", public.decode())
++        self.assertEqual(manifest["world_seed_hex"], SEEDS[:3])
++        self.assertEqual(manifest["policy_root_hex"], SEEDS[3])
++        self.assertEqual(manifest["commitment_nonce_hex"], SEEDS[4])
++        derived = {
++            h.policy_seed(manifest, s, c, r)
++            for s in h.SCENARIOS
++            for c in range(3)
++            for r in range(2)
++        }
++        self.assertEqual(len(derived), 30)
++        self.assertFalse(derived.intersection(SEEDS))
++        v = self.cli("verify", "--private", str(self.private), "--commitment", str(self.public))
++        self.assertEqual(v.returncode, 0, v.stderr)
++        self.assertEqual(json.loads(v.stdout), result)
++        receipt = self.root / "complete.json"
++        terminal = self.receipt(raw)
++        terminal["outcomes"][0]["status"] = "failed"
++        receipt.write_bytes(canonical(terminal))
++        output = self.root / "reveal"
++        revealed = self.cli(*self.reveal_args(receipt, output))
++        self.assertEqual(revealed.returncode, 0, revealed.stderr)
++        self.assertEqual((output / "manifest.json").read_bytes(), raw)
++        self.assertEqual((output / "completion.json").read_bytes(), receipt.read_bytes())
++        self.assertNotIn(SEEDS[0], revealed.stdout)
++        self.assertNotEqual(self.cli(*self.reveal_args(receipt, output)).returncode, 0)
++        staged = self.cli(
++            "verify-reveal",
++            "--output",
++            str(output),
++            "--commitment",
++            str(self.public),
++            "--receipt-sha256",
++            digest(receipt.read_bytes()),
++        )
++        self.assertEqual(staged.returncode, 0, staged.stderr)
++        (output / "completion.json").write_bytes(receipt.read_bytes() + b" ")
++        self.assertNotEqual(
++            self.cli(
++                "verify-reveal",
++                "--output",
++                str(output),
++                "--commitment",
++                str(self.public),
++                "--receipt-sha256",
++                digest(receipt.read_bytes()),
++            ).returncode,
++            0,
++        )
++
++    def test_prepare_no_overwrite_or_ci_or_git_private(self):
++        self.private = self.source / "secret"
++        with patch.object(h.secrets, "token_hex", side_effect=AssertionError("draw")):
++            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
++                h.main(self.prepare_args())
++        self.private = self.root / "private"
++        with (
++            patch.dict(os.environ, {"CI": "true"}),
++            patch.object(h.secrets, "token_hex", side_effect=AssertionError("draw")),
++        ):
++            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
++                h.main(self.prepare_args())
++        self.prepare()
++        with patch.object(h.secrets, "token_hex", side_effect=AssertionError("draw")):
++            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
++                h.main(self.prepare_args())
++        with self.assertRaises(ValueError):
++            h.verify(private=self.private, commitment=self.private / "READY")
++
++    def test_generator_repetition_and_cli_secret_argument_never_publish(self):
++        with (
++            patch.object(h.secrets, "token_hex", return_value=SEEDS[0]),
++            contextlib.redirect_stderr(io.StringIO()),
++        ):
++            with self.assertRaises(SystemExit):
++                h.main(self.prepare_args())
++        self.assertFalse(self.private.exists())
++        self.assertFalse(self.public.exists())
++        result = self.cli(
++            "verify", "--private", str(self.private), "--commitment", str(self.public), SEEDS[0]
++        )
++        self.assertNotEqual(result.returncode, 0)
++        self.assertNotIn(SEEDS[0], result.stderr)
++
++    def test_incomplete_private_and_tampered_bytes(self):
++        self.prepare()
++        raw = (self.private / "manifest.json").read_bytes()
++        ready = (self.private / "READY").read_bytes()
++        (self.private / "READY").unlink()
++        with self.assertRaises(ValueError):
++            self.verify()
++        (self.private / "READY").write_bytes(ready)
++        (self.private / "extra").write_bytes(b"extra")
++        with self.assertRaises(ValueError):
++            self.verify()
++        (self.private / "extra").unlink()
++        (self.private / "manifest.json").write_bytes(raw + b" ")
++        with self.assertRaises(ValueError):
++            self.verify()
++        (self.private / "manifest.json").write_bytes(raw)
++        self.public.write_bytes(canonical({"schema": h.COMMITMENT, "manifest_sha256": "0" * 64}))
++        with self.assertRaises(ValueError):
++            self.verify()
++
++    def test_recommitted_strict_manifest_rejects_duplicate_and_rules(self):
++        self.prepare()
++        _, raw, _ = self.verify()
++        for change in ("duplicate", "rules", "unknown", "scene", "duplicate-json"):
++            with self.subTest(change=change):
++                candidate = json.loads(raw)
++                if change == "duplicate":
++                    candidate["world_seed_hex"][1] = candidate["world_seed_hex"][0]
++                elif change == "rules":
++                    candidate["analysis"]["ranking"] = "rank"
++                elif change == "scene":
++                    candidate["edition"]["scenarios"].reverse()
++                elif change == "unknown":
++                    candidate["unknown"] = "not allowed"
++                payload = canonical(candidate)
++                if change == "duplicate-json":
++                    payload = payload.replace(b'{"analysis":', b'{"schema":"dup","analysis":', 1)
++                pub = canonical({"schema": h.COMMITMENT, "manifest_sha256": digest(payload)})
++                (self.private / "manifest.json").write_bytes(payload)
++                (self.private / "READY").write_bytes(pub)
++                self.public.write_bytes(pub)
++                with self.assertRaises(ValueError):
++                    self.verify()
++
++    def test_receipt_missing_duplicate_pending_and_extra_rejected(self):
++        self.prepare()
++        _, raw, _ = self.verify()
++        for change in ("missing", "duplicate", "pending", "extra"):
++            r = self.receipt(raw)
++            if change == "missing":
++                r["outcomes"].pop()
++            elif change == "duplicate":
++                r["outcomes"][-1] = r["outcomes"][0]
++            elif change == "pending":
++                r["outcomes"][0]["status"] = "pending"
++            else:
++                r["outcomes"][0]["seed"] = SEEDS[0]
++            receipt = self.root / "complete.json"
++            receipt.write_bytes(canonical(r))
++            output = self.root / "reveal"
++            result = self.cli(*self.reveal_args(receipt, output))
++            self.assertNotEqual(result.returncode, 0)
++            self.assertFalse(output.exists())
++            self.assertNotIn(SEEDS[0], result.stderr)
++        receipt.write_bytes(canonical(self.receipt(raw)))
++        with self.assertRaises(ValueError):
++            h.reveal(
++                private=self.private,
++                commitment=self.public,
++                receipt=receipt,
++                receipt_sha256="0" * 64,
++                output=self.root / "reveal",
++            )
++
++    def test_tampered_source_artifact_config_or_template_reject_before_draw(self):
++        original = canonical(self.edition)
++        for change in ("unknown", "duplicate-json", "dirty", "config", "artifact"):
++            with self.subTest(change=change):
++                if change == "unknown":
++                    self.template.write_bytes(canonical({**self.edition, "extra": True}))
++                elif change == "duplicate-json":
++                    self.template.write_bytes(
++                        original.replace(b'{"budgets":', b'{"version":"dup","budgets":', 1)
++                    )
++                elif change == "dirty":
++                    (self.source / "untracked").write_bytes(b"dirty")
++                elif change == "config":
++                    self.config.write_bytes(b"changed")
++                else:
++                    self.artifacts["cash"].write_bytes(b"changed")
++                with patch.object(h.secrets, "token_hex", side_effect=AssertionError("draw")):
++                    with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
++                        h.main(self.prepare_args())
++                self.assertFalse(self.private.exists())
++                self.template.write_bytes(original)
++                if (self.source / "untracked").exists():
++                    (self.source / "untracked").unlink()
++                self.config.write_bytes(b"fixture-config")
++                self.artifacts["cash"].write_bytes(b"fixture artifact")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/docs/research/market-science/economic-holdout-preregistration-prototype.md b/docs/research/market-science/economic-holdout-preregistration-prototype.md
+new file mode 100644
+--- /dev/null
++++ b/docs/research/market-science/economic-holdout-preregistration-prototype.md
+@@ -0,0 +1,45 @@
++# Blind economic seed-cluster preregistration prototype
++
++**Research only.** This opt-in operator tool does not dispatch experiments, grant ranking eligibility, certify a real blind contest, or modify generic `holdout.py`, economic baseline planning, matrix dispatch, or official scoring. Its source-review base is PR25 exact commit `66a5d3e6a0a897324e7e239c6f8d53fee346d50d`. It commits a future edition's settings and inputs, not a claim that those policies work. Qualify the final joint edition, information boundaries, sandbox/hardware constraints and exact executable/entrant semantics separately before any real contest.
++
++## Protocol and operator instructions
++
++1. Work locally on an isolated operator machine with a clean source Git checkout. Select an independent external private directory with appropriate OS access control and backups. Keep templates, invocation configurations, entrant artifacts, secret manifest and completion receipts **outside** all published repository trees and CI. The tool rejects private roots within Git working trees, symlink traversals and private operations in detected CI environments. POSIX private mode uses 0700 directories/0600 files; Windows ACLs and trusted custody are the operator's responsibility. This is not an OS sandbox.
++2. Freeze a source commit, all entrant artifacts and exact invocation configuration file bytes (one digest per identity, even if baseline programs share code), plus exact versioned world settings and budget configuration bytes. The tool compares the claimed source with the trusted checkout HEAD and clean Git status, hashes every actual supplied artifact/invocation/config file and compares against edition fields. It does not execute entrants or check that the invocation means what the operator intended.
++3. Prepare once. `secrets.token_hex(32)` independently draws every world seed, the policy root and an extra private commitment nonce. All are 64 hex digits (32 bytes). Repeated entropy values are rejected/retried with a bounded attempt count; all manifest and derived policy values must be distinct. One ordered seed list defines the seed clusters and is reused unchanged across the five scenario blocks, all entrants and declared policy replicates. Private policy seeds are HMAC-SHA256 of the separate root, domain tag, scenario, cluster index and replicate index; paired entrants share that policy seed. The tool does not expose seeds to entrants or derive a dispatch plan.
++4. Publish **only** the separate commitment JSON: exactly `schema` and `manifest_sha256`, computed over the actual canonical manifest bytes including trailing newline. The commitment discloses no edition label, entrant identity, seed, source commit, scenario list, count or guessable cluster labels. Secret high-entropy nonce prevents guessing metadata by hash. The private directory has immutable exclusive-created manifest/READY files; an incomplete path or existing publication cannot be overwritten. If creation fails, retire that location; do not regenerate until process/custody has been reviewed. Retain the original timestamped public commitment outside operator control. This tool cannot prove the operator did not privately reroll or disclose seeds before publishing.
++5. Verify the private registration against the previously published commitment. This checks every original byte, exact nested schemas, duplicate keys/values, fixed scene ordering, public allowlist, and complete marker. It does not run trials. Each observed scene uses the same independent world seed list; analysis must treat the seed cluster, not each scenario or policy replicate, as the statistical unit. The fixed analysis contract requires equal scenario weighting and within-cluster replicate aggregation, paired buy-hold/cash-relative diagnostics and independently defined risk, executable settlement and missing coverage; **no ranking or composite**. A missing/invalid score is never a zero return.
++6. Once a future independently qualified execution system has terminal receipts for **every** precommitted scenario × cluster × replicate × entrant cell, freeze the exact completion receipt bytes separately. It retains failed, timed-out, unscored and invalid evidence cells. A missing or pending cell cannot be revealed; no substitutions, selective retries or reroll. The receipt check validates its external hash, exact complete catalog, statuses and evidence digest format only: it does not authenticate the underlying database or actual execution. Require the future auditor to verify original evidence before authorizing disclosure.
++7. Stage reveal to a fresh private directory using `reveal`, then `verify-reveal` against the externally preserved original commitment and externally fixed completion-receipt hash. The output preserves exact original manifest/commitment/receipt bytes plus completion marker. **Nothing is automatically published.** Only after verified future completion and approval should the operator publish this bundle, since it intentionally reveals held-out seed material. Do not run reveal for real secrets in CI.
++
++Examples (placeholder paths only; do not run on a real holdout until reviewed):
++```text
++python -m marketworld.scenarios.economic_holdout_preregister prepare --template EDITION.json --source-tree CLEAN_CHECKOUT --private PRIVATE_OUTSIDE_GIT --commitment PUBLIC_COMMITMENT.json --artifact cash=CASH_FILE --artifact hold=HOLD_FILE --artifact entrant=ENTRANT_FILE --invocation cash=CASH_INVOCATION --invocation hold=HOLD_INVOCATION --invocation entrant=ENTRANT_INVOCATION --configuration EDITION_CONFIGURATION
++python -m marketworld.scenarios.economic_holdout_preregister verify --private PRIVATE_OUTSIDE_GIT --commitment PUBLIC_COMMITMENT.json
++python -m marketworld.scenarios.economic_holdout_preregister reveal --private PRIVATE_OUTSIDE_GIT --commitment PUBLIC_COMMITMENT.json --receipt COMPLETE_RECEIPT.json --receipt-sha256 OPERATOR_FIXED_RECEIPT_SHA256 --output PRIVATE_REVEAL_STAGING
++python -m marketworld.scenarios.economic_holdout_preregister verify-reveal --output PRIVATE_REVEAL_STAGING --commitment PUBLIC_COMMITMENT.json --receipt-sha256 OPERATOR_FIXED_RECEIPT_SHA256
++```
++
++CLI outputs only status + commitment hash; no seed/root/nonce/labels or private parse errors. Invalid argument messages intentionally do not echo user arguments. All secret generation tests patch the RNG to public throwaway values; no real operator holdout was generated.
++
++### Edition template schema
++
++Exact required top-level fields: `version=economic-edition-v1`, `edition_id`, `source_commit` (40 lowercase Git hex), `clusters` (2–256; research should use advance power reasoning, >5 clusters), `policy_replicates` (1–8), `scenarios` (exact `normal, speculation, supply_crisis, information_noise, transition` order), `world`, `policies`, `budgets`, `entrants`.
++
++- `world`: `firms`, `background_traders`, `history_days=120`, `formal_days=30`, `market_windows_per_day` (6 or 24), `decisions_per_day=6`, `initial_cash_minor=100000000`, `fee_bps=5`, `settlement=T+0`, `real_seconds=3600`. A 24-tick edition still requires an independently qualified decision schedule.
++- `policies`: `world_model, stochastic_policy, macro_policy, history_mode, maker_policy, liquidity_profile, quote_anchor_policy, role_allocation_policy, information_policy, score_policy, clock_policy, isolation_policy` (explicit versioned labels) and `configuration_sha256` (the complete external configuration bytes, retained by operator). These are **claims committed for future qualification**, not assurance of any implementation.
++- `budgets`: `decision_timeout_ms, max_wall_seconds, max_rss_bytes, max_workspace_bytes, max_actions_per_decision, max_inference_tokens_per_decision` (integer bounded values). Future runner must enforce them consistently, including fair inference/operator time and identical information/access.
++- `entrants`: list of 3–64 objects with exactly `entrant_id,role,artifact_sha256,invocation_sha256`. Exactly one `cash-baseline` and one `buy-hold-baseline`; remaining entrants are `contender`. Artifact+invocation digest pairs and IDs must be unique. Identical script bytes may be reused with different frozen invocation bytes.
++- Maximum 100,000 planned cells for bounded receipt validation. Settings or roster changes require **new edition**, not rewriting a commitment. The fixed analysis and failure rules are embedded in the actual private manifest.
++
++### Completion receipt schema
++
++Exactly `schema=marketworld-economic-holdout-completion-receipt-v1`, `manifest_sha256`, and `outcomes`. Each outcome has exactly `scene,cluster,replicate,entrant_id,status,evidence_sha256`; indices are zero-based. Statuses: `scored, failed, timeout, unscored, invalid_evidence`. Every planned cell appears exactly once, no unknown or repeated cells. SHA256 binds the operator-supplied exact receipt bytes; each evidence digest is a reference to separately retained evidence, not proof the evidence is valid.
++
++### Verification
++
++```text
++PYTHONPATH=src python -B -m unittest discover -s tests -p test_economic_holdout_preregister.py -v
++```
++
++Tests exercise the module entrypoint (mocked secret generator) and actual subprocess verify/reveal/verify-reveal, complete terminal failures, byte-tampering, malformed/duplicate schema/seed/cell, false receipt hash, premature reveal, source/config/artifact tampering, directory/CI guard, repeat prepare/reveal and stdout secrecy. No true holdout or published private files.

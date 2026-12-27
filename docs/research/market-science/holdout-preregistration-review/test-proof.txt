@@ -1,0 +1,25 @@
+Exact review base: 66a5d3e6a0a897324e7e239c6f8d53fee346d50d
+2bd06b1954a969cfec0924ea2e8befb2c0e0fca3bd4713c1a6719a98a126fac7  ../economic-holdout-preregistration-review.patch
+4fb66943e9d54b49780ba3d1c9367eca4d72cad6a8dc8ae8c31351c18aabda1c  src/marketworld/scenarios/economic_holdout_preregister.py
+b3871d60a9f1673c094987386bbb83cd69f54d90617903ea1450aa2d18e0f661  tests/test_economic_holdout_preregister.py
+All checks passed!
+Success: no issues found in 1 source file
+test_generator_repetition_and_cli_secret_argument_never_publish (test_economic_holdout_preregister.PreregisterTests.test_generator_repetition_and_cli_secret_argument_never_publish) ... ok
+test_incomplete_private_and_tampered_bytes (test_economic_holdout_preregister.PreregisterTests.test_incomplete_private_and_tampered_bytes) ... ok
+test_module_entrypoint_opaque_commitment_and_exact_reveal (test_economic_holdout_preregister.PreregisterTests.test_module_entrypoint_opaque_commitment_and_exact_reveal) ... <frozen runpy>:128: RuntimeWarning: 'marketworld.scenarios.economic_holdout_preregister' found in sys.modules after import of package 'marketworld.scenarios', but prior to execution of 'marketworld.scenarios.economic_holdout_preregister'; this may result in unpredictable behaviour
+ok
+test_prepare_no_overwrite_or_ci_or_git_private (test_economic_holdout_preregister.PreregisterTests.test_prepare_no_overwrite_or_ci_or_git_private) ... ok
+test_receipt_missing_duplicate_pending_and_extra_rejected (test_economic_holdout_preregister.PreregisterTests.test_receipt_missing_duplicate_pending_and_extra_rejected) ... ok
+test_recommitted_strict_manifest_rejects_duplicate_and_rules (test_economic_holdout_preregister.PreregisterTests.test_recommitted_strict_manifest_rejects_duplicate_and_rules) ... ok
+test_tampered_source_artifact_config_or_template_reject_before_draw (test_economic_holdout_preregister.PreregisterTests.test_tampered_source_artifact_config_or_template_reject_before_draw) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.673s
+
+OK
+ .../scenarios/economic_holdout_preregister.py      |  644 ++++++++++++++++++++
+ tests/test_economic_holdout_preregister.py         |  418 +++++++++++++
+ .../economic-holdout-preregistration-prototype.md  |   45 +
+ 3 files changed, 1107 insertions(+)
+
+All tests used fixed public throwaway values with patched secrets.token_hex; no real holdout material generated.
