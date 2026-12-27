@@ -61,13 +61,41 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=REPO, text=True).strip()
 
 
+def verify_preflight_continuation() -> dict[str, str]:
+    """Exact failed preflight is retained as parent; only harness files may differ."""
+    refs = {
+        "original_native_anchor": "ed9084ab79e826ea57dcc4f2a5405841c9597a7f",
+        "original_native_tree": "88a9534b5ddcf5c1d9787b07f9cf50bfb81877b0",
+        "remote_injected_source_parent": "b7e78e0528b81b5047c967042e261eb34a14c1d9",
+        "remote_injected_source_tree": "77980b7ec21f7aefcb5709019b1798cf9e262c23",
+        "research_base": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+    }
+    for key, revision in (
+        ("original_native_anchor", "HEAD^1"),
+        ("original_native_tree", "HEAD^1^{tree}"),
+        ("remote_injected_source_parent", "HEAD^1^1"),
+        ("remote_injected_source_tree", "HEAD^1^1^{tree}"),
+        ("research_base", "HEAD^1^1^1"),
+    ):
+        require(
+            git("rev-parse", revision) == refs[key], f"exact continuation ancestry differs: {key}"
+        )
+    changed = set(git("diff", "--name-only", "HEAD^1", "HEAD", "--").splitlines())
+    require(
+        changed
+        == {
+            ".github/workflows/windows-native-paced-research.yml",
+            "tools/native_paced_qualification.py",
+            "tests/test_native_paced_research_contract.py",
+        },
+        "preflight continuation changed unexpected source/runtime/probe files",
+    )
+    return refs
+
+
 def attest(source: str, tree: str, plan: NativePacedResearchPlan) -> dict[str, Any]:
     require_native_host()
-    require(
-        git("rev-parse", "HEAD^1^{tree}") == "77980b7ec21f7aefcb5709019b1798cf9e262c23"
-        and git("rev-parse", "HEAD^1^1") == "b460a541d7ad20e7b02febac245ed5e15abd117a",
-        "tested injected source parent tree/ancestry differs",
-    )
+    ancestry = verify_preflight_continuation()
     require(
         git("rev-parse", "HEAD") == source and git("rev-parse", "HEAD^{tree}") == tree,
         "source/tree differs",
@@ -91,8 +119,7 @@ def attest(source: str, tree: str, plan: NativePacedResearchPlan) -> dict[str, A
     return {
         "source": source,
         "tree": tree,
-        "remote_injected_source_parent": git("rev-parse", "HEAD^1"),
-        "remote_injected_source_tree": git("rev-parse", "HEAD^1^{tree}"),
+        **ancestry,
         "tested_local_injected_source_identity": "214a006d60b2870972e2b49e1fc035f5660be1bd",
         "loaded_module_sha256": module_hashes,
         "probe_sha256": PROBES,

@@ -245,3 +245,36 @@ def test_native_raw_gate_requires_exact_start() -> None:
     rows[1]["scheduled_start_ns"] -= 1
     with pytest.raises(ValueError):
         validate_raw_decision_rows(rows)
+
+
+def test_preflight_continuation_requires_exact_history_and_only_harness(monkeypatch) -> None:
+    from tools import native_paced_qualification as qualification
+
+    revisions = {
+        "HEAD^1": "ed9084ab79e826ea57dcc4f2a5405841c9597a7f",
+        "HEAD^1^{tree}": "88a9534b5ddcf5c1d9787b07f9cf50bfb81877b0",
+        "HEAD^1^1": "b7e78e0528b81b5047c967042e261eb34a14c1d9",
+        "HEAD^1^1^{tree}": "77980b7ec21f7aefcb5709019b1798cf9e262c23",
+        "HEAD^1^1^1": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+    }
+    changed = [
+        ".github/workflows/windows-native-paced-research.yml",
+        "tools/native_paced_qualification.py",
+        "tests/test_native_paced_research_contract.py",
+    ]
+
+    def git(*args):
+        if args[0] == "rev-parse":
+            return revisions[args[1]]
+        return "\n".join(changed)
+
+    monkeypatch.setattr(qualification, "git", git)
+    proof = qualification.verify_preflight_continuation()
+    assert proof["original_native_anchor"] == revisions["HEAD^1"]
+    changed.append("src/marketworld/scenarios/pacing.py")
+    with pytest.raises(ValueError, match="runtime/probe"):
+        qualification.verify_preflight_continuation()
+    changed.pop()
+    revisions["HEAD^1^1^{tree}"] = "0" * 40
+    with pytest.raises(ValueError, match="ancestry"):
+        qualification.verify_preflight_continuation()
