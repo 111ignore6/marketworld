@@ -134,9 +134,18 @@ industry supply proxy, not a complete physical/intercompany ledger. The new
 separate terminal liquidation diagnostic uses only executable existing bid
 depth, preserves residual assets, and does not invent full liquidation returns.
 
-Remaining acceptance gates include actual traded prehistory, full V3 query and
+Remaining acceptance gates include continuous traded prehistory, full V3 query and
 document interface, richer financial/event mechanisms, calibrated liquidity and
-five regime behavior, wall-clock pacing and external deadline fairness, all
-seven baselines and paired multi-seed comparison, complete five-dimensional
-scores, real model entrants, extreme load and recovery, and a genuine operator
-UI. An operational local backend is not a formal benchmark release.
+five regime behavior, wall-clock pacing and external deadline fairness, paired
+multi-seed comparison, complete five-dimensional scores, real model entrants,
+extreme load and recovery, and a genuine operator UI. The opt-in
+[traded predecessor exchange](traded-prehistory-v1.md) now generates actual
+matched historical OHLCV, independently audited, but formal exchange resets and
+therefore seamless 120-day history is still open. The
+[seven comparator strategies](economic-baselines-v1.md) and 175-trial planning
+manifest exist; seven separate small-world external strategy trials recovered,
+not the full multi-seed matrix. The first low-depth sample could acquire only
+3.18% terminal equity in inventory for a nominal 90% allocation strategy, and
+only 1.61% of that inventory could be immediately liquidated. Calibrate actual
+investability, not just quote presence. An operational local backend is not a
+formal benchmark release.

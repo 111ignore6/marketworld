@@ -49,6 +49,7 @@ from marketworld.scenarios.economic_world import (
     generate_world,
 )
 from marketworld.scenarios.process_decider import ProcessDecider
+from marketworld.scenarios.traded_history import HistoryMode, build_traded_history
 from marketworld.scenarios.windows import (
     ENTRANT,
     MAX_ACTIONS,
@@ -239,11 +240,14 @@ def run_economic_trial(
     maker_depth_multiplier: int = 1, enable_public_sentiment: bool = True,
     maker_policy: MakerPolicy = "legacy",
     compact_terminal_storage: bool = True,
+    history_mode: HistoryMode = "reference",
     range_codec: Literal["zstd-3", "zstd-5", "zstd-9", "zstd-19"] = "zstd-19",
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
     if maker_policy not in ("legacy", "inventory-v1"):
         raise ValueError("invalid maker policy")
+    if history_mode not in ("reference", "traded-v1"):
+        raise ValueError("invalid history mode")
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=False)
     construction_started = time.perf_counter()
@@ -284,6 +288,22 @@ def run_economic_trial(
                 sentiment = PublicSentiment(config.windows_per_day)
                 industries = {firm.symbol: firm.industry for firm in world.firms}
                 genesis_seconds = time.perf_counter() - construction_started
+            history_report = None
+            traded_bars = None
+            if history_mode == "traded-v1":
+                with profiler.measure("traded_prehistory"):
+                    traded_bars, history_report = build_traded_history(
+                        root, world.history, seed=config.seed,
+                        background_traders=config.background_traders, fee_bps=config.fee_bps,
+                        maker_depth_multiplier=maker_depth_multiplier, maker_policy=maker_policy,
+                        group_traders=background_group_traders, codec=range_codec,
+                        check_budget=lambda: _check_budget(root, construction_started, budget),
+                        compact=compact_terminal_storage,
+                    )
+                    _write_private(root / "public-traded-history.json", traded_bars)
+                    history_report["public_bars_sha256"] = sha256(
+                        _canonical(traded_bars)
+                    ).hexdigest()
             with profiler.measure("matching_and_decisions"):
                 with (
                     open_hybrid_manager(
@@ -347,11 +367,27 @@ def run_economic_trial(
                                 "next_sequence": fill_sequence, "next_trade_index": fill_index,
                             },
                         }
+                        request["trading_rules"] = {
+                            "fee_bps": run.config.fee_bps,
+                            "lot_sizes": {item.instrument_id: item.lot_size
+                                          for item in run.config.instruments},
+                        }
                         if number == 1:
                             request["public_reference_history"] = [
                                 {"day": view.day, "reference_ticks": view.reference_ticks,
                                  "index_levels": view.index_levels} for view in world.history
                             ]
+                            if traded_bars is not None:
+                                request["public_traded_history"] = traded_bars
+                                request["public_traded_history_basis"] = {
+                                    "continuous_with_formal_exchange": False,
+                                    "sessions_per_day": 1, "volume_unit": "shares",
+                                    "missing_bars_are_null": True,
+                                    "formal_genesis_basis": (
+                                        "day-0 public reference valuation; "
+                                        "fresh exchange and accounts"
+                                    ),
+                                }
                             request["public_company_profiles"] = [
                                 {"symbol": firm.symbol, "industry": firm.industry,
                                  "shares": firm.shares} for firm in world.firms
@@ -440,7 +476,12 @@ def run_economic_trial(
             "maker_policy": maker_policy,
             "background_uses_public_sentiment": enable_public_sentiment,
             "trade_days": config.trading_days, "decision_windows": len(latencies),
-            "history_basis": "120 actual economic days; public reference marks, not traded OHLC",
+            "history_basis": (
+                "120 separate predecessor exchange days, matched OHLCV; formal exchange reset"
+                if history_mode == "traded-v1"
+                else "120 actual economic days; public reference marks, not traded OHLC"
+            ),
+            "history_mode": history_mode, "traded_prehistory": history_report,
             "paced": False, "public_projection_sha256": public_digest,
             "state_fingerprint": fingerprint, "recovery_verified": True,
             "checkpoint_skipped": checkpoint_skipped, "independent_metrics": scores,
@@ -496,6 +537,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--background-group-traders", type=int, default=16, choices=range(1, 65))
     parser.add_argument("--maker-depth-multiplier", type=int, default=1, choices=range(1, 17))
     parser.add_argument("--maker-policy", choices=("legacy", "inventory-v1"), default="legacy")
+    parser.add_argument("--history-mode", choices=("reference", "traded-v1"), default="reference")
     parser.add_argument("--no-public-sentiment", action="store_true")
     parser.add_argument("--no-terminal-compaction", action="store_true",
                         help="retain reusable SQLite pages for a paired diagnostic run")
@@ -536,6 +578,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                     background_group_traders=args.background_group_traders, budget=budget,
                     maker_depth_multiplier=args.maker_depth_multiplier,
                     maker_policy=args.maker_policy,
+                    history_mode=args.history_mode,
                     enable_public_sentiment=not args.no_public_sentiment,
                     compact_terminal_storage=not args.no_terminal_compaction,
                     range_codec=args.range_codec,
@@ -546,6 +589,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             background_group_traders=args.background_group_traders, budget=budget,
             maker_depth_multiplier=args.maker_depth_multiplier,
             maker_policy=args.maker_policy,
+            history_mode=args.history_mode,
             enable_public_sentiment=not args.no_public_sentiment,
             compact_terminal_storage=not args.no_terminal_compaction,
             range_codec=args.range_codec,

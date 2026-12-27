@@ -53,3 +53,8 @@ command in a separate temporary directory with sanitized environment. An
 example public-value script is supplied; it is not a real LLM nor a security
 sandbox. The default cash baseline holds funds. Score and separately labeled
 terminal liquidation are independently recovered from the actual sealed V14 DB.
+
+The [seven public baseline comparators and operator-only paired plan](economic-baselines-v1.md)
+define fixed decision policies for the five-scenario benchmark. A planned matrix
+does not imply completed trials; report independent replay and missing/failed
+coverage separately.

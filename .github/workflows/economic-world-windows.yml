@@ -27,10 +27,15 @@ jobs:
           $output = Join-Path $env:RUNNER_TEMP 'MarketWorld economic acceptance'
           & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $output --profile standard
           if ($LASTEXITCODE) { throw 'Economic world acceptance did not complete' }
+          $historyOutput = Join-Path $env:RUNNER_TEMP 'MarketWorld history acceptance'
+          & "$app\runtime\python.exe" -IB -X utf8 tools/test_economic_portable.py --app $app --output $historyOutput --profile phase4 --history-mode traded-v1 --entrant equal-weight
+          if ($LASTEXITCODE) { throw 'Traded history acceptance did not complete' }
       - name: Retain public acceptance summary
         uses: actions/upload-artifact@v4
         with:
           name: economic-world-windows-${{ github.sha }}
-          path: ${{ runner.temp }}/MarketWorld economic acceptance/acceptance.json
+          path: |
+            ${{ runner.temp }}/MarketWorld economic acceptance/acceptance.json
+            ${{ runner.temp }}/MarketWorld history acceptance/acceptance.json
           if-no-files-found: error
           retention-days: 7

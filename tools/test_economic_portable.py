@@ -16,13 +16,18 @@ def main() -> None:
     parser.add_argument("--app", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--profile", choices=("phase4", "standard"), default="standard")
+    parser.add_argument("--history-mode", choices=("reference", "traded-v1"), default="reference")
+    parser.add_argument("--entrant", choices=("probe", "equal-weight"), default="probe")
     args = parser.parse_args()
     if os.name != "nt":
         raise SystemExit("This test requires the extracted Windows package on Windows")
     app = args.app.resolve(strict=True)
     output = args.output.resolve()
     runtime = app / "runtime/python.exe"
-    script = app / "entrants/economic_execution_probe.py"
+    script_name = (
+        "economic_execution_probe.py" if args.entrant == "probe" else "economic_baseline.py"
+    )
+    script = app / "entrants" / script_name
     output.mkdir(parents=True, exist_ok=False)
     env = dict(os.environ)
     system_root = os.environ["SystemRoot"]  # Windows environment lookup is case-insensitive.
@@ -37,13 +42,17 @@ def main() -> None:
     if help_result.returncode or "--profile" not in help_result.stdout:
         raise RuntimeError("packaged economic.cmd help failed")
     world = output / "经济 世界"
-    command = json.dumps([str(runtime), "-I", "-S", str(script)])
+    argv = [str(runtime), "-I", "-S", str(script)]
+    if args.entrant == "equal-weight":
+        argv += ["--strategy", "equal-weight", "--policy-seed", "123"]
+    command = json.dumps(argv)
     # Direct bundled module invocation gives JSON argv without CMD re-parsing.
     result = subprocess.run([
         str(runtime), "-IB", "-X", "utf8", "-m", "marketworld.scenarios.economic_trial",
         "--output", str(world), "--profile", args.profile, "--scenario", "information_noise",
         "--seed", "42", "--background-group-traders", "16", "--maker-depth-multiplier", "4",
         "--maker-policy", "inventory-v1", "--range-codec", "zstd-9",
+        "--history-mode", args.history_mode,
         "--entrant-command", command, "--max-wall-seconds", "600",
         "--max-rss-mib", "1024", "--max-workspace-mib", "1024",
     ], env=env, capture_output=True, text=True, encoding="utf-8", timeout=660)
@@ -67,6 +76,7 @@ def main() -> None:
     assert report["wall_seconds"] < 360, report["wall_seconds"]
     assert report["status"] == "completed" and report["recovery_verified"] is True
     assert report["maker_policy"] == "inventory-v1" and report["range_codec"] == "zstd-9"
+    assert report["history_mode"] == args.history_mode
     assert report["entrant_actions"] > 0 and report["entrant_fills_on_actions"] > 0
     assert report["background_submitted"] > population
     storage = report["storage_profile"]
@@ -89,16 +99,37 @@ def main() -> None:
         assert sql.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == 0
     with database.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if args.history_mode == "traded-v1":
+        history = report["traded_prehistory"]
+        assert history["history_days"] == 120 and history["recovery_verified"] is True
+        assert history["continuous_with_formal_exchange"] is False
+        bars = json.loads((world / "public-traded-history.json").read_text(encoding="utf-8"))
+        assert len(bars) == 120 * companies and {bar["day"] for bar in bars} == set(range(-120, 0))
+        assert history["trade_count"] == sum(bar["trade_count"] for bar in bars) > 0
+        assert history["bars_without_trades"] == sum(not bar["trade_count"] for bar in bars)
+        for bar in bars:
+            if not bar["trade_count"]:
+                assert bar["volume"] == 0
+                assert all(bar[key] is None for key in (
+                    "open_ticks", "high_ticks", "low_ticks", "close_ticks",
+                ))
+        historical_db = world / "prehistory.sqlite3"
+        assert history["database_bytes"] == historical_db.stat().st_size
+        with closing(sqlite3.connect(historical_db)) as sql:
+            assert sql.execute("PRAGMA user_version").fetchone()[0] == 14
+            assert sql.execute("SELECT COUNT(*) FROM participants").fetchone()[0] == population
+            assert sql.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == 0
     public = {key: report[key] for key in (
         "companies", "background_traders", "decision_windows", "background_submitted",
         "background_cancelled", "background_fills_on_actions", "entrant_actions",
         "entrant_accepted", "entrant_fills_on_actions", "wall_seconds", "database_bytes",
         "window_p95_ms", "window_p99_ms", "instrument_windows", "two_sided_instrument_windows",
         "resource_samples", "observed_resource_budget", "storage_profile", "terminal_compaction",
-        "maker_policy", "range_codec",
+        "maker_policy", "range_codec", "history_mode", "traded_prehistory",
         "recovery_verified",
     )}
     public["database_sha256"] = digest
+    public["entrant"] = args.entrant
     public["status"] = "passed"
     (output / "acceptance.json").write_text(json.dumps(public, indent=2), encoding="utf-8")
     print(json.dumps(public, indent=2))

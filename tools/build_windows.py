@@ -94,6 +94,7 @@ def build(output: Path, offline: bool) -> None:
                 archive.write(ROOT / "scenarios" / scenario_name, f"scenarios/{scenario_name}")
             for name in (
                 "entrant_a.py", "entrant_b.py", "economic_value.py", "economic_execution_probe.py",
+                "economic_baseline.py",
             ):
                 archive.write(ROOT / "examples/entrants" / name, f"entrants/{name}")
             archive.write(ROOT / "docs/windows-portable.md", "START.md")
