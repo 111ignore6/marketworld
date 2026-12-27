@@ -1,0 +1,22 @@
+Observed final isolated source test verification (not a Windows run)
+Exact source base f954e4ad16809e992b684d7beb8bfda09c67987b
+Adapter SHA256 7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3
+Test SHA256 627235661be4e453582e8d0ea96f81354a895ee2f79f5b1b34c9c8161def25fd
+Separate upstream edition-contract test snapshot SHA256 1e8f56d0b7d762d27c9768dd2b628f2f9d39da9e5823b0d67c652ac0a98608bf (not in patch).
+Ruff: All checks passed!
+Strict mypy: Success: no issues found in 1 source file
+Actual old V1 and V2 completed artifacts both supplied read-only
+test_actual_canonical_v2_ledger_and_mark_settlement_invariance ... ok
+test_actual_legacy_v1_exact_diagnostic_invariance ... ok
+test_actual_v2_ledger_regeneration_and_tampering ... ok
+test_artifacts_require_quarantine_edition_and_exact_profile ... ok
+test_canonical_callback_cannot_override_world ... ok
+test_canonical_world_cannot_stand_in_for_stochastic_or_cross_profile ... ok
+test_matching_callback_cannot_return_only_claims_wrong_model_or_config ... ok
+test_missing_or_wrong_version_proof_rejects_unintegrated_profiles ... ok
+test_reported_diagnostics_mismatch_raises_no_rank ... ok
+test_service_projection_subtype_only_exact_service_profile ... ok
+test_wrong_artifact_commitment_rejects_before_report_parse ... ok
+Ran 11 tests in 33.249s
+OK
+Exact PR33 archive git apply --check passed.
