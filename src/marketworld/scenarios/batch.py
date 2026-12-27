@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import stat
 import statistics
 import time
 from collections.abc import Mapping, Sequence
@@ -45,6 +46,7 @@ from marketworld.scenarios.windows import (
 from marketworld.storage.stage_profile import StageProfiler
 
 MAX_TRIALS = 128
+MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
 ID = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 Seed = Annotated[int, Field(ge=0, lt=2**256)]
 EnvironmentName = Annotated[
@@ -80,6 +82,17 @@ class Case(BatchModel):
         return self
 
 
+class EntrantArtifact(BatchModel):
+    """Operator-declared non-secret local build input; not an execution sandbox."""
+
+    path: Annotated[str, Field(min_length=1, max_length=4096)]
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class EntrantArtifactMismatch(ValueError):
+    """An explicitly declared artifact is missing, changed or unreadable."""
+
+
 class Entrant(BatchModel):
     entrant_id: ID
     command: Annotated[
@@ -89,9 +102,12 @@ class Entrant(BatchModel):
     timeout_seconds: Annotated[float, Field(gt=0, le=3600)]
     environment_allowlist: Annotated[tuple[EnvironmentName, ...], Field(max_length=64)] = ()
     environment_revision: EnvironmentRevision | None = None
+    artifacts: Annotated[tuple[EntrantArtifact, ...], Field(max_length=16)] = ()
 
     @model_validator(mode="after")
     def validate_environment_allowlist(self) -> Entrant:
+        if len({artifact.path for artifact in self.artifacts}) != len(self.artifacts):
+            raise ValueError("duplicate entrant artifact path")
         normalized = [
             name.casefold() if os.name == "nt" else name
             for name in self.environment_allowlist
@@ -141,6 +157,37 @@ def load_batch(path: Path) -> BatchPlan:
     if len(raw) > MAX_MANIFEST_BYTES:
         raise ValueError("batch configuration exceeds input budget")
     return BatchPlan.model_validate_json(raw)
+
+
+def verify_entrant_artifacts(entrant: Entrant, base: Path) -> None:
+    """Check bounded file bytes before admission/launch and before awarding a score.
+
+    This does not attest undeclared dependencies, process behavior, or transient
+    changes between checks. Only operator-trusted, non-secret files are valid.
+    """
+    visited: set[Path] = set()
+    for artifact in entrant.artifacts:
+        try:
+            path = (base / artifact.path).resolve(strict=True)
+            if path in visited:
+                raise EntrantArtifactMismatch("duplicate resolved entrant artifact")
+            visited.add(path)
+            if not stat.S_ISREG(path.stat().st_mode):
+                raise EntrantArtifactMismatch("entrant artifact is not a regular file")
+            digest = sha256()
+            total = 0
+            with path.open("rb") as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise EntrantArtifactMismatch("entrant artifact is not a regular file")
+                while chunk := stream.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > MAX_ARTIFACT_BYTES:
+                        raise EntrantArtifactMismatch("entrant artifact exceeds byte budget")
+                    digest.update(chunk)
+            if digest.hexdigest() != artifact.sha256:
+                raise EntrantArtifactMismatch("entrant artifact SHA-256 differs")
+        except OSError as exc:
+            raise EntrantArtifactMismatch("entrant artifact is missing or unreadable") from exc
 
 
 def _allowlisted_environment(entrant: Entrant) -> dict[str, str]:
@@ -303,6 +350,8 @@ def prepare_catalog(
     plan: BatchPlan, base: Path,
 ) -> tuple[list[tuple[Case, int, ScenarioManifest, InformationPlan | None]], dict[str, Any]]:
     """Resolve and fingerprint the same inputs used for execution."""
+    for entrant in plan.entrants:
+        verify_entrant_artifacts(entrant, base)
     prepared: list[tuple[Case, int, ScenarioManifest, InformationPlan | None]] = []
     for case in plan.cases:
         manifest = load_manifest((base / case.manifest).resolve(strict=True))
@@ -325,7 +374,7 @@ def prepare_catalog(
     descriptors: list[dict[str, Any]] = []
     for case, seed, manifest, information in prepared:
         for entrant in plan.entrants:
-            descriptors.append({
+            descriptor = {
                 "trial": len(descriptors) + 1,
                 "decision_protocol": PROTOCOL_V2 if information is not None else PROTOCOL,
                 "case_id": case.case_id, "scenario_id": manifest.scenario_id,
@@ -337,13 +386,20 @@ def prepare_catalog(
                 "information_sha256": sha256(
                     information.canonical().encode("utf-8"),
                 ).hexdigest() if information is not None else None,
-            })
+            }
+            if entrant.artifacts:
+                descriptor["entrant_artifact_sha256"] = [
+                    artifact.sha256 for artifact in entrant.artifacts
+                ]
+            descriptors.append(descriptor)
     plan_identity = plan.model_dump(mode="json")
     # Normalize omitted environment settings within this protocol revision.
     for entrant_identity in plan_identity["entrants"]:
         if not entrant_identity.get("environment_allowlist"):
             entrant_identity.pop("environment_allowlist", None)
             entrant_identity.pop("environment_revision", None)
+        if not entrant_identity.get("artifacts"):
+            entrant_identity.pop("artifacts", None)
     identity = {
         "catalog_version": 1,
         "plan_fingerprint": sha256(canonical({
@@ -453,6 +509,7 @@ def run_batch(
                 with profiler:
                     with profiler.measure("trial"):
                         try:
+                            verify_entrant_artifacts(entrant, base)
                             with ProcessDecider(
                                 entrant.command,
                                 agent_root,
@@ -465,6 +522,7 @@ def run_batch(
                                     manifest, trial_root / "world", decide,
                                     information=information,
                                 )
+                            verify_entrant_artifacts(entrant, base)
                             row.update({
                                 "status": (
                                     "scored" if report["independent_metrics"] else "unscored"
@@ -588,6 +646,17 @@ def run_batch(
                 "not a sandbox.",
             ],
         }
+        declared_artifacts = {
+            entrant.entrant_id: [artifact.sha256 for artifact in entrant.artifacts]
+            for entrant in plan.entrants if entrant.artifacts
+        }
+        if declared_artifacts:
+            result["entrant_artifact_sha256"] = declared_artifacts
+            result["notes"].append(
+                "Declared local artifact files were checked before admission, before execution "
+                "and before scoring. Undeclared dependencies and transient mutations are not "
+                "attested. Artifact paths are private."
+            )
         atomic_json(root / "batch-report.json", result)
         if pending_trial_count == 0:
             # Publish completion first so a concurrent canceller can distinguish

@@ -464,6 +464,15 @@ python -m marketworld.scenarios.batch --plan examples/information-batch-plan.jso
 
 An optional case information file selects `marketworld-decision-window-v2.1` instead of v1.1. The operator-only information plan separates scheduled release time from quote-midpoint effect time, including public or entrant-tagged synthetic messages. A window receives only due messages, plus private own-side execution updates from the existing durable fill cursor (up to 256 per window, with backlog cursor and has_more). Reply with the exact protocol, round and observed revision. Both revisions restrict receipts to own-side fields. Start a fresh batch after upgrading from v1 or v2. No future schedule, numeric effect or full information file is sent over the protocol. The private information sidecar and its hash in the report support inspection; the market hash chain certifies market actions, not independently the exact news delivery transcript. The isolated single-entrant synthetic quote world is not a calibrated market, multi-entrant information-asymmetry test or security sandbox.
 
+### Verify independent entrant builds
+
+Trusted operator batch plans may declare non-secret local entrant build files
+and their SHA-256 digests in `artifacts`. The commitment binds the declarations;
+file contents are checked before admission, each launch, and scoring. Reports
+include digests, not private paths. This is not code sandboxing or model/runtime
+attestation. See the [entrant contract](docs/scenario-events.md#declared-entrant-build-artifacts)
+and two independently authored [demonstration entrants](examples/entrants/README.md).
+
 ### Operate, inspect and resume an independent batch
 
 Run from the installed Python environment in the repository:
