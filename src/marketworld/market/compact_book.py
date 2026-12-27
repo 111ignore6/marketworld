@@ -47,7 +47,7 @@ from array import array
 from collections.abc import Iterator
 from heapq import heappop, heappush
 
-from marketworld.market.models import Order, Side, Trade
+from marketworld.market.models import Order, Side, TopPriceDepth, Trade
 
 _INITIAL_TABLE_CAPACITY = 64
 _TABLE_LOAD_NUMERATOR = 2
@@ -275,6 +275,27 @@ class CompactOrderBook:
         if slot < 0 or self._remaining[slot] == 0:
             return None
         return self._remaining[slot]
+
+    def top_price_depth(self, side: Side) -> TopPriceDepth | None:
+        """Opt-in aggregate over same-price heap branches, not history slots."""
+        code = _side_code(side)
+        best = self._best_slot(code)
+        if best is None:
+            return None
+        heap = self._heap_for(code)
+        price = self._price[best]
+        total = 0
+        pending = [0]
+        while pending:
+            index = pending.pop()
+            if index >= len(heap):
+                continue
+            slot = heap[index]
+            if self._price[slot] != price:
+                continue
+            total += self._remaining[slot]  # dead slot has remaining zero
+            pending.extend((2 * index + 1, 2 * index + 2))
+        return TopPriceDepth(price, self._remaining[best], total)
 
     @property
     def best_bid(self) -> tuple[int, int] | None:
