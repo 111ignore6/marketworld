@@ -25,8 +25,20 @@ def wheel(root: Path, extra=None, *, tag="cp312-abi3-win_amd64") -> tuple[Path, 
         zip.writestr(f"{info}/RECORD", "")
         zip.writestr("marketworld_block_kernel/__init__.py", "")
         zip.writestr(EXTENSION, b"fixture, not executable native code")
-        if extra is not None:
+        if isinstance(extra, str) and ("\\" in extra or "\x00" in extra):
+            # ZipInfo normalizes Windows separators and truncates NUL on write.
+            # Construct a raw malformed archive name in both local and central
+            # headers, retaining equal byte length and real CRC.
+            safe = extra.replace("\\", "/").replace("\x00", "_")
+            zip.writestr(safe, b"fixture")
+        elif extra is not None:
             zip.writestr(extra, b"fixture")
+    if isinstance(extra, str) and ("\\" in extra or "\x00" in extra):
+        blob = source.read_bytes()
+        assert blob.count(safe.encode()) == 2
+        source.write_bytes(blob.replace(safe.encode(), extra.encode()))
+        with ZipFile(source) as malformed:
+            assert malformed.infolist()[-1].orig_filename == extra
     return source, hashlib.sha256(source.read_bytes()).hexdigest()
 
 
@@ -58,6 +70,7 @@ def test_wrong_tag_fails(tmp_path: Path) -> None:
     "../escape", "C:/escape", "marketworld_block_kernel/../escape",
     "marketworld_block_kernel/.. /escape", "marketworld_block_kernel\\escape",
     "marketworld/injected.py", "MARKETWORLD_BLOCK_KERNEL/marketworld_block_kernel.PYD",
+    "marketworld_block_kernel/escape\x00suffix",
 ])
 def test_invalid_wheel_member_rejected(tmp_path: Path, name: str) -> None:
     source, digest = wheel(tmp_path, name)

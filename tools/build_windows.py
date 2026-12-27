@@ -52,7 +52,8 @@ def stage_native_wheel(
         for member in wheel.infolist():
             path = PurePosixPath(member.filename)
             if (
-                path.is_absolute() or ".." in path.parts or "\\" in member.filename
+                member.orig_filename != member.filename
+                or path.is_absolute() or ".." in path.parts or "\\" in member.orig_filename
                 or ":" in member.filename or not path.parts
                 or stat.S_ISLNK(member.external_attr >> 16)
                 or path.as_posix().casefold() in files
