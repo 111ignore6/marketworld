@@ -44,9 +44,12 @@ class WorldConfig:
             raise ValueError("unknown scenario")
         if (
             self.history_days != 120 or self.trading_days not in (30, 60)
-            or self.windows_per_day != 6
+            or self.windows_per_day not in (6, 24)
         ):
-            raise ValueError("economic-world requires 120 history days and 30 or 60 trading days")
+            raise ValueError(
+                "economic-world requires 120 history days, 30 or 60 trading days, "
+                "and 6 or 24 windows"
+            )
         if type(self.background_traders) is not int or not 0 <= self.background_traders <= 1000:
             raise ValueError("background trader count must be 0..1000")
         if (
@@ -186,7 +189,11 @@ class PublicSentiment:
         position = window.day * self.windows_per_day + window.window
         if self._position is not None and position <= self._position:
             raise ValueError("public windows must increase")
-        elapsed = position - self._position if self._position is not None else 0
+        # Preserve six-session sentiment decay in the finer intraday projection.
+        # Three intervening quotes do not accelerate the economic-news clock.
+        stride = 4 if self.windows_per_day == 24 else 1
+        elapsed = (position // stride - self._position // stride
+                   if self._position is not None else 0)
         signals = {
             key: (industry, self._decay(value, elapsed))
             for key, (industry, value) in self._signals.items()
@@ -347,6 +354,7 @@ def generate_world(config: WorldConfig) -> EconomicWorld:
     truth: list[TruthDay] = []
     history: list[PublicWindow] = []
     trading: list[PublicWindow] = []
+    release_stride = config.windows_per_day // 6
     for day in range(start, config.trading_days):
         arrivals = tuple(reports.pop(day, []))
         published.update({r.symbol: r for r in arrivals})
@@ -360,7 +368,9 @@ def generate_world(config: WorldConfig) -> EconomicWorld:
         for w in range(config.windows_per_day if day >= 0 else 1):
             news = tuple(PublicNews(e.event_id, e.headline, e.unverified, e.industry,
                                     e.signal_bps, e.corrects_event_id)
-                         for e in events if (e.release_day, e.release_window) == (day, w))
+                         for e in events if (
+                             e.release_day, e.release_window * release_stride
+                         ) == (day, w))
             view = PublicWindow(day, w, prior_macro, arrivals if w == 0 else (),
                                 news, marks, tuple(indices))
             (trading if day >= 0 else history).append(view)

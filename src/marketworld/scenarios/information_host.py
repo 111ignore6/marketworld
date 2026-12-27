@@ -12,6 +12,7 @@ from typing import Any
 
 import uvicorn
 
+from marketworld.market.market import MarketSnapshot
 from marketworld.scenarios.economic_world import PublicWindow
 from marketworld.scenarios.financial_statements import (
     STATEMENT_VERSION,
@@ -32,12 +33,14 @@ class InformationHost:
     def __init__(
         self, profiles: Sequence[PublicCompany], history: Sequence[PublicWindow],
         traded_bars: Sequence[Mapping[str, Any]] | None = None,
-        *, continuous_history: bool = False,
+        *, continuous_history: bool = False, windows_per_day: int = 6,
         statement_provider: (
             Callable[[PublicWindow], Sequence[PublicFinancialStatement]] | None
         ) = None,
     ) -> None:
-        self.catalog = PublicInformationCatalog(profiles, continuous_history=continuous_history)
+        self.catalog = PublicInformationCatalog(
+            profiles, continuous_history=continuous_history, windows_per_day=windows_per_day,
+        )
         self.token = token_urlsafe(32)
         bars: dict[int, list[TradedBar]] = {}
         for row in traded_bars or ():
@@ -113,12 +116,17 @@ class InformationHost:
             raise RuntimeError("loopback information service failed to stop")
         self.url = None
 
-    def release(self, public: PublicWindow) -> dict[str, Any]:
+    def release(
+        self, public: PublicWindow, *, market_quotes: Sequence[MarketSnapshot] = (),
+        market_tick: int | None = None,
+    ) -> dict[str, Any]:
         if self.url is None or not self._server.started:
             raise RuntimeError("information service is not active")
         provider = self._statement_provider
         statements = () if provider is None else provider(public)
-        self._head = self.catalog.release(public, statements=statements)
+        self._head = self.catalog.release(
+            public, statements=statements, market_quotes=market_quotes, market_tick=market_tick,
+        )
         self._statement_count += len(statements)
         self._published += 1
         metadata: dict[str, Any] = {

@@ -1,0 +1,32 @@
+name: Windows actual five-second market quote cadence
+on:
+  push:
+    branches: ["experiment/economic-intraday-5s"]
+permissions:
+  contents: read
+jobs:
+  intraday:
+    runs-on: windows-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - run: pytest -q tests/test_economic_intraday.py
+      - name: Execute all 720 actual market windows and 180 independent decisions
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'MarketWorld intraday'
+          python tools/economic_intraday_acceptance.py --output $output
+          if ($LASTEXITCODE) { throw 'Fixed paced trial did not pass; inspect retained evidence' }
+      - name: Retain timing evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: economic-intraday-${{ github.sha }}
+          path: ${{ runner.temp }}/MarketWorld intraday/public-evidence.json
+          retention-days: 7
+          if-no-files-found: warn

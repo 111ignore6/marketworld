@@ -1,0 +1,57 @@
+# Experimental five-second intraday market tape
+
+The previous standard mode is unchanged: 180 decision windows scheduled every
+20 seconds. **paced-intraday** adds a separate, opt-in 30-day cadence with 720
+real market windows every five seconds and 180 entrant decision opportunities
+every fourth window (20 seconds). Each of the 720 windows advances the same
+exchange, executes actual funded background orders, and captures the market
+after background matching and before any entrant action. The intervening three
+windows do not call the entrant or invent trades. The market tape is available
+through the authenticated read-only public information service, even between
+decisions; its records contain actual bid/ask, last trade and volume, not private
+account data, order IDs, future facts or reference valuations presented as trades.
+Quotes use the run-lifetime counters, including continuous history when enabled.
+
+Original 120 chronological predecessor sessions remain daily. Intraday news
+released at the old logical six-window position appears at the equivalent
+24-window position; T+2 disclosures remain on the first market window of the
+release day, and news sentiment retains the six-window decay clock. Hidden daily
+accounting truth is identical for the same seed and scenario. However, four times
+as many background trading windows change the endogenous liquidity and price
+path, hence this is a distinct comparison mode, not a drop-in equivalent score.
+
+```bash
+marketworld-economic-trial --output intraday --profile standard \
+  --history-mode continuous-v1 --maker-policy inventory-v1 --liquidity-profile notional-v1 \
+  --public-info-http --public-statements-http --timing-mode paced-intraday \
+  --decision-timeout 2 --max-wall-seconds 4500
+```
+
+Only phase4 and standard 30-day profiles are admitted initially. Public
+information delivery is required. The decision budget must be strictly below
+five seconds; default 2 seconds. This is not the original ten-second budget.
+The existing fixed deadlines and resource guards are not weakened. No windows
+are shifted, skipped or falsely counted after a timeout. No final score exists
+for a failed experiment. Scope does not include a UI, SSE streaming, arbitrary
+asynchronous entrant submissions, or profiling-dependent background cadence.
+
+The append-only public catalog supports `kind=market-quote` with current or
+pinned `through` and `after` cursors; publication is atomic with the matching
+information release. The complete public-market-tape.jsonl artifact contains
+720 canonical cohorts. A distinct full replay independently reconstructs each
+cohort from the durable exchange timeline before the first entrant action (or
+before the next advance if there was no action), rejects any background action
+after the quote boundary, and detects a tampered tape even with a recomputed
+digest. Completed reports distinguish market and decision window counts.
+
+## Evidence boundaries
+
+A Linux regression with an injected monotonic clock completed all 720 actual
+market windows and 180 externally executed decisions, HTTP queries, real trades,
+continuous predecessor history, and independent recovery; tampered tape was
+rejected. This is not a real 3600-second acceptance. The separate original-scale
+native Windows workflow executes the entire fixed real-time schedule, checks
+all 720 cohorts and actual fills, and publishes only aggregated safe evidence.
+The native result must complete before attributing five-second wall scheduling
+or throughput to Windows. The 175-arm baseline matrix remains on the original
+six-window policy; do not silently mix cadence versions.

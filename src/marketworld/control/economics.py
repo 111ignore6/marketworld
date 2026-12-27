@@ -65,6 +65,7 @@ class EconomicSettings(BaseModel):
         return WorldConfig(
             self.seed, self.scenario, firms=companies, background_traders=background,
             trading_days=days, real_seconds=days * 120,
+            windows_per_day=24 if self.timing_mode == "paced-intraday" else 6,
         )
 
     def budget(self) -> TrialBudget:
@@ -94,6 +95,12 @@ class EconomicSettings(BaseModel):
         if self.public_statements_http and not self.public_information_http:
             raise ValueError("public statements require the public information service")
         timing = TrialTiming(self.timing_mode, self.decision_timeout_seconds)
+        if timing.mode == "paced-intraday" and (
+            self.profile not in ("phase4", "standard") or not self.public_information_http
+        ):
+            raise ValueError(
+                "intraday mode requires public information and a standard-scale profile"
+            )
         config = self.world_config()
         budget = self.budget()
         nominal = timing.nominal_formal_seconds(config.trading_days * config.windows_per_day)
@@ -217,6 +224,7 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
             "history": [asdict(view) for view in world.history],
             "trading": [asdict(view) for view in world.trading],
         })).hexdigest()
+        timing = TrialTiming(settings.timing_mode, settings.decision_timeout_seconds)
         if (
             report["status"] != "completed" or report["recovery_verified"] is not True
             or report["history_mode"] != settings.history_mode
@@ -224,12 +232,11 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
             or report["maker_policy"] != settings.maker_policy
             or report["maker_depth_multiplier"] != settings.maker_depth_multiplier
             or report["decision_windows"] != (
-                world.config.trading_days * world.config.windows_per_day
+                world.config.trading_days * world.config.windows_per_day // timing.decision_stride
             )
             or report["public_projection_sha256"] != public_digest
         ):
             raise ValueError("report settings or state differ")
-        timing = TrialTiming(settings.timing_mode, settings.decision_timeout_seconds)
         expected_transport = (
             "http" if settings.entrant == "http" else
             "process" if timing.externally_budgeted else "in-process"
@@ -258,6 +265,15 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
                 or summary["financial_statement_release_sha256"] != statement_digest.hexdigest()
             ):
                 raise ValueError("financial statement projection differs")
+        tape_digest = None
+        if timing.mode == "paced-intraday":
+            if report["market_windows"] != len(world.trading):
+                raise ValueError("intraday market window count differs")
+            tape = artifacts.open_artifact(run_id, "world/public-market-tape.jsonl")
+            with tape.open("rb") as stream:
+                tape_digest = file_digest(stream, "sha256").hexdigest()
+            if tape_digest != report["market_quote_tape_sha256"]:
+                raise ValueError("intraday market tape digest differs")
         database = artifacts.open_artifact(run_id, "world/market.sqlite3")
         with database.open("rb") as stream:
             database_hash = file_digest(stream, "sha256").hexdigest()
@@ -267,6 +283,7 @@ def evaluate_economic(registry: RunRegistry, run_id: str) -> dict[str, Any]:
             settings.liquidity_profile, history_mode=settings.history_mode,
             expected_history=report.get("traded_prehistory")
             if settings.history_mode == "continuous-v1" else None,
+            expected_market_tape_sha256=tape_digest,
         )
         expected = (
             report["state_fingerprint"], report["independent_metrics"],
