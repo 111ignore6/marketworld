@@ -1295,7 +1295,7 @@ def run_economic_trial(
                             assert decision_limit is not None
                             pacer.admit_decision(number, decision_limit)
                         native_start_ns = (
-                            time.monotonic_ns() - pacer.anchor_ns
+                            time.perf_counter_ns() - pacer.anchor_ns
                             if native_clock_log is not None and pacer is not None else None
                         )
                         decision_started = time.perf_counter()
@@ -1306,7 +1306,11 @@ def run_economic_trial(
                             )
 
                             assert pacer is not None and isinstance(decide, ProcessDecider)
-                            assert decision_limit is not None
+                            assert decision_limit is not None and native_start_ns is not None
+                            if native_start_ns > (number * 5_000_000_000 - 2_000_000_000):
+                                raise DecisionTimeout(
+                                    "native high-resolution admission deadline missed"
+                                )
                             reply, native_process_started_ns, native_process_response_ns, (
                                 decision_elapsed
                             ) = measure_monotonic_exchange(
@@ -1322,7 +1326,7 @@ def run_economic_trial(
                                 reply = decide(request)
                             decision_elapsed = time.perf_counter() - decision_started
                         native_end_ns = (
-                            time.monotonic_ns() - pacer.anchor_ns
+                            time.perf_counter_ns() - pacer.anchor_ns
                             if native_clock_log is not None and pacer is not None else None
                         )
                         if native_clock_log is not None:
@@ -1342,6 +1346,17 @@ def run_economic_trial(
                             native_clock_log.write(payload.decode("utf-8"))
                             native_clock_log.flush()
                             native_clock_digest.update(payload)
+                            # Strict actual high-resolution outer interval. Never apply
+                            # a response that exceeded the original whole 2s budget.
+                            if not (
+                                native_start_ns <= native_process_started_ns
+                                < native_process_response_ns <= native_end_ns
+                                and native_end_ns - native_start_ns <= 2_000_000_000
+                                and native_end_ns <= number * 5_000_000_000
+                            ):
+                                raise DecisionTimeout(
+                                    "native high-resolution response deadline missed"
+                                )
                         decision_wall_seconds += decision_elapsed
                         decision_started = None
                         if not isinstance(reply, str) or len(reply) > MAX_REPLY_CHARS:
@@ -1812,6 +1827,7 @@ def run_economic_trial(
                 PROFILE,
                 REPORT_SCHEMA,
                 VERSION,
+                native_clock_properties,
                 native_paced_manifest,
                 validate_native_timing,
             )
@@ -1845,7 +1861,7 @@ def run_economic_trial(
                 "research_clock_provenance": {
                     "clock_mode": CLOCK_MODE,
                     "decision_clock_schema": DECISION_CLOCK_SCHEMA,
-                    "monotonic_clock": "time.monotonic_ns", "sleeper": "time.sleep",
+                    **native_clock_properties(), "sleeper": "time.sleep",
                     "actual_unpatched_clock_verified": True,
                     "formal_monotonic_elapsed_seconds": (
                         pacer.snapshot()["observed_formal_seconds"] if pacer else None

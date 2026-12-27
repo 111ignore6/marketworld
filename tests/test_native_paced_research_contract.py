@@ -9,6 +9,7 @@ from marketworld.scenarios.native_paced_research_contract import (
     CLOCK_MODE,
     DECISION_CLOCK_SCHEMA,
     NativePacedResearchPlan,
+    native_clock_properties,
     validate_exact_native_plan,
     validate_native_timing,
 )
@@ -21,7 +22,7 @@ def timing_case() -> dict:
         "research_clock_provenance": {
             "clock_mode": CLOCK_MODE,
             "decision_clock_schema": DECISION_CLOCK_SCHEMA,
-            "monotonic_clock": "time.monotonic_ns",
+            **native_clock_properties(),
             "sleeper": "time.sleep",
             "actual_unpatched_clock_verified": True,
             "real_time_qualified": False,
@@ -152,6 +153,7 @@ def test_native_clock_rows_fixture_only() -> None:
         {"process_started_ns": 99_999_999},
         {"process_response_ns": 700_000_001},
         {"process_response_ns": 650_000_001},
+        {"process_response_ns": 150_000_000},
         {"round": True},
         {"process_started_ns": None},
         {"logical_tick": 122},
@@ -254,7 +256,12 @@ def test_native_raw_gate_requires_exact_start() -> None:
             }
         )
     validate_raw_decision_rows(rows)
-    for change in ({"process_started_ns": 1}, {"round": True}, {"unexpected": 1}):
+    for change in (
+        {"process_started_ns": 1},
+        {"round": True},
+        {"unexpected": 1},
+        {"process_response_ns": rows[1]["process_started_ns"]},
+    ):
         mutated = copy.deepcopy(rows)
         mutated[1].update(change)
         with pytest.raises(ValueError):
@@ -268,36 +275,46 @@ def test_preflight_continuation_requires_exact_history_and_only_harness(monkeypa
     from tools import native_paced_qualification as qualification
 
     revisions = {
-        "HEAD^1": "f7b21b5cd39de4492446547339bccf37c91fdccb",
-        "HEAD^1^{tree}": "cefecb4eb2af282d7ea7779d0f914924e0197060",
-        "HEAD^1^1": "e9f87ad8a078895a18d2c668026726a814d2f1e8",
-        "HEAD^1^1^{tree}": "855c7ca6c5db1f57703dac48af05d993e557b8ed",
-        "HEAD^1^1^1": "ed9084ab79e826ea57dcc4f2a5405841c9597a7f",
-        "HEAD^1^1^1^{tree}": "88a9534b5ddcf5c1d9787b07f9cf50bfb81877b0",
-        "HEAD^1^1^1^1": "b7e78e0528b81b5047c967042e261eb34a14c1d9",
-        "HEAD^1^1^1^1^{tree}": "77980b7ec21f7aefcb5709019b1798cf9e262c23",
-        "HEAD^1^1^1^1^1": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+        "HEAD^1": "d0d4a034805d3f68fce37d189b87f45395107074",
+        "HEAD^1^{tree}": "53f0f83270f5ce4b68e78712fb37fcabe6b65f4f",
+        "HEAD^1^1": "f7b21b5cd39de4492446547339bccf37c91fdccb",
+        "HEAD^1^1^{tree}": "cefecb4eb2af282d7ea7779d0f914924e0197060",
+        "HEAD^1^1^1": "e9f87ad8a078895a18d2c668026726a814d2f1e8",
+        "HEAD^1^1^1^{tree}": "855c7ca6c5db1f57703dac48af05d993e557b8ed",
+        "HEAD^1^1^1^1": "ed9084ab79e826ea57dcc4f2a5405841c9597a7f",
+        "HEAD^1^1^1^1^{tree}": "88a9534b5ddcf5c1d9787b07f9cf50bfb81877b0",
+        "HEAD^1^1^1^1^1": "b7e78e0528b81b5047c967042e261eb34a14c1d9",
+        "HEAD^1^1^1^1^1^{tree}": "77980b7ec21f7aefcb5709019b1798cf9e262c23",
+        "HEAD^1^1^1^1^1^1": "b460a541d7ad20e7b02febac245ed5e15abd117a",
     }
-    changed = [
+    fixture = [
         "tools/native_paced_qualification.py",
         "tests/test_native_paced_research_contract.py",
+    ]
+    changed = fixture + [
+        "src/marketworld/scenarios/economic_trial.py",
+        "src/marketworld/scenarios/native_paced_research_contract.py",
+        "src/marketworld/evaluation/native_intraday_snapshot.py",
     ]
     repair = changed + [
         ".github/workflows/windows-native-paced-research.yml",
         ".github/workflows/windows-native-paced-clock-diagnostic-v2.yml",
-        "src/marketworld/scenarios/economic_trial.py",
-        "src/marketworld/scenarios/native_paced_research_contract.py",
-        "src/marketworld/evaluation/native_intraday_snapshot.py",
     ]
 
     def git(*args):
         if args[0] == "rev-parse":
             return revisions[args[1]]
-        return "\n".join(changed if args[2:4] == ("HEAD^1", "HEAD") else repair)
+        return "\n".join(
+            {
+                ("HEAD^1", "HEAD"): changed,
+                ("HEAD^1^1", "HEAD^1"): fixture,
+                ("HEAD^1^1^1", "HEAD^1^1"): repair,
+            }[args[2:4]]
+        )
 
     monkeypatch.setattr(qualification, "git", git)
     proof = qualification.verify_preflight_continuation()
-    assert proof["original_native_anchor"] == revisions["HEAD^1^1^1"]
+    assert proof["original_native_anchor"] == revisions["HEAD^1^1^1^1"]
     changed.append("src/marketworld/scenarios/pacing.py")
     with pytest.raises(ValueError, match="runtime/probe"):
         qualification.verify_preflight_continuation()
@@ -322,7 +339,7 @@ def test_actual_process_monotonic_nesting_reproduces_old_measurement_bug(tmp_pat
         "-S",
         "-u",
         "-c",
-        "import sys\nfor line in sys.stdin: print(line.strip(), flush=True)",
+        "import sys,time\nfor line in sys.stdin: time.sleep(.010); print(line.strip(), flush=True)",
     ]
     with ProcessDecider(command, tmp_path, 2.0) as decider:
         # Original order: perf end may occur after the supposed enclosing monotonic end.
@@ -330,18 +347,19 @@ def test_actual_process_monotonic_nesting_reproduces_old_measurement_bug(tmp_pat
         perf_start = time.perf_counter()
         assert json.loads(decider.decide_with_timeout({"probe": 1}, 2.0)) == {"probe": 1}
         end = time.monotonic_ns()
-        time.sleep(0.010)  # controlled scheduler interruption after the old end sample
+        time.sleep(0.040)  # controlled interruption exceeds prior coarse quantum
         old_elapsed = time.perf_counter() - perf_start
         assert old_elapsed * 1e9 > (end - start) + 1000
-        anchor = time.monotonic_ns()
-        admitted = time.monotonic_ns() - anchor
+        anchor = time.perf_counter_ns()
+        admitted = time.perf_counter_ns() - anchor
         reply, inner_start, inner_end, elapsed = measure_monotonic_exchange(
             decider.decide_with_timeout, anchor, {"probe": 2}, 2.0
         )
         time.sleep(0.010)  # same overhead is outside the measured transport interval
-        response = time.monotonic_ns() - anchor
+        response = time.perf_counter_ns() - anchor
         assert json.loads(reply) == {"probe": 2}
-        assert 0 <= admitted <= inner_start <= inner_end <= response <= 2_000_000_000
+        assert 0 <= admitted <= inner_start < inner_end <= response <= 2_000_000_000
+        assert inner_end - inner_start >= 10_000_000
         assert elapsed == (inner_end - inner_start) / 1e9
         assert response - admitted >= inner_end - inner_start
         print(
@@ -351,6 +369,9 @@ def test_actual_process_monotonic_nesting_reproduces_old_measurement_bug(tmp_pat
                     "platform": sys.platform,
                     "actual_subprocess_exchanges": 2,
                     "controlled_post_response_sleep_seconds": 0.010,
+                    "controlled_old_boundary_sleep_seconds": 0.040,
+                    "controlled_entrant_sleep_seconds": 0.010,
+                    **native_clock_properties(),
                     "old_measured_perf_ns": old_elapsed * 1e9,
                     "old_measured_monotonic_ns": end - start,
                     "old_false_gate_excess_ns": old_elapsed * 1e9 - (end - start),
@@ -418,3 +439,22 @@ def test_failure_evidence_retention_hashes_private_only(tmp_path) -> None:
     assert not (evidence / "private-native-failed-draft-report.json").exists()
     assert b"PRIVATE-ACCOUNT-SENTINEL" not in (evidence / "partial-evidence.json").read_bytes()
     assert "public-market-tape.jsonl" in proof["missing_files"]
+
+
+@pytest.mark.skipif(platform.system() != "Windows", reason="actual native Windows clock only")
+def test_native_highres_pacer_builtin_and_partial_real_window() -> None:
+    """Observe a real partial window; never pretend it is a full hour."""
+    import time
+
+    from marketworld.scenarios.native_paced_research_contract import native_pacer
+
+    pacer = native_pacer(NativePacedResearchPlan(42), 5.0, 720)
+    assert pacer._clock_ns is time.perf_counter_ns and pacer._sleep is time.sleep
+    pacer.begin(1)
+    time.sleep(0.010)
+    row = pacer.window_evidence(1)
+    pacer.complete(1)
+    assert row["scheduled_end_seconds"] == 5.0
+    assert row["observed_actions_completed_seconds"] - row["observed_start_seconds"] >= 0.010
+    assert pacer.snapshot()["completed_windows"] == 1
+    assert pacer.snapshot()["schedule_finished"] is False

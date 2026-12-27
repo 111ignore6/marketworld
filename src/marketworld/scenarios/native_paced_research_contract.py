@@ -21,11 +21,11 @@ from marketworld.scenarios.paced_research_contract import (
 )
 from marketworld.scenarios.pacing import TrialTiming, WindowPacer
 
-VERSION: Final = "marketworld-unified-paced-native-v1"
+VERSION: Final = "marketworld-unified-paced-native-v3"
 PROFILE: Final = "canonical-normal-v1-paced-native"
-REPORT_SCHEMA: Final = "marketworld-unified-paced-native-report-v1"
-CLOCK_MODE: Final = "native-monotonic-wall-clock-v1"
-DECISION_CLOCK_SCHEMA: Final = "native-monotonic-nested-v2"
+REPORT_SCHEMA: Final = "marketworld-unified-paced-native-report-v3"
+CLOCK_MODE: Final = "native-perf-counter-ns-wall-clock-v3"
+DECISION_CLOCK_SCHEMA: Final = "native-perf-counter-nested-v3"
 PARENT_HEAD: Final = "214a006d60b2870972e2b49e1fc035f5660be1bd"
 
 
@@ -74,10 +74,30 @@ def require_native_host() -> None:
         or struct.calcsize("P") != 8
     ):
         raise ValueError("native paced qualification requires Windows x64")
-    for name in ("monotonic_ns", "monotonic", "sleep", "perf_counter"):
+    for name in ("perf_counter_ns", "monotonic", "sleep", "perf_counter", "get_clock_info"):
         clock = getattr(time, name)
         if not inspect.isbuiltin(clock) or clock.__module__ != "time" or clock.__name__ != name:
             raise ValueError("native clock must be the actual builtin time function")
+    native_clock_properties()
+
+
+def native_clock_properties() -> dict[str, Any]:
+    """Actual high-resolution monotonic performance-counter properties, no caller clock."""
+    selected = time.get_clock_info("perf_counter")
+    if (
+        selected.monotonic is not True
+        or selected.adjustable is not False
+        or not math.isfinite(selected.resolution)
+        or not 0 < selected.resolution <= 0.000001
+    ):
+        raise ValueError("native performance counter is not a high-resolution monotonic clock")
+    return {
+        "monotonic_clock": "time.perf_counter_ns",
+        "clock_monotonic": selected.monotonic,
+        "clock_adjustable": selected.adjustable,
+        "clock_resolution_seconds": selected.resolution,
+        "clock_implementation": selected.implementation,
+    }
 
 
 def validate_native_entry(
@@ -112,10 +132,10 @@ def native_pacer(plan: NativePacedResearchPlan, timespan: float, count: int) -> 
     require_native_host()
     if timespan != 5.0 or count != 720:
         raise ValueError("native qualification requires 720 five-second windows")
-    pacer = WindowPacer(timespan, count, clock_ns=time.monotonic_ns, sleeper=time.sleep)
+    pacer = WindowPacer(timespan, count, clock_ns=time.perf_counter_ns, sleeper=time.sleep)
     if (
         type(pacer) is not WindowPacer
-        or pacer._clock_ns is not time.monotonic_ns
+        or pacer._clock_ns is not time.perf_counter_ns
         or pacer._sleep is not time.sleep
     ):
         raise ValueError("native pacer uses substituted clock")
@@ -129,10 +149,10 @@ def measure_monotonic_exchange(
     timeout_seconds: float,
 ) -> tuple[str, int, int, float]:
     """Actual same-clock transport interval, nested by the caller's admission/reply bracket."""
-    process_started_ns = time.monotonic_ns() - anchor_ns
+    process_started_ns = time.perf_counter_ns() - anchor_ns
     reply = exchange(request, timeout_seconds)
-    process_response_ns = time.monotonic_ns() - anchor_ns
-    if not 0 <= process_started_ns <= process_response_ns:
+    process_response_ns = time.perf_counter_ns() - anchor_ns
+    if not 0 <= process_started_ns < process_response_ns:
         raise ValueError("native transport monotonic clock reversed")
     return (
         reply,
@@ -173,7 +193,7 @@ def validate_native_timing(report: Mapping[str, Any], *, final: bool) -> None:
     expected = {
         "clock_mode": CLOCK_MODE,
         "decision_clock_schema": DECISION_CLOCK_SCHEMA,
-        "monotonic_clock": "time.monotonic_ns",
+        **native_clock_properties(),
         "sleeper": "time.sleep",
         "actual_unpatched_clock_verified": True,
         "real_time_qualified": final,

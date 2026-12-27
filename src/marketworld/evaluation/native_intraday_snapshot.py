@@ -109,7 +109,7 @@ def _audit_native_clock_rows(
             raise ValueError("native decision admission, response or budget missed")
         process_started = _integer(item["process_started_ns"])
         process_response = _integer(item["process_response_ns"])
-        if not admitted <= process_started <= process_response <= response:
+        if not admitted <= process_started < process_response <= response:
             raise ValueError("native process interval not enclosed by actual monotonic bracket")
         # Same-clock nested evidence, exact integer elapsed conversion (no tolerance).
         transport = _number(decisions[i]["transport_elapsed_seconds"])

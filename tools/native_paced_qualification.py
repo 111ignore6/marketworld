@@ -23,6 +23,7 @@ from marketworld.scenarios.economic_trial import _init_manifest
 from marketworld.scenarios.economic_world import WorldConfig, generate_world
 from marketworld.scenarios.native_paced_research_contract import (
     NativePacedResearchPlan,
+    native_clock_properties,
     native_paced_manifest,
     require_native_host,
     validate_native_timing,
@@ -66,8 +67,10 @@ def git(*args: str) -> str:
 
 
 def verify_preflight_continuation() -> dict[str, str]:
-    """Exact failed attempts retained; final diagnostic correction is fixture/provenance only."""
+    """Retain both failed hour attempts and measured coarse Windows clock diagnostic."""
     refs = {
+        "coarse_short_diagnostic_anchor": "d0d4a034805d3f68fce37d189b87f45395107074",
+        "coarse_short_diagnostic_tree": "53f0f83270f5ce4b68e78712fb37fcabe6b65f4f",
         "first_short_diagnostic_anchor": "f7b21b5cd39de4492446547339bccf37c91fdccb",
         "first_short_diagnostic_tree": "cefecb4eb2af282d7ea7779d0f914924e0197060",
         "unqualified_real_hour_anchor": "e9f87ad8a078895a18d2c668026726a814d2f1e8",
@@ -79,39 +82,48 @@ def verify_preflight_continuation() -> dict[str, str]:
         "research_base": "b460a541d7ad20e7b02febac245ed5e15abd117a",
     }
     for key, revision in (
-        ("first_short_diagnostic_anchor", "HEAD^1"),
-        ("first_short_diagnostic_tree", "HEAD^1^{tree}"),
-        ("unqualified_real_hour_anchor", "HEAD^1^1"),
-        ("unqualified_real_hour_tree", "HEAD^1^1^{tree}"),
-        ("original_native_anchor", "HEAD^1^1^1"),
-        ("original_native_tree", "HEAD^1^1^1^{tree}"),
-        ("remote_injected_source_parent", "HEAD^1^1^1^1"),
-        ("remote_injected_source_tree", "HEAD^1^1^1^1^{tree}"),
-        ("research_base", "HEAD^1^1^1^1^1"),
+        ("coarse_short_diagnostic_anchor", "HEAD^1"),
+        ("coarse_short_diagnostic_tree", "HEAD^1^{tree}"),
+        ("first_short_diagnostic_anchor", "HEAD^1^1"),
+        ("first_short_diagnostic_tree", "HEAD^1^1^{tree}"),
+        ("unqualified_real_hour_anchor", "HEAD^1^1^1"),
+        ("unqualified_real_hour_tree", "HEAD^1^1^1^{tree}"),
+        ("original_native_anchor", "HEAD^1^1^1^1"),
+        ("original_native_tree", "HEAD^1^1^1^1^{tree}"),
+        ("remote_injected_source_parent", "HEAD^1^1^1^1^1"),
+        ("remote_injected_source_tree", "HEAD^1^1^1^1^1^{tree}"),
+        ("research_base", "HEAD^1^1^1^1^1^1"),
     ):
         require(
             git("rev-parse", revision) == refs[key], f"exact continuation ancestry differs: {key}"
         )
-    changed = set(git("diff", "--name-only", "HEAD^1", "HEAD", "--").splitlines())
+    fixture_paths = {
+        "tools/native_paced_qualification.py",
+        "tests/test_native_paced_research_contract.py",
+    }
+    highres_paths = fixture_paths | {
+        "src/marketworld/scenarios/economic_trial.py",
+        "src/marketworld/scenarios/native_paced_research_contract.py",
+        "src/marketworld/evaluation/native_intraday_snapshot.py",
+    }
+
+    def changed(a: str, b: str) -> set[str]:
+        return set(git("diff", "--name-only", a, b, "--").splitlines())
+
     require(
-        changed
-        == {
-            "tools/native_paced_qualification.py",
-            "tests/test_native_paced_research_contract.py",
-        },
+        changed("HEAD^1", "HEAD") == highres_paths,
+        "precision repair changed unexpected source/runtime/probe files",
+    )
+    require(
+        changed("HEAD^1^1", "HEAD^1") == fixture_paths,
         "short fixture correction changed unexpected source/runtime/probe files",
     )
-    repair = set(git("diff", "--name-only", "HEAD^1^1", "HEAD^1", "--").splitlines())
     require(
-        repair
-        == {
+        changed("HEAD^1^1^1", "HEAD^1^1")
+        == highres_paths
+        | {
             ".github/workflows/windows-native-paced-research.yml",
             ".github/workflows/windows-native-paced-clock-diagnostic-v2.yml",
-            "tools/native_paced_qualification.py",
-            "tests/test_native_paced_research_contract.py",
-            "src/marketworld/scenarios/economic_trial.py",
-            "src/marketworld/scenarios/native_paced_research_contract.py",
-            "src/marketworld/evaluation/native_intraday_snapshot.py",
         },
         "clock repair changed unexpected source/runtime/probe files",
     )
@@ -151,6 +163,7 @@ def attest(source: str, tree: str, plan: NativePacedResearchPlan) -> dict[str, A
         "qualification_tool_sha256": sha(Path(__file__)),
         "plan": plan.identity(),
         "plan_sha256": plan.commitment,
+        "native_clock_properties": native_clock_properties(),
     }
 
 
@@ -350,6 +363,10 @@ def retain_failure_evidence(world: Path, evidence: Path) -> dict[str, Any]:
                         "clock_mode",
                         "decision_clock_schema",
                         "monotonic_clock",
+                        "clock_monotonic",
+                        "clock_adjustable",
+                        "clock_resolution_seconds",
+                        "clock_implementation",
                         "sleeper",
                         "actual_unpatched_clock_verified",
                         "formal_monotonic_elapsed_seconds",
@@ -365,9 +382,11 @@ def retain_failure_evidence(world: Path, evidence: Path) -> dict[str, Any]:
                         "nominal_formal_seconds",
                     ),
                     strings=(
-                        "native-monotonic-wall-clock-v1",
-                        "native-monotonic-nested-v2",
-                        "time.monotonic_ns",
+                        "native-perf-counter-ns-wall-clock-v3",
+                        "native-perf-counter-nested-v3",
+                        "time.perf_counter_ns",
+                        "QueryPerformanceCounter()",
+                        "clock_gettime(CLOCK_MONOTONIC)",
                         "time.sleep",
                         "operator-recorded-process",
                     ),
@@ -651,7 +670,7 @@ def validate_raw_decision_rows(rows: list[dict[str, Any]]) -> None:
             <= row["deadline_ns"] - row["budget_ns"]
             and row["admitted_ns"]
             <= row["process_started_ns"]
-            <= row["process_response_ns"]
+            < row["process_response_ns"]
             <= row["response_ns"]
             <= row["deadline_ns"]
             and row["response_ns"] - row["admitted_ns"] <= row["budget_ns"],
