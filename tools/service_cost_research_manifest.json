@@ -1,0 +1,48 @@
+{
+  "version": "service-cost-native-windows-qualification-v1",
+  "candidate_model": "economic-network-accounting-v2-service-cost-research-v2",
+  "parent_commit": "66a5d3e6a0a897324e7e239c6f8d53fee346d50d",
+  "parent_tree": "42ba3d4afa1d98956d45a91928d28f64b62d4daf",
+  "seed_rule": "uint32(first 4 bytes of SHA256(marketworld-service-windows-qualification-v1:{i:03d})) & 0x7fffffff, i=0..2; selected before outcomes",
+  "held_out_seeds": [
+    1262515133,
+    1837748126,
+    1879929603
+  ],
+  "reproduction_seed": 771236,
+  "arms": [
+    "normal",
+    "elevated",
+    "severe"
+  ],
+  "scenario": "normal",
+  "firms": 20,
+  "background_traders": 100,
+  "history_days": 120,
+  "trading_days": 30,
+  "windows_per_day": 6,
+  "history_mode": "continuous-v1",
+  "background_group_traders": 64,
+  "maker_policy": "inventory-v1",
+  "liquidity_profile": "notional-v1",
+  "range_codec": "zstd-9",
+  "entrant_strategy": "buy-hold",
+  "entrant_policy_seed": 7712,
+  "entrant_sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
+  "public_information_http": true,
+  "public_statements_http": true,
+  "max_wall_seconds": 600,
+  "max_rss_mib": 1024,
+  "max_workspace_mib": 1024,
+  "gates": [
+    "exact three-arm cluster coverage",
+    "identical continuous prehistory fingerprint",
+    "independent economic ledger and all public-window hashes",
+    "independent V14 database replay with unchanged database bytes",
+    "cash conservation",
+    "all scheduled public rate notices T+2 and zero sentiment pressure",
+    "positive actual entrant fills",
+    "distinct candidate version and null official score",
+    "no directional payoff or rank gate"
+  ]
+}

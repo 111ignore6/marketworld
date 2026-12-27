@@ -100,6 +100,13 @@ from marketworld.scenarios.pacing import (
 )
 from marketworld.scenarios.process_decider import DecisionTimeout, ProcessDecider
 from marketworld.scenarios.public_catalog import PublicCompany
+from marketworld.scenarios.research_service_world import RESEARCH_VERSION as SERVICE_RESEARCH_MODEL
+from marketworld.scenarios.research_service_world import Severity as ServiceResearchSeverity
+from marketworld.scenarios.research_service_world import (
+    generate_research_service_world,
+    verify_research_service_ledger,
+    write_research_service_ledger,
+)
 from marketworld.scenarios.traded_history import HistoryMode, build_traded_history
 from marketworld.scenarios.windows import (
     ENTRANT,
@@ -473,6 +480,7 @@ def run_economic_trial(
     public_statements_http: bool = False,
     http_ready_timeout: float = 30.0,
     world_model: str = DEFAULT_WORLD_MODEL,
+    service_cost_research: ServiceResearchSeverity | None = None,
     checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     experimental_large_background_groups: bool = False,
     experimental_verified_count_fusion: bool = False,
@@ -485,6 +493,17 @@ def run_economic_trial(
         raise ValueError("invalid operator progress option")
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
         raise ValueError("unsupported economic world model")
+    if service_cost_research is not None and (
+        service_cost_research not in ("elevated", "severe")
+        or world_model != NETWORK_MODEL
+        or config.scenario != "normal"
+        or timing.mode != "fast-forward"
+        or maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
+        or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
+    ):
+        raise ValueError("service research requires canonical normal V2 and isolated policy")
+    actual_world_model = SERVICE_RESEARCH_MODEL if service_cost_research else world_model
+
     intraday = timing.mode == "paced-intraday"
     if config.windows_per_day != timing.market_windows_per_day:
         raise ValueError("world market cadence must match timing policy")
@@ -692,12 +711,23 @@ def run_economic_trial(
         with profiler:
             _check_budget(root, construction_started, budget)
             with profiler.measure("world_and_genesis"):
-                world: TrialWorld = (
-                    generate_network_world(config) if world_model == NETWORK_MODEL
-                    else generate_world(config)
-                )
+                world: TrialWorld
+                if service_cost_research is not None:
+                    research_world = generate_research_service_world(config, service_cost_research)
+                    world = research_world._projection
+                    network_sha = write_research_service_ledger(
+                        research_world, root / "private-network-ledger.jsonl"
+                    )
+                else:
+                    world = (
+                        generate_network_world(config) if world_model == NETWORK_MODEL
+                        else generate_world(config)
+                    )
+                    if isinstance(world, NetworkWorld):
+                        network_sha = write_network_ledger(
+                            world, root / "private-network-ledger.jsonl"
+                        )
                 if isinstance(world, NetworkWorld):
-                    network_sha = write_network_ledger(world, root / "private-network-ledger.jsonl")
                     _check_budget(root, construction_started, budget)
                 if len(world.trading) != config.trading_days * config.windows_per_day:
                     raise RuntimeError("economic world omitted formal decision windows")
@@ -987,7 +1017,7 @@ def run_economic_trial(
                             },
                         }
                         if isinstance(world, NetworkWorld):
-                            request["world_model"] = NETWORK_MODEL
+                            request["world_model"] = actual_world_model
                         request["trading_rules"] = {
                             "fee_bps": run.config.fee_bps,
                             "lot_sizes": {item.instrument_id: item.lot_size
@@ -1233,9 +1263,21 @@ def run_economic_trial(
                         operator_sample.sample("verifying")
                     progress("independent_replay_started")
                     if isinstance(world, NetworkWorld):
-                        replay_sha, replay_world = verify_network_ledger(
-                            world, root / "private-network-ledger.jsonl",
-                        )
+                        if service_cost_research is not None:
+                            replay_sha, regenerated_research = verify_research_service_ledger(
+                                config, service_cost_research, root / "private-network-ledger.jsonl"
+                            )
+                            replay_world = regenerated_research._projection
+                            if (
+                                replay_world.summary != world.summary
+                                or replay_world.history != world.history
+                                or replay_world.trading != world.trading
+                            ):
+                                raise RuntimeError("regenerated research public projection differs")
+                        else:
+                            replay_sha, replay_world = verify_network_ledger(
+                                world, root / "private-network-ledger.jsonl",
+                            )
                         if replay_sha != network_sha:
                             raise RuntimeError("independent network ledger commitment differs")
                         network_recovery_verified = True
@@ -1295,12 +1337,19 @@ def run_economic_trial(
         report = {
             "protocol": PROTOCOL, "status": "completed", "storage_engine": "v14-lab",
             **({
-                "world_model": NETWORK_MODEL,
+                "world_model": actual_world_model,
                 "network_accounting": {
                     **world.summary, "ledger_sha256": network_sha,
                     "independent_recovery_verified": network_recovery_verified,
                 },
             } if isinstance(world, NetworkWorld) else {}),
+            **({
+                "research_only": True,
+                "score_eligible": False,
+                "service_cost_research": service_cost_research,
+                "research_world_model": SERVICE_RESEARCH_MODEL,
+                "research_diagnostic_metrics": scores,
+            } if service_cost_research is not None else {}),
             "scenario": config.scenario, "companies": config.firms,
             "background_traders": config.background_traders,
             "background_group_traders": background_group_traders,
@@ -1326,7 +1375,8 @@ def run_economic_trial(
             "paced": pacer is not None, "timing": timing_evidence(),
             "public_projection_sha256": public_digest,
             "state_fingerprint": fingerprint, "recovery_verified": True,
-            "checkpoint_skipped": checkpoint_skipped, "independent_metrics": scores,
+            "checkpoint_skipped": checkpoint_skipped,
+            "independent_metrics": None if service_cost_research is not None else scores,
             **({
                 "checkpoint_layout": checkpoint_layout,
                 "experimental_checkpoint_cadence": {
@@ -1395,6 +1445,12 @@ def run_economic_trial(
             operator_sample.sample("failed")
         failure = {
             "status": "failed", "error_type": type(exc).__name__,
+            **({
+                "research_only": True,
+                "score_eligible": False,
+                "service_cost_research": service_cost_research,
+                "world_model": SERVICE_RESEARCH_MODEL,
+            } if service_cost_research is not None else {}),
             "completed_windows": completed_decisions if intraday else len(latencies),
             **({"completed_market_windows": len(latencies),
                 "completed_decisions": completed_decisions} if intraday else {}),
@@ -1616,6 +1672,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--world-model", choices=(DEFAULT_WORLD_MODEL, NETWORK_MODEL),
                         default=DEFAULT_WORLD_MODEL)
+    parser.add_argument("--service-cost-research", choices=("elevated", "severe"),
+                        help="research-only V2 cost regime, not score-eligible")
     transport = parser.add_mutually_exclusive_group()
     transport.add_argument("--entrant-command", help="trusted command as a JSON string array")
     transport.add_argument("--http-entrant-session", type=Path,
@@ -1759,6 +1817,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             public_statements_http=args.public_statements_http,
             http_ready_timeout=args.http_ready_timeout,
             world_model=args.world_model,
+            service_cost_research=args.service_cost_research,
             experimental_verified_count_fusion=args.experimental_verified_count_fusion,
             experimental_phase_progress=args.experimental_phase_progress,
             experimental_terminal_copy_seal=args.experimental_terminal_copy_seal,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict, deque
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -145,6 +145,13 @@ def _genesis(
 
 def generate_network_world(config: WorldConfig) -> NetworkWorld:
     """Full immutable operator ledger; only current PublicWindow crosses boundary."""
+    return _generate_network_world(config)
+
+
+def _generate_network_world(
+    config: WorldConfig, *, service_schedule: Mapping[int, int] | None = None
+) -> NetworkWorld:
+    """Internal generator primitive; alternate schedules belong to research ledgers only."""
     firms = build_firms(config)
     specs, opening, wallet = _genesis(config, firms)
     opening_accounts = {a.symbol: a for a in opening}
@@ -258,6 +265,7 @@ def generate_network_world(config: WorldConfig) -> NetworkWorld:
             requests,
             final_demand,
             capacity_limits=capacity_limits,
+            service_bps=(service_schedule or {}).get(network.next_day, BPS),
         )
         truth.append(record)
         rows = {r.symbol: r for r in record.flows}
@@ -280,7 +288,9 @@ def generate_network_world(config: WorldConfig) -> NetworkWorld:
                 )
             )
         prior_macro = macro
-    summary = audit_accounted_days(specs, opening, wallet, truth)
+    summary = audit_accounted_days(
+        specs, opening, wallet, truth, service_schedule=service_schedule
+    )
     return NetworkWorld(
         config,
         firms,
@@ -296,6 +306,8 @@ def generate_network_world(config: WorldConfig) -> NetworkWorld:
 
 
 def write_network_ledger(world: NetworkWorld, path: Path) -> str:
+    if not isinstance(world, NetworkWorld):
+        raise ValueError("official network ledger requires canonical NetworkWorld")
     digest = sha256()
     with path.open("xb") as stream:
         for chunk in world.ledger_chunks():
@@ -306,6 +318,8 @@ def write_network_ledger(world: NetworkWorld, path: Path) -> str:
 
 def verify_network_ledger(world: NetworkWorld, path: Path) -> tuple[str, NetworkWorld]:
     """Rebuild independently from committed config and compare exact private bytes."""
+    if not isinstance(world, NetworkWorld):
+        raise ValueError("official network ledger requires canonical NetworkWorld")
     regenerated = generate_network_world(world.config)
     if (
         regenerated.summary != world.summary

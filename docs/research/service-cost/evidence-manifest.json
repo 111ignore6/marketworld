@@ -1,0 +1,46 @@
+{
+  "scope": "Research diagnostics only. Fixed-rate exploration, generator v1 held-out engineering seeds, Linux actual matched pair v2. Raw matched pair databases and private accounting ledgers retained in execution workspace with hashes recorded in retained-verification; not bundled. No official score or empirical calibration.",
+  "archive_sha256": "77b440dce9c10aa92bef6ede6cc2fbd07f621d21e3c9960916aae740d5ad6d5f",
+  "entries": {
+    "exploratory/fixed-rate-prototype.patch": {
+      "bytes": 5178,
+      "sha256": "70325ed5af756c8f9eef31b4868a91ca149c4d61f3b40d514bc0aa5b8fb29654"
+    },
+    "exploratory/fixed-rate-results.json": {
+      "bytes": 45375,
+      "sha256": "ba5abe59e9e6a52998b27add34b03c1112601394cd245e09e744325c0b1c1e99"
+    },
+    "exploratory/fixed-rate-script.py": {
+      "bytes": 1536,
+      "sha256": "c65e3f8839f9b7ddb06ea9d98a33abffd630a78e6337ceafcf637fdea24c59c0"
+    },
+    "generator-v1/held-out-results.json": {
+      "bytes": 37484,
+      "sha256": "64c0dc3cb8c6a2e543569d1eb4fd2b37eb0d45b6e9ef34ee013e7b8376002728"
+    },
+    "generator-v1/held-out-script.py": {
+      "bytes": 2916,
+      "sha256": "4661ecd5eec2692529f2b94660829ebd33e7205f6e21d01c6ff57e363fdabfa2"
+    },
+    "generator-v1/research-generator.patch": {
+      "bytes": 20296,
+      "sha256": "801658d574189220a64d1db8f2b69739a78a046e79388d102f35288018c91a3a"
+    },
+    "linux-pair/normal-report.json": {
+      "bytes": 29672,
+      "sha256": "59ca05463cd07055ac0270dfe28abf7443de0253f7f45202613a0c587de3987b"
+    },
+    "linux-pair/retained-verification.json": {
+      "bytes": 1943,
+      "sha256": "1fe4b67915229a0b9bc3e281ee06ba864c7c4e4f54fc0ea18ba23335cf6c7412"
+    },
+    "linux-pair/retained-verifier.py": {
+      "bytes": 4445,
+      "sha256": "ebc0c4042f10d343221f8895eb2837a902c8fb68a82c774ddffcf2aa95b8591a"
+    },
+    "linux-pair/severe-report.json": {
+      "bytes": 29924,
+      "sha256": "6bde182f7cc8f7f235bccbc6003deeab4fbba228166803bc1fd55ee7f8751483"
+    }
+  }
+}
