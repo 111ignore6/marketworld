@@ -11,7 +11,9 @@ import argparse
 import json
 import os
 import shlex
+import signal
 import sys
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -282,6 +284,34 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
 
+def _serve_control_app(app: Any, port: int) -> None:
+    """Let Uvicorn's replayed Windows Ctrl+Break unwind Python-owned locks.
+
+    Uvicorn restores the original signal handlers and re-raises a received
+    signal after graceful ASGI shutdown. The default Windows SIGBREAK handler
+    is a CRT termination, not a Python exception. Use Python's interrupt
+    handler as the restored handler so the surrounding registry/root contexts
+    can finish, and restore the caller's handler afterwards.
+    """
+    import uvicorn
+
+    break_signal = getattr(signal, "SIGBREAK", None)
+    previous = None
+    if break_signal is not None and threading.current_thread() is threading.main_thread():
+        previous = signal.signal(break_signal, signal.default_int_handler)
+    try:
+        uvicorn.run(
+            app, host="127.0.0.1", port=port, proxy_headers=False, access_log=False,
+        )
+    except KeyboardInterrupt:
+        # The operator stopped this foreground service. Uvicorn has already
+        # handled its lifespan shutdown before replaying the interrupt.
+        pass
+    finally:
+        if break_signal is not None and previous is not None:
+            signal.signal(break_signal, previous)
+
+
 def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) -> int:
     if arguments.command in {"serve", "openapi"}:
         import secrets
@@ -292,8 +322,6 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
             app = control_app(registry, token=secrets.token_urlsafe(32))
             print(json.dumps(app.openapi(), sort_keys=True, allow_nan=False))
             return 0
-        import uvicorn
-
         token = os.environ.get("MARKETWORLD_CONTROL_TOKEN", "")
         if not token and arguments.generate_token:
             token = secrets.token_urlsafe(32)
@@ -312,16 +340,12 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
                 supervisor = Supervisor(
                     registry, spec_for=_worker_spec(None), max_parallel=arguments.max_parallel,
                 )
-                uvicorn.run(
-                    control_app(registry, token=token, supervisor=supervisor),
-                    host="127.0.0.1", port=arguments.port, proxy_headers=False, access_log=False,
+                _serve_control_app(
+                    control_app(registry, token=token, supervisor=supervisor), arguments.port,
                 )
         else:
             registry.recover(stale_after_seconds=300.0)
-            uvicorn.run(
-                control_app(registry, token=token), host="127.0.0.1", port=arguments.port,
-                proxy_headers=False, access_log=False,
-            )
+            _serve_control_app(control_app(registry, token=token), arguments.port)
         return 0
 
     if arguments.command == "create":

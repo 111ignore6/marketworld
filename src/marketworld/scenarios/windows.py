@@ -7,7 +7,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
@@ -35,7 +35,11 @@ from marketworld.scenarios.manifest import MAX_REFERENCE_ACTIONS, ScenarioManife
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.scenarios.reference import load_manifest
 from marketworld.storage.hybrid_recovery import _HybridReadStore
-from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+from marketworld.storage.hybrid_writer import (
+    _HybridWriteStore,
+    open_hybrid_manager,
+    seal_hybrid_hot,
+)
 from marketworld.storage.readonly import ReadOnlyV8Store
 from marketworld.storage.sqlite import SQLiteStore
 from marketworld.storage.v10_init import InitManifest, initialize_v10
@@ -242,32 +246,38 @@ def run_windows(
             manager.advance_run(run_id, tick)
             news, shifts = schedule.advance(tick) if schedule is not None else ([], {})
             quotes: list[str] = []
-            for instrument_index, item in enumerate(manifest.instruments):
-                instrument = item.instrument_id
-                move = rng.stream(f"window-mid-v1:{instrument}").randint(
-                    -policy.max_mid_move_ticks, policy.max_mid_move_ticks,
-                )
-                spread = policy.half_spread_ticks
-                midpoint = min(
-                    item.max_price_ticks - spread,
-                    max(
-                        item.min_price_ticks + spread,
-                        mid[instrument] + move + shifts.get(instrument, 0),
-                    ),
-                )
-                mid[instrument] = midpoint
-                if run.snapshot(instrument).trading_halted:
-                    continue
-                for side, price in ((Side.BUY, midpoint - spread),
-                                    (Side.SELL, midpoint + spread)):
-                    order = f"window-{index}-{instrument_index}-{side.value}"
-                    receipt = manager.submit_order(
-                        provider, order, order, instrument, side, price, item.lot_size,
+            # This is one private deterministic quote phase, not a public
+            # observation boundary. Commit all its actions before exposing the
+            # observation or waiting for an external decision. If a group
+            # fails, the enclosing context discards the live manager and the
+            # trial never publishes a report from rolled-back in-memory state.
+            with (store.action_group() if isinstance(store, _HybridWriteStore) else nullcontext()):
+                for instrument_index, item in enumerate(manifest.instruments):
+                    instrument = item.instrument_id
+                    move = rng.stream(f"window-mid-v1:{instrument}").randint(
+                        -policy.max_mid_move_ticks, policy.max_mid_move_ticks,
                     )
-                    provider_actions += 1
-                    if not receipt.accepted:
-                        raise RuntimeError(f"provider quote rejected: {receipt.error_code}")
-                    quotes.append(order)
+                    spread = policy.half_spread_ticks
+                    midpoint = min(
+                        item.max_price_ticks - spread,
+                        max(
+                            item.min_price_ticks + spread,
+                            mid[instrument] + move + shifts.get(instrument, 0),
+                        ),
+                    )
+                    mid[instrument] = midpoint
+                    if run.snapshot(instrument).trading_halted:
+                        continue
+                    for side, price in ((Side.BUY, midpoint - spread),
+                                        (Side.SELL, midpoint + spread)):
+                        order = f"window-{index}-{instrument_index}-{side.value}"
+                        receipt = manager.submit_order(
+                            provider, order, order, instrument, side, price, item.lot_size,
+                        )
+                        provider_actions += 1
+                        if not receipt.accepted:
+                            raise RuntimeError(f"provider quote rejected: {receipt.error_code}")
+                        quotes.append(order)
             observation = manager.observation(entrant)
             request = {
                 "protocol": protocol,
@@ -301,31 +311,36 @@ def run_windows(
             ):
                 raise ValueError("decision does not match current observation window")
             previous_receipts = []
-            for slot, action in enumerate(decision.actions):
-                action_id = f"decision-{index}-{slot}"
-                # Entrant-local IDs cannot collide with operator quote IDs.
-                order_id = "entrant:" + action.order_id
-                if isinstance(action, Submit):
-                    receipt = manager.submit_order(
-                        entrant, action_id, order_id, action.instrument_id,
-                        Side(action.side), action.price_ticks, action.quantity,
-                    )
-                else:
-                    receipt = manager.cancel_order(entrant, action_id, order_id)
-                entrant_actions += 1
-                accepted += int(receipt.accepted)
-                fills += len(receipt.trades)
-                public = _public_receipt(receipt)
-                if schedule is not None:
-                    # V2 sends private fill details through the separate feed.
-                    public["fill_count"] = len(public.pop("trades"))
-                previous_receipts.append(public)
-            # Quotes can have filled against entrant resting orders or actions.
-            # Cancel all quote IDs through the ordinary gateway; a missing/filled
-            # quote is a legitimate durable rejection, not a fabricated success.
-            for order in quotes:
-                manager.cancel_order(provider, order + "-close", order)
-                provider_actions += 1
+            # The response has already arrived and passed protocol validation.
+            # Actions and quote cleanup are private until the next observation.
+            # Preserve sequential matching, rejection receipts and event order
+            # while making this bounded phase one durable transaction.
+            with (store.action_group() if isinstance(store, _HybridWriteStore) else nullcontext()):
+                for slot, action in enumerate(decision.actions):
+                    action_id = f"decision-{index}-{slot}"
+                    # Entrant-local IDs cannot collide with operator quote IDs.
+                    order_id = "entrant:" + action.order_id
+                    if isinstance(action, Submit):
+                        receipt = manager.submit_order(
+                            entrant, action_id, order_id, action.instrument_id,
+                            Side(action.side), action.price_ticks, action.quantity,
+                        )
+                    else:
+                        receipt = manager.cancel_order(entrant, action_id, order_id)
+                    entrant_actions += 1
+                    accepted += int(receipt.accepted)
+                    fills += len(receipt.trades)
+                    public = _public_receipt(receipt)
+                    if schedule is not None:
+                        # V2 sends private fill details through the separate feed.
+                        public["fill_count"] = len(public.pop("trades"))
+                    previous_receipts.append(public)
+                # Quotes can have filled against entrant resting orders or actions.
+                # Cancel all quote IDs through the ordinary gateway; a missing/filled
+                # quote is a legitimate durable rejection, not a fabricated success.
+                for order in quotes:
+                    manager.cancel_order(provider, order + "-close", order)
+                    provider_actions += 1
         manager.advance_run(run_id, config.duration_ticks)
         if run.status is not RunStatus.COMPLETED or not store.verify_hash_chain(run_id):
             raise RuntimeError("interactive experiment did not complete or verify")

@@ -14,6 +14,8 @@ from marketworld.api.app import create_app
 from marketworld.cli import main
 from marketworld.scenarios.windows import PROTOCOL, replay_scores, run_windows
 from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.hybrid_writer import _HybridWriteStore
+from marketworld.storage.sqlite import StorageError
 from marketworld.storage.v10_init import InitManifest, initialize_v10
 
 
@@ -93,3 +95,38 @@ def test_operator_default_init_is_v14_lab(tmp_path: Path, capsys) -> None:
     main(["init", "--manifest", str(config), "--output", str(db)])
     assert json.loads(capsys.readouterr().out)["version"] == 14
     assert recover_hybrid(db)["verified"]
+
+
+def test_v14_failed_write_after_seal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "lab.db"
+    result = initialize_v10(target, InitManifest.model_validate(manifest()), engine="v14-lab")
+    token = result["participant_tokens"]["buyer"]
+    operator = "operator-token-with-at-least-32-characters"
+    headers = {"Authorization": f"Bearer {operator}"}
+    user_headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": "first"}
+    payload = {"order_id": "first", "instrument_id": "ACME", "side": "buy",
+               "price_ticks": 100, "quantity": 1}
+    base = "/api/v1/runs/single"
+    with TestClient(create_app(v10_path=target, operator_token=operator)) as client:
+        assert client.post(base + "/orders", headers=user_headers, json=payload).json()["accepted"]
+        assert client.post("/api/v1/operator/checkpoint", headers=headers).status_code == 200
+        assert client.post("/api/v1/operator/seal", headers=headers).json()["verified"]
+    before = recover_hybrid(target)
+    fail_headers = {**user_headers, "Idempotency-Key": "failed"}
+    fail_payload = {**payload, "order_id": "failed"}
+
+    def fail(*args, **kwargs):
+        raise StorageError("injected durable write failure")
+
+    with TestClient(create_app(v10_path=target, operator_token=operator)) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(_HybridWriteStore, "record_action", fail)
+            response = client.post(base + "/orders", headers=fail_headers, json=fail_payload)
+            assert response.status_code == 503 and "accepted" not in response.json()
+            assert "injected" not in response.text
+            assert client.get("/health").status_code == 503
+    assert recover_hybrid(target) == before
+    with TestClient(create_app(v10_path=target, operator_token=operator)) as client:
+        assert client.get(base + "/receipts/failed", headers=user_headers).status_code == 404
+        response = client.post(base + "/orders", headers=fail_headers, json=fail_payload)
+        assert response.status_code == 200 and response.json()["accepted"]

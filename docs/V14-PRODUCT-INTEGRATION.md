@@ -41,3 +41,31 @@ V14 与 V8 业务状态/独立指标对照必须相同（字节/检查点/哈希
 当前只承诺可信 Windows 本地实验，不宣称不可信远程运行环境或系统级
 沙箱。正式默认切换及前端交接在 Windows 端到端验证通过并记录包哈希后
 推进，不引入新存储格式。
+
+## Independent acceptance extension
+
+Independent reviews of the precise Windows product candidate add regression tests
+for the V10/V14 HTTP demo, both batch schema versions, and a durable write fault
+after sealing (503, no speculative receipt, unchanged recovered state, and same
+idempotency key succeeds after reopening). A separate real CLI host test includes
+authentication, duplicate registration, automatic scheduling of four external
+trials, read-only replay, stopping an active worker, root-lock release, new
+operator token on restart, new dispatch, and offline backup/restore. The
+independent Linux source checks passed; they are not proof of the packaged
+Windows console entry point. The Windows acceptance now runs the extracted
+`ControlServer.cmd` using its bundled interpreter and exercises those same six
+checks with bounded waits. This is an acceptance-only extension; no engine or
+scoring production code changes.
+
+Windows exact-artifact acceptance initially failed at the foreground control
+host's Ctrl+Break: the CMD process returned exit code 3 before root-lock and
+restart assertions. The packaged Uvicorn restores the Windows SIGBREAK
+handler and replays the signal after ASGI graceful shutdown. A default CRT
+termination may bypass Python context cleanup. The control CLI now temporarily
+installs Python's interrupt handler for SIGBREAK so the outer root-lock and
+registry scopes unwind, then restores the caller's previous handler. The
+acceptance requires both ASGI shutdown messages, normal lock release,
+interrupted worker evidence, restart and fresh dispatch; it still rejects
+exit code 3. The precise fixed Windows candidate is rebuilt and tested before
+publishing the portable archive. The prior #21 ZIP is a provisional build,
+not the final delivery.

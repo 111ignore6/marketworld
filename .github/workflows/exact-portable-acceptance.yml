@@ -1,0 +1,54 @@
+name: Exact Windows portable acceptance
+
+# Scoped fast product acceptance; the complete unit quality workflow still
+# runs in parallel. Publish only the archive actually exercised.
+on:
+  push:
+    branches: ["work/windows-independent-acceptance"]
+
+permissions:
+  contents: read
+
+jobs:
+  exact-candidate:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build the precise Windows candidate archive
+        shell: pwsh
+        run: |
+          python -m pip install uv
+          if ($LASTEXITCODE) { throw "Cannot install build tool" }
+          $archive = Join-Path $env:RUNNER_TEMP 'MarketWorld.zip'
+          python tools/build_windows.py --output $archive
+          if ($LASTEXITCODE) { throw 'Portable build failed' }
+          $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLower()
+          "$digest  MarketWorld.zip" | Set-Content -Encoding ascii "$archive.sha256"
+      - name: Exercise exact archive and actual ControlServer entry
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'MarketWorld.zip'
+          $expected = ((Get-Content -Raw -LiteralPath "$archive.sha256").Trim() -split '\s+')[0]
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLower()
+          if ($actual -ne $expected -or $expected -notmatch '^[0-9a-f]{64}$') {
+            throw 'Candidate archive checksum differs'
+          }
+          Write-Output "Verified candidate archive SHA-256: $actual"
+          ./tools/test_windows.ps1 -Archive $archive -OfflineCI
+          $after = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLower()
+          if ($after -ne $actual) { throw 'Smoke changed archive bytes' }
+      - name: Retain exact tested Windows archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: MarketWorld-windows-x64-verified-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld.zip
+            ${{ runner.temp }}/MarketWorld.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

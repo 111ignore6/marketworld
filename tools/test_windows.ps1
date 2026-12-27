@@ -107,6 +107,17 @@ with socket.socket() as s:
     if (($first -join "|") -ne ($second -join "|")) { throw 'Batch replay altered DB hashes' }
     Write-Output "Verified V14 Lab external entrant batch: $($scores.scored_trials) sealed worlds, unchanged databases"
 
+    # Actual bundled ControlServer.cmd (not just a source/TestClient imitation).
+    # Uses only the packaged interpreter, with bounded waits and token redaction.
+    $hostAcceptance = Join-Path $root '宿主 验收'
+    & "$app\runtime\python.exe" -IB -X utf8 "$PSScriptRoot\test_control_host_portable.py" --app $app --output $hostAcceptance
+    if ($LASTEXITCODE) { throw "Portable ControlServer acceptance failed: $hostAcceptance" }
+    $hostEvidence = Get-Content -Raw -LiteralPath "$hostAcceptance\acceptance.json" | ConvertFrom-Json
+    if ($hostEvidence.status -ne 'passed' -or $hostEvidence.mode -ne 'windows-portable-controlserver' -or
+        $hostEvidence.scored_trials -ne 4 -or $hostEvidence.checks.Count -ne 6) {
+        throw 'Missing real portable control host lifecycle evidence'
+    }
+
 } finally {
     $env:PATH = $oldPath
     $env:PYTHONHOME = $oldHome

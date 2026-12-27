@@ -1,6 +1,8 @@
 """End-to-end Backend Preview demo over a real loopback HTTP service."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -26,9 +28,14 @@ def _short_scenario(path: Path) -> Path:
     return path
 
 
-def test_demo_trades_over_http_and_verifies_restart(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("engine", "version"), [("v10", 10), ("v14-lab", 14)])
+def test_demo_trades_over_http_and_verifies_restart(
+    tmp_path: Path, engine: str, version: int,
+) -> None:
     output = tmp_path / "runs" / "demo"
-    report = run_demo(output)
+    report = run_demo(output, engine=engine)
+    with closing(sqlite3.connect(output / "market.sqlite3")) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == version
 
     assert report["agent_count"] == 2
     assert report["actions"] > 0
