@@ -1,0 +1,17 @@
+.......ACTUAL_PROCESS_CLOCK_DIAGNOSTIC {"platform": "linux", "actual_subprocess_exchanges": 2, "controlled_post_response_sleep_seconds": 0.01, "old_measured_perf_ns": 22873149.000133708, "old_measured_monotonic_ns": 12794792, "old_false_gate_excess_ns": 10078357.000133708, "old_gate_pass": false, "new_admitted_ns": 120, "new_process_started_ns": 2314, "new_process_response_ns": 282196, "new_response_ns": 10365642, "new_exact_elapsed_seconds": 0.000279882, "new_nested": true, "new_exact_transport_conversion": true, "new_old_budget_unmodified": true, "real_time_qualified": false}
+...........uuu..sss......{"summary": {"active_window": null, "closing_lag_seconds": 0.000521853, "completed_windows": 3, "last_sampled_elapsed_seconds": 6.000521853, "max_start_lag_seconds": 0.000844984, "nominal_formal_seconds": 6.0, "observed_formal_seconds": 6.000521853, "period_seconds": 2.0, "schedule_finished": true, "scheduled_wait_seconds": 5.97435626, "scheduled_windows": 3, "wake_tolerance_seconds": 0.05}, "windows": [{"observed_actions_completed_seconds": 0.022328176, "observed_start_seconds": 1.993e-06, "scheduled_end_seconds": 2.0, "scheduled_start_seconds": 0.0}, {"observed_actions_completed_seconds": 2.000651478, "observed_start_seconds": 2.000129939, "scheduled_end_seconds": 4.0, "scheduled_start_seconds": 2.0}, {"observed_actions_completed_seconds": 4.004107213, "observed_start_seconds": 4.000844984, "scheduled_end_seconds": 6.0, "scheduled_start_seconds": 4.0}]}
+.....                                    [100%]
+=============================== warnings summary ===============================
+../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14
+  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_intraday_research_scoring.py:201: actual engineering input needed
+SKIPPED [1] tests/test_intraday_research_scoring.py:185: actual engineering input needed
+SKIPPED [1] tests/test_intraday_research_scoring.py:173: actual engineering input needed
+31 passed, 3 skipped, 1 warning, 3 subtests passed in 8.86s

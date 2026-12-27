@@ -1,0 +1,17 @@
+{
+  "platform": "linux",
+  "actual_subprocess_exchanges": 2,
+  "forced_boundary_sleep_seconds": 0.01,
+  "old_measured_perf_ns": 16179990.99971712,
+  "old_measured_monotonic_ns": 6096417,
+  "old_false_gate_excess_ns": 10083573.99971712,
+  "old_gate_pass": false,
+  "new_admitted_ns": 330,
+  "new_process_started_ns": 2724,
+  "new_process_response_ns": 387571,
+  "new_response_ns": 10471726,
+  "new_exact_elapsed_seconds": 0.000384847,
+  "new_nested": true,
+  "new_old_budget_unmodified": true,
+  "new_exact_transport_conversion": true
+}
