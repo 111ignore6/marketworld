@@ -30,7 +30,7 @@ from marketworld.scenarios.manifest import (
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.sdk import MarketWorldClient, _open_without_redirect
 from marketworld.storage.hybrid_recovery import recover_hybrid
-from marketworld.storage.v10_init import InitManifest, initialize_v10
+from marketworld.storage.v10_init import InitManifest, ProductEngine, initialize_v10
 
 DEFAULT_SCENARIO = "reference-liquidity-halt-v1.json"
 PARTICIPANTS = ("reference-provider", "reference-taker")
@@ -451,6 +451,7 @@ def run_demo(
     *,
     scenario_path: Path | None = None,
     run_id: str = "demo",
+    engine: ProductEngine = "v10",
 ) -> dict[str, object]:
     """Run the default market through V10, two HTTP agents, and a restart audit.
 
@@ -489,7 +490,7 @@ def run_demo(
     operator_token = secrets.token_urlsafe(32)
     current_phase = "initializing"
     try:
-        initialized = initialize_v10(database, init_manifest, codec="deflate")
+        initialized = initialize_v10(database, init_manifest, codec="deflate", engine=engine)
         raw_tokens = initialized.get("participant_tokens")
         if not isinstance(raw_tokens, dict):
             raise RuntimeError("V10 initialization did not return in-memory participant tokens")
@@ -665,6 +666,15 @@ def run_demo(
             )
             if final_advance.get("status") != "completed":
                 raise RuntimeError("reference run did not reach completed state")
+            if engine == "v14-lab":
+                _http_json(
+                    base_url, "/api/v1/operator/checkpoint", token=operator_token, body={},
+                )
+                seal = _http_json(
+                    base_url, "/api/v1/operator/seal", token=operator_token, body={},
+                )
+                if seal.get("verified") is not True:
+                    raise RuntimeError("V14 Lab demo seal did not verify")
             current_phase = "completed"
             _phase(root, current_phase)
             metrics = {
@@ -780,6 +790,7 @@ def run_demo(
         stable_result: dict[str, object] = {
             "report_version": 1,
             "engine_version": __version__,
+            "storage_engine": engine,
             "run_id": run_id,
             "scenario_id": scenario.scenario_id,
             "scenario_sha256": scenario_sha256,

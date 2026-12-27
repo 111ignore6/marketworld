@@ -1,0 +1,85 @@
+"""Actual product paths for schema 14 plus the reservation-history checkpoint."""
+import json
+import sqlite3
+from contextlib import closing
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from test_decision_windows import _small
+from test_v10_init import manifest
+
+from marketworld.api.app import create_app
+from marketworld.scenarios.windows import PROTOCOL, replay_scores, run_windows
+from marketworld.storage.hybrid_recovery import recover_hybrid
+from marketworld.storage.v10_init import InitManifest, initialize_v10
+
+
+def test_v14_lab_http_seal_restart_and_hot_suffix(tmp_path: Path) -> None:
+    path = tmp_path / "lab.db"
+    init = initialize_v10(path, InitManifest.model_validate(manifest()), engine="v14-lab")
+    assert init["version"] == 14
+    tokens = init["participant_tokens"]
+    assert isinstance(tokens, dict)
+    operator = "operator-token-with-at-least-32-characters"
+    headers = {"Authorization": f"Bearer {operator}"}
+    def order(client, side, participant, identifier, quantity):
+        response = client.post(
+            "/api/v1/runs/single/orders",
+            headers={"Authorization": f"Bearer {tokens[participant]}",
+                     "Idempotency-Key": identifier},
+            json={"order_id": identifier, "instrument_id": "ACME", "side": side,
+                  "price_ticks": 100, "quantity": quantity},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+    with TestClient(create_app(v10_path=path, operator_token=operator)) as client:
+        ask = order(client, "sell", "seller", "ask", 2)
+        bid = order(client, "buy", "buyer", "bid", 1)
+        assert ask["accepted"] and len(bid["trades"]) == 1
+        assert client.post("/api/v1/operator/checkpoint", headers=headers).status_code == 200
+        seal = client.post("/api/v1/operator/seal", headers=headers)
+        assert seal.status_code == 200 and seal.json()["verified"]
+        assert order(client, "buy", "buyer", "bid", 1) == bid
+    prior = recover_hybrid(path)
+    with TestClient(create_app(v10_path=path, operator_token=operator)) as client:
+        assert order(client, "buy", "buyer", "bid", 1) == bid
+        assert recover_hybrid(path) == prior
+        later = order(client, "buy", "buyer", "next-bid", 1)
+        assert later["accepted"] and len(later["trades"]) == 1
+        assert client.post("/api/v1/operator/checkpoint", headers=headers).status_code == 200
+        assert client.post("/api/v1/operator/seal", headers=headers).json()["verified"]
+    with closing(sqlite3.connect(path)) as sql:
+        assert sql.execute("PRAGMA user_version").fetchone()[0] == 14
+        assert sql.execute("SELECT DISTINCT compression FROM checkpoints").fetchall() == [
+            ("lab-reservation-history-v1",),
+        ]
+        assert sql.execute("SELECT COUNT(*) FROM timeline").fetchone()[0] == 0
+    assert recover_hybrid(path)["verified"]
+
+
+def test_v14_lab_decision_world_same_business_state_as_v8(tmp_path: Path) -> None:
+    def decide(request):
+        observation = request["observation"]
+        actions = []
+        if request["round"] == 1:
+            actions = [{"kind": "submit", "order_id": "buy-one", "instrument_id": "ACME",
+                        "side": "buy", "price_ticks": observation["instruments"][0]["best_ask"][0],
+                        "quantity": 1},
+                       {"kind": "cancel", "order_id": "missing"}]
+        return json.dumps({"protocol": PROTOCOL, "round": request["round"],
+                           "observed_revision": observation["market_revision"], "actions": actions})
+    scenario = _small()
+    base = run_windows(scenario, tmp_path / "v8", decide)
+    lab = run_windows(scenario, tmp_path / "lab", decide, storage_engine="v14-lab")
+    for key in ("state_fingerprint", "independent_metrics", "entrant_actions",
+                "entrant_accepted", "entrant_action_fills", "provider_actions", "market"):
+        assert lab[key] == base[key]
+    assert lab["storage_engine"] == "v14-lab"
+    db = tmp_path / "lab/market.sqlite3"
+    before = sha256(db.read_bytes()).hexdigest()
+    assert replay_scores(db, scenario, storage_engine="v14-lab")[0] == lab["state_fingerprint"]
+    assert sha256(db.read_bytes()).hexdigest() == before
+    with pytest.raises(ValueError, match="storage version"):
+        replay_scores(db, scenario)

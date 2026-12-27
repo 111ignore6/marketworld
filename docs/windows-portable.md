@@ -118,3 +118,7 @@ Read measurement.json for elapsed seconds, process peak RSS and sampled
 workspace bytes. A verified run checks all 480 rounds, 3,840 actions,
 960 trades and two private records per trade. The verified flag covers
 workload and recovery checks. Inspect resource and timing limits separately.
+
+## V14 Lab 产品化候选（2026-12-27）
+
+新便携 Start.cmd 与 Batch.cmd 明确创建 schema 14 / Lab 检查点实验，不替换已有数据库。单次 HTTP Demo 在结束时检查点及封存，批量示例完成后独立评分复验。此候选通过 Windows CI 后才可视为该构建验收；详细边界见仓库 docs/V14-PRODUCT-INTEGRATION.md。

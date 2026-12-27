@@ -24,7 +24,7 @@ def launch(root: Path, *, open_report: bool) -> int:
         return 1
     trial = folder / "trial"
     print("正在运行两名本地参赛者，随后将核验回执和恢复结果。", flush=True)
-    report = run_demo(trial)
+    report = run_demo(trial, engine="v14-lab")
     if report.get("recovery_verified") is not True:
         raise RuntimeError("Recovery verification failed")
     html = folder / "report.html"

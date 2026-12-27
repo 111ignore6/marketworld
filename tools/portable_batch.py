@@ -36,6 +36,7 @@ def example_plan(app: Path) -> BatchPlan:
         })
     return BatchPlan.model_validate_json(json.dumps({
         "schema_version": 1,
+        "storage_engine": "v14-lab",
         "cases": [
             {"case_id": "liquidity-halt", "manifest": str(manifest), "seeds": [1, 2]},
             {"case_id": "information-shock", "manifest": str(manifest), "seeds": [3, 4],
