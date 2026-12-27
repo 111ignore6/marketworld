@@ -1,0 +1,35 @@
+{
+  "companies": 20,
+  "background_traders": 100,
+  "decision_windows": 180,
+  "market_windows": 720,
+  "background_submitted": 85568,
+  "background_cancelled": 58224,
+  "entrant_actions": 180,
+  "entrant_fills_on_actions": 180,
+  "database_bytes": 9768960,
+  "storage_profile": {
+    "durable_submit_cancel_actions": 166298,
+    "retained_database_bytes": 9768960,
+    "retained_workspace_before_report_bytes": 15324057,
+    "sampled_peak_workspace_bytes": 123956409,
+    "sampled_peak_rss_bytes": 161472512,
+    "sampled_peak_sqlite_sidecar_bytes": 56351008,
+    "sqlite_page_size_bytes": 4096,
+    "sqlite_page_count": 2385,
+    "sqlite_freelist_pages": 0,
+    "sqlite_reusable_page_bytes": 0,
+    "sqlite_nonfree_page_bytes": 9768960,
+    "retained_database_bytes_per_submit_cancel_action": 58.74370106675967
+  },
+  "wall_seconds": 306.9494011000006,
+  "recovery_verified": true,
+  "market_quote_tape_sha256": "32f764eb1856954a48f3d78aaffb6774df0461dcffcd4fe78d27c75cfc7664a1",
+  "public_information_http": {
+    "published_windows": 840,
+    "published_records": 45422,
+    "published_financial_statements": 2960,
+    "financial_statement_release_sha256": "bffca78a9cb9116abdb3ab2be59818fc822287c750dd7456a3932905688e3083"
+  },
+  "clock": "injected_simulated_not_real_wall_pacing"
+}

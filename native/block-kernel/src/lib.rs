@@ -700,6 +700,7 @@ fn marketworld_block_kernel(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("WIRE_VERSION", 1)?;
     module.add("BLOCK_API", 2)?;
     module.add("COMPACT_HEX_API", 1)?;
+    module.add("COMPACT_HEX_ENCODE_API", 1)?;
     module.add("LOCATOR_API", 2)?;
     module.add_function(wrap_pyfunction!(encode_locator, module)?)?;
     module.add_function(wrap_pyfunction!(validate_locator, module)?)?;

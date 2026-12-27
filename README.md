@@ -4,7 +4,37 @@ MarketWorld is a reproducible benchmark for complete AI systems operating inside
 
 Participants may use any internal architecture, tools, Harnesses, or sub-agents. MarketWorld standardizes the external protocol, permissions, market rules, experiment conditions, evidence, and scoring—not how a participant thinks or computes.
 
-## Current engineering status (updated 2026-12-10)
+## Current engineering status (2026-12-27)
+
+The active Windows-first development line is `work/economic-market-foundation`
+([PR #23](https://github.com/111ignore6/marketworld/pull/23)); `main` is not changed by this
+development handoff. The exact backend stage `fea78e1` passed all seven Windows workflows:
+1,873 passed / 51 skipped in the complete regression, ordinary and optional native
+portable packages, product scope, typed matrix, original extreme and both real
+million-action trials. The immutable-source copy experiment retained both databases
+while completing 1,086,713 durable submit/cancel operations in 596.31 seconds at
+442.13 MiB total workspace peak. See the [exact backend evidence and limits](docs/backend-stage-acceptance-2026-12-27.md).
+Earlier exact Windows builds separately completed the 3,600-second 720-market-window /
+180-decision pace and 175/175 original-scale engineering matrix. They are not formal
+model rankings or a claim of the owner's physical-PC validation.
+
+**Windows operator terminal.** The new same-origin interface is served locally by
+`Terminal.cmd` (opens the loopback address after bind), or `ControlServer.cmd` and
+the printed `/terminal` URL. Paste the separately printed session token. Create and
+monitor actual typed experiments, inspect historical trades and explicitly released
+intraday quote samples, reveal an external entrant connection, cancel a worker and
+request independent terminal evaluation. Matrix planning remains CLI-driven; the UI
+can compare registered terminal groups. No web service, system Python, Node or network
+asset download is needed after downloading the portable ZIP. The terminal is a new
+candidate undergoing browser/portable user-flow acceptance, not a completed release.
+See the [UI/read contracts](docs/frontend-integration.md).
+
+The normal experiment route uses V14 Lab; V10 remains an explicit historical
+reference. The opt-in immutable-source compact candidate is a separate direct CLI
+path, never an automatic source replacement. Full correctness, recovery, actual
+resource evidence and truthful scoring remain requirements, not optional optimizations.
+
+## Historical engineering status snapshot (2026-12-10; superseded)
 
 **Active development line:** `work/compact-order-book`, integrated locally with the
 control plane and the Windows product work. `main` has not been changed.
@@ -61,6 +91,13 @@ On the 100k `resting / long-ID / Zstd 5` weak cell, the isolated `lab-reservatio
 
 ## Current implementation
 
+The original product targets, later Phase 4/4.1 acceptance criteria and larger
+pressure profiles are tracked in [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md).
+The causal economic world and real background accounts enter through the new
+`marketworld-economic-trial` / Windows `economic.cmd` candidate; this is a
+foundation, not proof of complete traded prehistory, every market regime, or
+formal benchmark calibration.
+
 This is a clean implementation. No source code, database, archive, or generated artifact from the previous implementation has been imported.
 
 **Developer handoff:** read [AGENTS.md](AGENTS.md) before making changes. It contains the Chinese project brief, source map, invariants, local setup, verification commands and prioritized next tasks. The current Windows product candidate is `work/windows-control-host`, building on the stacked product integration and the existing V14 engine research; the frozen certification branch remains separate. See [Storage Next architecture and delivery gates](docs/storage-next.md) and [Backend Preview](docs/backend-preview.md).
@@ -82,7 +119,7 @@ Implemented backend foundations:
 - Semantic replay verification of full action receipts and transition results.
 - Record-before-apply lifecycle commands and last-committed-prefix recovery on unexpected execution failure.
 
-The general operator UI, full scenario library, certified scoring policy, large-scale archive certification, and leaderboard are not yet complete. The local browser Preview is limited to one trusted run. The 30-day/one-hour performance target remains a measured target, not a claimed result.
+The single-run browser Preview remains separate from the multi-run operator terminal. The full scenario library, formal model/holdout scoring calibration and leaderboard service are not complete. Refer to the current engineering status above for the measured one-hour and million-action evidence.
 
 ## Quick start: deterministic local demo
 

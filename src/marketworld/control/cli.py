@@ -27,6 +27,8 @@ from marketworld.control.batches import (
     evaluate_batch,
     register_batch,
 )
+from marketworld.control.economic_matrix import ECONOMIC_MATRIX_KIND, economic_matrix_worker_spec
+from marketworld.control.economics import ECONOMIC_KIND, economic_worker_spec
 from marketworld.control.isolation import IsolationError, WorkspaceLock, free_bytes
 from marketworld.control.registry import (
     ACTIONS,
@@ -91,6 +93,10 @@ def _worker_spec(command: str | None) -> Callable[[RunRecord], WorkerSpec]:
     def spec_for(record: RunRecord) -> WorkerSpec:
         if record.config.get("kind") == BATCH_KIND:
             return batch_worker_spec(record)
+        if record.config.get("kind") == ECONOMIC_KIND:
+            return economic_worker_spec(record)
+        if record.config.get("kind") == ECONOMIC_MATRIX_KIND:
+            return economic_matrix_worker_spec(record)
         configured = record.config.get("command")
         if (
             isinstance(configured, list) and configured
@@ -198,6 +204,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--max-parallel", type=int, default=1, choices=range(1, 9))
     serve.add_argument("--generate-token", action="store_true",
                        help="print a fresh local session token if no environment token is set")
+    serve.add_argument("--open-terminal", action="store_true",
+                       help="open the local terminal in the default browser after bind")
     sub.add_parser("openapi", help="print the runtime control OpenAPI document")
 
     create = sub.add_parser("create", help="register a run")
@@ -230,6 +238,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluate = sub.add_parser("evaluate", help="recompute metrics from a completed market")
     evaluate.add_argument("run_id")
+    liquidation = sub.add_parser(
+        "terminal-liquidation", help="recompute terminal executable-depth diagnostics",
+    )
+    liquidation.add_argument("run_id")
 
     act = sub.add_parser("act", help="apply one lifecycle action")
     act.add_argument("run_id")
@@ -284,7 +296,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
 
-def _serve_control_app(app: Any, port: int) -> None:
+def _serve_control_app(app: Any, port: int, *, open_terminal: bool = False) -> None:
     """Let Uvicorn's replayed Windows Ctrl+Break unwind Python-owned locks.
 
     Uvicorn restores the original signal handlers and re-raises a received
@@ -300,9 +312,35 @@ def _serve_control_app(app: Any, port: int) -> None:
     if break_signal is not None and threading.current_thread() is threading.main_thread():
         previous = signal.signal(break_signal, signal.default_int_handler)
     try:
-        uvicorn.run(
-            app, host="127.0.0.1", port=port, proxy_headers=False, access_log=False,
-        )
+        if not open_terminal:
+            uvicorn.run(
+                app, host="127.0.0.1", port=port, proxy_headers=False, access_log=False,
+            )
+        else:
+            # Wait for this exact server to bind, not for some unrelated process
+            # that might already answer on the port. No token ever enters a URL.
+            import time
+            import webbrowser
+
+            server = uvicorn.Server(uvicorn.Config(
+                app, host="127.0.0.1", port=port, proxy_headers=False, access_log=False,
+            ))
+
+            def open_after_bind() -> None:
+                deadline = time.monotonic() + 15
+                while not server.started and not server.should_exit:
+                    if time.monotonic() >= deadline:
+                        return
+                    time.sleep(0.05)
+                if server.started and not server.should_exit:
+                    try:
+                        webbrowser.open(f"http://127.0.0.1:{port}/terminal")
+                    except OSError:
+                        # The printed loopback address is always available.
+                        pass
+
+            threading.Thread(target=open_after_bind, daemon=True).start()
+            server.run()
     except KeyboardInterrupt:
         # The operator stopped this foreground service. Uvicorn has already
         # handled its lifespan shutdown before replaying the interrupt.
@@ -332,6 +370,7 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
             raise ControlError("set MARKETWORLD_CONTROL_TOKEN to 16+ printable non-space ASCII")
         if not 1 <= arguments.port <= 65535:
             raise ControlError("port must be in 1..65535")
+        print(f"MarketWorld terminal: http://127.0.0.1:{arguments.port}/terminal", flush=True)
         if arguments.supervise:
             # One scheduling owner per root. The separate CLI supervisor uses
             # the same lock; plain read/control-only servers do not dispatch.
@@ -342,10 +381,14 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
                 )
                 _serve_control_app(
                     control_app(registry, token=token, supervisor=supervisor), arguments.port,
+                    open_terminal=arguments.open_terminal,
                 )
         else:
             registry.recover(stale_after_seconds=300.0)
-            _serve_control_app(control_app(registry, token=token), arguments.port)
+            _serve_control_app(
+                control_app(registry, token=token), arguments.port,
+                open_terminal=arguments.open_terminal,
+            )
         return 0
 
     if arguments.command == "create":
@@ -396,6 +439,13 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
         from marketworld.control.evaluation import evaluate_run
 
         print(json.dumps(asdict(evaluate_run(registry, arguments.run_id)), allow_nan=False))
+        return 0
+
+    if arguments.command == "terminal-liquidation":
+        from marketworld.control.evaluation import evaluate_terminal_run
+
+        result = evaluate_terminal_run(registry, arguments.run_id)
+        print(json.dumps(asdict(result), allow_nan=False))
         return 0
 
     if arguments.command == "act":

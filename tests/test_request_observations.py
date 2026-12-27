@@ -1,6 +1,7 @@
 import asyncio
 import json
 import multiprocessing
+import os
 import threading
 from pathlib import Path
 
@@ -43,12 +44,43 @@ async def _lifespan_app(scope, receive, send) -> None:
     await send({"type": "lifespan.shutdown.complete"})
 
 
-def _append_from_process(path: str, count: int) -> None:
+def _append_from_process(path: str, count: int, worker_id: int, barrier) -> None:
     writer = BoundedObservationWriter(Path(path))
+    barrier.wait(timeout=5)
     for index in range(count):
-        writer.enqueue({"process_record": index, "outcome": "success"})
+        writer.enqueue({"worker": worker_id, "process_record": index, "outcome": "success"})
     result = writer.close()
+    assert result["accepted"] == count
     assert result["written"] == count
+    assert result["dropped"] == result["write_error"] == 0
+
+
+def _append_while_empty_sidecar_locked(path: str, contention_seen) -> None:
+    # Spawned Windows-only helper; event is set only if actual native lock
+    # acquisition experienced contention. A pre-lock NUL write never reaches
+    # this hook and fails the regression instead of silently dropping records.
+    import msvcrt
+
+    native_locking = msvcrt.locking
+
+    def observe_contention(fd, mode, length):
+        try:
+            return native_locking(fd, mode, length)
+        except OSError:
+            if mode == msvcrt.LK_NBLCK:
+                contention_seen.set()
+            raise
+
+    msvcrt.locking = observe_contention
+    try:
+        writer = BoundedObservationWriter(Path(path))
+        for index in range(8):
+            writer.enqueue({"process_record": index})
+        result = writer.close()
+        assert result["accepted"] == result["written"] == 8
+        assert result["dropped"] == result["write_error"] == 0
+    finally:
+        msvcrt.locking = native_locking
 
 
 def _run_request(middleware: RequestObservationMiddleware) -> list[dict[str, object]]:
@@ -70,9 +102,10 @@ def _run_request(middleware: RequestObservationMiddleware) -> list[dict[str, obj
 def test_request_observation_cross_process_appends_are_complete(tmp_path) -> None:
     output = tmp_path / "requests.jsonl"
     context = multiprocessing.get_context("spawn")
+    barrier = context.Barrier(2)
     workers = [
-        context.Process(target=_append_from_process, args=(str(output), 8))
-        for _ in range(2)
+        context.Process(target=_append_from_process, args=(str(output), 8, worker_id, barrier))
+        for worker_id in range(2)
     ]
     for worker in workers:
         worker.start()
@@ -82,6 +115,79 @@ def test_request_observation_cross_process_appends_are_complete(tmp_path) -> Non
     assert all(worker.exitcode == 0 for worker in workers)
     rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
     assert len(rows) == 16
+    assert {(row["worker"], row["process_record"]) for row in rows} == {
+        (worker_id, index) for worker_id in range(2) for index in range(8)
+    }
+
+
+def test_cross_process_lock_does_not_write_unlocked_sentinel(tmp_path) -> None:
+    sidecar = tmp_path / "new.lock"
+    with observations._cross_process_lock(sidecar):
+        assert sidecar.stat().st_size == 0
+    assert sidecar.read_bytes() == b""
+    with observations._cross_process_lock(sidecar):
+        assert sidecar.stat().st_size == 0
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows mandatory byte-range lock regression")
+def test_windows_empty_sidecar_lock_contender_waits_instead_of_writing(tmp_path) -> None:
+    # Explicit raw native lock held on [0, 1) while sidecar remains at EOF.
+    # Old code tried to initialize the byte under another process's lock.
+    import msvcrt
+
+    output = tmp_path / "requests.jsonl"
+    sidecar = output.with_suffix(output.suffix + ".lock")
+    descriptor = os.open(sidecar, os.O_CREAT | os.O_RDWR | os.O_BINARY, 0o600)
+    context = multiprocessing.get_context("spawn")
+    contention_seen = context.Event()
+    worker = context.Process(
+        target=_append_while_empty_sidecar_locked, args=(str(output), contention_seen),
+    )
+    try:
+        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        try:
+            assert sidecar.stat().st_size == 0
+            worker.start()
+            observed = contention_seen.wait(timeout=8)
+            assert sidecar.stat().st_size == 0
+        finally:
+            os.lseek(descriptor, 0, os.SEEK_SET)
+            msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+    finally:
+        os.close(descriptor)
+        if worker.pid is not None:
+            worker.join(timeout=15)
+            if worker.is_alive():
+                worker.terminate()
+                worker.join()
+    assert observed, "contender did not reach actual native lock contention"
+    assert worker.exitcode == 0
+    assert sidecar.read_bytes() == b""
+    rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert [row["process_record"] for row in rows] == list(range(8))
+
+
+def test_request_observation_diagnostics_do_not_log_exception_contents(
+    tmp_path, monkeypatch, caplog,
+):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def failing_lock(path):
+        exc = OSError(13, "private request payload and filename")
+        exc.winerror = 33
+        raise exc
+        yield
+
+    monkeypatch.setattr(observations, "_cross_process_lock", failing_lock)
+    writer = BoundedObservationWriter(tmp_path / "requests.jsonl")
+    writer.enqueue({"sample": "secret record"})
+    result = writer.close()
+    assert result["write_error"] == result["dropped"] == 1
+    assert result["written"] == 0
+    assert "error_type=PermissionError" in caplog.text
+    assert "errno=13" in caplog.text and "winerror=33" in caplog.text
+    assert "private request payload" not in caplog.text and "secret record" not in caplog.text
 
 
 def test_request_observation_respects_file_size_limit(tmp_path, monkeypatch) -> None:
@@ -388,3 +494,18 @@ def test_benchmark_worker_reset_flush_and_lifespan_drain(tmp_path) -> None:
     rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
     assert len(rows) == 5
     assert all(row["route"] == "/api/v1/protocol" for row in rows)
+
+
+def test_request_observation_exact_byte_cap_on_all_platforms(tmp_path, monkeypatch) -> None:
+    output = tmp_path / "requests.jsonl"
+    encoded = b'{"sample":"exact"}\n'
+    monkeypatch.setattr(observations, "MAX_FILE_BYTES", len(encoded))
+    writer = BoundedObservationWriter(output)
+    writer.enqueue({"sample": "exact"})
+    first = writer.flush()
+    assert first["written"] == 1 and first["dropped"] == 0
+    assert output.read_bytes() == encoded
+    writer.enqueue({"sample": "exact"})
+    result = writer.close()
+    assert result["written"] == 1 and result["file_limit"] == result["dropped"] == 1
+    assert output.read_bytes() == encoded

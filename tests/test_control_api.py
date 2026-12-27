@@ -171,6 +171,8 @@ def test_evaluation_replays_completed_database_and_ignores_report(
     )
     path = f"/control/runs/{record.run_id}/evaluation"
     assert client.get(path).status_code == 409
+    liquidation_path = f"/control/runs/{record.run_id}/terminal-liquidation"
+    assert client.get(liquidation_path).status_code == 409
     registry.transition(record.run_id, "start")
     output = Path(record.workspace) / "output"
     scenario = json.loads(
@@ -193,6 +195,23 @@ def test_evaluation_replays_completed_database_and_ignores_report(
     metrics = report["independent_metrics"]
     assert isinstance(metrics, dict)
     assert result["metrics"] == {key: value["metrics"] for key, value in metrics.items()}
+    liquidation = client.get(liquidation_path)
+    assert liquidation.status_code == 200, liquidation.text
+    terminal = liquidation.json()
+    assert terminal["state_fingerprint"] == result["state_fingerprint"]
+    assert terminal["head_sequence"] == result["head_sequence"]
+    assert set(terminal["participants"]) == set(metrics)
+    for score in terminal["participants"].values():
+        assert score["policy_version"] == "marketworld-terminal-bid-liquidation-v1"
+        assert score["logical_tick"] == 4
+        assert score["fully_executable"] == (score["full_liquidation_equity_minor"] is not None)
+        for position in score["positions"]:
+            assert position["held_quantity"] == (
+                position["executable_quantity"] + position["residual_quantity"]
+            )
+        if not score["fully_executable"]:
+            assert score["full_liquidation_return"] is None
+    assert hashlib.sha256(database.read_bytes()).digest() == before
     from marketworld.evaluation.html_report import write_report
 
     html = output / "analysis.html"
@@ -210,6 +229,7 @@ def test_evaluation_replays_completed_database_and_ignores_report(
     assert "total_return" in schema["EvaluationResult"]["properties"]
     database.write_bytes(b"invalid database")
     assert client.get(path).status_code == 409
+    assert client.get(liquidation_path).status_code == 409
 
 
 def test_resources_do_not_heartbeat_or_reuse_terminal_pid(

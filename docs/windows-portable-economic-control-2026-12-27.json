@@ -1,0 +1,31 @@
+{
+  "decision_windows": 180,
+  "entrant_accepted": 303,
+  "entrant_fills_on_actions": 303,
+  "database_sha256": "c35fb22b5fe931937f2e8cd8a33d3b9a640588649410ce6f4873d5e9d0255a86",
+  "formal_tick_offset": 120,
+  "formal_observation_count": 182,
+  "total_return": 0.02159274,
+  "worker_reported_wall_seconds": 38.88175660000002,
+  "worker_reported_storage": {
+    "durable_submit_cancel_actions": 31545,
+    "retained_database_bytes": 1953792,
+    "retained_database_bytes_per_submit_cancel_action": 61.93666191155492,
+    "retained_workspace_before_report_bytes": 2328341,
+    "sampled_peak_rss_bytes": 94007296,
+    "sampled_peak_sqlite_sidecar_bytes": 10277400,
+    "sampled_peak_workspace_bytes": 22497581,
+    "sqlite_freelist_pages": 0,
+    "sqlite_nonfree_page_bytes": 1953792,
+    "sqlite_page_count": 477,
+    "sqlite_page_size_bytes": 4096,
+    "sqlite_reusable_page_bytes": 0
+  },
+  "published_financial_statements": 1776,
+  "independently_replayed": true,
+  "mode": "windows-portable-controlserver",
+  "status": "passed",
+  "pause_rejected": true,
+  "handoff_private": true,
+  "ordinary_shutdown_verified": true
+}

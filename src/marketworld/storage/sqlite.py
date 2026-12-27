@@ -525,7 +525,14 @@ class SQLiteStore:
             # encoder on the overwhelmingly common revision-only receipt.
             stored_response = self._encode_action_response(response, "")
             if isinstance(stored_response, bytes):
-                response_json = self._decode_response_json(stored_response)
+                revision = response.get("market_revision")
+                # The encoder accepted exactly one nonnegative integer
+                # revision. For ordinary built-in ints write its canonical
+                # JSON directly; readers still validate stored varints.
+                response_json = (
+                    f'{{"market_revision":{revision}}}' if type(revision) is int
+                    else self._decode_response_json(stored_response)
+                )
             else:
                 response_json = self._canonical_json(response)
                 stored_response = response_json
@@ -974,6 +981,7 @@ class SQLiteStore:
         *,
         expected_head: int,
         retain_latest: int = DEFAULT_CHECKPOINT_RETENTION,
+        equity_history: Mapping[str, object] | None = None,
     ) -> int:
         """Atomically append a checkpoint and retain only the newest state blobs."""
         if tick < 0 or not compression or not state_blob:
@@ -998,7 +1006,7 @@ class SQLiteStore:
             if run_row["status"] != run_status or int(run_row["current_tick"]) != tick:
                 raise StaleRunError("checkpoint state does not match the durable run state")
             base_hash = b"" if previous_hash is None else previous_hash
-            payload = {
+            payload: dict[str, object] = {
                 "base_sequence": sequence - 1,
                 "base_hash": base_hash.hex(),
                 "tick": tick,
@@ -1007,6 +1015,12 @@ class SQLiteStore:
                 "state_hash": state_hash.hex(),
                 "state_size_bytes": len(state_blob),
             }
+            if equity_history is not None:
+                if compression != "lab-equity-history-v1":
+                    raise ValueError("external equity marker requires its versioned checkpoint")
+                payload["equity_history"] = dict(equity_history)
+            elif compression == "lab-equity-history-v1":
+                raise ValueError("external equity checkpoint requires its marker delta")
             response = {
                 "checkpoint_sequence": sequence,
                 "state_hash": state_hash.hex(),
@@ -1544,6 +1558,13 @@ class SQLiteStore:
     def _encode_uvarint(value: int) -> bytes:
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**63:
             raise ValueError("compact action integer is outside the supported range")
+        # Most order quantities, string lengths and small revisions occupy
+        # one or two bytes. Avoid a temporary mutable buffer for those values.
+        if type(value) is int:
+            if value < 0x80:
+                return bytes((value,))
+            if value < 0x4000:
+                return bytes(((value & 0x7F) | 0x80, value >> 7))
         encoded = bytearray()
         while value >= 0x80:
             encoded.append((value & 0x7F) | 0x80)
@@ -1571,6 +1592,46 @@ class SQLiteStore:
         cls, event_type: str, payload: Mapping[str, object]
     ) -> bytes:
         """Encode common order actions without repeated JSON field names."""
+        # The economic matching path repeatedly constructs these exact two
+        # mappings, normally with no explicit optimistic revision. Match the
+        # complete shape and built-in types before emitting the same v1 flag
+        # bytes as the general encoder. Unusual payloads retain that encoder.
+        if type(payload) is dict and type(event_type) is str:
+            order_id = payload.get("order_id")
+            action = payload.get("action_type")
+            if (
+                type(order_id) is str and type(action) is str and action == event_type
+                and "expected_revision" in payload and payload["expected_revision"] is None
+            ):
+                if event_type == "cancel_order" and len(payload) == 3:
+                    order = order_id.encode("utf-8")
+                    return b"".join((b"\x01\x43", cls._encode_uvarint(len(order)), order, b"\x00"))
+                if event_type == "submit_order" and len(payload) == 7:
+                    instrument_id = payload.get("instrument_id")
+                    side = payload.get("side")
+                    price = payload.get("price_ticks")
+                    quantity = payload.get("quantity")
+                    if (
+                        type(instrument_id) is str and type(side) is str
+                        and side in ("buy", "sell") and type(price) is int
+                        and type(quantity) is int and 0 <= price < 2**63
+                        and 0 <= quantity < 2**63
+                    ):
+                        order = order_id.encode("utf-8")
+                        instrument = instrument_id.encode("utf-8")
+                        return b"".join((
+                            b"\x01\x7f", cls._encode_uvarint(len(order)), order,
+                            cls._encode_uvarint(len(instrument)), instrument,
+                            b"\x00" if side == "buy" else b"\x01",
+                            cls._encode_uvarint(price), cls._encode_uvarint(quantity), b"\x00",
+                        ))
+        return cls._encode_action_payload_generic(event_type, payload)
+
+    @classmethod
+    def _encode_action_payload_generic(
+        cls, event_type: str, payload: Mapping[str, object],
+    ) -> bytes:
+        """Reference v1 compact encoding for arbitrary admitted payloads."""
         allowed = {
             "action_type", "order_id", "instrument_id", "side",
             "price_ticks", "quantity", "expected_revision",

@@ -13,6 +13,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -57,11 +58,14 @@ class ProcessDecider:
         argv = list(command)
         if argv[0] == "python":
             argv[0] = sys.executable
+        spawn_started = time.monotonic()
         self._process = subprocess.Popen(
             argv, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, bufsize=0, shell=False,
             env=dict(env) if env is not None else None,
         )
+        # Popen/admission only, not a claim the agent has completed startup.
+        self.spawn_seconds = time.monotonic() - spawn_started
 
     def __enter__(self) -> ProcessDecider:
         return self
@@ -97,15 +101,34 @@ class ProcessDecider:
         raise DecisionProcessError("agent reply exceeds byte limit")
 
     def __call__(self, request: dict[str, Any]) -> str:
-        with self._lock:
+        return self.decide_with_timeout(request, self.timeout_seconds)
+
+    def decide_with_timeout(self, request: dict[str, Any], timeout_seconds: float) -> str:
+        """Bound the whole exchange, including encoding, scheduling and reply."""
+        if (
+            type(timeout_seconds) not in (float, int) or not math.isfinite(timeout_seconds)
+            or not 0 < timeout_seconds <= 3600
+        ):
+            raise ValueError("invalid per-decision timeout")
+        deadline = time.monotonic() + timeout_seconds
+        if not self._lock.acquire(timeout=timeout_seconds):
+            # Do not terminate another concurrently owned exchange.
+            raise DecisionTimeout("decision transport was busy at its deadline")
+        try:
             if self._closed:
                 raise DecisionProcessError("agent process is closed")
+            if time.monotonic() >= deadline:
+                self._terminate()
+                raise DecisionTimeout("decision admission exceeded its wall-clock deadline")
             encoded = (
                 json.dumps(request, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
                 + "\n"
             ).encode("utf-8")
             if len(encoded) > MAX_REQUEST_BYTES:
                 raise DecisionProcessError("decision request exceeds transport budget")
+            if time.monotonic() >= deadline:
+                self._terminate()
+                raise DecisionTimeout("decision encoding exceeded its wall-clock deadline")
             result: queue.Queue[str | Exception] = queue.Queue(maxsize=1)
 
             def exchange() -> None:
@@ -117,17 +140,24 @@ class ProcessDecider:
             self._worker = threading.Thread(target=exchange, daemon=True)
             self._worker.start()
             try:
-                value = result.get(timeout=self.timeout_seconds)
+                value = result.get(timeout=max(0.0, deadline - time.monotonic()))
             except queue.Empty:
                 self._terminate()
                 raise DecisionTimeout("decision window exceeded its wall-clock deadline") from None
-            self._worker.join(timeout=0.2)
+            # The exchange thread posts exactly one result and returns. Never
+            # wait past the admitted deadline just to join it.
+            self._worker.join(timeout=max(0.0, min(0.2, deadline - time.monotonic())))
+            if time.monotonic() > deadline:
+                self._terminate()
+                raise DecisionTimeout("decision window exceeded its wall-clock deadline")
             if isinstance(value, Exception):
                 self._terminate()
                 if isinstance(value, DecisionProcessError):
                     raise value
                 raise DecisionProcessError("agent pipe or UTF-8 failure") from value
             return value
+        finally:
+            self._lock.release()
 
     def _terminate(self) -> None:
         # Never use an unbounded wait, including when a descendant retains a pipe.

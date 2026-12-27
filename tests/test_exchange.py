@@ -107,3 +107,42 @@ def test_book_rejection_does_not_commit_prepared_ledger(monkeypatch) -> None:
     assert (exchange.account("buyer"), exchange.journal) == before
     assert exchange._ledger.reservation("bid") is None
     assert exchange.open_order_count == 0
+
+
+def test_shared_reference_history_needs_no_per_book_probe(monkeypatch):
+    from marketworld.market.order_book import OrderBook
+
+    exchange = Exchange(("ACME", "BETA", "GAMMA"), book_factory=OrderBook)
+    exchange.register_participant("buyer", cash_minor=10000)
+
+    def unexpected(*_):
+        raise AssertionError("redundant per-book seen lookup")
+
+    # Reference books still validate submissions with their actual shared set;
+    # only duplicate existence probes through the exchange are eliminated.
+    for book in exchange._books.values():
+        assert book.seen_ids() is exchange._seen_order_ids
+        monkeypatch.setattr(book, "has_seen", unexpected)
+    first = Order("shared", "buyer", "ACME", Side.BUY, 100, 1, 0)
+    exchange.submit_order(first)
+    exchange.cancel_order("shared")
+    with pytest.raises(ValueError, match="duplicate order id"):
+        exchange.submit_order(Order("shared", "buyer", "BETA", Side.BUY, 100, 1, 0))
+    assert exchange._sorted_seen_ids() == ["shared"]
+    assert exchange._restore_id_history({"shared", "old-closed"})
+    with pytest.raises(ValueError, match="duplicate order id"):
+        exchange.submit_order(Order("old-closed", "buyer", "GAMMA", Side.BUY, 100, 1, 0))
+    exchange.submit_order(Order("new", "buyer", "GAMMA", Side.BUY, 100, 1, 0))
+
+
+def test_independent_compact_books_keep_cross_instrument_duplicate_detection():
+    from marketworld.market.compact_book import CompactOrderBook
+
+    exchange = Exchange(("ACME", "BETA"), book_factory=CompactOrderBook)
+    exchange.register_participant("buyer", cash_minor=10000)
+    exchange.submit_order(Order("dup", "buyer", "ACME", Side.BUY, 100, 1, 0))
+    exchange.cancel_order("dup")
+    assert not exchange._shared_order_history
+    with pytest.raises(ValueError, match="duplicate order id"):
+        exchange.submit_order(Order("dup", "buyer", "BETA", Side.BUY, 100, 1, 0))
+    assert exchange._sorted_seen_ids() == ["dup"]

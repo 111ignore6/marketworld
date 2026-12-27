@@ -122,21 +122,79 @@ There is no SSE or WebSocket endpoint. `marketworld serve` operators can poll `G
 
 Preview has a narrowly scoped local browser session with same-origin and CSRF checks; `marketworld serve` retains its separate operator Bearer token and does not provide browser login. Neither path has user accounts, role management or a remote-origin policy. Both CLI commands bind to loopback. Do not expose them as remote services; remote deployment needs a separate authentication design, origin validation, TLS termination and operator authorization.
 
-## 5. Not implemented
+## 5. Multi-run operator host
+
+The separately launched control host now supports real independent run
+registration, lifecycle, resources, evidence and scores. It does not extend
+the single-run Preview browser cookie. See [economic control](economic-control-v1.md)
+and [control plane](CONTROL-PLANE.md). Windows portable `ControlServer.cmd`
+is the operator API entry point; `Terminal.cmd` opens the same loopback host at
+`/terminal` after bind. The operator token is printed in the console and manually
+pasted into the local UI; it never appears in a URL or persistent browser storage.
+The fixed public frontend assets hold no run data or credentials. OpenAPI from its
+actual host is authoritative.
+The backend also retains [the generated control schema](control-openapi-v1.json)
+for offline frontend type generation; regenerate it on route changes.
+
+| Operator path (under `/control/runs`) | Use |
+|---|---|
+| `POST /economic` | Typed economic settings, idempotent request ID; no arbitrary command |
+| `POST /batches` | Register trusted local private batch plan |
+| `POST /economic-matrix` | Register a bounded disjoint group from a frozen private matrix plan |
+| `GET /{id}/economic-matrix-status` | Poll worker-reported coverage (not independently scored yet) |
+| `POST /economic-matrix/evaluate` | Explicit terminal groups; independent five-dimension aggregate with missing/invalid counts |
+| `GET /`, `GET /summary` | Select runs and aggregate lifecycle counts |
+| `GET /{id}`, `GET /{id}/resources` | Poll active state and sample-based resources |
+| `GET /{id}/events` | Read bounded registry events |
+| `GET /{id}/economic-session` | Active scoped no-store participant handoff, not operator token |
+| `GET /{id}/economic-market` | Optional intraday latest public quote cohort; bounded cursor, no-store |
+| `GET /{id}/economic-progress` | Actual committed history, market and decision counts; sampled, no-store |
+| `GET /{id}/economic-series` | Actual public prehistory bars or paged intraday quote samples; no-store |
+| `POST /{id}/actions` | Guarded lifecycle action; typed economic and matrix operators can only cancel |
+| `GET /{id}/economic-evaluation` | Read independently replayed formal-only result; only terminal completed runs |
+| `GET /{id}/batch-status`, `/batch-evaluation` | Batch progress and verified independent completed scores |
+| `GET /{id}/artifacts`, `/artifacts/{name}` | Manifest and verified retained artifact download |
+
+Do not poll the independent economic evaluation endpoint every few seconds:
+it intentionally reconstructs evidence and can be expensive. Poll metadata
+and resources while running, then request evaluation once after completion;
+cache by report/database digest and refresh only on explicit operator request.
+Display failed/cancelled/incomplete runs as such, never as a zero return or
+ranked score. Keep worker-reported resource/timing samples separate from
+independently verified economic metrics. The optional live intraday market feed is available with the explicit
+five-second tape mode; its separate real-hour acceptance is not implied
+by the fast-forward standard scope. Do not expose private plan paths, tokens, or operator
+credentials to browser participants.
+
+The paged series accepts `symbol`, explicit `basis=prehistory-traded|intraday-quotes`,
+`after` ordinal cursor (0 starts), and `limit` (1–128). The 120 predecessor
+sessions expose actual nullable OHLCV; reference history is deliberately
+unsupported. Intraday is an actual pre-entrant sampled quote series, not
+period candles: OHLC and volume in each quote are run-lifetime counters,
+and a null last-trade tick means no observed trade. Ordinary unpaced mode
+has no formal quote tape. Follow `next_cursor` for catch-up; stop when
+`has_more` is false. A terminal `report-digest-matched` result means the
+returned artifact matches the reported digest, not a separate independent
+financial score. Missing/unavailable data is never fabricated.
+
+The [progress contract](economic-progress-v1.md) is typed-worker-only sampled
+diagnostics. Registry state remains authoritative. Null counts indicate no
+admitted sample; do not impute values. A completed matching schedule or
+`report_written` is not an independent score, and stale samples must be shown
+as stale rather than live.
+
+## 6. Not implemented
 
 The following are future capabilities, not hidden behind placeholder endpoints:
 
-- multi-run creation, listing, inspection, archival and durable Run Registry;
 - scenario CRUD/validation through an API;
 - standalone participant registration and credential issue/revocation APIs (Preview accepts initial participants and tokens as part of run creation);
-- batch-plan submission, progress, cancellation or recovery through an API;
-- paginated run-event history, report/artifact catalog and downloads;
 - user accounts, role management, general browser-session management, remote access policy and audit log;
 - SSE/WebSocket events, public leaderboard or certified cross-run ranking.
 
-Existing CLI and batch modules do not imply these service APIs exist. The Preview session controls one local run only; it is not user/role management or an Agent sandbox. Batch trials are isolated local workspaces and remain trusted local processes; they are not an OS security sandbox for untrusted entrants.
+The Preview session still controls one local run only; the separate control host is not user/role management or an Agent sandbox. Batch trials are isolated local workspaces and remain trusted local processes; they are not an OS security sandbox for untrusted entrants.
 
-## 6. Frontend boundary
+## 7. Frontend boundary
 
 - Keep the existing `/api/v1/runs/{run_id}/...` participant contract separate from operator routes.
 - Do not use participant credentials for local operator actions or expose either credential to unrelated participants. Never provide the Preview bootstrap capability or local session to an Agent.

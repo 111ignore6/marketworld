@@ -240,7 +240,15 @@ def workspace_size(root: Path) -> int:
     pending = [root]
     while pending:
         directory = pending.pop()
-        with os.scandir(directory) as entries:
+        try:
+            entries = os.scandir(directory)
+        except FileNotFoundError:
+            if directory == root:
+                raise
+            # A queued temporary directory can disappear after its parent scan.
+            # This is an observed usage sample, not an atomic filesystem snapshot.
+            continue
+        with entries:
             for entry in entries:
                 if directory == root and entry.name == LOCK_NAME:
                     continue

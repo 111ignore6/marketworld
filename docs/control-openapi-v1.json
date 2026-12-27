@@ -1,0 +1,4534 @@
+{
+  "components": {
+    "schemas": {
+      "BatchEvaluation": {
+        "properties": {
+          "case_comparisons": {
+            "items": {
+              "$ref": "#/components/schemas/CaseComparison"
+            },
+            "title": "Case Comparisons",
+            "type": "array"
+          },
+          "control_state": {
+            "title": "Control State",
+            "type": "string"
+          },
+          "failed_trials": {
+            "title": "Failed Trials",
+            "type": "integer"
+          },
+          "independently_replayed_trials": {
+            "title": "Independently Replayed Trials",
+            "type": "integer"
+          },
+          "interrupted_trials": {
+            "title": "Interrupted Trials",
+            "type": "integer"
+          },
+          "metric_version": {
+            "title": "Metric Version",
+            "type": "string"
+          },
+          "plan_fingerprint": {
+            "title": "Plan Fingerprint",
+            "type": "string"
+          },
+          "planned_trials": {
+            "title": "Planned Trials",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "scored_trials": {
+            "title": "Scored Trials",
+            "type": "integer"
+          },
+          "summaries": {
+            "items": {
+              "$ref": "#/components/schemas/EntrantSummary"
+            },
+            "title": "Summaries",
+            "type": "array"
+          },
+          "timeout_trials": {
+            "title": "Timeout Trials",
+            "type": "integer"
+          },
+          "unscored_trials": {
+            "title": "Unscored Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "control_state",
+          "plan_fingerprint",
+          "metric_version",
+          "planned_trials",
+          "independently_replayed_trials",
+          "scored_trials",
+          "failed_trials",
+          "timeout_trials",
+          "interrupted_trials",
+          "unscored_trials",
+          "summaries",
+          "case_comparisons"
+        ],
+        "title": "BatchEvaluation",
+        "type": "object"
+      },
+      "BatchProgress": {
+        "properties": {
+          "batch_state": {
+            "title": "Batch State",
+            "type": "string"
+          },
+          "control_state": {
+            "title": "Control State",
+            "type": "string"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "plan_fingerprint": {
+            "title": "Plan Fingerprint",
+            "type": "string"
+          },
+          "planned_trials": {
+            "title": "Planned Trials",
+            "type": "integer"
+          },
+          "report_present": {
+            "title": "Report Present",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "terminal_trials": {
+            "title": "Terminal Trials",
+            "type": "integer"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/BatchTrialView"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "control_state",
+          "batch_state",
+          "plan_fingerprint",
+          "planned_trials",
+          "terminal_trials",
+          "counts",
+          "report_present",
+          "trials"
+        ],
+        "title": "BatchProgress",
+        "type": "object"
+      },
+      "BatchTrialView": {
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "entrant_id": {
+            "title": "Entrant Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "trial": {
+            "title": "Trial",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trial",
+          "case_id",
+          "entrant_id",
+          "status"
+        ],
+        "title": "BatchTrialView",
+        "type": "object"
+      },
+      "CaseComparison": {
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "coverage": {
+            "items": {
+              "$ref": "#/components/schemas/EntrantCoverage"
+            },
+            "title": "Coverage",
+            "type": "array"
+          },
+          "dimensions": {
+            "items": {
+              "$ref": "#/components/schemas/DimensionComparison"
+            },
+            "title": "Dimensions",
+            "type": "array"
+          },
+          "planned_seeds": {
+            "title": "Planned Seeds",
+            "type": "integer"
+          },
+          "ranking_eligible": {
+            "title": "Ranking Eligible",
+            "type": "boolean"
+          },
+          "ranking_policy": {
+            "title": "Ranking Policy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "planned_seeds",
+          "ranking_eligible",
+          "ranking_policy",
+          "coverage",
+          "dimensions"
+        ],
+        "title": "CaseComparison",
+        "type": "object"
+      },
+      "CreateBatchRequest": {
+        "additionalProperties": false,
+        "description": "Register a trusted operator's plan after preflighting its private inputs.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "plan_path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Plan Path",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "plan_path"
+        ],
+        "title": "CreateBatchRequest",
+        "type": "object"
+      },
+      "CreateEconomicMatrixRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_plan_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Plan Sha256",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "pair_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 14,
+            "minItems": 1,
+            "title": "Pair Ids",
+            "type": "array"
+          },
+          "plan_path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Plan Path",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "strategies": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Strategies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request_id",
+          "plan_path",
+          "expected_plan_sha256",
+          "pair_ids",
+          "strategies"
+        ],
+        "title": "CreateEconomicMatrixRequest",
+        "type": "object"
+      },
+      "CreateEconomicRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/EconomicSettings"
+          }
+        },
+        "required": [
+          "request_id",
+          "settings"
+        ],
+        "title": "CreateEconomicRequest",
+        "type": "object"
+      },
+      "CreateRunRequest": {
+        "additionalProperties": false,
+        "description": "One idempotent request to register an experiment run.",
+        "properties": {
+          "config": {
+            "additionalProperties": true,
+            "title": "Config",
+            "type": "object"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          }
+        },
+        "required": [
+          "request_id",
+          "config"
+        ],
+        "title": "CreateRunRequest",
+        "type": "object"
+      },
+      "DimensionComparison": {
+        "properties": {
+          "direction": {
+            "title": "Direction",
+            "type": "string"
+          },
+          "metric_id": {
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "paired_comparisons": {
+            "items": {
+              "$ref": "#/components/schemas/PairedComparison"
+            },
+            "title": "Paired Comparisons",
+            "type": "array"
+          },
+          "ranking": {
+            "items": {
+              "$ref": "#/components/schemas/MetricRank"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "metric_id",
+          "version",
+          "direction",
+          "ranking",
+          "paired_comparisons"
+        ],
+        "title": "DimensionComparison",
+        "type": "object"
+      },
+      "EconomicEvaluationView": {
+        "description": "Independent score and worker-recorded diagnostic metadata.",
+        "properties": {
+          "database_sha256": {
+            "title": "Database Sha256",
+            "type": "string"
+          },
+          "decision_windows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Windows"
+          },
+          "evaluation_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Error"
+          },
+          "formal_tick_offset": {
+            "title": "Formal Tick Offset",
+            "type": "integer"
+          },
+          "independent_metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "market_quote_tape_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Quote Tape Sha256"
+          },
+          "market_windows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Windows"
+          },
+          "network_accounting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NetworkAccountingEvaluation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report_sha256": {
+            "title": "Report Sha256",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state_fingerprint": {
+            "title": "State Fingerprint",
+            "type": "string"
+          },
+          "terminal_liquidation": {
+            "$ref": "#/components/schemas/TerminalLiquidation"
+          },
+          "worker_reported_storage": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Worker Reported Storage",
+            "type": "object"
+          },
+          "worker_reported_timing": {
+            "additionalProperties": true,
+            "title": "Worker Reported Timing",
+            "type": "object"
+          },
+          "world_model": {
+            "anyOf": [
+              {
+                "const": "economic-network-accounting-v2",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "World Model"
+          }
+        },
+        "required": [
+          "run_id",
+          "state_fingerprint",
+          "independent_metrics",
+          "evaluation_error",
+          "terminal_liquidation",
+          "formal_tick_offset",
+          "database_sha256",
+          "report_sha256",
+          "worker_reported_storage",
+          "worker_reported_timing"
+        ],
+        "title": "EconomicEvaluationView",
+        "type": "object"
+      },
+      "EconomicMatrixEvaluation": {
+        "properties": {
+          "claimed_counts": {
+            "$ref": "#/components/schemas/MatrixStatusCounts"
+          },
+          "claimed_trials": {
+            "title": "Claimed Trials",
+            "type": "integer"
+          },
+          "contrasts": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixContrastView"
+            },
+            "title": "Contrasts",
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/MatrixStatusCounts"
+          },
+          "dimensions": {
+            "$ref": "#/components/schemas/MatrixDimensions"
+          },
+          "history_mode": {
+            "enum": [
+              "reference",
+              "continuous-v1"
+            ],
+            "title": "History Mode",
+            "type": "string"
+          },
+          "matrix_complete": {
+            "title": "Matrix Complete",
+            "type": "boolean"
+          },
+          "operator_group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operator Group Ids",
+            "type": "array"
+          },
+          "plan_sha256": {
+            "title": "Plan Sha256",
+            "type": "string"
+          },
+          "planned_trials": {
+            "title": "Planned Trials",
+            "type": "integer"
+          },
+          "registered_selected_trials": {
+            "title": "Registered Selected Trials",
+            "type": "integer"
+          },
+          "report_version": {
+            "const": 1,
+            "title": "Report Version",
+            "type": "integer"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixTrialView"
+            },
+            "title": "Trials",
+            "type": "array"
+          },
+          "unadmitted_group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unadmitted Group Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "report_version",
+          "plan_sha256",
+          "history_mode",
+          "scope",
+          "planned_trials",
+          "claimed_trials",
+          "counts",
+          "claimed_counts",
+          "matrix_complete",
+          "trials",
+          "contrasts",
+          "dimensions",
+          "operator_group_ids",
+          "registered_selected_trials",
+          "unadmitted_group_ids"
+        ],
+        "title": "EconomicMatrixEvaluation",
+        "type": "object"
+      },
+      "EconomicMatrixProgress": {
+        "properties": {
+          "control_state": {
+            "title": "Control State",
+            "type": "string"
+          },
+          "plan_sha256": {
+            "title": "Plan Sha256",
+            "type": "string"
+          },
+          "planned_trials": {
+            "title": "Planned Trials",
+            "type": "integer"
+          },
+          "public_report_present": {
+            "title": "Public Report Present",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "selected_trials": {
+            "title": "Selected Trials",
+            "type": "integer"
+          },
+          "trials": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Trials",
+            "type": "array"
+          },
+          "worker_reported_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Worker Reported Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "control_state",
+          "plan_sha256",
+          "planned_trials",
+          "selected_trials",
+          "worker_reported_counts",
+          "trials",
+          "public_report_present"
+        ],
+        "title": "EconomicMatrixProgress",
+        "type": "object"
+      },
+      "EconomicProgressView": {
+        "additionalProperties": false,
+        "description": "Safe typed operator view; registry lifecycle is always authoritative.",
+        "properties": {
+          "decisions_completed": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions Completed"
+          },
+          "decisions_planned": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions Planned"
+          },
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Ms"
+          },
+          "history_completed": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Completed"
+          },
+          "history_planned": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Planned"
+          },
+          "market_completed": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Completed"
+          },
+          "market_planned": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Planned"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "enum": [
+                  "initializing",
+                  "history",
+                  "preparing",
+                  "waiting_for_entrant",
+                  "market",
+                  "finalizing",
+                  "sealing",
+                  "compacting",
+                  "verifying",
+                  "awaiting_terminal_ack",
+                  "report_written",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sample_seq": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9.223372036854776e+18,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Seq"
+          },
+          "stale": {
+            "default": true,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          }
+        },
+        "required": [
+          "run_id",
+          "state"
+        ],
+        "title": "EconomicProgressView",
+        "type": "object"
+      },
+      "EconomicSeriesView": {
+        "additionalProperties": false,
+        "properties": {
+          "available_points": {
+            "title": "Available Points",
+            "type": "integer"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/TradedHistoryBar"
+            },
+            "maxItems": 128,
+            "title": "Bars",
+            "type": "array"
+          },
+          "basis": {
+            "enum": [
+              "prehistory-traded",
+              "intraday-quotes"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "history_mode": {
+            "enum": [
+              "reference",
+              "traded-v1",
+              "continuous-v1"
+            ],
+            "title": "History Mode",
+            "type": "string"
+          },
+          "next_cursor": {
+            "title": "Next Cursor",
+            "type": "integer"
+          },
+          "planned_points": {
+            "title": "Planned Points",
+            "type": "integer"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteSeriesPoint"
+            },
+            "maxItems": 128,
+            "title": "Quotes",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "status": {
+            "enum": [
+              "not-ready",
+              "unsupported",
+              "available"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "verification": {
+            "enum": [
+              "unverified",
+              "report-digest-matched"
+            ],
+            "title": "Verification",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_state",
+          "symbol",
+          "basis",
+          "status",
+          "history_mode",
+          "planned_points",
+          "available_points",
+          "next_cursor",
+          "has_more",
+          "verification",
+          "bars",
+          "quotes"
+        ],
+        "title": "EconomicSeriesView",
+        "type": "object"
+      },
+      "EconomicSessionView": {
+        "description": "Scoped authenticated participant handoff; no operator credential.",
+        "properties": {
+          "entrant_token": {
+            "title": "Entrant Token",
+            "type": "string"
+          },
+          "protocol": {
+            "const": "marketworld-economic-window-v1",
+            "title": "Protocol",
+            "type": "string"
+          },
+          "readiness_timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness Timeout Seconds"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "protocol",
+          "url",
+          "entrant_token"
+        ],
+        "title": "EconomicSessionView",
+        "type": "object"
+      },
+      "EconomicSettings": {
+        "additionalProperties": false,
+        "description": "No unrestricted command strings or operator artifact paths in this API.",
+        "properties": {
+          "background_group_traders": {
+            "default": 64,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Background Group Traders",
+            "type": "integer"
+          },
+          "decision_timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Timeout Seconds"
+          },
+          "entrant": {
+            "default": "cash",
+            "enum": [
+              "cash",
+              "http"
+            ],
+            "title": "Entrant",
+            "type": "string"
+          },
+          "history_mode": {
+            "default": "continuous-v1",
+            "enum": [
+              "reference",
+              "traded-v1",
+              "continuous-v1"
+            ],
+            "title": "History Mode",
+            "type": "string"
+          },
+          "http_ready_timeout_seconds": {
+            "default": 30.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 300.0,
+            "title": "Http Ready Timeout Seconds",
+            "type": "number"
+          },
+          "liquidity_profile": {
+            "default": "notional-v1",
+            "enum": [
+              "legacy",
+              "notional-v1"
+            ],
+            "title": "Liquidity Profile",
+            "type": "string"
+          },
+          "maker_depth_multiplier": {
+            "default": 1,
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Maker Depth Multiplier",
+            "type": "integer"
+          },
+          "maker_policy": {
+            "default": "inventory-v1",
+            "enum": [
+              "legacy",
+              "inventory-v1"
+            ],
+            "title": "Maker Policy",
+            "type": "string"
+          },
+          "max_rss_mib": {
+            "default": 1024,
+            "maximum": 4096.0,
+            "minimum": 1.0,
+            "title": "Max Rss Mib",
+            "type": "integer"
+          },
+          "max_wall_seconds": {
+            "anyOf": [
+              {
+                "maximum": 28800.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Wall Seconds"
+          },
+          "max_workspace_mib": {
+            "default": 1024,
+            "maximum": 4096.0,
+            "minimum": 1.0,
+            "title": "Max Workspace Mib",
+            "type": "integer"
+          },
+          "profile": {
+            "default": "standard",
+            "enum": [
+              "phase4",
+              "standard",
+              "pressure",
+              "extreme"
+            ],
+            "title": "Profile",
+            "type": "string"
+          },
+          "public_information_http": {
+            "default": true,
+            "title": "Public Information Http",
+            "type": "boolean"
+          },
+          "public_statements_http": {
+            "default": true,
+            "title": "Public Statements Http",
+            "type": "boolean"
+          },
+          "range_codec": {
+            "default": "zstd-9",
+            "enum": [
+              "zstd-3",
+              "zstd-5",
+              "zstd-9",
+              "zstd-19"
+            ],
+            "title": "Range Codec",
+            "type": "string"
+          },
+          "scenario": {
+            "default": "normal",
+            "enum": [
+              "normal",
+              "speculation",
+              "supply_crisis",
+              "information_noise",
+              "transition"
+            ],
+            "title": "Scenario",
+            "type": "string"
+          },
+          "seed": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "timing_mode": {
+            "default": "fast-forward",
+            "enum": [
+              "fast-forward",
+              "paced-standard",
+              "paced-accelerated",
+              "paced-intraday",
+              "budgeted"
+            ],
+            "title": "Timing Mode",
+            "type": "string"
+          },
+          "world_model": {
+            "default": "economic-world-v1",
+            "enum": [
+              "economic-world-v1",
+              "economic-network-accounting-v2"
+            ],
+            "title": "World Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seed"
+        ],
+        "title": "EconomicSettings",
+        "type": "object"
+      },
+      "EntrantCoverage": {
+        "properties": {
+          "entrant_id": {
+            "title": "Entrant Id",
+            "type": "string"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "scored": {
+            "title": "Scored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entrant_id",
+          "planned",
+          "scored"
+        ],
+        "title": "EntrantCoverage",
+        "type": "object"
+      },
+      "EntrantSummary": {
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "entrant_id": {
+            "title": "Entrant Id",
+            "type": "string"
+          },
+          "failed_trials": {
+            "title": "Failed Trials",
+            "type": "integer"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MetricSummary"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "planned_trials": {
+            "title": "Planned Trials",
+            "type": "integer"
+          },
+          "scored_trials": {
+            "title": "Scored Trials",
+            "type": "integer"
+          },
+          "unscored_completed_trials": {
+            "title": "Unscored Completed Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "case_id",
+          "entrant_id",
+          "planned_trials",
+          "scored_trials",
+          "failed_trials",
+          "unscored_completed_trials",
+          "metrics"
+        ],
+        "title": "EntrantSummary",
+        "type": "object"
+      },
+      "EvaluateEconomicMatrixRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 160,
+            "minItems": 1,
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_ids"
+        ],
+        "title": "EvaluateEconomicMatrixRequest",
+        "type": "object"
+      },
+      "EvaluationResult": {
+        "properties": {
+          "downside_deviation": {
+            "title": "Downside Deviation",
+            "type": "number"
+          },
+          "end_tick": {
+            "title": "End Tick",
+            "type": "integer"
+          },
+          "final_equity_minor": {
+            "title": "Final Equity Minor",
+            "type": "integer"
+          },
+          "initial_equity_minor": {
+            "title": "Initial Equity Minor",
+            "type": "integer"
+          },
+          "maximum_drawdown": {
+            "title": "Maximum Drawdown",
+            "type": "number"
+          },
+          "metric_version": {
+            "title": "Metric Version",
+            "type": "string"
+          },
+          "observation_count": {
+            "title": "Observation Count",
+            "type": "integer"
+          },
+          "period_count": {
+            "title": "Period Count",
+            "type": "integer"
+          },
+          "period_ticks": {
+            "title": "Period Ticks",
+            "type": "integer"
+          },
+          "period_volatility": {
+            "title": "Period Volatility",
+            "type": "number"
+          },
+          "positive_period_ratio": {
+            "title": "Positive Period Ratio",
+            "type": "number"
+          },
+          "start_tick": {
+            "title": "Start Tick",
+            "type": "integer"
+          },
+          "total_return": {
+            "title": "Total Return",
+            "type": "number"
+          }
+        },
+        "required": [
+          "metric_version",
+          "observation_count",
+          "period_count",
+          "period_ticks",
+          "start_tick",
+          "end_tick",
+          "initial_equity_minor",
+          "final_equity_minor",
+          "total_return",
+          "maximum_drawdown",
+          "period_volatility",
+          "downside_deviation",
+          "positive_period_ratio"
+        ],
+        "title": "EvaluationResult",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HostHealth": {
+        "description": "Operator-visible service readiness without exposing token or private paths.",
+        "properties": {
+          "active_runs": {
+            "title": "Active Runs",
+            "type": "integer"
+          },
+          "scheduler": {
+            "enum": [
+              "manual",
+              "running",
+              "failed",
+              "stopped"
+            ],
+            "title": "Scheduler",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheduler",
+          "active_runs"
+        ],
+        "title": "HostHealth",
+        "type": "object"
+      },
+      "InstrumentLiquidation": {
+        "properties": {
+          "executable_quantity": {
+            "title": "Executable Quantity",
+            "type": "integer"
+          },
+          "executed_mark_shortfall_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Mark Shortfall Minor"
+          },
+          "fees_minor": {
+            "title": "Fees Minor",
+            "type": "integer"
+          },
+          "filled_bid_orders": {
+            "title": "Filled Bid Orders",
+            "type": "integer"
+          },
+          "gross_proceeds_minor": {
+            "title": "Gross Proceeds Minor",
+            "type": "integer"
+          },
+          "held_quantity": {
+            "title": "Held Quantity",
+            "type": "integer"
+          },
+          "instrument_id": {
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "lot_size": {
+            "title": "Lot Size",
+            "type": "integer"
+          },
+          "mark_price_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark Price Ticks"
+          },
+          "mark_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark Source"
+          },
+          "mark_tick": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark Tick"
+          },
+          "marked_value_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marked Value Minor"
+          },
+          "net_proceeds_minor": {
+            "title": "Net Proceeds Minor",
+            "type": "integer"
+          },
+          "reserved_sell_quantity": {
+            "title": "Reserved Sell Quantity",
+            "type": "integer"
+          },
+          "residual_marked_value_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Marked Value Minor"
+          },
+          "residual_quantity": {
+            "title": "Residual Quantity",
+            "type": "integer"
+          },
+          "trading_halted": {
+            "title": "Trading Halted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "held_quantity",
+          "reserved_sell_quantity",
+          "lot_size",
+          "trading_halted",
+          "mark_price_ticks",
+          "mark_source",
+          "mark_tick",
+          "marked_value_minor",
+          "executable_quantity",
+          "residual_quantity",
+          "gross_proceeds_minor",
+          "fees_minor",
+          "net_proceeds_minor",
+          "filled_bid_orders",
+          "residual_marked_value_minor",
+          "executed_mark_shortfall_minor"
+        ],
+        "title": "InstrumentLiquidation",
+        "type": "object"
+      },
+      "LiveMarketView": {
+        "additionalProperties": false,
+        "description": "Bounded last public cohort, not a substitute for independent evaluation.",
+        "properties": {
+          "decision_windows": {
+            "title": "Decision Windows",
+            "type": "integer"
+          },
+          "latest_window": {
+            "title": "Latest Window",
+            "type": "integer"
+          },
+          "market_period_seconds": {
+            "title": "Market Period Seconds",
+            "type": "integer"
+          },
+          "market_windows": {
+            "title": "Market Windows",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_state": {
+            "title": "Run State",
+            "type": "string"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveMarketWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verified_completed_artifact": {
+            "title": "Verified Completed Artifact",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_state",
+          "market_windows",
+          "decision_windows",
+          "market_period_seconds",
+          "latest_window",
+          "verified_completed_artifact",
+          "snapshot"
+        ],
+        "title": "LiveMarketView",
+        "type": "object"
+      },
+      "LiveMarketWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "logical_tick": {
+            "maximum": 840.0,
+            "minimum": 1.0,
+            "title": "Logical Tick",
+            "type": "integer"
+          },
+          "market_revision": {
+            "minimum": 0.0,
+            "title": "Market Revision",
+            "type": "integer"
+          },
+          "market_window": {
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Market Window",
+            "type": "integer"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/LiveQuote"
+            },
+            "maxItems": 20,
+            "minItems": 5,
+            "title": "Quotes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "market_window",
+          "logical_tick",
+          "market_revision",
+          "quotes"
+        ],
+        "title": "LiveMarketWindow",
+        "type": "object"
+      },
+      "LiveQuote": {
+        "additionalProperties": false,
+        "description": "Public instrument state only; reject additional or private fields.",
+        "properties": {
+          "best_ask": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Ask"
+          },
+          "best_bid": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Bid"
+          },
+          "cumulative_turnover_minor": {
+            "title": "Cumulative Turnover Minor",
+            "type": "integer"
+          },
+          "cumulative_volume": {
+            "title": "Cumulative Volume",
+            "type": "integer"
+          },
+          "halt_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Halt Reason"
+          },
+          "high_price_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High Price Ticks"
+          },
+          "instrument_id": {
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "last_price_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Price Ticks"
+          },
+          "last_trade_tick": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Trade Tick"
+          },
+          "low_price_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Price Ticks"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "open_price_ticks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Price Ticks"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "trading_halted": {
+            "title": "Trading Halted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "name",
+          "revision",
+          "best_bid",
+          "best_ask",
+          "last_price_ticks",
+          "open_price_ticks",
+          "high_price_ticks",
+          "low_price_ticks",
+          "cumulative_volume",
+          "cumulative_turnover_minor",
+          "last_trade_tick",
+          "trading_halted",
+          "halt_reason"
+        ],
+        "title": "LiveQuote",
+        "type": "object"
+      },
+      "MatrixContrastMetric": {
+        "properties": {
+          "cross_seed_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatrixSampleSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "defined_pairs": {
+            "title": "Defined Pairs",
+            "type": "integer"
+          },
+          "undefined_or_missing_pairs": {
+            "title": "Undefined Or Missing Pairs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "defined_pairs",
+          "undefined_or_missing_pairs",
+          "cross_seed_summary"
+        ],
+        "title": "MatrixContrastMetric",
+        "type": "object"
+      },
+      "MatrixContrastView": {
+        "properties": {
+          "expected_pairs": {
+            "title": "Expected Pairs",
+            "type": "integer"
+          },
+          "matched_scored_pairs": {
+            "title": "Matched Scored Pairs",
+            "type": "integer"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MatrixContrastMetric"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "pair_coverage_complete": {
+            "title": "Pair Coverage Complete",
+            "type": "boolean"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixPairView"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "strategy",
+          "reference",
+          "expected_pairs",
+          "matched_scored_pairs",
+          "pair_coverage_complete",
+          "pairs",
+          "metrics"
+        ],
+        "title": "MatrixContrastView",
+        "type": "object"
+      },
+      "MatrixDimensionGroup": {
+        "properties": {
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MatrixDimensionMetric"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "strategy",
+          "planned",
+          "metrics"
+        ],
+        "title": "MatrixDimensionGroup",
+        "type": "object"
+      },
+      "MatrixDimensionMetric": {
+        "properties": {
+          "defined_count": {
+            "title": "Defined Count",
+            "type": "integer"
+          },
+          "missing_or_undefined_count": {
+            "title": "Missing Or Undefined Count",
+            "type": "integer"
+          },
+          "sample_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatrixSampleSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "single_observation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Single Observation"
+          }
+        },
+        "required": [
+          "defined_count",
+          "missing_or_undefined_count",
+          "single_observation",
+          "sample_summary"
+        ],
+        "title": "MatrixDimensionMetric",
+        "type": "object"
+      },
+      "MatrixDimensions": {
+        "properties": {
+          "cross_scenario_robustness": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixRobustness"
+            },
+            "title": "Cross Scenario Robustness",
+            "type": "array"
+          },
+          "economic_return": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixDimensionGroup"
+            },
+            "title": "Economic Return",
+            "type": "array"
+          },
+          "independent_metrics_not_composite": {
+            "title": "Independent Metrics Not Composite",
+            "type": "boolean"
+          },
+          "liquidity": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixDimensionGroup"
+            },
+            "title": "Liquidity",
+            "type": "array"
+          },
+          "operational_reliability": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixReliability"
+            },
+            "title": "Operational Reliability",
+            "type": "array"
+          },
+          "risk": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixDimensionGroup"
+            },
+            "title": "Risk",
+            "type": "array"
+          },
+          "version": {
+            "const": "economic-dimensions-v1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "independent_metrics_not_composite",
+          "economic_return",
+          "risk",
+          "liquidity",
+          "operational_reliability",
+          "cross_scenario_robustness"
+        ],
+        "title": "MatrixDimensions",
+        "type": "object"
+      },
+      "MatrixPairView": {
+        "properties": {
+          "pair_id": {
+            "title": "Pair Id",
+            "type": "string"
+          },
+          "strategy_minus_reference": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Strategy Minus Reference",
+            "type": "object"
+          }
+        },
+        "required": [
+          "pair_id",
+          "strategy_minus_reference"
+        ],
+        "title": "MatrixPairView",
+        "type": "object"
+      },
+      "MatrixReliability": {
+        "properties": {
+          "all_planned_status_counts": {
+            "$ref": "#/components/schemas/MatrixStatusCounts"
+          },
+          "claimed": {
+            "title": "Claimed",
+            "type": "integer"
+          },
+          "claimed_status_counts": {
+            "$ref": "#/components/schemas/MatrixStatusCounts"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "scored_fraction_of_claimed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scored Fraction Of Claimed"
+          },
+          "scored_fraction_of_planned": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scored Fraction Of Planned"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "strategy",
+          "planned",
+          "all_planned_status_counts",
+          "claimed_status_counts",
+          "claimed",
+          "scored_fraction_of_claimed",
+          "scored_fraction_of_planned"
+        ],
+        "title": "MatrixReliability",
+        "type": "object"
+      },
+      "MatrixRobustness": {
+        "properties": {
+          "complete_all_scenarios": {
+            "title": "Complete All Scenarios",
+            "type": "boolean"
+          },
+          "mean_of_scenario_median_deltas": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Of Scenario Median Deltas"
+          },
+          "positive_scenario_fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Positive Scenario Fraction"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixRobustnessScenario"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "worst_scenario_median_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Scenario Median Delta"
+          }
+        },
+        "required": [
+          "strategy",
+          "reference",
+          "complete_all_scenarios",
+          "scenarios",
+          "mean_of_scenario_median_deltas",
+          "worst_scenario_median_delta",
+          "positive_scenario_fraction"
+        ],
+        "title": "MatrixRobustness",
+        "type": "object"
+      },
+      "MatrixRobustnessScenario": {
+        "properties": {
+          "complete_coverage": {
+            "title": "Complete Coverage",
+            "type": "boolean"
+          },
+          "defined_pairs": {
+            "title": "Defined Pairs",
+            "type": "integer"
+          },
+          "expected_pairs": {
+            "title": "Expected Pairs",
+            "type": "integer"
+          },
+          "median_book_return_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Book Return Delta"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "expected_pairs",
+          "defined_pairs",
+          "complete_coverage",
+          "median_book_return_delta"
+        ],
+        "title": "MatrixRobustnessScenario",
+        "type": "object"
+      },
+      "MatrixSampleSummary": {
+        "properties": {
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "median": {
+            "title": "Median",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          },
+          "sample_sd": {
+            "title": "Sample Sd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mean",
+          "median",
+          "sample_sd",
+          "min",
+          "max"
+        ],
+        "title": "MatrixSampleSummary",
+        "type": "object"
+      },
+      "MatrixStatusCounts": {
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "invalid_evidence": {
+            "title": "Invalid Evidence",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "scored": {
+            "title": "Scored",
+            "type": "integer"
+          },
+          "unscored": {
+            "title": "Unscored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scored",
+          "unscored",
+          "failed",
+          "missing",
+          "invalid_evidence"
+        ],
+        "title": "MatrixStatusCounts",
+        "type": "object"
+      },
+      "MatrixTrialView": {
+        "properties": {
+          "status": {
+            "enum": [
+              "scored",
+              "unscored",
+              "failed",
+              "missing",
+              "invalid_evidence"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trial_id",
+          "status"
+        ],
+        "title": "MatrixTrialView",
+        "type": "object"
+      },
+      "MetricRank": {
+        "properties": {
+          "entrant_id": {
+            "title": "Entrant Id",
+            "type": "string"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entrant_id",
+          "rank",
+          "mean"
+        ],
+        "title": "MetricRank",
+        "type": "object"
+      },
+      "MetricSummary": {
+        "properties": {
+          "direction": {
+            "title": "Direction",
+            "type": "string"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "sample_stddev": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Stddev"
+          }
+        },
+        "required": [
+          "direction",
+          "n",
+          "mean",
+          "median",
+          "min",
+          "max",
+          "sample_stddev"
+        ],
+        "title": "MetricSummary",
+        "type": "object"
+      },
+      "NetworkAccountingEvaluation": {
+        "additionalProperties": false,
+        "description": "Recomputed aggregate only, never raw firm rows, seed, or credentials.",
+        "properties": {
+          "closing_external_cash_minor": {
+            "title": "Closing External Cash Minor",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "final_consumed_units": {
+            "title": "Final Consumed Units",
+            "type": "integer"
+          },
+          "final_money_minor": {
+            "title": "Final Money Minor",
+            "type": "integer"
+          },
+          "final_paid_minor": {
+            "title": "Final Paid Minor",
+            "type": "integer"
+          },
+          "firms": {
+            "title": "Firms",
+            "type": "integer"
+          },
+          "independent_recovery_verified": {
+            "const": true,
+            "title": "Independent Recovery Verified",
+            "type": "boolean"
+          },
+          "initial_money_minor": {
+            "title": "Initial Money Minor",
+            "type": "integer"
+          },
+          "intercompany_paid_minor": {
+            "title": "Intercompany Paid Minor",
+            "type": "integer"
+          },
+          "internal_shipped_units": {
+            "title": "Internal Shipped Units",
+            "type": "integer"
+          },
+          "ledger_sha256": {
+            "title": "Ledger Sha256",
+            "type": "string"
+          },
+          "opening_external_cash_minor": {
+            "title": "Opening External Cash Minor",
+            "type": "integer"
+          },
+          "produced_units": {
+            "title": "Produced Units",
+            "type": "integer"
+          },
+          "service_paid_minor": {
+            "title": "Service Paid Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "firms",
+          "initial_money_minor",
+          "final_money_minor",
+          "opening_external_cash_minor",
+          "closing_external_cash_minor",
+          "intercompany_paid_minor",
+          "final_paid_minor",
+          "service_paid_minor",
+          "internal_shipped_units",
+          "final_consumed_units",
+          "produced_units",
+          "ledger_sha256",
+          "independent_recovery_verified"
+        ],
+        "title": "NetworkAccountingEvaluation",
+        "type": "object"
+      },
+      "PairedComparison": {
+        "properties": {
+          "entrant_a": {
+            "title": "Entrant A",
+            "type": "string"
+          },
+          "entrant_b": {
+            "title": "Entrant B",
+            "type": "string"
+          },
+          "mean_advantage_a": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Advantage A"
+          },
+          "median_advantage_a": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Advantage A"
+          },
+          "planned_pairs": {
+            "title": "Planned Pairs",
+            "type": "integer"
+          },
+          "scored_pairs": {
+            "title": "Scored Pairs",
+            "type": "integer"
+          },
+          "ties": {
+            "title": "Ties",
+            "type": "integer"
+          },
+          "wins_a": {
+            "title": "Wins A",
+            "type": "integer"
+          },
+          "wins_b": {
+            "title": "Wins B",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entrant_a",
+          "entrant_b",
+          "planned_pairs",
+          "scored_pairs",
+          "mean_advantage_a",
+          "median_advantage_a",
+          "wins_a",
+          "ties",
+          "wins_b"
+        ],
+        "title": "PairedComparison",
+        "type": "object"
+      },
+      "QuoteSeriesPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "logical_tick": {
+            "maximum": 840.0,
+            "minimum": 1.0,
+            "title": "Logical Tick",
+            "type": "integer"
+          },
+          "market_window": {
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Market Window",
+            "type": "integer"
+          },
+          "quote": {
+            "$ref": "#/components/schemas/LiveQuote"
+          }
+        },
+        "required": [
+          "market_window",
+          "logical_tick",
+          "quote"
+        ],
+        "title": "QuoteSeriesPoint",
+        "type": "object"
+      },
+      "ResourceSample": {
+        "description": "One point-in-time measurement of a worker process.",
+        "properties": {
+          "cpu_seconds": {
+            "title": "Cpu Seconds",
+            "type": "number"
+          },
+          "pid": {
+            "title": "Pid",
+            "type": "integer"
+          },
+          "rss_bytes": {
+            "title": "Rss Bytes",
+            "type": "integer"
+          },
+          "unit": {
+            "default": "single-process-working-set",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pid",
+          "rss_bytes",
+          "cpu_seconds"
+        ],
+        "title": "ResourceSample",
+        "type": "object"
+      },
+      "ResourceSummary": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "cpu_seconds": {
+            "title": "Cpu Seconds",
+            "type": "number"
+          },
+          "peak_rss_bytes": {
+            "title": "Peak Rss Bytes",
+            "type": "integer"
+          },
+          "peak_workspace_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Workspace Bytes"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "peak_rss_bytes",
+          "cpu_seconds",
+          "samples",
+          "peak_workspace_bytes"
+        ],
+        "title": "ResourceSummary",
+        "type": "object"
+      },
+      "RunEvaluation": {
+        "properties": {
+          "config_fingerprint": {
+            "title": "Config Fingerprint",
+            "type": "string"
+          },
+          "head_sequence": {
+            "title": "Head Sequence",
+            "type": "integer"
+          },
+          "market_run_id": {
+            "title": "Market Run Id",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EvaluationResult"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state_fingerprint": {
+            "title": "State Fingerprint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "market_run_id",
+          "config_fingerprint",
+          "head_sequence",
+          "state_fingerprint",
+          "metrics"
+        ],
+        "title": "RunEvaluation",
+        "type": "object"
+      },
+      "RunEventView": {
+        "additionalProperties": false,
+        "description": "One append-only registry event.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sequence",
+          "kind",
+          "at",
+          "detail"
+        ],
+        "title": "RunEventView",
+        "type": "object"
+      },
+      "RunResources": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceSample"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "last_recorded": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "workspace_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Bytes"
+          }
+        },
+        "required": [
+          "run_id",
+          "state",
+          "heartbeat_at",
+          "current",
+          "workspace_bytes",
+          "last_recorded"
+        ],
+        "title": "RunResources",
+        "type": "object"
+      },
+      "RunState": {
+        "enum": [
+          "queued",
+          "running",
+          "paused",
+          "interrupted",
+          "completed",
+          "failed",
+          "cancelled"
+        ],
+        "title": "RunState",
+        "type": "string"
+      },
+      "RunView": {
+        "additionalProperties": false,
+        "description": "Persisted control metadata for one run.",
+        "properties": {
+          "config": {
+            "additionalProperties": true,
+            "title": "Config",
+            "type": "object"
+          },
+          "config_fingerprint": {
+            "title": "Config Fingerprint",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "owner_pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Pid"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "workspace": {
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "request_id",
+          "label",
+          "seed",
+          "state",
+          "config",
+          "config_fingerprint",
+          "workspace",
+          "owner_pid",
+          "created_at",
+          "updated_at",
+          "started_at",
+          "finished_at",
+          "heartbeat_at",
+          "failure_code"
+        ],
+        "title": "RunView",
+        "type": "object"
+      },
+      "TerminalLiquidation": {
+        "properties": {
+          "fee_bps": {
+            "title": "Fee Bps",
+            "type": "integer"
+          },
+          "fees_minor": {
+            "title": "Fees Minor",
+            "type": "integer"
+          },
+          "full_liquidation_equity_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Liquidation Equity Minor"
+          },
+          "full_liquidation_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Liquidation Return"
+          },
+          "fully_executable": {
+            "title": "Fully Executable",
+            "type": "boolean"
+          },
+          "gross_proceeds_minor": {
+            "title": "Gross Proceeds Minor",
+            "type": "integer"
+          },
+          "initial_marked_equity_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Marked Equity Minor"
+          },
+          "logical_tick": {
+            "title": "Logical Tick",
+            "type": "integer"
+          },
+          "marked_inventory_executable_fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marked Inventory Executable Fraction"
+          },
+          "market_revision": {
+            "title": "Market Revision",
+            "type": "integer"
+          },
+          "partial_liquidation_cash_minor": {
+            "title": "Partial Liquidation Cash Minor",
+            "type": "integer"
+          },
+          "participant_id": {
+            "title": "Participant Id",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "string"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/InstrumentLiquidation"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "reserved_cash_minor": {
+            "title": "Reserved Cash Minor",
+            "type": "integer"
+          },
+          "residual_marked_value_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Marked Value Minor"
+          },
+          "settled_cash_minor": {
+            "title": "Settled Cash Minor",
+            "type": "integer"
+          },
+          "terminal_marked_equity_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminal Marked Equity Minor"
+          },
+          "terminal_marked_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminal Marked Return"
+          }
+        },
+        "required": [
+          "policy_version",
+          "participant_id",
+          "logical_tick",
+          "market_revision",
+          "fee_bps",
+          "initial_marked_equity_minor",
+          "terminal_marked_equity_minor",
+          "terminal_marked_return",
+          "settled_cash_minor",
+          "reserved_cash_minor",
+          "gross_proceeds_minor",
+          "fees_minor",
+          "partial_liquidation_cash_minor",
+          "residual_marked_value_minor",
+          "fully_executable",
+          "full_liquidation_equity_minor",
+          "full_liquidation_return",
+          "marked_inventory_executable_fraction",
+          "positions"
+        ],
+        "title": "TerminalLiquidation",
+        "type": "object"
+      },
+      "TerminalRunEvaluation": {
+        "properties": {
+          "config_fingerprint": {
+            "title": "Config Fingerprint",
+            "type": "string"
+          },
+          "head_sequence": {
+            "title": "Head Sequence",
+            "type": "integer"
+          },
+          "market_run_id": {
+            "title": "Market Run Id",
+            "type": "string"
+          },
+          "participants": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TerminalLiquidation"
+            },
+            "title": "Participants",
+            "type": "object"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state_fingerprint": {
+            "title": "State Fingerprint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "market_run_id",
+          "config_fingerprint",
+          "head_sequence",
+          "state_fingerprint",
+          "participants"
+        ],
+        "title": "TerminalRunEvaluation",
+        "type": "object"
+      },
+      "TradedHistoryBar": {
+        "additionalProperties": false,
+        "properties": {
+          "close_ticks": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Ticks"
+          },
+          "day": {
+            "maximum": -1.0,
+            "minimum": -120.0,
+            "title": "Day",
+            "type": "integer"
+          },
+          "high_ticks": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High Ticks"
+          },
+          "low_ticks": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Ticks"
+          },
+          "open_ticks": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Ticks"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trade_count": {
+            "exclusiveMaximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Trade Count",
+            "type": "integer"
+          },
+          "volume": {
+            "exclusiveMaximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Volume",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "symbol",
+          "open_ticks",
+          "high_ticks",
+          "low_ticks",
+          "close_ticks",
+          "volume",
+          "trade_count"
+        ],
+        "title": "TradedHistoryBar",
+        "type": "object"
+      },
+      "TransitionRequest": {
+        "additionalProperties": false,
+        "description": "One guarded lifecycle action.",
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "pause",
+              "resume",
+              "cancel",
+              "complete",
+              "fail"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "TransitionRequest",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "ControlOperator": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "MarketWorld control",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/control/health": {
+      "get": {
+        "operationId": "health_control_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostHealth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostHealth"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Health"
+      }
+    },
+    "/control/runs": {
+      "get": {
+        "operationId": "list_runs_control_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/RunState"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunView"
+                  },
+                  "title": "Response List Runs Control Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "List runs, newest first",
+        "tags": [
+          "control"
+        ]
+      },
+      "post": {
+        "operationId": "create_run_control_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Register a run (idempotent on request_id)",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/audit": {
+      "get": {
+        "operationId": "verify_audit_control_runs_audit_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Verify Audit Control Runs Audit Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Verify the append-only audit chain",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/batches": {
+      "post": {
+        "operationId": "create_batch_control_runs_batches_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Register an independent batch by a private local plan",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/economic": {
+      "post": {
+        "operationId": "create_economic_control_runs_economic_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEconomicRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Register a typed economic experiment without a command string",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/economic-matrix": {
+      "post": {
+        "operationId": "create_economic_matrix_control_runs_economic_matrix_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEconomicMatrixRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Register a bounded group of a committed private economic matrix",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/economic-matrix/evaluate": {
+      "post": {
+        "operationId": "post_economic_matrix_evaluation_control_runs_economic_matrix_evaluate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateEconomicMatrixRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicMatrixEvaluation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Independently aggregate explicit terminal groups",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/summary": {
+      "get": {
+        "operationId": "summarize_control_runs_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Summarize Control Runs Summary Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Run counts per state",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}": {
+      "get": {
+        "operationId": "get_run_control_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read one run",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/actions": {
+      "post": {
+        "operationId": "apply_action_control_runs__run_id__actions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Apply one guarded lifecycle action",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/artifacts": {
+      "get": {
+        "operationId": "read_artifacts_control_runs__run_id__artifacts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Artifacts Control Runs  Run Id  Artifacts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read the recorded artifact manifest",
+        "tags": [
+          "control"
+        ]
+      },
+      "post": {
+        "operationId": "collect_artifacts_control_runs__run_id__artifacts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Collect Artifacts Control Runs  Run Id  Artifacts Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Collect and record the run workspace artifacts",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/artifacts/{name}": {
+      "get": {
+        "operationId": "download_artifact_control_runs__run_id__artifacts__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Download one recorded artifact",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/batch-evaluation": {
+      "get": {
+        "operationId": "read_batch_evaluation_control_runs__run_id__batch_evaluation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchEvaluation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Independently replay terminal batch scores and compare without exposing seeds",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/batch-status": {
+      "get": {
+        "operationId": "read_batch_status_control_runs__run_id__batch_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read registered independent batch progress without exposing seeds",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-evaluation": {
+      "get": {
+        "operationId": "get_economic_evaluation_control_runs__run_id__economic_evaluation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicEvaluationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Independently verify formal economic score",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-market": {
+      "get": {
+        "operationId": "get_economic_market_control_runs__run_id__economic_market_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after_window",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 720,
+              "minimum": 0,
+              "title": "After Window",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveMarketView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read latest complete public market quote cohort",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-matrix-status": {
+      "get": {
+        "operationId": "get_economic_matrix_status_control_runs__run_id__economic_matrix_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicMatrixProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Inspect reported matrix coverage without replaying the live database",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-progress": {
+      "get": {
+        "operationId": "get_economic_progress_control_runs__run_id__economic_progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicProgressView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read sampled actual committed economic progress",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-series": {
+      "get": {
+        "operationId": "get_economic_series_control_runs__run_id__economic_series_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "maxLength": 4,
+              "minLength": 3,
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "basis",
+            "required": true,
+            "schema": {
+              "enum": [
+                "prehistory-traded",
+                "intraday-quotes"
+              ],
+              "title": "Basis",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 720,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 128,
+              "maximum": 128,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicSeriesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read bounded actual public historical bars or intraday quote series",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/economic-session": {
+      "get": {
+        "operationId": "get_economic_session_control_runs__run_id__economic_session_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicSessionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read an active private loopback entrant handoff",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/evaluation": {
+      "get": {
+        "operationId": "evaluation_control_runs__run_id__evaluation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunEvaluation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Replay a completed market and recompute each participant's five metrics",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/events": {
+      "get": {
+        "operationId": "get_events_control_runs__run_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunEventView"
+                  },
+                  "title": "Response Get Events Control Runs  Run Id  Events Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read the run event log",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/resources": {
+      "get": {
+        "operationId": "resources_control_runs__run_id__resources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResources"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Read live worker usage, workspace bytes and last recorded resources",
+        "tags": [
+          "control"
+        ]
+      }
+    },
+    "/control/runs/{run_id}/terminal-liquidation": {
+      "get": {
+        "operationId": "terminal_liquidation_control_runs__run_id__terminal_liquidation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalRunEvaluation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ControlOperator": []
+          }
+        ],
+        "summary": "Replay a completed market and evaluate terminal executable depth",
+        "tags": [
+          "control"
+        ]
+      }
+    }
+  }
+}

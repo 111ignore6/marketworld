@@ -1,0 +1,213 @@
+{
+  "status": "verified_native_component",
+  "native_calls": 1650,
+  "actual_source": {
+    "companies": 20,
+    "background_traders": 100,
+    "decision_windows": 180,
+    "entrant_accepted": 180,
+    "entrant_fills_on_actions": 180,
+    "recovery_verified": true,
+    "database_bytes": 3502080,
+    "wall_seconds": 184.84833899999995,
+    "storage_profile": {
+      "durable_submit_cancel_actions": 58441,
+      "retained_database_bytes": 3502080,
+      "retained_workspace_before_report_bytes": 4045408,
+      "sampled_peak_workspace_bytes": 41881568,
+      "sampled_peak_rss_bytes": 86712320,
+      "sampled_peak_sqlite_sidecar_bytes": 19658112,
+      "sqlite_page_size_bytes": 4096,
+      "sqlite_page_count": 855,
+      "sqlite_freelist_pages": 0,
+      "sqlite_reusable_page_bytes": 0,
+      "sqlite_nonfree_page_bytes": 3502080,
+      "retained_database_bytes_per_submit_cancel_action": 59.925052617169456
+    }
+  },
+  "sealed_prefix": 58902,
+  "head": 58902,
+  "measurements": {
+    "negative_only": {
+      "exact": true,
+      "actual_queries": 4096,
+      "raw": [
+        {
+          "python_reference": {
+            "wall_seconds": 0.2787040000000047,
+            "cpu_seconds": 0.28125
+          },
+          "python_batch": {
+            "wall_seconds": 0.2678024999999593,
+            "cpu_seconds": 0.265625
+          },
+          "rust_batch": {
+            "wall_seconds": 0.05806849999999031,
+            "cpu_seconds": 0.046875
+          }
+        },
+        {
+          "python_batch": {
+            "wall_seconds": 0.269308800000033,
+            "cpu_seconds": 0.265625
+          },
+          "rust_batch": {
+            "wall_seconds": 0.07250499999997828,
+            "cpu_seconds": 0.0625
+          },
+          "python_reference": {
+            "wall_seconds": 0.275706600000035,
+            "cpu_seconds": 0.28125
+          }
+        },
+        {
+          "rust_batch": {
+            "wall_seconds": 0.05861490000000913,
+            "cpu_seconds": 0.0625
+          },
+          "python_reference": {
+            "wall_seconds": 0.2762443000000303,
+            "cpu_seconds": 0.28125
+          },
+          "python_batch": {
+            "wall_seconds": 0.2676695000000109,
+            "cpu_seconds": 0.265625
+          }
+        },
+        {
+          "python_reference": {
+            "wall_seconds": 0.2729762999999821,
+            "cpu_seconds": 0.265625
+          },
+          "python_batch": {
+            "wall_seconds": 0.26503189999999677,
+            "cpu_seconds": 0.265625
+          },
+          "rust_batch": {
+            "wall_seconds": 0.057813800000019455,
+            "cpu_seconds": 0.0625
+          }
+        },
+        {
+          "python_batch": {
+            "wall_seconds": 0.26460789999998724,
+            "cpu_seconds": 0.265625
+          },
+          "rust_batch": {
+            "wall_seconds": 0.058491600000024846,
+            "cpu_seconds": 0.0625
+          },
+          "python_reference": {
+            "wall_seconds": 0.2792785999999978,
+            "cpu_seconds": 0.28125
+          }
+        }
+      ],
+      "median": {
+        "python_reference": {
+          "wall_seconds": 0.2762443000000303,
+          "cpu_seconds": 0.28125
+        },
+        "python_batch": {
+          "wall_seconds": 0.2676695000000109,
+          "cpu_seconds": 0.265625
+        },
+        "rust_batch": {
+          "wall_seconds": 0.058491600000024846,
+          "cpu_seconds": 0.0625
+        }
+      }
+    },
+    "mixed": {
+      "exact": true,
+      "actual_queries": 128,
+      "raw": [
+        {
+          "python_reference": {
+            "wall_seconds": 0.5641621999999984,
+            "cpu_seconds": 0.5625
+          },
+          "python_batch": {
+            "wall_seconds": 0.5622718999999847,
+            "cpu_seconds": 0.5625
+          },
+          "rust_batch": {
+            "wall_seconds": 0.5608419999999796,
+            "cpu_seconds": 0.5625
+          }
+        },
+        {
+          "python_batch": {
+            "wall_seconds": 0.5655153999999811,
+            "cpu_seconds": 0.5625
+          },
+          "rust_batch": {
+            "wall_seconds": 0.5638281000000234,
+            "cpu_seconds": 0.5625
+          },
+          "python_reference": {
+            "wall_seconds": 0.5780111999999917,
+            "cpu_seconds": 0.5625
+          }
+        },
+        {
+          "rust_batch": {
+            "wall_seconds": 0.5638778000000002,
+            "cpu_seconds": 0.5625
+          },
+          "python_reference": {
+            "wall_seconds": 0.5644446000000016,
+            "cpu_seconds": 0.546875
+          },
+          "python_batch": {
+            "wall_seconds": 0.5649704000000497,
+            "cpu_seconds": 0.578125
+          }
+        },
+        {
+          "python_reference": {
+            "wall_seconds": 0.5743999000000031,
+            "cpu_seconds": 0.5625
+          },
+          "python_batch": {
+            "wall_seconds": 0.5621323999999959,
+            "cpu_seconds": 0.5625
+          },
+          "rust_batch": {
+            "wall_seconds": 0.5652261999999837,
+            "cpu_seconds": 0.578125
+          }
+        },
+        {
+          "python_batch": {
+            "wall_seconds": 0.5607167000000004,
+            "cpu_seconds": 0.546875
+          },
+          "rust_batch": {
+            "wall_seconds": 0.5551762000000053,
+            "cpu_seconds": 0.5625
+          },
+          "python_reference": {
+            "wall_seconds": 0.564631200000008,
+            "cpu_seconds": 0.5625
+          }
+        }
+      ],
+      "median": {
+        "python_reference": {
+          "wall_seconds": 0.564631200000008,
+          "cpu_seconds": 0.5625
+        },
+        "python_batch": {
+          "wall_seconds": 0.5622718999999847,
+          "cpu_seconds": 0.5625
+        },
+        "rust_batch": {
+          "wall_seconds": 0.5638281000000234,
+          "cpu_seconds": 0.5625
+        }
+      }
+    }
+  },
+  "source_unchanged": true
+}

@@ -73,6 +73,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/control/runs/economic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register a typed economic experiment without a command string */
+        post: operations["create_economic_control_runs_economic_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/economic-matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register a bounded group of a committed private economic matrix */
+        post: operations["create_economic_matrix_control_runs_economic_matrix_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/economic-matrix/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Independently aggregate explicit terminal groups */
+        post: operations["post_economic_matrix_evaluation_control_runs_economic_matrix_evaluate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/control/runs/summary": {
         parameters: {
             query?: never;
@@ -193,6 +244,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/control/runs/{run_id}/economic-evaluation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Independently verify formal economic score */
+        get: operations["get_economic_evaluation_control_runs__run_id__economic_evaluation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/{run_id}/economic-market": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read latest complete public market quote cohort */
+        get: operations["get_economic_market_control_runs__run_id__economic_market_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/{run_id}/economic-matrix-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect reported matrix coverage without replaying the live database */
+        get: operations["get_economic_matrix_status_control_runs__run_id__economic_matrix_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/{run_id}/economic-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read sampled actual committed economic progress */
+        get: operations["get_economic_progress_control_runs__run_id__economic_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/{run_id}/economic-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read bounded actual public historical bars or intraday quote series */
+        get: operations["get_economic_series_control_runs__run_id__economic_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/{run_id}/economic-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read an active private loopback entrant handoff */
+        get: operations["get_economic_session_control_runs__run_id__economic_session_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/control/runs/{run_id}/evaluation": {
         parameters: {
             query?: never;
@@ -236,6 +389,23 @@ export interface paths {
         };
         /** Read live worker usage, workspace bytes and last recorded resources */
         get: operations["resources_control_runs__run_id__resources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/runs/{run_id}/terminal-liquidation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Replay a completed market and evaluate terminal executable depth */
+        get: operations["terminal_liquidation_control_runs__run_id__terminal_liquidation_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -338,6 +508,29 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** CreateEconomicMatrixRequest */
+        CreateEconomicMatrixRequest: {
+            /** Expected Plan Sha256 */
+            expected_plan_sha256: string;
+            /** Label */
+            label?: string | null;
+            /** Pair Ids */
+            pair_ids: string[];
+            /** Plan Path */
+            plan_path: string;
+            /** Request Id */
+            request_id: string;
+            /** Strategies */
+            strategies: string[];
+        };
+        /** CreateEconomicRequest */
+        CreateEconomicRequest: {
+            /** Label */
+            label?: string | null;
+            /** Request Id */
+            request_id: string;
+            settings: components["schemas"]["EconomicSettings"];
+        };
         /**
          * CreateRunRequest
          * @description One idempotent request to register an experiment run.
@@ -367,6 +560,292 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * EconomicEvaluationView
+         * @description Independent score and worker-recorded diagnostic metadata.
+         */
+        EconomicEvaluationView: {
+            /** Database Sha256 */
+            database_sha256: string;
+            /** Decision Windows */
+            decision_windows?: number | null;
+            /** Evaluation Error */
+            evaluation_error: string | null;
+            /** Formal Tick Offset */
+            formal_tick_offset: number;
+            independent_metrics: components["schemas"]["EvaluationResult"] | null;
+            /** Market Quote Tape Sha256 */
+            market_quote_tape_sha256?: string | null;
+            /** Market Windows */
+            market_windows?: number | null;
+            network_accounting?: components["schemas"]["NetworkAccountingEvaluation"] | null;
+            /** Report Sha256 */
+            report_sha256: string;
+            /** Run Id */
+            run_id: string;
+            /** State Fingerprint */
+            state_fingerprint: string;
+            terminal_liquidation: components["schemas"]["TerminalLiquidation"];
+            /** Worker Reported Storage */
+            worker_reported_storage: {
+                [key: string]: number | null;
+            };
+            /** Worker Reported Timing */
+            worker_reported_timing: {
+                [key: string]: unknown;
+            };
+            /** World Model */
+            world_model?: "economic-network-accounting-v2" | null;
+        };
+        /** EconomicMatrixEvaluation */
+        EconomicMatrixEvaluation: {
+            claimed_counts: components["schemas"]["MatrixStatusCounts"];
+            /** Claimed Trials */
+            claimed_trials: number;
+            /** Contrasts */
+            contrasts: components["schemas"]["MatrixContrastView"][];
+            counts: components["schemas"]["MatrixStatusCounts"];
+            dimensions: components["schemas"]["MatrixDimensions"];
+            /**
+             * History Mode
+             * @enum {string}
+             */
+            history_mode: "reference" | "continuous-v1";
+            /** Matrix Complete */
+            matrix_complete: boolean;
+            /** Operator Group Ids */
+            operator_group_ids: string[];
+            /** Plan Sha256 */
+            plan_sha256: string;
+            /** Planned Trials */
+            planned_trials: number;
+            /** Registered Selected Trials */
+            registered_selected_trials: number;
+            /**
+             * Report Version
+             * @constant
+             */
+            report_version: 1;
+            /** Scope */
+            scope: string;
+            /** Trials */
+            trials: components["schemas"]["MatrixTrialView"][];
+            /** Unadmitted Group Ids */
+            unadmitted_group_ids: string[];
+        };
+        /** EconomicMatrixProgress */
+        EconomicMatrixProgress: {
+            /** Control State */
+            control_state: string;
+            /** Plan Sha256 */
+            plan_sha256: string;
+            /** Planned Trials */
+            planned_trials: number;
+            /** Public Report Present */
+            public_report_present: boolean;
+            /** Run Id */
+            run_id: string;
+            /** Selected Trials */
+            selected_trials: number;
+            /** Trials */
+            trials: {
+                [key: string]: string;
+            }[];
+            /** Worker Reported Counts */
+            worker_reported_counts: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * EconomicProgressView
+         * @description Safe typed operator view; registry lifecycle is always authoritative.
+         */
+        EconomicProgressView: {
+            /** Decisions Completed */
+            decisions_completed?: number | null;
+            /** Decisions Planned */
+            decisions_planned?: number | null;
+            /** Elapsed Ms */
+            elapsed_ms?: number | null;
+            /** History Completed */
+            history_completed?: number | null;
+            /** History Planned */
+            history_planned?: number | null;
+            /** Market Completed */
+            market_completed?: number | null;
+            /** Market Planned */
+            market_planned?: number | null;
+            /** Phase */
+            phase?: ("initializing" | "history" | "preparing" | "waiting_for_entrant" | "market" | "finalizing" | "sealing" | "compacting" | "verifying" | "awaiting_terminal_ack" | "report_written" | "failed") | null;
+            /** Run Id */
+            run_id: string;
+            /** Sample Seq */
+            sample_seq?: number | null;
+            /**
+             * Stale
+             * @default true
+             */
+            stale: boolean;
+            state: components["schemas"]["RunState"];
+        };
+        /** EconomicSeriesView */
+        EconomicSeriesView: {
+            /** Available Points */
+            available_points: number;
+            /** Bars */
+            bars: components["schemas"]["TradedHistoryBar"][];
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "prehistory-traded" | "intraday-quotes";
+            /** Has More */
+            has_more: boolean;
+            /**
+             * History Mode
+             * @enum {string}
+             */
+            history_mode: "reference" | "traded-v1" | "continuous-v1";
+            /** Next Cursor */
+            next_cursor: number;
+            /** Planned Points */
+            planned_points: number;
+            /** Quotes */
+            quotes: components["schemas"]["QuoteSeriesPoint"][];
+            /** Run Id */
+            run_id: string;
+            run_state: components["schemas"]["RunState"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not-ready" | "unsupported" | "available";
+            /** Symbol */
+            symbol: string;
+            /**
+             * Verification
+             * @enum {string}
+             */
+            verification: "unverified" | "report-digest-matched";
+        };
+        /**
+         * EconomicSessionView
+         * @description Scoped authenticated participant handoff; no operator credential.
+         */
+        EconomicSessionView: {
+            /** Entrant Token */
+            entrant_token: string;
+            /**
+             * Protocol
+             * @constant
+             */
+            protocol: "marketworld-economic-window-v1";
+            /** Readiness Timeout Seconds */
+            readiness_timeout_seconds?: number | null;
+            /** Url */
+            url: string;
+        };
+        /**
+         * EconomicSettings
+         * @description No unrestricted command strings or operator artifact paths in this API.
+         */
+        EconomicSettings: {
+            /**
+             * Background Group Traders
+             * @default 64
+             */
+            background_group_traders: number;
+            /** Decision Timeout Seconds */
+            decision_timeout_seconds?: number | null;
+            /**
+             * Entrant
+             * @default cash
+             * @enum {string}
+             */
+            entrant: "cash" | "http";
+            /**
+             * History Mode
+             * @default continuous-v1
+             * @enum {string}
+             */
+            history_mode: "reference" | "traded-v1" | "continuous-v1";
+            /**
+             * Http Ready Timeout Seconds
+             * @default 30
+             */
+            http_ready_timeout_seconds: number;
+            /**
+             * Liquidity Profile
+             * @default notional-v1
+             * @enum {string}
+             */
+            liquidity_profile: "legacy" | "notional-v1";
+            /**
+             * Maker Depth Multiplier
+             * @default 1
+             */
+            maker_depth_multiplier: number;
+            /**
+             * Maker Policy
+             * @default inventory-v1
+             * @enum {string}
+             */
+            maker_policy: "legacy" | "inventory-v1";
+            /**
+             * Max Rss Mib
+             * @default 1024
+             */
+            max_rss_mib: number;
+            /** Max Wall Seconds */
+            max_wall_seconds?: number | null;
+            /**
+             * Max Workspace Mib
+             * @default 1024
+             */
+            max_workspace_mib: number;
+            /**
+             * Profile
+             * @default standard
+             * @enum {string}
+             */
+            profile: "phase4" | "standard" | "pressure" | "extreme";
+            /**
+             * Public Information Http
+             * @default true
+             */
+            public_information_http: boolean;
+            /**
+             * Public Statements Http
+             * @default true
+             */
+            public_statements_http: boolean;
+            /**
+             * Range Codec
+             * @default zstd-9
+             * @enum {string}
+             */
+            range_codec: "zstd-3" | "zstd-5" | "zstd-9" | "zstd-19";
+            /**
+             * Scenario
+             * @default normal
+             * @enum {string}
+             */
+            scenario: "normal" | "speculation" | "supply_crisis" | "information_noise" | "transition";
+            /** Seed */
+            seed: number;
+            /**
+             * Timing Mode
+             * @default fast-forward
+             * @enum {string}
+             */
+            timing_mode: "fast-forward" | "paced-standard" | "paced-accelerated" | "paced-intraday" | "budgeted";
+            /**
+             * World Model
+             * @default economic-world-v1
+             * @enum {string}
+             */
+            world_model: "economic-world-v1" | "economic-network-accounting-v2";
+        };
         /** EntrantCoverage */
         EntrantCoverage: {
             /** Entrant Id */
@@ -394,6 +873,11 @@ export interface components {
             scored_trials: number;
             /** Unscored Completed Trials */
             unscored_completed_trials: number;
+        };
+        /** EvaluateEconomicMatrixRequest */
+        EvaluateEconomicMatrixRequest: {
+            /** Run Ids */
+            run_ids: string[];
         };
         /** EvaluationResult */
         EvaluationResult: {
@@ -442,6 +926,273 @@ export interface components {
              */
             scheduler: "manual" | "running" | "failed" | "stopped";
         };
+        /** InstrumentLiquidation */
+        InstrumentLiquidation: {
+            /** Executable Quantity */
+            executable_quantity: number;
+            /** Executed Mark Shortfall Minor */
+            executed_mark_shortfall_minor: number | null;
+            /** Fees Minor */
+            fees_minor: number;
+            /** Filled Bid Orders */
+            filled_bid_orders: number;
+            /** Gross Proceeds Minor */
+            gross_proceeds_minor: number;
+            /** Held Quantity */
+            held_quantity: number;
+            /** Instrument Id */
+            instrument_id: string;
+            /** Lot Size */
+            lot_size: number;
+            /** Mark Price Ticks */
+            mark_price_ticks: number | null;
+            /** Mark Source */
+            mark_source: string | null;
+            /** Mark Tick */
+            mark_tick: number | null;
+            /** Marked Value Minor */
+            marked_value_minor: number | null;
+            /** Net Proceeds Minor */
+            net_proceeds_minor: number;
+            /** Reserved Sell Quantity */
+            reserved_sell_quantity: number;
+            /** Residual Marked Value Minor */
+            residual_marked_value_minor: number | null;
+            /** Residual Quantity */
+            residual_quantity: number;
+            /** Trading Halted */
+            trading_halted: boolean;
+        };
+        /**
+         * LiveMarketView
+         * @description Bounded last public cohort, not a substitute for independent evaluation.
+         */
+        LiveMarketView: {
+            /** Decision Windows */
+            decision_windows: number;
+            /** Latest Window */
+            latest_window: number;
+            /** Market Period Seconds */
+            market_period_seconds: number;
+            /** Market Windows */
+            market_windows: number;
+            /** Run Id */
+            run_id: string;
+            /** Run State */
+            run_state: string;
+            snapshot: components["schemas"]["LiveMarketWindow"] | null;
+            /** Verified Completed Artifact */
+            verified_completed_artifact: boolean;
+        };
+        /** LiveMarketWindow */
+        LiveMarketWindow: {
+            /** Logical Tick */
+            logical_tick: number;
+            /** Market Revision */
+            market_revision: number;
+            /** Market Window */
+            market_window: number;
+            /** Quotes */
+            quotes: components["schemas"]["LiveQuote"][];
+        };
+        /**
+         * LiveQuote
+         * @description Public instrument state only; reject additional or private fields.
+         */
+        LiveQuote: {
+            /** Best Ask */
+            best_ask: number[] | null;
+            /** Best Bid */
+            best_bid: number[] | null;
+            /** Cumulative Turnover Minor */
+            cumulative_turnover_minor: number;
+            /** Cumulative Volume */
+            cumulative_volume: number;
+            /** Halt Reason */
+            halt_reason: string | null;
+            /** High Price Ticks */
+            high_price_ticks: number | null;
+            /** Instrument Id */
+            instrument_id: string;
+            /** Last Price Ticks */
+            last_price_ticks: number | null;
+            /** Last Trade Tick */
+            last_trade_tick: number | null;
+            /** Low Price Ticks */
+            low_price_ticks: number | null;
+            /** Name */
+            name: string;
+            /** Open Price Ticks */
+            open_price_ticks: number | null;
+            /** Revision */
+            revision: number;
+            /** Trading Halted */
+            trading_halted: boolean;
+        };
+        /** MatrixContrastMetric */
+        MatrixContrastMetric: {
+            cross_seed_summary: components["schemas"]["MatrixSampleSummary"] | null;
+            /** Defined Pairs */
+            defined_pairs: number;
+            /** Undefined Or Missing Pairs */
+            undefined_or_missing_pairs: number;
+        };
+        /** MatrixContrastView */
+        MatrixContrastView: {
+            /** Expected Pairs */
+            expected_pairs: number;
+            /** Matched Scored Pairs */
+            matched_scored_pairs: number;
+            /** Metrics */
+            metrics: {
+                [key: string]: components["schemas"]["MatrixContrastMetric"];
+            };
+            /** Pair Coverage Complete */
+            pair_coverage_complete: boolean;
+            /** Pairs */
+            pairs: components["schemas"]["MatrixPairView"][];
+            /** Reference */
+            reference: string;
+            /** Scenario */
+            scenario: string;
+            /** Strategy */
+            strategy: string;
+        };
+        /** MatrixDimensionGroup */
+        MatrixDimensionGroup: {
+            /** Metrics */
+            metrics: {
+                [key: string]: components["schemas"]["MatrixDimensionMetric"];
+            };
+            /** Planned */
+            planned: number;
+            /** Scenario */
+            scenario: string;
+            /** Strategy */
+            strategy: string;
+        };
+        /** MatrixDimensionMetric */
+        MatrixDimensionMetric: {
+            /** Defined Count */
+            defined_count: number;
+            /** Missing Or Undefined Count */
+            missing_or_undefined_count: number;
+            sample_summary: components["schemas"]["MatrixSampleSummary"] | null;
+            /** Single Observation */
+            single_observation: number | null;
+        };
+        /** MatrixDimensions */
+        MatrixDimensions: {
+            /** Cross Scenario Robustness */
+            cross_scenario_robustness: components["schemas"]["MatrixRobustness"][];
+            /** Economic Return */
+            economic_return: components["schemas"]["MatrixDimensionGroup"][];
+            /** Independent Metrics Not Composite */
+            independent_metrics_not_composite: boolean;
+            /** Liquidity */
+            liquidity: components["schemas"]["MatrixDimensionGroup"][];
+            /** Operational Reliability */
+            operational_reliability: components["schemas"]["MatrixReliability"][];
+            /** Risk */
+            risk: components["schemas"]["MatrixDimensionGroup"][];
+            /**
+             * Version
+             * @constant
+             */
+            version: "economic-dimensions-v1";
+        };
+        /** MatrixPairView */
+        MatrixPairView: {
+            /** Pair Id */
+            pair_id: string;
+            /** Strategy Minus Reference */
+            strategy_minus_reference: {
+                [key: string]: number | null;
+            };
+        };
+        /** MatrixReliability */
+        MatrixReliability: {
+            all_planned_status_counts: components["schemas"]["MatrixStatusCounts"];
+            /** Claimed */
+            claimed: number;
+            claimed_status_counts: components["schemas"]["MatrixStatusCounts"];
+            /** Planned */
+            planned: number;
+            /** Scenario */
+            scenario: string;
+            /** Scored Fraction Of Claimed */
+            scored_fraction_of_claimed: number | null;
+            /** Scored Fraction Of Planned */
+            scored_fraction_of_planned: number | null;
+            /** Strategy */
+            strategy: string;
+        };
+        /** MatrixRobustness */
+        MatrixRobustness: {
+            /** Complete All Scenarios */
+            complete_all_scenarios: boolean;
+            /** Mean Of Scenario Median Deltas */
+            mean_of_scenario_median_deltas: number | null;
+            /** Positive Scenario Fraction */
+            positive_scenario_fraction: number | null;
+            /** Reference */
+            reference: string;
+            /** Scenarios */
+            scenarios: components["schemas"]["MatrixRobustnessScenario"][];
+            /** Strategy */
+            strategy: string;
+            /** Worst Scenario Median Delta */
+            worst_scenario_median_delta: number | null;
+        };
+        /** MatrixRobustnessScenario */
+        MatrixRobustnessScenario: {
+            /** Complete Coverage */
+            complete_coverage: boolean;
+            /** Defined Pairs */
+            defined_pairs: number;
+            /** Expected Pairs */
+            expected_pairs: number;
+            /** Median Book Return Delta */
+            median_book_return_delta: number | null;
+            /** Scenario */
+            scenario: string;
+        };
+        /** MatrixSampleSummary */
+        MatrixSampleSummary: {
+            /** Max */
+            max: number;
+            /** Mean */
+            mean: number;
+            /** Median */
+            median: number;
+            /** Min */
+            min: number;
+            /** Sample Sd */
+            sample_sd: number;
+        };
+        /** MatrixStatusCounts */
+        MatrixStatusCounts: {
+            /** Failed */
+            failed: number;
+            /** Invalid Evidence */
+            invalid_evidence: number;
+            /** Missing */
+            missing: number;
+            /** Scored */
+            scored: number;
+            /** Unscored */
+            unscored: number;
+        };
+        /** MatrixTrialView */
+        MatrixTrialView: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scored" | "unscored" | "failed" | "missing" | "invalid_evidence";
+            /** Trial Id */
+            trial_id: string;
+        };
         /** MetricRank */
         MetricRank: {
             /** Entrant Id */
@@ -468,6 +1219,43 @@ export interface components {
             /** Sample Stddev */
             sample_stddev: number | null;
         };
+        /**
+         * NetworkAccountingEvaluation
+         * @description Recomputed aggregate only, never raw firm rows, seed, or credentials.
+         */
+        NetworkAccountingEvaluation: {
+            /** Closing External Cash Minor */
+            closing_external_cash_minor: number;
+            /** Days */
+            days: number;
+            /** Final Consumed Units */
+            final_consumed_units: number;
+            /** Final Money Minor */
+            final_money_minor: number;
+            /** Final Paid Minor */
+            final_paid_minor: number;
+            /** Firms */
+            firms: number;
+            /**
+             * Independent Recovery Verified
+             * @constant
+             */
+            independent_recovery_verified: true;
+            /** Initial Money Minor */
+            initial_money_minor: number;
+            /** Intercompany Paid Minor */
+            intercompany_paid_minor: number;
+            /** Internal Shipped Units */
+            internal_shipped_units: number;
+            /** Ledger Sha256 */
+            ledger_sha256: string;
+            /** Opening External Cash Minor */
+            opening_external_cash_minor: number;
+            /** Produced Units */
+            produced_units: number;
+            /** Service Paid Minor */
+            service_paid_minor: number;
+        };
         /** PairedComparison */
         PairedComparison: {
             /** Entrant A */
@@ -488,6 +1276,14 @@ export interface components {
             wins_a: number;
             /** Wins B */
             wins_b: number;
+        };
+        /** QuoteSeriesPoint */
+        QuoteSeriesPoint: {
+            /** Logical Tick */
+            logical_tick: number;
+            /** Market Window */
+            market_window: number;
+            quote: components["schemas"]["LiveQuote"];
         };
         /**
          * ResourceSample
@@ -606,6 +1402,83 @@ export interface components {
             updated_at: string;
             /** Workspace */
             workspace: string;
+        };
+        /** TerminalLiquidation */
+        TerminalLiquidation: {
+            /** Fee Bps */
+            fee_bps: number;
+            /** Fees Minor */
+            fees_minor: number;
+            /** Full Liquidation Equity Minor */
+            full_liquidation_equity_minor: number | null;
+            /** Full Liquidation Return */
+            full_liquidation_return: number | null;
+            /** Fully Executable */
+            fully_executable: boolean;
+            /** Gross Proceeds Minor */
+            gross_proceeds_minor: number;
+            /** Initial Marked Equity Minor */
+            initial_marked_equity_minor: number | null;
+            /** Logical Tick */
+            logical_tick: number;
+            /** Marked Inventory Executable Fraction */
+            marked_inventory_executable_fraction: number | null;
+            /** Market Revision */
+            market_revision: number;
+            /** Partial Liquidation Cash Minor */
+            partial_liquidation_cash_minor: number;
+            /** Participant Id */
+            participant_id: string;
+            /** Policy Version */
+            policy_version: string;
+            /** Positions */
+            positions: components["schemas"]["InstrumentLiquidation"][];
+            /** Reserved Cash Minor */
+            reserved_cash_minor: number;
+            /** Residual Marked Value Minor */
+            residual_marked_value_minor: number | null;
+            /** Settled Cash Minor */
+            settled_cash_minor: number;
+            /** Terminal Marked Equity Minor */
+            terminal_marked_equity_minor: number | null;
+            /** Terminal Marked Return */
+            terminal_marked_return: number | null;
+        };
+        /** TerminalRunEvaluation */
+        TerminalRunEvaluation: {
+            /** Config Fingerprint */
+            config_fingerprint: string;
+            /** Head Sequence */
+            head_sequence: number;
+            /** Market Run Id */
+            market_run_id: string;
+            /** Participants */
+            participants: {
+                [key: string]: components["schemas"]["TerminalLiquidation"];
+            };
+            /** Run Id */
+            run_id: string;
+            /** State Fingerprint */
+            state_fingerprint: string;
+        };
+        /** TradedHistoryBar */
+        TradedHistoryBar: {
+            /** Close Ticks */
+            close_ticks: number | null;
+            /** Day */
+            day: number;
+            /** High Ticks */
+            high_ticks: number | null;
+            /** Low Ticks */
+            low_ticks: number | null;
+            /** Open Ticks */
+            open_ticks: number | null;
+            /** Symbol */
+            symbol: string;
+            /** Trade Count */
+            trade_count: number;
+            /** Volume */
+            volume: number;
         };
         /**
          * TransitionRequest
@@ -778,6 +1651,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_economic_control_runs_economic_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEconomicRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_economic_matrix_control_runs_economic_matrix_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEconomicMatrixRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_economic_matrix_evaluation_control_runs_economic_matrix_evaluate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluateEconomicMatrixRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EconomicMatrixEvaluation"];
                 };
             };
             /** @description Validation Error */
@@ -1037,6 +2009,199 @@ export interface operations {
             };
         };
     };
+    get_economic_evaluation_control_runs__run_id__economic_evaluation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EconomicEvaluationView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_economic_market_control_runs__run_id__economic_market_get: {
+        parameters: {
+            query?: {
+                after_window?: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveMarketView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_economic_matrix_status_control_runs__run_id__economic_matrix_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EconomicMatrixProgress"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_economic_progress_control_runs__run_id__economic_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EconomicProgressView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_economic_series_control_runs__run_id__economic_series_get: {
+        parameters: {
+            query: {
+                symbol: string;
+                basis: "prehistory-traded" | "intraday-quotes";
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EconomicSeriesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_economic_session_control_runs__run_id__economic_session_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EconomicSessionView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     evaluation_control_runs__run_id__evaluation_get: {
         parameters: {
             query?: never;
@@ -1117,6 +2282,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunResources"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    terminal_liquidation_control_runs__run_id__terminal_liquidation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalRunEvaluation"];
                 };
             };
             /** @description Validation Error */

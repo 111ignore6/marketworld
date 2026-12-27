@@ -35,7 +35,34 @@ from marketworld.control.batches import (
     evaluate_batch,
     register_batch,
 )
-from marketworld.control.evaluation import EvaluationUnavailable, RunEvaluation, evaluate_run
+from marketworld.control.economic_matrix import (
+    ECONOMIC_MATRIX_KIND,
+    EconomicMatrixEvaluation,
+    EconomicMatrixProgress,
+    economic_matrix_progress,
+    evaluate_economic_matrix,
+    register_economic_matrix,
+)
+from marketworld.control.economic_progress import EconomicProgressView, economic_progress
+from marketworld.control.economic_series import EconomicSeriesView, SeriesBasis, economic_series
+from marketworld.control.economics import (
+    ECONOMIC_KIND,
+    EconomicEvaluationView,
+    EconomicSessionView,
+    EconomicSettings,
+    LiveMarketView,
+    economic_market,
+    economic_session,
+    evaluate_economic,
+    register_economic,
+)
+from marketworld.control.evaluation import (
+    EvaluationUnavailable,
+    RunEvaluation,
+    TerminalRunEvaluation,
+    evaluate_run,
+    evaluate_terminal_run,
+)
 from marketworld.control.registry import (
     ACTIONS,
     AuditChainBroken,
@@ -88,6 +115,28 @@ class CreateBatchRequest(BaseModel):
     request_id: str = Field(min_length=1, max_length=128)
     plan_path: str = Field(min_length=1, max_length=4096)
     label: str | None = Field(default=None, max_length=200)
+
+
+class CreateEconomicRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    request_id: str = Field(min_length=1, max_length=128)
+    label: str | None = Field(default=None, max_length=200)
+    settings: EconomicSettings
+
+
+class CreateEconomicMatrixRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    request_id: str = Field(min_length=1, max_length=128)
+    label: str | None = Field(default=None, max_length=200)
+    plan_path: str = Field(min_length=1, max_length=4096)
+    expected_plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    pair_ids: list[str] = Field(min_length=1, max_length=14)
+    strategies: list[str] = Field(min_length=1, max_length=7)
+
+
+class EvaluateEconomicMatrixRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    run_ids: list[str] = Field(min_length=1, max_length=160)
 
 
 class TransitionRequest(BaseModel):
@@ -249,6 +298,129 @@ def build_control_router(
             response.status_code = status.HTTP_200_OK
         return RunView.from_record(record)
 
+    @router.post(
+        "/economic", response_model=RunView, status_code=status.HTTP_201_CREATED,
+        summary="Register a typed economic experiment without a command string",
+    )
+    def create_economic(payload: CreateEconomicRequest, response: Response) -> RunView:
+        already_known = registry.get_by_request(payload.request_id) is not None
+        try:
+            record = register_economic(
+                registry, request_id=payload.request_id, label=payload.label,
+                settings=payload.settings,
+            )
+        except ControlError as exc:
+            raise _translate(exc) from exc
+        if already_known:
+            response.status_code = status.HTTP_200_OK
+        return RunView.from_record(record)
+
+    @router.post(
+        "/economic-matrix", response_model=RunView, status_code=status.HTTP_201_CREATED,
+        summary="Register a bounded group of a committed private economic matrix",
+    )
+    def create_economic_matrix(
+        payload: CreateEconomicMatrixRequest, response: Response,
+    ) -> RunView:
+        already_known = registry.get_by_request(payload.request_id) is not None
+        try:
+            record = register_economic_matrix(
+                registry, request_id=payload.request_id, label=payload.label,
+                plan_path=Path(payload.plan_path),
+                expected_plan_sha256=payload.expected_plan_sha256,
+                pair_ids=payload.pair_ids, strategies=payload.strategies,
+            )
+        except ControlError as exc:
+            raise _translate(exc) from exc
+        if already_known:
+            response.status_code = status.HTTP_200_OK
+        return RunView.from_record(record)
+
+    @router.get(
+        "/{run_id}/economic-matrix-status", response_model=EconomicMatrixProgress,
+        summary="Inspect reported matrix coverage without replaying the live database",
+    )
+    def get_economic_matrix_status(run_id: str) -> EconomicMatrixProgress:
+        try:
+            return economic_matrix_progress(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.post(
+        "/economic-matrix/evaluate", response_model=EconomicMatrixEvaluation,
+        summary="Independently aggregate explicit terminal groups",
+    )
+    def post_economic_matrix_evaluation(payload: EvaluateEconomicMatrixRequest) -> dict[str, Any]:
+        try:
+            return evaluate_economic_matrix(registry, payload.run_ids)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/economic-session", response_model=EconomicSessionView,
+        response_model_exclude_unset=True,
+        summary="Read an active private loopback entrant handoff",
+    )
+    def get_economic_session(run_id: str, response: Response) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return economic_session(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/economic-market", response_model=LiveMarketView,
+        summary="Read latest complete public market quote cohort",
+    )
+    def get_economic_market(
+        run_id: str, response: Response,
+        after_window: Annotated[int, Query(ge=0, le=720)] = 0,
+    ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return economic_market(registry, run_id, after_window)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/economic-progress", response_model=EconomicProgressView,
+        summary="Read sampled actual committed economic progress",
+    )
+    def get_economic_progress(run_id: str, response: Response) -> EconomicProgressView:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return economic_progress(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/economic-series", response_model=EconomicSeriesView,
+        summary="Read bounded actual public historical bars or intraday quote series",
+    )
+    def get_economic_series(
+        run_id: str, response: Response,
+        symbol: Annotated[str, Query(min_length=3, max_length=4)],
+        basis: SeriesBasis,
+        after: Annotated[int, Query(ge=0, le=720)] = 0,
+        limit: Annotated[int, Query(ge=1, le=128)] = 128,
+    ) -> EconomicSeriesView:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return economic_series(registry, run_id, symbol, basis, after, limit)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
+    @router.get(
+        "/{run_id}/economic-evaluation", response_model=EconomicEvaluationView,
+        response_model_exclude_unset=True,
+        summary="Independently verify formal economic score",
+    )
+    def get_economic_evaluation(run_id: str) -> dict[str, Any]:
+        try:
+            return evaluate_economic(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
     @router.get("", response_model=list[RunView], summary="List runs, newest first")
     def list_runs(
         state: Annotated[list[RunState] | None, Query()] = None,
@@ -336,6 +508,16 @@ def build_control_router(
         except ControlError as exc:
             raise _translate(exc) from exc
 
+    @router.get(
+        "/{run_id}/terminal-liquidation", response_model=TerminalRunEvaluation,
+        summary="Replay a completed market and evaluate terminal executable depth",
+    )
+    def terminal_liquidation(run_id: str) -> TerminalRunEvaluation:
+        try:
+            return evaluate_terminal_run(registry, run_id)
+        except ControlError as exc:
+            raise _translate(exc) from exc
+
     @router.post(
         "/{run_id}/artifacts",
         response_model=dict[str, Any],
@@ -390,6 +572,12 @@ def build_control_router(
         if payload.action not in ACTIONS:
             raise HTTPException(status_code=400, detail=f"unknown action: {payload.action}")
         try:
+            current = registry.get(run_id)
+            if (
+                current.config.get("kind") in {ECONOMIC_KIND, ECONOMIC_MATRIX_KIND}
+                and payload.action != "cancel"
+            ):
+                raise UnknownTransition("typed economic workers can only be cancelled by operators")
             record = registry.transition(run_id, payload.action, request_id=payload.request_id)
         except ControlError as exc:
             raise _translate(exc) from exc
@@ -461,5 +649,41 @@ def control_app(
         return HostHealth(
             scheduler=scheduler, active_runs=len(supervisor.active_run_ids) if supervisor else 0,
         )
+
+    terminal_root = Path(__file__).resolve().parent / "terminal"
+    terminal_assets = {
+        "index.html": "text/html",
+        "terminal.css": "text/css",
+        "terminal.js": "text/javascript",
+    }
+    terminal_headers = {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": (
+            "default-src 'none'; script-src 'self'; style-src 'self'; "
+            "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
+            "frame-ancestors 'none'; form-action 'self'"
+        ),
+    }
+
+    def terminal_file(name: str) -> FileResponse:
+        # This UI contains no credentials or run data. Only the fixed built-in
+        # assets are public; every actual operator request remains bearer-guarded.
+        if name not in terminal_assets:
+            raise HTTPException(status_code=404, detail="terminal asset not found")
+        path = terminal_root / name
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="terminal asset not installed")
+        return FileResponse(path, media_type=terminal_assets[name], headers=terminal_headers)
+
+    @app.get("/terminal", include_in_schema=False)
+    @app.get("/terminal/", include_in_schema=False)
+    def terminal() -> FileResponse:
+        return terminal_file("index.html")
+
+    @app.get("/terminal/{asset}", include_in_schema=False)
+    def terminal_asset(asset: str) -> FileResponse:
+        return terminal_file(asset)
 
     return app

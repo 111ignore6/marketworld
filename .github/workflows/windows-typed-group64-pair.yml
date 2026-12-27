@@ -1,0 +1,36 @@
+name: Windows typed economic default group pair
+on:
+  push:
+    branches: ["experiment/windows-typed-group64-pair"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-pair:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact typed economic source
+        run: python -m pip install ".[storage-next,dev]" "zstandard==0.26.0"
+      - name: Verify historical/new default request identities
+        run: python -m pytest -q tests/test_control_economic.py -k "not dispatch_and_replay_actual_worker"
+      - name: Attempt both strict actual 12/50 typed continuous arms
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Source mismatch' }
+          $output = Join-Path $env:RUNNER_TEMP 'mw-g64'
+          python tools/typed_group64_pair.py --output $output
+          if ($LASTEXITCODE) { throw 'Actual typed pair incomplete or parity/count proof failed; inspect both arms' }
+      - name: Retain both arms' public aggregate including incomplete evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-typed-group64-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/mw-g64/public-evidence.json
+          if-no-files-found: error
+          retention-days: 7

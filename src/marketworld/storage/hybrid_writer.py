@@ -501,6 +501,12 @@ class _HybridWriteStore(_HybridReadStore):
         with self.snapshot():
             yield from super().iter_timeline(run_id, batch_size, include_trades, after_sequence)
 
+    def iter_checkpoint_history_markers(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[dict[str, object]]:
+        with self.snapshot():
+            yield from super().iter_checkpoint_history_markers(run_id, through_sequence)
+
     def timeline_record(
         self, run_id: str, sequence: int, include_trades: bool = True,
     ) -> dict[str, object] | None:
@@ -610,7 +616,8 @@ def open_hybrid_manager(
 
     The checkpoint_layout option selects only the format used for new
     checkpoints. Existing checkpoint blobs remain self-describing and readable
-    regardless of the selected writer layout.
+    regardless of the selected writer layout. The opt-in equity-history layout
+    cannot be mixed with other checkpoint layouts within a run.
     Caller must exclude ALL other writers including offline seal/sync and raw
     SQLite tools. The lock prevents other cooperative sessions only.
     """

@@ -252,4 +252,9 @@ def test_runtime_contract_and_missing_server_token(
     assert code == 0
     route = schema["paths"]["/control/runs/{run_id}/evaluation"]["get"]
     assert route["security"] == [{"ControlOperator": []}]
+    liquidation = schema["paths"]["/control/runs/{run_id}/terminal-liquidation"]["get"]
+    assert liquidation["security"] == [{"ControlOperator": []}]
+    assert "full_liquidation_equity_minor" in schema["components"]["schemas"][
+        "TerminalLiquidation"
+    ]["properties"]
     assert "request_id" in schema["components"]["schemas"]["TransitionRequest"]["properties"]

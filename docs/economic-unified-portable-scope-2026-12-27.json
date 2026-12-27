@@ -1,0 +1,79 @@
+{
+  "source_commit": "e3625e1ebb2e37d5f9298e71c8cca557e8745730",
+  "run_id": 52116983914,
+  "scope_artifact_id": 17978988168,
+  "scope_outer_sha256": "2043b1bc379985abef25816123ce5b9877fc6f639d6d531479a217beae39e046",
+  "package_artifact_id": 17978838642,
+  "package_outer_sha256": "597bc22391b56132f536b5670f7986cff71e64181352c15de786f2a2c6ae3b8a",
+  "package_sha256": "77ae55259e79039ed8fe08ea7b47ca291a1990aa40fda12afefa7720ed9a4b13",
+  "package_bytes": 20890206,
+  "verified_exact_source_files": 224,
+  "reports": {
+    "MarketWorld economic acceptance": {
+      "status": "passed",
+      "world_model": null,
+      "actions": 36467,
+      "fills": 179,
+      "database_bytes": 2232320,
+      "independent_recovery": true,
+      "claimed_counts": null,
+      "private_ledger_tamper_rejected": null
+    },
+    "MarketWorld economic control acceptance": {
+      "status": "passed",
+      "world_model": null,
+      "actions": 31545,
+      "fills": 303,
+      "database_bytes": 1953792,
+      "independent_recovery": true,
+      "claimed_counts": null,
+      "private_ledger_tamper_rejected": null
+    },
+    "MarketWorld history acceptance": {
+      "status": "passed",
+      "world_model": null,
+      "actions": 58892,
+      "fills": 448,
+      "database_bytes": 3530752,
+      "independent_recovery": true,
+      "claimed_counts": null,
+      "private_ledger_tamper_rejected": null
+    },
+    "MarketWorld matrix acceptance": {
+      "status": "passed",
+      "world_model": null,
+      "actions": null,
+      "fills": null,
+      "database_bytes": null,
+      "independent_recovery": null,
+      "claimed_counts": {
+        "scored": 2,
+        "unscored": 0,
+        "failed": 0,
+        "missing": 0,
+        "invalid_evidence": 0
+      },
+      "private_ledger_tamper_rejected": null
+    },
+    "MarketWorld network acceptance": {
+      "status": "passed",
+      "world_model": "economic-network-accounting-v2",
+      "actions": 58725,
+      "fills": 180,
+      "database_bytes": 3514368,
+      "independent_recovery": true,
+      "claimed_counts": null,
+      "private_ledger_tamper_rejected": null
+    },
+    "MarketWorld network control acceptance": {
+      "status": "passed",
+      "world_model": "economic-network-accounting-v2",
+      "actions": 31729,
+      "fills": 282,
+      "database_bytes": 1974272,
+      "independent_recovery": true,
+      "claimed_counts": null,
+      "private_ledger_tamper_rejected": true
+    }
+  }
+}

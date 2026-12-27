@@ -45,6 +45,81 @@ fn compact_hex(bytes: &[u8], uppercase: bool) -> String {
     value
 }
 
+// Exactly Python's _hex_identifier eligibility. A 128-digit string has
+// sixty-four packed bytes; digit-only identifiers select lowercase.
+fn hex_identifier(value: &str) -> Option<(u8, [u8; 64])> {
+    let input = value.as_bytes();
+    if input.len() != 128 {
+        return None;
+    }
+    let mut lower = false;
+    let mut upper = false;
+    let mut raw = [0u8; 64];
+    for (i, &byte) in input.iter().enumerate() {
+        let nibble = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => {
+                lower = true;
+                byte - b'a' + 10
+            }
+            b'A'..=b'F' => {
+                upper = true;
+                byte - b'A' + 10
+            }
+            _ => return None,
+        };
+        if i % 2 == 0 {
+            raw[i / 2] = nibble << 4;
+        } else {
+            raw[i / 2] |= nibble;
+        }
+    }
+    let case = match (lower, upper) {
+        (true, true) => 3,
+        (false, true) => 2,
+        _ => 1,
+    };
+    Some((case, raw))
+}
+
+fn compact_hex_column(values: &[Value]) -> PyResult<Option<Vec<u8>>> {
+    let mut cases = Vec::with_capacity(values.len());
+    let mut payload = Vec::new();
+    let (mut lower, mut upper) = (false, false);
+    for value in values {
+        match value {
+            Value::Null => cases.push(0u128),
+            Value::Text(text) => match hex_identifier(text) {
+                Some((case @ (1 | 2), raw)) => {
+                    cases.push(u128::from(case));
+                    payload.extend_from_slice(&raw);
+                    lower |= case == 1;
+                    upper |= case == 2;
+                }
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        }
+    }
+    if payload.is_empty() {
+        return Ok(None);
+    }
+    let mut out = Vec::new();
+    if lower && upper {
+        out.push(6);
+        out.extend(pack(cases, 2)?);
+    } else {
+        out.push(if lower { 4 } else { 5 });
+        let presence = cases
+            .into_iter()
+            .map(|case| if case != 0 { 1u128 } else { 0u128 })
+            .collect();
+        out.extend(pack(presence, 1)?);
+    }
+    out.extend(payload);
+    Ok(Some(out))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Value {
     Null,
@@ -88,7 +163,18 @@ impl Value {
         }
     }
 
-    fn append(&self, out: &mut Vec<u8>) {
+    fn encoded_size(&self, compact: bool) -> usize {
+        if compact {
+            if let Self::Text(text) = self {
+                if matches!(hex_identifier(text), Some((1 | 2, _))) {
+                    return 65;
+                }
+            }
+        }
+        self.wire_size()
+    }
+
+    fn append(&self, out: &mut Vec<u8>, compact: bool) {
         match self {
             Self::Null => out.push(0),
             Self::Int(v) => {
@@ -96,6 +182,13 @@ impl Value {
                 out.extend_from_slice(&v.to_be_bytes());
             }
             Self::Text(s) => {
+                if compact {
+                    if let Some((case @ (1 | 2), raw)) = hex_identifier(s) {
+                        out.push(3 + case);
+                        out.extend_from_slice(&raw);
+                        return;
+                    }
+                }
                 out.push(2);
                 out.extend_from_slice(&(s.len() as u32).to_be_bytes());
                 out.extend_from_slice(s.as_bytes());
@@ -133,18 +226,25 @@ fn zigzag(n: i128) -> u128 {
     }
 }
 
-fn encode_column(values: &[Value]) -> PyResult<Vec<u8>> {
+fn encode_column(values: &[Value], compact: bool) -> PyResult<Vec<u8>> {
+    if compact {
+        if let Some(encoded) = compact_hex_column(values)? {
+            // Python intentionally prioritizes the homogeneous compact
+            // representation, even when a dictionary would be smaller.
+            return Ok(encoded);
+        }
+    }
     let mut dictionary: HashMap<&Value, usize> = HashMap::new();
     let mut symbols = Vec::new();
     let mut ids = Vec::with_capacity(values.len());
     let mut plain = 1usize;
     let mut dictionary_bytes = 0usize;
     for value in values {
-        plain += value.wire_size();
+        plain += value.encoded_size(compact);
         let next = symbols.len();
         let id = *dictionary.entry(value).or_insert_with(|| {
             symbols.push(value);
-            dictionary_bytes += value.wire_size();
+            dictionary_bytes += value.encoded_size(compact);
             next
         });
         ids.push(id as u128);
@@ -195,14 +295,14 @@ fn encode_column(values: &[Value]) -> PyResult<Vec<u8>> {
     match best.1 {
         0 => {
             for value in values {
-                value.append(&mut out);
+                value.append(&mut out, compact);
             }
         }
         1 => {
             out.extend_from_slice(&(symbols.len() as u32).to_be_bytes());
             out.push(width as u8);
             for value in symbols {
-                value.append(&mut out);
+                value.append(&mut out, compact);
             }
             out.extend(pack(ids, width)?);
         }
@@ -385,11 +485,12 @@ fn decode_column(
     Ok(output)
 }
 
-#[pyfunction]
+#[pyfunction(signature = (rows, columns, compact_hex_identifiers=false))]
 pub fn encode_columns<'py>(
     py: Python<'py>,
     rows: &Bound<'py, PyAny>,
     columns: usize,
+    compact_hex_identifiers: bool,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let n = rows.len()?;
     shape(n, columns)?;
@@ -414,7 +515,7 @@ pub fn encode_columns<'py>(
     let out = py.allow_threads(move || -> PyResult<Vec<u8>> {
         let mut out = Vec::new();
         for column in values {
-            let encoded = encode_column(&column)?;
+            let encoded = encode_column(&column, compact_hex_identifiers)?;
             out.extend_from_slice(&(encoded.len() as u32).to_be_bytes());
             out.extend(encoded);
         }

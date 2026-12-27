@@ -1,0 +1,2986 @@
+{
+  "version": "economic-network-v1",
+  "chain_healthy": [
+    {
+      "day": 0,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": -1,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": -1,
+          "quantity": 0,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": -1,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 0,
+          "price_minor_per_unit": 3,
+          "paid_minor": 0
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 0,
+          "price_minor_per_unit": 2,
+          "paid_minor": 0
+        }
+      ],
+      "arrivals": [],
+      "shipments": [],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 0,
+            "input_units": 40,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 0,
+            "input_units": 36,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 0,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 4
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 40,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 36
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 0,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 0,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 0,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 0,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 1,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 0,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 0,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 0,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 0,
+          "price_minor_per_unit": 3,
+          "paid_minor": 0
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [],
+      "shipments": [
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 1,
+          "arrival_day": 2,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 92,
+            "input_units": 0,
+            "output_units": 0
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 0,
+            "input_units": 36,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 8,
+            "input_units": 32,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 4,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 36,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 32
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 8,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 1,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 1,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 1,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 2,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 1,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 1,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 1,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 0,
+          "price_minor_per_unit": 3,
+          "paid_minor": 0
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 1,
+          "arrival_day": 2,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 2,
+          "arrival_day": 3,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 92,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 84,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 8,
+            "input_units": 32,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 16,
+            "input_units": 28,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 0,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 4
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 32,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 28
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 8,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 2,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 2,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 2,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 3,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 2,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 2,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 2,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 3,
+          "paid_minor": 12
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 2,
+          "arrival_day": 3,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 3,
+          "arrival_day": 4,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 3,
+          "arrival_day": 4,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 84,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 12,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 88,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 16,
+            "input_units": 28,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 24,
+            "input_units": 24,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 12,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 88,
+            "input_units": 0,
+            "output_units": 0
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 4,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 8
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 28,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 24
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 20,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 3,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 3,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 3,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 4,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 3,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 3,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 3,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 3,
+          "paid_minor": 12
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 3,
+          "arrival_day": 4,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 3,
+          "arrival_day": 4,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 4,
+          "arrival_day": 5,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 4,
+          "arrival_day": 5,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 88,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 12,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 92,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 24,
+            "input_units": 24,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 32,
+            "input_units": 20,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 88,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 12,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 76,
+            "input_units": 0,
+            "output_units": 4
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 4
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 24,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 20
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 20,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 4,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 4,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 4,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 5,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 4,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 4,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 4,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 3,
+          "paid_minor": 12
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 4,
+          "arrival_day": 5,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 4,
+          "arrival_day": 5,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 5,
+          "arrival_day": 6,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 5,
+          "arrival_day": 6,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 92,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 12,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 96,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 32,
+            "input_units": 20,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 40,
+            "input_units": 16,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 76,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 12,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 64,
+            "input_units": 0,
+            "output_units": 8
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 4,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 8
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 20,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 16
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 20,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 6,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 3,
+          "paid_minor": 12
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 5,
+          "arrival_day": 6,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 5,
+          "arrival_day": 6,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 6,
+          "arrival_day": 7,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 6,
+          "arrival_day": 7,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 96,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 12,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 40,
+            "input_units": 16,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 48,
+            "input_units": 12,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 64,
+            "input_units": 0,
+            "output_units": 8
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 12,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 52,
+            "input_units": 0,
+            "output_units": 12
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 12
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 16,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 12
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 20,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 7,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 3,
+          "paid_minor": 12
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 6,
+          "arrival_day": 7,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 6,
+          "arrival_day": 7,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 7,
+          "arrival_day": 8,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 7,
+          "arrival_day": 8,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 12,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 104,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 48,
+            "input_units": 12,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 56,
+            "input_units": 8,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 52,
+            "input_units": 0,
+            "output_units": 12
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 12,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 40,
+            "input_units": 0,
+            "output_units": 16
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 12,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 16
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 12,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 8
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 20,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 7,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 7,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 7,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ]
+    }
+  ],
+  "chain_outage": [
+    {
+      "day": 0,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": -1,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": -1,
+          "quantity": 0,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": -1,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 0,
+          "price_minor_per_unit": 3,
+          "paid_minor": 0
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 0,
+          "price_minor_per_unit": 2,
+          "paid_minor": 0
+        }
+      ],
+      "arrivals": [],
+      "shipments": [],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 0,
+            "input_units": 40,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 0,
+            "input_units": 40,
+            "output_units": 0
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 40,
+          "consumed_raw_units": 0,
+          "closing_raw_units": 40
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 0,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 0,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 0,
+          "quantity": 0,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 0,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 1,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 0,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 0,
+          "quantity": 0,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 0,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 0,
+          "price_minor_per_unit": 3,
+          "paid_minor": 0
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 0,
+          "price_minor_per_unit": 2,
+          "paid_minor": 0
+        }
+      ],
+      "arrivals": [],
+      "shipments": [],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 0,
+            "input_units": 40,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 0,
+            "input_units": 36,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 0,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 4
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 40,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 36
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 0,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 1,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 1,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 1,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 2,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 1,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 1,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 1,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 0,
+          "price_minor_per_unit": 3,
+          "paid_minor": 0
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [],
+      "shipments": [
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 2,
+          "arrival_day": 3,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 92,
+            "input_units": 0,
+            "output_units": 0
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 0,
+            "input_units": 36,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 8,
+            "input_units": 32,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 4,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 36,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 32
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 8,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 2,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 2,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 2,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 3,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 2,
+          "quantity": 0,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 2,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 2,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 0,
+          "price_minor_per_unit": 3,
+          "paid_minor": 0
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 2,
+          "arrival_day": 3,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 3,
+          "arrival_day": 4,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 92,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 84,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 8,
+            "input_units": 32,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 16,
+            "input_units": 28,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 0,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 4
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 32,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 28
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 8,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 3,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 3,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 3,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 4,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 3,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 3,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 3,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 3,
+          "paid_minor": 12
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 3,
+          "arrival_day": 4,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 4,
+          "arrival_day": 5,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 4,
+          "arrival_day": 5,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 84,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 12,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 88,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 16,
+            "input_units": 28,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 24,
+            "input_units": 24,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 0,
+          "produced_output_units": 0,
+          "shipped_units": 0,
+          "input_payment_minor": 12,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 88,
+            "input_units": 0,
+            "output_units": 0
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 4,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 8
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 0,
+          "consumed_units": 0,
+          "closing_units": 0
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 28,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 24
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 20,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 4,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 4,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 4,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 5,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 4,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 4,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 4,
+          "quantity": 0,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 3,
+          "paid_minor": 12
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 4,
+          "arrival_day": 5,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 4,
+          "arrival_day": 5,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 5,
+          "arrival_day": 6,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 5,
+          "arrival_day": 6,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 88,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 12,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 92,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 24,
+            "input_units": 24,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 32,
+            "input_units": 20,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 88,
+            "input_units": 0,
+            "output_units": 0
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 12,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 76,
+            "input_units": 0,
+            "output_units": 4
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 0,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 4
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 24,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 20
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 20,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 6,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 5,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 3,
+          "paid_minor": 12
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 5,
+          "arrival_day": 6,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 5,
+          "arrival_day": 6,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 6,
+          "arrival_day": 7,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 6,
+          "arrival_day": 7,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 92,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 12,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 96,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 32,
+            "input_units": 20,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 40,
+            "input_units": 16,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 76,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 12,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 64,
+            "input_units": 0,
+            "output_units": 8
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 4,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 8
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 20,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 16
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 20,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ]
+    },
+    {
+      "day": 7,
+      "opening_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 6,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ],
+      "allocations": [
+        {
+          "buyer": "TECH",
+          "supplier": "INDUSTRIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 3,
+          "paid_minor": 12
+        },
+        {
+          "buyer": "INDUSTRIAL",
+          "supplier": "MATERIAL",
+          "requested_units": 4,
+          "affordable_units": 4,
+          "allocated_units": 4,
+          "price_minor_per_unit": 2,
+          "paid_minor": 8
+        }
+      ],
+      "arrivals": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 6,
+          "arrival_day": 7,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 6,
+          "arrival_day": 7,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "shipments": [
+        {
+          "supplier": "INDUSTRIAL",
+          "buyer": "TECH",
+          "traded_day": 7,
+          "arrival_day": 8,
+          "quantity": 4,
+          "paid_minor": 12
+        },
+        {
+          "supplier": "MATERIAL",
+          "buyer": "INDUSTRIAL",
+          "traded_day": 7,
+          "arrival_day": 8,
+          "quantity": 4,
+          "paid_minor": 8
+        }
+      ],
+      "flows": [
+        {
+          "symbol": "INDUSTRIAL",
+          "opening": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 96,
+            "input_units": 0,
+            "output_units": 4
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 8,
+          "supply_receipts_minor": 12,
+          "closing": {
+            "symbol": "INDUSTRIAL",
+            "cash_minor": 100,
+            "input_units": 0,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "MATERIAL",
+          "opening": {
+            "symbol": "MATERIAL",
+            "cash_minor": 40,
+            "input_units": 16,
+            "output_units": 4
+          },
+          "delivered_units": 0,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 4,
+          "input_payment_minor": 0,
+          "supply_receipts_minor": 8,
+          "closing": {
+            "symbol": "MATERIAL",
+            "cash_minor": 48,
+            "input_units": 12,
+            "output_units": 4
+          }
+        },
+        {
+          "symbol": "TECH",
+          "opening": {
+            "symbol": "TECH",
+            "cash_minor": 64,
+            "input_units": 0,
+            "output_units": 8
+          },
+          "delivered_units": 4,
+          "consumed_input_units": 4,
+          "produced_output_units": 4,
+          "shipped_units": 0,
+          "input_payment_minor": 12,
+          "supply_receipts_minor": 0,
+          "closing": {
+            "symbol": "TECH",
+            "cash_minor": 52,
+            "input_units": 0,
+            "output_units": 12
+          }
+        }
+      ],
+      "commodity_balances": [
+        {
+          "supplier": "INDUSTRIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "MATERIAL",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 4,
+          "closing_units": 8
+        },
+        {
+          "supplier": "TECH",
+          "opening_units": 8,
+          "produced_units": 4,
+          "consumed_units": 0,
+          "closing_units": 12
+        }
+      ],
+      "primary_reserves": [
+        {
+          "firm": "MATERIAL",
+          "opening_raw_units": 16,
+          "consumed_raw_units": 4,
+          "closing_raw_units": 12
+        }
+      ],
+      "opening_cash_minor": 200,
+      "transferred_cash_minor": 20,
+      "closing_cash_minor": 200,
+      "closing_offers": [
+        {
+          "supplier": "INDUSTRIAL",
+          "published_day": 7,
+          "quantity": 4,
+          "price_minor_per_unit": 3
+        },
+        {
+          "supplier": "MATERIAL",
+          "published_day": 7,
+          "quantity": 4,
+          "price_minor_per_unit": 2
+        },
+        {
+          "supplier": "TECH",
+          "published_day": 7,
+          "quantity": 4,
+          "price_minor_per_unit": 4
+        }
+      ]
+    }
+  ],
+  "large": {
+    "firms": 100,
+    "days": 180,
+    "opening_cash_minor": 10000,
+    "final_cash_minor": 10000,
+    "positive_shipments": 4100,
+    "units_shipped": 12060,
+    "payments_minor": 12060,
+    "ledger_sha256": "dbfcdf66a96bcfd7e07fdf7af4d10789873f2396c4baa7265c049f2299ca1ca5",
+    "wall_seconds_including_json": 0.708390452000458
+  }
+}

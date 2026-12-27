@@ -90,7 +90,8 @@ class Exchange:
         # that keeps its own (the compact one keeps an id table) is given None so
         # it does not mirror every id into a second structure; cross-book duplicate
         # detection goes through _order_id_seen instead.
-        shared_seen = self._seen_order_ids if book_factory is OrderBook else None
+        self._shared_order_history = book_factory is OrderBook
+        shared_seen = self._seen_order_ids if self._shared_order_history else None
         self._books = {
             instrument_id: book_factory(instrument_id, shared_seen)
             for instrument_id in identifiers
@@ -212,6 +213,10 @@ class Exchange:
         the books costs one lookup per instrument.
         """
         # Closed pre-checkpoint IDs have no instrument in the durable format.
+        if self._shared_order_history:
+            # Every reference OrderBook uses exactly this set (also after
+            # restore). An absent lookup needs no per-instrument recheck.
+            return order_id in self._seen_order_ids
         return order_id in self._seen_order_ids or any(
             book.has_seen(order_id) for book in self._books.values()
         )
@@ -235,6 +240,8 @@ class Exchange:
 
     def _sorted_seen_ids(self) -> list[str]:
         """Read the shared registry once or merge disjoint per-book histories."""
+        if self._shared_order_history:
+            return sorted(self._seen_order_ids)
         books = tuple(self._books.values())
         if all(book.seen_ids() is self._seen_order_ids for book in books):
             return sorted(self._seen_order_ids)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
@@ -11,7 +12,13 @@ from pathlib import Path
 import pytest
 
 from marketworld.control.registry import RunRecord, RunRegistry, RunState
-from marketworld.control.resources import ResourceTracker, sample_process, sample_tree
+from marketworld.control.resources import (
+    ResourceLimits,
+    ResourceTracker,
+    sample_process,
+    sample_tree,
+    workspace_size,
+)
 from marketworld.control.worker import Supervisor, WorkerSpec
 
 SLEEPING_CHILD = "import time; time.sleep(1.5)"
@@ -114,3 +121,93 @@ def test_the_supervisor_records_resources_for_a_completed_run(registry: RunRegis
     assert detail["samples"] >= 1
     assert detail["cpu_seconds"] >= 0
     assert [event.kind for event in events][-2:] == ["resources", "transition:complete"]
+
+
+def test_queued_temp_directory_removal_does_not_fail_supervisor(
+    registry: RunRegistry, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = registry.create(request_id="resource-temp-race", config={"script": "pass"})
+    workspace = Path(record.workspace)
+    transient = workspace / ".mw-seal-fixture"
+    transient.mkdir()
+    (workspace / "retained").write_bytes(b"abc")
+    real_scan = os.scandir
+    removed = False
+
+    def remove_before_descent(path):
+        nonlocal removed
+        if path == transient and not removed:
+            # Parent scandir already queued a real directory; emulate the
+            # worker exiting its TemporaryDirectory before child scandir.
+            transient.rmdir()
+            removed = True
+        return real_scan(path)
+
+    monkeypatch.setattr(os, "scandir", remove_before_descent)
+    supervisor = Supervisor(
+        registry,
+        spec_for=lambda record: WorkerSpec(
+            command=(sys.executable, "-c", "pass"),
+            limits=ResourceLimits(workspace_bytes=1024**2),
+        ),
+    )
+    try:
+        assert supervisor.run_until_idle(max_seconds=12)
+    finally:
+        supervisor.shutdown()
+    assert removed
+    assert registry.get(record.run_id).state is RunState.COMPLETED
+    resource = registry.latest_resources(record.run_id)
+    assert resource is not None
+    assert resource[1]["peak_workspace_bytes"] == 3
+    assert workspace_size(workspace) == 3
+
+
+def test_workspace_scan_missing_root_is_not_an_empty_workspace(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        workspace_size(tmp_path / "missing")
+
+
+@pytest.mark.parametrize("child", [False, True])
+def test_workspace_scan_permission_failure_propagates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, child: bool,
+) -> None:
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    inaccessible = nested if child else tmp_path
+    real_scan = os.scandir
+
+    def inaccessible_scan(path):
+        if path == inaccessible:
+            raise PermissionError("fixture permission failure")
+        return real_scan(path)
+
+    monkeypatch.setattr(os, "scandir", inaccessible_scan)
+    with pytest.raises(PermissionError):
+        workspace_size(tmp_path)
+
+
+def test_workspace_scan_excludes_static_links(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / "outside").write_bytes(bytes(8192))
+    (workspace / "inside").write_bytes(b"abc")
+    link = workspace / "linked"
+    if sys.platform == "win32":
+        # Junctions do not require Developer Mode or symlink privilege.
+        subprocess.run(
+            ["cmd", "/d", "/c", "mklink", "/J", str(link), str(external)],
+            check=True, capture_output=True,
+        )
+        assert link.is_junction()
+    else:
+        link.symlink_to(external, target_is_directory=True)
+    try:
+        assert workspace_size(workspace) == 3
+    finally:
+        if sys.platform == "win32":
+            link.rmdir()
+        else:
+            link.unlink()

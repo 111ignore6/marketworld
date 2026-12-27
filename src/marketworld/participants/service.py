@@ -2,7 +2,9 @@
 
 import json
 import logging
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from json.encoder import encode_basestring_ascii
@@ -19,6 +21,7 @@ from marketworld.market.models import Order, Side, Trade
 from marketworld.runs.checkpoint import (
     DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
     DEFAULT_CHECKPOINT_LAYOUT,
+    EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
     SUPPORTED_CHECKPOINT_COMPRESSIONS,
     SUPPORTED_CHECKPOINT_LAYOUTS,
     CheckpointError,
@@ -27,11 +30,22 @@ from marketworld.runs.checkpoint import (
     checkpoint_compression_for_layout,
     decode_checkpoint,
     encode_checkpoint,
+    export_run_state,
     restore_run_state,
 )
+from marketworld.runs.equity_history_lab import (
+    EquityPrefix,
+    append_rows,
+    create_delta,
+    decode_delta,
+    expected_ticks,
+    verify_live_delta,
+)
+from marketworld.runs.equity_history_lab import canonical as canonical_equity_history
 from marketworld.runs.experiment import (
     EQUITY_SAMPLING_POLICY,
     AdvanceResult,
+    EquitySample,
     ExperimentConfig,
     ExperimentRun,
     RunStatus,
@@ -53,11 +67,31 @@ from marketworld.storage.wire_schema import TRADES
 
 logger = logging.getLogger(__name__)
 
+_EXPERIMENTAL_REGISTRATION_PROJECTION: ContextVar[bool] = ContextVar(
+    "experimental_checkpoint_registration_projection", default=False,
+)
+
+
+@contextmanager
+def experimental_checkpoint_registration_projection() -> Iterator[None]:
+    """Explicit experiment; no change to ordinary recovery or durable evidence."""
+    token = _EXPERIMENTAL_REGISTRATION_PROJECTION.set(True)
+    try:
+        yield
+    finally:
+        _EXPERIMENTAL_REGISTRATION_PROJECTION.reset(token)
+
 
 class _CheckpointJournalTradeRowStore(Protocol):
     def iter_checkpoint_journal_trade_rows(
         self, run_id: str, through_sequence: int,
     ) -> Iterator[Row]: ...
+
+
+class _CheckpointHistoryMarkerStore(Protocol):
+    def iter_checkpoint_history_markers(
+        self, run_id: str, through_sequence: int,
+    ) -> Iterator[dict[str, object]]: ...
 
 
 def _canonical_json_scalar(value: object) -> str | None:
@@ -238,6 +272,7 @@ class RunManager:
         self._heads: dict[str, int] = {}
         self._checkpoint_sequences: dict[str, int | None] = {}
         self._checkpoint_errors: dict[str, str] = {}
+        self._equity_prefixes: dict[str, EquityPrefix] = {}
         self._lock = RLock()
         if self._store is not None and recover:
             with profile_stage("state_replay") as sample:
@@ -460,31 +495,67 @@ class RunManager:
                 raise StorageError(f"missing timeline head for checkpoint: {run_id}")
             base_hash = cast(bytes, base_record["event_hash"]).hex()
             check_checkpoint_capacity(run)
-            envelope = {
-                "format": "marketworld-run-checkpoint-v1",
-                "base_sequence": base_sequence,
-                "base_hash": base_hash,
-                "run_state": run.export_state(include_journal=False),
-            }
             compression = (
                 checkpoint_compression()
                 if self._checkpoint_layout == DEFAULT_CHECKPOINT_LAYOUT
                 else checkpoint_compression_for_layout(self._checkpoint_layout)
             )
+            externalized = compression == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+            previous_prefix = self._equity_prefixes.get(run_id)
+            if (
+                (previous_prefix is not None and not externalized)
+                or (previous_prefix is None and externalized
+                    and self._checkpoint_sequences.get(run_id) is not None)
+            ):
+                raise CheckpointError("equity checkpoint layout cannot change within a run")
+            delta = None
+            next_prefix = None
+            if externalized:
+                if (run.status is RunStatus.CREATED
+                        or run.config.equity_sample_interval_ticks is None):
+                    raise CheckpointError("external equity checkpoints require started sampling")
+                with run._lock:
+                    delta, next_prefix = create_delta(
+                        run._equity_samples, previous_prefix or EquityPrefix(),
+                        tuple(sorted(run._participant_ids)),
+                        run.config.equity_sample_interval_ticks,
+                        base_sequence, base_hash,
+                    )
+                    if not run._participant_ids or next_prefix.ticks != expected_ticks(
+                        run.current_tick, run.config.equity_sample_interval_ticks,
+                        run.status is RunStatus.COMPLETED,
+                    ):
+                        raise CheckpointError("external equity checkpoint sample coverage differs")
+                    state = export_run_state(
+                        run, include_journal=False, equity_history_prefix=next_prefix.record(),
+                    )
+            else:
+                state = run.export_state(include_journal=False)
+            envelope: dict[str, object] = {
+                "format": "marketworld-run-checkpoint-equity-v1" if externalized
+                else "marketworld-run-checkpoint-v1",
+                "base_sequence": base_sequence,
+                "base_hash": base_hash,
+                "run_state": state,
+            }
             state_blob = encode_checkpoint(envelope, compression)
             try:
-                sequence = self._store.record_checkpoint(
-                    run_id,
-                    run.current_tick,
-                    run.status.value,
-                    compression,
-                    state_blob,
-                    expected_head=base_sequence,
-                )
+                if delta is None:
+                    sequence = self._store.record_checkpoint(
+                        run_id, run.current_tick, run.status.value, compression,
+                        state_blob, expected_head=base_sequence,
+                    )
+                else:
+                    sequence = self._store.record_checkpoint(
+                        run_id, run.current_tick, run.status.value, compression,
+                        state_blob, expected_head=base_sequence, equity_history=delta,
+                    )
             except Exception as exc:
                 self._quarantine(run, exc)
                 raise StorageError("failed to persist run checkpoint") from exc
             self._heads[run_id] = sequence
+            if next_prefix is not None:
+                self._equity_prefixes[run_id] = next_prefix
             self._checkpoint_sequences[run_id] = sequence
             self._checkpoint_errors.pop(run_id, None)
             return sequence
@@ -543,6 +614,13 @@ class RunManager:
             # raises StorageError and quarantines the run in checkpoint_run.
             message = f"{type(exc).__name__}: {exc}"
             self._checkpoint_errors[run_id] = message
+            if (
+                self._checkpoint_layout == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+                or run_id in self._equity_prefixes
+            ):
+                raise StorageError(
+                    "external equity checkpoint failed; committed advance retained",
+                ) from exc
             logger.warning(
                 "automatic checkpoint deferred",
                 extra={
@@ -733,6 +811,30 @@ class RunManager:
                 current_tick=run.current_tick,
                 market_revision=run.market_revision,
             )
+
+    def _own_live_order_pairs(
+        self, run_id: str, candidates: Sequence[tuple[ParticipantPrincipal, str]],
+    ) -> tuple[tuple[ParticipantPrincipal, str], ...]:
+        """Bounded internal background lookup, preserving candidate order.
+
+        Each exact private lookup retains the observation-scope and owner
+        checks. One committed-head check per bounded read replaces repeated
+        checks per slot; no speculative cache or existence guess is returned.
+        """
+        if len(candidates) > 192:
+            raise ValueError("background lookup exceeds group bounds")
+        with self._lock:
+            run = self._run_for(run_id)
+            self._check_fresh(run)
+            found = []
+            for principal, order_id in candidates:
+                self._require_scope(principal, self.OBSERVATION_SCOPE)
+                if principal.run_id != run_id:
+                    raise AuthorizationError("background lookup run mismatch")
+                if run.own_order(principal.participant_id, order_id) is not None:
+                    found.append((principal, order_id))
+            self._check_fresh(run)
+            return tuple(found)
 
     def fills(
         self, principal: ParticipantPrincipal, sequence: int = 1,
@@ -990,9 +1092,32 @@ class RunManager:
             raise CheckpointError("checkpoint journal fee rate is invalid")
         entry_sequence = 0
 
-        for participant_id in self._store.iter_participant_registration_ids(
-            run_id, through_sequence
-        ):
+        def registration_ids() -> Iterator[str]:
+            assert self._store is not None
+            source = self._store.iter_participant_registration_ids(run_id, through_sequence)
+            if not _EXPERIMENTAL_REGISTRATION_PROJECTION.get():
+                yield from source
+                return
+            # Valid registrations are unique and immutable; the complete prefix
+            # visitor (after journal restoration) still checks every registration,
+            # all genesis assets and exact roster at start. Stop this *projection*
+            # only once every known participant has been observed in actual rows.
+            # No skip of full hash/locator/semantic verification is authorized.
+            remaining = set(participant_records)
+            try:
+                for participant_id in source:
+                    if participant_id not in remaining:
+                        raise CheckpointError("unexpected or duplicate journal registration")
+                    remaining.remove(participant_id)
+                    yield participant_id
+                    if not remaining:
+                        return
+            finally:
+                close = getattr(source, "close", None)
+                if callable(close):
+                    close()
+
+        for participant_id in registration_ids():
             participant = participant_records.get(participant_id)
             if participant is None:
                 raise CheckpointError(
@@ -1111,6 +1236,48 @@ class RunManager:
                 trade_postings,
             )
 
+    def _load_equity_checkpoint_history(
+        self, run_id: str, config: ExperimentConfig, roster: tuple[str, ...], sequence: int,
+    ) -> tuple[dict[str, list[EquitySample]], EquityPrefix]:
+        assert self._store is not None
+        prefix = EquityPrefix()
+        samples: dict[str, list[EquitySample]] = {}
+        last = None
+        selective = getattr(self._store, "iter_checkpoint_history_markers", None)
+        if callable(selective):
+            source = cast(_CheckpointHistoryMarkerStore, self._store)
+            events = source.iter_checkpoint_history_markers(run_id, sequence)
+        else:
+            events = self._store.iter_timeline(run_id, include_trades=False)
+        for event_raw in events:
+            event = cast(dict[str, Any], event_raw)
+            if event["sequence"] > sequence:
+                break
+            if event["event_type"] != "checkpoint_created":
+                continue
+            payload = event["payload"]
+            if payload.get("compression") != EQUITY_HISTORY_CHECKPOINT_COMPRESSION:
+                raise CheckpointError("mixed equity checkpoint layouts")
+            previous = bytes(event["previous_hash"]).hex()
+            if (payload.get("base_hash") != previous
+                    or payload.get("base_sequence") != event["sequence"] - 1):
+                raise CheckpointError("external equity marker anchor differs")
+            rows, updated = decode_delta(
+                payload.get("equity_history"), prefix, roster,
+                config.equity_sample_interval_ticks, event["sequence"] - 1, previous,
+            )
+            if updated.ticks != expected_ticks(
+                event["tick"], config.equity_sample_interval_ticks,
+                payload.get("run_status") == RunStatus.COMPLETED.value,
+            ):
+                raise CheckpointError("external equity marker sample coverage differs")
+            append_rows(samples, rows, roster, config.equity_sample_interval_ticks, prefix)
+            prefix = updated
+            last = event["sequence"]
+        if last != sequence:
+            raise CheckpointError("external equity checkpoint marker missing")
+        return samples, prefix
+
     def _restore_checkpoint_candidate(
         self,
         run_id: str,
@@ -1159,6 +1326,9 @@ class RunManager:
                 "state_hash": state_hash.hex(),
                 "state_size_bytes": len(blob),
             }
+            externalized_equity = compression == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+            if externalized_equity:
+                expected_payload["equity_history"] = marker_payload.get("equity_history")
             if (
                 marker["event_type"] != "checkpoint_created"
                 or marker["tick"] != tick
@@ -1173,7 +1343,8 @@ class RunManager:
 
             envelope = decode_checkpoint(blob, compression)
             if (
-                envelope.get("format") != "marketworld-run-checkpoint-v1"
+                envelope.get("format") != ("marketworld-run-checkpoint-equity-v1"
+                    if externalized_equity else "marketworld-run-checkpoint-v1")
                 or envelope.get("base_sequence") != base_sequence
                 or envelope.get("base_hash") != base_hash
             ):
@@ -1195,7 +1366,9 @@ class RunManager:
                 if externalized_marker is not None:
                     if (
                         externalized_marker is not True
-                        or compression != "lab-reservation-history-v1"
+                        or compression not in (
+                            "lab-reservation-history-v1", EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
+                        )
                     ):
                         return None
                     externalized_seen_order_ids = True
@@ -1205,6 +1378,16 @@ class RunManager:
             journal_source = self._checkpoint_journal_source(
                 run_id, base_sequence, participant_records, config.fee_bps
             )
+            equity_source = None
+            equity_prefix = None
+            if externalized_equity:
+                equity_source, equity_prefix = self._load_equity_checkpoint_history(
+                    run_id, config, tuple(sorted(participant_records)), sequence,
+                )
+                if canonical_equity_history(run_state.get("equity_history_prefix")) != (
+                    canonical_equity_history(equity_prefix.record())
+                ):
+                    return None
             run = restore_run_state(
                 ExperimentRun,
                 config,
@@ -1212,6 +1395,7 @@ class RunManager:
                 self._scenario_registry,
                 consume_state=True,
                 journal_source=journal_source,
+                equity_source=equity_source,
             )
             if (
                 run.current_tick != tick
@@ -1370,6 +1554,12 @@ class RunManager:
                                 return False
                             reconstructed_seen_order_ids.add(order_id)
                 elif event_type == "checkpoint_created":
+                    if (
+                        (payload.get("compression") == EQUITY_HISTORY_CHECKPOINT_COMPRESSION)
+                        != externalized_equity
+                        or ("equity_history" in payload) != externalized_equity
+                    ):
+                        return False
                     previous_hash = event["previous_hash"]
                     expected_previous = (
                         "" if previous_hash is None else bytes(previous_hash).hex()
@@ -1437,6 +1627,8 @@ class RunManager:
                 exchange = run._market._exchange
                 if not exchange._restore_id_history(reconstructed_seen_order_ids):
                     return None
+            if equity_prefix is not None:
+                self._equity_prefixes[run_id] = equity_prefix
             return run, sequence, registered, principals
         except StorageError:
             if verify_chain and chain_verified[0]:
@@ -1501,6 +1693,7 @@ class RunManager:
                 has_run_created_event = True
                 self._principals_by_digest.update(principals)
 
+            has_checkpoint_marker = replay_after > 0
             for event_raw in self._store.iter_timeline(
                 run_id, include_trades=True, after_sequence=replay_after
             ):
@@ -1578,6 +1771,26 @@ class RunManager:
                     if event["response"] != {"status": run.status.value}:
                         raise StorageError(f"resume evidence mismatch for {run_id}")
                 elif event_type == "checkpoint_created":
+                    externalized = (
+                        payload.get("compression") == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+                    )
+                    prefix = self._equity_prefixes.get(run_id)
+                    if (
+                        ("equity_history" in payload) != externalized
+                        or (has_checkpoint_marker and externalized != (prefix is not None))
+                    ):
+                        raise StorageError("mixed equity checkpoint layouts")
+                    if externalized:
+                        try:
+                            self._equity_prefixes[run_id] = verify_live_delta(
+                                payload["equity_history"], run._equity_samples,
+                                prefix or EquityPrefix(), tuple(sorted(run._participant_ids)),
+                                config.equity_sample_interval_ticks, int(event["sequence"]) - 1,
+                                bytes(event["previous_hash"]).hex(),
+                            )
+                        except CheckpointError as exc:
+                            raise StorageError("external equity timeline evidence differs") from exc
+                    has_checkpoint_marker = True
                     previous_hash = event["previous_hash"]
                     expected_previous = (
                         "" if previous_hash is None else bytes(previous_hash).hex()

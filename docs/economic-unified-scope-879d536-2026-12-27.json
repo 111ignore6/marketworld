@@ -1,0 +1,181 @@
+{
+  "source_commit": "879d5362e5e54b0a62b894a90c2a84c499b4e2ce",
+  "scope_run_id": 52123059170,
+  "scope_artifact_id": 17980789248,
+  "scope_outer_sha256": "37c0da470836eead730addac1a3e80923e347d16426d4287c1ad2a0ef5566000",
+  "package_artifact_id": 17981856187,
+  "package_outer_sha256": "e57a5633a155b171474304b89bffa405566f3a9c530d8837f0e749737263d83e",
+  "package_sha256": "898efce4bd000f2a52258bde6ff4dfc345f050264e35d60a81a0bef453dc04f0",
+  "package_bytes": 20913053,
+  "verified_exact_source_files": 226,
+  "native_run_id": 52123059026,
+  "native_package_artifact_id": 17981447044,
+  "native_package_outer_sha256": "1b408b39fcd6799ccb008c6f03c38026409036df2e6ce290802296961bd0abb4",
+  "native_package_sha256": "a249c930019baed0bd13e2fd7f291827e44630c3984ee6cf03551f21b1563271",
+  "native_package_bytes": 21228878,
+  "native_wheel_sha256": "16802b5d434e5cf2a1fb2675ac9b37fec520871d000b12ed6bd4a5ef0435cfd4",
+  "native_extension_sha256": "2f92be73647e6e4803f04f2b85c689d69404b7933aa06da33ad0d8c0ca2ac522",
+  "scoped_reports": {
+    "MarketWorld economic acceptance": {
+      "status": "passed",
+      "actions": 36467,
+      "wall_seconds": 23.7242253,
+      "recovery_verified": true
+    },
+    "MarketWorld economic control acceptance": {
+      "status": "passed",
+      "actions": 31545,
+      "wall_seconds": 26.99424160000001,
+      "recovery_verified": true
+    },
+    "MarketWorld history acceptance": {
+      "status": "passed",
+      "actions": 58892,
+      "wall_seconds": 46.0134917,
+      "recovery_verified": true
+    },
+    "MarketWorld matrix acceptance": {
+      "status": "passed",
+      "actions": null,
+      "wall_seconds": null,
+      "recovery_verified": null
+    },
+    "MarketWorld network acceptance": {
+      "status": "passed",
+      "actions": 58725,
+      "wall_seconds": 37.830352000000005,
+      "recovery_verified": true
+    },
+    "MarketWorld network control acceptance": {
+      "status": "passed",
+      "actions": 31729,
+      "wall_seconds": 27.644419500000026,
+      "recovery_verified": true
+    },
+    "MarketWorld quickstart acceptance": {
+      "status": "passed",
+      "actions": 58441,
+      "wall_seconds": 36.512983399999996,
+      "recovery_verified": true
+    }
+  },
+  "native_reports": {
+    "v1": {
+      "status": "verified_native_portable",
+      "acceptance_checks": {
+        "native_runtime": true,
+        "actual_compact_codec": true,
+        "continuous_market": true,
+        "external_participant": true,
+        "recovered": true,
+        "durable_actions": true,
+        "resource_limits": true,
+        "sealed_native_blocks": true,
+        "fresh_python_replay": true,
+        "legacy_world_identity": true
+      },
+      "storage_profile": {
+        "durable_submit_cancel_actions": 58441,
+        "retained_database_bytes": 3502080,
+        "retained_database_bytes_per_submit_cancel_action": 59.925052617169456,
+        "retained_workspace_before_report_bytes": 4045408,
+        "sampled_peak_rss_bytes": 89026560,
+        "sampled_peak_sqlite_sidecar_bytes": 19658112,
+        "sampled_peak_workspace_bytes": 41881568,
+        "sqlite_freelist_pages": 0,
+        "sqlite_nonfree_page_bytes": 3502080,
+        "sqlite_page_count": 855,
+        "sqlite_page_size_bytes": 4096,
+        "sqlite_reusable_page_bytes": 0
+      },
+      "wall_seconds": 32.97935480000001,
+      "native_proof": {
+        "wheel_sha256": "16802b5d434e5cf2a1fb2675ac9b37fec520871d000b12ed6bd4a5ef0435cfd4",
+        "version": "0.4.1",
+        "abi": {
+          "WIRE_VERSION": 1,
+          "BLOCK_API": 2,
+          "COMPACT_HEX_API": 1,
+          "COMPACT_HEX_ENCODE_API": 1
+        },
+        "tag": "cp312-abi3-win_amd64",
+        "embedded_runtime": true,
+        "isolated_sys_path": true,
+        "native_extension_sha256": {
+          "marketworld_block_kernel/marketworld_block_kernel.pyd": "2f92be73647e6e4803f04f2b85c689d69404b7933aa06da33ad0d8c0ca2ac522"
+        },
+        "block_backend": "rust",
+        "locator_backend": "python",
+        "compact_encode_calls": 175,
+        "compact_encode_rows": 78886,
+        "compact_decode_calls": 889,
+        "status": "completed"
+      },
+      "fresh_python_replay": {
+        "status": "verified",
+        "python_block_backend": true,
+        "python_locator_backend": true,
+        "state_fingerprint": "e86cdcf3ad5f150f1cf55c844d7f3693390dc80e19bf2c1a08af1226c22559bb"
+      }
+    },
+    "v2": {
+      "status": "verified_native_portable",
+      "acceptance_checks": {
+        "native_runtime": true,
+        "actual_compact_codec": true,
+        "continuous_market": true,
+        "external_participant": true,
+        "recovered": true,
+        "durable_actions": true,
+        "resource_limits": true,
+        "sealed_native_blocks": true,
+        "fresh_python_replay": true,
+        "network_accounting_and_statements": true
+      },
+      "storage_profile": {
+        "durable_submit_cancel_actions": 58616,
+        "retained_database_bytes": 3506176,
+        "retained_database_bytes_per_submit_cancel_action": 59.81602292889313,
+        "retained_workspace_before_report_bytes": 8810450,
+        "sampled_peak_rss_bytes": 122109952,
+        "sampled_peak_sqlite_sidecar_bytes": 19703296,
+        "sampled_peak_workspace_bytes": 46761426,
+        "sqlite_freelist_pages": 0,
+        "sqlite_nonfree_page_bytes": 3506176,
+        "sqlite_page_count": 856,
+        "sqlite_page_size_bytes": 4096,
+        "sqlite_reusable_page_bytes": 0
+      },
+      "wall_seconds": 26.28244239999998,
+      "native_proof": {
+        "wheel_sha256": "16802b5d434e5cf2a1fb2675ac9b37fec520871d000b12ed6bd4a5ef0435cfd4",
+        "version": "0.4.1",
+        "abi": {
+          "WIRE_VERSION": 1,
+          "BLOCK_API": 2,
+          "COMPACT_HEX_API": 1,
+          "COMPACT_HEX_ENCODE_API": 1
+        },
+        "tag": "cp312-abi3-win_amd64",
+        "embedded_runtime": true,
+        "isolated_sys_path": true,
+        "native_extension_sha256": {
+          "marketworld_block_kernel/marketworld_block_kernel.pyd": "2f92be73647e6e4803f04f2b85c689d69404b7933aa06da33ad0d8c0ca2ac522"
+        },
+        "block_backend": "rust",
+        "locator_backend": "python",
+        "compact_encode_calls": 175,
+        "compact_encode_rows": 79131,
+        "compact_decode_calls": 891,
+        "status": "completed"
+      },
+      "fresh_python_replay": {
+        "status": "verified",
+        "python_block_backend": true,
+        "python_locator_backend": true,
+        "network_ledger_sha256": "edfeaccedc3cdbb3b0130b851eee5275431b1cc09741dc35b2c7cf42e809dccd",
+        "state_fingerprint": "a2ec1e946520d7f6a3af74a625276f3a23fc8dd135ee270724171e27f054bcb7"
+      }
+    }
+  }
+}
