@@ -1,0 +1,887 @@
+diff --git a/.github/workflows/windows-stochastic-joint-research.yml b/.github/workflows/windows-stochastic-joint-research.yml
+new file mode 100644
+index 0000000..de65815
+--- /dev/null
++++ b/.github/workflows/windows-stochastic-joint-research.yml
+@@ -0,0 +1,74 @@
++name: Windows joint stochastic schedule and market policy research
++on:
++  workflow_dispatch:
++  push:
++    branches: ["experiment/stochastic-joint-qualification"]
++permissions:
++  contents: read
++jobs:
++  research:
++    runs-on: windows-latest
++    timeout-minutes: 20
++    strategy:
++      fail-fast: false
++      max-parallel: 4
++      matrix:
++        scene: [information_noise, supply_crisis]
++        model: [v1, v2]
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++          cache: pip
++      - name: Install exact checkout
++        run: python -m pip install ".[dev,storage-next]"
++      - name: Run joint and isolated fail-closed gates
++        run: |
++          python -m pytest -q tests/test_stochastic_joint_research.py tests/test_stochastic_schedule_research.py tests/test_maker_quote_anchor.py tests/test_background_role_allocation.py
++          if ($LASTEXITCODE) { throw 'Joint or isolated gates failed' }
++      - name: Run exact-source native 20/100 joint research cell
++        shell: pwsh
++        env:
++          SCENE: ${{ matrix.scene }}
++          MODEL: ${{ matrix.model }}
++          SOURCE: ${{ github.sha }}
++        run: |
++          python -B -X utf8 tools/stochastic_joint_research_probe.py --scene $env:SCENE --model $env:MODEL --source $env:SOURCE --work (Join-Path $env:RUNNER_TEMP "joint-private") --output (Join-Path $env:RUNNER_TEMP "joint-evidence")
++          if ($LASTEXITCODE) { throw 'Actual research cell failed' }
++      - name: Archive sanitized research outcome
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: joint-${{ github.sha }}-${{ matrix.scene }}-${{ matrix.model }}
++          path: ${{ runner.temp }}/joint-evidence/*.json
++          if-no-files-found: error
++          retention-days: 14
++  aggregate:
++    needs: research
++    if: always()
++    runs-on: windows-latest
++    timeout-minutes: 5
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++      - uses: actions/download-artifact@v4
++        with:
++          pattern: joint-${{ github.sha }}-*
++          path: ${{ runner.temp }}/joint-inputs
++          merge-multiple: false
++      - name: Require all four joint cells and exact prior PR29 exogenous comparator
++        shell: pwsh
++        env:
++          SOURCE: ${{ github.sha }}
++        run: |
++          python -B -X utf8 tools/stochastic_joint_research_aggregate.py --input (Join-Path $env:RUNNER_TEMP 'joint-inputs') --source $env:SOURCE --output (Join-Path $env:RUNNER_TEMP 'joint-aggregate/result.json')
++          if ($LASTEXITCODE) { throw 'Incomplete or mismatched paired evidence' }
++      - uses: actions/upload-artifact@v4
++        with:
++          name: joint-aggregate-${{ github.sha }}
++          path: ${{ runner.temp }}/joint-aggregate/result.json
++          if-no-files-found: error
++          retention-days: 14
+diff --git a/docs/stochastic-joint-research-2026-12-28.md b/docs/stochastic-joint-research-2026-12-28.md
+new file mode 100644
+index 0000000..8a89447
+--- /dev/null
++++ b/docs/stochastic-joint-research-2026-12-28.md
+@@ -0,0 +1,24 @@
++# Joint stochastic schedule, anchor and role allocation — research only
++
++Source basis: exact PR29 `ec71d0a3b4ab293208ca78b1d7af5bb3ed8374d3`. This is a separate draft qualification candidate, not a production/leaderboard feature. It adds explicit joint version `joint-schedule-anchor-role-v1-research`. It requires stochastic-shock-v1-research, reference-on-untraded-v1, seeded-stratified-v1, the ordinary storage path, inventory/notional, continuous history and externally isolated JSONL process. The separate single-policy and isolated stochastic modes remain unchanged. No willingness/transaction-cost or other policy combinations admitted. No official report; typed settings reject all research controls, matrix rejects research markers even after status alteration.
++
++Before formal trading, the operator commits a private joint manifest tying exact named policies and timing/liquidity settings to the schedule commitment, regenerated market-genesis manifest hash and nine module file hashes. Regeneration checks both the persisted schedule and joint manifest against independently rebuilt world/genesis before retained market replay. The test probe independently rebuilds and compares retained file hashes without mutation, checks all expected world projections and public causal prefixes, rejects official admission, records only sanitized evidence. This verifies provenance and replay; it is not a proof that every background decision was independently recomputed by another implementation.
++
++## Full source-only paired experiments
++
++Same public engineering seeds and scenarios as exact PR29 Windows run 52150333973. Two actual 20/100, 120 continuous predecessor + 180 formal decision trials on local Linux, external fundamental baseline process. Pre-format and formatted code independently run and recovered. The formatted code changes module bytes in economic_trial.py and research_joint.py, so all full runs were repeated, rather than reusing old proofs.
++
++| Case | PR29 durable actions | Joint pre-format | Joint formatted | Joint entrant actions | Joint DB bytes | Formatted wall seconds |
++|---|---:|---:|---:|---:|---:|---:|
++| V1 rumor + correction | 59,099 | 60,795 | 60,795 | 211 | 3,493,888 | 58.95 |
++| V2 supply | 59,587 | 61,101 | 61,101 | 188 | 3,526,656 | 59.91 |
++
++Before/after exact state fingerprints, independent research metrics, terminal liquidation, public world projection, event identity and timings, eligibility, entrant action counts and durable actions equal. Raw DB file digests differ across independently executed runs (no byte-identical cross-run claim); each independently verified its own retained DB/report was unchanged during offline replay. Both pre-/post-format source sets maintain exact PR29 comparator exogenous public projection, schedule and paid-flow diagnostic. V2 supply: −10,259 produced units, −9,818 sold and −14,083,248 actual paid receipts minor units, identical to prior PR29. 360 actual external formal observations for each before and after source run set; all passed no-private-fields checks.
++
++Post-format source proof SHA256 5fbdb4f18abc38d6df86516648a0bcb4f42a1e55e3439b97352c45dac117c517. 70 targeted regression tests passed including joint invalid invocation, manifest field/genesis/anchor tampering, typed and matrix nonadmission, existing isolated stochastic, quote and role, and matrix tests. Strict mypy two changed core files clean and Ruff source/tools/tests clean. This is source-only local evidence, not Windows qualification.
++
++## Prepared native verification
++
++Four selected exact-source Windows cells (V1/V2 × rumor/supply) are defined in the separate workflow. Each runs all affected isolated and joint gates, externally drives 180 decisions over actual continuous market history, verifies independent retained replay and joint source/genesis/policy commitment, checks no official report and sanitized output. The aggregate requires four exact SHA Windows cells, same nine module SHAs and compares each against the retained PR29 engineering reference fixture, verifying exogenous schedule, every public-world projection hash, published event coordinates, and eligibility exactly; it measures durable-action/storage deltas without ranking models. Any missing, failed or mismatched cell fails aggregate. Artifacts preserve sanitized outcomes and evidence SHA; DB and private world paths are not published. Workflow not run until review authorizes a separate draft branch.
++
++Only two engineering seeds and one deterministic comparator, no secret holdout, no formal effectiveness or fairness claim, no willingness/cost integration and no OS sandbox guarantee. Joint endogenous book effects must not be inferred from these exogenous invariance checks.
+diff --git a/src/marketworld/scenarios/economic_trial.py b/src/marketworld/scenarios/economic_trial.py
+index 3393cf9..dafef5f 100644
+--- a/src/marketworld/scenarios/economic_trial.py
++++ b/src/marketworld/scenarios/economic_trial.py
+@@ -474,6 +474,7 @@ def run_economic_trial(
+     http_ready_timeout: float = 30.0,
+     world_model: str = DEFAULT_WORLD_MODEL,
+     research_schedule_version: str | None = None,
++    research_joint_version: str | None = None,
+     checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+     experimental_large_background_groups: bool = False,
+     experimental_verified_count_fusion: bool = False,
+@@ -486,6 +487,16 @@ def run_economic_trial(
+         raise ValueError("invalid operator progress option")
+     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
+         raise ValueError("unsupported economic world model")
++    if research_joint_version is not None:
++        from marketworld.scenarios.research_joint import JOINT_ANCHOR, JOINT_ROLES, JOINT_VERSION
++        if (
++            research_joint_version != JOINT_VERSION or research_schedule_version is None
++            or maker_quote_anchor_policy != JOINT_ANCHOR
++            or background_role_allocation_policy != JOINT_ROLES
++            or history_mode != HISTORY_MODE or not isinstance(decide, ProcessDecider)
++            or maker_policy != "inventory-v1" or liquidity_profile != "notional-v1"
++        ):
++            raise ValueError("joint research requires explicit schedule+anchor+roles and process")
+     if research_schedule_version is not None:
+         from marketworld.scenarios.stochastic_schedule import SCHEDULE_VERSION
+         if research_schedule_version != SCHEDULE_VERSION:
+@@ -494,8 +505,10 @@ def run_economic_trial(
+                 or experimental_phase_progress or experimental_large_background_groups):
+             raise ValueError("research schedule excludes experimental storage shortcuts")
+         if (
+-            maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
+-            or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
++            (research_joint_version is None and (
++                maker_quote_anchor_policy != DEFAULT_MAKER_QUOTE_ANCHOR
++                or background_role_allocation_policy != DEFAULT_BACKGROUND_ROLE_ALLOCATION
++            ))
+             or timing.mode != "fast-forward"
+             or public_information_http or public_statements_http
+             or history_mode not in ("reference", HISTORY_MODE)
+@@ -735,6 +748,24 @@ def run_economic_trial(
+                     schedule_proof = schedule_commitment(world)
+                     _write_private(root / "private-research-schedule.json", schedule_proof)
+                 _write_private(root / "market-manifest.json", manifest.model_dump(mode="json"))
++                if research_joint_version is not None:
++                    from marketworld.scenarios.research_joint import joint_manifest
++                    joint_settings = {
++                        "maker_quote_anchor_policy": maker_quote_anchor_policy,
++                        "background_role_allocation_policy": background_role_allocation_policy,
++                        "maker_policy": maker_policy, "liquidity_profile": liquidity_profile,
++                        "background_group_traders": background_group_traders,
++                        "maker_depth_multiplier": maker_depth_multiplier,
++                        "enable_public_sentiment": enable_public_sentiment,
++                        "history_mode": history_mode, "range_codec": range_codec,
++                        "timing_mode": timing.mode,
++                        "compact_terminal_storage": compact_terminal_storage,
++                        "decision_timeout_seconds": decision_limit,
++                    }
++                    joint_proof = joint_manifest(
++                        world, joint_settings, manifest.model_dump(mode="json"),
++                    )
++                    _write_private(root / "private-research-joint.json", joint_proof)
+                 public_digest = sha256(_canonical({
+                     "history": [asdict(view) for view in world.history],
+                     "trading": [asdict(view) for view in world.trading],
+@@ -1264,6 +1295,18 @@ def run_economic_trial(
+                         from marketworld.scenarios.research_schedule import independently_regenerate
+                         replay_world = independently_regenerate(world, root / "world-config.json",
+                             root / "private-research-schedule.json")
++                    if research_joint_version is not None:
++                        from marketworld.scenarios.research_joint import verify_joint_manifest
++                        replay_manifest = _init_manifest(
++                            replay_world, maker_depth_multiplier, liquidity_profile, history_mode,
++                            background_role_allocation_policy=background_role_allocation_policy,
++                        )
++                        verified_joint = verify_joint_manifest(
++                            replay_world, joint_settings, replay_manifest.model_dump(mode="json"),
++                            root / "private-research-joint.json", root / "market-manifest.json",
++                        )
++                        if verified_joint != joint_proof:
++                            raise RuntimeError("joint research commitment differs")
+                     if isinstance(world, NetworkWorld):
+                         replay_sha, replay_world = verify_network_ledger(
+                             world, root / "private-network-ledger.jsonl",
+@@ -1427,6 +1470,10 @@ def run_economic_trial(
+             report["research_eligibility"] = eligibility_diagnostic(world)
+             report["research_metrics"] = report.pop("independent_metrics")
+             report["research_terminal_liquidation"] = report.pop("terminal_liquidation")
++            if research_joint_version is not None:
++                report["research_joint_version"] = research_joint_version
++                report["research_joint_manifest"] = verified_joint
++                report["research_joint_manifest_verified"] = True
+             _write_private(root / "research-report.json", report)
+         else:
+             _write_private(root / "report.json", report)
+diff --git a/src/marketworld/scenarios/research_joint.py b/src/marketworld/scenarios/research_joint.py
+new file mode 100644
+index 0000000..2c961d3
+--- /dev/null
++++ b/src/marketworld/scenarios/research_joint.py
+@@ -0,0 +1,62 @@
++"""Explicit joint research provenance; separate from isolated stochastic runs."""
++
++import json
++from hashlib import sha256
++from pathlib import Path
++from typing import Any
++
++from marketworld.scenarios.research_schedule import ResearchWorld, hash_bytes, schedule_commitment
++
++JOINT_VERSION = "joint-schedule-anchor-role-v1-research"
++JOINT_ANCHOR = "reference-on-untraded-v1"
++JOINT_ROLES = "seeded-stratified-v1"
++SOURCE_MODULES = (
++    "research_joint.py",
++    "research_schedule.py",
++    "stochastic_schedule.py",
++    "economic_trial.py",
++    "economic_world.py",
++    "network_world.py",
++    "background_market.py",
++    "continuous_history.py",
++    "randomness.py",
++)
++
++
++def joint_manifest(
++    world: ResearchWorld,
++    settings: dict[str, Any],
++    market_manifest: dict[str, Any],
++) -> dict[str, Any]:
++    if settings["maker_quote_anchor_policy"] != JOINT_ANCHOR:
++        raise ValueError("joint research anchor policy mismatch")
++    if settings["background_role_allocation_policy"] != JOINT_ROLES:
++        raise ValueError("joint research roles policy mismatch")
++    local = Path(__file__).parent
++    sources = {name: sha256((local / name).read_bytes()).hexdigest() for name in SOURCE_MODULES}
++    return {
++        "joint_version": JOINT_VERSION,
++        "schedule": schedule_commitment(world),
++        "market_policy_settings": settings,
++        "market_genesis_manifest_sha256": hash_bytes(market_manifest),
++        "source_module_sha256": sources,
++    }
++
++
++def verify_joint_manifest(
++    world: ResearchWorld,
++    settings: dict[str, Any],
++    market_manifest: dict[str, Any],
++    joint_path: Path,
++    retained_market_path: Path,
++) -> dict[str, Any]:
++    raw = joint_path.read_bytes()
++    market_raw = retained_market_path.read_bytes()
++    if json.loads(market_raw) != market_manifest:
++        raise ValueError("joint research retained market manifest differs")
++    expected = joint_manifest(world, settings, market_manifest)
++    if json.loads(raw) != expected:
++        raise ValueError("joint research manifest differs")
++    if joint_path.read_bytes() != raw or retained_market_path.read_bytes() != market_raw:
++        raise ValueError("joint research manifest modified")
++    return expected
+diff --git a/tests/test_stochastic_joint_research.py b/tests/test_stochastic_joint_research.py
+new file mode 100644
+index 0000000..58d1a51
+--- /dev/null
++++ b/tests/test_stochastic_joint_research.py
+@@ -0,0 +1,96 @@
++"""Independent joint provenance and fail-closed official admission."""
++
++import json
++from pathlib import Path
++
++import pytest
++from pydantic import ValidationError
++
++from marketworld.control.economics import EconomicSettings
++from marketworld.scenarios.economic_matrix_dispatch import _validate_report
++from marketworld.scenarios.economic_trial import cash_baseline, run_economic_trial
++from marketworld.scenarios.economic_world import WorldConfig, generate_world
++from marketworld.scenarios.research_joint import (
++    JOINT_ANCHOR,
++    JOINT_ROLES,
++    JOINT_VERSION,
++    joint_manifest,
++    verify_joint_manifest,
++)
++from marketworld.scenarios.stochastic_schedule import SCHEDULE_VERSION
++
++
++@pytest.mark.parametrize(
++    "options",
++    [
++        {"research_schedule_version": SCHEDULE_VERSION, "maker_quote_anchor_policy": JOINT_ANCHOR},
++        {
++            "research_schedule_version": SCHEDULE_VERSION,
++            "background_role_allocation_policy": JOINT_ROLES,
++        },
++        {"research_joint_version": JOINT_VERSION, "research_schedule_version": SCHEDULE_VERSION},
++        {
++            "research_joint_version": JOINT_VERSION,
++            "maker_quote_anchor_policy": JOINT_ANCHOR,
++            "background_role_allocation_policy": JOINT_ROLES,
++        },
++        {
++            "research_joint_version": JOINT_VERSION,
++            "research_schedule_version": SCHEDULE_VERSION,
++            "maker_quote_anchor_policy": JOINT_ANCHOR,
++            "background_role_allocation_policy": JOINT_ROLES,
++            "history_mode": "continuous-v1",
++            "maker_policy": "inventory-v1",
++            "liquidity_profile": "notional-v1",
++        },
++    ],
++)
++def test_joint_admission_requires_explicit_process_and_policy(options, tmp_path: Path):
++    root = tmp_path / "never"
++    with pytest.raises(ValueError, match="research schedule requires|joint research requires"):
++        run_economic_trial(WorldConfig(42, firms=5), root, cash_baseline, **options)
++    assert not root.exists()
++
++
++def test_joint_manifest_source_policy_genesis_tamper(tmp_path: Path):
++    world = generate_world(
++        WorldConfig(42, "information_noise", firms=5), schedule_version=SCHEDULE_VERSION
++    )
++    settings = {
++        "maker_quote_anchor_policy": JOINT_ANCHOR,
++        "background_role_allocation_policy": JOINT_ROLES,
++    }
++    market = {"fixture": "operator-only genesis"}
++    p = tmp_path / "joint.json"
++    q = tmp_path / "genesis.json"
++    expected = joint_manifest(world, settings, market)
++    p.write_text(json.dumps(expected), encoding="utf-8")
++    q.write_text(json.dumps(market), encoding="utf-8")
++    assert verify_joint_manifest(world, settings, market, p, q) == expected
++    for field in ("market_genesis_manifest_sha256", "joint_version", "source_module_sha256"):
++        damaged = dict(expected)
++        damaged[field] = "altered"
++        p.write_text(json.dumps(damaged), encoding="utf-8")
++        with pytest.raises(ValueError, match="joint research manifest differs"):
++            verify_joint_manifest(world, settings, market, p, q)
++    p.write_text(json.dumps(expected), encoding="utf-8")
++    with pytest.raises(ValueError, match="anchor policy mismatch"):
++        verify_joint_manifest(
++            world, dict(settings, maker_quote_anchor_policy="initial-or-last-v1"), market, p, q
++        )
++    q.write_text(json.dumps({"fixture": "changed"}), encoding="utf-8")
++    with pytest.raises(ValueError, match="retained market manifest differs"):
++        verify_joint_manifest(world, settings, market, p, q)
++
++
++def test_joint_result_cannot_enter_typed_or_matrix_apis():
++    for field, val in [
++        ("research_joint_version", JOINT_VERSION),
++        ("research_schedule_version", SCHEDULE_VERSION),
++        ("maker_quote_anchor_policy", JOINT_ANCHOR),
++        ("background_role_allocation_policy", JOINT_ROLES),
++    ]:
++        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
++            EconomicSettings.model_validate({"seed": 42, field: val})
++    with pytest.raises(ValueError, match="standalone research evidence"):
++        _validate_report({"status": "completed", "research_joint_version": JOINT_VERSION}, {}, {})
+diff --git a/tools/stochastic_joint_reference.json b/tools/stochastic_joint_reference.json
+new file mode 100644
+index 0000000..dfccba9
+--- /dev/null
++++ b/tools/stochastic_joint_reference.json
+@@ -0,0 +1,159 @@
++{
++  "results": [
++    {
++      "database_bytes": 3297280,
++      "durable_actions": 59099,
++      "eligibility": {
++        "rule": "counterfactual-cap-binding-paid-flow-v1-research",
++        "status": "not-applicable"
++      },
++      "entrant_actions": 220,
++      "model": "economic-world-v1",
++      "news": [
++        {
++          "correction": null,
++          "day": 12,
++          "event": "a1d20f16a87add76c7c1ae97",
++          "window": 4
++        },
++        {
++          "correction": "a1d20f16a87add76c7c1ae97",
++          "day": 14,
++          "event": "5fdb12a69e43c7e9c87ff149",
++          "window": 0
++        }
++      ],
++      "scene": "information_noise",
++      "schedule_commitment": {
++        "eligibility_diagnostic": "counterfactual-cap-binding-paid-flow-v1-research",
++        "private_events_sha256": "1f479202b083b1d910ebf39ed49d4e8e16c1c3d396ce8b25e4395da9ee72fab4",
++        "private_truth_sha256": "54c2be0682f279ddf1153bc65fb993370e1085e51c43667281b8e80791f753d4",
++        "public_projection_sha256": "670cb490c542292c73d2e4c51128c8bb26ecae7e2a7a13ae32cf4039cce7b176",
++        "schedule_parameters_sha256": "12d0608481b22ac5522632c77bdbdb3a50dce51657f0535bc3115702619ed65b",
++        "schedule_version": "stochastic-shock-v1-research",
++        "world_config_sha256": "2a69a7d36941a524159787b6abe861ad162e93cc27e76f004a5b189425fb059c",
++        "world_model": "economic-world-v1"
++      },
++      "seed": "9410705045785690263250597042880226376088332971789474095015470152072749778833",
++      "world_projection_sha256": "bff66755ce4f441f742854e9a5dc887ae467548391d02d24e78029bcb06ba1ad"
++    },
++    {
++      "database_bytes": 3284992,
++      "durable_actions": 58787,
++      "eligibility": {
++        "rule": "counterfactual-cap-binding-paid-flow-v1-research",
++        "status": "not-applicable"
++      },
++      "entrant_actions": 189,
++      "model": "economic-network-accounting-v2",
++      "news": [
++        {
++          "correction": null,
++          "day": 12,
++          "event": "a1d20f16a87add76c7c1ae97",
++          "window": 4
++        },
++        {
++          "correction": "a1d20f16a87add76c7c1ae97",
++          "day": 14,
++          "event": "5fdb12a69e43c7e9c87ff149",
++          "window": 0
++        }
++      ],
++      "scene": "information_noise",
++      "schedule_commitment": {
++        "eligibility_diagnostic": "counterfactual-cap-binding-paid-flow-v1-research",
++        "private_events_sha256": "1f479202b083b1d910ebf39ed49d4e8e16c1c3d396ce8b25e4395da9ee72fab4",
++        "private_truth_sha256": "9a393c479c7980c6be3b8c85e1da559ebbb51c2cfbe34ec6d41cab94d5c1777a",
++        "public_projection_sha256": "7e8e7113297709f191206e045a59f437cbf1ac3a31a55120d71bb3efb9b3f9d0",
++        "schedule_parameters_sha256": "12d0608481b22ac5522632c77bdbdb3a50dce51657f0535bc3115702619ed65b",
++        "schedule_version": "stochastic-shock-v1-research",
++        "world_config_sha256": "2a69a7d36941a524159787b6abe861ad162e93cc27e76f004a5b189425fb059c",
++        "world_model": "economic-network-accounting-v2"
++      },
++      "seed": "9410705045785690263250597042880226376088332971789474095015470152072749778833",
++      "world_projection_sha256": "d20cc3d6449c3607240c32abdce942f4795ede5e265485aae39dc08260c2d51f"
++    },
++    {
++      "database_bytes": 3391488,
++      "durable_actions": 60476,
++      "eligibility": {
++        "baseline_above_raw_cap_firm_days": 36,
++        "baseline_excess_units": 19692,
++        "exposed_firm_days": 36,
++        "receipt_basis": "modeled revenue, not paid settlements",
++        "rule": "counterfactual-cap-binding-paid-flow-v1-research",
++        "shock_period_production_delta_units": -19692,
++        "shock_plus_two_day_absolute_receipts_delta_minor": 25909919,
++        "shock_plus_two_day_receipts_delta_minor": -25909919,
++        "shock_plus_two_day_sold_delta_units": -22852,
++        "status": "binding-observed-receipt-change"
++      },
++      "entrant_actions": 276,
++      "model": "economic-world-v1",
++      "news": [
++        {
++          "correction": null,
++          "day": 12,
++          "event": "338c5a8474629edbd94db75a",
++          "window": 5
++        }
++      ],
++      "scene": "supply_crisis",
++      "schedule_commitment": {
++        "eligibility_diagnostic": "counterfactual-cap-binding-paid-flow-v1-research",
++        "private_events_sha256": "e11b4ebdcf65243f8e160cfcd9123359d2f6e0657ea23ab6b2936191d6ab9674",
++        "private_truth_sha256": "ae94e159246ebb42d221f1160d17032eb073b0b57fb49879071be2ebea882657",
++        "public_projection_sha256": "78ce4412ca64ad92d208e82a18b7197ae2a542aad79c3a1881f864ebd98b6e22",
++        "schedule_parameters_sha256": "12d0608481b22ac5522632c77bdbdb3a50dce51657f0535bc3115702619ed65b",
++        "schedule_version": "stochastic-shock-v1-research",
++        "world_config_sha256": "157f65c1d28296435f27f4d22f6a6bf8348058dcbd70a85c37728ef6d742a28e",
++        "world_model": "economic-world-v1"
++      },
++      "seed": "52696185656081860277381866891106129506682744239742572933383998617924671655537",
++      "world_projection_sha256": "bcfcab8890c3ba615db60cf9e36171664958cde43d04e291a7404968908215c6"
++    },
++    {
++      "database_bytes": 3338240,
++      "durable_actions": 59587,
++      "eligibility": {
++        "baseline_above_raw_cap_firm_days": 18,
++        "baseline_excess_units": 10259,
++        "exposed_firm_days": 36,
++        "receipt_basis": "actual paid settlements",
++        "rule": "counterfactual-cap-binding-paid-flow-v1-research",
++        "shock_period_production_delta_units": -10259,
++        "shock_plus_two_day_absolute_receipts_delta_minor": 14415216,
++        "shock_plus_two_day_receipts_delta_minor": -14083248,
++        "shock_plus_two_day_sold_delta_units": -9818,
++        "status": "binding-observed-receipt-change"
++      },
++      "entrant_actions": 197,
++      "model": "economic-network-accounting-v2",
++      "news": [
++        {
++          "correction": null,
++          "day": 12,
++          "event": "338c5a8474629edbd94db75a",
++          "window": 5
++        }
++      ],
++      "scene": "supply_crisis",
++      "schedule_commitment": {
++        "eligibility_diagnostic": "counterfactual-cap-binding-paid-flow-v1-research",
++        "private_events_sha256": "e11b4ebdcf65243f8e160cfcd9123359d2f6e0657ea23ab6b2936191d6ab9674",
++        "private_truth_sha256": "0cc95a8317a0d47eb1687ccf4400faca819e618ef62bec3e1dc141c2f40f3cf9",
++        "public_projection_sha256": "b9644c21a499339f51988449e831caf7f3f65f4799c33b63a43dfa2e3f0d792a",
++        "schedule_parameters_sha256": "12d0608481b22ac5522632c77bdbdb3a50dce51657f0535bc3115702619ed65b",
++        "schedule_version": "stochastic-shock-v1-research",
++        "world_config_sha256": "157f65c1d28296435f27f4d22f6a6bf8348058dcbd70a85c37728ef6d742a28e",
++        "world_model": "economic-network-accounting-v2"
++      },
++      "seed": "52696185656081860277381866891106129506682744239742572933383998617924671655537",
++      "world_projection_sha256": "929dfbebfa2ab2c34b5c9a01626d12d97c32c2f4e3d424928d4110ca8f8b6bb8"
++    }
++  ],
++  "run": 52150333973,
++  "source": "ec71d0a3b4ab293208ca78b1d7af5bb3ed8374d3",
++  "status": "verified public engineering comparator not blind holdout"
++}
+\ No newline at end of file
+diff --git a/tools/stochastic_joint_research_aggregate.py b/tools/stochastic_joint_research_aggregate.py
+new file mode 100644
+index 0000000..39b763b
+--- /dev/null
++++ b/tools/stochastic_joint_research_aggregate.py
+@@ -0,0 +1,91 @@
++"""Verify exact four paired native research cells against frozen PR29 comparator."""
++
++import argparse
++import json
++from pathlib import Path
++
++JOINT_VERSION = "joint-schedule-anchor-role-v1-research"
++JOINT_ANCHOR = "reference-on-untraded-v1"
++JOINT_ROLES = "seeded-stratified-v1"
++SCENES = ("information_noise", "supply_crisis")
++MODELS = ("economic-world-v1", "economic-network-accounting-v2")
++
++
++def aggregate(directory: Path, source: str, reference: dict) -> dict:
++    expected = {(r["scene"], r["model"]): r for r in reference["results"]}
++    required = {(s, m) for s in SCENES for m in MODELS}
++    assert set(expected) == required
++    found = {}
++    module_hashes = None
++    for file in directory.rglob("result.json"):
++        row = json.loads(file.read_text(encoding="utf-8"))
++        inp = row["input"]
++        key = (inp["scene"], inp["model"])
++        assert key in required and key not in found
++        assert inp["source"] == source and inp["platform"] == "Windows"
++        assert inp["firms"] == 20 and inp["background_traders"] == 100
++        assert inp["history_days"] == 120 and inp["formal_windows"] == 180
++        assert inp["joint_version"] == JOINT_VERSION
++        assert row["status"] == "research-completed"
++        assert all(
++            row[k] is True
++            for k in (
++                "recovery_verified",
++                "offline_read_only_replay_verified",
++                "joint_manifest_verified",
++                "no_official_report",
++                "matrix_admission_rejected",
++                "public_prefix_verified",
++            )
++        )
++        assert row["observations"]["seen"] == 180 and row["observations"]["hidden_keys"] == 0
++        joint = row["joint_manifest"]
++        assert joint["joint_version"] == JOINT_VERSION
++        assert joint["market_policy_settings"]["maker_quote_anchor_policy"] == JOINT_ANCHOR
++        assert joint["market_policy_settings"]["background_role_allocation_policy"] == JOINT_ROLES
++        assert joint["schedule"] == inp["schedule_commitment"]
++        assert len(joint["source_module_sha256"]) == 9
++        if module_hashes is None:
++            module_hashes = joint["source_module_sha256"]
++        assert module_hashes == joint["source_module_sha256"]
++        old = expected[key]
++        assert inp["seed"] == old["seed"]
++        assert inp["schedule_commitment"] == old["schedule_commitment"]
++        assert row["observations"]["world_projection_sha256"] == old["world_projection_sha256"]
++        assert row["observations"]["news"] == old["news"]
++        assert row["eligibility"] == old["eligibility"]
++        found[key] = {
++            "result": row,
++            "paired_exogenous_match": True,
++            "durable_action_delta": row["durable_actions"] - old["durable_actions"],
++            "database_byte_delta": row["database_bytes"] - old["database_bytes"],
++        }
++    assert set(found) == required
++    return {
++        "status": "all-joint-research-cells-verified",
++        "source": source,
++        "reference_source": reference["source"],
++        "reference_run": reference["run"],
++        "cells": 4,
++        "observations": 720,
++        "source_module_sha256": module_hashes,
++        "results": list(found.values()),
++    }
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--input", type=Path, required=True)
++    parser.add_argument("--source", required=True)
++    parser.add_argument("--output", type=Path, required=True)
++    args = parser.parse_args()
++    reference = json.loads(
++        Path(__file__).with_name("stochastic_joint_reference.json").read_text(encoding="utf-8")
++    )
++    result = aggregate(args.input, args.source, reference)
++    args.output.parent.mkdir(parents=True, exist_ok=True)
++    args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/stochastic_joint_research_probe.py b/tools/stochastic_joint_research_probe.py
+new file mode 100644
+index 0000000..59b3683
+--- /dev/null
++++ b/tools/stochastic_joint_research_probe.py
+@@ -0,0 +1,241 @@
++"""Run unpublished joint research cell; not a holdout or official score."""
++
++import argparse
++import hashlib
++import json
++import platform
++import sys
++from dataclasses import asdict
++from pathlib import Path
++
++from marketworld.scenarios.batch import _agent_environment
++from marketworld.scenarios.economic_matrix_dispatch import _validate_report
++from marketworld.scenarios.economic_trial import (
++    DEFAULT_WORLD_MODEL,
++    _init_manifest,
++    _replay,
++    run_economic_trial,
++)
++from marketworld.scenarios.economic_world import WorldConfig, generate_world
++from marketworld.scenarios.network_world import (
++    WORLD_MODEL,
++    generate_network_world,
++    verify_network_ledger,
++)
++from marketworld.scenarios.process_decider import ProcessDecider
++from marketworld.scenarios.research_joint import (
++    JOINT_ANCHOR,
++    JOINT_ROLES,
++    JOINT_VERSION,
++    verify_joint_manifest,
++)
++from marketworld.scenarios.research_schedule import (
++    canonical,
++    eligibility_diagnostic,
++    schedule_commitment,
++)
++from marketworld.scenarios.stochastic_schedule import SCHEDULE_VERSION
++
++
++def seed_for(scene):
++    index = ["information_noise", "supply_crisis"].index(scene)
++    return int.from_bytes(
++        hashlib.sha256(f"full-market-prospective-v1/{index}".encode()).digest(), "big"
++    )
++
++
++def file_hash(path):
++    with path.open("rb") as stream:
++        return hashlib.file_digest(stream, "sha256").hexdigest()
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--scene", choices=["information_noise", "supply_crisis"], required=True)
++    parser.add_argument("--model", choices=["v1", "v2"], required=True)
++    parser.add_argument("--source", required=True)
++    parser.add_argument("--work", type=Path, required=True)
++    parser.add_argument("--output", type=Path, required=True)
++    args = parser.parse_args()
++    args.work.mkdir(parents=True, exist_ok=False)
++    args.output.mkdir(parents=True, exist_ok=False)
++    model = DEFAULT_WORLD_MODEL if args.model == "v1" else WORLD_MODEL
++    config = WorldConfig(seed_for(args.scene), args.scene, firms=20, background_traders=100)
++    gen = generate_world if args.model == "v1" else generate_network_world
++    expected = gen(config, schedule_version=SCHEDULE_VERSION)
++    expected_commit = schedule_commitment(expected)
++    private = args.work / "trial"
++    agent = args.work / "agent"
++    agent.mkdir()
++    planned = {
++        "source": args.source,
++        "platform": platform.system(),
++        "scene": args.scene,
++        "model": model,
++        "schedule_version": SCHEDULE_VERSION,
++        "joint_version": JOINT_VERSION,
++        "maker_quote_anchor_policy": JOINT_ANCHOR,
++        "background_role_allocation_policy": JOINT_ROLES,
++        "seed": str(config.seed),
++        "firms": 20,
++        "background_traders": 100,
++        "history_days": 120,
++        "formal_windows": 180,
++        "schedule_commitment": expected_commit,
++    }
++    (args.output / "input.json").write_bytes(canonical(planned))
++    try:
++        with ProcessDecider(
++            [sys.executable, str(Path(__file__).with_name("stochastic_schedule_entrant.py"))],
++            agent,
++            30,
++            env=_agent_environment(agent, {}),
++        ) as decide:
++            report = run_economic_trial(
++                config,
++                private,
++                decide,
++                research_schedule_version=SCHEDULE_VERSION,
++                research_joint_version=JOINT_VERSION,
++                maker_quote_anchor_policy=JOINT_ANCHOR,
++                background_role_allocation_policy=JOINT_ROLES,
++                world_model=model,
++                history_mode="continuous-v1",
++                maker_policy="inventory-v1",
++                liquidity_profile="notional-v1",
++            )
++        observed = json.loads((agent / "entrant-observations.json").read_text(encoding="utf-8"))
++        assert observed["seen"] == 180 and observed["hidden_keys"] == 0
++        projection = hashlib.sha256()
++        for view in expected.trading:
++            projection.update(canonical(asdict(view)))
++        assert observed["world_projection_sha256"] == projection.hexdigest()
++        assert report["research_schedule_commitment"] == expected_commit
++        assert report["public_projection_sha256"] == expected_commit["public_projection_sha256"]
++        assert (
++            report["status"] == "research-completed"
++            and report["research_schedule_regeneration_verified"]
++        )
++        assert (
++            report["research_joint_manifest_verified"]
++            and report["research_joint_version"] == JOINT_VERSION
++        )
++        assert report["maker_quote_anchor_policy"] == JOINT_ANCHOR
++        assert report["background_role_allocation_policy"] == JOINT_ROLES
++        assert report["recovery_verified"] and report["traded_prehistory"]["recovery_verified"]
++        assert not (private / "report.json").exists()
++        assert "independent_metrics" not in report and "terminal_liquidation" not in report
++        for candidate in (report, dict(report, status="completed")):
++            try:
++                _validate_report(candidate, {}, {})
++            except ValueError as exc:
++                assert str(exc) == "standalone research evidence is not a matrix result"
++            else:
++                raise AssertionError("research admitted to matrix")
++        # New operator-only reconstruction from retained disk evidence, no mutation.
++        paths = [
++            private / k
++            for k in (
++                "world-config.json",
++                "research-report.json",
++                "private-research-schedule.json",
++                "market.sqlite3",
++                "private-research-joint.json",
++                "market-manifest.json",
++            )
++        ]
++        if gen is generate_network_world:
++            paths.append(private / "private-network-ledger.jsonl")
++        before = {p.name: file_hash(p) for p in paths}
++        rebuilt = gen(
++            WorldConfig(**json.loads(paths[0].read_text(encoding="utf-8"))),
++            schedule_version=SCHEDULE_VERSION,
++        )
++        assert (
++            json.loads(paths[2].read_text(encoding="utf-8"))
++            == schedule_commitment(rebuilt)
++            == expected_commit
++        )
++        if gen is generate_network_world:
++            ledger, rebuilt = verify_network_ledger(rebuilt, paths[-1])
++            assert ledger == report["network_accounting"]["ledger_sha256"]
++        joint = report["research_joint_manifest"]
++        regenerated_manifest = _init_manifest(
++            rebuilt,
++            report["maker_depth_multiplier"],
++            report["liquidity_profile"],
++            report["history_mode"],
++            background_role_allocation_policy=JOINT_ROLES,
++        )
++        assert joint == verify_joint_manifest(
++            rebuilt,
++            joint["market_policy_settings"],
++            regenerated_manifest.model_dump(mode="json"),
++            private / "private-research-joint.json",
++            private / "market-manifest.json",
++        )
++        replay = _replay(
++            paths[3],
++            rebuilt,
++            report["maker_depth_multiplier"],
++            report,
++            report["liquidity_profile"],
++            history_mode=report["history_mode"],
++            expected_history=report["traded_prehistory"],
++            background_role_allocation_policy=JOINT_ROLES,
++        )
++        assert canonical(replay) == canonical(
++            (
++                report["state_fingerprint"],
++                report["research_metrics"],
++                report["evaluation_error"],
++                report["research_terminal_liquidation"],
++            )
++        )
++        assert eligibility_diagnostic(rebuilt) == report["research_eligibility"]
++        assert {p.name: file_hash(p) for p in paths} == before
++        # Causality independent of participant. Physical release may be observed
++        # through ordinary T+2 statements before a later headline.
++        normal = gen(
++            WorldConfig(config.seed, "normal", firms=20, background_traders=100),
++            schedule_version=SCHEDULE_VERSION,
++        )
++        events = rebuilt.private_events
++        earliest = min(
++            [e.release_day * 6 + e.release_window for e in events]
++            + [(e.effective_day + 2) * 6 for e in events if e.capacity_bps < 10000]
++        )
++        assert (
++            normal.history == rebuilt.history
++            and normal.trading[:earliest] == rebuilt.trading[:earliest]
++        )
++        if args.scene == "information_noise":
++            assert normal.truth == rebuilt.truth
++            assert observed["news"][1]["correction"] == observed["news"][0]["event"]
++        result = {
++            "status": "research-completed",
++            "input": planned,
++            "observations": observed,
++            "recovery_verified": True,
++            "offline_read_only_replay_verified": True,
++            "joint_manifest": joint,
++            "joint_manifest_verified": True,
++            "no_official_report": True,
++            "matrix_admission_rejected": True,
++            "public_prefix_verified": True,
++            "eligibility": report["research_eligibility"],
++            "durable_actions": report["storage_profile"]["durable_submit_cancel_actions"],
++            "database_bytes": report["database_bytes"],
++            "wall_seconds": report["wall_seconds"],
++            "evidence_sha256": before,
++        }
++    except BaseException as exc:
++        (args.output / "result.json").write_bytes(
++            canonical({"status": "failed", "input": planned, "error_type": type(exc).__name__})
++        )
++        raise
++    (args.output / "result.json").write_bytes(canonical(result))
++
++
++if __name__ == "__main__":
++    main()
