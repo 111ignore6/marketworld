@@ -3,14 +3,18 @@ name: quality
 on:
   push:
     branches: ["main", "work/**"]
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "docs/control-openapi-v1.json"
   pull_request:
     branches: ["main", "work/timeline-layout-lab"]
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "docs/control-openapi-v1.json"
   workflow_dispatch:
 
 permissions:

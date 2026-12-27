@@ -760,7 +760,7 @@
         "description": "No unrestricted command strings or operator artifact paths in this API.",
         "properties": {
           "background_group_traders": {
-            "default": 16,
+            "default": 64,
             "maximum": 64.0,
             "minimum": 1.0,
             "title": "Background Group Traders",
