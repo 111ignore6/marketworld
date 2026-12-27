@@ -627,3 +627,25 @@ were independently reopened through the default Python reader.
 [Verified package/report index](economic-unified-scope-879d536-2026-12-27.json).
 Full quality remains a separate gate; the isolated typed cash deadline
 failure must not be hidden by this packaged scope.
+
+### Fourth original extreme acceptance and bounded journal projection proof
+
+The [879d536 current native original 360-window extreme](https://github.com/111ignore6/marketworld/actions/runs/52123059029)
+completed all eight gates, 637,253 actual durable operations, independently
+recovered, 359 automatic plus terminal checkpoints, FULL/DELETE, 361.303s
+wall, DB38,248,448 B, sampled peak workspace453,902,590 B/RSS219,422,720 B.
+[Exact public evidence](economic-combined-extreme-879d536-2026-12-27.json).
+This fourth success is not a controlled comparison of earlier hosted times.
+
+The distinct [native 60-window journal projection ABBA](https://github.com/111ignore6/marketworld/actions/runs/52123620490)
+generated a real same-source 100/1000 fixture with 97,193 actions,
+17,551 fills and 18,552 journal entries. All four independent arms
+matched complete state/count/journal and unchanged source; 20 strict
+checks passed, complete hash verification retained. Median restore+count
+13.521s → 11.215s (-17.1%); journal-source apply 5.203s → 2.866s (-44.9%),
+hash verification 5.601s → 5.631s essentially unchanged. This is a real
+shorter fixture under the same fixed 420/180/1GiB guards; the distinct
+120-window fixture previously timed out and remains failed. Both arms
+used identical verified-count fusion; only early registration projection
+differed. [Public evidence](economic-native-journal-projection-short60-2026-12-27.json).
+No formal score or million-scale speed claim.
