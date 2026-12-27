@@ -673,3 +673,30 @@ complete later hash/locator/roster/semantic verification. See native short60
 proof above. New typed registrations additionally use versioned bounded
 group64 defaults with the same exact wire/receipt/state in native pair
 and explicit old values/idempotent fingerprints preserved.
+
+### One million actual operations and 512 MiB peak target passed together
+
+The [native Windows immutable-source 600-window experiment](https://github.com/111ignore6/marketworld/actions/runs/52124601942)
+passed all12 hard and integrity checks in one actual run: 100 companies,
+1,000 background traders, 600/600 formal windows, 1,086,713 actual durable
+submit/cancel operations, 190,787 fills counted on actions (592 entrant),
+599/599 automatic checkpoints and terminal, FULL/DELETE, no score until
+complete independent candidate recovery. Trial wall802.983s and
+outer803.845s within the unchanged 900/960s caps. The separately sampled
+outer RSS peak310,849,536 B (296.45 MiB), **total peak workspace463,606,410 B
+(442.13 MiB) ≤512 MiB**, peak sidecars4,185,760 B (3.99 MiB); no resource
+monitor violation. The original authoritative DB remains byte-unchanged
+and retained at398,598,144 B (380.13 MiB); compact candidate64,540,672 B
+(61.55 MiB) plus original and reports total463,606,410 B (442.13 MiB).
+No destructive replacement or omitted source bytes. Exact locator identities
+1,086,713 and sealed fills190,787, original metadata/blocks, independently
+matched state and journal. The earlier fused in-place actual run peaked
+741.09 MiB; this distinct native copy-seal experiment satisfies both the
+hard deadline and the more aggressive storage target. Different hosted
+runners are not a controlled timing comparison.
+[Public acceptance evidence](economic-extended-million-copy-success-2026-12-27.json)
+and [actual phase milestones](economic-extended-million-copy-phases-2026-12-27.json).
+Optional product integration pending; original safe default remains intact,
+and the larger retained source plus compact candidate must continue to be
+accounted for until an explicitly designed, separately approved safe
+retention mechanism exists.
