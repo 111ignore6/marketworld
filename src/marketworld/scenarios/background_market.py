@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Literal, TypeVar
 
 from marketworld.market.accounting import AccountState
 from marketworld.market.instruments import InstrumentSpec
@@ -23,6 +23,7 @@ from marketworld.participants.service import (
     RunManager,
 )
 from marketworld.scenarios.randomness import SeededRandomStreams
+from marketworld.storage.group_commit import MAX_GROUP_ACTIONS
 from marketworld.storage.hybrid_writer import _HybridWriteStore
 from marketworld.storage.v10_init import ParticipantInput
 
@@ -31,6 +32,8 @@ LiquidityProfile = Literal["legacy", "notional-v1"]
 Role = Literal["maker", "value", "momentum", "noise", "liquidity"]
 ROLES: tuple[Role, ...] = ("maker", "value", "momentum", "noise", "liquidity")
 MAX_BACKGROUND_TRADERS = 1000
+_MAX_BACKGROUND_LOOKUP_CANDIDATES = 192
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,6 +294,7 @@ def execute_background_window(
     references: Mapping[str, int], seed: int, window: int, *, group_traders: int = 1,
     sentiments: Mapping[str, int] | None = None,
     maker_policy: MakerPolicy = "legacy",
+    experimental_large_groups: bool = False,
 ) -> BackgroundWindowResult:
     """Cancel existing previous-window orders and submit this window's intent.
 
@@ -299,7 +303,12 @@ def execute_background_window(
     operator must advance logical time and decide when entrants can act.
     Rejections are counted, not rewritten into successful activity.
     """
-    if (type(window) is not int or window < 1 or not 1 <= group_traders <= 64
+    # Larger internal groups are an explicitly selected diagnostic, not a
+    # change to the published trial/matrix admission range.
+    max_traders = MAX_GROUP_ACTIONS if experimental_large_groups else 64
+    if (type(window) is not int or window < 1 or type(group_traders) is not int
+            or type(experimental_large_groups) is not bool
+            or not 1 <= group_traders <= max_traders
             or maker_policy not in ("legacy", "inventory-v1")):
         raise ValueError("invalid world window or background batch size")
     run = manager.get_run(run_id)
@@ -324,9 +333,9 @@ def execute_background_window(
     if group_traders > 1 and not isinstance(store, _HybridWriteStore):
         raise ValueError("grouped backgrounds require the authoritative hybrid writer")
 
-    def groups(items: Sequence[BackgroundTrader]) -> Iterator[Sequence[BackgroundTrader]]:
-        for offset in range(0, len(items), group_traders):
-            yield items[offset:offset + group_traders]
+    def chunks(items: Sequence[_T], size: int) -> Iterator[Sequence[_T]]:
+        for offset in range(0, len(items), size):
+            yield items[offset:offset + size]
 
     def transaction() -> AbstractContextManager[None]:
         if group_traders == 1:
@@ -337,7 +346,7 @@ def execute_background_window(
     # Exact previous order IDs make the policy reconstructible without a hidden
     # rolling in-memory list. No unrelated entrant orders are touched.
     if window > 1:
-        for group in groups(roster):
+        for group in chunks(roster, group_traders):
             # Exact live-order checks must run against the committed head.
             # The group writer stages timeline rows until the group commits.
             # Every pending cancellation is unique and belongs to that trader;
@@ -347,23 +356,32 @@ def execute_background_window(
                 for trader in group
                 for slot in ("bid", "ask", "act")
             )
-            pending = manager._own_live_order_pairs(run_id, candidates)
-            if pending:
+            pending = tuple(
+                pair
+                for batch in chunks(candidates, _MAX_BACKGROUND_LOOKUP_CANDIDATES)
+                for pair in manager._own_live_order_pairs(run_id, batch)
+            )
+            # The read bound is independent of the transaction bound. Preserve
+            # exact cancellation order even if a large group needs two commits.
+            for cancel_group in chunks(pending, MAX_GROUP_ACTIONS):
                 with transaction():
                     if group_traders > 1:
                         assert isinstance(store, _HybridWriteStore)
                         store.prefetch_absent_actions(run_id, tuple(
                             (principal.participant_id, f"{previous}:cancel")
-                            for principal, previous in pending
+                            for principal, previous in cancel_group
                         ))
-                    for principal, previous in pending:
+                    for principal, previous in cancel_group:
                         receipt = manager.cancel_order(principal, f"{previous}:cancel", previous)
                         cancelled += 1
                         cancelled_accepted += int(receipt.accepted)
                         rejected += int(not receipt.accepted)
     for phase in (True, False):
         subset = tuple(trader for trader in roster if (trader.role == "maker") == phase)
-        for group in groups(subset):
+        # Each maker can submit at most two intents, each other role one.
+        # No transaction may exceed the operator's existing action bound.
+        max_phase_traders = MAX_GROUP_ACTIONS // (2 if phase else 1)
+        for group in chunks(subset, min(group_traders, max_phase_traders)):
             with transaction():
                 if group_traders > 1:
                     assert isinstance(store, _HybridWriteStore)
@@ -378,14 +396,17 @@ def execute_background_window(
                 for trader in group:
                     principal = principals[trader.participant_id]
                     snapshot = run.snapshot(trader.symbol)
-                    for intent in background_intents(
+                    intents = background_intents(
                         trader, specs[trader.symbol], snapshot,
                         references[trader.symbol], seed, window,
                         sentiment_bps=signals.get(trader.symbol, 0), maker_policy=maker_policy,
                         account=(run.account(trader.participant_id)
                                  if phase and maker_policy == "inventory-v1" else None),
                         fee_bps=run.config.fee_bps,
-                    ):
+                    )
+                    if len(intents) > (2 if phase else 1):
+                        raise RuntimeError("background intent count exceeds group bound")
+                    for intent in intents:
                         order_id = _order_id(trader, window, intent.slot)
                         receipt = manager.submit_order(
                             principal, order_id, order_id, trader.symbol,

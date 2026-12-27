@@ -610,7 +610,8 @@ def open_hybrid_manager(
 
     The checkpoint_layout option selects only the format used for new
     checkpoints. Existing checkpoint blobs remain self-describing and readable
-    regardless of the selected writer layout.
+    regardless of the selected writer layout. The opt-in equity-history layout
+    cannot be mixed with other checkpoint layouts within a run.
     Caller must exclude ALL other writers including offline seal/sync and raw
     SQLite tools. The lock prevents other cooperative sessions only.
     """

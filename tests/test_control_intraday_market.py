@@ -140,7 +140,31 @@ def test_real_worker_live_market_poll_and_cancel(tmp_path: Path):
             try:
                 while len(observed) < 3:
                     if time.monotonic() > deadline or registry.get(run).terminal:
-                        pytest.fail("actual intraday worker did not publish three quote cohorts")
+                        record = registry.get(run)
+                        failure_path = Path(record.workspace) / "world/failure.json"
+                        failure: dict = {}
+                        if failure_path.is_file() and not failure_path.is_symlink():
+                            try:
+                                raw = json.loads(failure_path.read_text(encoding="utf-8"))
+                                if isinstance(raw, dict):
+                                    failure = {key: raw[key] for key in (
+                                        "completed_windows", "wall_seconds",
+                                    ) if type(raw.get(key)) in (int, float)}
+                                    error = raw.get("error_type")
+                                    if error in (
+                                        "TrialBudgetExceeded", "DecisionTimeout", "RuntimeError",
+                                        "ValueError", "OSError", "OperationalError",
+                                        "FileNotFoundError", "PermissionError", "TimeoutError",
+                                    ):
+                                        failure["error_type"] = error
+                            except (OSError, ValueError):
+                                failure = {"diagnostic": "failure_report_unreadable"}
+                        pytest.fail(
+                            "actual intraday worker did not publish three quote cohorts: "
+                            f"state={record.state.value}, code={record.failure_code}, "
+                            f"observed={len(observed)}, last={last}, "
+                            f"deadline_elapsed={time.monotonic() > deadline}, metrics={failure}"
+                        )
                     response = client.get(route + f"?after_window={last}", headers=AUTH)
                     assert response.status_code == 200, response.text
                     data = response.json()

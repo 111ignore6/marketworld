@@ -300,6 +300,11 @@ def _root_file(root: Path, name: str) -> Path:
 def _validate_report(
     report: dict[str, Any], row: dict[str, Any], settings: dict[str, Any],
 ) -> str:
+    if any(name in report for name in (
+        "checkpoint_layout", "experimental_checkpoint_cadence",
+        "experimental_large_background_groups", "experimental_durability",
+    )):
+        raise ValueError("uncommitted experimental storage settings")
     cfg = row["world_config"]
     expected = {
         "protocol": PROTOCOL, "storage_engine": "v14-lab", "scenario": cfg["scenario"],

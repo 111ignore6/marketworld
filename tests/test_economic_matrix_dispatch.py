@@ -317,3 +317,28 @@ def test_v2_profile_must_be_explicit_and_cannot_reinterpret_v1(tmp_path):
     digest = _rehash(data)
     _save(path, data)
     assert load_matrix_plan(path, digest).settings["liquidity_profile"] == "notional-v1"
+
+
+@pytest.mark.parametrize("experimental", [
+    {"checkpoint_layout": "lab-equity-history-v1"},
+    {"experimental_checkpoint_cadence": {"terminal_written": True}},
+    {"experimental_large_background_groups": True},
+    {"experimental_durability": {"synchronous": "FULL"}},
+])
+def test_matrix_rejects_uncommitted_storage_flags_even_with_rehashed_report(tmp_path, experimental):
+    _, _, plan = _plan(tmp_path)
+    root = tmp_path / "actual"
+    trial_id = "normal-pair-01-cash"
+    _mock_dispatch(root, plan, [trial_id])
+    report = _mock_report(root, plan, trial_id, value=0.1)
+    report.update(experimental)
+    slot = root / trial_id
+    _save(slot / "world/report.json", report)
+    receipt = json.loads((slot / "receipt.json").read_text())
+    receipt["report_sha256"] = _hash_file(slot / "world/report.json")
+    _save(slot / "receipt.json", receipt)
+    with pytest.raises(ValueError, match="uncommitted experimental storage"):
+        dispatch._validate_report(report, plan.trials[0], plan.settings)
+    result = aggregate_matrix(plan, [root])
+    assert result["claimed_counts"]["invalid_evidence"] == 1
+    assert result["claimed_counts"]["scored"] == 0

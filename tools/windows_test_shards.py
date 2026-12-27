@@ -20,11 +20,11 @@ def digest(ids: list[str]) -> str:
 
 
 def slot(nodeid: str, count: int) -> int:
-    # The two deadline-sensitive, previously failed real independent
+    # The deadline-sensitive, previously failed real independent
     # worker tests have dedicated fresh Windows runners. The rest still
     # form an exact deterministic partition, never a filtered subset.
     normalized = nodeid.replace("\\", "/")
-    if count == 6:
+    if count in (6, 7):
         if normalized == (
             "tests/test_control_economic.py::test_economic_control_dispatch_and_replay_actual_worker"
         ):
@@ -34,6 +34,10 @@ def slot(nodeid: str, count: int) -> int:
             "test_actual_separate_http_entrant_continuous_market_and_information"
         ):
             return 5
+        if count == 7 and normalized == (
+            "tests/test_control_intraday_market.py::test_real_worker_live_market_poll_and_cancel"
+        ):
+            return 6
         return int.from_bytes(sha256(nodeid.encode()).digest()[:8], "big") % 4
     return int.from_bytes(sha256(nodeid.encode()).digest()[:8], "big") % count
 

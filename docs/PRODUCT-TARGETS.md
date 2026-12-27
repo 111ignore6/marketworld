@@ -421,3 +421,35 @@ arms, network-accounting v2 standard and v2 typed packaged operator (including
 tamper rejection). Exact default package source parity verified across all
 224 shipped Python source files. [Scope evidence index and artifact digests](economic-unified-portable-scope-2026-12-27.json).
 Full regression and real-hour five-second tape acceptance are separate gates.
+
+### Original 720-quote real-hour acceptance passed
+
+The [actual native Windows intraday trial](https://github.com/111ignore6/marketworld/actions/runs/52110849787)
+completed 720 market windows every five seconds and 180 real external
+decisions every twenty seconds, within a two-second decision deadline.
+Observed formal timing was 3600.000s, maximum start lag 16ms; 166,298 actual
+durable submit/cancel operations and 180 entrant fills; 2,960 statements.
+Independent recovery passed; retained DB 9,768,960 B, sampled peak RSS
+139,902,976 B and workspace 123,983,925 B. Whole wall 3691.198s includes
+setup, terminal finalization and independent sealing/replay. No injected clock.
+[Public evidence](economic-intraday-real3600-windows-2026-12-27.json).
+This exact earlier v1 intraday source proves the specified real-hour schedule,
+not every v2 combination or every live operator UI polling workload.
+
+The unified source separately integrates the opt-in experimental equity
+checkpoint layout and bounded larger background groups for explicitly
+admitted v1 fast-forward reference-history experiments only. All existing
+default v1/v2/continuous/5-second modes and original engineering matrix
+settings remain unchanged; ordinary matrix verification rejects lab layouts
+even if report labels are stripped. The next native product-branch extreme
+workflow reruns the exact 360-window gate with unchanged caps.
+
+The integrated product [six-shard Windows full quality run](https://github.com/111ignore6/marketworld/actions/runs/52116983917)
+passed five shards and the independent package gate, including isolated
+typed worker and HTTP entrant deadlines; one failure remained in shard 1
+(actual live-market worker did not publish the first three quote cohorts
+within 110s or exited before doing so). Do not claim full quality passed.
+The next seven-way exact inventory preserves every test and the same
+110s deadline, isolates that real worker on a fresh runner, and records
+bounded sanitized failure evidence. A fresh-run pass is not a guarantee
+of insensitivity to host contention; native full coverage remains required.
