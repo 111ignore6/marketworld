@@ -1,0 +1,19 @@
+Observed final exact source verification (PR33 f954e4ad16809e992b684d7beb8bfda09c67987b)
+Adapter SHA256 6c51087d705f29f59df840b75395ce6a880ba4a596344c4a7cbc6a17416a1de7
+Harness SHA256 db3c59733427d5c4a0767308160b0f2a3d80627b5689ce672d0ce963ed801763
+Tests SHA256 280070a96a276cede8bc1581e28577ee496a6be90125f312da7a28b40c526fa9
+Ruff: All checks passed!
+Strict mypy: Success: no issues found in 1 source file
+Actual engineering artifact supplied read-only:
+test_actual_missing_repeat_stale_decision_and_summary_fail ... ok
+test_actual_missing_repeated_or_misaligned_releases_fail ... ok
+test_actual_valid_release_probe_and_complete_dual_valuation ... ok
+test_durable_response_action_payload_not_untrusted ... ok
+test_exact_180_and_720_nested_curves_and_single_settlement ... ok
+test_schedule_exact_stride_4_and_bounds ... ok
+test_terminal_duplicate_equity_and_revision_and_missing_samples_fail ... ok
+test_untrusted_commitment_and_missing_records ... ok
+Ran 8 tests in 39.026s
+OK
+Exact PR33 archive git apply --check passed.
+Final independent replay separately completed and saved actual proof. Original evidence unchanged.
