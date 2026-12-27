@@ -1,0 +1,28 @@
+PR33 x 7499191
+5eaa930ea961892bc21e7077f3c1ce30d8318e5a
+PR33 x 6010276
+4aaf1eefe43318d583ad86752fe1fbf07d284de0
+PR31 x PR32
+ef585d966fcd673c85c43639f7120cf61442f9f2
+100644 6072e782912a9ccd6e092405d4230dc46ca6d7c5 1	.gitattributes
+100644 72c49bb7895649c402517d27d3dbbaa8aea1ac04 2	.gitattributes
+100644 297658326d2260992ff18562ffd6f76c576a3edc 3	.gitattributes
+100644 cfdfd96d042e91ec3676a6ea681712995783b6da 1	src/marketworld/control/economics.py
+100644 5919b94d1699939321d7e9bd7a7e736ab04aefe7 2	src/marketworld/control/economics.py
+100644 970bcac77f343916d07c0f0399370f17c5c81b5f 3	src/marketworld/control/economics.py
+100644 22a36352c1f1d86722ceca4b55ef68d29840bc3e 1	src/marketworld/scenarios/economic_trial.py
+100644 dafef5f0a2c0e83fa13457eba45608449d1d6d89 2	src/marketworld/scenarios/economic_trial.py
+100644 e9aa061e7b0e5ee9670c5e5c084612faf9f032e3 3	src/marketworld/scenarios/economic_trial.py
+100644 eecae00a1018ab42182c770b5e192dbec0a2e198 1	src/marketworld/scenarios/network_world.py
+100644 a78603c221b0de97f6917f82849c4a310a6fd007 2	src/marketworld/scenarios/network_world.py
+100644 58854568e3e24788b1249c4fa342bfc64d3fe144 3	src/marketworld/scenarios/network_world.py
+
+Auto-merging .gitattributes
+CONFLICT (content): Merge conflict in .gitattributes
+Auto-merging src/marketworld/control/economics.py
+CONFLICT (content): Merge conflict in src/marketworld/control/economics.py
+Auto-merging src/marketworld/scenarios/economic_matrix_dispatch.py
+Auto-merging src/marketworld/scenarios/economic_trial.py
+CONFLICT (content): Merge conflict in src/marketworld/scenarios/economic_trial.py
+Auto-merging src/marketworld/scenarios/network_world.py
+CONFLICT (content): Merge conflict in src/marketworld/scenarios/network_world.py
