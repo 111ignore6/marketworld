@@ -6,6 +6,7 @@ on:
       - ".github/workflows/economic-extended-million-copy-windows.yml"
       - "src/marketworld/participants/service.py"
       - "src/marketworld/scenarios/economic_trial.py"
+      - "src/marketworld/control/economic_progress.py"
       - "src/marketworld/scenarios/background_market.py"
       - "src/marketworld/scenarios/economic_world.py"
       - "src/marketworld/storage/hybrid*.py"

@@ -198,6 +198,32 @@ class EconomicProgressWriter:
                     pass
 
 
+def _read_progress_file(world: Path) -> tuple[bytes, os.stat_result, os.stat_result] | None:
+    """Read one complete sample, retry briefly only on transient sharing denial."""
+    path = world / PROGRESS_NAME
+    for attempt in range(3):
+        try:
+            if (
+                world.is_symlink() or world.resolve(strict=True) != world
+                or path.is_symlink() or path.resolve(strict=True).parent != world
+                or not path.is_file()
+            ):
+                return None
+            with path.open("rb") as stream:
+                before = os.fstat(stream.fileno())
+                raw = stream.read(MAX_PROGRESS_BYTES + 1)
+                after = os.fstat(stream.fileno())
+            return raw, before, after
+        except PermissionError:
+            # Windows can briefly deny opening the previous file during an
+            # atomic replacement. Retry only that I/O failure, never invalid
+            # content or other errors. Added sleep is bounded to 10 ms total.
+            if attempt == 2:
+                raise
+            time.sleep(0.005)
+    return None
+
+
 def economic_progress(
     registry: RunRegistry, run_id: str, *, clock: Callable[[], float] = time.time,
 ) -> EconomicProgressView:
@@ -215,18 +241,10 @@ def economic_progress(
         root = Path(record.workspace).resolve(strict=True)
         if root != registry.runs_dir.resolve() / run_id:
             return blank
-        world = root / "world"
-        path = world / PROGRESS_NAME
-        if (
-            world.is_symlink() or world.resolve(strict=True) != world
-            or path.is_symlink() or path.resolve(strict=True).parent != world
-            or not path.is_file()
-        ):
+        read = _read_progress_file(root / "world")
+        if read is None:
             return blank
-        with path.open("rb") as stream:
-            before = os.fstat(stream.fileno())
-            raw = stream.read(MAX_PROGRESS_BYTES + 1)
-            after = os.fstat(stream.fileno())
+        raw, before, after = read
         if (
             len(raw) > MAX_PROGRESS_BYTES or before.st_size != len(raw)
             or before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns

@@ -69,3 +69,25 @@ The live typed worker test also performs actual HTTP-entrant cancellation while
 waiting for readiness, without receiving or exposing its private credential.
 The last snapshot remains noncompleted and stale while registry state is
 CANCELLED. Typed economic pause/resume remain prohibited, as before.
+
+## Windows concurrent publication regression (2026-12-28)
+
+The exact consolidated candidate d114e7f passed native Edge, the paired
+contestants, both million-action gates and the other scope workflows, but one
+full Windows regression test
+[`test_atomic_reader_and_failed_replace_keeps_previous_complete_sample`](https://github.com/111ignore6/marketworld/actions/runs/52132918772)
+failed when its direct (unprotected) raw test read encountered Windows
+sharing `PermissionError` during atomic replace. The operator API already
+caught such I/O errors and returned a stale null view, rather than malformed
+progress. The worker's previous complete sample remained authoritative.
+
+The corrected reader reattempts only a `PermissionError`, three attempts in
+total with 10 ms maximum added sleep; all persistent or malformed reads
+remain fail-closed. The concurrent test now drives the actual registry-backed
+operator reader, verifies monotonic validated samples and wholly stale/null
+views only, and independently checks every successful raw open for complete
+JSON. It injects a transient sharing denial (must recover), persistent denial
+(must remain stale/null), and malformed JSON (must not be retried or admitted).
+Writer cadence, no extra SQLite writes, atomic replacement and final complete
+sample requirements are unchanged. Native Windows regression is required for
+the correction; the failed prior test is not counted as a pass.

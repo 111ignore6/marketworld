@@ -7,6 +7,7 @@ on:
       - "examples/entrants/independent_agent_one.py"
       - "examples/entrants/independent_agent_two.py"
       - "tools/test_independent_contestants.py"
+      - "src/marketworld/control/economic_progress.py"
       - ".github/workflows/windows-independent-contestants.yml"
 permissions:
   contents: read
