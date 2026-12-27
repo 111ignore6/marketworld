@@ -18,4 +18,22 @@ jobs:
       - name: Actual original-size independent group registration and replay
         env:
           MW_MATRIX_CONTROL_NATIVE_STANDARD: "1"
-        run: python -m pytest -q tests/test_control_economic_matrix.py
+        run: python -m pytest -q -s --basetemp "${{ runner.temp }}/mwc" tests/test_control_economic_matrix.py
+  isolated-original-arm:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [cash, equal-weight]
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Original-size independent group in fresh job
+        env:
+          MW_MATRIX_CONTROL_ISOLATED_STRATEGY: ${{ matrix.arm }}
+        run: python -m pytest -q -s --basetemp "${{ runner.temp }}/mwc" "tests/test_control_economic_matrix.py::test_original_standard_isolated_control_group[${{ matrix.arm }}]"

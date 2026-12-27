@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from hashlib import sha256
@@ -138,56 +139,246 @@ def test_real_worker_committed_groups_independently_aggregate(tmp_path: Path):
             assert changed["counts"]["scored"] == 1
 
 
+# Numeric-only evidence: never print worker logs, paths, tokens, seeds,
+# untrusted exception text or full private manifests.
+_STAGE_NAMES = (
+    "world_and_genesis", "traded_prehistory", "continuous_traded_prehistory",
+    "matching_and_decisions", "seal_and_independent_replay",
+    "checkpoint_prefix_restore", "state_replay", "hash_verification",
+    "sqlite_commit_sync", "sqlite_transaction_body", "sqlite_write",
+    "terminal_incremental_vacuum", "compression.zstd-9",
+)
+_STAGE_FIELDS = (
+    "calls", "wall_seconds", "cpu_seconds", "sampled_peak_rss_bytes",
+    "sampled_peak_workspace_bytes", "sampled_peak_sqlite_sidecar_bytes",
+    "resource_samples", "input_bytes", "output_bytes",
+)
+_TIMING_FIELDS = (
+    "process_spawn_seconds", "preformal_setup_seconds", "formal_window_seconds",
+    "elapsed_since_formal_start_including_failure_cleanup",
+    "terminal_finalize_seconds", "seal_and_independent_replay_seconds",
+    "completed_decision_wall_seconds", "decision_budget_seconds",
+)
+_ERROR_TYPES = (
+    "TrialBudgetExceeded", "DecisionTimeout", "RuntimeError", "ValueError",
+    "OSError", "FileNotFoundError", "PermissionError", "OperationalError",
+    "IntegrityError", "TimeoutError", "BrokenPipeError", "ProtocolError",
+)
+
+
+def _numeric_fields(value: object, names: tuple[str, ...]) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        name: value[name] for name in names if name in value
+        and type(value[name]) in (int, float) and math.isfinite(value[name])
+        and value[name] >= 0
+    }
+
+
+def _safe_world_evidence(world: Path) -> dict:
+    evidence = {}
+    for name in ("failure.json", "report.json", "market-manifest.json", "world-config.json"):
+        path = world / name
+        if not path.is_file() or path.is_symlink():
+            continue
+        with path.open("rb") as stream:
+            raw = stream.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            evidence[name] = {"too_large": True}
+            continue
+        item = {"sha256": sha256(raw).hexdigest(), "bytes": len(raw)}
+        evidence[name] = item
+        if name not in ("failure.json", "report.json"):
+            continue
+        try:
+            data = json.loads(raw)
+        except (ValueError, UnicodeError):
+            item["invalid_json"] = True
+            continue
+        if not isinstance(data, dict):
+            item["invalid_json"] = True
+            continue
+        item.update(_numeric_fields(data, (
+            "completed_windows", "wall_seconds", "decision_windows", "database_bytes",
+            "window_p95_ms", "window_p99_ms",
+        )))
+        if name == "failure.json":
+            item["error_type"] = (
+                data["error_type"] if data.get("error_type") in _ERROR_TYPES else "other"
+            )
+        item["totals"] = _numeric_fields(data.get("totals", data), (
+            "background_submitted", "background_cancelled", "background_fills",
+            "entrant_actions", "entrant_accepted", "entrant_fills",
+        ))
+        timing_failure = data.get("timing_failure")
+        if isinstance(timing_failure, dict):
+            item["timing_failure"] = _numeric_fields(timing_failure, (
+                "window", "decision_budget_seconds", "observed_seconds_including_timeout_cleanup",
+            ))
+            if timing_failure.get("stage") == "external_decision_timeout":
+                item["timing_failure"]["stage"] = "external_decision_timeout"
+        timing = data.get("timing")
+        item["timing"] = _numeric_fields(timing, _TIMING_FIELDS)
+        budget = data.get("budget_exceeded")
+        if isinstance(budget, dict):
+            item["budget_exceeded"] = _numeric_fields(budget, ("observed", "limit"))
+            resource = budget.get("resource")
+            if resource in ("wall_seconds", "rss_bytes", "workspace_bytes"):
+                item["budget_exceeded"]["resource"] = resource
+        stages = data.get("resource_samples")
+        if isinstance(stages, dict):
+            item["stages"] = {
+                stage: _numeric_fields(stages[stage], _STAGE_FIELDS)
+                for stage in _STAGE_NAMES if stage in stages
+            }
+        item["phase"] = (
+            "completed" if name == "report.json" else
+            "seal_or_post_formal" if "seal_and_independent_replay" in item.get("stages", {}) else
+            "formal_or_continuous_history"
+            if "matching_and_decisions" in item.get("stages", {}) else
+            "genesis_or_preformal"
+        )
+    return evidence
+
+
+def _safe_dispatch_summary(slot: Path) -> dict:
+    # Distinguish a trial failure from a completed trial whose retained evidence
+    # was rejected by the dispatcher's independent aggregate.
+    summary = {}
+    for path in (slot / "receipt.json", slot.parent / "public-aggregate.json"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        with path.open("rb") as stream:
+            raw = stream.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            continue
+        try:
+            data = json.loads(raw)
+        except (ValueError, UnicodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        item = {"sha256": sha256(raw).hexdigest()}
+        status = data.get("status")
+        if status in ("failed", "scored", "unscored"):
+            item["status"] = status
+        item["claimed_counts"] = _numeric_fields(data.get("claimed_counts"), (
+            "failed", "scored", "unscored", "missing", "invalid_evidence",
+        ))
+        summary[path.name] = item
+    return summary
+
+
+def _run_standard_group(client, registry, path, data, strategy):
+    endpoint = "/control/runs/economic-matrix"
+    started = time.monotonic()
+    created = client.post(endpoint, headers=AUTH, json=_payload(path, data, strategy, [strategy]))
+    assert created.status_code == 201
+    run = created.json()["run_id"]
+    deadline = started + 300
+    try:
+        while not registry.get(run).terminal:
+            if time.monotonic() > deadline:
+                pytest.fail("single native group timeout")
+            time.sleep(.2)
+        record = registry.get(run)
+        assert record.state is RunState.COMPLETED, record.failure_code
+        progress = client.get(f"/control/runs/{run}/economic-matrix-status", headers=AUTH).json()
+        assert progress["worker_reported_counts"] == {"reported_scored": 1}
+    finally:
+        if not registry.get(run).terminal:
+            client.post(f"/control/runs/{run}/actions", headers=AUTH, json={"action": "cancel"})
+        record = registry.get(run)
+        world = Path(record.workspace) / "economic-matrix" / f"normal-pair-01-{strategy}" / "world"
+        resources = registry.latest_resources(run)
+        print(json.dumps({
+            "strategy": strategy, "group_wall_seconds": time.monotonic() - started,
+            "control_state": record.state.value, "failure_code": record.failure_code,
+            "plan_sha256": data["plan_sha256"],
+            "entrant_sha256": data["trials"][0]["entrant_sha256"],
+            "max_wall_seconds": data["trial_settings"]["max_wall_seconds"],
+            "world_path_characters": len(str(world)),
+            "supervisor_resources": _numeric_fields(resources[1], (
+                "peak_rss_bytes", "cpu_seconds", "samples", "peak_workspace_bytes",
+            )) if resources else {},
+            "world_evidence": _safe_world_evidence(world),
+            "dispatch_evidence": _safe_dispatch_summary(world.parent),
+        }), flush=True)
+    return run
+
+
+def _assert_group_evaluation(client, plan, runs, expected):
+    plan.unlink()
+    verified = client.post("/control/runs/economic-matrix/evaluate", headers=AUTH,
+                           json={"run_ids": runs})
+    assert verified.status_code == 200, verified.text
+    result = verified.json()
+    assert result["claimed_trials"] == expected and result["counts"]["scored"] == expected
+    assert result["counts"]["missing"] == 35 - expected and not result["matrix_complete"]
+    print(json.dumps({"planned_trials": result["planned_trials"], "counts": result["counts"]}))
+
+
 @pytest.mark.integration
 @pytest.mark.skipif(
     os.environ.get("MW_MATRIX_CONTROL_NATIVE_STANDARD") != "1",
     reason="explicit original-scale independent group acceptance",
 )
-def test_original_standard_two_disjoint_control_groups(tmp_path: Path):
-    """Distinct from the prior failed two-arm group/300s test; each group ≤300s."""
+def test_original_standard_two_disjoint_control_groups(tmp_path_factory):
+    """Keep the original combined acceptance, including both arms and joint replay."""
+    tmp_path = tmp_path_factory.mktemp("mc")
     plan, data = _plan(tmp_path, standard=True)
-    with RunRegistry(tmp_path / "registry") as registry:
+    with RunRegistry(tmp_path / "r") as registry:
         supervisor = Supervisor(registry, spec_for=_worker_spec(None), max_parallel=1)
         with TestClient(control_app(registry, token=AUTH["Authorization"][7:],
                                     supervisor=supervisor)) as client:
-            endpoint = "/control/runs/economic-matrix"
-            runs = []
-            for strategy in ("cash", "equal-weight"):
-                started = time.monotonic()
-                created = client.post(
-                    endpoint, headers=AUTH, json=_payload(plan, data, strategy, [strategy]),
-                )
-                assert created.status_code == 201, created.text
-                run = created.json()["run_id"]
-                runs.append(run)
-                deadline = started + 300
-                try:
-                    while not registry.get(run).terminal:
-                        if time.monotonic() > deadline:
-                            progress = client.get(
-                                f"/control/runs/{run}/economic-matrix-status", headers=AUTH,
-                            ).json()
-                            pytest.fail(f"single native group timeout: {progress}")
-                        time.sleep(.2)
-                    record = registry.get(run)
-                    assert record.state is RunState.COMPLETED, record.failure_code
-                    progress = client.get(
-                        f"/control/runs/{run}/economic-matrix-status", headers=AUTH,
-                    ).json()
-                    assert progress["worker_reported_counts"] == {"reported_scored": 1}
-                finally:
-                    if not registry.get(run).terminal:
-                        client.post(f"/control/runs/{run}/actions", headers=AUTH,
-                                    json={"action": "cancel"})
-                print(json.dumps({"strategy": strategy,
-                                  "group_wall_seconds": time.monotonic() - started}))
-            plan.unlink()
-            verified = client.post(
-                endpoint + "/evaluate", headers=AUTH, json={"run_ids": runs},
-            )
-            assert verified.status_code == 200, verified.text
-            result = verified.json()
-            assert result["claimed_trials"] == 2 and result["counts"]["scored"] == 2
-            assert result["counts"]["missing"] == 33 and not result["matrix_complete"]
-            print(json.dumps({"planned_trials": result["planned_trials"],
-                              "counts": result["counts"]}))
+            runs = [_run_standard_group(client, registry, plan, data, strategy)
+                    for strategy in ("cash", "equal-weight")]
+            _assert_group_evaluation(client, plan, runs, 2)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("strategy", ("cash", "equal-weight"))
+def test_original_standard_isolated_control_group(tmp_path_factory, strategy):
+    """One arm per fresh native job; still require actual independent replay."""
+    if os.environ.get("MW_MATRIX_CONTROL_ISOLATED_STRATEGY") != strategy:
+        pytest.skip("explicit isolated original-scale acceptance arm")
+    tmp_path = tmp_path_factory.mktemp("mc")
+    plan, data = _plan(tmp_path, standard=True)
+    with RunRegistry(tmp_path / "r") as registry:
+        supervisor = Supervisor(registry, spec_for=_worker_spec(None), max_parallel=1)
+        with TestClient(control_app(registry, token=AUTH["Authorization"][7:],
+                                    supervisor=supervisor)) as client:
+            run = _run_standard_group(client, registry, plan, data, strategy)
+            _assert_group_evaluation(client, plan, [run], 1)
+
+
+def test_safe_world_evidence_does_not_copy_private_text(tmp_path):
+    sensitive = "private-token-123"
+    (tmp_path / "failure.json").write_text(json.dumps({
+        "error_type": sensitive, "wall_seconds": 181, "completed_windows": 55,
+        "message": sensitive, "budget_exceeded": {"resource": "wall_seconds", "observed": 181,
+        "limit": 180, "secret": sensitive},
+        "timing": {"process_spawn_seconds": .1, "transport": sensitive},
+        "resource_samples": {
+            sensitive: {"wall_seconds": 5},
+            "matching_and_decisions": {"wall_seconds": 180, "cpu_seconds": 10, "secret": sensitive},
+        },
+    }), encoding="utf-8")
+    result = _safe_world_evidence(tmp_path)
+    failure = result["failure.json"]
+    assert sensitive not in json.dumps(result)
+    assert failure["error_type"] == "other"
+    assert failure["phase"] == "formal_or_continuous_history"
+    assert failure["budget_exceeded"] == {"resource": "wall_seconds", "observed": 181, "limit": 180}
+    assert failure["stages"]["matching_and_decisions"] == {"wall_seconds": 180, "cpu_seconds": 10}
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    (slot / "receipt.json").write_text(json.dumps({"status": "failed", "secret": sensitive}))
+    (tmp_path / "public-aggregate.json").write_text(json.dumps({
+        "claimed_counts": {"failed": 1, "other": sensitive}, "secret": sensitive,
+    }))
+    summary = _safe_dispatch_summary(slot)
+    assert sensitive not in json.dumps(summary)
+    assert summary["receipt.json"]["status"] == "failed"
+    assert summary["public-aggregate.json"]["claimed_counts"] == {"failed": 1}

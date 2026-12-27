@@ -54,3 +54,24 @@ the disjoint terminal groups. It also executes the smaller actual two-arm
 control test. This is a distinct normal operator scheduling topology,
 not retroactive passage of the original timed-out test. Each timeout
 reports safe progress and explicitly cancels its worker.
+
+The next native diagnostic retains the combined two-group acceptance and adds
+independent fresh-job single-arm cash/equal-weight runs. Each uses a short,
+fresh pytest workspace and still requires actual independent replay, the
+same original 20/100 continuous 120+180 fixture, 180s trial budget and 300s
+outer guard. No retries. A worker exit code 1 is a dispatch aggregate marking
+at least one claimed arm failed, missing, unscored or invalid, not necessarily
+a process crash. On success or failure the acceptance prints bounded
+allowlisted numeric timing and budget evidence, sample resource/stage totals,
+file hashes for the exact retained world configuration and market manifest,
+receipt status and independently reported aggregate counts. It never prints
+raw failure/log text, paths, tokens or private world/entrant seeds.
+
+The prior 175-arm CLI run used packaged Python, five engineering world seeds,
+and a different policy-seed root. The operator test uses installed Python,
+one of those world seeds and its own policy-seed root, with the same committed
+per-arm limits and economic settings. Consequently the old 175-arm result
+does not certify this control topology or prove a systemic control defect.
+The fresh-job arms distinguish repeatable failures from residual host
+contention; resource/stage evidence is required before attributing an exit
+to durability I/O, decision timeout, replay, or control overhead.
