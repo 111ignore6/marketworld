@@ -30,6 +30,7 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import RunManager
 from marketworld.runs.checkpoint import (
+    EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
     RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
     CheckpointSizeBudgetError,
 )
@@ -316,8 +317,16 @@ def run_economic_trial(
     public_information_http: bool = False,
     public_statements_http: bool = False,
     http_ready_timeout: float = 30.0,
+    checkpoint_layout: str = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
 ) -> dict[str, Any]:
     """A complete new economic trial. A failed or interrupted trial has no score."""
+    if checkpoint_layout not in (
+        RESERVATION_HISTORY_CHECKPOINT_COMPRESSION, EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
+    ):
+        raise ValueError("unsupported economic trial checkpoint layout")
+    experimental_history = checkpoint_layout == EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+    if experimental_history and history_mode == "traded-v1":
+        raise ValueError("external equity checkpoint lab requires a single exchange")
     if public_statements_http and not public_information_http:
         raise ValueError("public statements require the public information HTTP service")
     if maker_policy not in ("legacy", "inventory-v1"):
@@ -418,7 +427,10 @@ def run_economic_trial(
                     "history": [asdict(view) for view in world.history],
                     "trading": [asdict(view) for view in world.trading],
                 })).hexdigest()
-                initialized = initialize_v10(db, manifest, engine="v14-lab", codec=range_codec)
+                initialized = initialize_v10(
+                    db, manifest, engine="v14-lab", codec=range_codec,
+                    checkpoint_layout=checkpoint_layout if experimental_history else None,
+                )
                 tokens = initialized["participant_tokens"]
                 assert isinstance(tokens, dict)
                 roster = build_roster(
@@ -451,7 +463,7 @@ def run_economic_trial(
             with profiler.measure("matching_and_decisions"):
                 with (
                     open_hybrid_manager(
-                        db, checkpoint_layout=RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+                        db, checkpoint_layout=checkpoint_layout,
                     ) as manager,
                     (root / "public-window-evidence.jsonl").open("x", encoding="utf-8") as log,
                     ExitStack() as services,
@@ -679,6 +691,8 @@ def run_economic_trial(
                     try:
                         manager.checkpoint_run(RUN_ID)
                     except CheckpointSizeBudgetError:
+                        if experimental_history:
+                            raise
                         checkpoint_skipped = True
                     head = manager._store.timeline_head_sequence(RUN_ID)
                 del manager, run
@@ -769,6 +783,7 @@ def run_economic_trial(
             "public_projection_sha256": public_digest,
             "state_fingerprint": fingerprint, "recovery_verified": True,
             "checkpoint_skipped": checkpoint_skipped, "independent_metrics": scores,
+            **({"checkpoint_layout": checkpoint_layout} if experimental_history else {}),
             "evaluation_error": evaluation_error, "terminal_liquidation": liquidation,
             "database_bytes": db.stat().st_size,
             "storage_profile": storage,
@@ -857,6 +872,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--no-public-sentiment", action="store_true")
     parser.add_argument("--no-terminal-compaction", action="store_true",
                         help="retain reusable SQLite pages for a paired diagnostic run")
+    parser.add_argument("--experimental-equity-checkpoints", action="store_true",
+                        help="opt in to the unpromoted append-only equity checkpoint layout")
     parser.add_argument("--range-codec", choices=("zstd-3", "zstd-5", "zstd-9", "zstd-19"),
                         default="zstd-19")
     parser.add_argument("--max-wall-seconds", type=int)
@@ -902,6 +919,9 @@ def main(argv: Sequence[str] | None = None) -> None:
             public_information_http=args.public_info_http,
             public_statements_http=args.public_statements_http,
             http_ready_timeout=args.http_ready_timeout,
+            checkpoint_layout=(EQUITY_HISTORY_CHECKPOINT_COMPRESSION
+                               if args.experimental_equity_checkpoints
+                               else RESERVATION_HISTORY_CHECKPOINT_COMPRESSION),
         )
 
     if args.http_entrant_session is not None:

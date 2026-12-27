@@ -16,6 +16,7 @@ from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import RunManager
 from marketworld.runs.checkpoint import (
     DEFAULT_CHECKPOINT_LAYOUT,
+    EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
     RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
 )
 from marketworld.runs.experiment import ExperimentConfig
@@ -93,6 +94,7 @@ def initialize_v10(
     participant_tokens: Mapping[str, str] | None = None,
     local_control_request: tuple[bytes, bytes] | None = None,
     engine: ProductEngine = "v10",
+    checkpoint_layout: str | None = None,
 ) -> dict[str, object]:
     """Create, start and verify one run, then publish only its V10 file.
 
@@ -104,6 +106,10 @@ def initialize_v10(
         raise ValueError("unsupported product engine")
     lab = engine == "v14-lab"
     layout = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION if lab else DEFAULT_CHECKPOINT_LAYOUT
+    if checkpoint_layout is not None:
+        if not lab or checkpoint_layout != EQUITY_HISTORY_CHECKPOINT_COMPRESSION:
+            raise ValueError("unsupported experimental genesis checkpoint layout")
+        layout = checkpoint_layout
     instruments = tuple(
         InstrumentSpec(**item.model_dump()) for item in manifest.instruments
     )

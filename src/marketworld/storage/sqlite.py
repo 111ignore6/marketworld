@@ -974,6 +974,7 @@ class SQLiteStore:
         *,
         expected_head: int,
         retain_latest: int = DEFAULT_CHECKPOINT_RETENTION,
+        equity_history: Mapping[str, object] | None = None,
     ) -> int:
         """Atomically append a checkpoint and retain only the newest state blobs."""
         if tick < 0 or not compression or not state_blob:
@@ -998,7 +999,7 @@ class SQLiteStore:
             if run_row["status"] != run_status or int(run_row["current_tick"]) != tick:
                 raise StaleRunError("checkpoint state does not match the durable run state")
             base_hash = b"" if previous_hash is None else previous_hash
-            payload = {
+            payload: dict[str, object] = {
                 "base_sequence": sequence - 1,
                 "base_hash": base_hash.hex(),
                 "tick": tick,
@@ -1007,6 +1008,12 @@ class SQLiteStore:
                 "state_hash": state_hash.hex(),
                 "state_size_bytes": len(state_blob),
             }
+            if equity_history is not None:
+                if compression != "lab-equity-history-v1":
+                    raise ValueError("external equity marker requires its versioned checkpoint")
+                payload["equity_history"] = dict(equity_history)
+            elif compression == "lab-equity-history-v1":
+                raise ValueError("external equity checkpoint requires its marker delta")
             response = {
                 "checkpoint_sequence": sequence,
                 "state_hash": state_hash.hex(),

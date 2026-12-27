@@ -1,0 +1,43 @@
+name: Native Windows equity-history checkpoint bounded pair
+
+on:
+  push:
+    branches: ["experiment/windows-equity-history-checkpoint"]
+
+permissions:
+  contents: read
+
+jobs:
+  native-pair:
+    runs-on: windows-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install exact source and same native codec as grouped screen
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Source SHA mismatch' }
+          python -m pip install ".[dev]" "zstandard==0.26.0"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+      - name: Verify corruption, recovery, and economic opt-in parity
+        timeout-minutes: 4
+        run: python -m pytest -q tests/test_equity_history_lab.py tests/test_windows_equity_history_pair.py
+      - name: Run both original-scale bounded native arms, no retries
+        timeout-minutes: 22
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'equity-history-public'
+          python tools/windows_equity_history_pair.py --source-commit $env:GITHUB_SHA --output $output
+          if ($LASTEXITCODE) { throw 'Native engineering pair incomplete; retain partial coverage' }
+      - name: Retain only aggregate diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-equity-history-${{ github.sha }}
+          path: ${{ runner.temp }}/equity-history-public/summary.json
+          if-no-files-found: warn
+          retention-days: 7
