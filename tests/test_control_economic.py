@@ -123,6 +123,30 @@ def test_economic_control_dispatch_and_replay_actual_worker(tmp_path: Path) -> N
                 ).status_code == 400
             finally:
                 report_path.write_bytes(raw_report)
+            for field, candidate in (
+                ("maker_quote_anchor_policy", "reference-on-untraded-v1"),
+                ("background_role_allocation_policy", "seeded-stratified-v1"),
+            ):
+                altered = json.loads(raw_report)
+                altered[field] = candidate
+                report_path.write_text(json.dumps(altered), encoding="utf-8")
+                try:
+                    assert client.get(
+                        f"/control/runs/{run}/economic-evaluation", headers=AUTH,
+                    ).status_code == 400
+                finally:
+                    report_path.write_bytes(raw_report)
+            # Historical reports do not carry new policy fields.
+            historical = json.loads(raw_report)
+            historical.pop("maker_quote_anchor_policy")
+            historical.pop("background_role_allocation_policy")
+            report_path.write_text(json.dumps(historical), encoding="utf-8")
+            try:
+                assert client.get(
+                    f"/control/runs/{run}/economic-evaluation", headers=AUTH,
+                ).status_code == 200
+            finally:
+                report_path.write_bytes(raw_report)
             assert client.get(f"/control/runs/{run}/evaluation", headers=AUTH).status_code == 409
 
 

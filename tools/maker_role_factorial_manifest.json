@@ -1,0 +1,56 @@
+{
+  "version": "marketworld-orthogonal-anchor-role-v1",
+  "scope": "research-only engineering study, not model ranking",
+  "scenes": [
+    "normal",
+    "speculation",
+    "supply_crisis",
+    "information_noise",
+    "transition"
+  ],
+  "seeds": [
+    42,
+    43,
+    15491385149456380298
+  ],
+  "seed_provenance": {
+    "42": "previous engineering seed",
+    "43": "precommitted anchor experiment seed",
+    "15491385149456380298": "first 8 bytes SHA256(marketworld-orthogonal-role-anchor-v1-heldout), fixed before factorial execution, engineering holdout only"
+  },
+  "arms": {
+    "legacy": {
+      "maker_quote_anchor_policy": "initial-or-last-v1",
+      "background_role_allocation_policy": "cyclic-v1"
+    },
+    "anchor-only": {
+      "maker_quote_anchor_policy": "reference-on-untraded-v1",
+      "background_role_allocation_policy": "cyclic-v1"
+    },
+    "roles-only": {
+      "maker_quote_anchor_policy": "initial-or-last-v1",
+      "background_role_allocation_policy": "seeded-stratified-v1"
+    },
+    "combined": {
+      "maker_quote_anchor_policy": "reference-on-untraded-v1",
+      "background_role_allocation_policy": "seeded-stratified-v1"
+    }
+  },
+  "world": {
+    "firms": 20,
+    "background_traders": 100,
+    "history_days": 120,
+    "formal_windows": 180,
+    "background_group_traders": 64,
+    "maker_policy": "inventory-v1",
+    "liquidity_profile": "notional-v1",
+    "history_mode": "continuous-v1",
+    "range_codec": "zstd-9",
+    "wall_seconds": 300,
+    "rss_bytes": 1073741824,
+    "workspace_bytes": 1073741824
+  },
+  "policy": "untraded-gap-probe",
+  "no_assumed_fills": true,
+  "native_planned_arms": 60
+}

@@ -28,6 +28,12 @@ from marketworld.storage.hybrid_writer import _HybridWriteStore
 from marketworld.storage.v10_init import ParticipantInput
 
 MakerPolicy = Literal["legacy", "inventory-v1"]
+MakerQuoteAnchorPolicy = Literal["initial-or-last-v1", "reference-on-untraded-v1"]
+DEFAULT_MAKER_QUOTE_ANCHOR: MakerQuoteAnchorPolicy = "initial-or-last-v1"
+MAKER_QUOTE_ANCHOR_POLICIES = ("initial-or-last-v1", "reference-on-untraded-v1")
+BackgroundRoleAllocationPolicy = Literal["cyclic-v1", "seeded-stratified-v1"]
+DEFAULT_BACKGROUND_ROLE_ALLOCATION: BackgroundRoleAllocationPolicy = "cyclic-v1"
+BACKGROUND_ROLE_ALLOCATION_POLICIES = ("cyclic-v1", "seeded-stratified-v1")
 LiquidityProfile = Literal["legacy", "notional-v1"]
 Role = Literal["maker", "value", "momentum", "noise", "liquidity"]
 ROLES: tuple[Role, ...] = ("maker", "value", "momentum", "noise", "liquidity")
@@ -77,6 +83,9 @@ def build_roster(
     maker_depth_multiplier: int = 1,
     liquidity_profile: LiquidityProfile = "legacy",
     listed_shares: Mapping[str, int] | None = None,
+    background_role_allocation_policy: BackgroundRoleAllocationPolicy = (
+        DEFAULT_BACKGROUND_ROLE_ALLOCATION
+    ),
 ) -> tuple[BackgroundTrader, ...]:
     """Provision each instrument with a maker, then distribute strategies.
 
@@ -90,18 +99,30 @@ def build_roster(
         or type(cash_minor) is not int or not 0 <= cash_minor <= 2**63 - 1
         or type(inventory_lots) is not int or not 1 <= inventory_lots <= 10000
         or type(maker_depth_multiplier) is not int or not 1 <= maker_depth_multiplier <= 16
+        or background_role_allocation_policy not in BACKGROUND_ROLE_ALLOCATION_POLICIES
         or liquidity_profile not in ("legacy", "notional-v1")
         or (liquidity_profile == "notional-v1" and maker_depth_multiplier != 1)
     ):
         raise ValueError("invalid background roster or capital")
     streams = SeededRandomStreams(seed)
+    offsets: dict[str, int] = {}
+    if background_role_allocation_policy == "seeded-stratified-v1":
+        # A separate RNG namespace leaves all existing account RNG streams
+        # untouched. Shuffled ranks balance role offsets in full roster blocks.
+        shuffled_symbols = [spec.instrument_id for spec in specs]
+        streams.stream("background-role-allocation:seeded-stratified-v1").shuffle(shuffled_symbols)
+        offsets = {symbol: rank % len(ROLES) for rank, symbol in enumerate(shuffled_symbols)}
     roster = []
     for index in range(count):
         spec = specs[index % len(specs)]
         rng = streams.stream(f"background-roster:{index}")
-        role: Role = "maker" if index < len(specs) else ROLES[
-            (index - len(specs) + 1) % len(ROLES)
-        ]
+        if index < len(specs):
+            role: Role = "maker"
+        elif background_role_allocation_policy == "seeded-stratified-v1":
+            extra_round = (index - len(specs)) // len(specs)
+            role = ROLES[(offsets[spec.instrument_id] + extra_round) % len(ROLES)]
+        else:
+            role = ROLES[(index - len(specs) + 1) % len(ROLES)]
         depth = maker_depth_multiplier if role == "maker" else 1
         inventory = (
             inventory_lots + rng.randrange(max(1, inventory_lots // 4))
@@ -209,6 +230,7 @@ def background_intents(
     mark: int, seed: int, window: int, *, sentiment_bps: int = 0,
     maker_policy: MakerPolicy = "legacy", account: AccountState | None = None,
     fee_bps: int = 0,
+    maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
 ) -> tuple[Intent, ...]:
     """Compute market-facing intentions, not guaranteed executions.
 
@@ -220,6 +242,7 @@ def background_intents(
         type(window) is not int or window < 1 or type(mark) is not int or mark <= 0
         or type(sentiment_bps) is not int or not -10_000 <= sentiment_bps <= 10_000
         or maker_policy not in ("legacy", "inventory-v1")
+        or maker_quote_anchor_policy not in MAKER_QUOTE_ANCHOR_POLICIES
     ):
         raise ValueError("invalid background window, mark, or public sentiment")
     if trader.symbol != spec.instrument_id or snapshot.instrument_id != trader.symbol:
@@ -236,7 +259,14 @@ def background_intents(
     shading = reference * sentiment_bps // 80_000
     if trader.role == "maker":
         # Both the published estimate and actual trading history matter.
-        midpoint = (3 * reference + last) // 4 + shading
+        # An initial valuation is not an executed trade. The experimental
+        # policy uses only the already-public reference when no print exists;
+        # genuine last trades and all inventory/passivity rules are unchanged.
+        maker_last = (
+            reference if maker_quote_anchor_policy == "reference-on-untraded-v1"
+            and snapshot.last_trade_tick is None else last
+        )
+        midpoint = (3 * reference + maker_last) // 4 + shading
         if maker_policy == "inventory-v1":
             if account is None:
                 raise ValueError("inventory-aware maker requires own account")
@@ -295,6 +325,7 @@ def execute_background_window(
     sentiments: Mapping[str, int] | None = None,
     maker_policy: MakerPolicy = "legacy",
     experimental_large_groups: bool = False,
+    maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
 ) -> BackgroundWindowResult:
     """Cancel existing previous-window orders and submit this window's intent.
 
@@ -309,7 +340,8 @@ def execute_background_window(
     if (type(window) is not int or window < 1 or type(group_traders) is not int
             or type(experimental_large_groups) is not bool
             or not 1 <= group_traders <= max_traders
-            or maker_policy not in ("legacy", "inventory-v1")):
+            or maker_policy not in ("legacy", "inventory-v1")
+            or maker_quote_anchor_policy not in MAKER_QUOTE_ANCHOR_POLICIES):
         raise ValueError("invalid world window or background batch size")
     run = manager.get_run(run_id)
     specs = {item.instrument_id: item for item in run.config.instruments}
@@ -403,6 +435,7 @@ def execute_background_window(
                         account=(run.account(trader.participant_id)
                                  if phase and maker_policy == "inventory-v1" else None),
                         fee_bps=run.config.fee_bps,
+                        maker_quote_anchor_policy=maker_quote_anchor_policy,
                     )
                     if len(intents) > (2 if phase else 1):
                         raise RuntimeError("background intent count exceeds group bound")
