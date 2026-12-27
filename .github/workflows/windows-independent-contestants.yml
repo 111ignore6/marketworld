@@ -1,0 +1,42 @@
+name: Windows independent contestant actual paired acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: ["work/economic-market-foundation", "experiment/windows-independent-contestants"]
+    paths:
+      - "examples/entrants/independent_agent_one.py"
+      - "examples/entrants/independent_agent_two.py"
+      - "tools/test_independent_contestants.py"
+      - ".github/workflows/windows-independent-contestants.yml"
+permissions:
+  contents: read
+jobs:
+  actual-paired:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and run four real paired arms
+        shell: pwsh
+        run: |
+          python -m pip install uv
+          if ($LASTEXITCODE) { throw 'Build tools failed' }
+          $archive = Join-Path $env:RUNNER_TEMP 'MarketWorld independent contestants.zip'
+          python tools/build_windows.py --output $archive
+          if ($LASTEXITCODE) { throw 'Package build failed' }
+          $app = Join-Path $env:RUNNER_TEMP 'MarketWorld independent contestants app'
+          Expand-Archive -LiteralPath $archive -DestinationPath $app
+          $output = Join-Path $env:RUNNER_TEMP 'MarketWorld independent contestants acceptance'
+          & "$app\runtime\python.exe" -IB -X utf8 tools/test_independent_contestants.py --app $app --output $output
+          if ($LASTEXITCODE) { throw 'Actual four-arm paired acceptance failed' }
+      - name: Retain aggregate evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: independent-contestants-windows-${{ github.sha }}
+          path: ${{ runner.temp }}/MarketWorld independent contestants acceptance/acceptance.json
+          if-no-files-found: warn
+          retention-days: 7
