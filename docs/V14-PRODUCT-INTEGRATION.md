@@ -24,8 +24,9 @@ locator（fanout 8）；Lab 是它的 reservation-history 检查点编码，并�
   仍按原 V8 参赛世界运行，保留既有承诺及历史结果。便携 Batch.cmd
   新样例使用 V14 Lab；不是让旧批次在恢复时偷偷换引擎。
 - Windows CI 在便携验收成功后保留 ZIP 和 SHA-256，支持用户取得实际运行
-  过的同一份包。源代码 CLI 默认仍为 V10，直至本切片 Windows 验收；便携
-  新建 Demo/Batch 已选择 Lab 候选，不能把尚未跑完的 CI 当成发布认证。
+  过的同一份包。后续 Windows control-host 草稿切换新建 CLI Demo、Init、Preview 默认为 V14 Lab，
+  schema 2 批次默认 Lab；以显式 V10 和旧 schema 1 作为回归基准。两项 Windows CI
+  验收前，仍不能把草稿分支当成正式发布。
 
 ## 验收与边界
 

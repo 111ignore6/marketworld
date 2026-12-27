@@ -25,7 +25,7 @@ from marketworld.control.batches import (
     evaluate_batch,
     register_batch,
 )
-from marketworld.control.isolation import free_bytes
+from marketworld.control.isolation import IsolationError, WorkspaceLock, free_bytes
 from marketworld.control.registry import (
     ACTIONS,
     ControlError,
@@ -192,6 +192,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="serve trusted operator requests on loopback")
     serve.add_argument("--port", type=int, default=8766)
+    serve.add_argument("--supervise", action="store_true", help="continuously dispatch queued runs")
+    serve.add_argument("--max-parallel", type=int, default=1, choices=range(1, 9))
+    serve.add_argument("--generate-token", action="store_true",
+                       help="print a fresh local session token if no environment token is set")
     sub.add_parser("openapi", help="print the runtime control OpenAPI document")
 
     create = sub.add_parser("create", help="register a run")
@@ -269,11 +273,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
-    root = Path(arguments.root)
+    root = Path(arguments.root).expanduser().resolve()
     try:
         with RunRegistry(root) as registry:
             return _dispatch(arguments, registry, root)
-    except (ControlError, ArtifactError, WorkerError) as exc:
+    except (ControlError, ArtifactError, WorkerError, IsolationError) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2
 
@@ -291,17 +295,33 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
         import uvicorn
 
         token = os.environ.get("MARKETWORLD_CONTROL_TOKEN", "")
+        if not token and arguments.generate_token:
+            token = secrets.token_urlsafe(32)
+            print(f"Local operator session token: {token}", flush=True)
         if len(token) < MIN_OPERATOR_TOKEN_LENGTH or not token.isascii() or any(
             not 33 <= ord(c) <= 126 for c in token
         ):
             raise ControlError("set MARKETWORLD_CONTROL_TOKEN to 16+ printable non-space ASCII")
         if not 1 <= arguments.port <= 65535:
             raise ControlError("port must be in 1..65535")
-        registry.recover(stale_after_seconds=300.0)
-        uvicorn.run(
-            control_app(registry, token=token), host="127.0.0.1", port=arguments.port,
-            proxy_headers=False, access_log=False,
-        )
+        if arguments.supervise:
+            # One scheduling owner per root. The separate CLI supervisor uses
+            # the same lock; plain read/control-only servers do not dispatch.
+            with WorkspaceLock(root, reclaim_dead_owner=True):
+                registry.recover(stale_after_seconds=300.0)
+                supervisor = Supervisor(
+                    registry, spec_for=_worker_spec(None), max_parallel=arguments.max_parallel,
+                )
+                uvicorn.run(
+                    control_app(registry, token=token, supervisor=supervisor),
+                    host="127.0.0.1", port=arguments.port, proxy_headers=False, access_log=False,
+                )
+        else:
+            registry.recover(stale_after_seconds=300.0)
+            uvicorn.run(
+                control_app(registry, token=token), host="127.0.0.1", port=arguments.port,
+                proxy_headers=False, access_log=False,
+            )
         return 0
 
     if arguments.command == "create":
@@ -418,15 +438,18 @@ def _dispatch(arguments: argparse.Namespace, registry: RunRegistry, root: Path) 
 
     if arguments.command == "supervise":
         spec_for = _worker_spec(arguments.worker_command)
-        supervisor = Supervisor(registry, spec_for=spec_for, max_parallel=arguments.max_parallel)
-        try:
-            if arguments.until_idle:
-                drained = supervisor.run_until_idle(max_seconds=arguments.timeout)
-            else:
-                supervisor.tick()
-                drained = False
-        finally:
-            supervisor.shutdown()
+        with WorkspaceLock(root, reclaim_dead_owner=True):
+            supervisor = Supervisor(
+                registry, spec_for=spec_for, max_parallel=arguments.max_parallel,
+            )
+            try:
+                if arguments.until_idle:
+                    drained = supervisor.run_until_idle(max_seconds=arguments.timeout)
+                else:
+                    supervisor.tick()
+                    drained = False
+            finally:
+                supervisor.shutdown()
         print(json.dumps({"drained": bool(drained), "counts": registry.counts()}, sort_keys=True))
         return 0
 

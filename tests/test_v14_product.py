@@ -11,6 +11,7 @@ from test_decision_windows import _small
 from test_v10_init import manifest
 
 from marketworld.api.app import create_app
+from marketworld.cli import main
 from marketworld.scenarios.windows import PROTOCOL, replay_scores, run_windows
 from marketworld.storage.hybrid_recovery import recover_hybrid
 from marketworld.storage.v10_init import InitManifest, initialize_v10
@@ -83,3 +84,12 @@ def test_v14_lab_decision_world_same_business_state_as_v8(tmp_path: Path) -> Non
     assert sha256(db.read_bytes()).hexdigest() == before
     with pytest.raises(ValueError, match="storage version"):
         replay_scores(db, scenario)
+
+
+def test_operator_default_init_is_v14_lab(tmp_path: Path, capsys) -> None:
+    config = tmp_path / "manifest.json"
+    config.write_text(json.dumps(manifest()), encoding="utf-8")
+    db = tmp_path / "default.db"
+    main(["init", "--manifest", str(config), "--output", str(db)])
+    assert json.loads(capsys.readouterr().out)["version"] == 14
+    assert recover_hybrid(db)["verified"]

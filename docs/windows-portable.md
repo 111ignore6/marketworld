@@ -122,3 +122,18 @@ workload and recovery checks. Inspect resource and timing limits separately.
 ## V14 Lab 产品化候选（2026-12-27）
 
 新便携 Start.cmd 与 Batch.cmd 明确创建 schema 14 / Lab 检查点实验，不替换已有数据库。单次 HTTP Demo 在结束时检查点及封存，批量示例完成后独立评分复验。此候选通过 Windows CI 后才可视为该构建验收；详细边界见仓库 docs/V14-PRODUCT-INTEGRATION.md。
+
+## Run the continuous backend control service
+
+For a local UI or operator session, double-click `ControlServer.cmd` (or invoke
+it with `--port 8766 --max-parallel 2`). It opens a single, loopback-only
+trusted control host with its own persistent registry under
+`%LOCALAPPDATA%\MarketWorld\Control`. The host dispatches queued experiments
+continuously, without a second supervisor command. The console shows a fresh
+operator bearer token when no environment token is configured; keep it private.
+Ctrl+C stops the host and its owned workers. The API exposes authenticated
+`GET /control/health`; `scheduler=running` means the dispatch loop is active,
+whereas 503 means the loop has failed. Never publish this loopback port or token.
+Use `control.cmd --root ... serve --supervise` to select a different root.
+The root lock prevents a second CLI scheduling owner from dispatching the
+same queue. Entrant commands must be operator-trusted.

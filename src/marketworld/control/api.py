@@ -8,8 +8,11 @@ kept separate from the participant protocol.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
-from collections.abc import Callable
+import logging
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -47,6 +50,7 @@ from marketworld.control.registry import (
     UnknownTransition,
 )
 from marketworld.control.resources import RunResources, read_resources
+from marketworld.control.worker import Supervisor
 
 TransitionAction = Literal["start", "pause", "resume", "cancel", "complete", "fail"]
 MIN_OPERATOR_TOKEN_LENGTH = 16
@@ -394,8 +398,68 @@ def build_control_router(
     return router
 
 
-def control_app(registry: RunRegistry, *, token: str) -> FastAPI:
-    """Expose only operator routes. The CLI owns the registry lifetime."""
-    app = FastAPI(title="MarketWorld control", version="1.0.0")
+class HostHealth(BaseModel):
+    """Operator-visible service readiness without exposing token or private paths."""
+
+    scheduler: Literal["manual", "running", "failed", "stopped"]
+    active_runs: int
+
+
+def control_app(
+    registry: RunRegistry, *, token: str, supervisor: Supervisor | None = None,
+) -> FastAPI:
+    """Expose operator routes with optional continuous, lifetime-owned scheduling."""
+    scheduler: Literal["manual", "running", "failed", "stopped"] = "manual"
+    logger = logging.getLogger(__name__)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        nonlocal scheduler
+        if supervisor is None:
+            yield
+            return
+        stopped = asyncio.Event()
+        scheduler = "running"
+
+        async def dispatch() -> bool:
+            nonlocal scheduler
+            try:
+                while not stopped.is_set():
+                    await asyncio.to_thread(supervisor.tick)
+                    try:
+                        await asyncio.wait_for(stopped.wait(), timeout=0.1)
+                    except TimeoutError:
+                        pass
+                return True
+            except Exception:
+                # On an unexpected scheduler fault, stop admitting work and
+                # stop owned workers rather than pretending the host is healthy.
+                scheduler = "failed"
+                logger.exception("MarketWorld scheduler failed")
+                return False
+            finally:
+                await asyncio.to_thread(supervisor.shutdown)
+
+        task = asyncio.create_task(dispatch())
+        try:
+            yield
+        finally:
+            stopped.set()
+            scheduler = "stopped" if await task else "failed"
+
+    app = FastAPI(title="MarketWorld control", version="1.0.0", lifespan=lifespan)
     app.include_router(build_control_router(registry, operator_token=token))
+
+    @app.get(
+        "/control/health", response_model=HostHealth,
+        responses={503: {"model": HostHealth}},
+        dependencies=[Depends(operator_guard(token))],
+    )
+    def health(response: Response) -> HostHealth:
+        if scheduler == "failed":
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return HostHealth(
+            scheduler=scheduler, active_runs=len(supervisor.active_run_ids) if supervisor else 0,
+        )
+
     return app

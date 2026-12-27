@@ -18,6 +18,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from marketworld.evaluation.comparison import compare_trials
 from marketworld.evaluation.metrics import METRIC_DEFINITIONS
+from marketworld.runs.checkpoint import (
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+    checkpoint_compression_for_layout,
+)
 from marketworld.scenarios.batch_state import (
     acknowledge_batch_cancel,
     atomic_json,
@@ -133,7 +137,7 @@ class Entrant(BatchModel):
 
 
 class BatchPlan(BatchModel):
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2]
     storage_engine: WindowEngine = "v8"
     cases: Annotated[tuple[Case, ...], Field(min_length=1, max_length=32)]
     entrants: Annotated[tuple[Entrant, ...], Field(min_length=1, max_length=32)]
@@ -142,6 +146,11 @@ class BatchPlan(BatchModel):
     def validate_matrix(self) -> BatchPlan:
         if type(self.schema_version) is not int:
             raise ValueError("batch version must be an integer")
+        if self.schema_version == 2 and "storage_engine" not in self.model_fields_set:
+            # Resolve the version-specific default after strict JSON tuple validation.
+            object.__setattr__(self, "storage_engine", "v14-lab")
+        if self.schema_version == 2 and self.storage_engine != "v14-lab":
+            raise ValueError("batch schema 2 requires the V14 Lab product engine")
         if len({case.case_id for case in self.cases}) != len(self.cases):
             raise ValueError("duplicate case ID")
         if len({entrant.entrant_id for entrant in self.entrants}) != len(self.entrants):
@@ -352,6 +361,8 @@ def prepare_catalog(
     plan: BatchPlan, base: Path,
 ) -> tuple[list[tuple[Case, int, ScenarioManifest, InformationPlan | None]], dict[str, Any]]:
     """Resolve and fingerprint the same inputs used for execution."""
+    if plan.storage_engine == "v14-lab":
+        checkpoint_compression_for_layout(RESERVATION_HISTORY_CHECKPOINT_COMPRESSION)
     for entrant in plan.entrants:
         verify_entrant_artifacts(entrant, base)
     prepared: list[tuple[Case, int, ScenarioManifest, InformationPlan | None]] = []

@@ -387,3 +387,19 @@ Avoid frequent scans of large workspaces.
 - One supervisor per root; a second supervisor cannot start a run whose
   workspace lock is held, but there is no cluster-wide coordination.
 - Untrusted remote participants must not be hosted behind this surface.
+
+## Continuous trusted operator host
+
+`marketworld-control --root data/control serve --supervise --generate-token`
+runs the API and scheduler under one process lifetime. The default loopback
+port is 8766; `--max-parallel` accepts 1 through 8 (default 1). An explicitly
+configured `MARKETWORLD_CONTROL_TOKEN` remains supported. The generated
+session token is printed only in the local console; it is not persisted or
+inserted into any UI bundle. The authenticated `GET /control/health` contract
+reports scheduler state and active worker count; a dispatch failure is a 503,
+not a healthy idle queue. Ordinary `serve` remains an API-only entry point.
+The continuous and manual CLI scheduling modes share a control-root ownership
+lock. A clean stop interrupts owned active workers through the supervisor;
+a hard process/OS crash retains evidence and still uses stale-worker recovery.
+The HTTP API is for a trusted operator: it is not an untrusted execution or
+network sandbox. The generated TypeScript contract includes host health.

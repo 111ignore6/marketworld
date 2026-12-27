@@ -199,6 +199,28 @@ def test_empty_environment_allowlist_preserves_legacy_resume_fingerprint(
     assert identity["plan_fingerprint"] == expected
 
 
+
+def test_schema_two_default_is_lab_and_binds_engine(tmp_path: Path) -> None:
+    from marketworld.scenarios.batch import prepare_catalog
+
+    baseline = _plan(tmp_path, [{
+        "entrant_id": "hold", "command": _command(HOLD), "timeout_seconds": 5.0,
+    }], [1])
+    raw = baseline.model_dump(mode="json")
+    raw.pop("storage_engine")
+    raw["schema_version"] = 2
+    product = BatchPlan.model_validate_json(json.dumps(raw))
+    assert product.storage_engine == "v14-lab"
+    _, prior = prepare_catalog(baseline, tmp_path)
+    _, identity = prepare_catalog(product, tmp_path)
+    assert identity["plan_fingerprint"] != prior["plan_fingerprint"]
+    assert identity["trials"][0]["storage_engine"] == "v14-lab"
+    assert BatchPlan.model_validate_json(product.model_dump_json()) == product
+    raw["storage_engine"] = "v8"
+    with pytest.raises(ValueError, match="requires the V14 Lab"):
+        BatchPlan.model_validate_json(json.dumps(raw))
+
+
 def test_batch_retains_failures_without_fake_scores(tmp_path: Path) -> None:
     plan = _plan(tmp_path, [
         {"entrant_id": "timeout", "command": _command("import time; time.sleep(10)"),

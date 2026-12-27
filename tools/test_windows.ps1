@@ -81,7 +81,7 @@ with socket.socket() as s:
     & "$app\Batch.cmd" --output $batch
     if ($LASTEXITCODE) { throw 'Portable external entrant batch failed' }
     $scores = Get-Content -Raw -LiteralPath "$batch\verified-scores.json" | ConvertFrom-Json
-    if ($scores.planned_trials -ne 8 -or $scores.scored_trials -ne 8 -or
+    if ($scores.storage_engine -ne "v14-lab" -or $scores.planned_trials -ne 8 -or $scores.scored_trials -ne 8 -or
         $scores.independently_replayed_trials -ne 8 -or $scores.failed_trials -ne 0 -or
         $scores.timeout_trials -ne 0 -or $scores.unscored_trials -ne 0) {
         throw 'Expected all eight independently replayed external entrant trials'

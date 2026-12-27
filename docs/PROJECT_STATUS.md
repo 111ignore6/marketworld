@@ -8,7 +8,9 @@ Only Windows is in scope for P1–P5 as of 2026-12-13. Other platforms are defer
 passed on ad196f6, including independent verification of both repetitions.
 At pause, [3 of 20 batches verified](windows-million-ad196f6.csv). The two pending runs were later checked: [multi long](https://github.com/111ignore6/marketworld/actions/runs/49134930745) passed; [cancel long](https://github.com/111ignore6/marketworld/actions/runs/49139879606) failed only the Default file-family threshold in both repetitions (78.018% reduction; Lab 80.828%). Four paired batches passed, one failed, fifteen unrun. Pilot is not a matrix cell. The 21 remaining original ZIP artifacts were preserved and their SHA-256 verified separately; the exact pinned 100k artifact has expired. Do not combine sources or resume certification without verified proof. Earlier runs on 1f235a7 remain historical evidence.
 
-**Integration branch:** `work/product-integration`
+**Integration baseline:** `work/product-integration`
+
+**Windows product candidate:** `work/windows-control-host` (stacked on V14 product integration; not merged into main).
 
 Do not report one overall completion percentage. The milestones below are independent acceptance gates.
 
@@ -55,6 +57,29 @@ hashes after a second read-only verification; hosted Windows evidence awaits
 this commit's quality workflow. The local extracted-layout development check
 passed along with 29 batch/score tests, Ruff and mypy. No external model inference
 or claim of untrusted sandboxing. Full clean target-machine acceptance remains open.
+
+## Product completion and default V14 Lab candidate
+
+Windows portable PR #19 passed 1,462 tests and verified eight independent
+entrant worlds, unchanged DB hashes and bundled-runtime outbound denial.
+[CI evidence](https://github.com/111ignore6/marketworld/actions/runs/52090360224).
+PR #20 takes the existing V14 k-way locator plus Lab checkpoint codec into
+genesis creation, HTTP order/cancel and seal, external entrant worlds, scores,
+restart and package backup/restore. Local HTTP acceptance: 212 receipts, 53
+fills, exact recovered state; targeted tests and Windows CI run
+[52092363356](https://github.com/111ignore6/marketworld/actions/runs/52092363356)
+must be distinguished. The product branch adds one continuous authenticated
+control host and makes V14 Lab the default for new CLI and schema-2 batch
+experiments; existing databases and schema-1 commitments remain untouched.
+
+The target is a trusted local Windows benchmark backend with installed/offline
+package, full control lifecycle, proven participant protocol, honest failure
+accounting, checked independent metrics and user-facing operational docs.
+Remote untrusted hosting, OS sandboxing, actual model inference performance
+and complete million-scale matrix are explicitly outside this release gate.
+After Windows product correctness and delivery, revisit historical performance
+boundaries and run product-scale evaluations under the same conditions; no
+repeated engine rewrites or changed historical gates.
 
 ## Current acceptance work
 
