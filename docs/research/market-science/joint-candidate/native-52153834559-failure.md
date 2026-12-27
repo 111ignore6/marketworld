@@ -1,0 +1,12 @@
+# Native run 52153834559: exact legacy evidence newline-encoding failure
+
+Source b24fcd9fcc736c53b0fd49f22f805b282ca19337, exact reviewed tree 9686d3c3374b5ed1cbc77764be9e0b3cfe286286. Legacy job 161270774794 failed at 18:41:13 UTC, 2026-12-27, `joint_native_qualification.py:358`, InvalidEvidence: historical released evidence differs. Native pair jobs were skipped, not successes. Original artifact 17993671572 retained byte-for-byte as native-52153834559-legacy-failure.zip, 2777 bytes, SHA256 f0446d4eeb23fc80f200b4b9839601f65e8c9ceb1242876d7eac9cbd1edf2c1d, ZIP member CRC passed. [Original run](https://github.com/111ignore6/marketworld/actions/runs/52153834559).
+
+The actual Windows normal42 legacy world completed, and all seven independent durability/tampering tests passed in 17.91s. Exact legacy score, entire corrected score minus source-dependent sealed head, state, action/trade counts and public projection all passed **before** the raw public-file mismatch. Marked return 0.041964%, liquidation 0.038825%; this is not a simulation failure.
+
+Independent reproduction from the retained LF Linux public evidence is exact: replacing each LF with CRLF reproduces both published Windows raw hashes byte-for-byte. No further differences are needed.
+
+- History: 432529 LF bytes, 24001 line breaks; Linux SHA256 5e4208e8b7c1e6d90e828e0326c8343680331385cb6a69831a4b269be1d9a0c4; recomputed CRLF 456530 bytes, SHA256 f2d5523cf4dbcb6c92c43a27aee316c1abf00829c0f1ab3bc3bbf6d8976668cc = Windows raw commitment.
+- Window evidence: 60372 LF bytes, 180 line breaks; Linux SHA256 a8768325d069ddd0f7d01d90f477d8cc7b9a6c1fba98717ca84b3bc71c24fb51; recomputed CRLF 60552 bytes, SHA256 fedb21402b6b505f70eabd1e1b972c7bfab08180e68fc04a45ec52213d4752f9 = Windows raw commitment.
+
+Verifier-only correction: first require complete raw artifact commitment match, then compare only explicitly named textual files to archival LF hash by converting uniformly CRLF bytes; reject mixed EOL/stray CR or any other content drift. Retain raw and canonical SHA256, archive hash, EOL style and exact counts/lengths; aggregate checks provenance and metadata. Production writers, state, score, trade, policy, executable depth, native world gates and budgets unchanged. Five focused new test cases cover LF/CRLF acceptance and changed content/mixed EOL/stray CR or raw hash mismatch rejection. Source in-memory invocation also checked both exact archived/failed Windows commitments. New native run must pass all unchanged substantive qualification gates; no prior failed run is relabelled.

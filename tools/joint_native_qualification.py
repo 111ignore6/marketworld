@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib
 import json
 import platform
@@ -322,6 +323,63 @@ def pair(args):
     return int(failed)
 
 
+PUBLIC_LEGACY_TEXT_FILES = ("public-traded-history.json", "public-window-evidence.jsonl")
+
+
+def legacy_text_commitment(raw, retained_sha, archived_sha):
+    """Compare exact archived LF content, allowing only consistent CRLF encoding."""
+    raw_sha = hashlib.sha256(raw).hexdigest()
+    require(raw_sha == retained_sha, "legacy raw evidence commitment differs")
+    lf_count = raw.count(b"\n")
+    cr_count = raw.count(b"\r")
+    crlf_count = raw.count(b"\r\n")
+    require(lf_count > 0, "legacy public evidence has no line terminators")
+    if cr_count:
+        require(
+            cr_count == crlf_count == lf_count,
+            "legacy public evidence has mixed line endings or stray CR",
+        )
+        actual = raw.replace(b"\r\n", b"\n")
+        eol = "CRLF"
+    else:
+        actual = raw
+        eol = "LF"
+    canonical_sha = hashlib.sha256(actual).hexdigest()
+    require(canonical_sha == archived_sha, "historical released evidence differs")
+    return {
+        "raw_sha256": raw_sha,
+        "canonical_lf_sha256": canonical_sha,
+        "archived_lf_sha256": archived_sha,
+        "eol": eol,
+        "newline_count": lf_count,
+        "raw_bytes": len(raw),
+        "canonical_lf_bytes": len(actual),
+    }
+
+
+def verify_legacy_text_summary(result, archive):
+    rows = result["historical_public_text_commitments"]
+    require(set(rows) == set(PUBLIC_LEGACY_TEXT_FILES), "legacy public text coverage differs")
+    for name in PUBLIC_LEGACY_TEXT_FILES:
+        row = rows[name]
+        require(
+            row["raw_sha256"] == result["artifact_commitment"][name]
+            and row["canonical_lf_sha256"]
+            == row["archived_lf_sha256"]
+            == archive["artifact_commitment"][name]
+            and row["eol"] in ("LF", "CRLF")
+            and type(row["newline_count"]) is int
+            and row["newline_count"] > 0
+            and type(row["raw_bytes"]) is int
+            and type(row["canonical_lf_bytes"]) is int
+            and row["canonical_lf_bytes"] >= row["newline_count"]
+            and row["raw_bytes"] - row["canonical_lf_bytes"]
+            == (row["newline_count"] if row["eol"] == "CRLF" else 0)
+            and (row["eol"] != "LF" or row["raw_sha256"] == row["canonical_lf_sha256"]),
+            "legacy public text commitment metadata differs",
+        )
+
+
 def legacy_summary(source, root, proof):
     archive_path = (
         TOOLS.parent / "docs/research/market-science/scoring-b5dd/actual-normal42-research.json"
@@ -354,15 +412,18 @@ def legacy_summary(source, root, proof):
             proof["provenance"][key] == archived["provenance"][key],
             "historical ledger or public projection differs",
         )
-    for name in ("public-traded-history.json", "public-window-evidence.jsonl"):
-        require(
-            proof["artifact_commitment"][name] == archived["artifact_commitment"][name],
-            "historical released evidence differs",
-        )
     require(
         artifact_commitment(root) == proof["artifact_commitment"],
         "legacy source commitment differs",
     )
+    text_commitments = {
+        name: legacy_text_commitment(
+            (root / name).read_bytes(),
+            proof["artifact_commitment"][name],
+            archived["artifact_commitment"][name],
+        )
+        for name in PUBLIC_LEGACY_TEXT_FILES
+    }
     return {
         **provenance(source),
         "status": "completed_verified",
@@ -376,6 +437,7 @@ def legacy_summary(source, root, proof):
         "state_fingerprint": proof["research_report"]["provenance"]["state_fingerprint"],
         "historical_full_score_equal": True,
         "historical_public_evidence_equal": True,
+        "historical_public_text_commitments": text_commitments,
         "provenance": proof["provenance"],
         "artifact_commitment": proof["artifact_commitment"],
     }
@@ -413,6 +475,11 @@ def aggregate(args):
                 and old_result["historical_public_evidence_equal"] is True,
                 "historical score qualification provenance differs",
             )
+            archive = load(
+                TOOLS.parent
+                / "docs/research/market-science/scoring-b5dd/actual-normal42-research.json"
+            )
+            verify_legacy_text_summary(old_result, archive)
         except Exception:
             invalid.append("invalid legacy regression")
     for p in sorted(args.inputs.rglob("input.json")):

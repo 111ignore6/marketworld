@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 
@@ -113,3 +115,44 @@ def test_frozen_probe_fresh_state_and_observed_execution():
     assert json.loads(a(req))["actions"] == []
     req["execution_updates"]["fills"] = [{"order_id": "h-F01-1"}]
     assert json.loads(a(req))["actions"] == first["actions"]
+
+
+@pytest.mark.parametrize("eol", [b"\n", b"\r\n"])
+def test_legacy_text_commitment_only_portable_eol(monkeypatch, eol):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools"))
+    from joint_native_qualification import legacy_text_commitment
+
+    canonical = b'{"a": 1}\n{"b": 2}\n'
+    raw = canonical.replace(b"\n", eol)
+    expected = hashlib.sha256(canonical).hexdigest()
+    raw_sha = hashlib.sha256(raw).hexdigest()
+    result = legacy_text_commitment(raw, raw_sha, expected)
+    assert result == {
+        "raw_sha256": raw_sha,
+        "canonical_lf_sha256": expected,
+        "archived_lf_sha256": expected,
+        "eol": "LF" if eol == b"\n" else "CRLF",
+        "newline_count": 2,
+        "raw_bytes": len(raw),
+        "canonical_lf_bytes": len(canonical),
+    }
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        (b'{"a": 9}\r\n{"b": 2}\r\n', "historical released evidence differs"),
+        (b'{"a": 1}\r\n{"b": 2}\n', "mixed line endings or stray CR"),
+        (b'{"a": 1}\r\r\n{"b": 2}\r\n', "mixed line endings or stray CR"),
+    ],
+)
+def test_legacy_text_commitment_rejects_recommitted_changes(monkeypatch, raw, message):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools"))
+    from joint_native_qualification import legacy_text_commitment
+    from maker_role_factorial_ci import InvalidEvidence
+
+    expected = hashlib.sha256(b'{"a": 1}\n{"b": 2}\n').hexdigest()
+    with pytest.raises(InvalidEvidence, match=message):
+        legacy_text_commitment(raw, hashlib.sha256(raw).hexdigest(), expected)
+    with pytest.raises(InvalidEvidence, match="raw evidence commitment differs"):
+        legacy_text_commitment(raw, "0" * 64, expected)
