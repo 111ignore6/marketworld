@@ -1,0 +1,5 @@
+# Research-side terminal retention prototype
+
+Opt-in operator flag --terminal-failure-retention-v1 requires terminal receipt v2. If the existing negotiated five-second ACK gate times out after real independent market replay, retain private evidence durably under the operator output root and still raise HTTPTerminalAckTimeout. No public-result.json or full-evidence.json on failure; never rank/score. No new market action, no deadline extension, no synthetic entrant ACK, no default enable. The standalone probe only exercises real loopback HTTP bridge terminal timing and a synthetic replay evidence object, not a full market.
+
+The inert runner candidate waits up to its existing 180-second host completion limit even if the independent client fails, before checking process status. It retains the original trace/database in the operator directory, exports only safe status/fingerprints, includes accepted decision and terminal coverage counts, and retains original raw evidence locally. It requires a new external precommit (changed source/runner/solver) before any market; no rerun currently authorized. Private raw DB/trace never uploaded to public CI artifact.
