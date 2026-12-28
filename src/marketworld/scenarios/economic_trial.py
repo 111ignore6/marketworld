@@ -45,6 +45,7 @@ from marketworld.runs.checkpoint import (
 from marketworld.runs.experiment import RunStatus
 from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.scenarios import live_physical_operator as live_operator_protocol
+from marketworld.scenarios import physical_selective_fact as fact_protocol
 from marketworld.scenarios.background_market import (
     BACKGROUND_ROLE_ALLOCATION_POLICIES,
     DEFAULT_BACKGROUND_ROLE_ALLOCATION,
@@ -529,6 +530,7 @@ def run_economic_trial(
     live_physical_operator: live_operator_protocol.LiveOperatorChannel | None = None,
     paced_research_plan: PacedResearchPlan | None = None,
     native_paced_research_plan: NativePacedResearchPlan | None = None,
+    physical_fact_grant: fact_protocol.PhysicalFactGrant | None = None,
     research_schedule_version: str | None = None,
     research_joint_version: str | None = None,
     service_cost_research: ServiceResearchSeverity | None = None,
@@ -573,6 +575,13 @@ def run_economic_trial(
             or experimental_phase_progress or experimental_terminal_copy_seal
         ):
             raise ValueError("product integration requires explicit isolated standard market")
+    if physical_fact_grant is not None:
+        if (
+            type(physical_fact_grant) is not fact_protocol.PhysicalFactGrant
+            or live_physical_operator is None
+        ):
+            raise ValueError("selective physical fact requires actual live operator")
+        physical_fact_grant.validate()
     if live_physical_operator is not None and (
         type(live_physical_operator) is not live_operator_protocol.LiveOperatorChannel
         or not physical_director_trial or physical_shock is not None
@@ -884,6 +893,9 @@ def run_economic_trial(
     network_recovery_verified = False
     live_receipt: dict[str, Any] | None = None
     live_baseline: NetworkWorld | None = None
+    fact_session: fact_protocol.PhysicalFactSession | None = None
+    fact_evidence: dict[str, Any] | None = None
+    verified_fact_packet: dict[str, Any] | None = None
 
     milestones: list[dict[str, Any]] = []
     diagnostic_genesis_prefix: int | None = None
@@ -1366,6 +1378,17 @@ def run_economic_trial(
                             request["world_model"] = (
                                 NETWORK_MODEL if physical_director_trial else actual_world_model
                             )
+                        if fact_session is not None and (
+                            public.day, public.window
+                        ) == (fact_session.grant.release_day, fact_session.grant.release_window):
+                            packet = fact_session.deliver(
+                                entrant.participant_id, public.day, public.window,
+                            )
+                            if packet is None:
+                                raise RuntimeError("authorized physical fact recipient differs")
+                            request["private_physical_fact"] = packet
+                            fact_evidence = fact_session.audit_evidence()
+                            _write_private(root / "private-physical-fact.json", fact_evidence)
                         request["trading_rules"] = {
                             "fee_bps": run.config.fee_bps,
                             "lot_sizes": {item.instrument_id: item.lot_size
@@ -1631,6 +1654,11 @@ def run_economic_trial(
                             _write_private(
                                 root / "private-live-operator-receipt.json", live_receipt,
                             )
+                            if physical_fact_grant is not None:
+                                fact_session = fact_protocol.bind_accepted_fact(
+                                    physical_fact_grant, physical_shock, live_receipt,
+                                    live_physical_operator,
+                                )
                             world = candidate
                             actual_world_model = PHYSICAL_DIRECTOR_VERSION
                             public_digest = sha256(_canonical({
@@ -1862,6 +1890,17 @@ def run_economic_trial(
                             replay_world = regenerated_physical._projection
                             if replay_world != world:
                                 raise RuntimeError("regenerated physical projection differs")
+                            if physical_fact_grant is not None:
+                                if live_receipt is None or fact_evidence is None:
+                                    raise RuntimeError("selective fact evidence missing")
+                                retained = json.loads(
+                                    (root / "private-physical-fact.json").read_text(),
+                                )
+                                if retained != fact_evidence:
+                                    raise RuntimeError("retained selective fact differs")
+                                verified_fact_packet = fact_protocol.verify_fact_evidence(
+                                    physical_fact_grant, physical_shock, live_receipt, retained,
+                                )
                         elif service_cost_research is not None:
                             replay_sha, regenerated_research = verify_research_service_ledger(
                                 config, service_cost_research, root / "private-network-ledger.jsonl"
@@ -2024,7 +2063,7 @@ def run_economic_trial(
         if product is not None:
             from marketworld.evaluation.unified_research_scoring import audit_market_snapshot
             from marketworld.scenarios.product_research import VERSION as PRODUCT_VERSION
-            product_world, journal = product.verify_projection(replay_world)
+            product_world, journal = product.verify_projection(replay_world, verified_fact_packet)
             report["public_projection_sha256"] = sha256(_canonical({
                 "history": [asdict(view) for view in product_world.history],
                 "trading": [asdict(view) for view in product_world.trading],
@@ -2049,6 +2088,8 @@ def run_economic_trial(
                 **({"physical_command": asdict(physical_shock),
                     "live_operator_receipt": live_receipt}
                    if physical_shock is not None else {}),
+                **({"private_physical_fact_evidence": fact_evidence}
+                   if physical_fact_grant is not None else {}),
             })
         if isinstance(decide, HTTPDecisionBridge):
             if operator_sample is not None:
@@ -2062,6 +2103,14 @@ def run_economic_trial(
                     root, construction_started, budget, required,
                 ),
             )
+            if product is not None and not report["http_terminal_acknowledged"]:
+                if product.mode == "benchmark-rehearsal":
+                    raise RuntimeError("benchmark rehearsal requires actual terminal ACK")
+                report["status"] = "research-market-completed-no-terminal-ack"
+            if product is not None:
+                report["participant_terminal_delivery_confirmed"] = report[
+                    "http_terminal_acknowledged"
+                ]
             report["http_terminal_ack_seconds"] = time.perf_counter() - terminal_started
             _check_budget(root, construction_started, budget)
             report["wall_seconds"] = time.perf_counter() - construction_started
@@ -2092,6 +2141,8 @@ def run_economic_trial(
                 "research_terminal_liquidation": diagnostic["terminal_execution"],
                 "research_evaluation_error": diagnostic.get("marked_curve_error"),
                 "physical_tape_audit": proof["provenance"],
+                **({"private_physical_fact_evidence": fact_evidence}
+                   if physical_fact_grant is not None else {}),
             })
             if (root / "report.json").exists() or (root / "report.json").is_symlink():
                 raise ValueError("official report forbidden in physical director research")

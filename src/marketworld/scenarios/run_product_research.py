@@ -12,14 +12,23 @@ from typing import Any
 from marketworld.scenarios.economic_trial import TrialBudget, run_economic_trial
 from marketworld.scenarios.economic_world import WorldConfig
 from marketworld.scenarios.live_physical_operator import LiveOperatorChannel
+from marketworld.scenarios.physical_selective_fact import PhysicalFactGrant
 from marketworld.scenarios.product_research import Mode, ProductBridge
 
 SEED = 314159265
 
 
 def launch(
-    root: Path, mode: Mode, physical: bool, *, deadline: float = 30, wall: int = 600
+    root: Path,
+    mode: Mode,
+    physical: bool,
+    *,
+    deadline: float = 30,
+    wall: int = 600,
+    early_fact: bool = False,
 ) -> dict[str, Any]:
+    if early_fact and not physical:
+        raise ValueError("selective fact requires live physical command")
     if (physical or mode == "benchmark-rehearsal") and deadline != 30:
         raise ValueError("physical/rehearsal standard requires exact 30-second decision budget")
     if not 1 <= deadline <= 120:
@@ -49,6 +58,7 @@ def launch(
                 bridge,
                 physical_director_trial=physical,
                 live_physical_operator=channel,
+                physical_fact_grant=PhysicalFactGrant() if early_fact else None,
                 world_model="economic-network-accounting-v2",
                 maker_policy="inventory-v1",
                 liquidity_profile="notional-v1",
@@ -70,13 +80,25 @@ def main() -> None:
     p.add_argument("--physical", action="store_true", help="trusted one-shot D5 operator channel")
     p.add_argument("--wall", type=int, default=600)
     p.add_argument(
+        "--early-fact",
+        action="store_true",
+        help="fixed authenticated D6 grant; requires --physical",
+    )
+    p.add_argument(
         "--decision-seconds",
         type=float,
         default=30,
         help="free simulator only (physical/rehearsal fixed 30s)",
     )
     a = p.parse_args()
-    report = launch(a.output, a.mode, a.physical, deadline=a.decision_seconds, wall=a.wall)
+    report = launch(
+        a.output,
+        a.mode,
+        a.physical,
+        deadline=a.decision_seconds,
+        wall=a.wall,
+        early_fact=a.early_fact,
+    )
     print(
         json.dumps(
             {

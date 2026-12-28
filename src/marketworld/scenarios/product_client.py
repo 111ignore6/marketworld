@@ -80,6 +80,11 @@ def summary(window: dict[str, Any]) -> dict[str, Any]:
         "own_orders": window["own_orders"],
         "execution_updates": window["execution_updates"],
         "previous_receipts": window["previous_receipts"],
+        **(
+            {"private_physical_fact": window["private_physical_fact"]}
+            if "private_physical_fact" in window
+            else {}
+        ),
         "quote_semantics": window["quote_semantics"],
         "trading_rules": window["trading_rules"],
     }

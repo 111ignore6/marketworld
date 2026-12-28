@@ -9,7 +9,8 @@ from marketworld.scenarios.product_research import digest
 
 def aggregate(root: Path, source: str, native: bool = True) -> dict:
     arms = {}
-    for arm in ("physical", "public", "rehearsal"):
+    summaries = {}
+    for arm in ("physical", "public", "rehearsal", "fact-control", "fact-selective"):
         folder = root / arm
         evidence = json.loads((folder / "summary.json").read_bytes())
         if native:
@@ -35,6 +36,7 @@ def aggregate(root: Path, source: str, native: bool = True) -> dict:
         ]
         assert len(tape) == 180
         arms[arm] = (report, tape)
+        summaries[arm] = evidence
     p, b = arms["public"], arms["rehearsal"]
     assert p[1][:2] == b[1][:2]
     assert [row["public_sentiment_bps"]["materials"] for row in p[1][:5]] == [0, 0, 5000, 4843, 0]
@@ -45,12 +47,38 @@ def aggregate(root: Path, source: str, native: bool = True) -> dict:
         p[0]["product_proof"]["market"]["ordered_actions_and_trades_sha256"]
         != (b[0]["product_proof"]["market"]["ordered_actions_and_trades_sha256"])
     )
+    control, selective = arms["fact-control"][0], arms["fact-selective"][0]
+    assert control["public_projection_sha256"] == selective["public_projection_sha256"]
+    assert (
+        control["network_accounting"]["ledger_sha256"]
+        == selective["network_accounting"]["ledger_sha256"]
+    )
+    assert (
+        summaries["fact-control"]["pre_d6_action_sha256"]
+        == summaries["fact-selective"]["pre_d6_action_sha256"]
+    )
+    assert (
+        summaries["fact-control"]["pre_d6_action_count"]
+        == summaries["fact-selective"]["pre_d6_action_count"]
+        == 31603
+    )
+    assert control["product_proof"]["journal"]["verified_physical_fact_round"] is None
+    assert selective["product_proof"]["journal"]["verified_physical_fact_round"] == 37
+    assert "private_physical_fact_evidence" not in control
+    assert selective["private_physical_fact_evidence"]["delivery_count"] == 1
     return {
         "research_only": True,
         "score_eligible": False,
         "ranking_eligible": False,
         "source": source,
         "arms": list(arms),
+        "fact_pair_same_public_economy_and_pre_D6_tape": True,
+        "fact_selective_executable_return": selective["research_terminal_liquidation"][
+            "full_liquidation_return"
+        ],
+        "fact_control_executable_return": control["research_terminal_liquidation"][
+            "full_liquidation_return"
+        ],
         "public_prefix_equal": True,
         "background_submit_delta": p[0]["background_submitted"] - b[0]["background_submitted"],
         "background_fill_delta": p[0]["background_fills_on_actions"]

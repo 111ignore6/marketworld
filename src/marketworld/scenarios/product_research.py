@@ -34,7 +34,7 @@ from marketworld.scenarios.network_world import NetworkWorld
 from marketworld.scenarios.physical_shock_contract import PhysicalShock
 from marketworld.scenarios.process_decider import MAX_REPLY_BYTES
 
-VERSION = "marketworld-product-http-research-v1"
+VERSION = "marketworld-product-http-fact-research-v2"
 Mode = Literal["simulator", "benchmark-rehearsal"]
 PREFIX = "director-"
 AUDIENCES = ("public", "entrant:entrant")
@@ -161,7 +161,7 @@ async def bounded_object(request: Request, cap: int) -> dict[str, Any]:
             raise ValueError
         canonical(result)
         return result
-    except (ValueError, UnicodeError, TypeError):
+    except (ValueError, UnicodeError, TypeError, RecursionError):
         raise HTTPException(400, "invalid JSON object") from None
     except TimeoutError:
         raise HTTPException(408, "request body deadline") from None
@@ -326,6 +326,11 @@ class ProductBridge(HTTPDecisionBridge):
                     "revision": request["observation"]["market_revision"],
                     "public_sha256": digest(request["world"]),
                     "private_news_sha256": digest(request["private_news"]),
+                    **(
+                        {"private_fact_sha256": digest(request["private_physical_fact"])}
+                        if "private_physical_fact" in request
+                        else {}
+                    ),
                 },
             )
             # Cached only already-published participant view; no private operator journal.
@@ -410,6 +415,29 @@ class ProductBridge(HTTPDecisionBridge):
                 request.headers.get("content-length") and request.headers.get("transfer-encoding")
             ):
                 return JSONResponse({"detail": "ambiguous HTTP framing"}, status_code=400)
+            if request.method == "POST" and request.url.path in ("/ready", "/terminal-ack"):
+                # Both lifecycle endpoints intentionally accept an empty request
+                # body. Reject declared bytes/chunking before any state mutation.
+                length = request.headers.get("content-length", "0")
+                if length != "0" or request.headers.get("transfer-encoding"):
+                    return JSONResponse(
+                        {"detail": "empty lifecycle body required"}, status_code=400
+                    )
+            if (
+                self.mode == "benchmark-rehearsal"
+                and request.url.path == "/ready"
+                and request.method == "POST"
+            ):
+                credential = request.headers.get("Authorization", "")
+                if not credential.isascii() or not compare_digest(
+                    credential, "Bearer " + self.token
+                ):
+                    return JSONResponse({"detail": "entrant credential required"}, status_code=401)
+                if request.headers.get("X-MarketWorld-Terminal-Ack") != "v1":
+                    return JSONResponse(
+                        {"detail": "benchmark rehearsal requires terminal ACK capability v1"},
+                        status_code=400,
+                    )
             return await call_next(request)
 
         @app.get("/contract")
@@ -453,7 +481,7 @@ class ProductBridge(HTTPDecisionBridge):
                 "contest_status": "unranked research; no automatic execution of entrant code",
             }
 
-        @app.get("/public")
+        @app.get("/public", response_model=None)
         def public_view() -> dict[str, Any] | Response:
             with self._lock:
                 if self.published_state is None:
@@ -475,7 +503,7 @@ class ProductBridge(HTTPDecisionBridge):
             with self._lock:
                 return self._status()
 
-        @app.get("/terminal")
+        @app.get("/terminal", response_model=None)
         def terminal(request: Request) -> dict[str, Any] | Response:
             auth(request, self.token)
             with self._lock:
@@ -593,7 +621,7 @@ class ProductBridge(HTTPDecisionBridge):
         return app
 
     def verify_projection(
-        self, world: EconomicWorld | NetworkWorld
+        self, world: EconomicWorld | NetworkWorld, fact_packet: dict[str, Any] | None = None
     ) -> tuple[EconomicWorld | NetworkWorld, dict[str, Any]]:
         """Independent regeneration of admitted causal projection. No trust in live queue."""
         rows = []
@@ -617,6 +645,11 @@ class ProductBridge(HTTPDecisionBridge):
         private_news: list[dict[str, Any]] = []
         release_ids: list[str] = []
         companies = {f.symbol: f.industry for f in world.firms}
+        fact_round = (
+            None
+            if fact_packet is None
+            else (fact_packet["release_day"] * 6 + fact_packet["release_window"] + 1)
+        )
         for row in rows:
             kind, data = row["kind"], row["data"]
             if kind == "release":
@@ -655,6 +688,14 @@ class ProductBridge(HTTPDecisionBridge):
                     and digest(private_news) == data["private_news_sha256"],
                     "released view differs",
                 )
+                expected_fact = digest(fact_packet) if data["round"] == fact_round else None
+                if expected_fact is None:
+                    require("private_fact_sha256" not in data, "ungranted fact digest")
+                else:
+                    require(
+                        data.get("private_fact_sha256") == expected_fact,
+                        "authorized fact packet digest differs",
+                    )
                 windows.append(public)
                 release_ids = []
                 boundary = data
@@ -698,4 +739,5 @@ class ProductBridge(HTTPDecisionBridge):
             "events": len(events),
             "public_events": sum(e["audience"] == "public" for e in events.values()),
             "private_events": sum(e["audience"] != "public" for e in events.values()),
+            "verified_physical_fact_round": fact_round,
         }
