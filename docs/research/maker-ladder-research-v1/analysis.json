@@ -1,0 +1,3283 @@
+{
+  "actual_arms": 42,
+  "first_maker_quantity_parity": true,
+  "full_matched_vwap_slippage_bp": {
+    "max": 9.894131280654417,
+    "median": 9.431793371743602,
+    "min": 8.125126955109696,
+    "neg": 0,
+    "pos": 6,
+    "present": 6,
+    "zero": 0
+  },
+  "matched_seed_count": 6,
+  "outcomes": {
+    "baseline": {
+      "full": {
+        "background_rejected": 0,
+        "cash": {
+          "max": 54463429,
+          "median": 54428469.5,
+          "min": 54355749,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "database_bytes": {
+          "max": 9904128,
+          "median": 9879552.0,
+          "min": 9854976,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "dose": {
+          "max": 10710,
+          "median": 8937.0,
+          "min": 6438,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "durable_actions": 15752,
+        "durable_fills": 2966,
+        "executed_price_levels": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "fee": {
+          "max": 22810,
+          "median": 22773.5,
+          "min": 22755,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "horizons": {
+          "0": {
+            "absolute_ask_depth": {
+              "max": 3,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "absolute_ask_levels": {
+              "max": 1,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "ask_absent": 5,
+            "ask_depth_difference_vs_hold": {
+              "max": -6438,
+              "median": -8937.0,
+              "min": -10710,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 2,
+              "median": 2,
+              "min": 2,
+              "neg": 0,
+              "pos": 1,
+              "present": 1,
+              "zero": 0
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 1.0,
+              "median": 1.0,
+              "min": 1.0,
+              "neg": 0,
+              "pos": 1,
+              "present": 1,
+              "zero": 0
+            },
+            "spread_difference_vs_hold": {
+              "max": 2,
+              "median": 2,
+              "min": 2,
+              "neg": 0,
+              "pos": 1,
+              "present": 1,
+              "zero": 0
+            },
+            "volume_difference_vs_hold": {
+              "max": 10710,
+              "median": 8937.0,
+              "min": 6438,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "1": {
+            "absolute_ask_depth": {
+              "max": 10176,
+              "median": 8492.0,
+              "min": 6116,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 1.0,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -321,
+              "median": -447.5,
+              "min": -535,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 2,
+              "median": 1.0,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 535,
+              "median": 447.5,
+              "min": 321,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 2,
+              "median": 1.0,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "mid_difference_vs_hold": {
+              "max": 2.0,
+              "median": 1.0,
+              "min": 1.0,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "spread_difference_vs_hold": {
+              "max": 1,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "volume_difference_vs_hold": {
+              "max": 10710,
+              "median": 8937.0,
+              "min": 6438,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "4": {
+            "absolute_ask_depth": {
+              "max": 10177,
+              "median": 8488.0,
+              "min": 6117,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 1.0,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -322,
+              "median": -447.5,
+              "min": -535,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 3,
+              "median": 1.5,
+              "min": 0,
+              "neg": 0,
+              "pos": 5,
+              "present": 6,
+              "zero": 1
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 535,
+              "median": 447.5,
+              "min": 322,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 3,
+              "median": 1.5,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "mid_difference_vs_hold": {
+              "max": 3.0,
+              "median": 1.25,
+              "min": 0.5,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "spread_difference_vs_hold": {
+              "max": 1,
+              "median": 0.0,
+              "min": -1,
+              "neg": 1,
+              "pos": 2,
+              "present": 6,
+              "zero": 3
+            },
+            "volume_difference_vs_hold": {
+              "max": 10710,
+              "median": 8937.0,
+              "min": 6438,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "12": {
+            "absolute_ask_depth": {
+              "max": 10175,
+              "median": 8490.0,
+              "min": 6117,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 1.5,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -322,
+              "median": -447.5,
+              "min": -535,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 3,
+              "median": 1.5,
+              "min": 0,
+              "neg": 0,
+              "pos": 4,
+              "present": 6,
+              "zero": 2
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 535,
+              "median": 447.5,
+              "min": 322,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 3,
+              "median": 1.5,
+              "min": 0,
+              "neg": 0,
+              "pos": 5,
+              "present": 6,
+              "zero": 1
+            },
+            "mid_difference_vs_hold": {
+              "max": 3.0,
+              "median": 1.25,
+              "min": 0.5,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "spread_difference_vs_hold": {
+              "max": 1,
+              "median": 0.0,
+              "min": -1,
+              "neg": 2,
+              "pos": 1,
+              "present": 6,
+              "zero": 3
+            },
+            "volume_difference_vs_hold": {
+              "max": 10711,
+              "median": 8938.5,
+              "min": 6438,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          }
+        },
+        "market_volume": {
+          "max": 11887,
+          "median": 10173.0,
+          "min": 7708,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "own_volume_share": {
+          "max": 0.9009842685286448,
+          "median": 0.8782100628847521,
+          "min": 0.83523611831863,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "positions_bought": {
+          "max": 10710,
+          "median": 8937.0,
+          "min": 6438,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        }
+      },
+      "hold": {
+        "background_rejected": 0,
+        "cash": {
+          "max": 100000000,
+          "median": 100000000.0,
+          "min": 100000000,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "database_bytes": {
+          "max": 9904128,
+          "median": 9877504.0,
+          "min": 9846784,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "dose": {
+          "max": 0,
+          "median": 0.0,
+          "min": 0,
+          "neg": 0,
+          "pos": 0,
+          "present": 6,
+          "zero": 6
+        },
+        "durable_actions": 15760,
+        "durable_fills": 2952,
+        "executed_price_levels": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "fee": {
+          "max": 0,
+          "median": 0.0,
+          "min": 0,
+          "neg": 0,
+          "pos": 0,
+          "present": 6,
+          "zero": 6
+        },
+        "horizons": {
+          "0": {
+            "absolute_ask_depth": {
+              "max": 10710,
+              "median": 8937.0,
+              "min": 6438,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 1.0,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            }
+          },
+          "1": {
+            "absolute_ask_depth": {
+              "max": 10711,
+              "median": 8939.5,
+              "min": 6437,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 1.0,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            }
+          },
+          "4": {
+            "absolute_ask_depth": {
+              "max": 10712,
+              "median": 8935.5,
+              "min": 6439,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 1.0,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            }
+          },
+          "12": {
+            "absolute_ask_depth": {
+              "max": 10710,
+              "median": 8937.5,
+              "min": 6439,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 1.5,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            }
+          }
+        },
+        "market_volume": {
+          "max": 1348,
+          "median": 1211.0,
+          "min": 1105,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "own_volume_share": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0,
+          "neg": 0,
+          "pos": 0,
+          "present": 6,
+          "zero": 6
+        },
+        "positions_bought": {
+          "max": 0,
+          "median": 0.0,
+          "min": 0,
+          "neg": 0,
+          "pos": 0,
+          "present": 6,
+          "zero": 6
+        }
+      },
+      "moderate": {
+        "background_rejected": 0,
+        "cash": {
+          "max": 88640988,
+          "median": 88625709.0,
+          "min": 88587706,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "database_bytes": {
+          "max": 9904128,
+          "median": 9877504.0,
+          "min": 9846784,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "dose": {
+          "max": 2673,
+          "median": 2232.0,
+          "min": 1607,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "durable_actions": 15766,
+        "durable_fills": 2958,
+        "executed_price_levels": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "fee": {
+          "max": 5703,
+          "median": 5684.0,
+          "min": 5676,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "horizons": {
+          "0": {
+            "absolute_ask_depth": {
+              "max": 8037,
+              "median": 6705.0,
+              "min": 4831,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 1.0,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -1607,
+              "median": -2232.0,
+              "min": -2673,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 2673,
+              "median": 2232.0,
+              "min": 1607,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "1": {
+            "absolute_ask_depth": {
+              "max": 10578,
+              "median": 8828.0,
+              "min": 6357,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 1.5,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -80,
+              "median": -111.5,
+              "min": -133,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 133,
+              "median": 111.5,
+              "min": 80,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.5,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": -1,
+              "neg": 1,
+              "pos": 0,
+              "present": 6,
+              "zero": 5
+            },
+            "volume_difference_vs_hold": {
+              "max": 2673,
+              "median": 2232.0,
+              "min": 1607,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "4": {
+            "absolute_ask_depth": {
+              "max": 10579,
+              "median": 8823.5,
+              "min": 6358,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 1.5,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -81,
+              "median": -112.0,
+              "min": -133,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 133,
+              "median": 112.0,
+              "min": 81,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.5,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 2,
+              "present": 6,
+              "zero": 4
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": -1,
+              "neg": 2,
+              "pos": 0,
+              "present": 6,
+              "zero": 4
+            },
+            "volume_difference_vs_hold": {
+              "max": 2673,
+              "median": 2232.0,
+              "min": 1607,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "12": {
+            "absolute_ask_depth": {
+              "max": 10577,
+              "median": 8826.0,
+              "min": 6359,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 2,
+              "median": 2.0,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -80,
+              "median": -111.5,
+              "min": -133,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 2,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 133,
+              "median": 111.5,
+              "min": 80,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 2,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "mid_difference_vs_hold": {
+              "max": 2.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 2,
+              "present": 6,
+              "zero": 4
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": -1,
+              "neg": 1,
+              "pos": 0,
+              "present": 6,
+              "zero": 5
+            },
+            "volume_difference_vs_hold": {
+              "max": 2673,
+              "median": 2232.0,
+              "min": 1607,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          }
+        },
+        "market_volume": {
+          "max": 3849,
+          "median": 3466.5,
+          "min": 2877,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "own_volume_share": {
+          "max": 0.6944660950896336,
+          "median": 0.6441222439436043,
+          "min": 0.5585679527285367,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "positions_bought": {
+          "max": 2673,
+          "median": 2232.0,
+          "min": 1607,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        }
+      }
+    },
+    "ladder": {
+      "full": {
+        "background_rejected": 0,
+        "cash": {
+          "max": 54420373,
+          "median": 54387094.0,
+          "min": 54318664,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "database_bytes": {
+          "max": 11202560,
+          "median": 11190272.0,
+          "min": 11145216,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "dose": {
+          "max": 10710,
+          "median": 8937.0,
+          "min": 6438,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "durable_actions": 37328,
+        "durable_fills": 2991,
+        "executed_price_levels": [
+          3,
+          3,
+          4,
+          3,
+          3,
+          3
+        ],
+        "fee": {
+          "max": 22827,
+          "median": 22791.5,
+          "min": 22776,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "horizons": {
+          "0": {
+            "absolute_ask_depth": {
+              "max": 3,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "absolute_ask_levels": {
+              "max": 1,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "ask_absent": 5,
+            "ask_depth_difference_vs_hold": {
+              "max": -6438,
+              "median": -8937.0,
+              "min": -10710,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 8,
+              "median": 8,
+              "min": 8,
+              "neg": 0,
+              "pos": 1,
+              "present": 1,
+              "zero": 0
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 14,
+              "median": 9.0,
+              "min": 8,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "mid_difference_vs_hold": {
+              "max": 4.0,
+              "median": 4.0,
+              "min": 4.0,
+              "neg": 0,
+              "pos": 1,
+              "present": 1,
+              "zero": 0
+            },
+            "spread_difference_vs_hold": {
+              "max": 8,
+              "median": 8,
+              "min": 8,
+              "neg": 0,
+              "pos": 1,
+              "present": 1,
+              "zero": 0
+            },
+            "volume_difference_vs_hold": {
+              "max": 10710,
+              "median": 8937.0,
+              "min": 6438,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "1": {
+            "absolute_ask_depth": {
+              "max": 10176,
+              "median": 8492.0,
+              "min": 6116,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.0,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -321,
+              "median": -447.5,
+              "min": -535,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 6,
+              "median": 3.5,
+              "min": 2,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 535,
+              "median": 447.5,
+              "min": 321,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 6,
+              "median": 3.5,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "mid_difference_vs_hold": {
+              "max": 6.0,
+              "median": 3.5,
+              "min": 2.5,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": -1,
+              "neg": 1,
+              "pos": 0,
+              "present": 6,
+              "zero": 5
+            },
+            "volume_difference_vs_hold": {
+              "max": 10710,
+              "median": 8937.0,
+              "min": 6438,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "4": {
+            "absolute_ask_depth": {
+              "max": 10177,
+              "median": 8488.0,
+              "min": 6117,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.0,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -322,
+              "median": -447.5,
+              "min": -535,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 3,
+              "median": 2.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 5,
+              "present": 6,
+              "zero": 1
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 535,
+              "median": 447.5,
+              "min": 322,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 3,
+              "median": 2.0,
+              "min": 1,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "mid_difference_vs_hold": {
+              "max": 3.0,
+              "median": 1.5,
+              "min": 0.5,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "spread_difference_vs_hold": {
+              "max": 1,
+              "median": 0.0,
+              "min": -1,
+              "neg": 1,
+              "pos": 2,
+              "present": 6,
+              "zero": 3
+            },
+            "volume_difference_vs_hold": {
+              "max": 10710,
+              "median": 8937.0,
+              "min": 6438,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "12": {
+            "absolute_ask_depth": {
+              "max": 10175,
+              "median": 8490.0,
+              "min": 6117,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.5,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -322,
+              "median": -447.5,
+              "min": -535,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 3,
+              "median": 1.5,
+              "min": 0,
+              "neg": 0,
+              "pos": 5,
+              "present": 6,
+              "zero": 1
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 535,
+              "median": 447.5,
+              "min": 322,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 3,
+              "median": 2.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 5,
+              "present": 6,
+              "zero": 1
+            },
+            "mid_difference_vs_hold": {
+              "max": 3.0,
+              "median": 1.75,
+              "min": 0.5,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "spread_difference_vs_hold": {
+              "max": 1,
+              "median": 0.0,
+              "min": -1,
+              "neg": 2,
+              "pos": 1,
+              "present": 6,
+              "zero": 3
+            },
+            "volume_difference_vs_hold": {
+              "max": 10711,
+              "median": 8938.5,
+              "min": 6438,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          }
+        },
+        "market_volume": {
+          "max": 11887,
+          "median": 10173.0,
+          "min": 7708,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "own_volume_share": {
+          "max": 0.9009842685286448,
+          "median": 0.8782100628847521,
+          "min": 0.83523611831863,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "positions_bought": {
+          "max": 10710,
+          "median": 8937.0,
+          "min": 6438,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        }
+      },
+      "hold": {
+        "background_rejected": 0,
+        "cash": {
+          "max": 100000000,
+          "median": 100000000.0,
+          "min": 100000000,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "database_bytes": {
+          "max": 11202560,
+          "median": 11198464.0,
+          "min": 11149312,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "dose": {
+          "max": 0,
+          "median": 0.0,
+          "min": 0,
+          "neg": 0,
+          "pos": 0,
+          "present": 6,
+          "zero": 6
+        },
+        "durable_actions": 37360,
+        "durable_fills": 2952,
+        "executed_price_levels": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "fee": {
+          "max": 0,
+          "median": 0.0,
+          "min": 0,
+          "neg": 0,
+          "pos": 0,
+          "present": 6,
+          "zero": 6
+        },
+        "horizons": {
+          "0": {
+            "absolute_ask_depth": {
+              "max": 10710,
+              "median": 8937.0,
+              "min": 6438,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.0,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            }
+          },
+          "1": {
+            "absolute_ask_depth": {
+              "max": 10711,
+              "median": 8939.5,
+              "min": 6437,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.0,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            }
+          },
+          "4": {
+            "absolute_ask_depth": {
+              "max": 10712,
+              "median": 8935.5,
+              "min": 6439,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.0,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            }
+          },
+          "12": {
+            "absolute_ask_depth": {
+              "max": 10710,
+              "median": 8937.5,
+              "min": 6439,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.5,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            }
+          }
+        },
+        "market_volume": {
+          "max": 1348,
+          "median": 1211.0,
+          "min": 1105,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "own_volume_share": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0,
+          "neg": 0,
+          "pos": 0,
+          "present": 6,
+          "zero": 6
+        },
+        "positions_bought": {
+          "max": 0,
+          "median": 0.0,
+          "min": 0,
+          "neg": 0,
+          "pos": 0,
+          "present": 6,
+          "zero": 6
+        }
+      },
+      "moderate": {
+        "background_rejected": 0,
+        "cash": {
+          "max": 88640988,
+          "median": 88625710.0,
+          "min": 88587707,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "database_bytes": {
+          "max": 11202560,
+          "median": 11196416.0,
+          "min": 11149312,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "dose": {
+          "max": 2673,
+          "median": 2232.0,
+          "min": 1607,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "durable_actions": 37360,
+        "durable_fills": 2964,
+        "executed_price_levels": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "fee": {
+          "max": 5702,
+          "median": 5683.0,
+          "min": 5676,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "horizons": {
+          "0": {
+            "absolute_ask_depth": {
+              "max": 8037,
+              "median": 6705.0,
+              "min": 4831,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.0,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -1607,
+              "median": -2232.0,
+              "min": -2673,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 2673,
+              "median": 2232.0,
+              "min": 1607,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "1": {
+            "absolute_ask_depth": {
+              "max": 10577,
+              "median": 8827.0,
+              "min": 6357,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.0,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -80,
+              "median": -112.5,
+              "min": -134,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 1,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 134,
+              "median": 112.5,
+              "min": 80,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.5,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "spread_difference_vs_hold": {
+              "max": 1,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "volume_difference_vs_hold": {
+              "max": 2673,
+              "median": 2232.0,
+              "min": 1607,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "4": {
+            "absolute_ask_depth": {
+              "max": 10578,
+              "median": 8823.5,
+              "min": 6359,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.0,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -80,
+              "median": -112.0,
+              "min": -134,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 2,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 134,
+              "median": 112.0,
+              "min": 80,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 2,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "mid_difference_vs_hold": {
+              "max": 2.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 2673,
+              "median": 2232.0,
+              "min": 1607,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "12": {
+            "absolute_ask_depth": {
+              "max": 10576,
+              "median": 8825.5,
+              "min": 6359,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.5,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -80,
+              "median": -112.0,
+              "min": -134,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 2,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 134,
+              "median": 112.0,
+              "min": 80,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 2,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "mid_difference_vs_hold": {
+              "max": 2.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 2673,
+              "median": 2232.0,
+              "min": 1607,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          }
+        },
+        "market_volume": {
+          "max": 3849,
+          "median": 3466.5,
+          "min": 2877,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "own_volume_share": {
+          "max": 0.6944660950896336,
+          "median": 0.6441222439436043,
+          "min": 0.5585679527285367,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "positions_bought": {
+          "max": 2673,
+          "median": 2232.0,
+          "min": 1607,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        }
+      },
+      "relative_top": {
+        "background_rejected": 0,
+        "cash": {
+          "max": 84821143,
+          "median": 84814449.0,
+          "min": 84785250,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "database_bytes": {
+          "max": 11202560,
+          "median": 11192320.0,
+          "min": 11149312,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "dose": {
+          "max": 3569,
+          "median": 2979.0,
+          "min": 2145,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "durable_actions": 37354,
+        "durable_fills": 2964,
+        "executed_price_levels": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "fee": {
+          "max": 7603,
+          "median": 7588.0,
+          "min": 7585,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "horizons": {
+          "0": {
+            "absolute_ask_depth": {
+              "max": 7141,
+              "median": 5958.0,
+              "min": 4293,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 3,
+              "median": 2.0,
+              "min": 2,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -2145,
+              "median": -2979.0,
+              "min": -3569,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 7,
+              "median": 4.5,
+              "min": 2,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 3.5,
+              "median": 2.25,
+              "min": 1.0,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "spread_difference_vs_hold": {
+              "max": 7,
+              "median": 4.5,
+              "min": 2,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "volume_difference_vs_hold": {
+              "max": 3569,
+              "median": 2979.0,
+              "min": 2145,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "1": {
+            "absolute_ask_depth": {
+              "max": 10533,
+              "median": 8790.0,
+              "min": 6330,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.0,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -107,
+              "median": -149.5,
+              "min": -178,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 1,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 178,
+              "median": 149.5,
+              "min": 107,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "mid_difference_vs_hold": {
+              "max": 0.5,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "spread_difference_vs_hold": {
+              "max": 1,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "volume_difference_vs_hold": {
+              "max": 3569,
+              "median": 2979.0,
+              "min": 2145,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "4": {
+            "absolute_ask_depth": {
+              "max": 10534,
+              "median": 8786.5,
+              "min": 6332,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.0,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -107,
+              "median": -149.0,
+              "min": -178,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 2,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 178,
+              "median": 149.0,
+              "min": 107,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 2,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "mid_difference_vs_hold": {
+              "max": 2.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 3569,
+              "median": 2979.0,
+              "min": 2145,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          },
+          "12": {
+            "absolute_ask_depth": {
+              "max": 10532,
+              "median": 8788.5,
+              "min": 6332,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "absolute_ask_levels": {
+              "max": 4,
+              "median": 3.5,
+              "min": 3,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_absent": 0,
+            "ask_depth_difference_vs_hold": {
+              "max": -107,
+              "median": -149.0,
+              "min": -178,
+              "neg": 6,
+              "pos": 0,
+              "present": 6,
+              "zero": 0
+            },
+            "ask_difference_vs_hold": {
+              "max": 2,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "bid_depth_difference_vs_hold": {
+              "max": 178,
+              "median": 149.0,
+              "min": 107,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            },
+            "last_difference_vs_hold": {
+              "max": 2,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "mid_difference_vs_hold": {
+              "max": 2.0,
+              "median": 0.0,
+              "min": 0.0,
+              "neg": 0,
+              "pos": 1,
+              "present": 6,
+              "zero": 5
+            },
+            "spread_difference_vs_hold": {
+              "max": 0,
+              "median": 0.0,
+              "min": 0,
+              "neg": 0,
+              "pos": 0,
+              "present": 6,
+              "zero": 6
+            },
+            "volume_difference_vs_hold": {
+              "max": 3569,
+              "median": 2979.0,
+              "min": 2145,
+              "neg": 0,
+              "pos": 6,
+              "present": 6,
+              "zero": 0
+            }
+          }
+        },
+        "market_volume": {
+          "max": 4745,
+          "median": 4213.5,
+          "min": 3415,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "own_volume_share": {
+          "max": 0.7521601685985247,
+          "median": 0.707035345567117,
+          "min": 0.6281112737920937,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        },
+        "positions_bought": {
+          "max": 3569,
+          "median": 2979.0,
+          "min": 2145,
+          "neg": 0,
+          "pos": 6,
+          "present": 6,
+          "zero": 0
+        }
+      }
+    }
+  },
+  "seed_detail": [
+    {
+      "baseline_levels": [
+        [
+          7076,
+          6438
+        ]
+      ],
+      "baseline_total_ask": 6438,
+      "first_refresh": {
+        "baseline": {
+          "buy": {
+            "notional": 609810263,
+            "orders": 36,
+            "quantity": 184583,
+            "reservation": 610115152
+          },
+          "sell": {
+            "notional": 608929281,
+            "orders": 36,
+            "quantity": 184031,
+            "reservation": 609233728
+          }
+        },
+        "ladder": {
+          "buy": {
+            "notional": 609288043,
+            "orders": 108,
+            "quantity": 184583,
+            "reservation": 609592632
+          },
+          "sell": {
+            "notional": 609449841,
+            "orders": 108,
+            "quantity": 184031,
+            "reservation": 609754512
+          }
+        }
+      },
+      "full_qty": 6438,
+      "ladder_levels": [
+        [
+          7076,
+          2145
+        ],
+        [
+          7083,
+          2147
+        ],
+        [
+          7090,
+          2146
+        ]
+      ],
+      "ladder_total_ask": 6438,
+      "relative_top_residual_ask": 4293,
+      "seed": 211,
+      "slip_bp": 9.894131280654417,
+      "symbol": "F02"
+    },
+    {
+      "baseline_levels": [
+        [
+          6306,
+          7224
+        ]
+      ],
+      "baseline_total_ask": 7224,
+      "first_refresh": {
+        "baseline": {
+          "buy": {
+            "notional": 629770325,
+            "orders": 36,
+            "quantity": 181837,
+            "reservation": 630085191
+          },
+          "sell": {
+            "notional": 629091870,
+            "orders": 36,
+            "quantity": 181317,
+            "reservation": 629406396
+          }
+        },
+        "ladder": {
+          "buy": {
+            "notional": 629210972,
+            "orders": 108,
+            "quantity": 181837,
+            "reservation": 629525524
+          },
+          "sell": {
+            "notional": 629649603,
+            "orders": 108,
+            "quantity": 181317,
+            "reservation": 629964379
+          }
+        }
+      },
+      "full_qty": 7224,
+      "ladder_levels": [
+        [
+          6306,
+          2407
+        ],
+        [
+          6312,
+          2409
+        ],
+        [
+          6318,
+          2408
+        ]
+      ],
+      "ladder_total_ask": 7224,
+      "relative_top_residual_ask": 4817,
+      "seed": 307,
+      "slip_bp": 9.516064961598847,
+      "symbol": "F02"
+    },
+    {
+      "baseline_levels": [
+        [
+          4626,
+          9845
+        ],
+        [
+          4628,
+          3
+        ]
+      ],
+      "baseline_total_ask": 9848,
+      "first_refresh": {
+        "baseline": {
+          "buy": {
+            "notional": 619919367,
+            "orders": 36,
+            "quantity": 182955,
+            "reservation": 620229309
+          },
+          "sell": {
+            "notional": 619136610,
+            "orders": 36,
+            "quantity": 182518,
+            "reservation": 619446160
+          }
+        },
+        "ladder": {
+          "buy": {
+            "notional": 619422857,
+            "orders": 108,
+            "quantity": 182955,
+            "reservation": 619732510
+          },
+          "sell": {
+            "notional": 619631601,
+            "orders": 108,
+            "quantity": 182518,
+            "reservation": 619941369
+          }
+        }
+      },
+      "full_qty": 9845,
+      "ladder_levels": [
+        [
+          4626,
+          3281
+        ],
+        [
+          4628,
+          3
+        ],
+        [
+          4630,
+          3282
+        ],
+        [
+          4634,
+          3282
+        ]
+      ],
+      "ladder_total_ask": 9848,
+      "relative_top_residual_ask": 6567,
+      "seed": 401,
+      "slip_bp": 8.64370505480938,
+      "symbol": "F02"
+    },
+    {
+      "baseline_levels": [
+        [
+          5288,
+          8607
+        ]
+      ],
+      "baseline_total_ask": 8607,
+      "first_refresh": {
+        "baseline": {
+          "buy": {
+            "notional": 622573419,
+            "orders": 36,
+            "quantity": 186108,
+            "reservation": 622884686
+          },
+          "sell": {
+            "notional": 621399938,
+            "orders": 36,
+            "quantity": 185484,
+            "reservation": 621710619
+          }
+        },
+        "ladder": {
+          "buy": {
+            "notional": 622043075,
+            "orders": 108,
+            "quantity": 186108,
+            "reservation": 622354044
+          },
+          "sell": {
+            "notional": 621928369,
+            "orders": 108,
+            "quantity": 185484,
+            "reservation": 622239280
+          }
+        }
+      },
+      "full_qty": 8607,
+      "ladder_levels": [
+        [
+          5288,
+          2869
+        ],
+        [
+          5293,
+          2869
+        ],
+        [
+          5298,
+          2869
+        ]
+      ],
+      "ladder_total_ask": 8607,
+      "relative_top_residual_ask": 5738,
+      "seed": 503,
+      "slip_bp": 9.455370650528483,
+      "symbol": "F07"
+    },
+    {
+      "baseline_levels": [
+        [
+          4923,
+          9267
+        ]
+      ],
+      "baseline_total_ask": 9267,
+      "first_refresh": {
+        "baseline": {
+          "buy": {
+            "notional": 616196357,
+            "orders": 36,
+            "quantity": 186313,
+            "reservation": 616504438
+          },
+          "sell": {
+            "notional": 615629708,
+            "orders": 36,
+            "quantity": 185823,
+            "reservation": 615937508
+          }
+        },
+        "ladder": {
+          "buy": {
+            "notional": 615660200,
+            "orders": 108,
+            "quantity": 186313,
+            "reservation": 615967977
+          },
+          "sell": {
+            "notional": 616164406,
+            "orders": 108,
+            "quantity": 185823,
+            "reservation": 616472441
+          }
+        }
+      },
+      "full_qty": 9267,
+      "ladder_levels": [
+        [
+          4923,
+          3089
+        ],
+        [
+          4927,
+          3089
+        ],
+        [
+          4931,
+          3089
+        ]
+      ],
+      "ladder_total_ask": 9267,
+      "relative_top_residual_ask": 6178,
+      "seed": 601,
+      "slip_bp": 8.125126955109696,
+      "symbol": "F07"
+    },
+    {
+      "baseline_levels": [
+        [
+          4252,
+          10710
+        ]
+      ],
+      "baseline_total_ask": 10710,
+      "first_refresh": {
+        "baseline": {
+          "buy": {
+            "notional": 630561793,
+            "orders": 36,
+            "quantity": 187290,
+            "reservation": 630877058
+          },
+          "sell": {
+            "notional": 630144421,
+            "orders": 36,
+            "quantity": 186872,
+            "reservation": 630459479
+          }
+        },
+        "ladder": {
+          "buy": {
+            "notional": 630021632,
+            "orders": 108,
+            "quantity": 187290,
+            "reservation": 630336591
+          },
+          "sell": {
+            "notional": 630683282,
+            "orders": 108,
+            "quantity": 186872,
+            "reservation": 630998565
+          }
+        }
+      },
+      "full_qty": 10710,
+      "ladder_levels": [
+        [
+          4252,
+          3569
+        ],
+        [
+          4256,
+          3571
+        ],
+        [
+          4260,
+          3570
+        ]
+      ],
+      "ladder_total_ask": 10710,
+      "relative_top_residual_ask": 7141,
+      "seed": 701,
+      "slip_bp": 9.408216092958721,
+      "symbol": "F02"
+    }
+  ],
+  "selected_book_total_depth_parity_first_refresh": true
+}

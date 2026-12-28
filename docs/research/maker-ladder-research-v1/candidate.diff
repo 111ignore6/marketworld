@@ -1,0 +1,158 @@
+--- background_market.py
++++ candidate_background_market.py
+@@ -27,7 +27,7 @@
+ from marketworld.storage.hybrid_writer import _HybridWriteStore
+ from marketworld.storage.v10_init import ParticipantInput
+ 
+-MakerPolicy = Literal["legacy", "inventory-v1"]
++MakerPolicy = Literal["legacy", "inventory-v1", "inventory-ladder-research-v1"]
+ MakerQuoteAnchorPolicy = Literal["initial-or-last-v1", "reference-on-untraded-v1"]
+ DEFAULT_MAKER_QUOTE_ANCHOR: MakerQuoteAnchorPolicy = "initial-or-last-v1"
+ MAKER_QUOTE_ANCHOR_POLICIES = ("initial-or-last-v1", "reference-on-untraded-v1")
+@@ -64,7 +64,7 @@
+ 
+ @dataclass(frozen=True, slots=True)
+ class Intent:
+-    slot: Literal["bid", "ask", "act"]
++    slot: Literal["bid", "ask", "act", "bid1", "bid2", "ask1", "ask2"]
+     side: Side
+     price_ticks: int
+     quantity: int
+@@ -228,6 +228,52 @@
+     return tuple(result)
+ 
+ 
++def _split_inventory_ladder(
++    intents: tuple[Intent, ...], spec: InstrumentSpec, spread: int,
++    account: AccountState, fee_bps: int,
++) -> tuple[Intent, ...]:
++    """Research only: partition exact existing lots into three passive levels.
++
++    Nearest slot is the old bid/ask, outer slots have stable suffices.
++    Price-bound duplicates collapse into the earliest slot. No new quantity.
++    """
++    result: list[Intent] = []
++    for base in intents:
++        lots = base.quantity // spec.lot_size
++        assert lots * spec.lot_size == base.quantity
++        slots = ("bid", "bid1", "bid2") if base.side is Side.BUY else (
++            "ask", "ask1", "ask2"
++        )
++        direction = -1 if base.side is Side.BUY else 1
++        level_indices: dict[int, int] = {}
++        for level in range(3):
++            lots_here = lots // 3 + int(level < lots % 3)
++            if not lots_here:
++                continue
++            price = _price(spec, base.price_ticks + direction * level * spread)
++            quantity = lots_here * spec.lot_size
++            if price in level_indices:
++                idx = level_indices[price]
++                result[idx] = replace(result[idx], quantity=result[idx].quantity + quantity)
++            else:
++                level_indices[price] = len(result)
++                result.append(Intent(slots[level], base.side, price, quantity))  # type: ignore[arg-type]
++    for side in (Side.BUY, Side.SELL):
++        old = tuple(i for i in intents if i.side is side)
++        new = tuple(i for i in result if i.side is side)
++        assert sum(i.quantity for i in old) == sum(i.quantity for i in new)
++        if old:
++            assert all(i.price_ticks <= old[0].price_ticks if side is Side.BUY
++                       else i.price_ticks >= old[0].price_ticks for i in new)
++    def reserve(i: Intent) -> int:
++        n = i.price_ticks * i.quantity
++        return n + n * fee_bps // 10_000
++    assert sum(reserve(i) for i in result if i.side is Side.BUY) <= account.available_cash_minor
++    assert sum(i.quantity for i in result if i.side is Side.SELL) <= account.available_position(spec.instrument_id)
++    assert len({i.slot for i in result}) == len(result) <= 6
++    return tuple(result)
++
++
+ def _bounded_price_taker(
+     trader: BackgroundTrader, spec: InstrumentSpec, intent: Intent, mark: int,
+     seed: int, window: int, account: AccountState | None, fee_bps: int,
+@@ -281,7 +327,7 @@
+     if (
+         type(window) is not int or window < 1 or type(mark) is not int or mark <= 0
+         or type(sentiment_bps) is not int or not -10_000 <= sentiment_bps <= 10_000
+-        or maker_policy not in ("legacy", "inventory-v1")
++        or maker_policy not in ("legacy", "inventory-v1", "inventory-ladder-research-v1")
+         or maker_quote_anchor_policy not in MAKER_QUOTE_ANCHOR_POLICIES
+         or willingness_policy not in WILLINGNESS_POLICIES
+     ):
+@@ -308,12 +354,15 @@
+             and snapshot.last_trade_tick is None else last
+         )
+         midpoint = (3 * reference + maker_last) // 4 + shading
+-        if maker_policy == "inventory-v1":
++        if maker_policy in ("inventory-v1", "inventory-ladder-research-v1"):
+             if account is None:
+                 raise ValueError("inventory-aware maker requires own account")
+-            return _inventory_maker_intents(
++            base = _inventory_maker_intents(
+                 trader, spec, snapshot, midpoint, spread, account, fee_bps,
+             )
++            if maker_policy == "inventory-ladder-research-v1":
++                return _split_inventory_ladder(base, spec, spread, account, fee_bps)
++            return base
+         maker_bid = _price(spec, midpoint - spread)
+         maker_ask = _price(spec, midpoint + spread)
+         if maker_bid >= maker_ask:
+@@ -385,7 +434,7 @@
+     if (type(window) is not int or window < 1 or type(group_traders) is not int
+             or type(experimental_large_groups) is not bool
+             or not 1 <= group_traders <= max_traders
+-            or maker_policy not in ("legacy", "inventory-v1")
++            or maker_policy not in ("legacy", "inventory-v1", "inventory-ladder-research-v1")
+             or maker_quote_anchor_policy not in MAKER_QUOTE_ANCHOR_POLICIES
+             or willingness_policy not in WILLINGNESS_POLICIES):
+         raise ValueError("invalid world window or background batch size")
+@@ -432,7 +481,9 @@
+             candidates = tuple(
+                 (principals[trader.participant_id], _order_id(trader, window - 1, slot))
+                 for trader in group
+-                for slot in ("bid", "ask", "act")
++                for slot in (("bid", "ask", "act", "bid1", "bid2", "ask1", "ask2")
++                             if maker_policy == "inventory-ladder-research-v1" and trader.role == "maker"
++                             else ("bid", "ask", "act"))
+             )
+             pending = tuple(
+                 pair
+@@ -458,7 +509,9 @@
+         subset = tuple(trader for trader in roster if (trader.role == "maker") == phase)
+         # Each maker can submit at most two intents, each other role one.
+         # No transaction may exceed the operator's existing action bound.
+-        max_phase_traders = MAX_GROUP_ACTIONS // (2 if phase else 1)
++        maker_slots = (("bid", "ask", "bid1", "bid2", "ask1", "ask2")
++                       if maker_policy == "inventory-ladder-research-v1" else ("bid", "ask"))
++        max_phase_traders = MAX_GROUP_ACTIONS // (len(maker_slots) if phase else 1)
+         for group in chunks(subset, min(group_traders, max_phase_traders)):
+             with transaction():
+                 if group_traders > 1:
+@@ -466,7 +519,7 @@
+                     # IDs depend only on the roster/window, not order decisions.
+                     # Prove candidate absence against this same owned transaction;
+                     # the store still checks exact keys and expected append head.
+-                    slots = ("bid", "ask") if phase else ("act",)
++                    slots = maker_slots if phase else ("act",)
+                     store.prefetch_absent_actions(run_id, tuple(
+                         (trader.participant_id, _order_id(trader, window, slot))
+                         for trader in group for slot in slots
+@@ -479,7 +532,7 @@
+                         references[trader.symbol], seed, window,
+                         sentiment_bps=signals.get(trader.symbol, 0), maker_policy=maker_policy,
+                         account=(run.account(trader.participant_id)
+-                                 if ((phase and maker_policy == "inventory-v1") or
++                                 if ((phase and maker_policy in ("inventory-v1", "inventory-ladder-research-v1")) or
+                                      (willingness_policy == "bounded-willingness-v1"
+                                       and trader.role in ("liquidity", "momentum")))
+                                  else None),
+@@ -487,7 +540,7 @@
+                         maker_quote_anchor_policy=maker_quote_anchor_policy,
+                         willingness_policy=willingness_policy,
+                     )
+-                    if len(intents) > (2 if phase else 1):
++                    if len(intents) > (len(maker_slots) if phase else 1):
+                         raise RuntimeError("background intent count exceeds group bound")
+                     for intent in intents:
+                         order_id = _order_id(trader, window, intent.slot)
