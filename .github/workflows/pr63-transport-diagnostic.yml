@@ -1,0 +1,28 @@
+name: PR63 no-market TCP churn diagnostic
+on:
+  push:
+    branches: [evidence/pr63-transport-diagnostic-v1]
+jobs:
+  diagnostic:
+    runs-on: windows-latest
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fresh, persistent]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run synthetic diagnostic
+        shell: pwsh
+        run: |
+          python -I -B docs/research/pr63-transport-diagnostic/diagnostic.py --mode ${{ matrix.mode }} --solver tools/pr63_full_integrated/client.py --output safe.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr63-tcp-${{ matrix.mode }}
+          path: safe.json
