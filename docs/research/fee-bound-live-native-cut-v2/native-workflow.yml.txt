@@ -1,0 +1,86 @@
+name: One native bound live paid fee projection cut gate
+on:
+  push:
+    branches: [evidence/bound-live-cut-native-one-v2]
+permissions:
+  contents: read
+jobs:
+  one-bound-native-positive:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Materialize and validate all exact raw source and experiment inputs
+        shell: pwsh
+        run: |
+          $p="docs/research/fee-bound-live-native-cut-v2"
+          $hostCommit="1174b045d76af86ec52c3ee3825d998d043d22f6"
+          if ((git rev-parse "$hostCommit^{tree}") -ne "ee5022d83baa2a3efdc2f8a974a81418f6cfdc1c") {throw "Exact host source tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-harness.zip" HEAD $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-harness.zip" "$env:RUNNER_TEMP\bound-harness"
+          $raw="$env:RUNNER_TEMP\bound-harness\$p"
+          $expected=@{"driver.py"="6fa7fdf98628eec72d23d7d9f8908eb3d4e47c03d1fe46e127299657fd116bb4";"native_preflight.py"="8c2d503bfbebc03056032a1f46d23d3e99ff9bc48d6bd524b73d36d5f5206a0c";"prepare.py"="305aad3c245f67c30e0f36b7f11a6186bb83d9b2d3339a67d1cdfaa6c2ed3dc6";"source-package-sha256.json"="ca283c1d4f15f8498bceed384ddcaaf4a249472970982447465c35f45a1e592c";"source-identity.json"="b2903b98bb65d18f58f290d051fe191fe6da17d3ca871a4c3848cff525b1ec8c";"action-plan.json"="372c05e8854c628009e4ed9bfb35601572d7b4a806abddc245d3ee18d12518cf";"manifest.json"="9041c6761ecfec9cd0de1d6fcc007c846cc30707e68d4a8b8c05492f1a8cb08b";"edition.json"="30b568e72b3e6faaa41105e69204a8cfaf1cadec6479226617d906a7c45d1150";"preregistered.json"="8d33e616f5a8022ea129264a0e3146326208e341961c9e1bfb80119e81238cc7";"runtime-win-cp312-hashes.txt"="54889ddff7bdfe8f2d4801b83bae2ecbf668ce87c690d45116bdc3577533783c"}
+          foreach ($name in $expected.Keys) {if ((Get-FileHash "$raw\$name" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$name]) {throw "Raw harness input changed: $name"}}
+          $expected | ConvertTo-Json | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\safe-harness-sha.json"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-host.zip" $hostCommit
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-host.zip" "$env:RUNNER_TEMP\bound-host"
+      - name: Build exact raw source host wheel and install binary-hash locked runtime offline
+        shell: pwsh
+        run: |
+          $raw="$env:RUNNER_TEMP\bound-harness\docs\research\fee-bound-native-positive-v2"
+          $hashlock="$raw\runtime-win-cp312-hashes.txt"
+          python -m pip wheel --no-deps --wheel-dir "$env:RUNNER_TEMP\bound-wheel" "$env:RUNNER_TEMP\bound-host"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\bound-wheel\marketworld-*.whl").FullName
+          python -m pip download --require-hashes --no-deps --only-binary=:all: --dest "$env:RUNNER_TEMP\bound-runtime-wheels" -r $hashlock
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m pip install --require-hashes --force-reinstall --no-index --no-deps --find-links "$env:RUNNER_TEMP\bound-runtime-wheels" -r $hashlock
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m pip install --force-reinstall --no-index --no-deps $wheel
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Verify full raw source/wheel/installed byte identity and runtime lock before actual
+        shell: pwsh
+        run: |
+          $raw="$env:RUNNER_TEMP\bound-harness\docs\research\fee-bound-native-positive-v2"
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\bound-wheel\marketworld-*.whl").FullName
+          python -I -B "$raw\native_preflight.py" "$env:RUNNER_TEMP\bound-host" $wheel "$env:RUNNER_TEMP\bound-runtime-wheels" $raw "$env:RUNNER_TEMP\safe-preflight.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: One actual frozen positive fee path (two manual logical ticks only)
+        shell: pwsh
+        run: |
+          $raw="$env:RUNNER_TEMP\bound-harness\docs\research\fee-bound-native-positive-v2"
+          $out="$env:RUNNER_TEMP\bound-one"
+          $stdout="$env:RUNNER_TEMP\private-stdout.txt"
+          $stderr="$env:RUNNER_TEMP\private-stderr.txt"
+          python -I -B "$raw\driver.py" $raw "$env:RUNNER_TEMP\safe-preflight.json" $out 1>$stdout 2>$stderr
+          $code=$LASTEXITCODE
+          $diag=@{exit_code=$code;success=($code -eq 0);stdout_sha256=(Get-FileHash $stdout -Algorithm SHA256).Hash.ToLowerInvariant();stderr_sha256=(Get-FileHash $stderr -Algorithm SHA256).Hash.ToLowerInvariant()}
+          $diag.phases=@(Get-Content $stdout | Where-Object {$_ -match '^PHASE_[A-Z0-9_]+$'})
+          if (Test-Path "$out\bound-positive.db") {$diag.db_exists=$true;$diag.db_bytes=(Get-Item "$out\bound-positive.db").Length;$diag.db_sha256=(Get-FileHash "$out\bound-positive.db" -Algorithm SHA256).Hash.ToLowerInvariant()} else {$diag.db_exists=$false}
+          if ($code -ne 0) {
+            $line=(Get-Content $stderr | Select-Object -Last 1)
+            if ($line -match '^([A-Za-z_][A-Za-z0-9_.]*Error|AssertionError)(:|$)') {$diag.exception_type=$Matches[1]}
+            $diag.driver_traceback_lines=@(Get-Content $stderr | Where-Object {$_ -match 'driver\.py", line ([0-9]+)'} | ForEach-Object {[int]$Matches[1]})
+          }
+          $diag | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\safe-status.json"
+          if ($code -ne 0) {Write-Output "Frozen native carry gate RED; safe status retained; no rerun";exit $code}
+          Get-Content "$out\safe-summary.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bound-live-cut-native-safe-only
+          path: |
+            ${{ runner.temp }}/safe-harness-sha.json
+            ${{ runner.temp }}/safe-preflight.json
+            ${{ runner.temp }}/safe-status.json
+            ${{ runner.temp }}/bound-one/safe-summary.json
+          if-no-files-found: warn
