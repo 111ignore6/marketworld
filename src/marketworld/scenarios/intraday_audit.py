@@ -75,6 +75,7 @@ def _audit_bound_market_tape_with_callbacks(
     path: Path, expected_digest: str,
     capture_extra: Callable[[ExperimentRun, int, int, bytes], None] | None = None,
     before_advance_extra: Callable[[ExperimentRun, int], None] | None = None,
+    before_action_extra: Callable[[ExperimentRun, dict[str, Any]], None] | None = None,
 ) -> BoundTapeAudit:
     """Private trusted composition hook; callers must not accept entrant callbacks."""
     if type(context) is not PreparedFeeExecution:
@@ -96,6 +97,7 @@ def _audit_bound_market_tape_with_callbacks(
         store, manifest, context.config, entrant_id, offset=HISTORY_TICKS, path=path,
         expected_digest=expected_digest, market_windows=market_windows, decision_stride=4,
         capture_extra=capture_extra, before_advance_extra=before_advance_extra,
+        before_action_extra=before_action_extra,
     )
     if terminal is None or fees is None:
         raise ValueError("bound tape incomplete fee/state replay")
@@ -110,6 +112,7 @@ def _audit_market_tape_worker(
     offset: int, path: Path, expected_digest: str, market_windows: int, decision_stride: int,
     capture_extra: Callable[[ExperimentRun, int, int, bytes], None] | None = None,
     before_advance_extra: Callable[[ExperimentRun, int], None] | None = None,
+    before_action_extra: Callable[[ExperimentRun, dict[str, Any]], None] | None = None,
 ) -> tuple[str | None, str | None]:
     """Shared legacy algorithm; only validated wrappers supply the replay config."""
     if market_windows < 1 or manifest.duration_ticks != offset + market_windows + 1:
@@ -210,6 +213,10 @@ def _audit_market_tape_worker(
                     frozenset(participant.scopes),
                 )
                 event_copy: dict[str, Any] = {**event, "run_id": manifest.run_id}
+                if before_action_extra is not None:
+                    # Trusted private audit only. Actual replay still verifies the
+                    # unchanged action, exact request hash, and durable receipt.
+                    before_action_extra(run, event_copy)
                 if RunManager._request_fingerprint(payload) != event[
                     "request_hash"
                 ] or executor._execute_action(
