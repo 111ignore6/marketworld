@@ -61,7 +61,8 @@ for slot in range(8):
             "public_contract_core_sha256": h(aid+"contract"), "admission_commitment": h(aid+"admission"),
             "risk_execution_sha256": h(aid+"risk"),
         })
-roster_raw = canonical(_roster_record(common, prior, verifier, rows))
+fixture_metric_plans = [h(f"fixture-metric-plan-{i}") for i in range(8)]
+roster_raw = canonical(_roster_record(common, prior, verifier, rows, fixture_metric_plans))
 roster = BlindCohortRosterV1(roster_raw, digest(roster_raw), common, prior, verifier)
 
 def payload(r): return {"receipt":r,"receipt_sha256":digest(canonical(r))}

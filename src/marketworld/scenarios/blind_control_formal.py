@@ -173,8 +173,8 @@ class BlindBoundFormalEngineV1(BoundFormalEngine):
 
     @property
     def requires_positive_paid_research_gate(self) -> bool:
-        """Final host still needs independent actual paid evidence for A/B/R."""
-        return not self.is_control
+        """Blind observations require verified actual settlement, not positive paid fees."""
+        return False
 
     @property
     def null_control_boundary(self) -> NullControlBoundary | None:

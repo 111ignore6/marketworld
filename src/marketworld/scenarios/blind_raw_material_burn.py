@@ -18,7 +18,7 @@ from marketworld.scenarios.blind_cohort_census import (
 from marketworld.scenarios.bound_policy_core import canonical, digest
 
 REGISTRY_VERSION: Final = "bound-blind-private-common-raw-material-registry-v1"
-RESERVATION_VERSION: Final = "bound-blind-private-common-raw-material-reservation-v1"
+RESERVATION_VERSION: Final = "bound-blind-private-common-raw-material-reservation-v2-metric-plan"
 
 
 def material_fingerprint(material: bytes) -> str:
@@ -106,7 +106,10 @@ class BlindRawMaterialBurnStoreV1:
             raw = path.read_bytes()
             record = _read(raw, digest(raw))
             fresh = record.get("private_reserved_material_fingerprints")
+            plans = record.get("metric_plan_sha256_by_seed")
             _require(type(fresh) is list and len(fresh) == 3 * SEED_BLOCKS
+                     and type(plans) is list and len(plans) == SEED_BLOCKS
+                     and all(_hash(v) for v in plans) and len(set(plans)) == SEED_BLOCKS
                      and fresh == sorted(set(fresh)) and all(_hash(v) for v in fresh)
                      and not set(fresh).intersection(current)
                      and _hash(record.get("roster_sha256"))
@@ -121,6 +124,7 @@ class BlindRawMaterialBurnStoreV1:
                 "roster_sha256": record["roster_sha256"],
                 "private_census_path_sha256": record["private_census_path_sha256"],
                 "private_reserved_material_fingerprints": fresh,
+                "metric_plan_sha256_by_seed": plans,
             }
             _require(canonical(expected) == raw, "actual raw-material burn hash chain differs")
             current, head = merged, digest(raw)
@@ -131,13 +135,20 @@ class BlindRawMaterialBurnStoreV1:
     def reserve_for_cohort(
         self, roster: BlindCohortRosterV1, census_root: Path, *,
         paired_private_records: Sequence[bytes], private_R_seeds: Sequence[bytes],
-        externally_anchored_head: str,
+        metric_plan_bytes_by_seed: Sequence[bytes], externally_anchored_head: str,
     ) -> tuple[bytes, str]:
         current, head, records = self._replay()
         _require(_hash(externally_anchored_head) and externally_anchored_head == head,
                  "stale external raw-material burn head")
         fresh = collect_raw_material_fingerprints(roster, paired_private_records, private_R_seeds)
         merged = merge_raw_material_fingerprints(current, fresh)
+        from marketworld.scenarios.blind_metric_prelaunch import validate_private_blind_metric_plan
+        plans = roster.record()["metric_plan_sha256_by_seed"]
+        _require(len(metric_plan_bytes_by_seed) == SEED_BLOCKS, "all eight frozen metric plan bytes required")
+        for slot, plan_raw in enumerate(metric_plan_bytes_by_seed):
+            pair = BlindPairedPlanV1.from_bytes(paired_private_records[slot],
+                roster.row(f"seed-{slot+1:02d}:H")["pair_commitment"], roster.common)
+            validate_private_blind_metric_plan(pair, plan_raw, plans[slot], independently_regenerate=True)
         raw = canonical({
             "version": RESERVATION_VERSION, "sequence": len(records) + 1,
             "previous_reservation_sha256": head,
@@ -146,6 +157,7 @@ class BlindRawMaterialBurnStoreV1:
             "roster_sha256": roster.expected_sha256,
             "private_census_path_sha256": _census_path_commitment(census_root),
             "private_reserved_material_fingerprints": list(fresh),
+            "metric_plan_sha256_by_seed": plans,
         })
         # Exclusive durable append BEFORE any cohort/attempt/host side effect.
         # A crash after this reservation burns all 24; never reroll.
@@ -160,6 +172,7 @@ class BlindRawMaterialBurnStoreV1:
         raw = matches[0]
         row = _read(raw, external_reservation_sha256)
         _require(row["roster_sha256"] == roster.expected_sha256
-                 and row["private_census_path_sha256"] == _census_path_commitment(census_root),
+                 and row["private_census_path_sha256"] == _census_path_commitment(census_root)
+                 and row["metric_plan_sha256_by_seed"] == roster.record()["metric_plan_sha256_by_seed"],
                  "raw-material reservation bound to different private roster/root")
         return raw

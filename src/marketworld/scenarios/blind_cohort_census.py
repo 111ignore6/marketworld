@@ -25,16 +25,31 @@ from marketworld.scenarios.bound_policy_core import canonical, digest
 if TYPE_CHECKING:
     from marketworld.scenarios.blind_raw_material_burn import BlindRawMaterialBurnStoreV1
 
-ROSTER_VERSION: Final = "marketworld-bound-blind-cohort-roster-v1"
+ROSTER_VERSION: Final = "marketworld-bound-blind-cohort-roster-v2-metric-plan"
 BURN_VERSION: Final = "marketworld-bound-blind-burned-market-policy-seed-registry-v1"
 BURN_RESERVATION_VERSION: Final = "marketworld-bound-blind-seed-burn-reservation-v2"
 EVENT_VERSION: Final = "marketworld-bound-blind-census-event-v2-prelaunch"
 ATTEMPT_VERSION: Final = "bound-blind-prelaunch-attempt-v1"
 VERIFIER_VERSION: Final = "marketworld-bound-blind-independent-verifier-v1"
 VERIFIER_MODULE: Final = "marketworld.evaluation.blind_cohort_independent_verify_v1"
-ARM_RECEIPT_VERSION: Final = "marketworld-bound-blind-independent-arm-evidence-v1"
+ARM_RECEIPT_VERSION: Final = "marketworld-bound-blind-independent-arm-evidence-v2"
 PAIR_RECEIPT_VERSION: Final = "marketworld-bound-blind-independent-pair-evidence-v1"
-METRIC_RECEIPT_VERSION: Final = "marketworld-bound-blind-independent-block-metrics-v1"
+METRIC_RECEIPT_VERSION: Final = "marketworld-bound-blind-independent-block-metrics-v2"
+METRIC_ENDPOINTS: Final = ("market_response", "decision_value")
+METRIC_VALID_NON_SUCCESS: Final = ("non-success", "observed-support-unresolved")
+METRIC_REASONS: Final = {
+    "market_response": {
+        "success": ("paid-vwap-material-concordance",),
+        "non-success": ("paid-vwap-below-or-opposite-materiality", "nonbinding-reference-stimulus"),
+        "observed-support-unresolved": ("missing-common-paid-target-day-support",),
+        "infrastructure-unresolved": ("independent-metric-evidence-unresolved",),
+    },
+    "decision_value": {
+        "success": ("cash-return-gap-at-least-10bp",),
+        "non-success": ("cash-return-gap-below-10bp", "nonflat-or-unsupported-cash-endpoint"),
+        "infrastructure-unresolved": ("independent-metric-evidence-unresolved",),
+    },
+}
 MAX_ARMS: Final = 40
 ZERO_HEAD: Final = "0" * 64
 
@@ -169,11 +184,14 @@ _ARM_HASH_KEYS = _ARM_KEYS - {"arm_id", "arm_kind", "seed_slot", "private_policy
 
 def _roster_record(
     common: BlindStudyCommonV1, prior: PriorBurnRegistryV1, verifier: VerifierIdentityV1,
-    rows: list[dict[str, Any]],
+    rows: list[dict[str, Any]], metric_plan_sha256_by_seed: Sequence[str],
 ) -> dict[str, Any]:
     _require(type(common) is BlindStudyCommonV1 and type(prior) is PriorBurnRegistryV1
-             and type(verifier) is VerifierIdentityV1 and len(rows) == MAX_ARMS,
-             "exact fixed eight-by-five private roster required")
+             and type(verifier) is VerifierIdentityV1 and len(rows) == MAX_ARMS
+             and len(metric_plan_sha256_by_seed) == SEED_BLOCKS
+             and all(_hash(v) for v in metric_plan_sha256_by_seed)
+             and len(set(metric_plan_sha256_by_seed)) == SEED_BLOCKS,
+             "exact fixed eight-by-five private roster and ordered eight metric plans required")
     c = common.record()
     seeds = c["ordered_seed_commitments"]
     reuse = c["private_ordered_seed_reuse_commitments"]
@@ -222,6 +240,7 @@ def _roster_record(
         "source_lock_sha256": common.expected_source_lock_sha256, "seed_set_sha256": c["seed_set_sha256"],
         "entitlement_sha256": c["entitlement_sha256"], "budget_sha256": c["budget_sha256"],
         "metric_protocol_sha256": c["metric_protocol_sha256"],
+        "metric_plan_sha256_by_seed": list(metric_plan_sha256_by_seed),
         "prior_burned_seed_reuse_registry_sha256": prior.expected_sha256,
         "reserved_burned_seed_reuse_registry_sha256": reserved_registry_sha,
         "independent_verifier": verifier.record(),
@@ -251,7 +270,9 @@ class BlindCohortRosterV1:
         value = _read(self.raw, self.expected_sha256)
         rows = value.get("expected_arms")
         _require(type(rows) is list, "missing external expected roster")
-        expected = _roster_record(self.common, self.prior_burn_registry, self.verifier, rows)
+        plans = value.get("metric_plan_sha256_by_seed")
+        _require(type(plans) is list, "missing actual ordered metric plan commitments")
+        expected = _roster_record(self.common, self.prior_burn_registry, self.verifier, rows, plans)
         _require(canonical(expected) == self.raw, "external exact roster differs")
         return expected
 
@@ -272,10 +293,22 @@ class BlindCohortRosterV1:
 
 def build_roster_bytes(
     common: BlindStudyCommonV1, prior: PriorBurnRegistryV1, verifier: VerifierIdentityV1,
-    prepared_arms: Sequence[PreparedBlindAdmissionV1],
+    prepared_arms: Sequence[PreparedBlindAdmissionV1], *, metric_plan_bytes_by_seed: Sequence[bytes],
 ) -> bytes:
-    """Owner precommit helper from actual exact per-arm prepared admissions."""
-    return canonical(_roster_record(common, prior, verifier, [_arm_record(a) for a in prepared_arms]))
+    """Exact paired metric plans frozen after per-arm admission, before burn/launch."""
+    from marketworld.scenarios.blind_metric_prelaunch import validate_private_blind_metric_plan
+    _require(len(prepared_arms) == MAX_ARMS and len(metric_plan_bytes_by_seed) == SEED_BLOCKS,
+             "exact eight metric plan bytes and forty prepared arms required")
+    expected = []
+    for slot, raw in enumerate(metric_plan_bytes_by_seed):
+        group = prepared_arms[slot * 5:(slot + 1) * 5]
+        pair = group[0].genesis.arm.pair
+        _require(pair.seed_slot == slot and all(a.genesis.arm.pair.commitment == pair.commitment for a in group),
+                 "metric plans must bind exact coupled arm block")
+        sha = digest(raw)
+        validate_private_blind_metric_plan(pair, raw, sha, independently_regenerate=False)
+        expected.append(sha)
+    return canonical(_roster_record(common, prior, verifier, [_arm_record(a) for a in prepared_arms], expected))
 
 
 def _trusted_verifier(roster: BlindCohortRosterV1) -> Any:
@@ -447,6 +480,8 @@ def _arm_verified_record(
         "actual_db_sha256", "actual_decisions", "actual_market_windows", "actual_entrant_actions",
         "actual_entrant_party_fills", "actual_entrant_paid_fee_minor", "positive_paid_receipts",
         "actual_fully_flat", "actual_cash_only_pnl_minor", "failure_evidence_sha256",
+        "actual_execution_outcome", "actual_own_turnover_minor", "actual_own_fee_remainder",
+        "actual_initial_cash_minor", "actual_settled_cash_minor", "actual_normalized_trade_count",
     }, "unsupported independent actual arm receipt schema")
     arm_id = value["arm_id"]
     row = roster.row(arm_id)
@@ -466,22 +501,50 @@ def _arm_verified_record(
                  and value["actual_market_windows"] == 720 and type(value["actual_market_windows"]) is int
                  and all(_int(value[k]) for k in ("actual_entrant_actions", "actual_entrant_party_fills",
                                                  "actual_entrant_paid_fee_minor", "positive_paid_receipts"))
+                 and all(_int(value[k]) for k in ("actual_own_turnover_minor", "actual_own_fee_remainder",
+                                                 "actual_initial_cash_minor", "actual_settled_cash_minor",
+                                                 "actual_normalized_trade_count"))
+                 and value["actual_initial_cash_minor"] == 100_000_000
+                 and 0 <= value["actual_own_fee_remainder"] < 10000
+                 and value["actual_own_turnover_minor"] * 5 == 10000 * value["actual_entrant_paid_fee_minor"]
+                     + value["actual_own_fee_remainder"]
                  and type(value["actual_fully_flat"]) is bool
-                 and (type(value["actual_cash_only_pnl_minor"]) is int if value["actual_fully_flat"]
+                 and (type(value["actual_cash_only_pnl_minor"]) is int
+                      and value["actual_cash_only_pnl_minor"] == value["actual_settled_cash_minor"]
+                          - value["actual_initial_cash_minor"] if value["actual_fully_flat"]
                       else value["actual_cash_only_pnl_minor"] is None)
                  and value["failure_evidence_sha256"] is None,
                  "independently verified actual successful arm scope differs")
         if row["arm_kind"] in ("H", "H0"):
             _require(value["actual_entrant_actions"] == value["actual_entrant_party_fills"]
                      == value["actual_entrant_paid_fee_minor"] == value["positive_paid_receipts"] == 0
-                     and value["actual_fully_flat"] is True and value["actual_cash_only_pnl_minor"] == 0,
+                     and value["actual_fully_flat"] is True and value["actual_cash_only_pnl_minor"] == 0
+                     and value["actual_execution_outcome"] == "control-explicit-hold"
+                     and value["actual_own_turnover_minor"] == value["actual_own_fee_remainder"] == 0
+                     and value["actual_initial_cash_minor"] == value["actual_settled_cash_minor"],
                      "independent control zero-action/zero-paid/cash-only scope differs")
         else:
-            _require(value["positive_paid_receipts"] > 0 and value["actual_entrant_paid_fee_minor"] > 0,
-                     "independent competitor positive paid settlement missing")
+            outcome = value["actual_execution_outcome"]
+            fills, fees, positives = (value[k] for k in (
+                "actual_entrant_party_fills", "actual_entrant_paid_fee_minor", "positive_paid_receipts",
+            ))
+            _require(positives <= fills and (
+                outcome == "active-no-own-fills" and fills == fees == positives == 0
+                and value["actual_own_turnover_minor"] == value["actual_own_fee_remainder"] == 0
+                and value["actual_initial_cash_minor"] == value["actual_settled_cash_minor"]
+                and (not value["actual_fully_flat"] or value["actual_cash_only_pnl_minor"] == 0)
+                or outcome == "active-own-fills-zero-paid-fee" and fills > 0 and fees == positives == 0
+                and value["actual_own_turnover_minor"] > 0
+                or outcome == "active-positive-paid-fee" and fills > 0 and fees > 0 and positives > 0
+                and value["actual_own_turnover_minor"] > 0
+            ), "independent actual active execution outcome/paid settlement differs")
     elif value["verdict"] == "verified-failure":
         _require(retained["outcome_kind"] == "failure-retained"
                  and value["failure_evidence_sha256"] == retained["outcome_evidence_sha256"]
+                 and value["actual_execution_outcome"] is None
+                 and all(value[k] is None for k in ("actual_own_turnover_minor", "actual_own_fee_remainder",
+                                                     "actual_initial_cash_minor", "actual_settled_cash_minor",
+                                                     "actual_normalized_trade_count"))
                  and all(value[k] is None or _hash(value[k]) for k in (
                      "independent_http_transcript_sha256", "actual_terminal_receipt_sha256", "actual_db_sha256",
                  )) and all(value[k] is None or _int(value[k]) for k in (
@@ -529,8 +592,9 @@ def _metric_verified_record(roster: BlindCohortRosterV1, value: dict[str, Any],
     _common_receipt(roster, value, METRIC_RECEIPT_VERSION)
     _require(set(value) == {
         "version", "roster_sha256", "verifier_identity", "seed_slot", "seed_commitment",
-        "metric_protocol_sha256", "pair_verifier_evidence_sha256", "arm_verifier_evidence_sha256",
+        "metric_protocol_sha256", "metric_plan_sha256", "pair_verifier_evidence_sha256", "arm_verifier_evidence_sha256",
         "market_response_verdict", "decision_value_verdict", "actual_metric_evidence_sha256",
+        "market_response_reason", "decision_value_reason",
     } and _int(value["seed_slot"]) and value["seed_slot"] < SEED_BLOCKS,
              "unsupported exact independently adjudicated block metric receipt")
     slot = value["seed_slot"]
@@ -540,9 +604,13 @@ def _metric_verified_record(roster: BlindCohortRosterV1, value: dict[str, Any],
              and value["pair_verifier_evidence_sha256"] == pairs[slot]
              and value["seed_commitment"] == roster.row(ids["H"])["seed_commitment"]
              and value["metric_protocol_sha256"] == roster.common.expected_metric_protocol_sha256
+              and value["metric_plan_sha256"] == roster.record()["metric_plan_sha256_by_seed"][slot]
              and _hash(value["actual_metric_evidence_sha256"])
-             and all(value[k] in ("success", "non-success", "unresolved")
-                     for k in ("market_response_verdict", "decision_value_verdict")),
+             and all(type(value[f"{e}_verdict"]) is str
+                      and value[f"{e}_verdict"] in METRIC_REASONS[e]
+                      and type(value[f"{e}_reason"]) is str
+                      and value[f"{e}_reason"] in METRIC_REASONS[e][value[f"{e}_verdict"]]
+                      for e in METRIC_ENDPOINTS),
              "independent actual metric/arm/pair identity differs")
     return slot
 
@@ -577,16 +645,37 @@ def _receipt_payload(p: dict[str, Any]) -> tuple[dict[str, Any], str]:
     return p["receipt"], p["receipt_sha256"]
 
 
+def _metric_counts(metrics: dict[int, tuple[dict[str, Any], str]]) -> dict[str, dict[str, int]]:
+    return {
+        e: {status: sum(v[f"{e}_verdict"] == status for v, _ in metrics.values())
+            for status in ("success", "non-success", "observed-support-unresolved",
+                           "infrastructure-unresolved")}
+        for e in METRIC_ENDPOINTS
+    }
+
+
+def _metric_stop_reason(metrics: dict[int, tuple[dict[str, Any], str]]) -> str | None:
+    counts = _metric_counts(metrics)
+    if any(counts[e]["infrastructure-unresolved"] for e in METRIC_ENDPOINTS):
+        return "verified-metric-infrastructure-unresolved"
+    if any(sum(counts[e][v] for v in METRIC_VALID_NON_SUCCESS) >= 2 for e in METRIC_ENDPOINTS):
+        return "predeclared-futility-two-valid-non-success"
+    return None
+
+
 def _seal_record(roster: BlindCohortRosterV1, state: _Census) -> dict[str, Any]:
     _require(set(state.attempts) == set(state.launches) == set(state.retained) == set(state.verified),
              "cannot seal/reveal any still-active or unverified arm")
     all_ids = [r["arm_id"] for r in roster.record()["expected_arms"]]
     valid = state.valid_arms
     complete = len(valid) == MAX_ARMS and len(state.valid_pairs) == SEED_BLOCKS and len(state.metrics) == SEED_BLOCKS
-    response = sum(v["market_response_verdict"] == "success" for v, _ in state.metrics.values())
-    decision = sum(v["decision_value_verdict"] == "success" for v, _ in state.metrics.values())
-    resolved = all(v["market_response_verdict"] != "unresolved" and v["decision_value_verdict"] != "unresolved"
-                   for v, _ in state.metrics.values())
+    counts = _metric_counts(state.metrics)
+    response, decision = (counts[e]["success"] for e in METRIC_ENDPOINTS)
+    valid_metric_blocks = sum(all(v[f"{e}_verdict"] != "infrastructure-unresolved"
+                                  for e in METRIC_ENDPOINTS) for v, _ in state.metrics.values())
+    fully_resolved_metric_blocks = sum(all(v[f"{e}_verdict"] in ("success", "non-success")
+                                           for e in METRIC_ENDPOINTS) for v, _ in state.metrics.values())
+    valid_complete = complete and valid_metric_blocks == SEED_BLOCKS
     _require(complete or state.stop_reason is not None, "incomplete census requires predeclared stop/abort")
     abandoned = [a for a in all_ids if a not in state.launches]
     r_policy = [roster.row(f"seed-{i+1:02d}:R")["private_policy_rng_commitment"]
@@ -596,7 +685,7 @@ def _seal_record(roster: BlindCohortRosterV1, state: _Census) -> dict[str, Any]:
     burn_raw = build_burn_registry_bytes(burned)
     _require(digest(burn_raw) == roster.record()["reserved_burned_seed_reuse_registry_sha256"],
              "sealed census does not bind previously reserved immutable seed registry")
-    positive = complete and resolved and response >= 7 and decision >= 7 and state.stop_reason is None
+    positive = valid_complete and response >= 7 and decision >= 7 and state.stop_reason is None
     return {
         "version": "marketworld-bound-blind-census-seal-v1",
         "roster_sha256": roster.expected_sha256,
@@ -604,10 +693,14 @@ def _seal_record(roster: BlindCohortRosterV1, state: _Census) -> dict[str, Any]:
         "independently_verified_valid_arms": len(valid),
         "independently_verified_failure_arms": len(state.verified) - len(valid),
         "abandoned_arm_ids": abandoned, "stop_reason": state.stop_reason,
-        "resolved_metric_blocks": sum(v["market_response_verdict"] != "unresolved"
-                                     and v["decision_value_verdict"] != "unresolved" for v, _ in state.metrics.values()),
+        "registered_metric_blocks": SEED_BLOCKS, "actual_metric_blocks": len(state.metrics),
+        "valid_metric_blocks": valid_metric_blocks, "resolved_metric_blocks": fully_resolved_metric_blocks,
+        "endpoint_status_counts": counts,
+        "endpoint_reason_counts": {e: {r: sum(v[f"{e}_reason"] == r for v, _ in state.metrics.values())
+                                         for reasons in METRIC_REASONS[e].values() for r in reasons}
+                                   for e in METRIC_ENDPOINTS},
         "market_response_successes": response, "decision_value_successes": decision,
-        "complete_all_40_and_8": complete and resolved, "positive_scientific_research_gate": positive,
+        "complete_all_40_and_8": valid_complete, "positive_scientific_research_gate": positive,
         "independent_arm_receipt_sha256": {a: sha for a, (_, sha) in sorted(state.verified.items())},
         "independent_pair_receipt_sha256": {str(i): sha for i, (_, sha) in sorted(state.pairs.items())},
         "independent_metric_receipt_sha256": {str(i): sha for i, (_, sha) in sorted(state.metrics.items())},
@@ -681,11 +774,7 @@ def _apply(roster: BlindCohortRosterV1, state: _Census, event_type: str, payload
         _require(slot == state.next_slot() and slot not in state.metrics and state.stop_reason is None,
                  "metric adjudication after stop/duplicate/out-of-order block")
         state.metrics[slot] = (receipt, sha)
-        if "unresolved" in (receipt["market_response_verdict"], receipt["decision_value_verdict"]):
-            state.stop_reason = "verified-metric-endpoint-unresolved"
-        elif any(sum(v[k] == "non-success" for v, _ in state.metrics.values()) >= 2
-                 for k in ("market_response_verdict", "decision_value_verdict")):
-            state.stop_reason = "predeclared-futility-two-valid-non-success"
+        state.stop_reason = _metric_stop_reason(state.metrics)
     elif event_type == "abort-requested":
         receipt, _ = _receipt_payload(payload)
         _require(state.stop_reason is None and set(receipt) == {

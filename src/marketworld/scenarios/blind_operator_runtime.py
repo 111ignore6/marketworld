@@ -33,6 +33,8 @@ from marketworld.scenarios.blind_control_formal import BlindBoundFormalEngineV1
 from marketworld.scenarios.blind_cohort_census import BlindCohortJournalV1
 from marketworld.scenarios.blind_control_plan import prepare_blind_arm_genesis
 from marketworld.scenarios.blind_control_projection_audit import audit_blind_full_projection_tape
+from marketworld.scenarios.blind_control_terminal_gate import classify_verified_blind_active_execution
+from marketworld.scenarios.blind_metric_prelaunch import validate_private_blind_metric_plan
 from marketworld.scenarios.bound_fee_history_writer import (
     execute_fee_bound_continuous_history, verify_fee_bound_continuous_history,
 )
@@ -70,6 +72,8 @@ class FrozenBlindOperatorInputs:
     source_artifacts: RuntimeArtifactsV1
     expected_source_artifacts: ExpectedRuntimeArtifactsV1
     metric_protocol_sha256: str
+    metric_plan_bytes: bytes = field(repr=False)
+    metric_plan_sha256: str
     paired_bytes: bytes = field(repr=False)
     paired_sha256: str
     arm_bytes: bytes = field(repr=False)
@@ -153,6 +157,8 @@ def run_blind_bound_operator(
     _require(inputs.common_sha256 == journal.roster.common.expected_sha256
              and inputs.arm_sha256 == row["execution_sha256"]
              and inputs.paired_sha256 == row["pair_commitment"]
+             and inputs.metric_plan_sha256 == journal.roster.record()["metric_plan_sha256_by_seed"][row["seed_slot"]]
+             and digest(inputs.metric_plan_bytes) == inputs.metric_plan_sha256
              and inputs.source_lock_sha256 == row["source_lock_sha256"]
              and inputs.manifest_sha256 == row["manifest_sha256"]
              and inputs.edition_sha256 == row["fee_edition_sha256"]
@@ -172,6 +178,8 @@ def run_blind_bound_operator(
     )
     admission = _prepare(inputs)
     _require(admission.genesis.arm.arm_id == arm_id, "prepared actual host arm differs from attempt")
+    validate_private_blind_metric_plan(admission.genesis.arm.pair, inputs.metric_plan_bytes,
+                                       inputs.metric_plan_sha256, independently_regenerate=False)
     prepared = admission.genesis
     fee = prepared.fee
     run_id = fee.config.run_id
@@ -208,6 +216,7 @@ def run_blind_bound_operator(
         for name, raw in (
             ("private-blind-common.json", inputs.common_bytes),
             ("private-blind-paired-plan.json", inputs.paired_bytes),
+            ("private-metric-plan.json", inputs.metric_plan_bytes),
             ("private-blind-arm-plan.json", inputs.arm_bytes),
             ("private-source-lock.json", inputs.source_lock_bytes),
             ("private-client-binding.json", inputs.expected_client_binding_bytes),
@@ -555,6 +564,7 @@ def run_blind_bound_operator(
                 "execution_commitment": prepared.arm.commitment,
                 "common_commitment": prepared.arm.pair.common.expected_sha256,
                 "pair_commitment": prepared.arm.pair.commitment,
+                "metric_plan_sha256": inputs.metric_plan_sha256,
                 "private_arm_id": prepared.arm.arm_id, "private_arm_kind": prepared.arm.kind,
                 "seed_commitment": prepared.arm.pair.seed_commitment,
                 "client_binding_commitment": admission.client_binding.commitment,
@@ -628,8 +638,14 @@ def run_blind_bound_operator(
                 evidence["actual_control_hold_proof"] = asdict(hold)
                 _write_record(root / "private-actual-control-hold-proof.json", asdict(hold))
             else:
-                _require(paid["positive_paid_receipts"] > 0 and paid["actual_entrant_paid_fee_minor"] > 0,
-                         "actual competitor positive own paid research gate missing")
+                # Actual observed active no-fill or carry-only outcome must not
+                # be silently excluded from the frozen blind denominator.
+                evidence["actual_execution_outcome"] = classify_verified_blind_active_execution(
+                    prepared, paid, actual_live_page_groups=live_page_groups,
+                    independent_risk=risk, actual_terminal_settlement=settlement,
+                )
+            if prepared.arm.is_control:
+                evidence["actual_execution_outcome"] = "control-explicit-hold"
             bridge.set_operator_phase("completed")
         phase = "private-sealed-arm-evidence"
         # No public-result.json, no cross-arm outcome visibility and no

@@ -39,7 +39,7 @@ from marketworld.storage.v10_init import InitManifest
 if TYPE_CHECKING:
     from marketworld.scenarios.blind_control_projection import BlindNominalArmAdapterV1, BlindStimulusProjectionV1
 
-COMMON_VERSION: Final = "marketworld-bound-blind-study-common-v1"
+COMMON_VERSION: Final = "marketworld-bound-blind-study-common-v2-observed-outcome"
 PAIR_VERSION: Final = "marketworld-bound-blind-paired-stimulus-v1"
 ARM_VERSION: Final = "marketworld-bound-blind-arm-execution-v1"
 PROFILE: Final = "nominal-physical-actor-carry-quote-risk-blind-control-research-v1"
@@ -120,12 +120,13 @@ def _fixed_entitlement() -> dict[str, Any]:
 
 def _fixed_budget() -> dict[str, Any]:
     return {
-        "version": "bound-blind-equal-accelerated-budget-v1",
+        "version": "bound-blind-equal-accelerated-budget-v2-observed-outcome",
         "history_days": 120, "market_windows": 720, "decisions": 180,
         "decision_stride": 4, "decision_budget_seconds": 2, "max_actions": 16,
         "preterminal_readiness_wait_seconds": 1200, "terminal_ack_budget_seconds": 5,
         "host_wall_budget_seconds": 1200,
-        "controls": "H/H0 exact 180 explicit typed empty actions; zero paid only control gate",
+        "controls": "H/H0 exact 180 explicit typed empty actions, no own fills, zero paid and carry",
+        "active_observed_execution": "exact settlement, no own fills or carry-only zero paid valid outcomes; no reroll",
         "R_private_policy_rng_domain": "marketworld-random-control-v1",
         "R_separate_256bit_policy_seed_per_block": True,
         "reroll_or_replace_invalid_arm": False, "formal_rank": False,
