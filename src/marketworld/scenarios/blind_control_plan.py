@@ -45,6 +45,7 @@ ARM_VERSION: Final = "marketworld-bound-blind-arm-execution-v1"
 PROFILE: Final = "nominal-physical-actor-carry-quote-risk-blind-control-research-v1"
 SEED_DOMAIN: Final = "marketworld-bound-private-seed-commitment-v1"
 SEED_SET_DOMAIN: Final = "marketworld-bound-private-seed-set-v1"
+SEED_REUSE_DOMAIN: Final = "marketworld-bound-private-seed-reuse-fingerprint-v1"
 MAX_PRIVATE_BYTES: Final = 65536
 SEED_BLOCKS: Final = 8
 ARMS: Final = ("A", "B", "R", "H", "H0")
@@ -94,6 +95,16 @@ def private_seed_commitment(seed: int, nonce_hex: str) -> str:
     return digest(canonical({"domain": SEED_DOMAIN, "seed": seed, "nonce_hex": nonce_hex}))
 
 
+def seed_reuse_commitment(seed: int) -> str:
+    """PRIVATE stable high-entropy seed fingerprint, independent of nonce.
+
+    Makes reuse with a different salt detectably invalid against an externally
+    retained burn registry. Never publish this private list before reveal.
+    """
+    _require(type(seed) is int and 2**224 <= seed < 2**256, "invalid private seed material")
+    return digest(canonical({"domain": SEED_REUSE_DOMAIN, "seed": seed}))
+
+
 def _fixed_entitlement() -> dict[str, Any]:
     return {
         "version": "bound-blind-equal-conditional-physical-fact-v1",
@@ -128,11 +139,17 @@ def seed_set_commitment(ordered: tuple[str, ...]) -> str:
 
 def _common_record(
     source_lock_sha256: str, artifacts: ExpectedRuntimeArtifactsV1,
-    ordered_seed_commitments: tuple[str, ...], metric_protocol_sha256: str,
+    ordered_seed_commitments: tuple[str, ...], ordered_seed_reuse_commitments: tuple[str, ...],
+    metric_protocol_sha256: str,
 ) -> dict[str, Any]:
     _require(_hex64(source_lock_sha256) and _hex64(metric_protocol_sha256)
              and type(artifacts) is ExpectedRuntimeArtifactsV1,
              "common external source/metric identity invalid")
+    _require(type(ordered_seed_reuse_commitments) is tuple
+             and len(ordered_seed_reuse_commitments) == SEED_BLOCKS
+             and all(_hex64(v) for v in ordered_seed_reuse_commitments)
+             and len(set(ordered_seed_reuse_commitments)) == SEED_BLOCKS,
+             "exact eight distinct private stable seed-reuse commitments required")
     entitlement = _fixed_entitlement()
     budget = _fixed_budget()
     return {
@@ -142,6 +159,7 @@ def _common_record(
         # host, now under a NEW common blind/control profile and new source lock.
         "engine_policy_sha256": digest(canonical(fixed_policy_record())),
         "ordered_seed_commitments": list(ordered_seed_commitments),
+        "private_ordered_seed_reuse_commitments": list(ordered_seed_reuse_commitments),
         "seed_set_sha256": seed_set_commitment(ordered_seed_commitments),
         "entitlement": entitlement, "entitlement_sha256": digest(canonical(entitlement)),
         "budget": budget, "budget_sha256": digest(canonical(budget)),
@@ -165,9 +183,10 @@ class BlindStudyCommonV1:
     def record(self) -> dict[str, Any]:
         source = _read(self.raw, self.expected_sha256)
         values = source.get("ordered_seed_commitments")
-        _require(type(values) is list, "common ordered seed set absent")
+        reuse = source.get("private_ordered_seed_reuse_commitments")
+        _require(type(values) is list and type(reuse) is list, "common ordered seed/reuse set absent")
         expected = _common_record(
-            self.expected_source_lock_sha256, self.expected_artifacts, tuple(values),
+            self.expected_source_lock_sha256, self.expected_artifacts, tuple(values), tuple(reuse),
             self.expected_metric_protocol_sha256,
         )
         _require(canonical(expected) == self.raw, "unsupported common blind policy/identity")
@@ -176,11 +195,12 @@ class BlindStudyCommonV1:
 
 def build_common_bytes(
     *, source_lock_sha256: str, artifacts: ExpectedRuntimeArtifactsV1,
-    ordered_seed_commitments: tuple[str, ...], metric_protocol_sha256: str,
+    ordered_seed_commitments: tuple[str, ...], ordered_seed_reuse_commitments: tuple[str, ...],
+    metric_protocol_sha256: str,
 ) -> bytes:
     """External owner precommit builder; no seed creation or actual source proof."""
-    return canonical(_common_record(source_lock_sha256, artifacts,
-                                    ordered_seed_commitments, metric_protocol_sha256))
+    return canonical(_common_record(source_lock_sha256, artifacts, ordered_seed_commitments,
+                                    ordered_seed_reuse_commitments, metric_protocol_sha256))
 
 
 def _validated_events(events: tuple[ExamPublicEvent, ...]) -> tuple[ExamPublicEvent, ...]:
@@ -228,8 +248,11 @@ class BlindPairedPlanV1:
                  and type(self.seed_slot) is int and 0 <= self.seed_slot < SEED_BLOCKS
                  and _hex64(self.baseline_ledger_sha256),
                  "invalid exact paired blind identity")
-        _require(self.common.record()["ordered_seed_commitments"][self.seed_slot]
-                 == self.seed_commitment, "private seed does not match externally frozen set slot")
+        c = self.common.record()
+        _require(c["ordered_seed_commitments"][self.seed_slot] == self.seed_commitment
+                 and c["private_ordered_seed_reuse_commitments"][self.seed_slot]
+                 == seed_reuse_commitment(self.seed),
+                 "private seed does not match externally frozen salted and stable reuse slot")
         _validated_events(self.events)
         _require(type(self.physical) is PhysicalShock and type(self.grant) is PhysicalFactGrant
                  and (self.physical.accepted_after_day, self.physical.effective_day,
@@ -250,6 +273,7 @@ class BlindPairedPlanV1:
         return {
             "version": PAIR_VERSION, "common_sha256": self.common.expected_sha256,
             "seed_slot": self.seed_slot, "seed_commitment": self.seed_commitment,
+            "private_seed_reuse_commitment": seed_reuse_commitment(self.seed),
             "seed": self.seed, "seed_nonce_hex": self.nonce_hex,
             "world_config": asdict(self.config),
             "baseline_ledger_sha256": self.baseline_ledger_sha256,
