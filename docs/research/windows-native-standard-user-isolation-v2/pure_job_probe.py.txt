@@ -1,0 +1,26 @@
+"""Pure job-list shape and exact live/terminal gates; no Windows process."""
+from job_observation import *
+def raw(a,c,pids):
+    return PID_HEADER.pack(a,c)+b"".join(PID_ITEM.pack(p) for p in pids)
+def decode(a,c,pids):
+    b=raw(a,c,pids)
+    return decode_pid_list(b,len(b))
+assert decode(2,2,[123,456])["process_ids"]==[123,456]
+assert decode(1,0,[])["complete"] is False
+assert decode(0,0,[])["complete"] is True
+bad=[raw(2,2,[1]),raw(1,2,[1,2]),raw(65,1,[1]),raw(2,2,[1,1]),raw(1,1,[0]),raw(1,1,[2**32]),b"\x00"*7]
+for b in bad:
+    try:decode_pid_list(b,len(b))
+    except JobObservationRejected:continue
+    raise AssertionError("bad PID list accepted")
+def row(total,active,pids):
+    return {"accounting":{"TotalProcesses":total,"ActiveProcesses":active},"pid_list":decode(len(pids),len(pids),pids)}
+expected=[123,456]
+exact_live(row(2,2,expected),expected)
+assert not terminal_sample(row(2,1,[123]),expected)
+assert terminal_sample(row(2,0,[]),expected)
+for fn,x in [(exact_live,row(2,2,[123,789])),(terminal_sample,row(3,0,[])),(terminal_sample,row(2,1,[789])),(terminal_sample,row(1,0,[]))]:
+    try:fn(x,expected)
+    except JobObservationRejected:continue
+    raise AssertionError("bad job gate accepted")
+print("pure job list+strict gates green; no native process")

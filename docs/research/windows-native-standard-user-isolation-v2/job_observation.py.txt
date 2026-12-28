@@ -1,0 +1,86 @@
+"""Native Windows AMD64 held-process identity and complete JobObject observations."""
+from __future__ import annotations
+import ctypes as C
+from ctypes import wintypes as W
+import struct
+import time
+
+PID_CAP=64
+PID_HEADER=struct.Struct("<II")
+PID_ITEM=struct.Struct("<Q")
+PID_BUFFER_BYTES=PID_HEADER.size+PID_CAP*PID_ITEM.size
+
+class JobObservationRejected(RuntimeError):pass
+
+def require(ok,msg):
+    if not ok:raise JobObservationRejected(msg)
+
+def decode_pid_list(raw,returned):
+    require(type(returned) is int and PID_HEADER.size<=returned<=len(raw)<=PID_BUFFER_BYTES,"job PID list size outside bound")
+    assigned,count=PID_HEADER.unpack_from(raw)
+    require(0<=count<=assigned<=PID_CAP and PID_HEADER.size+count*PID_ITEM.size<=returned,"job PID list incomplete or outside bound")
+    pids=[PID_ITEM.unpack_from(raw,PID_HEADER.size+i*PID_ITEM.size)[0] for i in range(count)]
+    require(len(set(pids))==len(pids) and all(0<p<=0xffffffff for p in pids),"job PID list invalid")
+    # Preserve incomplete counts in evidence; caller requires complete exact list.
+    return {"number_of_assigned_processes":assigned,"number_of_process_ids_in_list":count,"process_ids":sorted(pids),"complete":assigned==count,"returned_bytes":returned}
+
+def amd64(handle):
+    kernel=C.WinDLL("kernel32",use_last_error=True)
+    f=kernel.IsWow64Process2;f.argtypes=[W.HANDLE,C.POINTER(W.USHORT),C.POINTER(W.USHORT)];f.restype=W.BOOL
+    p,n=W.USHORT(),W.USHORT()
+    if not f(handle,C.byref(p),C.byref(n)):raise C.WinError(C.get_last_error())
+    require(p.value==0 and n.value==0x8664,"native AMD64 required")
+    return {"process_machine":p.value,"native_machine":n.value}
+
+def actual_pid(handle):
+    kernel=C.WinDLL("kernel32",use_last_error=True)
+    f=kernel.GetProcessId;f.argtypes=[W.HANDLE];f.restype=W.DWORD
+    pid=f(handle)
+    if not pid:raise C.WinError(C.get_last_error())
+    return pid
+
+def snapshot(api,job,phase,rows):
+    """Store before validation, including any successful partial raw read."""
+    row={"phase":phase,"monotonic_ns":time.monotonic_ns()}
+    rows.append(row)
+    a=api.JOBACT();n=W.DWORD()
+    try:
+        ok=api.QueryJob(job,1,C.byref(a),C.sizeof(a),C.byref(n))
+        row["accounting_returned_bytes"]=n.value
+        row["accounting_win32_error"]=None if ok else C.get_last_error()
+        require(ok and n.value==C.sizeof(a)==48,"job native accounting query failed or ABI differs")
+        row["accounting"]={name:int(getattr(a,name)) for name,_ in a._fields_}
+        buf=C.create_string_buffer(PID_BUFFER_BYTES);n=W.DWORD()
+        ok=api.QueryJob(job,3,buf,C.sizeof(buf),C.byref(n))
+        row["pid_list_win32_error"]=None if ok else C.get_last_error()
+        row["pid_list_returned_bytes"]=n.value
+        # Raw count header is safe, diagnostic only if query failed.
+        row["pid_list_raw_header"]={"assigned":PID_HEADER.unpack_from(buf.raw)[0],"count":PID_HEADER.unpack_from(buf.raw)[1]}
+        require(ok,"job native PID list query failed")
+        row["pid_list"]=decode_pid_list(buf.raw,n.value)
+        require(row["pid_list"]["complete"],"job native PID list incomplete")
+        return row
+    except BaseException:
+        row["query_failed"]=True
+        raise
+
+def exact_live(row,expected):
+    a,p=row["accounting"],row["pid_list"]
+    require(a["TotalProcesses"]==len(expected) and a["ActiveProcesses"]==len(expected)
+            and p["number_of_assigned_processes"]==len(expected) and p["process_ids"]==sorted(expected),
+            "job live process set or lifetime count differs")
+
+def terminal_sample(row,expected):
+    a,p=row["accounting"],row["pid_list"]
+    require(a["TotalProcesses"]==len(expected) and 0<=a["ActiveProcesses"]<=len(expected)
+            and set(p["process_ids"])<=set(expected),"job terminal sample has extra or lost lifetime processes")
+    return a["ActiveProcesses"]==0 and p["number_of_assigned_processes"]==0 and p["process_ids"]==[]
+
+def settle(api,job,expected,rows,timeout=5):
+    """Only after both process exit observations and all owned handles closed."""
+    deadline=time.monotonic()+timeout
+    while True:
+        row=snapshot(api,job,"settle-after-handle-release",rows)
+        if terminal_sample(row,expected):return row
+        if time.monotonic()>=deadline:raise JobObservationRejected("job did not settle empty before bound")
+        time.sleep(.05)

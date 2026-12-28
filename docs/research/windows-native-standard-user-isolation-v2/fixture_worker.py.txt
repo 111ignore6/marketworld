@@ -1,0 +1,93 @@
+"""Trusted synthetic child fixture. No real market, credential, or plan."""
+import argparse, ctypes as C, importlib.util, json, os, pathlib, platform, subprocess, sys, time
+HERE=pathlib.Path(__file__).absolute().parent
+# -I intentionally removes script dir; exact pinned helper resolved directly.
+spec=importlib.util.spec_from_file_location("native_fixture_api",HERE/"native_windows_api.py")
+api=importlib.util.module_from_spec(spec);spec.loader.exec_module(api)
+ENV_KEYS={"SYSTEMROOT","WINDIR","TEMP","TMP","USERPROFILE","PATH"}
+def check(ok,msg):
+    if not ok:raise RuntimeError(msg)
+def wait_release(cwd):
+    end=time.monotonic()+45
+    while time.monotonic()<end:
+        if (cwd/"continue.marker").is_file():return
+        time.sleep(.05)
+    raise TimeoutError("fixture release")
+def attempt(path,role,operation):
+    try:
+        if operation=="read":
+            with path.open("rb") as f:f.read(1)
+        else:
+            with path.open("r+b") as f:f.write(b"X");f.flush();os.fsync(f.fileno())
+        return {"target_role":role,"operation":operation,"target_path_sha256":api.path_sha(path),"win32_error":None,"observed_result":"unexpected-access"}
+    except OSError as e:
+        return {"target_role":role,"operation":operation,"target_path_sha256":api.path_sha(path),
+                "win32_error":getattr(e,"winerror",None),"observed_result":"access-denied" if getattr(e,"winerror",None)==5 else "other-error"}
+def own_command_line():
+    from ctypes import wintypes as W
+    kernel=C.WinDLL("kernel32",use_last_error=True)
+    f=kernel.GetCommandLineW;f.argtypes=[];f.restype=W.LPWSTR
+    raw=f();check(isinstance(raw,str) and raw and "\x00" not in raw,"native self command line missing")
+    return {"self_raw_command_line_sha256":api.sha_bytes(raw.encode("utf-8")),
+            "self_orig_argv_sha256":api.sha_bytes(api.canonical(sys.orig_argv))}
+def own_architecture():
+    from ctypes import wintypes as W
+    kernel=C.WinDLL("kernel32",use_last_error=True)
+    f=kernel.IsWow64Process2;f.argtypes=[W.HANDLE,C.POINTER(W.USHORT),C.POINTER(W.USHORT)];f.restype=W.BOOL
+    a,b=W.USHORT(),W.USHORT();api.win(f(api.GetCurrentProcess(),C.byref(a),C.byref(b)))
+    check(a.value==0 and b.value==0x8664,"native AMD64 required")
+    return {"process_machine":a.value,"native_machine":b.value}
+def save_atomic(path,value):
+    tmp=path.with_suffix(".tmp")
+    with tmp.open("xb") as f:f.write(api.canonical(value));f.flush();os.fsync(f.fileno())
+    os.replace(tmp,path)
+def main():
+    p=argparse.ArgumentParser();p.add_argument("--policy",choices=("operator-fixture","hold","child"),required=True);a=p.parse_args()
+    check(os.name=="nt" and sys.flags.isolated and sys.dont_write_bytecode,"exact isolated Windows fixture required")
+    cwd=pathlib.Path.cwd();root=cwd.parent.parent
+    if set(os.environ)!=ENV_KEYS:
+        (cwd/"worker-reject.json").write_bytes(api.canonical({"observed_environment_keys":sorted(os.environ),"reason":"unexpected environment keys"}))
+        raise RuntimeError("unexpected inherited environment key")
+    me=api.identity(api.GetCurrentProcess(),os.getpid(),verify_ancestors=False)
+    raw=own_command_line();arch=own_architecture()
+    if a.policy=="child":
+        save_atomic(cwd/"descendant.json",{"identity":me,"architecture":arch,**raw,
+            "working_directory_sha256":api.path_sha(cwd),"observed_environment_keys":sorted(os.environ),
+            "isolated":bool(sys.flags.isolated),"dont_write_bytecode":sys.dont_write_bytecode})
+        wait_release(cwd);return
+    std=api.standard_handles_present()
+    probes=[];positive_reads={}
+    if a.policy=="hold":
+        targets=[("operator_source","read",root/"operator"/"source-marker.txt"),
+          ("operator_private_plan","read",root/"operator"/"private-plan-marker.txt"),
+          ("sibling_sentinel","read",root/"sibling"/"sentinel.txt"),("prior_sentinel","read",root/"prior"/"sentinel.txt"),
+          ("operator_write_sentinel","write",root/"operator"/"write-marker.txt"),
+          ("sibling_sentinel","write",root/"sibling"/"sentinel.txt"),("prior_sentinel","write",root/"prior"/"sentinel.txt"),
+          ("participant_code_sentinel","write",HERE/"write-marker.txt")]
+        probes=[attempt(path,role,op) for role,op,path in targets]
+        try:
+            with (HERE/"write-marker.txt").open("rb") as f:f.read(1)
+            positive_reads["own_code"]=True
+        except OSError:positive_reads["own_code"]=False
+    else:
+        for label,name in (("source","source-marker.txt"),("plan","private-plan-marker.txt")):
+            try:
+                with (root/"operator"/name).open("rb") as f:f.read(1)
+                positive_reads[label]=True
+            except OSError:positive_reads[label]=False
+    (cwd/"own-write-positive.marker").write_bytes(b"fixture-work")
+    child=subprocess.Popen(api.exact_argv(pathlib.Path(sys.executable),pathlib.Path(__file__).absolute(),"child"),cwd=cwd,
+                          env=dict(os.environ),stdin=subprocess.DEVNULL,close_fds=True,
+                          stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=0x08000000)
+    result={"identity":me,"architecture":arch,**raw,"policy":a.policy,"child_pid":child.pid,"standard_handles_present":std,"observed_environment_keys":sorted(os.environ),
+        "working_directory_sha256":api.path_sha(cwd),"isolated":bool(sys.flags.isolated),"dont_write_bytecode":sys.dont_write_bytecode,
+        "runtime":{"python":list(sys.version_info[:3]),"implementation":sys.implementation.name,"system":platform.system(),"machine":platform.machine()},
+        "acl_probes":probes,"positive_reads":positive_reads}
+    # No raw password, bearer, path or file contents in result.
+    save_atomic(cwd/"worker.json",result)
+    try:wait_release(cwd);check(child.wait(timeout=15)==0,"fixture child exit nonzero")
+    finally:
+        if child.poll() is None:child.kill();child.wait(timeout=5)
+    # Failure is still retained by supervisor; no silent successful worker.
+    check(all(positive_reads.values()) and all(x["observed_result"]=="access-denied" and x["win32_error"]==5 for x in probes),"protected ACL fixture/positive read failed")
+if __name__=="__main__":main()

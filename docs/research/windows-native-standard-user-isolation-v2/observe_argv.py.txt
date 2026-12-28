@@ -1,0 +1,80 @@
+"""Research-only Windows x64 held-handle command line observer.
+
+NtQueryInformationProcess class 60 is INTERNAL, not a stable Win32 API.
+No PID reopen, PEB walking, privilege adjustment, WMI fallback, or intended
+argv substitution. Only caller-owned existing held process handles.
+"""
+from __future__ import annotations
+import ctypes as C
+from ctypes import wintypes as W
+import hashlib
+import os
+import struct
+
+METHOD = "ntqueryinformationprocess-class60-held-handle-x64-v1"
+CAP = 65536 + 64
+HEADER = struct.Struct("<HH4xQ")  # native x64 UNICODE_STRING
+
+
+class ObservationRejected(RuntimeError):
+    pass
+
+
+def require(ok, reason):
+    if not ok:
+        raise ObservationRejected(reason)
+
+
+def decode_result(blob: bytes, base: int, returned: int) -> str:
+    """Validate returned data without dereferencing an untrusted pointer."""
+    require(type(base) is int and 0 < base <= 2**64 - CAP, "bad native buffer base")
+    require(type(returned) is int and HEADER.size <= returned <= len(blob) <= CAP, "bad native result size")
+    length, maximum, address = HEADER.unpack_from(blob)
+    require(0 < length <= maximum <= 65534 and length % 2 == maximum % 2 == 0, "bad UNICODE_STRING lengths")
+    require(base + HEADER.size <= address <= base + returned and address % 2 == 0, "bad UNICODE_STRING pointer")
+    offset = address - base
+    require(offset + maximum <= returned, "UNICODE_STRING exceeds returned result")
+    try:
+        text = blob[offset:offset + length].decode("utf-16-le", errors="strict")
+    except UnicodeError:
+        raise ObservationRejected("invalid UTF16 command line") from None
+    require(text and "\x00" not in text, "empty or embedded-NUL command line")
+    return text
+
+
+def read_command_line(handle):
+    """One bounded, read-only system call, only on native CPython Windows x64."""
+    require(os.name == "nt" and C.sizeof(C.c_void_p) == 8 and C.sizeof(C.c_wchar) == 2, "Windows x64 required")
+    ntdll = C.WinDLL("ntdll", use_last_error=True)
+    fn = ntdll.NtQueryInformationProcess
+    fn.argtypes = [W.HANDLE, C.c_int, C.c_void_p, W.ULONG, C.POINTER(W.ULONG)]
+    fn.restype = C.c_int32
+    buffer = C.create_string_buffer(CAP)
+    returned = W.ULONG()
+    status = fn(handle, 60, buffer, CAP, C.byref(returned))
+    require(status == 0, f"native command line unavailable (NTSTATUS=0x{status & 0xffffffff:08x})")
+    return decode_result(buffer.raw, C.addressof(buffer), returned.value)
+
+
+def parse_native(text):
+    shell = C.WinDLL("shell32", use_last_error=True)
+    kernel = C.WinDLL("kernel32", use_last_error=True)
+    fn = shell.CommandLineToArgvW
+    fn.argtypes = [W.LPCWSTR, C.POINTER(C.c_int)]
+    fn.restype = C.POINTER(W.LPWSTR)
+    free = kernel.LocalFree
+    free.argtypes = [C.c_void_p]
+    free.restype = C.c_void_p
+    argc = C.c_int()
+    result = fn(text, C.byref(argc))
+    require(bool(result), "native command line parser failed")
+    try:
+        require(1 <= argc.value <= 32767, "native argument count outside bound")
+        return [result[i] for i in range(argc.value)]
+    finally:
+        free(C.cast(result, C.c_void_p))
+
+
+def observe_argv(handle):
+    text = read_command_line(handle)
+    return parse_native(text), hashlib.sha256(text.encode("utf-8")).hexdigest()
