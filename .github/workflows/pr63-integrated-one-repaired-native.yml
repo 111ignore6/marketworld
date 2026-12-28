@@ -1,0 +1,57 @@
+name: One repaired PR63 combined accelerated native research session
+on:
+  push:
+    branches: [evidence/pr63-repaired-integrated-one-actual-v1]
+jobs:
+  one-repaired-known-engineering:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact corrected host raw source archive
+        shell: pwsh
+        run: |
+          $hostCommit = "c7f3d39bb7e50338bf1788b8ac89c35eaf940196"
+          if ((git rev-parse "$hostCommit^{tree}") -ne "5f192156e83dc6740f125eda5bb0aec81bbff317") { throw "Exact host tree mismatch" }
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\pr63-host.zip" $hostCommit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\pr63-host.zip" -DestinationPath "$env:RUNNER_TEMP\pr63-host"
+          python -m pip install "$env:RUNNER_TEMP\pr63-host"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify all independently frozen artifacts
+        shell: pwsh
+        run: |
+          python -c "import hashlib,pathlib; p=pathlib.Path('tools/pr63_full_integrated'); expected={'client.py':'a20327a4617c5751271e4937e81b5394b2d06e97c8542b4823d41d5e36de2bfd','run_integrated.py':'29f5d6070b36ca2a704ffed43bec0d1f7962ded157726f5f9ed59349d9b940e8','verify_integrated.py':'799185a3a894ef51cec65826560f4e4b0e6ccf0919941cf6bc2bad182d8c93d7','private_replay.py':'195011a8eb3c25adfc05f40113c384ec84e4efd906e822b746336389d99edfd1','precommit.json':'33a2a529188ebbfba3e0b88625643823dea013b8f56e4cfc41868f33f86ccf52'}; assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==v for n,v in expected.items())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m py_compile tools/pr63_full_integrated/client.py tools/pr63_full_integrated/run_integrated.py tools/pr63_full_integrated/verify_integrated.py tools/pr63_full_integrated/private_replay.py
+      - name: One actual repaired native market and independent entrant
+        shell: pwsh
+        run: |
+          python tools/pr63_full_integrated/run_integrated.py "$env:RUNNER_TEMP\pr63-integrated-full" tools/pr63_full_integrated/precommit.json tools/pr63_full_integrated/client.py 33a2a529188ebbfba3e0b88625643823dea013b8f56e4cfc41868f33f86ccf52
+      - name: Independent actual sealed ledger and external receipt re-audit
+        shell: pwsh
+        run: |
+          $root="$env:RUNNER_TEMP\pr63-integrated-full"
+          python tools/pr63_full_integrated/verify_integrated.py $root 1>"$root\verifier.stdout" 2>"$root\verifier.stderr"
+          $code=$LASTEXITCODE
+          if ($code -ne 0) {
+            $diag=@{success=$false;verifier_exit_code=$code;stderr_sha256=(Get-FileHash "$root\verifier.stderr" -Algorithm SHA256).Hash.ToLowerInvariant()}
+            $diag | ConvertTo-Json | Set-Content -Encoding utf8 "$root\safe-verifier-failure.json"
+            Write-Output "Independent verifier failed; safe fingerprint archived"
+            exit $code
+          }
+          Get-Content "$root\safe-result.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr63-integrated-repaired-safe
+          path: |
+            ${{ runner.temp }}/pr63-integrated-full/safe-status.json
+            ${{ runner.temp }}/pr63-integrated-full/safe-result.json
+            ${{ runner.temp }}/pr63-integrated-full/safe-verifier-failure.json
+          if-no-files-found: warn
