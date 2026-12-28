@@ -1,0 +1,130 @@
+{
+  "actual_market_windows_each": 49,
+  "anchor": {
+    "anchor_hashes": [
+      "752e90c5976fce7a28351e705fa0e8dd28c19268838287fb11a767baf54c744f",
+      "2534cee9ff052f0da6d4401c1048f293823f68122cf3c1b51c587247c48f60cc",
+      "59adf3dbbc1125e6cb6a85d2c8989c60102dfd0a02d304e203462f2c4466819b"
+    ],
+    "anchor_sample": [
+      {
+        "boundary": 120,
+        "completed_through_tick": 120,
+        "last_trade_tick": 120,
+        "price_ticks": 5258,
+        "symbol": "F01"
+      },
+      {
+        "boundary": 144,
+        "completed_through_tick": 144,
+        "last_trade_tick": 144,
+        "price_ticks": 5270,
+        "symbol": "F01"
+      },
+      {
+        "boundary": 168,
+        "completed_through_tick": 168,
+        "last_trade_tick": 168,
+        "price_ticks": 5277,
+        "symbol": "F01"
+      }
+    ],
+    "first_fill": {
+      "executed_at": 121,
+      "instrument_id": "F01",
+      "order_id": "momentum-anchor-short-buy",
+      "price_ticks": 5267,
+      "quantity": 1,
+      "side": "buy",
+      "trade_id": "F01-176"
+    },
+    "first_projection": "caf2691c5b29e06071a085a9b4767460b0b12ea3502079debd892f582a5c881c",
+    "history": "202eedb1e8da6ffdb63a9888a6a0c65b723e2975f1ceb710220521ce2a3b3e41",
+    "plan": "161cd3e7eb893aff724a6e729e566c55f011a34238831c733713c2275509d6c3",
+    "tamper_rejected": [
+      "tampered_price",
+      "future_boundary"
+    ],
+    "verified_boundaries": [
+      120,
+      144,
+      168
+    ]
+  },
+  "both": {
+    "anchor_hashes": [
+      "752e90c5976fce7a28351e705fa0e8dd28c19268838287fb11a767baf54c744f",
+      "28da1b498037a2c333e15b6aa796633ede3a94058f8eef17c821d2d4ef9b421f",
+      "1c7cb54facee8a38c0a17151e0d7928a9d5bf0afd8cc76cba88af8e99ea19697"
+    ],
+    "anchor_sample": [
+      {
+        "boundary": 120,
+        "completed_through_tick": 120,
+        "last_trade_tick": 120,
+        "price_ticks": 5258,
+        "symbol": "F01"
+      },
+      {
+        "boundary": 144,
+        "completed_through_tick": 144,
+        "last_trade_tick": 144,
+        "price_ticks": 5270,
+        "symbol": "F01"
+      },
+      {
+        "boundary": 168,
+        "completed_through_tick": 168,
+        "last_trade_tick": 168,
+        "price_ticks": 5277,
+        "symbol": "F01"
+      }
+    ],
+    "first_fill": {
+      "executed_at": 121,
+      "instrument_id": "F01",
+      "order_id": "momentum-anchor-short-buy",
+      "price_ticks": 5267,
+      "quantity": 1,
+      "side": "buy",
+      "trade_id": "F01-176"
+    },
+    "first_projection": "d5985f10c86d4930b10f7bf401b5608369e22e542bc8453ca0870c328fa52cf1",
+    "history": "202eedb1e8da6ffdb63a9888a6a0c65b723e2975f1ceb710220521ce2a3b3e41",
+    "plan": "cd36a1d10e815a7e63af407e44734772e2b7953f23305890f9ce92f74c95d896",
+    "tamper_rejected": [
+      "tampered_price",
+      "future_boundary"
+    ],
+    "verified_boundaries": [
+      120,
+      144,
+      168
+    ]
+  },
+  "candidate_source_sha256": "e16d28f055bf2c4792fd8de82dccb378bdbf6fd48352c4bc1bd2601664438a46",
+  "common_history_and_public_world": true,
+  "completed_days": 2,
+  "default": {
+    "anchor_hashes": [],
+    "anchor_sample": [],
+    "first_fill": {
+      "executed_at": 121,
+      "instrument_id": "F01",
+      "order_id": "momentum-anchor-short-buy",
+      "price_ticks": 5267,
+      "quantity": 1,
+      "side": "buy",
+      "trade_id": "F01-176"
+    },
+    "first_projection": "0ce4f85c5e83ef7ae981f5fc05d571b56a46d89dadb2c854413c55eb9cae914d",
+    "history": "202eedb1e8da6ffdb63a9888a6a0c65b723e2975f1ceb710220521ce2a3b3e41",
+    "plan": "827c61370b98c1362558f906163ceba639620372bcd3445f751d7b900fd22ff4",
+    "tamper_rejected": [],
+    "verified_boundaries": []
+  },
+  "no_terminal_result": true,
+  "old_default_first_quote_parity": true,
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "third_day_first_pending": true
+}
