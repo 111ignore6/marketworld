@@ -1,0 +1,440 @@
+{
+  "actual_actions": 2,
+  "actual_decisions": 180,
+  "actual_fills": 2,
+  "client_exit": 0,
+  "contract_sha256": "87ec99dd9a401de4e499e91fd7f0a9e3df98d2522c57c112d6a99cbaa67e9cbd",
+  "contract_status": 200,
+  "explicit_holds": 178,
+  "host_exit": 0,
+  "immutable_artifact_commitment_sha256": "05c37404ad3e35918b90b992a5061753c92f38239c2b85a283bb29db876ab302",
+  "ranking_eligible": false,
+  "retrospective_only": true,
+  "selected_actual_entrant_trace": [
+    {
+      "ready_status": 200
+    },
+    {
+      "denial_only": true,
+      "entrant_operator_state_status": 401
+    },
+    {
+      "actions": [
+        {
+          "instrument_id": "F05",
+          "kind": "submit",
+          "order_id": "liquidity-entry-1",
+          "price_ticks": 4005,
+          "quantity": 7,
+          "side": "buy"
+        }
+      ],
+      "cash_minor": 100000000,
+      "chosen": "F05",
+      "chosen_position": {
+        "available_quantity": 0,
+        "instrument_id": "F05",
+        "quantity": 0,
+        "reserved_quantity": 0
+      },
+      "chosen_quote": {
+        "best_ask": [
+          4005,
+          3937
+        ],
+        "best_bid": [
+          4004,
+          1
+        ],
+        "cumulative_turnover_minor": 1834348,
+        "cumulative_volume": 463,
+        "halt_reason": null,
+        "high_price_ticks": 4043,
+        "instrument_id": "F05",
+        "last_price_ticks": 4005,
+        "last_trade_tick": 121,
+        "low_price_ticks": 3796,
+        "name": "F05",
+        "open_price_ticks": 3800,
+        "revision": 24488,
+        "trading_halted": false
+      },
+      "decision_response": {
+        "status": "received"
+      },
+      "decision_status": 202,
+      "execution_updates": {
+        "fills": [],
+        "has_more": false,
+        "next_sequence": 24737,
+        "next_trade_index": 0
+      },
+      "own_orders": [],
+      "previous_receipts": [],
+      "revision": 24488,
+      "round": 1
+    },
+    {
+      "identical_retry_round": 1,
+      "response": {
+        "status": "already_received"
+      },
+      "status": 202
+    },
+    {
+      "actions": [],
+      "cash_minor": 99971951,
+      "chosen": "F05",
+      "chosen_position": {
+        "available_quantity": 7,
+        "instrument_id": "F05",
+        "quantity": 7,
+        "reserved_quantity": 0
+      },
+      "chosen_quote": {
+        "best_ask": [
+          4006,
+          3938
+        ],
+        "best_bid": [
+          3998,
+          3949
+        ],
+        "cumulative_turnover_minor": 1882389,
+        "cumulative_volume": 475,
+        "halt_reason": null,
+        "high_price_ticks": 4043,
+        "instrument_id": "F05",
+        "last_price_ticks": 3998,
+        "last_trade_tick": 122,
+        "low_price_ticks": 3796,
+        "name": "F05",
+        "open_price_ticks": 3800,
+        "revision": 24693,
+        "trading_halted": false
+      },
+      "decision_response": {
+        "status": "received"
+      },
+      "decision_status": 202,
+      "execution_updates": {
+        "fills": [
+          {
+            "executed_at": 121,
+            "instrument_id": "F05",
+            "order_id": "liquidity-entry-1",
+            "price_ticks": 4005,
+            "quantity": 7,
+            "sequence": 24737,
+            "side": "buy",
+            "trade_id": "F05-279",
+            "trade_index": 0
+          }
+        ],
+        "has_more": false,
+        "next_sequence": 24944,
+        "next_trade_index": 0
+      },
+      "own_orders": [],
+      "previous_receipts": [
+        {
+          "accepted": true,
+          "accepted_tick": 121,
+          "action_id": "world-decision:1:0",
+          "action_type": "submit_order",
+          "actual_remaining_quantity": 0,
+          "cancelled_order_id": null,
+          "error_code": null,
+          "error_message": null,
+          "market_revision": 24489,
+          "participant_id": "entrant",
+          "released_cash_minor": null,
+          "remaining_quantity": null,
+          "run_id": "economic-trial",
+          "trades": [
+            {
+              "executed_at": 121,
+              "instrument_id": "F05",
+              "order_id": "liquidity-entry-1",
+              "price_ticks": 4005,
+              "quantity": 7,
+              "side": "buy",
+              "trade_id": "F05-279"
+            }
+          ]
+        }
+      ],
+      "revision": 24693,
+      "round": 2
+    },
+    {
+      "actions": [],
+      "cash_minor": 99971951,
+      "chosen": "F05",
+      "chosen_position": {
+        "available_quantity": 7,
+        "instrument_id": "F05",
+        "quantity": 7,
+        "reserved_quantity": 0
+      },
+      "chosen_quote": {
+        "best_ask": [
+          4011,
+          3934
+        ],
+        "best_bid": [
+          4003,
+          3953
+        ],
+        "cumulative_turnover_minor": 2298951,
+        "cumulative_volume": 579,
+        "halt_reason": null,
+        "high_price_ticks": 4043,
+        "instrument_id": "F05",
+        "last_price_ticks": 4011,
+        "last_trade_tick": 150,
+        "low_price_ticks": 3796,
+        "name": "F05",
+        "open_price_ticks": 3800,
+        "revision": 30376,
+        "trading_halted": false
+      },
+      "decision_response": {
+        "status": "received"
+      },
+      "decision_status": 202,
+      "execution_updates": {
+        "fills": [],
+        "has_more": false,
+        "next_sequence": 30660,
+        "next_trade_index": 0
+      },
+      "own_orders": [],
+      "previous_receipts": [],
+      "revision": 30376,
+      "round": 30
+    },
+    {
+      "actions": [
+        {
+          "instrument_id": "F05",
+          "kind": "submit",
+          "order_id": "reduce-90",
+          "price_ticks": 4015,
+          "quantity": 1,
+          "side": "sell"
+        }
+      ],
+      "cash_minor": 99971951,
+      "chosen": "F05",
+      "chosen_position": {
+        "available_quantity": 7,
+        "instrument_id": "F05",
+        "quantity": 7,
+        "reserved_quantity": 0
+      },
+      "chosen_quote": {
+        "best_ask": [
+          4020,
+          3928
+        ],
+        "best_bid": [
+          4015,
+          1
+        ],
+        "cumulative_turnover_minor": 3226195,
+        "cumulative_volume": 810,
+        "halt_reason": null,
+        "high_price_ticks": 4043,
+        "instrument_id": "F05",
+        "last_price_ticks": 4020,
+        "last_trade_tick": 210,
+        "low_price_ticks": 3796,
+        "name": "F05",
+        "open_price_ticks": 3800,
+        "revision": 42514,
+        "trading_halted": false
+      },
+      "decision_response": {
+        "status": "received"
+      },
+      "decision_status": 202,
+      "execution_updates": {
+        "fills": [],
+        "has_more": false,
+        "next_sequence": 42870,
+        "next_trade_index": 0
+      },
+      "own_orders": [],
+      "previous_receipts": [],
+      "revision": 42514,
+      "round": 90
+    },
+    {
+      "actions": [],
+      "cash_minor": 99975964,
+      "chosen": "F05",
+      "chosen_position": {
+        "available_quantity": 6,
+        "instrument_id": "F05",
+        "quantity": 6,
+        "reserved_quantity": 0
+      },
+      "chosen_quote": {
+        "best_ask": [
+          4021,
+          3928
+        ],
+        "best_bid": [
+          4014,
+          1
+        ],
+        "cumulative_turnover_minor": 3246294,
+        "cumulative_volume": 815,
+        "halt_reason": null,
+        "high_price_ticks": 4043,
+        "instrument_id": "F05",
+        "last_price_ticks": 4021,
+        "last_trade_tick": 211,
+        "low_price_ticks": 3796,
+        "name": "F05",
+        "open_price_ticks": 3800,
+        "revision": 42719,
+        "trading_halted": false
+      },
+      "decision_response": {
+        "status": "received"
+      },
+      "decision_status": 202,
+      "execution_updates": {
+        "fills": [
+          {
+            "executed_at": 210,
+            "instrument_id": "F05",
+            "order_id": "reduce-90",
+            "price_ticks": 4015,
+            "quantity": 1,
+            "sequence": 42870,
+            "side": "sell",
+            "trade_id": "F05-480",
+            "trade_index": 0
+          }
+        ],
+        "has_more": false,
+        "next_sequence": 43076,
+        "next_trade_index": 0
+      },
+      "own_orders": [],
+      "previous_receipts": [
+        {
+          "accepted": true,
+          "accepted_tick": 210,
+          "action_id": "world-decision:90:0",
+          "action_type": "submit_order",
+          "actual_remaining_quantity": 0,
+          "cancelled_order_id": null,
+          "error_code": null,
+          "error_message": null,
+          "market_revision": 42515,
+          "participant_id": "entrant",
+          "released_cash_minor": null,
+          "remaining_quantity": null,
+          "run_id": "economic-trial",
+          "trades": [
+            {
+              "executed_at": 210,
+              "instrument_id": "F05",
+              "order_id": "reduce-90",
+              "price_ticks": 4015,
+              "quantity": 1,
+              "side": "sell",
+              "trade_id": "F05-480"
+            }
+          ]
+        }
+      ],
+      "revision": 42719,
+      "round": 91
+    },
+    {
+      "actions": [],
+      "cash_minor": 99975964,
+      "chosen": "F05",
+      "chosen_position": {
+        "available_quantity": 6,
+        "instrument_id": "F05",
+        "quantity": 6,
+        "reserved_quantity": 0
+      },
+      "chosen_quote": {
+        "best_ask": [
+          4034,
+          3925
+        ],
+        "best_bid": [
+          4028,
+          2
+        ],
+        "cumulative_turnover_minor": 4655379,
+        "cumulative_volume": 1165,
+        "halt_reason": null,
+        "high_price_ticks": 4043,
+        "instrument_id": "F05",
+        "last_price_ticks": 4028,
+        "last_trade_tick": 300,
+        "low_price_ticks": 3796,
+        "name": "F05",
+        "open_price_ticks": 3800,
+        "revision": 60789,
+        "trading_halted": false
+      },
+      "decision_response": {
+        "status": "received"
+      },
+      "decision_status": 202,
+      "execution_updates": {
+        "fills": [],
+        "has_more": false,
+        "next_sequence": 61253,
+        "next_trade_index": 0
+      },
+      "own_orders": [],
+      "previous_receipts": [],
+      "revision": 60789,
+      "round": 180
+    },
+    {
+      "ack_status": 200,
+      "completed_rounds": 180,
+      "liquidated": false,
+      "own_orders": [],
+      "terminal_status": 200,
+      "terminal_valuation": {
+        "cash_minor": 99975964,
+        "equity_minor": 100000132,
+        "mark_policy_version": "last-trade-or-initial-v1",
+        "market_revision": 60789,
+        "participant_id": "entrant",
+        "positions": [
+          {
+            "instrument_id": "F05",
+            "mark_source": "last_trade",
+            "mark_tick": 300,
+            "price_ticks": 4028,
+            "quantity": 6,
+            "value_minor": 24168
+          }
+        ],
+        "price_unit_version": "one-minor-unit-per-tick-v1"
+      }
+    }
+  ],
+  "source": "074e0469c0f4f82d98f86d6c0654502b08e87aba",
+  "source_install_wheel_sha256": "3db361db154726a2bac29e40921d80385025fcb255221f7fbb0b0ef8c7a8487c",
+  "source_prior_failures": [
+    "2517b8ea294aa656bd2fda58687913bbf37d1084",
+    "73a5be274c1a9c147404c249d913f182bab36bec"
+  ],
+  "spec_original_refusal": "wrong mode/edition or incomplete terminal: expected v1 advertised actual v2",
+  "trace_sha256": "d9fdb0b8cb5fb099975e95582c16f7200a3bbb732acc0533d97922c146c4a6bd"
+}

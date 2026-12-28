@@ -1,0 +1,67 @@
+"""Public-known rehearsal policy: limited observed liquidity trade, no model calls."""
+import json,os,time,sys
+from pathlib import Path
+from marketworld.scenarios.product_client import call
+url=sys.argv[1]; token=os.environ["MW_PRODUCT_ENTRANT_TOKEN"]; log=Path(sys.argv[2])
+def logrow(x):
+ with log.open('a',encoding='utf-8') as f:f.write(json.dumps(x,sort_keys=True,allow_nan=False)+'\n')
+def check(ok,msg):
+ if not ok:raise RuntimeError(msg)
+code,w=call(url,"/ready",token,ready=True);logrow({"ready_status":code});check(code==200,"ready failed")
+# Auth boundary using only entrant token, no operator token.
+code,denial=call(url,"/operator/state",token); denied=code in (401,403) and isinstance(denial,dict) and set(denial)<={"detail","error"}; logrow({"entrant_operator_state_status":code,"denial_only":denied});check(denied,"operator scope unexpectedly accessible")
+last=0;chosen=None;entry=None;attempts=0
+while True:
+ code,w=call(url,"/window",token)
+ if code==204:
+  time.sleep(.05);continue
+ check(code==200,"unexpected window status "+str(code))
+ if w.get("terminal")=="completed":
+  check(last==180,"incomplete window coverage")
+  code,t=call(url,"/terminal",token);check(code==200,"terminal unavailable")
+  ack,_=call(url,"/terminal-ack?completed_rounds="+str(w["completed_rounds"]),token,post=True)
+  logrow({"terminal_status":code,"ack_status":ack,"completed_rounds":last,"terminal":t})
+  check(ack==200,"terminal ack failed")
+  break
+ r=w["round"]
+ if r==last:time.sleep(.02);continue
+ check(r==last+1,"nonsequential round")
+ obs=w["observation"];rev=obs["market_revision"];acts=[]
+ instruments=obs["instruments"]
+ account=obs["account"]
+ # First decision: choose a traded issuer with lowest relative crossing spread,
+ # and make a small 7-share trial. No future observations or hard-coded symbols.
+ if r==1:
+  candidates=[x for x in instruments if x["best_bid"] and x["best_ask"]
+              and not x["trading_halted"] and x["last_trade_tick"] is not None
+              and x["best_ask"][1]>=7]
+  if candidates:
+   q=min(candidates,key=lambda x:((x["best_ask"][0]-x["best_bid"][0])/x["best_ask"][0],x["instrument_id"]))
+   chosen=q["instrument_id"];entry=q["best_ask"][0]
+   acts=[{"kind":"submit","order_id":"liquidity-entry-1","instrument_id":chosen,"side":"buy","price_ticks":entry,"quantity":7}]
+ # At round30 close half only if an observable bid gives a five-tick gain.
+ # At round90 reduce half of remaining position at visible bid regardless of gain
+ # (horizon risk); otherwise explicit hold. Preserve residual at terminal.
+ if r in (30,90) and chosen:
+  q=next(x for x in instruments if x["instrument_id"]==chosen)
+  pos=next(x for x in account["positions"] if x["instrument_id"]==chosen)
+  bid=q["best_bid"]
+  if bid and not q["trading_halted"] and pos["available_quantity"]>1 and (r==90 or bid[0]>=entry+5):
+   n=min(pos["available_quantity"]//2,bid[1])
+   if n>0:acts=[{"kind":"submit","order_id":"reduce-"+str(r),"instrument_id":chosen,"side":"sell","price_ticks":bid[0],"quantity":n}]
+ decision={"protocol":w["protocol"],"round":r,"observed_revision":rev,"actions":acts}
+ # Save actual scoped coordinate and own observable evidence, not token.
+ row={"round":r,"revision":rev,"actions":acts,"cash_minor":account["cash_minor"],
+      "chosen":chosen,"chosen_quote":next((x for x in instruments if x["instrument_id"]==chosen),None),
+      "chosen_position":next((x for x in account["positions"] if x["instrument_id"]==chosen),None)}
+ for k in ("previous_receipts","own_fill_feed","execution_updates","fills","recent_receipts","own_orders"):
+  if k in w:row[k]=w[k]
+ code,response=call(url,"/decision",token,decision)
+ row["decision_status"]=code;row["decision_response"]=response;logrow(row)
+ check(code==202,"decision not received")
+ if r==1:
+  code,response=call(url,"/decision",token,decision)
+  logrow({"identical_retry_round":r,"status":code,"response":response})
+  check(code==202,"exact retry rejected")
+ last=r
+print("entrant completed 180 decisions and terminal ack",flush=True)
