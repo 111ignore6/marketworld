@@ -1,0 +1,136 @@
+{
+  "a": {
+    "accepted_submits_without_immediate_fill": 0,
+    "actual_cash_minor": 100288550,
+    "actual_final_pos_count": 0,
+    "actual_final_shares": 0,
+    "actual_mark_equity_minor": 100288550,
+    "cash_baseline_return_pct": 0,
+    "db_bytes": 15429632,
+    "exact_client_trace_to_host_hashes": 180,
+    "fill_count": 60,
+    "final_orders": 0,
+    "hold_count": 164,
+    "last_trade_equal_weight_price_return_pct": 0.9093855623073627,
+    "mark_return_pct": 0.28855000000000963,
+    "market_rejected": 0,
+    "max_ingress_ms": 152.536606,
+    "news_windows": [
+      {
+        "event_id": "director-rumor",
+        "industry": "materials",
+        "kind": "unverified",
+        "market_window": 9,
+        "sector_equal_weight_last_price_change_pct_next24": 0.1409897326927534,
+        "sector_incremental_volume_next24": 532,
+        "tick": 129
+      },
+      {
+        "event_id": "director-correction",
+        "industry": "materials",
+        "kind": "correction",
+        "market_window": 17,
+        "sector_equal_weight_last_price_change_pct_next24": -7.335466756835962,
+        "sector_incremental_volume_next24": 505,
+        "tick": 137
+      },
+      {
+        "event_id": "physical-director-materials",
+        "industry": "materials",
+        "kind": "public-news",
+        "market_window": 241,
+        "sector_equal_weight_last_price_change_pct_next24": -0.12075763145138196,
+        "sector_incremental_volume_next24": 469,
+        "tick": 361
+      }
+    ],
+    "no_forced_liquidation": true,
+    "private_fact_rounds": [
+      37
+    ],
+    "public_reference_index_returns_pct": {
+      "composite": 0.9569377990430672,
+      "consumer": 0.4334715416509649,
+      "energy": 3.374777975133214,
+      "industrial": 0.9964726631393361,
+      "materials": -0.9558767301368842,
+      "technology": 0.7529710605098439
+    },
+    "receipt_count": 60,
+    "shares_traded": 18248,
+    "submit_buys": 40,
+    "submit_sells": 20,
+    "turnover_minor": 64367036,
+    "wall_seconds": 176.455353371
+  },
+  "b": {
+    "accepted_submits_without_immediate_fill": 0,
+    "actual_cash_minor": 100023304,
+    "actual_final_pos_count": 0,
+    "actual_final_shares": 0,
+    "actual_mark_equity_minor": 100023304,
+    "cash_baseline_return_pct": 0,
+    "db_bytes": 15466496,
+    "exact_client_trace_to_host_hashes": 180,
+    "fill_count": 283,
+    "final_orders": 0,
+    "hold_count": 147,
+    "last_trade_equal_weight_price_return_pct": 0.9093855623073627,
+    "mark_return_pct": 0.023303999999990666,
+    "market_rejected": 0,
+    "max_ingress_ms": 29.247722,
+    "news_windows": [
+      {
+        "event_id": "director-rumor",
+        "industry": "materials",
+        "kind": "unverified",
+        "market_window": 9,
+        "sector_equal_weight_last_price_change_pct_next24": 0.1409897326927534,
+        "sector_incremental_volume_next24": 525,
+        "tick": 129
+      },
+      {
+        "event_id": "director-correction",
+        "industry": "materials",
+        "kind": "correction",
+        "market_window": 17,
+        "sector_equal_weight_last_price_change_pct_next24": -7.335466756835962,
+        "sector_incremental_volume_next24": 502,
+        "tick": 137
+      },
+      {
+        "event_id": "physical-director-materials",
+        "industry": "materials",
+        "kind": "public-news",
+        "market_window": 241,
+        "sector_equal_weight_last_price_change_pct_next24": -0.12075763145138196,
+        "sector_incremental_volume_next24": 936,
+        "tick": 361
+      }
+    ],
+    "no_forced_liquidation": true,
+    "private_fact_rounds": [
+      37
+    ],
+    "public_reference_index_returns_pct": {
+      "composite": 0.9569377990430672,
+      "consumer": 0.4334715416509649,
+      "energy": 3.374777975133214,
+      "industrial": 0.9964726631393361,
+      "materials": -0.9558767301368842,
+      "technology": 0.7529710605098439
+    },
+    "receipt_count": 283,
+    "shares_traded": 151548,
+    "submit_buys": 159,
+    "submit_sells": 124,
+    "turnover_minor": 502968410,
+    "wall_seconds": 177.20536395099998
+  },
+  "exact_common_baseline_candidate_economic_ledgers": true,
+  "exact_common_exogenous_public_world_all_720": true,
+  "exact_common_history": true,
+  "first_quote_divergence_market_window": 2,
+  "first_semantic_order_divergence_round": 1,
+  "scope": "two independent deterministic participants, same known public engineering plan, Linux extracted packaged source, actual logical accelerated; not official rank, not real-hour or LLM calls"
+}
