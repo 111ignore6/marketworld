@@ -1,0 +1,142 @@
+# Execute against exact package PYTHONPATH=<runtime/packages> python -B driver.py <background_market.py>
+from pathlib import Path
+from hashlib import sha256
+import types,sys,json,time
+from dataclasses import asdict
+from collections import Counter
+p=Path(sys.argv[1]); s=p.read_text(); start=s.index('def execute_background_window('); a,b=s[:start],s[start:]
+b=b.replace('    willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,\n) -> BackgroundWindowResult:', '    willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,\n    actor_refresh_policy: str = "fixed-roster-v1",\n) -> BackgroundWindowResult:',1)
+b=b.replace('    max_traders = MAX_GROUP_ACTIONS if experimental_large_groups else 64','    if actor_refresh_policy not in ("fixed-roster-v1", "seeded-phase-permutation-v1"):\n        raise ValueError("unknown actor refresh policy")\n    max_traders = MAX_GROUP_ACTIONS if experimental_large_groups else 64',1)
+b=b.replace('        subset = tuple(trader for trader in roster if (trader.role == "maker") == phase)\n','        subset = tuple(trader for trader in roster if (trader.role == "maker") == phase)\n        if actor_refresh_policy == "seeded-phase-permutation-v1":\n            actors = sorted(subset, key=lambda actor: actor.participant_id)\n            label = "maker" if phase else "taker"\n            SeededRandomStreams(seed).stream(\n                f"background-refresh:seeded-phase-permutation-v1:{label}:{window}"\n            ).shuffle(actors)\n            subset = tuple(actors)\n',1)
+c=a+b; assert sha256(c.encode()).hexdigest()=='3ea1dc081c08303a7b6aee6d586789f14c956df2fa0ed1b1eaabda42237d2759'
+mod=types.ModuleType('marketworld.scenarios._schedule_research'); sys.modules[mod.__name__]=mod; exec(compile(c,str(p),'exec'),mod.__dict__)
+
+# Group16 V14 candidate/control: one durable preformal history, exact copy after seal.
+# Run on writable authorized scratch; actual probe not yet executed when authored.
+from contextlib import closing
+from shutil import copyfile
+import tempfile
+from marketworld.market.exchange import use_compact_backends
+from marketworld.market.models import Side
+from marketworld.participants.service import RunManager
+from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.runs.checkpoint import RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+from marketworld.scenarios.randomness import SeededRandomStreams
+from marketworld.scenarios.network_world import generate_network_world
+from marketworld.scenarios.economic_world import WorldConfig, PublicSentiment
+from marketworld.scenarios.economic_trial import _specs, _init_manifest, ENTRANT
+from marketworld.storage.v10_init import initialize_v10, InitManifest
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+assert sha256(p.read_bytes()).hexdigest() == 'ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2'
+use_compact_backends(True)
+seed=314159265
+world=generate_network_world(WorldConfig(seed,'normal',windows_per_day=24))
+specs=_specs(world,'continuous-v1')
+original=mod.build_roster(specs,100,seed,liquidity_profile='notional-v1',
+    listed_shares={f.symbol:f.shares for f in world.firms},background_role_allocation_policy='seeded-stratified-v1')
+ind={f.symbol:f.industry for f in world.firms}
+initial=_init_manifest(world,liquidity_profile='notional-v1',history_mode='continuous-v1',
+    background_role_allocation_policy='seeded-stratified-v1')
+manifest=InitManifest.model_validate({**initial.model_dump(), 'duration_ticks':134})
+assert len(original)==100 and len(specs)==20
+root=Path(tempfile.mkdtemp(prefix='mw-group16-schedule-', dir=sys.argv[2] if len(sys.argv)>2 else '/tmp'))
+pre=root/'common-prefix.db'; codec='zstd-3'
+r=manifest.run_id
+init=initialize_v10(pre,manifest,engine='v14-lab',codec=codec)
+assert init['version']==14 and init['verified'] is True
+tokens=init['participant_tokens']
+kwargs=dict(maker_policy='inventory-v1',maker_quote_anchor_policy='reference-on-untraded-v1',
+    willingness_policy='bounded-willingness-v1',group_traders=16)
+layout=RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+def execute(manager,roster,principals,tick,public,sentiment,policy):
+    manager.advance_run(r,tick)
+    signals=dict(sentiment.update(public))
+    return mod.execute_background_window(manager,r,roster,principals,dict(public.reference_ticks),seed,tick,
+        sentiments={sym:signals[sector] for sym,sector in ind.items()},actor_refresh_policy=policy,**kwargs)
+def ps(manager):
+    return {a.participant_id:manager.authenticate(r,tokens[a.participant_id]) for a in original}
+def digest(obj):
+    return sha256(json.dumps(obj,sort_keys=True,separators=(',',':'),default=str).encode()).hexdigest()
+def sealed(db,head):
+    result=seal_hybrid_hot(db,r,through_sequence=head,codec=codec,omit_chain_hashes=True,
+        compact_hex_identifiers=True,reference_trade_order_ids=True)
+    assert result.get('verified') is True, result
+def recover(db,fp,expected_head):
+    with closing(_HybridReadStore(db)) as store:
+        assert store._connection.execute('PRAGMA user_version').fetchone()[0]==14
+        assert store.verify_hash_chain(r)
+        assert store.timeline_head_sequence(r)==expected_head
+        manager=RunManager(store)
+        run=manager.get_run(r)
+        assert stream_state_fingerprint(run)==fp
+        return {actor:asdict(run.account(actor)) for actor in sorted(tokens)}
+counts=Counter()
+with open_hybrid_manager(pre,checkpoint_layout=layout) as mgr:
+    run=mgr.get_run(r); principals=ps(mgr); sentiment=PublicSentiment(24)
+    for tick,public in enumerate(world.history,1):
+        counts.update(asdict(execute(mgr,original,principals,tick,public,sentiment,'fixed-roster-v1')))
+    assert run.current_tick==120 and not mgr._store._connection.in_transaction
+    history_fp=stream_state_fingerprint(run)
+    history_head=mgr.checkpoint_run(r)
+    assert history_head==mgr._store.timeline_head_sequence(r)
+    assert mgr._store.verify_hash_chain(r)
+sealed(pre,history_head)
+history_accounts=recover(pre,history_fp,history_head)
+prefix_bytes=sha256(pre.read_bytes()).hexdigest()
+print('prefix',history_fp,history_head,prefix_bytes,dict(counts),flush=True)
+results=[]
+for order in ('canonical','reversed'):
+    db=root/(order+'.db')
+    copyfile(pre,db)
+    assert sha256(db.read_bytes()).hexdigest()==prefix_bytes
+    roster=original if order=='canonical' else tuple(reversed(original))
+    schedule=[]; total=Counter(); trade_series=[]; t=time.monotonic()
+    sentiment=PublicSentiment(24)
+    for public in world.history: sentiment.update(public)
+    with open_hybrid_manager(db,checkpoint_layout=layout) as mgr:
+        run=mgr.get_run(r); principals=ps(mgr); buyer=mgr.authenticate(r,tokens[ENTRANT])
+        assert stream_state_fingerprint(run)==history_fp
+        for tick,public in enumerate(world.trading[:13],121):
+            for phase in (True,False):
+                actors=sorted(a.participant_id for a in roster if (a.role=='maker')==phase)
+                SeededRandomStreams(seed).stream(
+                    f'background-refresh:seeded-phase-permutation-v1:{"maker" if phase else "taker"}:{tick}'
+                ).shuffle(actors)
+                schedule.append([tick,phase,actors])
+            total.update(asdict(execute(mgr,roster,principals,tick,public,sentiment,'seeded-phase-permutation-v1')))
+            ask=run.snapshot('F01').best_ask
+            assert ask is not None
+            result=mgr.submit_order(buyer,f'ba{tick}',f'b{tick}','F01',Side.BUY,ask[0],1)
+            assert result.accepted and len(result.trades)==1
+            trade_series.extend(asdict(x) for x in result.trades)
+        mgr.advance_run(r,manifest.duration_ticks)
+        assert not mgr._store._connection.in_transaction
+        fp=stream_state_fingerprint(run)
+        live_accounts={actor:asdict(run.account(actor)) for actor in sorted(tokens)}
+        head=mgr.checkpoint_run(r)
+        assert head==mgr._store.timeline_head_sequence(r)
+        assert mgr._store.verify_hash_chain(r)
+    sealed(db,head)
+    recovered_accounts=recover(db,fp,head)
+    assert recovered_accounts==live_accounts
+    # Compare exact ordered actual submit identities, normalized executed
+    # trades and cancelled-action sets; cancellation traversal can differ.
+    # Different hash-chain event ordering is expected and must verify independently.
+    with closing(_HybridReadStore(db)) as st:
+        submits=[];cancels=[]
+        for row in st.iter_timeline(r,include_trades=True,after_sequence=history_head):
+            if row['event_type']=='submit_order':
+                submits.append([row['tick'],row['participant_id'],row['action_id'],row['accepted'],row['trades']])
+            elif row['event_type']=='cancel_order':
+                cancels.append([row['tick'],row['participant_id'],row['action_id'],row['accepted']])
+    outcome=dict(state=fp,accounts=digest(live_accounts),submits=digest(submits),
+        cancels=digest(sorted(cancels)),schedule=digest(schedule),buyer_trades=digest(trade_series),
+        counts=dict(total),buyer_cash=live_accounts[ENTRANT]['cash_minor'],
+        buyer_shares=live_accounts[ENTRANT]['positions'].get('F01',0),
+        head=head)
+    print('arm',order,json.dumps(outcome,sort_keys=True),'seconds',round(time.monotonic()-t,2),
+        'db_bytes',db.stat().st_size,flush=True)
+    results.append(outcome)
+assert results[0]==results[1], (results[0],results[1])
+print('exact_candidate_reversal_invariance',True,'source',sha256(c.encode()).hexdigest(),'artifact_dir',root,flush=True)
