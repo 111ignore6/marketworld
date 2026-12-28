@@ -1,0 +1,48 @@
+name: Windows director manual participant research
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/director-manual-participant"]
+permissions:
+  contents: read
+jobs:
+  actual-market:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify exact parent and install
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong exact source' }
+          if ((git rev-parse HEAD^) -ne "2f8a261cb507e2b6414170fe8bff6b4038fbcb6d") { throw 'Wrong parent' }
+          git diff --quiet HEAD^ HEAD -- src
+          if ($LASTEXITCODE) { throw 'Production source changed' }
+          python -m pip install ".[dev,storage-next]"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+      - name: Original scoped director behavioral proof unchanged
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          python -B tools/director_information/verify.py (Join-Path $env:RUNNER_TEMP 'director-before') --native
+          if ($LASTEXITCODE) { throw 'Original behavior differs' }
+      - name: Actual manual participant and operator CLI plus independent command replay
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          python -B tools/director_information/participant_acceptance.py (Join-Path $env:RUNNER_TEMP 'director-entrant')
+          if ($LASTEXITCODE) { throw 'Actual participant acceptance failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: director-entrant-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/director-entrant/**/evidence.json
+            ${{ runner.temp }}/director-entrant/**/private-director.jsonl
+            ${{ runner.temp }}/director-entrant/acceptance.json
+          if-no-files-found: error

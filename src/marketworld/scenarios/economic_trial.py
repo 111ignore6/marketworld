@@ -86,6 +86,7 @@ from marketworld.scenarios.http_decider import (
 )
 from marketworld.scenarios.information_host import InformationHost
 from marketworld.scenarios.intraday_audit import audit_market_tape
+from marketworld.scenarios.native_paced_research_contract import NativePacedResearchPlan
 from marketworld.scenarios.network_statements import (
     NETWORK_STATEMENT_VERSION,
     NetworkStatementProjector,
@@ -97,6 +98,7 @@ from marketworld.scenarios.network_world import (
     verify_network_ledger,
     write_network_ledger,
 )
+from marketworld.scenarios.paced_research_contract import PacedResearchPlan
 from marketworld.scenarios.pacing import (
     PacingBoundaryMissed,
     PacingClockError,
@@ -525,6 +527,8 @@ def run_economic_trial(
     physical_director_trial: bool = False,
     physical_shock: PhysicalShock | None = None,
     live_physical_operator: live_operator_protocol.LiveOperatorChannel | None = None,
+    paced_research_plan: PacedResearchPlan | None = None,
+    native_paced_research_plan: NativePacedResearchPlan | None = None,
     research_schedule_version: str | None = None,
     research_joint_version: str | None = None,
     service_cost_research: ServiceResearchSeverity | None = None,
@@ -542,6 +546,33 @@ def run_economic_trial(
         raise ValueError("invalid operator progress option")
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
         raise ValueError("unsupported economic world model")
+    from marketworld.scenarios.product_research import ProductBridge
+    product = decide if type(decide) is ProductBridge else None
+    if product is not None:
+        if (
+            product.root != root.resolve() or product.channel is not live_physical_operator
+            or physical_director_trial != (live_physical_operator is not None)
+            or research_edition_plan is not None or native_paced_research_plan is not None
+            or paced_research_plan is not None or research_schedule_version is not None
+            or research_joint_version is not None or service_cost_research is not None
+            or service_market_composition is not None or service_market_factorial is not None
+            or world_model != NETWORK_MODEL or config.scenario != "normal"
+            or (config.firms, config.background_traders, config.history_days,
+                config.trading_days, config.windows_per_day) != (20, 100, 120, 30, 6)
+            or timing.mode != "fast-forward" or history_mode != HISTORY_MODE
+            or maker_policy != "inventory-v1" or liquidity_profile != "notional-v1"
+            or maker_quote_anchor_policy != "reference-on-untraded-v1"
+            or background_role_allocation_policy != "seeded-stratified-v1"
+            or willingness_policy != "bounded-willingness-v1"
+            or background_group_traders != 16 or maker_depth_multiplier != 1
+            or range_codec != "zstd-19" or not compact_terminal_storage
+            or enable_public_sentiment is not True or operator_progress is not False
+            or checkpoint_layout != RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+            or public_information_http or public_statements_http
+            or experimental_large_background_groups or experimental_verified_count_fusion
+            or experimental_phase_progress or experimental_terminal_copy_seal
+        ):
+            raise ValueError("product integration requires explicit isolated standard market")
     if live_physical_operator is not None and (
         type(live_physical_operator) is not live_operator_protocol.LiveOperatorChannel
         or not physical_director_trial or physical_shock is not None
@@ -553,13 +584,15 @@ def run_economic_trial(
         raise ValueError("physical director requires explicit research trial opt-in")
     if physical_director_trial:
         if (
-            research_edition_plan is not None or research_schedule_version is not None
+            research_edition_plan is not None or paced_research_plan is not None
+            or native_paced_research_plan is not None or research_schedule_version is not None
             or research_joint_version is not None or service_cost_research is not None
             or service_market_composition is not None or service_market_factorial is not None
             or world_model != NETWORK_MODEL or config.scenario != "normal"
             or (config.firms, config.background_traders, config.history_days,
                 config.trading_days, config.windows_per_day) != (20, 100, 120, 30, 6)
-            or not isinstance(decide, ProcessDecider) or decide.timeout_seconds != 30.0
+            or (product is None and not isinstance(decide, ProcessDecider))
+            or getattr(decide, "timeout_seconds", None) != 30.0
             or timing.mode != "fast-forward" or history_mode != HISTORY_MODE
             or maker_policy != "inventory-v1" or liquidity_profile != "notional-v1"
             or maker_quote_anchor_policy != "reference-on-untraded-v1"
@@ -579,6 +612,30 @@ def run_economic_trial(
                 raise ValueError("exact physical director command required")
             from marketworld.scenarios.economic_world import build_firms
             physical_shock.validate(config, build_firms(config))
+    if paced_research_plan is not None and native_paced_research_plan is not None:
+        raise ValueError("native and injected pacing cannot compose")
+    if research_edition_plan is not None and (
+        paced_research_plan is not None or native_paced_research_plan is not None
+    ):
+        raise ValueError("unified six-window and paced research cannot compose")
+    if native_paced_research_plan is not None:
+        from marketworld.scenarios.native_paced_research_contract import validate_native_entry
+        validate_native_entry(
+            native_paced_research_plan, config=asdict(config), runtime=locals(),
+            process_decider=type(decide) is ProcessDecider,
+            decision_timeout=decide.timeout_seconds if isinstance(decide, ProcessDecider) else None,
+            timing=timing,
+        )
+    if paced_research_plan is not None:
+        from marketworld.scenarios.paced_research_contract import validate_paced_entry
+        validate_paced_entry(
+            paced_research_plan, config=asdict(config), runtime=locals(),
+            process_decider=isinstance(decide, ProcessDecider),
+            decision_timeout=(
+                decide.timeout_seconds if isinstance(decide, ProcessDecider) else None
+            ),
+            timing=timing,
+        )
     if research_edition_plan is not None:
         from marketworld.scenarios.research_edition_contract import validate_unified_entry
         validate_unified_entry(
@@ -807,6 +864,9 @@ def run_economic_trial(
     checkpoint_expected_count = 0
     checkpoint_terminal_written = False
     prior: list[dict[str, Any]] = []
+    product_order_ids: set[str] = set()
+    product_final: dict[str, Any] | None = None
+    product_proof: dict[str, Any] | None = None
     fill_sequence, fill_index = 1, 0
     profiler = StageProfiler(root, sample_interval_seconds=0.2)
     pacer: WindowPacer | None = None
@@ -971,6 +1031,24 @@ def run_economic_trial(
                         research_edition_plan, manifest.model_dump(mode="json"), public_digest,
                     )
                     _write_private(root / "private-unified-edition.json", unified_manifest)
+                if paced_research_plan is not None:
+                    from marketworld.scenarios.paced_research_contract import (
+                        MANIFEST_FILE,
+                        paced_manifest,
+                    )
+                    paced_proof = paced_manifest(
+                        paced_research_plan, manifest.model_dump(mode="json"), public_digest,
+                    )
+                    _write_private(root / MANIFEST_FILE, paced_proof)
+                if native_paced_research_plan is not None:
+                    from marketworld.scenarios.native_paced_research_contract import (
+                        native_paced_manifest,
+                    )
+                    paced_proof = native_paced_manifest(
+                        native_paced_research_plan, manifest.model_dump(mode="json"),
+                        public_digest,
+                    )
+                    _write_private(root / "private-paced-edition.json", paced_proof)
                 initialized = initialize_v10(
                     db, manifest, engine="v14-lab", codec=range_codec,
                     checkpoint_layout=checkpoint_layout if experimental_history else None,
@@ -1134,7 +1212,38 @@ def run_economic_trial(
                     if operator_sample is not None:
                         operator_sample.sample("market")
                     if timing.period_seconds is not None:
-                        pacer = WindowPacer(timing.period_seconds, len(world.trading))
+                        if paced_research_plan is not None:
+                            from marketworld.scenarios.paced_research_contract import injected_pacer
+                            pacer = injected_pacer(
+                                paced_research_plan, timing.period_seconds, len(world.trading),
+                            )
+                        elif native_paced_research_plan is not None:
+                            from marketworld.scenarios.native_paced_research_contract import (
+                                native_pacer,
+                            )
+                            pacer = native_pacer(
+                                native_paced_research_plan, timing.period_seconds,
+                                len(world.trading),
+                            )
+                        else:
+                            pacer = WindowPacer(timing.period_seconds, len(world.trading))
+                    paced_transcript = (
+                        services.enter_context(
+                            (root / "private-operator-decision-exchanges.jsonl").open(
+                                "x", encoding="utf-8", newline="\n",
+                            )
+                        ) if (
+                            paced_research_plan is not None
+                            or native_paced_research_plan is not None
+                        ) else None
+                    )
+                    paced_transcript_digest = sha256()
+                    native_clock_log = (
+                        services.enter_context((root / "native-decision-clock.jsonl").open(
+                            "x", encoding="utf-8", newline="\n",
+                        )) if native_paced_research_plan is not None else None
+                    )
+                    native_clock_digest = sha256()
                     market_tape = (services.enter_context(
                         (root / "public-market-tape.jsonl").open(
                             "x", encoding="utf-8", newline="\n",
@@ -1150,6 +1259,8 @@ def run_economic_trial(
                         before = time.perf_counter()
                         absolute_tick = formal_tick_offset + number
                         advance_verified(manager, absolute_tick)
+                        if product is not None:
+                            public = product.release(public, number, absolute_tick)
                         public_sentiment = dict(sentiment.update(public))
                         signals = {
                             symbol: public_sentiment[industry] if enable_public_sentiment else 0
@@ -1297,6 +1408,18 @@ def run_economic_trial(
                                 {"symbol": firm.symbol, "industry": firm.industry,
                                  "shares": firm.shares} for firm in world.firms
                             ]
+                        if product is not None:
+                            from marketworld.participants.service import OpenOrderNotFoundError
+                            own_orders = []
+                            for oid in sorted(product_order_ids):
+                                try:
+                                    order = asdict(manager.own_order(entrant, "entrant:" + oid))
+                                except OpenOrderNotFoundError:
+                                    continue
+                                order["order_id"] = oid
+                                own_orders.append(order)
+                            request["own_orders"] = own_orders
+                            product.enrich(request)
                         if isinstance(decide, (ProcessDecider, HTTPDecisionBridge)):
                             require_idle_transaction(manager)
                         if timing.externally_budgeted:
@@ -1312,14 +1435,69 @@ def run_economic_trial(
                         if pacer is not None:
                             assert decision_limit is not None
                             pacer.admit_decision(number, decision_limit)
+                        native_start_ns = (
+                            time.perf_counter_ns() - pacer.anchor_ns
+                            if native_clock_log is not None and pacer is not None else None
+                        )
                         decision_started = time.perf_counter()
-                        if timing.externally_budgeted:
-                            assert isinstance(decide, (ProcessDecider, HTTPDecisionBridge))
-                            assert decision_limit is not None
-                            reply = decide.decide_with_timeout(request, decision_limit)
+                        native_process_started_ns = native_process_response_ns = None
+                        if native_clock_log is not None:
+                            from marketworld.scenarios.native_paced_research_contract import (
+                                measure_monotonic_exchange,
+                            )
+
+                            assert pacer is not None and isinstance(decide, ProcessDecider)
+                            assert decision_limit is not None and native_start_ns is not None
+                            if native_start_ns > (number * 5_000_000_000 - 2_000_000_000):
+                                raise DecisionTimeout(
+                                    "native high-resolution admission deadline missed"
+                                )
+                            reply, native_process_started_ns, native_process_response_ns, (
+                                decision_elapsed
+                            ) = measure_monotonic_exchange(
+                                decide.decide_with_timeout, pacer.anchor_ns,
+                                request, decision_limit,
+                            )
                         else:
-                            reply = decide(request)
-                        decision_elapsed = time.perf_counter() - decision_started
+                            if timing.externally_budgeted:
+                                assert isinstance(decide, (ProcessDecider, HTTPDecisionBridge))
+                                assert decision_limit is not None
+                                reply = decide.decide_with_timeout(request, decision_limit)
+                            else:
+                                reply = decide(request)
+                            decision_elapsed = time.perf_counter() - decision_started
+                        native_end_ns = (
+                            time.perf_counter_ns() - pacer.anchor_ns
+                            if native_clock_log is not None and pacer is not None else None
+                        )
+                        if native_clock_log is not None:
+                            assert native_start_ns is not None and native_end_ns is not None
+                            assert native_process_started_ns is not None
+                            assert native_process_response_ns is not None
+                            payload = _canonical({
+                                "round": decision_round, "market_window": number,
+                                "logical_tick": absolute_tick,
+                                "scheduled_start_ns": (number - 1) * 5_000_000_000,
+                                "deadline_ns": number * 5_000_000_000,
+                                "admitted_ns": native_start_ns, "response_ns": native_end_ns,
+                                "process_started_ns": native_process_started_ns,
+                                "process_response_ns": native_process_response_ns,
+                                "budget_ns": 2_000_000_000,
+                            }) + b"\n"
+                            native_clock_log.write(payload.decode("utf-8"))
+                            native_clock_log.flush()
+                            native_clock_digest.update(payload)
+                            # Strict actual high-resolution outer interval. Never apply
+                            # a response that exceeded the original whole 2s budget.
+                            if not (
+                                native_start_ns <= native_process_started_ns
+                                < native_process_response_ns <= native_end_ns
+                                and native_end_ns - native_start_ns <= 2_000_000_000
+                                and native_end_ns <= number * 5_000_000_000
+                            ):
+                                raise DecisionTimeout(
+                                    "native high-resolution response deadline missed"
+                                )
                         decision_wall_seconds += decision_elapsed
                         decision_started = None
                         if not isinstance(reply, str) or len(reply) > MAX_REPLY_CHARS:
@@ -1329,6 +1507,27 @@ def run_economic_trial(
                             decision.observed_revision
                         ):
                             raise ValueError("stale economic decision")
+                        if paced_transcript is not None:
+                            # Actual operator-observed response, no tokens/URLs/private accounts.
+                            assert information_metadata is not None and decision_limit is not None
+                            transcript_row = {
+                                "schema": "marketworld-intraday-operator-exchange-v1",
+                                "round": decision_round, "market_window": number,
+                                "logical_tick": absolute_tick,
+                                "observed_revision": observation.market_revision,
+                                "public_window_sha256": window_evidence["public_window_sha256"],
+                                "quote_cohort_sha256": sha256(_canonical(
+                                    [asdict(quote) for quote in observation.instruments]
+                                )).hexdigest(),
+                                "public_information_through": information_metadata["through"],
+                                "decision_budget_seconds": decision_limit,
+                                "transport_elapsed_seconds": decision_elapsed,
+                                "decision": decision.model_dump(mode="json"),
+                            }
+                            transcript_payload = _canonical(transcript_row) + b"\n"
+                            paced_transcript.write(transcript_payload.decode("utf-8"))
+                            paced_transcript.flush()
+                            paced_transcript_digest.update(transcript_payload)
                         if pacer is not None:
                             pacer.check_active(number, "action_admission")
                         prior = []
@@ -1347,7 +1546,21 @@ def run_economic_trial(
                             totals["entrant_actions"] += 1
                             totals["entrant_accepted"] += int(receipt.accepted)
                             totals["entrant_fills_on_actions"] += len(receipt.trades)
-                            prior.append(_public_receipt(receipt))
+                            public_receipt = _public_receipt(receipt)
+                            if (
+                                product is not None and isinstance(action, Submit)
+                                and receipt.accepted
+                            ):
+                                product_order_ids.add(action.order_id)
+                                from marketworld.participants.service import OpenOrderNotFoundError
+                                try:
+                                    resting_own = manager.own_order(entrant, order_id)
+                                    public_receipt["actual_remaining_quantity"] = (
+                                        resting_own.remaining_quantity
+                                    )
+                                except OpenOrderNotFoundError:
+                                    public_receipt["actual_remaining_quantity"] = 0
+                            prior.append(public_receipt)
                         if public_statements_http:
                             window_evidence["financial_statement_release_sha256"] = request[
                                 "public_information_http"
@@ -1451,6 +1664,44 @@ def run_economic_trial(
                     fingerprint, scores, evaluation_error, liquidation = _score(
                         manager, formal_tick_offset,
                     )
+                    if product is not None:
+                        from marketworld.participants.service import OpenOrderNotFoundError
+                        _, mark = manager.get_run(RUN_ID).value_portfolio(ENTRANT)
+                        final_own: list[dict[str, Any]] = []
+                        for oid in sorted(product_order_ids):
+                            try:
+                                order = asdict(manager.own_order(entrant, "entrant:" + oid))
+                            except OpenOrderNotFoundError:
+                                continue
+                            order["order_id"] = oid
+                            final_own.append(order)
+                        final_fill_rows = []
+                        for _ in range(64):
+                            final_page = manager.fills(
+                                entrant, fill_sequence, fill_index, limit=256,
+                            )
+                            for terminal_fill in final_page.fills:
+                                data = asdict(terminal_fill)
+                                data["order_id"] = data["order_id"].removeprefix("entrant:")
+                                final_fill_rows.append(data)
+                            fill_sequence, fill_index = (
+                                final_page.next_sequence, final_page.next_trade_index
+                            )
+                            if not final_page.has_more:
+                                break
+                        else:
+                            raise RuntimeError("terminal private fill feed not caught up")
+                        product_final = {
+                            "mode": product.mode, "research_only": True,
+                            "score_eligible": False, "ranking_eligible": False,
+                            "completed_rounds": completed_decisions, "liquidated": False,
+                            "valuation": asdict(mark), "own_orders": final_own,
+                            "final_receipts": prior, "final_unseen_fills": final_fill_rows,
+                            "final_fill_cursor": [fill_sequence, fill_index],
+                            "status": "independent-market-replay-verified",
+                            "note": "Actual last-trade/initial marks; no forced liquidation, "
+                                    "no official ranking.",
+                        }
                     matching_seconds = time.perf_counter() - started
                     checkpoint_skipped = False
                     try:
@@ -1770,6 +2021,35 @@ def run_economic_trial(
         if intraday:
             report["market_windows"] = len(latencies)
             report["market_quote_tape_sha256"] = quote_digest.hexdigest()
+        if product is not None:
+            from marketworld.evaluation.unified_research_scoring import audit_market_snapshot
+            from marketworld.scenarios.product_research import VERSION as PRODUCT_VERSION
+            product_world, journal = product.verify_projection(replay_world)
+            report["public_projection_sha256"] = sha256(_canonical({
+                "history": [asdict(view) for view in product_world.history],
+                "trading": [asdict(view) for view in product_world.trading],
+            })).hexdigest()
+            proof = audit_market_snapshot(root, product_world, manifest, report)
+            product_proof = {"journal": journal, "market": proof["provenance"]}
+            assert product_final is not None
+            product.terminal_view = product_final
+            _write_private(root / "participant-result.json", product_final)
+            diagnostic = proof["research_report"]
+            for key in ("independent_metrics", "terminal_liquidation",
+                        "research_diagnostic_metrics", "evaluation_error"):
+                report.pop(key, None)
+            report.update({
+                "status": "research-completed", "research_only": True,
+                "score_eligible": False, "ranking_eligible": False,
+                "product_version": PRODUCT_VERSION, "product_mode": product.mode,
+                "product_proof": product_proof,
+                "research_metrics": diagnostic["marked_curve_diagnostic"],
+                "research_terminal_liquidation": diagnostic["terminal_execution"],
+                "research_evaluation_error": diagnostic.get("marked_curve_error"),
+                **({"physical_command": asdict(physical_shock),
+                    "live_operator_receipt": live_receipt}
+                   if physical_shock is not None else {}),
+            })
         if isinstance(decide, HTTPDecisionBridge):
             if operator_sample is not None:
                 operator_sample.sample("awaiting_terminal_ack")
@@ -1789,7 +2069,11 @@ def run_economic_trial(
         if experimental_phase_progress:
             _check_budget(root, construction_started, budget)
             report["wall_seconds"] = time.perf_counter() - construction_started
-        if physical_director_trial:
+        if product is not None:
+            if (root / "report.json").exists() or (root / "report.json").is_symlink():
+                raise ValueError("official report forbidden in product research")
+            _write_private(root / "product-research-report.json", report)
+        elif physical_director_trial:
             from marketworld.evaluation.unified_research_scoring import audit_market_snapshot
             proof = audit_market_snapshot(root, world, manifest, report)
             diagnostic = proof["research_report"]
@@ -1812,6 +2096,161 @@ def run_economic_trial(
             if (root / "report.json").exists() or (root / "report.json").is_symlink():
                 raise ValueError("official report forbidden in physical director research")
             _write_private(root / "physical-research-report.json", report)
+        elif paced_research_plan is not None:
+            from marketworld.evaluation.unified_intraday_snapshot import audit_paced_market_snapshot
+            from marketworld.scenarios.paced_research_contract import (
+                CLOCK_MODE,
+                MANIFEST_FILE,
+                PROFILE,
+                REPORT_SCHEMA,
+                VERSION,
+                paced_manifest,
+                validate_paced_report,
+            )
+            replay_paced_world = generate_world(config)
+            if replay_paced_world != world:
+                raise RuntimeError("independent paced world regeneration differs")
+            replay_paced_manifest = _init_manifest(
+                replay_paced_world, maker_depth_multiplier, liquidity_profile, history_mode,
+                background_role_allocation_policy=background_role_allocation_policy,
+            )
+            verified_paced_proof = paced_manifest(
+                paced_research_plan, replay_paced_manifest.model_dump(mode="json"), public_digest,
+            )
+            if verified_paced_proof != paced_proof or json.loads(
+                (root / MANIFEST_FILE).read_text(encoding="utf-8")
+            ) != paced_proof:
+                raise RuntimeError("independently regenerated paced provenance differs")
+            report.pop("independent_metrics", None)
+            report.pop("terminal_liquidation", None)
+            report.pop("evaluation_error", None)
+            report.update({
+                "status": "research-completed", "research_only": True,
+                "score_eligible": False, "ranking_eligible": False,
+                "paced_research_version": VERSION, "paced_research_profile": PROFILE,
+                "paced_research_report_schema": REPORT_SCHEMA,
+                "paced_edition_plan": paced_research_plan.identity(),
+                "paced_edition_plan_sha256": paced_research_plan.commitment,
+                "paced_edition_manifest": paced_proof,
+                "world_model": DEFAULT_WORLD_MODEL, "real_time_qualified": False,
+                "research_clock_provenance": {
+                    "clock_mode": CLOCK_MODE,
+                    "actual_wall_elapsed_seconds": time.perf_counter()-construction_started,
+                    "external_transport": "operator-recorded-process",
+                    "transcript_sha256": paced_transcript_digest.hexdigest(),
+                    "market_windows": len(latencies), "decision_windows": completed_decisions,
+                    "real_time_qualified": False, "ranking_eligible": False,
+                    "nominal_formal_seconds": 3600,
+                },
+            })
+            paced_audit = audit_paced_market_snapshot(
+                root, replay_paced_world, replay_paced_manifest, report,
+            )
+            value = paced_audit["valuation"]
+            report.update(
+                research_decision_close_metrics=value["decision_close_mark_curve"],
+                research_decision_close_error=value["decision_close_mark_error"],
+                research_market_time_metrics=value["market_time_mark_curve"],
+                research_market_time_error=value["market_time_mark_error"],
+                research_terminal_liquidation=value["terminal_execution"],
+                research_formal_cadence=value["formal_cadence"],
+                research_paced_audit_provenance=paced_audit["provenance"],
+            )
+            validate_paced_report(paced_research_plan, report)
+            if (root / "report.json").exists() or (root / "report.json").is_symlink():
+                raise ValueError("official report forbidden in paced research")
+            _write_private(root / "research-report.json", report)
+        elif native_paced_research_plan is not None:
+            from marketworld.evaluation.native_intraday_snapshot import (
+                audit_native_paced_market_snapshot,
+            )
+            from marketworld.scenarios.native_paced_research_contract import (
+                CLOCK_MODE,
+                DECISION_CLOCK_SCHEMA,
+                PROFILE,
+                REPORT_SCHEMA,
+                VERSION,
+                native_clock_properties,
+                native_paced_manifest,
+                validate_native_timing,
+            )
+            replay_paced_world = generate_world(config)
+            if replay_paced_world != world:
+                raise RuntimeError("independent paced world regeneration differs")
+            replay_paced_manifest = _init_manifest(
+                replay_paced_world, maker_depth_multiplier, liquidity_profile, history_mode,
+                background_role_allocation_policy=background_role_allocation_policy,
+            )
+            verified_paced_proof = native_paced_manifest(
+                native_paced_research_plan, replay_paced_manifest.model_dump(mode="json"),
+                public_digest,
+            )
+            if verified_paced_proof != paced_proof or json.loads(
+                (root / "private-paced-edition.json").read_text(encoding="utf-8")
+            ) != paced_proof:
+                raise RuntimeError("independently regenerated paced provenance differs")
+            report.pop("independent_metrics", None)
+            report.pop("terminal_liquidation", None)
+            report.pop("evaluation_error", None)
+            report.update({
+                "status": "research-completed", "research_only": True,
+                "score_eligible": False, "ranking_eligible": False,
+                "paced_research_version": VERSION, "paced_research_profile": PROFILE,
+                "paced_research_report_schema": REPORT_SCHEMA,
+                "paced_edition_plan": native_paced_research_plan.identity(),
+                "paced_edition_plan_sha256": native_paced_research_plan.commitment,
+                "paced_edition_manifest": paced_proof,
+                "world_model": DEFAULT_WORLD_MODEL, "real_time_qualified": False,
+                "research_clock_provenance": {
+                    "clock_mode": CLOCK_MODE,
+                    "decision_clock_schema": DECISION_CLOCK_SCHEMA,
+                    **native_clock_properties(), "sleeper": "time.sleep",
+                    "actual_unpatched_clock_verified": True,
+                    "formal_monotonic_elapsed_seconds": (
+                        pacer.snapshot()["observed_formal_seconds"] if pacer else None
+                    ),
+                    "formal_perf_counter_elapsed_seconds": formal_seconds,
+                    "decision_clock_sha256": native_clock_digest.hexdigest(),
+                    "actual_wall_elapsed_seconds": time.perf_counter()-construction_started,
+                    "external_transport": "operator-recorded-process",
+                    "transcript_sha256": paced_transcript_digest.hexdigest(),
+                    "market_windows": len(latencies), "decision_windows": completed_decisions,
+                    "real_time_qualified": False, "ranking_eligible": False,
+                    "nominal_formal_seconds": 3600,
+                },
+            })
+            try:
+                validate_native_timing(report, final=False)
+                paced_audit = audit_native_paced_market_snapshot(
+                    root, replay_paced_world, replay_paced_manifest, report,
+                )
+            except BaseException:
+                # Private only: retain the exact unqualified draft for hash commitment.
+                _write_private(root / "private-native-failed-draft-report.json", report)
+                raise
+            value = paced_audit["valuation"]
+            report.update(
+                research_decision_close_metrics=value["decision_close_mark_curve"],
+                research_decision_close_error=value["decision_close_mark_error"],
+                research_market_time_metrics=value["market_time_mark_curve"],
+                research_market_time_error=value["market_time_mark_error"],
+                research_terminal_liquidation=value["terminal_execution"],
+                research_formal_cadence=value["formal_cadence"],
+                research_paced_audit_provenance=paced_audit["provenance"],
+            )
+            if paced_audit.get("real_time_qualified") is not True:
+                raise ValueError("independent native replay did not qualify actual timing")
+            report["real_time_qualified"] = True
+            native_clock_report = report["research_clock_provenance"]
+            assert isinstance(native_clock_report, dict)
+            native_clock_report["real_time_qualified"] = True
+            report["wall_seconds"] = time.perf_counter() - construction_started
+            native_clock_report["actual_wall_elapsed_seconds"] = report["wall_seconds"]
+            validate_native_timing(report, final=True)
+            _check_budget(root, construction_started, budget)
+            if (root / "report.json").exists() or (root / "report.json").is_symlink():
+                raise ValueError("official report forbidden in paced research")
+            _write_private(root / "research-report.json", report)
         elif research_edition_plan is not None:
             from marketworld.evaluation.unified_research_scoring import audit_market_snapshot
             from marketworld.scenarios.research_edition_contract import (
@@ -1910,9 +2349,20 @@ def run_economic_trial(
                 information_host.public_summary() if information_host is not None else None
             ),
         }
+        if product is not None:
+            failure.update(research_only=True, score_eligible=False, ranking_eligible=False,
+                           product_mode=product.mode)
         if physical_director_trial:
             failure.update(research_only=True,score_eligible=False,ranking_eligible=False,
                            physical_director_trial_version=PHYSICAL_DIRECTOR_VERSION)
+        if paced_research_plan is not None:
+            failure.update(research_only=True,score_eligible=False,ranking_eligible=False,
+                           paced_edition_plan_sha256=paced_research_plan.commitment,
+                           real_time_qualified=False)
+        if native_paced_research_plan is not None:
+            failure.update(research_only=True, score_eligible=False, ranking_eligible=False,
+                           paced_edition_plan_sha256=native_paced_research_plan.commitment,
+                           real_time_qualified=False)
         if research_edition_plan is not None:
             failure.update(research_only=True, score_eligible=False, ranking_eligible=False,
                            research_edition_plan_sha256=research_edition_plan.commitment)
