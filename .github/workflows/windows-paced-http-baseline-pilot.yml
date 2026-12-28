@@ -1,0 +1,58 @@
+name: Windows short actual V1 HTTP paced baseline (60s, not one hour)
+on:
+  push:
+    branches: ['experiment/paced-http-baseline-pilot-v1']
+permissions:
+  contents: read
+jobs:
+  short-actual:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact isolated source and native high-resolution clock
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") {throw 'Wrong checkout'}
+          if ((git rev-parse HEAD^) -ne '0f733372a13e5a8f9928a3791f6064f0738170a7') {throw 'Wrong isolated source parent'}
+          git -c core.autocrlf=false checkout-index -a -f
+          if ($LASTEXITCODE) {throw 'Raw LF checkout failed'}
+          $hashes=@{'src/marketworld/scenarios/paced_http_research.py'='15160e6bd82aa80214dce24f01dd3750b6bfdd77ed28ccd9010169b60de0f5d3';'tools/paced_http_pilot/driver.py'='3b9b391fd99622e6d94e3d128695b9343454a6abdc920fb9044021d62239e9a4';'tools/paced_http_pilot/client.py'='a71558a1639ad26bfe3ef122b6591b1c56876ea94c332e5b59e95025370f0e6a';'tools/paced_http_pilot/validate.py'='d64f88c69769180625d2e9fccb5bc59e352110c6bb802b5961ec3032c6ed0817';'tests/test_paced_http_pilot.py'='fc1b4121396139c85108272f4f0c8f695cba694753fc1232136b72d2145b78d9'}
+          foreach ($path in $hashes.Keys) {if ((Get-FileHash $path).Hash.ToLower() -ne $hashes[$path]) {throw 'Source blob mismatch'}}
+          python -m pip install '.[dev,storage-next]'
+          if ($LASTEXITCODE) {throw 'Installation failed'}
+          python -c "import time,inspect,platform,struct,hashlib; from pathlib import Path; import marketworld.scenarios.paced_http_research as p; c=time.get_clock_info('perf_counter'); assert platform.system()=='Windows' and struct.calcsize('P')==8 and inspect.isbuiltin(time.perf_counter_ns) and c.monotonic and not c.adjustable and c.resolution<=1e-6; assert hashlib.sha256(Path(p.__file__).read_bytes()).hexdigest()=='15160e6bd82aa80214dce24f01dd3750b6bfdd77ed28ccd9010169b60de0f5d3'; print(c)"
+          if ($LASTEXITCODE) {throw 'Installed source/clock mismatch'}
+      - name: Static and first-user scoped transport regressions
+        shell: pwsh
+        run: |
+          python -m ruff check src/marketworld/scenarios/paced_http_research.py tools/paced_http_pilot tests/test_paced_http_pilot.py
+          if ($LASTEXITCODE) {throw 'lint failed'}
+          python -m mypy --follow-imports=silent src/marketworld/scenarios/paced_http_research.py
+          if ($LASTEXITCODE) {throw 'type check failed'}
+          python -m pytest -q tests/test_paced_http_pilot.py tests/test_product_research.py tests/test_scripted_product.py
+          if ($LASTEXITCODE) {throw 'transport regression'}
+      - name: Actual 120 continuous sessions, 12 ticks and 3 independent HTTP decisions
+        shell: pwsh
+        run: |
+          $private=Join-Path $env:RUNNER_TEMP 'paced-http-private'
+          $public=Join-Path $env:RUNNER_TEMP 'paced-http-public'
+          New-Item -ItemType Directory $public | Out-Null
+          @{'status'='actual_pilot_started'; 'source'='${{ github.sha }}'; 'ranking_eligible'=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/status.json"
+          python tools/paced_http_pilot/driver.py $private --client tools/paced_http_pilot/client.py
+          if ($LASTEXITCODE) {throw 'Actual short pilot failed; no full-hour claim'}
+          @{'status'='actual_short_pilot_terminal'; 'source'='${{ github.sha }}'; 'ranking_eligible'=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/status.json"
+          python tools/paced_http_pilot/validate.py $private "$public/safe-summary.json"
+          if ($LASTEXITCODE) {throw 'Independent short-pilot validation failed'}
+          @{'status'='independent_short_pilot_verified'; 'source'='${{ github.sha }}'; 'ranking_eligible'=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/status.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: short-v1-http-paced-native-safe-proof
+          path: ${{ runner.temp }}/paced-http-public
+          if-no-files-found: warn
