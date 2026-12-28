@@ -1,0 +1,128 @@
+{
+  "schema": "director-security-acceptance-v1",
+  "source": "0e2215f65a596ce6aa812deeca306de55c6354da",
+  "bounded": {
+    "absolute_deadline_closed_slow_header": true,
+    "slow_header_elapsed_seconds": 6.008,
+    "duplicate_auth_status": 403,
+    "duplicate_length_status": 409,
+    "active_handler_delta": 8,
+    "excess_connection_closed": true,
+    "recovered_after_header_timeout": true
+  },
+  "cross_session": {
+    "cross_session_bearer_denied": true,
+    "legitimate_ready_both": true
+  },
+  "actual": {
+    "calls": [
+      {
+        "case": "missing bearer",
+        "status": 403
+      },
+      {
+        "case": "missing bearer",
+        "status": 403
+      },
+      {
+        "case": "missing bearer",
+        "status": 403
+      },
+      {
+        "case": "entrant denied operator",
+        "status": 403
+      },
+      {
+        "case": "operator denied entrant",
+        "status": 403
+      },
+      {
+        "case": "wrong bearer",
+        "status": 403
+      },
+      {
+        "case": "artifact traversal",
+        "status": 404
+      },
+      {
+        "case": "other participant",
+        "status": 404
+      },
+      {
+        "case": "entrant denied event",
+        "status": 403
+      },
+      {
+        "case": "operator event",
+        "status": 201
+      },
+      {
+        "case": "duplicate event",
+        "status": 409
+      },
+      {
+        "case": "oversize body",
+        "status": 409
+      },
+      {
+        "case": "invalid JSON",
+        "status": 409
+      },
+      {
+        "case": "duplicate JSON",
+        "status": 409
+      },
+      {
+        "case": "future action",
+        "status": 409
+      },
+      {
+        "case": "operator denied entrant action",
+        "status": 403
+      },
+      {
+        "case": "public before",
+        "status": 200
+      },
+      {
+        "case": "private before",
+        "status": 200
+      },
+      {
+        "case": "public after",
+        "status": 200
+      },
+      {
+        "case": "actual one-share order",
+        "status": 200
+      },
+      {
+        "case": "exact retry",
+        "status": 200
+      },
+      {
+        "case": "altered retry",
+        "status": 409
+      },
+      {
+        "case": "stale new action",
+        "status": 409
+      },
+      {
+        "case": "refresh",
+        "status": 200
+      },
+      {
+        "case": "other order cancel",
+        "status": 409
+      }
+    ],
+    "actual_actions": 1,
+    "recovered_read_only": true,
+    "same_user_sentinel_read_write": true,
+    "ordinary_journal_tamper_rejected": true,
+    "rehashed_copy_differs_from_external_head": true,
+    "database_sha256": "51220f6dbedea5da51556a73704197d7789f09213cb208797da46a2269a07834",
+    "fingerprint": "836b009dc06dba4c1d2e34cbb1e56896e1ceb49561369d8ea453bef115e5d811"
+  }
+}
