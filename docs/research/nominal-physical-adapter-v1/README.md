@@ -1,0 +1,14 @@
+# NominalPhysicalAdapterV1 — generator-only integration seam
+
+Base b461dc4609fb32ca3164ee1798cf876d5e5e1ef1 tree0c677f373d67a2d441186091dfed32a6ec15d5e6. Source only adapter, no legacy Plan changes, fee/role/transport or admission identity changes. Caller MUST authenticate immutable core config/shock commitment and actual end-D5 durable receipt (head sequence/hash, state fingerprint, revision), and check before/after actual exchange state; adapter does not authenticate receipt or run hardware exchange. Adapter preparation regenerates baseline ledger and compares independently expected hash. These expected SHA values derived from trusted external core plan, not participant parameters. Use adapter.baseline() for historical/formal baseline, then adapter.branch(authenticated boundary), adapter.write_branch/verify_branch with expected private ledger hash, and public_window only for actual current tick. Outer runtime must append due scripted rumor/correction and gate own authorized fact D6 logical265; adapter never emits private facts, raw projection, command or ledger to participant. Ordinary delayed company disclosures before D10 are legitimate effects.
+
+Generator-only source fixture used exact staged network_world SHA be87ac7e… and accounting SHA6e04f8e6… over compatible Python source, known demo seed314159265 standard20/100/24 grid, material shock accepted D5/effective D8/public D10. Synthetic descriptor head/revision only; NOT authenticated actual receipt; no trading run. Read-only independent economic ledger regeneration, payment/capacity/service/demand reconstruction and full monetary conservation. Rejection of nonmatching coordinate, shock digest, baseline digest and candidate ledger digest. Exact result:
+
+```
+baseline 724450b8fdd4e2a32dea1196a6a2f71ffa2055a28e536a4cd5c55605028fd5f8
+candidate 674a5e8d4adc20c12149cb1bceafcbea08504f33cb140b72dd210e53a5fc67bb
+accepted D5 truth aaf3c4225754365c71570918935b5f63f2d2e5e0cc9e7f1b200b9628b2f68b29 public 249a908826af7ef98def418f07711b6808869857cbc2ebf53c5b973ff40e5e7b
+through D7 truth d2a6d0c97f34b206c571c1a743c83139220223abdfcd1a90f74756b90216a511 public f280ebeddbe426554642781fcd66484f6fed16475068bd892468fbd536044e5b
+actual ledger replay, known effective D8 and announcement D10, money conservation, wrong boundary/shock/baseline/candidate digest rejection
+```
+Accepted prefix full120 history public + consumed144 market observations, truth126 rows; extended pre-effect prefix truth128 rows / public120+192. First effect truth128 zero-index, w193/logical313. Public announcement w241/logical361 exactly. Not market evaluation, ranking, admission, or native acceptance. Source SHA23dbaacae20d0fc1ecf4108421ebc81d4a5402114fb1a72805207e6de0d18cba. Fixture SHAf78e31d392b426ea4da6c4e375c428d08824dbad20ba567c0763435029441c28. Only source syntax check and this generator fixture tested.
