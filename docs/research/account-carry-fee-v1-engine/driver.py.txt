@@ -1,0 +1,268 @@
+"""Frozen fee-carry isolated V14 probe. Use 'legacy' mode against original and candidate; 'physical' only candidate."""
+from __future__ import annotations
+from dataclasses import asdict
+from hashlib import sha256
+from copy import deepcopy
+from contextlib import closing
+from pathlib import Path
+from tempfile import mkdtemp
+from unittest.mock import patch
+import json
+import sys
+
+from marketworld.market.exchange import use_compact_backends
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.market.models import Order, Side
+from marketworld.participants.service import RunManager, IdempotencyConflictError, AuthorizationError, ParticipantPrincipal
+from marketworld.runs.experiment import ExperimentRun, ExperimentConfig
+from marketworld.runs.checkpoint import (
+    _config_record, config_fingerprint, encode_checkpoint, CheckpointError,
+    RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
+)
+from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.storage.v10_init import InitManifest, initialize_v10
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+from marketworld.evaluation.liquidation import evaluate_terminal_liquidation
+
+R = "fee-qualification"
+SPECS = (InstrumentSpec("X","X",initial_price_ticks=1972), InstrumentSpec("Y","Y",initial_price_ticks=999))
+PEOPLE = {"A":(200000,{"Y":3}),"B":(200000,{"X":100}),"C":(200000,{})}
+LAYOUT=RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+CODEC="zstd-3"
+
+def manifest():
+    return InitManifest.model_validate(dict(run_id=R,seed=491,duration_ticks=8,fee_bps=5,
+        equity_sample_interval_ticks=1,instruments=[asdict(i) for i in SPECS],participants=[
+            dict(participant_id=p,cash_minor=cash,positions=pos) for p,(cash,pos) in PEOPLE.items()
+        ]))
+def canonical(v):
+    return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
+def digest(v):
+    return sha256(canonical(v)).hexdigest()
+def order(m,ps,p,i,s,price,q,oid):
+    return m.submit_order(ps[p],oid+"-a",oid,i,Side(s),price,q)
+def ok(receipt):
+    assert receipt.accepted,receipt
+    return receipt
+def read_bal(run):
+    return {p:[run.account(p).cash_minor,dict(run.account(p).positions),run.account(p).reserved_cash_minor,
+        getattr(run.account(p),"fee_remainder",0)] for p in PEOPLE}
+def fees(run):
+    return run._market.fee_revenue_minor
+def assert_conservation(run):
+    values=read_bal(run)
+    assert sum(v[0] for v in values.values()) + fees(run)==600000
+    assert sum(v[1].get("X",0) for v in values.values())==100
+    assert sum(v[1].get("Y",0) for v in values.values())==3
+    assert all(v[0]>=v[2]>=0 for v in values.values())
+
+def market_start(m,ps,fragmented):
+    m.advance_run(R,1)
+    for i in range(16 if fragmented else 1):
+        ok(order(m,ps,"B","X","sell",1972,1 if fragmented else 16,"sell"+str(i)))
+    h=ok(order(m,ps,"A","X","buy",1972,16,"buy16"))
+    assert len(h.trades)==(16 if fragmented else 1)
+    return h
+
+def partial(m,ps):
+    m.advance_run(R,2)
+    ok(order(m,ps,"A","Y","sell",999,1,"ys1"))
+    ok(order(m,ps,"C","Y","buy",999,1,"yb1"))
+    hold=ok(order(m,ps,"A","X","buy",2001,3,"rest-buy"))
+    m.advance_run(R,3)
+    ok(order(m,ps,"B","X","sell",1972,1,"xb1"))
+    ok(order(m,ps,"A","Y","sell",999,1,"ys2"))
+    ok(order(m,ps,"C","Y","buy",999,1,"yb2"))
+    ok(order(m,ps,"B","X","sell",1999,1,"xb2"))
+    return hold
+
+def legacy():
+    output=[]
+    for compact in (False,True):
+        use_compact_backends(compact)
+        mgr=RunManager()
+        cfg=ExperimentConfig(R,491,SPECS,8,5,1)
+        run=mgr.create_run(cfg)
+        ps={p:mgr.authenticate(R,mgr.register_participant(R,p,cash,pos)) for p,(cash,pos) in PEOPLE.items()}
+        mgr.start_run(R)
+        market_start(mgr,ps,True)
+        partial(mgr,ps)
+        m=manifest()
+        state=run.export_state(include_journal=True)
+        envelope={"format":"marketworld-run-checkpoint-v1","base_sequence":1,"base_hash":"0"*64,
+                  "run_state":run.export_state(include_journal=False)}
+        records=dict(config_record=digest(_config_record(cfg)),config_fingerprint=config_fingerprint(cfg),
+            config_payload=digest(mgr._config_payload(cfg)),manifest=sha256(m.model_dump_json().encode()).hexdigest(),
+            export_full=digest(state),stream_full=stream_state_fingerprint(run,include_journal=True),
+            stream_external=stream_state_fingerprint(run,include_journal=False),
+            checkpoint_deflate=sha256(encode_checkpoint(deepcopy(envelope))).hexdigest(),
+            checkpoint_lab=sha256(encode_checkpoint(deepcopy(envelope),LAYOUT)).hexdigest())
+        assert state["schema_version"]==1 and "fee_policy" not in state["config"]
+        assert all("fee_remainder" not in row for row in state["market"]["exchange"]["ledger"]["accounts"])
+        output.append(records)
+        print("legacy",compact,json.dumps(records,sort_keys=True),flush=True)
+    assert output[0]==output[1]
+
+def recover(path,head,expected_fp):
+    observed=[]
+    original=RunManager._restore_checkpoint_candidate
+    def wrapper(self,*args,**kwargs):
+        checkpoint=args[3] if len(args)>3 else kwargs["checkpoint"]
+        seq=checkpoint["sequence"]
+        result=original(self,*args,**kwargs)
+        if result is not None:
+            observed.append(seq)
+        return result
+    with closing(_HybridReadStore(path)) as st:
+        assert st._connection.execute("PRAGMA user_version").fetchone()[0]==14
+        assert st.timeline_head_sequence(R)==head and st.verify_hash_chain(R)
+        with patch.object(RunManager,"_restore_checkpoint_candidate",wrapper):
+            mgr=RunManager(st)
+        run=mgr.get_run(R)
+        assert observed and observed[-1]==head,(observed,head)
+        assert stream_state_fingerprint(run,include_journal=True)==expected_fp
+        result=(read_bal(run),fees(run))
+    # Independent complete genesis replay on same verified chain. This bypasses
+    # CHECKPOINT SELECTION only, not chain/order/receipt/normalized-trade replay.
+    with closing(_HybridReadStore(path)) as st:
+        with patch.object(RunManager,"_restore_checkpoint_prefix",lambda self,*args,**kwargs:(None,False)):
+            genesis=RunManager(st)
+        run=genesis.get_run(R)
+        assert stream_state_fingerprint(run,include_journal=True)==expected_fp
+        assert (read_bal(run),fees(run))==result
+    return result
+
+def seal(path,head):
+    result=seal_hybrid_hot(path,R,through_sequence=head,codec=CODEC,omit_chain_hashes=True,
+                          compact_hex_identifiers=True,reference_trade_order_ids=True)
+    assert result.get("verified") is True,result
+
+def physical():
+    from marketworld.market.fee_policy import ACCOUNT_CARRY_FEE_POLICY as POLICY
+    root=Path(mkdtemp(prefix="mw-carry-fee-",dir=sys.argv[2] if len(sys.argv)>2 else "/tmp"))
+    # Unsupported research policy / lot counts must fail at config admission.
+    for policy,spec in (("unknown-policy",SPECS[0]),(POLICY,InstrumentSpec("Z","Z",lot_size=2))):
+        try:
+            ExperimentConfig(R,491,(spec,),8,5,1,fee_policy=policy)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unsupported policy admitted")
+    arms={}
+    for label,compact,fragmented in (("lump-reference",False,False),("lump-compact",True,False),
+                                      ("fragmented-compact",True,True)):
+        use_compact_backends(compact)
+        db=root/(label+".db")
+        init=initialize_v10(db,manifest(),engine="v14-lab",codec=CODEC,research_fee_policy=POLICY)
+        assert init["verified"] and init["version"]==14
+        tokens=init["participant_tokens"]
+        with open_hybrid_manager(db,checkpoint_layout=LAYOUT) as m:
+            run=m.get_run(R)
+            assert run.config.fee_policy==POLICY
+            assert m._config_payload(run.config)["fee_policy"]==POLICY
+            ps={p:m.authenticate(R,tokens[p]) for p in PEOPLE}
+            market_start(m,ps,fragmented)
+            start=read_bal(run)
+            assert start["A"][3]==start["B"][3]==7760 and fees(run)==30
+            assert start["A"][0]==168433 and start["B"][0]==231537,(start,fees(run))
+            assert_conservation(run)
+            held=partial(m,ps)
+            before=read_bal(run)
+            assert before["A"]==[166426,{"Y":1,"X":18},2003,7760],before
+            assert before["B"]==[235537,{"X":82},0,7770]
+            assert before["C"]==[198002,{"Y":2},0,9990]
+            assert fees(run)==35
+            assert m.own_order(ps["A"],"rest-buy").remaining_quantity==1
+            assert m.research_fee_observation(ps["A"])["fee_remainder"]==7760
+            assert m.research_fee_observation(ps["B"])["fee_remainder"]==7770
+            # Authenticated own fee observation requires ordinary read scope.
+            try:
+                m.research_fee_observation(ParticipantPrincipal(R,"C",frozenset({m.TRADING_SCOPE})))
+            except AuthorizationError:
+                pass
+            else:
+                raise AssertionError("read scope absent but fee observation accepted")
+            assert_conservation(run)
+            state=run.export_state(include_journal=True)
+            assert state["schema_version"]==2
+            altered=deepcopy(state)
+            row=next(a for a in altered["market"]["exchange"]["ledger"]["accounts"] if a["account_id"]=="A")
+            row["fee_remainder"]=(row["fee_remainder"]+1)%10000
+            try:
+                ExperimentRun.from_state(run.config,altered,m._scenario_registry)
+            except CheckpointError:
+                pass
+            else:
+                raise AssertionError("forged carry accepted despite valid cash balances")
+            partial_fp=stream_state_fingerprint(run,include_journal=True)
+            partial_head=m.checkpoint_run(R)
+            assert m._store.verify_hash_chain(R)
+        seal(db,partial_head)
+        assert recover(db,partial_head,partial_fp)==(before,35)
+        with open_hybrid_manager(db,checkpoint_layout=LAYOUT) as m:
+            run=m.get_run(R); ps={p:m.authenticate(R,tokens[p]) for p in PEOPLE}
+            assert stream_state_fingerprint(run,include_journal=True)==partial_fp
+            head=m._store.timeline_head_sequence(R)
+            # Exact already-durable accepted order receipt is returned unchanged, no new event.
+            assert order(m,ps,"A","X","buy",2001,3,"rest-buy")==held
+            assert m._store.timeline_head_sequence(R)==head
+            try:
+                order(m,ps,"A","X","buy",2001,4,"rest-buy")
+            except IdempotencyConflictError:
+                pass
+            else:
+                raise AssertionError("conflicting retry accepted")
+            assert m._store.timeline_head_sequence(R)==head
+            m.advance_run(R,4)
+            denied=order(m,ps,"A","X","buy",2000000,1,"oversized")
+            assert not denied.accepted and read_bal(run)==before and fees(run)==35
+            assert denied.error_code=="insufficientfundserror",denied
+            cancelled=m.cancel_order(ps["A"],"cancel-a","rest-buy")
+            assert cancelled.accepted and cancelled.released_cash_minor==2003
+            head=m._store.timeline_head_sequence(R)
+            assert m.cancel_order(ps["A"],"cancel-a","rest-buy")==cancelled
+            assert m._store.timeline_head_sequence(R)==head
+            assert run.account("A").reserved_cash_minor==0 and run.account("A").fee_remainder==7760
+            m.advance_run(R,5)
+            ok(order(m,ps,"B","X","buy",1000,9,"bid-x-b"))
+            ok(order(m,ps,"C","X","buy",1000,9,"bid-x-c"))
+            ok(order(m,ps,"C","Y","buy",999,1,"bid-y-c"))
+            # Actual equivalent sale on an isolated domain clone at current tick,
+            # independently verifies terminal hypothetical fee carry crossing symbols.
+            clone=ExperimentRun.from_state(run.config,run.export_state(include_journal=True),m._scenario_registry)
+            assert clone.current_tick==5
+            assert len(clone.submit_order(Order("hyp-x","A","X",Side.SELL,1000,18,5)))==2
+            assert len(clone.submit_order(Order("hyp-y","A","Y",Side.SELL,999,1,5)))==1
+            actual_cash=clone.account("A").cash_minor
+            assert clone.account("A").fee_remainder==2755
+            assert actual_cash==185415
+            m.advance_run(R,8)
+            final_fp=stream_state_fingerprint(run,include_journal=True)
+            terminal=evaluate_terminal_liquidation(run,"A")
+            assert terminal.fees_minor==10 and terminal.gross_proceeds_minor==18999
+            assert terminal.fully_executable and terminal.full_liquidation_equity_minor==actual_cash
+            assert terminal.policy_version=="marketworld-terminal-bid-liquidation-account-carry-v1"
+            assert stream_state_fingerprint(run,include_journal=True)==final_fp
+            final=read_bal(run); assert_conservation(run)
+            final_head=m.checkpoint_run(R)
+            assert m._store.verify_hash_chain(R)
+        seal(db,final_head)
+        assert recover(db,final_head,final_fp)==(final,35)
+        record=dict(start=start,partial=before,partial_fp=partial_fp,partial_head=partial_head,
+                    final_fp=final_fp,final=final,fee_pool=35,terminal=asdict(terminal),final_head=final_head)
+        print("physical",label,json.dumps(record,sort_keys=True),"db_bytes",db.stat().st_size,flush=True)
+        arms[label]=record
+    a,b,c=(arms[n] for n in ("lump-reference","lump-compact","fragmented-compact"))
+    assert a==b,(a,b)
+    # Genuine equal economic state across distinct fill histories; not same tape/state hash.
+    for key in ("start","partial","final","fee_pool"):
+        assert a[key]==c[key],(key,a[key],c[key])
+    for key in ("gross_proceeds_minor","fees_minor","full_liquidation_equity_minor","terminal_marked_equity_minor"):
+        assert a["terminal"][key]==c["terminal"][key]
+    print("fee-carry physical matched economics and reference-compact exact",True,"artifacts",root,flush=True)
+
+if __name__=="__main__":
+    if sys.argv[1]=="legacy":legacy()
+    elif sys.argv[1]=="physical":physical()
+    else:raise SystemExit("choose legacy or physical")
