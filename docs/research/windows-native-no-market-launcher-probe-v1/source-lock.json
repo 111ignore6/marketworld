@@ -3,7 +3,7 @@
   "scope": "source-only, no account/process/market launched",
   "source_sha256": {
     "native_launcher.py": "79cf68238b73be6f6e95dfca589a452ed059693f10fe6dac2726c903eda44317",
-    "native_windows_api.py": "6699ce42c9714999dc71b3528e88c7fb7a4dab455c735e06c7a372d31cdae",
+    "native_windows_api.py": "6699ce42c9714999dc71b11b3528e88c7fb7a4dab455c735e06c7a372d31cdae",
     "fixture_worker.py": "843006ac9ef94936250e4f00f280a6cee26d6576270494736e15a763bd495f29"
   },
   "portable": {
