@@ -1,0 +1,233 @@
+{
+  "source": "2720e8dd43190973de32efba04e5c7592f0f8525",
+  "tree": "ff90f0513a7b183f1ddc785d4d3497826dfbf7b1",
+  "native_package_workflow": 52288692536,
+  "original_package": {
+    "artifact_id": 18045459672,
+    "outer_sha256": "2d1646d43c58f41e2ba22811be6651f9c6db9df46c86c27e0cb74c7dad00e0ce",
+    "inner_sha256": "37ef179d3332ef9b875656cd3618a5803204dd85e43ef3b9831f081aa2f0c3c6",
+    "inner_bytes": 21133204,
+    "inner_members": 1649,
+    "manifest": {
+      "current_engineering_board_file_sha256": "bd1f0826bd5ef0c9551a372face31a8eed38e4d109394b441c5110fe552c468f",
+      "current_engineering_board_sha256": "3997f41a3c77f43408485ffb12e592b985c3ecdbf11792ada912e14535a6f507",
+      "demo_entrants_sha256": "03494f087eee43dda4913bba301f3dda860b20677d295be6dca45a5c804a0a39",
+      "demo_invocations_sha256": "5d62ac509e039d6d131a2b5ef4b22740cbc41c4b76e7d8bde03e845821ba591f",
+      "example_public_board_file_sha256": "6616c2a79df34351c035fd46cb69d033c7209b72cb917541818164923c910fe0",
+      "example_public_board_sha256": "9741fa13c47a1892763850d318c9aa1de31cb16905ca526c8b80ea284093f1df",
+      "host_package_tree": "9a030699b1fb2f3acf30e19b7e5bc419f3b124f8",
+      "host_pyproject_blob": "aee8802a1cdb814646fc625a938facf736be5fa7",
+      "host_source_commit": "0f733372a13e5a8f9928a3791f6064f0738170a7",
+      "host_source_sha256": "29463df3fc0bdea4c8d3ec3b5e49a5c99cda6e0386ea26544ec1a3eb8fe86843",
+      "host_source_tree": "8285309a6981fc4b5783ca02bb8ce635794aa62e",
+      "known_demo_plan_sha256": "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5",
+      "package_source_commit": "2720e8dd43190973de32efba04e5c7592f0f8525",
+      "package_source_tree": "ff90f0513a7b183f1ddc785d4d3497826dfbf7b1",
+      "project_wheel_sha256": "ce5cc4ed3650c5a262541a02c5b1419fd145ea09ef59a8ff091a64c0cddd56fd",
+      "ranking_eligible": false,
+      "reference_agent_sha256": "fe490119950ed741f9ca07b77bb2433e0d533802861969eaa310edbc80a6fae8",
+      "schema": "marketworld-portable-product-source-v1",
+      "source_file_sha256": {
+        "control/economics.py": "a70090d3531491ecbef30906f7f7106925efc3b9a253eb98627f3b3ec2cae6cb",
+        "evaluation/cohort_research.py": "a853604263676f44ba0a50a834408a3c1332e89facae35189569193aa4b7948e",
+        "evaluation/exam_registry_research.py": "ac71f86817b42e80330b61773c4eeff3a4b574958bc6355c7fab9b6b729a8931",
+        "evaluation/liquidation.py": "7221735d84f75ca1e599ea118fd874f0979fa940596c70921113686e1fe967ab",
+        "evaluation/metrics.py": "e69e3a615df0f576157185f2f70ad45b357d935e4b45a91129c8e12d4ec9fab9",
+        "evaluation/research_scoring.py": "86374937fb57234f4906c64538c56d56afc2a5f2cdf39208f9745ba7cd439758",
+        "evaluation/unified_research_scoring.py": "7df3dd625f69ad4341df44a7ad16454eb5d3af0771fb3e3057b254e641e685a3",
+        "market/compact_book.py": "4362e90fc95caa252a68268babb0d9d3c75f2c6147288696f7f92f045ccff98f",
+        "market/exchange.py": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22",
+        "market/market.py": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437",
+        "market/models.py": "6835fb41fe7a44fb3f9ef083878dfe78af1417697fa013b9e29e31e3d0682976",
+        "market/order_book.py": "9100d6b4875b9d7606896ea74e01fecbb68d85714876e1f8af4d67ce0a4b361e",
+        "participants/service.py": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2",
+        "runs/state_stream.py": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9",
+        "scenarios/background_market.py": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+        "scenarios/continuous_history.py": "777a70700fcf50639b7b6255368393e5e49041d96cddb0072b511bd20a5bdcc1",
+        "scenarios/economic_matrix_dispatch.py": "d3464d5f8c52e6f886925f8fbe1f49d23e3d6758bf7426e5638f4b4b93c6648c",
+        "scenarios/economic_trial.py": "bd5706f515d09d62595c49125b0f66def1147792610cb8f0dba4cf313342ad5c",
+        "scenarios/economic_world.py": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f",
+        "scenarios/exam_launch.py": "125fcd72de49870ff3ba1dbb7b3c408065c738d0126030551e59beb0b09979ad",
+        "scenarios/exam_stimulus.py": "f4415738fcccf283572c4bc381319dd7392da0efd78700b4dbf76e41467d6eca",
+        "scenarios/http_decider.py": "cd752f0678eea6b7b920d2d14a260fe463f86f5215aa03421e2260f6969c3f2e",
+        "scenarios/live_physical_operator.py": "dc319e2ed4dbb22fa20d8d30adfc74bfb5ce86410d02e7963c2afc594c444bf3",
+        "scenarios/network_accounting.py": "8fe92f998167f1cab52ab3fda62639d0d4dc04cf4bb76009af0c6ae858e4fa10",
+        "scenarios/network_statements.py": "7400cacd91272e0cb9c0ecb7656b1a9ab66d3f2c4c0b1832f67b26dc4f7e465f",
+        "scenarios/network_world.py": "64458c41c67763588a9e16f2da7a0b7766712da317314d8c3dff9680b8521866",
+        "scenarios/physical_research_world.py": "04990e564f17e0ce97fb8a445d3df3caa282d51b3d32a64ac7204fd0421e525a",
+        "scenarios/physical_selective_fact.py": "e24ec88e91d96fd19c1ec2dcd39bfaac7365aeb97d477482d956d3dce535b58b",
+        "scenarios/physical_shock_contract.py": "33a698fc75b20bbe0d7179b5d49b4852034258fdeba10ae7b6f9af5de3d4e6fe",
+        "scenarios/process_decider.py": "86c1a0d68a92bf37b6bf220bcab3c84d84ca5adf64a5e4d1131ffc0e3973bd98",
+        "scenarios/product_client.py": "373a5eb2aca2f87b1f26105ddf2259ac6ec73cc4b3b2d541171a3cd939f001ed",
+        "scenarios/product_research.py": "4a92fe6cb5c564c09a41ccfaf11a973ab1653f2f92eaaeb06864cede21fc67bf",
+        "scenarios/randomness.py": "18fd70a95d1282b177ae062cde4a9989917b64838e2ed748b623e38a57d6e5d5",
+        "scenarios/research_edition_contract.py": "978bdcc190f3d748dbd8fbdbb8840f03c142915395dc16d8359cfef043215acc",
+        "scenarios/research_joint.py": "99434a3c79dd9f4f9833bf34d6d506ebf8bf003361ae0b6b08d15d09291ffb23",
+        "scenarios/research_schedule.py": "ee9013c6d36d99f05774bdb9142d63266bf8f863d217f7629b738326ebf95c31",
+        "scenarios/research_service_world.py": "a3ae0ccf483f678b5d108050da22af37756bc616d5073ca8ed05cec5fd214458",
+        "scenarios/run_product_research.py": "c4e904645dd559ee4ddcd8fd1303487ece0ca961756e952571df9311aed618ce",
+        "scenarios/run_unified_research.py": "1fcee733ca5b3f5fb9fc10c72a3c2c33d2c1c1dfb2c4d04eb4c1adf3a662b9aa",
+        "scenarios/stochastic_schedule.py": "b4fc74c8ba33bed5ac3ab289ac74e0028f0aafc2f9f1d0603486ebdd5e652c80",
+        "scenarios/traded_history.py": "4bf4c414b386cdbe0d6f5ec79434de9a6485bd1e065de28c1a825ba473d1145f",
+        "scenarios/unified_research_profiles.py": "24e63552c8a2490d289fb0598dc35820fc22749a80d9cd050302da8c9bba7078",
+        "storage/hybrid_recovery.py": "0a02d5a2b303660bf70775ca903f8872f580930f03da162dfb6d2f01b54dc048",
+        "storage/hybrid_writer.py": "d3cf5896e8bf9f6a090c4bd2fad1d424344b208a7215d40d25837475b5b694b6"
+      }
+    },
+    "crc": "outer and inner valid",
+    "link": "https://github.com/111ignore6/marketworld/actions/runs/52288692536/artifacts/18045459672"
+  },
+  "fresh_failed_proof": {
+    "sha256": "3461b122e308e27e761aff161c025ae690314412f6c7379d49b7212b8453f232",
+    "members": {
+      "public-product-portable-proof.json": {
+        "archive_sha256": "37ef179d3332ef9b875656cd3618a5803204dd85e43ef3b9831f081aa2f0c3c6",
+        "error_type": "RuntimeError",
+        "phase": "fresh-extraction",
+        "ranking_eligible": false,
+        "research_only": true,
+        "status": "failed"
+      }
+    }
+  },
+  "failed_fresh_log": {
+    "raw_sha256": "872d2bb68dd8dd2c20de801446a4d06c23dba600e70b350604bb44e3a3a5ecc5",
+    "gzip_sha256": "a24a31e4315fbf3cd8502559ecc8aee768ffd317c785a3e30f915eeb1deed703",
+    "raw_bytes": 19606
+  },
+  "diagnostic": {
+    "workflow": 52289275574,
+    "artifact": 18046542830,
+    "sha256": "c004d3c02644953af8ddcae8412c65d7768ed4472b2def11de171bdaf5e7cdfa",
+    "result": {
+      "default_worker_encoding": {
+        "json": {
+          "encoding": "cp1252",
+          "isolated": 1,
+          "utf8_mode": 0
+        },
+        "returncode": 0,
+        "stderr_tail": "",
+        "stdout_bytes": 55
+      },
+      "no_market_launched": true,
+      "no_rebuild": true,
+      "no_system_python_on_path": true,
+      "original_doctor_cmd": {
+        "doctor": {
+          "checks": [
+            {
+              "detail": "3.12.10 (requires >= 3.12)",
+              "name": "python",
+              "status": "ok"
+            },
+            {
+              "detail": "required packages import cleanly",
+              "name": "packages",
+              "status": "ok"
+            },
+            {
+              "detail": "optional storage codecs available",
+              "name": "codecs",
+              "status": "ok"
+            },
+            {
+              "detail": "<extracted-runtime>\\runtime\\python.exe cannot import marketworld: UnicodeEncodeError: 'charmap' codec can't encode characters in position 54-55: character maps to <undefined>",
+              "name": "worker",
+              "status": "fail"
+            },
+            {
+              "detail": "3.49.1 (requires >= 3.35)",
+              "name": "sqlite",
+              "status": "ok"
+            },
+            {
+              "detail": "<proof-root>\\doctor-data is writable",
+              "name": "data",
+              "status": "ok"
+            },
+            {
+              "detail": "150427 MiB free in <proof-root>\\doctor-data",
+              "name": "space",
+              "status": "ok"
+            }
+          ],
+          "failures": 1,
+          "ok": false,
+          "warnings": 0
+        },
+        "returncode": 1,
+        "stderr_tail": "",
+        "stdout_bytes": 1139
+      },
+      "original_doctor_worker_probe": {
+        "returncode": 1,
+        "stderr_tail": "Traceback (most recent call last):\r\n  File \"<string>\", line 1, in <module>\r\n  File \"<proof-root>\\fresh extracted \\u4ea7\\u54c1\\runtime\\Lib\\encodings\\cp1252.py\", line 19, in encode\r\n    return codecs.charmap_encode(input,self.errors,encoding_table)[0]\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nUnicodeEncodeError: 'charmap' codec can't encode characters in position 54-55: character maps to <undefined>\r\n",
+        "stdout_bytes": 0,
+        "stdout_tail": ""
+      },
+      "original_package_bytes": 21133204,
+      "original_package_crc_verified": true,
+      "original_package_sha256": "37ef179d3332ef9b875656cd3618a5803204dd85e43ef3b9831f081aa2f0c3c6",
+      "ranking_eligible": false,
+      "research_only": true,
+      "same_runtime_direct_doctor": {
+        "doctor": {
+          "checks": [
+            {
+              "detail": "3.12.10 (requires >= 3.12)",
+              "name": "python",
+              "status": "ok"
+            },
+            {
+              "detail": "required packages import cleanly",
+              "name": "packages",
+              "status": "ok"
+            },
+            {
+              "detail": "optional storage codecs available",
+              "name": "codecs",
+              "status": "ok"
+            },
+            {
+              "detail": "<extracted-runtime>\\runtime\\python.exe cannot import marketworld: UnicodeEncodeError: 'charmap' codec can't encode characters in position 54-55: character maps to <undefined>",
+              "name": "worker",
+              "status": "fail"
+            },
+            {
+              "detail": "3.49.1 (requires >= 3.35)",
+              "name": "sqlite",
+              "status": "ok"
+            },
+            {
+              "detail": "<proof-root>\\doctor-direct is writable",
+              "name": "data",
+              "status": "ok"
+            },
+            {
+              "detail": "150427 MiB free in <proof-root>\\doctor-direct",
+              "name": "space",
+              "status": "ok"
+            }
+          ],
+          "failures": 1,
+          "ok": false,
+          "warnings": 0
+        },
+        "returncode": 1,
+        "stderr_tail": "",
+        "stdout_bytes": 1143
+      },
+      "status": "diagnostic-completed",
+      "unicode_extraction_path": true,
+      "utf8_alternative_probe_diagnostic_only": {
+        "returncode": 0,
+        "stderr_tail": "",
+        "stdout_bytes": 103,
+        "stdout_tail": "<extracted-runtime>\\runtime\\packages\\marketworld\\__init__.py\r\n"
+      }
+    }
+  },
+  "status": "original package built but fresh extracted Doctor failed; actual market never launched; diagnostic proves Unicode stdout false-negative",
+  "source_fix_candidate": "3a3f03018c0801c684f2e74ea9674bfef9693767"
+}
