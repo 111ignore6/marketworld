@@ -1,0 +1,17 @@
+{
+  "db_bytes": 81920,
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "phases": [
+    "PHASE_PREINIT_WRONG_DIGEST_DENIED",
+    "PHASE_ACTUAL_GENESIS_START",
+    "PHASE_ACTUAL_GENESIS_COMPLETE",
+    "PHASE_TICK1_CHECKPOINT_COMPLETE",
+    "PHASE_TICK2_CHECKPOINT_COMPLETE",
+    "PHASE_SEALED_SUFFIX"
+  ],
+  "db_sha256": "b11db861f0cb8c624d6049eaca66271db5fcdd04596b38913b63f7d2540060a8",
+  "stdout_sha256": "17738303b034a652e22882543c417a0b203995f6f444b5a0fccf61baf508c632",
+  "db_exists": true,
+  "exit_code": 0,
+  "success": true
+}

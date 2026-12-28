@@ -1,0 +1,27 @@
+# Native Windows committed carry positive-fill actual gate — successful one run
+
+[GitHub Actions run 52347967907](https://github.com/111ignore6/marketworld/actions/runs/52347967907), exact workflow-only child f9f718057d455b8f5d03eb25762d58f988842ec4, parent immutable precommit851f2702e396bb3a5ad76821f0e7f0125195fa27; host4ae72f7670ee60dff12e28809a99609588fca25f tree5d4cc550876d1f2df13e521415bdb4da2e37e889. Produced one and only one physical bound V14Lab ledger with two actual manual logical ticks, not a full market. Source identity `8b6af0fdbcc47eaf498cfaf453ac04028da5d2d876cb470a4f204d2f6adf4e59`, exact manifest `1e4228beabd84e625c57ea4e89417f413a9d2f041e87765449ac3d35a0f35939` and external edition `977c43b6bde39f2302d5a26a8bfb60285459319798d9c60965c68bdc35924193` matched prereg. Wrong expected commitment refused before any destination. CPython3.12.10 Windows Server2025 x64; exact all277 **raw Git archive/wheel/installed package source and runtime asset bytes** matched static file manifest fc3681704a4f356b8e675208b26ea6402c5b6dc53e01d96edd1a703ec4017027; actual host wheel SHA a9b51684fc2b7197e4ae2abde990a7ec1cad2c97de31d316f1982abeb9e0c117. Exact19 binary-hash locked runtime dependency wheels installed offline, lock54889ddff7bdfe8f2d4801b83bae2ecbf668ce87c690d45116bdc3577533783c, native pip check passed before actual. Host wheel build tool/whole OS not binary-attested; runtime wheel lock and installed host byte proof only.
+
+## Actual durable settlements (minor currency units)
+
+Three real normalized V14 fills / six participant legs, coordinates `(10,0)`, `(10,1)`, `(15,0)` exact predetermined. A triggering buy F01 quantity3 fragmented into B passive2 + C passive1 at 1972; A subsequently rests F02 sell1, B buy crosses it at1000; no injected trades. Actual independently reconstructed, bound snapshot-authorized own A receipts: two buys pay1 then1, remainders0→9720→9580; cross-instrument opposite passive sale pays1, remainder9580→4580. B passive sell pays1, active buy pays1, remainder0→9720→4720. C passive sell pays0, remainder9860. Account-wide carry across actual fills, instruments and side, exact actual fee pool5. Real paid journal reconstruct/reconcile, all settled holdings/cash and open reservation state checked through independent ordered trace against actual normal read-only recovery.
+
+| Participant | Actual paid fees | Final remainder | Actual cash | F01 | F02 | Reserved cash |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 3 | 4580 | 95081 | 3 | 9 | 3802 |
+| B | 2 | 4720 | 102942 | 8 | 1 | 0 |
+| C | 0 | 9860 | 101972 | 5 | 5 | 0 |
+
+Actual C partially executed sell canceled at seq11, remaining1, released sell reservation, cash release0. Actual B resting cash reserve order then cancellation seq18 releases exactly1801. Actual C oversized order seq19 rejected `insufficientfundserror` with zero trades, no fee/balance/remainder change. All independent selected cuts checked (including cancellation/rejection/reserve and final actual state), journal count6 (3 opening +3 settlements). A actual own fee paging with limit1 next cursor `(10,1)`, `(15,0)`, then exhausted `(21,0)` (head20+1, not a trade). B owns exactly two actual receipts. Actual own-token scope denial C trading-only, wrong token, missing continuation head, wrong head, future cursor and bad trade index; six negative requests all rejected. This directly exercises provider authenticated own-token interface on actual DB; **not HTTP route/client SDK**.
+
+## Actual durable identity & recovery
+
+Actual native DB81920 bytes; SHA b11db861f0cb8c624d6049eaca66271db5fcdd04596b38913b63f7d2540060a8 unchanged after query-only independent trace+recovery, actual sealed suffix. Actual checkpoint head20/tick2, state hash855fa5d7cb02d8248f34cff4411b3374377f12f3cf14348f4b179bd7eb614b94, schema2, lab-reservation-history-v1, bound configuration fingerprint4fb7d8f981d2f5cceecd49c189c6bb1e1eb9e179b749d0ee5af3eeb81394e0d4. Actual recovered state fingerprint e55edd2e725e58d891e894a3cd4a2be666b570801cab5b338ca1612e858cb321, same external manifest+edition binding, head20/tick2, all paid fees/cash/holdings/reservations exact. Trace cut hashes and normalized trade rows retained in safe summary. No full season, timed market, actual historical prehistory, strategy ranking, risk consumer, actual HTTP fee transport or live writer-side provider query. This actual positive bound physical proof is meaningful correctness closure but not integrated carry benchmark acceptance or default change.
+
+Safe artifact18072296423 ZIP SHA60a67f6af8c130500530b4a9cd411dba60f3e083732f4f7c9da1c514946d5c3a, downloaded byte digest+CRC verified, exact four member hashes:
+- safe-harness-sha.json 53a1d0e33fe6dda1bb19e11491335837cdb1f5d1a4f386890b1f896c61823e8f
+- safe-preflight.json f4a55b72ccf98c564a978832aa12020beb9e84839f8b022a23f06ca5480cae87
+- safe-status.json e0eec3017f8735d4732bd049c6fcd2a8ebe81617c987bd59b1cf1256a60001c0
+- safe-summary.json 073a99163c396cf9a1228c5d02087d863b15917d43e5081da76cc87f4782069c
+
+Independent local archive check of all native harness SHA and runtime wheel hashes against frozen inputs, exact source/manifest/edition digest and no credential fields in safe JSON. Native stderr empty, success status and all phase markers observed. No raw DB, actual token or participant credential hashes published. Raw DB hash preserved but the public artifact contains safe selected proof, not reconstructible raw full DB. No additional actual, no rerun.
