@@ -272,13 +272,16 @@ def _live_boundary(
     manager: RunManager, entrant: ParticipantPrincipal, manifest: InitManifest,
     completed_decisions: int, root: Path,
 ) -> dict[str, Any]:
+    store = manager._store
+    if store is None:
+        raise RuntimeError("live operator requires a durable market store")
     current = manager.observation(entrant)
     return {
         "manifest_sha256": sha256(_canonical(manifest.model_dump(mode="json"))).hexdigest(),
         "completed_decisions": completed_decisions,
         "tick": current.current_tick,
         "revision": current.market_revision,
-        "durable_head": manager._store.timeline_head_sequence(RUN_ID),
+        "durable_head": store.timeline_head_sequence(RUN_ID),
         "state_sha256": stream_state_fingerprint(
             manager.get_run(RUN_ID), include_journal=True,
         ),

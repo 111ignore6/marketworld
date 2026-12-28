@@ -70,7 +70,9 @@ def attest(source, tree):
     require(git("rev-parse","HEAD").decode().strip()==source
             and git("rev-parse","HEAD^{tree}").decode().strip()==tree
             and git("rev-parse","HEAD^1").decode().strip()==
-                "13841e9f6a04a0941102015113e127253e414312"
+                "f7027404ecfbbc1fa88c7a0ea82020be1815a3d3"
+            and git("rev-parse","f7027404ecfbbc1fa88c7a0ea82020be1815a3d3^1").decode().strip()
+                =="13841e9f6a04a0941102015113e127253e414312"
             and git("rev-parse","13841e9f6a04a0941102015113e127253e414312^1").decode().strip()
                 ==M["parent"]
             and git("rev-parse",M["parent"]+"^{tree}").decode().strip()==M["parent_tree"],
