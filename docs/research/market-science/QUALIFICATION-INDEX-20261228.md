@@ -164,3 +164,21 @@
 A实际现金55,365,413、剩余15,280股5家公司账面45,583,044，未真实全部卖出；B实际现金99,999,895且无持仓。显著活动与风险取舍；单个公开seed不能作统计归纳或正式模型比较，也不是新秘密盲测。两场DB 3,510,272/3,502,080B（约3.35MiB），wall111.87/108.95s、峰值RSS121.0/120.4MB（约115MiB）、工作区53.38/53.41MB（约51MiB）。榜单list/detail200，未知404，POST405，篡改409，恢复200。每条账本自身验证，公开只含安全原件和独立承诺，外部不能据此重开私密DB。
 
 **仍在继续：** PR49可下载便携包实际验证、真实一小时HTTP模式而非当前加速180决策，保留旧模拟器入口及用户本地前端。此前PR35 V1真实720/180、PR36短时延迟并不能直接认证统一S V2。先分离720行情发布、180参赛决策，短原生HTTP V1实时2s基线，再独立固定较长预算/应用时点与V2 24窗/实体事件映射。预测合同与可用生产接口分开；没有正式真实模型/隐藏种子资格则不发布正式模型榜单。用户要求直至完成，以上是在进行中的产品交付里程碑，不是停止工作或正式考试有效性的笼统宣告。
+
+## 20:09 Windows便携产品交付与完整加速时间网格
+
+用户19:49明确每30分钟具体报告；19:52再次明确完整真实一小时正式验证暂缓以节省开发时间，但必须运行完整加速验证。此前原始V1真实一小时证据不变，不能用加速时间冒充真实一小时。
+
+### 已交付的实际Windows便携版
+
+[PR49最终包构建及原生独立解压](https://github.com/111ignore6/marketworld/actions/runs/52289944775)全部通过，最终包装源码 `a5ce9939e20e45eb45c2ca7a9e961c3b9b7617e7`，宿主兼容源码为[Doctor专用修复PR51](https://github.com/111ignore6/marketworld/pull/51) `3a3f03018c0801c684f2e74ea9674bfef9693767`（只修复中文路径编码误判），原S评测模块逐字节一致，榜单明确属于原S/T工程版本。两次构建前置红因原状态证据CRLF与Git文本属性冲突，保留原字节修复；第一次实际ZIP生成但新环境Doctor失败。独立同ZIP诊断确认真实导入已成功，旧自检打印含中文安装路径时Windows cp1252报UnicodeEncodeError，其他六项检查通过。仅去掉不必要的路径打印，保留实际所选解释器导入与非零失败门槛，增加真实中文路径/导入失败两项回归。原红证据完整留存。
+
+最终内包 `MarketWorld-product-win-x64.zip` 21,133,639字节（20.15MiB），SHA256 `087d488ffa86752f82810ae4bbab6cf652c041bb3a4039ff0cc7a1d344f6fa31`，1649成员CRC、路径检查、44映射模块及Doctor/客户端精确字节由不同代理独立核验；无私有数据库、凭证或隐藏运行数据。用户文件库原件已发送（聊天附件超过20MiB，改以授权Library链接，不是另造包）。原 `Start.cmd`/`Batch.cmd`/`ControlServer.cmd` 等13个已有启动器/支持文件字节相同，当前新包原生实际验证旧Doctor/Start/Batch help，完整旧产品链证据在先前Windows包，不声称此重跑覆盖全部。新 `ProductSession.cmd`、`ProductClient.cmd`、`ProductBoard.cmd`、`ProductPrepareExam.cmd` 及 `PRODUCT.md` 保留独立自由模拟/竞赛预注册/榜单。真实干净Unicode中文路径，无系统Python PATH、错误赛前承诺在ready前拒绝、真实独立包装180决策、1笔真实1股成交、公开/私密正确释放、终局ACK、独立实际回放60,794次操作/11,193成交、DB3,510,272B、约78.85秒。此包装试验是额外工程交付烟测，不计原两人竞赛独立样本。[原生完整交付证据](https://github.com/111ignore6/marketworld/tree/evidence/windows-product-portable-verified-v1/docs/research/windows-product-portable-proof) `f2876a60bbab399152b04bb00b7bd5c174659451`；[独立库存与安全检查](https://github.com/111ignore6/marketworld/blob/evidence/security-native-proof-v1/docs/research/security-native-proof-v1/PR49-FINAL-PORTABLE-GREEN.md)。目前此前完整加速180独立决策及预注册同题竞赛可用；该已交付包不包含下面新开发的独立720行情版本，不能混为既验收。
+
+### 新720行情/180决策HTTP路径
+
+独立验收合同 `ffc9e2f…` [原生先前证据/测试](https://github.com/111ignore6/marketworld/tree/experiment/delayed-paced-acceptance-v1)，实际旧V1一小时审计及延迟12秒短时证据、19条验收测试。按最新用户优先级不再次运行整小时。新[PR50](https://github.com/111ignore6/marketworld/pull/50)真实Windows[52289132291](https://github.com/111ignore6/marketworld/actions/runs/52289132291) 20/100连续120天前史+实际60.0006965秒/12次5秒行情/240条实际证券报价、3个2秒决策、真实2笔成交与1次持有、2433背景正式操作、最大开始迟滞0.5418ms、关闭0.6965ms（原50ms门槛），三次实际响应27.29/18.43/51.07ms；独立回放/终局确认，源端原tuple/JSON比较失败完整保留。
+
+V2生成器网格检查2公开种子×5场景：24窗与6窗同日实体账本/历史/企业/private event schedule，180个决策原点对齐到24窗中的1+4(r−1)，普通公开事件仅在原点释放。物理操盘不照搬旧tick156/157；24窗版本D5完成tick264、D6授权事实tick265，独立数据对照和场景版本明确。
+
+两个已冻结公开工程计划的[PR52](https://github.com/111ignore6/marketworld/pull/52) source74eda85… ，V1与V2脚本各实际加速完整720行情/180HTTP决策/14,400证券报价，分别6/7真实成交、V1/V2实际wall约144.19/145.92s，无真实小时等待；V2预授权物理影响接受边界tick264，事实仅round37，公开谣言/更正w9/17、公知物理D10 w241、一笔事实驱动实际卖出；真实账户/行情/动作payload、独立第二进程全回放和ACK通过，独立公开/私密日志。原未compact DB63,451,136/63,688,704字节，在独立副本上用既有安全终局compact产生15,257,600/15,388,672字节，约−76%，原DB哈希不变且复制后独立回放720报价/终局状态成功，不宣称相比不同版本已无资源开销。独立公开诊断版板查询成功，不能比较不同经济世界作为正式排名。原生两组[52291800104](https://github.com/111ignore6/marketworld/actions/runs/52291800104)正在执行，暂不声称native通过。另正在准备真实用户可启动的独立paced可选入口及安装验收，不改已发包或原S，后续发布版本注明区别；完整真实一小时按用户要求暂缓。
