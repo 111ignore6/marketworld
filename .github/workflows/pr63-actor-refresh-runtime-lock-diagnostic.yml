@@ -1,0 +1,65 @@
+name: No-market actor refresh exact runtime lock diagnostic
+on:
+  push:
+    branches: [evidence/pr63-actor-refresh-runtime-lock-diagnostic-v1]
+jobs:
+  locked-provenance:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Raw archive all frozen harness and lock files
+        shell: pwsh
+        run: |
+          $p="docs/research/pr63-actor-refresh-short-gate-v1"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\harness.zip" HEAD $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\harness.zip" "$env:RUNNER_TEMP\harness"
+          $raw="$env:RUNNER_TEMP\harness\$p"
+          $expected=@{"driver.py.txt"="e45910ab12a1b915112e686117e0303267afba2de1fd2d298adc0e601bf794cf";"native_preflight.py"="da41c70c37a5421b8deb24309dd7e1380388d8c68d6db81fb4063cbfd92d33c8";"native_driver_diagnostic.py"="20af8812f4236d797dc08a9aac915dcfd9e17f115bf38476f76c6a5577778e12";"README.md"="b187050081188e4f3fadc756e7a49691c73484baa1066e3aa80edeba1dcddc98";"runtime-lock.txt"="0530d4e8283c33626e7c1a5daadb93afe4d1da07b0d129dccae54775f69ab626";"native_runtime_lock_diagnostic.py"="86b66063f85bd5dcfcf5e9152318700f0535c76cae08c26c67de16b06ba06467"}
+          foreach ($name in $expected.Keys) {if ((Get-FileHash "$raw\$name" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$name]) {throw "Raw frozen harness file differs: $name"}}
+          $expected | ConvertTo-Json | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\safe-harness-sha.json"
+      - name: Build exact source wheel and materialize frozen dependency wheels
+        shell: pwsh
+        run: |
+          $hostCommit="b82becf73cc5115655f2497f18cce7bce01a0ad3"
+          if ((git rev-parse "$hostCommit^{tree}") -ne "6b04214a687eb6cd12745208c35eec972ee3ac5d") {throw "exact source tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\actor-host.zip" $hostCommit
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\actor-host.zip" "$env:RUNNER_TEMP\actor-host"
+          python -m pip wheel --no-deps --wheel-dir "$env:RUNNER_TEMP\actor-wheel" "$env:RUNNER_TEMP\actor-host"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName
+          if ((Get-FileHash $wheel -Algorithm SHA256).Hash.ToLowerInvariant() -ne "619bc4030818753a915b3264a60a03471044eabe47b0290682e751eda731971d") {throw "host wheel changed"}
+          $p="$env:RUNNER_TEMP\harness\docs\research\pr63-actor-refresh-short-gate-v1"
+          python -m pip download --no-deps --only-binary=:all: --dest "$env:RUNNER_TEMP\runtime-wheels" -r "$p\runtime-lock.txt"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m pip install --force-reinstall --no-index --no-deps --find-links "$env:RUNNER_TEMP\runtime-wheels" -r "$p\runtime-lock.txt"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m pip install --force-reinstall --no-index --no-deps $wheel
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: No-market lock exact wheel and package preflight
+        shell: pwsh
+        run: |
+          $p="$env:RUNNER_TEMP\harness\docs\research\pr63-actor-refresh-short-gate-v1"
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName
+          python -I -B "$p\native_runtime_lock_diagnostic.py" "$p\runtime-lock.txt" "$env:RUNNER_TEMP\runtime-wheels" $wheel "$env:RUNNER_TEMP\safe-runtime-lock.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -I -B "$p\native_preflight.py" "$env:RUNNER_TEMP\actor-host" $wheel "$p\driver.py.txt" "$env:RUNNER_TEMP\safe-preflight.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actor-refresh-runtime-lock-diagnostic-safe
+          path: |
+            ${{ runner.temp }}/safe-harness-sha.json
+            ${{ runner.temp }}/safe-runtime-lock.json
+            ${{ runner.temp }}/safe-preflight.json
+          if-no-files-found: warn
