@@ -1,0 +1,1 @@
+{"cross_arm_denials": 10, "isolated_pid": 2, "missing_token_denials": 10, "mount_pid_namespace_isolated": true, "network_namespace_shared": true, "operator_private_route_denials": 5, "own_and_sibling_private_sentinel_read_denied": true, "own_contract": 200, "private_plan_read_denied": true}
