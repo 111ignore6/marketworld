@@ -193,7 +193,7 @@ def load_operator_arm(path:Path,expected_receipt_sha:str,launch:dict[str,Any],la
     return {'solver_id':r['solver_id'],'run_id':r['run_id'],'root':path/'market','solver':candidates[0],'invocation':path/'invocation.json','trace':path/'client-trace.jsonl','trace_sha':r['client_trace_sha256'],'seal':r['market_file_sha256']}
 
 def main()->None:
-    import argparse,sys
+    import argparse,json,sys
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('plan','edition','out'):p.add_argument('--'+k,type=Path,required=True)
     for k in ('plan-sha','edition-sha'):p.add_argument('--'+k,required=True)

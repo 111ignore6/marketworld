@@ -1,0 +1,111 @@
+name: Windows scripted exam deterministic publication reproduction (not extra sample)
+on:
+  push:
+    branches: ['experiment/scripted-exam-publication-reproduction-v1']
+permissions:
+  contents: read
+jobs:
+  actual-cohort:
+    runs-on: windows-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Initialize bounded public checkpoint
+        shell: pwsh
+        run: |
+          $public=Join-Path $env:RUNNER_TEMP 'scripted-exam-public'
+          New-Item -ItemType Directory $public | Out-Null
+          @{'status'='preflight'; 'reproduction_id'='2b92b40574caf8599e486248e7f01db415fb1b5324b6e3596740f303cd8c0b3c'; 'original_failed_run'=52285419594; 'extra_independent_sample_count'=0; 'ranking_eligible'=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/status.json"
+      - name: Exact frozen host, precommit, and source byte preflight
+        shell: pwsh
+        run: |
+          $source = '0f733372a13e5a8f9928a3791f6064f0738170a7'
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong checkout' }
+          if ((git rev-parse HEAD^) -ne 'aabaa408d581fb6a0921d752d86879c2b8d95a02') { throw 'Wrong reproduction precommit parent' }
+          if ((git rev-parse "$source^{tree}") -ne '8285309a6981fc4b5783ca02bb8ce635794aa62e') {throw 'Wrong source tree'}
+          git diff --quiet $source HEAD -- src pyproject.toml
+          if ($LASTEXITCODE) { throw 'Host source changed after precommit' }
+          git -c core.autocrlf=false checkout-index -a -f
+          if ($LASTEXITCODE) {throw 'Raw LF checkout failed'}
+          python -m pip install '.[dev,storage-next]'
+          if ($LASTEXITCODE) {throw 'Installation failed'}
+          python -c "from marketworld.scenarios.exam_launch import digest,host_source_files; import struct,platform; assert platform.system()=='Windows' and struct.calcsize('P')==8; assert digest(host_source_files())=='29463df3fc0bdea4c8d3ec3b5e49a5c99cda6e0386ea26544ec1a3eb8fe86843'"
+          if ($LASTEXITCODE) {throw 'Installed exact source bytes differ'}
+          if ((Get-FileHash 'docs/research/scripted-exam-reproduction/reproduction.json').Hash.ToLower() -ne '2b92b40574caf8599e486248e7f01db415fb1b5324b6e3596740f303cd8c0b3c') {throw 'Wrong reproduction commitment'}
+          $p = 'docs/research/scripted-exam-precommit'
+          $expect = @{'launch.json'='be13cf424efa2dda45a8e6e1404718855dd812fe2bab7791ddc6bb355f4acb9a'; 'solver_a.py.txt'='be0baa55e8d5a18dc4f5a04016208a82bc10b800de08b6e057e57acd19730031'; 'invocation_a.json'='e80682db8a01f130592f3099ee36ad3cecaf61600a26ddf503dc9ebe90b7bcbb'; 'solver_b.py.txt'='22e3c601965861b52657749c8108652e78a2608db265e0ce59a04ce4bda176fd'; 'invocation_b.json'='daadbf12a1d2348d936fd808c281d9bc00c977c1e5d7c175511f4485be98b641'}
+          foreach ($key in $expect.Keys) {if ((Get-FileHash "$p/$key").Hash.ToLower() -ne $expect[$key]) {throw 'Frozen precommit byte mismatch'}}
+          $tools = 'tools/scripted_exam_native'
+          $frozen = @{'run_scripted_exam_arm.py'='7ffc23a917b94e348bb42b23d69557467b4f321ff5f605b3dba229379b7affb6'; 'verify_board_service.py'='98095a7b13f943eb827ed1f5f429458c0222725ed89690a01b0b0e49de2b6b8f'; 'scripted_cohort_research.py'='d46f9cd3587e697a7340598c5f9ece9a280a34a5d1ae790f498c5b73dff7a7d2'; 'product_receipt_research.py'='6444df6ba506d9880e00d3ac75042a82378780fcd2fc7f12eb1180b70f68fd5f'}
+          foreach ($key in $frozen.Keys) {if ((Get-FileHash "$tools/$key").Hash.ToLower() -ne $frozen[$key]) {throw 'Frozen runner/reducer byte mismatch'}}
+          python -m pytest -q tests/test_scripted_product.py tests/test_product_research.py tests/test_exam_stimulus.py tests/test_exam_registry_research.py
+          if ($LASTEXITCODE) { throw 'Focused host contracts failed' }
+      - name: Two exact independent scoped HTTP entrants, same approved plan
+        shell: pwsh
+        run: |
+          $private = Join-Path $env:RUNNER_TEMP 'scripted-exam-private'
+          $public = Join-Path $env:RUNNER_TEMP 'scripted-exam-public'
+          New-Item -ItemType Directory $private | Out-Null
+          $p = (Resolve-Path 'docs/research/scripted-exam-precommit').Path
+          $tools = 'tools/scripted_exam_native'
+          $edition = 'be13cf424efa2dda45a8e6e1404718855dd812fe2bab7791ddc6bb355f4acb9a'
+          Copy-Item "$p/solver_a.py.txt" "$private/solver_a.py"
+          Copy-Item "$p/solver_b.py.txt" "$private/solver_b.py"
+          $a = python "$tools/run_scripted_exam_arm.py" --repo . --edition "$p/launch.json" --edition-sha $edition --solver "$private/solver_a.py" --invocation "$p/invocation_a.json" --solver-id risk-aware-a --output "$private/arm-a" --run-id 2a14c6b44897f399e55def66c9b87eb8530c3ee015414508a10e444b09f9c5d2
+          if ($LASTEXITCODE) {throw 'First exact committed entrant world failed; no reroll'}
+          $ra = $a | ConvertFrom-Json
+          if (!$ra.terminal_ack) {throw 'First terminal receipt missing'}
+          $a
+          @{'status'='first_terminal_verified';'reproduction_id'='2b92b40574caf8599e486248e7f01db415fb1b5324b6e3596740f303cd8c0b3c';'original_failed_run'=52285419594;'extra_independent_sample_count'=0;'ranking_eligible'=$false;'operator_receipt_a_sha256'=$ra.operator_receipt_sha256} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/status.json"
+          $b = python "$tools/run_scripted_exam_arm.py" --repo . --edition "$p/launch.json" --edition-sha $edition --solver "$private/solver_b.py" --invocation "$p/invocation_b.json" --solver-id reference-value-b --output "$private/arm-b" --run-id e3dac622f0815fa00b0375b10a87e3e9afd6f43bfd30ef6d2abd47cf1ea40216
+          if ($LASTEXITCODE) {throw 'Second exact committed entrant world failed; no reroll'}
+          $rb = $b | ConvertFrom-Json
+          if (!$rb.terminal_ack) {throw 'Second terminal receipt missing'}
+          $b
+          @{'status'='both_terminal_verified';'reproduction_id'='2b92b40574caf8599e486248e7f01db415fb1b5324b6e3596740f303cd8c0b3c';'original_failed_run'=52285419594;'extra_independent_sample_count'=0;'ranking_eligible'=$false;'operator_receipt_a_sha256'=$ra.operator_receipt_sha256;'operator_receipt_b_sha256'=$rb.operator_receipt_sha256} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/status.json"
+      - name: Independently verify both sealed native worlds and safe board
+        shell: pwsh
+        run: |
+          $private = Join-Path $env:RUNNER_TEMP 'scripted-exam-private'
+          $public = Join-Path $env:RUNNER_TEMP 'scripted-exam-public'
+          $p = (Resolve-Path 'docs/research/scripted-exam-precommit').Path
+          $tools = 'tools/scripted_exam_native'
+          $edition = 'be13cf424efa2dda45a8e6e1404718855dd812fe2bab7791ddc6bb355f4acb9a'
+          $prior = Get-Content "$public/status.json" -Raw | ConvertFrom-Json
+          if ($prior.status -ne 'both_terminal_verified') {throw 'Missing independently captured operator terminal receipts'}
+          $a = $prior.operator_receipt_a_sha256
+          $b = $prior.operator_receipt_b_sha256
+          $result = python "$tools/scripted_cohort_research.py" --plan tools/exam_stimulus_known_demo.json --plan-sha 2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5 --edition "$p/launch.json" --edition-sha $edition --arm-root "$private/arm-a" --arm-root "$private/arm-b" --operator-receipt-sha $a --operator-receipt-sha $b --out "$private/candidate-board.json"
+          if ($LASTEXITCODE) {throw 'Independent receipt/cohort validation failed; no public board'}
+          $result
+          $verification = $result | ConvertFrom-Json
+          if ($verification.verified_arms -ne 2 -or $verification.ranking_eligible -ne $false) {throw 'Wrong verified cohort'}
+          $board = Get-Content "$private/candidate-board.json" -Raw | ConvertFrom-Json
+          if ($board.public_board.ranking_eligible -ne $false -or $board.public_board.score_eligible -ne $false) {throw 'Unsafe board'}
+          Copy-Item "$private/candidate-board.json" "$public/board.json"
+          @{'status'='independent_cohort_verified';'reproduction_id'='2b92b40574caf8599e486248e7f01db415fb1b5324b6e3596740f303cd8c0b3c';'original_failed_run'=52285419594;'extra_independent_sample_count'=0;'source'='0f733372a13e5a8f9928a3791f6064f0738170a7';'edition_sha256'=$edition;'operator_receipt_a_sha256'=$a;'operator_receipt_b_sha256'=$b;'verified_arms'=2;'board_sha256'=$verification.board_sha256;'receipt_root_sha256'=$verification.receipt_root_sha256;'native_windows'=$true;'ranking_eligible'=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/status.json"
+      - name: Preserve bounded safe checkpoint and independently verified board before query
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-scripted-reproduction-safe-checkpoint
+          path: ${{ runner.temp }}/scripted-exam-public
+          if-no-files-found: warn
+      - name: Installed read-only board query and canonical tamper refusal
+        shell: pwsh
+        run: |
+          $public = Join-Path $env:RUNNER_TEMP 'scripted-exam-public'
+          python tools/scripted_exam_native/verify_board_service.py "$public/board.json" "$public/board-http-proof.json"
+          if ($LASTEXITCODE) {throw 'Read-only installed board query failed; safe verified board already retained'}
+      - name: Preserve safe board HTTP acceptance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-scripted-reproduction-board-http-proof
+          path: ${{ runner.temp }}/scripted-exam-public/board-http-proof.json
+          if-no-files-found: warn
