@@ -1,0 +1,30 @@
+"""Re-verify all 4 original native ZIPs, against source traces and result metrics."""
+import zipfile,json,hashlib,gzip
+from pathlib import Path
+ROOT=Path(__file__).resolve().parent;SOURCE=ROOT.parent/'source-proof'
+ARTIFACTS={
+ '314159265-information_noise':'413fe4096a8746466fb448e5bf8b10bf4950d72778ddf233c475c25f04c00dd3',
+ '314159265-supply_crisis':'20435889dae73b6fdcfce2e74102aebdd725f70f856c24e554c19f4678f4dd3e',
+ '271828182-information_noise':'cd611bebed03c970e0bf4c57e2bf5bf9d0799bef7689a80e726df2f92ea7a59e',
+ '271828182-supply_crisis':'f75909699e516d9c7a3b74f16d36cdde55634baa310174e746ad0702701c4d94'}
+def digest(b):return hashlib.sha256(b).hexdigest()
+n=0
+for key,sha in ARTIFACTS.items():
+ p=ROOT/(key+'.zip');assert digest(p.read_bytes())==sha
+ old=json.loads((SOURCE/(key+'-analysis.json')).read_text());prior={x['arm']:x for x in old['arms']}
+ with zipfile.ZipFile(p) as z:
+  assert z.testzip() is None
+  assert set(z.namelist())=={'source.json','analysis.json',*(key+'-'+arm+'-trace.jsonl' for arm in prior)}
+  src=json.loads(z.read('source.json').decode('utf-8-sig'))
+  assert src['head']=='f416b12806c10cb611d7258f8a72b98638cfacce' and src['tree']=='778c17fa2beb144c60cbe9120e7af6cf3068ba04'
+  new=json.loads(z.read('analysis.json').decode('utf-8-sig'));assert new['matched_pre_event_rounds']==old['matched_pre_event_rounds']
+  assert len(new['arms'])==3
+  for a in new['arms']:
+   arm=a['arm'];raw=z.read(key+'-'+arm+'-trace.jsonl');other=gzip.decompress((SOURCE/(key+'-'+arm+'-trace.jsonl.gz')).read_bytes())
+   assert digest(raw)==a['trace_sha256'] and digest(other)==prior[arm]['trace_sha256']
+   assert [json.loads(s) for s in raw.splitlines()]==[json.loads(s) for s in other.splitlines()]
+   for k in ('public_projection_sha','marked_return','maximum_drawdown','period_volatility','downside_deviation','positive_period_ratio','full_liquidation_return','fully_executable','residual_marked_value_minor','actual_settled_cash_minor','initial_sector_quantity','sale_target_shares','actual_sold_shares','actual_rebought_shares','actual_postnews_turnover_minor','actual_sale_count','actual_repurchase_count','accepted_actions','total_actions','entrant_fills','trigger_round','correction_round','news','risk_target_quantity','executable_excess_vs_hold','replay_verified'):
+    assert a[k]==prior[arm][k], (key,arm,k)
+   n+=1
+assert n==12
+print('PASS: all 4 original ZIPs, SHA/CRC + 12 semantic trace and economic metric matches.')
