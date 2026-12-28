@@ -1,0 +1,67 @@
+{
+  "pr35_original_artifact_id": 18005010321,
+  "pr35_result": {
+    "actual_transport_counts": {
+      "actual_hold_decisions": 0,
+      "actual_nonhold_decisions": 180,
+      "background_fills_on_actions": 27135,
+      "entrant_accepted": 180,
+      "entrant_actions": 180,
+      "entrant_fills_on_actions": 180
+    },
+    "artifacts": {
+      "market-manifest.json": "5da47cf45c12713fdc474813778fe36ecfe39bf2677e23958ec9ff582f2aa494",
+      "market.sqlite3": "dce7401064a69ec7b84fe46fe2ec016fe8f1599e822b08665d135a7cd8c97f56",
+      "native-decision-clock.jsonl": "c5d409af5f0edebc7ca1b8d1f150a2cf16210ebbf154f41b3fefd4a2e915beab",
+      "private-operator-decision-exchanges.jsonl": "ff2df0028979349b411e0ec459d3f5d2cede56f5d6de10a6d33f6647d3b061c2",
+      "private-paced-edition.json": "9ccbea4126f4f468b32ed51cf58ee8b28d757a75b083031feaeb8eaf9d327b24",
+      "public-market-tape.jsonl": "47eb6746bac03282ef33ea48bc94745881b5ba0edcb2e9be541731e7f0e03fdb",
+      "public-traded-history.json": "3b9094f3c104fa24bedf3ccae222e8e05b0a2e903f2c1dfcd2efe6e522673a28",
+      "public-window-evidence.jsonl": "a3134fd8c2a220cf1a10fb3f730f11c5f44beeb0e0781a63d96424bbbf2c4f83",
+      "world-config.json": "75ac1c0724c8e3e10e5d3ee007abc1e1308e7da79ef065b3cdab728a91177de3"
+    },
+    "decision_windows": 180,
+    "market_windows": 720,
+    "proof_provenance": {
+      "actual_wall_clock_certified": true,
+      "all_artifact_hashes_unchanged": true,
+      "complete_sealed_head_sha256": "f1a9de193771ea6cb1689f0d614bddb81600d8b742efb76818c883074121d2cc",
+      "durable_action_count": 169640,
+      "durable_trade_count": 31902,
+      "external_signature_verified": false,
+      "injected_clock_declared": false,
+      "native_host_attested_by_operator": true,
+      "operator_native_clock_evidence": {
+        "decisions": 180,
+        "maximum_observed_process_duration_ns": 239207600,
+        "maximum_observed_response_duration_ns": 239218700,
+        "maximum_observed_start_lag_ns": 1769500,
+        "windows": 720
+      },
+      "operator_recorded_180_decision_responses": true,
+      "ordered_actions_and_trades_sha256": "00d8a0f8daebdf901023978593c480f7bf656860ed0b81f8e7477cccd306627a",
+      "public_release_and_quote_tape_replayed": true,
+      "sandbox_certified": false,
+      "source_artifact_commitment": {
+        "market-manifest.json": "5da47cf45c12713fdc474813778fe36ecfe39bf2677e23958ec9ff582f2aa494",
+        "market.sqlite3": "dce7401064a69ec7b84fe46fe2ec016fe8f1599e822b08665d135a7cd8c97f56",
+        "native-decision-clock.jsonl": "c5d409af5f0edebc7ca1b8d1f150a2cf16210ebbf154f41b3fefd4a2e915beab",
+        "private-operator-decision-exchanges.jsonl": "ff2df0028979349b411e0ec459d3f5d2cede56f5d6de10a6d33f6647d3b061c2",
+        "private-paced-edition.json": "9ccbea4126f4f468b32ed51cf58ee8b28d757a75b083031feaeb8eaf9d327b24",
+        "public-market-tape.jsonl": "47eb6746bac03282ef33ea48bc94745881b5ba0edcb2e9be541731e7f0e03fdb",
+        "public-traded-history.json": "3b9094f3c104fa24bedf3ccae222e8e05b0a2e903f2c1dfcd2efe6e522673a28",
+        "public-window-evidence.jsonl": "a3134fd8c2a220cf1a10fb3f730f11c5f44beeb0e0781a63d96424bbbf2c4f83",
+        "world-config.json": "75ac1c0724c8e3e10e5d3ee007abc1e1308e7da79ef065b3cdab728a91177de3"
+      }
+    },
+    "ranking_eligible": false,
+    "real_time_qualified": true,
+    "research_only": true,
+    "score_eligible": false,
+    "status": "native-real-hour-research-qualified"
+  },
+  "pr35_zip_sha256": "a7f33ec4e2b35ec292260f2d5533bf16607c2146b07eda3670b0a23a86955def",
+  "pr36-invalid.zip": "30ccc9c882fb1d02ab784f08be153c40081a05580e99fb6d516e3e006be545c0",
+  "pr36-late.zip": "2425fa64da62221472a4c8408a502d364b0100301638e934b4bf976135e349b0",
+  "pr36-success.zip": "2d68dc0c7e9d0ba076d84c457cac208800ecc2e49208f4c6a6e225b606007aed"
+}
