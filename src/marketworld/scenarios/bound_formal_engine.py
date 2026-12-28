@@ -69,6 +69,7 @@ class FormalWindow:
     background_bytes: bytes
     prior_close_bytes: bytes
     depth_capture_elapsed_ns: int
+    maker_center_bytes: bytes | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +204,15 @@ class BoundFormalEngine:
         if self._poisoned or self._finished or self._cut() != expected:
             raise RuntimeError("formal engine failed, ended, or durable cut changed")
 
+    def _maker_center_references(self, market_window: int, logical_tick: int,
+                                 true_references: Mapping[str, int]) -> Mapping[str, int] | None:
+        return None
+
+    def _maker_center_evidence(self, market_window: int, logical_tick: int,
+                               shadow: Mapping[str, int] | None,
+                               makers: list[dict[str, Any]] | None) -> bytes | None:
+        return None
+
     def advance_background(self) -> FormalWindow:
         """Advance exactly one real window and freeze actual post-background cut.
 
@@ -230,6 +240,8 @@ class BoundFormalEngine:
         public = self._stimulus.next_public(w, tick)
         if (public.day, public.window) != ((w - 1) // 24, (w - 1) % 24):
             raise RuntimeError("actual committed public row chronology differs")
+        shadow = self._maker_center_references(w, tick, dict(public.reference_ticks))
+        maker_audit: list[dict[str, Any]] | None = [] if shadow is not None else None
         self._manager.advance_run(self._run_id, tick)
         sent = dict(self._sentiment.update(public))
         bg = actor.execute_background_window(
@@ -242,6 +254,7 @@ class BoundFormalEngine:
             role_sizing_audit=self._role_sizing_audit, momentum_anchor_policy="prior-traded-close-v1",
             momentum_anchors=self._prior_closes, formal_tick_offset=OFFSET,
             windows_per_day=24, actor_refresh_policy=ACTOR_POLICY,
+            maker_center_references=shadow, maker_center_audit=maker_audit,
         )
         cut = self._cut()
         run = self._manager.get_run(self._run_id)
@@ -275,6 +288,7 @@ class BoundFormalEngine:
         self._pending = FormalWindow(
             w, decision_round, cut, payload, digest(payload), canonical(tape) + b"\n",
             canonical(asdict(bg)), self._prior_close_bytes, depth_capture_elapsed_ns,
+            self._maker_center_evidence(w, tick, shadow, maker_audit),
         )
         self._published = False
         self._last_cut = cut

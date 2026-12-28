@@ -11,8 +11,8 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, replace
-from typing import Literal, TypeVar
+from dataclasses import asdict, dataclass, replace
+from typing import Any, Literal, TypeVar
 
 from marketworld.market.accounting import AccountState
 from marketworld.market.fee_policy import ACCOUNT_CARRY_FEE_POLICY, unit_lot_buy_reserve
@@ -338,6 +338,8 @@ def background_intents(
     willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,
     momentum_anchor_policy: MomentumAnchorPolicy = "genesis-open-v1",
     momentum_anchor: PriorTradedClose | None = None,
+    maker_center_reference: int | None = None,
+    maker_center_audit: dict[str, Any] | None = None,
 ) -> tuple[Intent, ...]:
     """Compute market-facing intentions, not guaranteed executions.
 
@@ -354,8 +356,22 @@ def background_intents(
         or momentum_anchor_policy not in ("genesis-open-v1", "prior-traded-close-v1")
     ):
         raise ValueError("invalid background window, mark, or public sentiment")
+    if ((maker_center_reference is None) != (maker_center_audit is None)
+            or maker_center_reference is not None and (
+                type(maker_center_reference) is not int or maker_center_reference <= 0
+                or trader.role != "maker" or not 313 <= window <= 840
+                or maker_policy != "inventory-v1" or account is None
+                or maker_quote_anchor_policy != "reference-on-untraded-v1")):
+        raise ValueError("maker-center research input requires exact post-effect maker scope")
     if trader.symbol != spec.instrument_id or snapshot.instrument_id != trader.symbol:
         raise ValueError("mismatched background instrument")
+    if maker_center_audit is not None:
+        assert account is not None and maker_center_reference is not None
+        maker_center_audit.update({"participant_id": trader.participant_id, "symbol": trader.symbol,
+            "logical_tick": window, "true_reference_input": mark,
+            "shadow_reference_input": maker_center_reference, "sentiment_bps": sentiment_bps,
+            "fee_bps": fee_bps, "snapshot": asdict(snapshot),
+            "account": asdict(account), "trader": asdict(trader), "terms": None})
     if snapshot.trading_halted:
         return ()
     rng = SeededRandomStreams(seed).stream(f"background-intent:{trader.participant_id}:{window}")
@@ -375,7 +391,12 @@ def background_intents(
             reference if maker_quote_anchor_policy == "reference-on-untraded-v1"
             and snapshot.last_trade_tick is None else last
         )
-        midpoint = (3 * reference + maker_last) // 4 + shading
+        # Only this coefficient term is changed in the opt-in diagnostic.
+        center_ref = reference if maker_center_reference is None else _price(spec, maker_center_reference)
+        midpoint = (3 * center_ref + maker_last) // 4 + shading
+        if maker_center_audit is not None:
+            maker_center_audit["terms"] = {"reference": reference, "center_reference": center_ref,
+                "maker_last": maker_last, "spread": spread, "shading": shading, "midpoint": midpoint}
         if maker_policy == "inventory-v1":
             if account is None:
                 raise ValueError("inventory-aware maker requires own account")
@@ -542,6 +563,16 @@ def _order_id(trader: BackgroundTrader, window: int, slot: str) -> str:
     return f"world:{trader.participant_id}:{window}:{slot}"
 
 
+def validate_maker_center_scope(window: int, references: Mapping[str, int] | None,
+                                symbols: set[str], audit: list[dict[str, Any]] | None) -> None:
+    if ((references is None) != (audit is None)
+            or references is not None and (
+                type(window) is not int or not 313 <= window <= 840 or set(references) != symbols
+                or any(type(v) is not int or v <= 0 for v in references.values())
+                or audit != [])):
+        raise ValueError("invalid post-effect maker-center map/coverage/audit")
+
+
 def execute_background_window(
     manager: RunManager, run_id: str, roster: Sequence[BackgroundTrader],
     principals: Mapping[str, ParticipantPrincipal],
@@ -558,6 +589,8 @@ def execute_background_window(
     formal_tick_offset: int = 120,
     windows_per_day: int = 24,
     actor_refresh_policy: str = "seeded-phase-permutation-v1",
+    maker_center_references: Mapping[str, int] | None = None,
+    maker_center_audit: list[dict[str, Any]] | None = None,
 ) -> BackgroundWindowResult:
     """Cancel existing previous-window orders and submit this window's intent.
 
@@ -618,6 +651,7 @@ def execute_background_window(
         or any(p.run_id != run_id or p.participant_id != pid for pid, p in principals.items())
     ):
         raise ValueError("market inputs do not match registered background population")
+    validate_maker_center_scope(window, maker_center_references, set(specs), maker_center_audit)
     submitted = accepted = cancelled = cancelled_accepted = rejected = fills = 0
     # A bounded background-only transaction never encloses entrant code or
     # wall-clock waiting. If a group fails the entire trial must be abandoned;
@@ -696,6 +730,7 @@ def execute_background_window(
                 for trader in group:
                     principal = principals[trader.participant_id]
                     snapshot = run.snapshot(trader.symbol)
+                    audit_row: dict[str, Any] | None = ({} if phase and maker_center_references is not None else None)
                     intents = background_intents(
                         trader, specs[trader.symbol], snapshot,
                         references[trader.symbol], seed, window,
@@ -711,7 +746,13 @@ def execute_background_window(
                         momentum_anchor_policy=momentum_anchor_policy,
                         momentum_anchor=(momentum_anchors[trader.symbol]
                                          if momentum_anchor_policy == "prior-traded-close-v1" else None),
+                        maker_center_reference=(maker_center_references[trader.symbol]
+                            if phase and maker_center_references is not None else None),
+                        maker_center_audit=audit_row,
                     )
+                    if audit_row is not None:
+                        audit_row["intents"] = [asdict(i) for i in intents]
+                        audit_row["submissions"] = []
                     role_sized = not phase and role_sizing_policy == "role-notional-sizing-v1"
                     original_quantity = intents[0].quantity if intents else 0
                     if role_sized:
@@ -740,10 +781,16 @@ def execute_background_window(
                             principal, order_id, order_id, trader.symbol,
                             intent.side, intent.price_ticks, intent.quantity,
                         )
+                        if audit_row is not None:
+                            audit_row["submissions"].append({"order_id": order_id,
+                                "intent": asdict(intent), "accepted": receipt.accepted})
                         submitted += 1
                         accepted += int(receipt.accepted)
                         rejected += int(not receipt.accepted)
                         fills += len(receipt.trades)
+                    if audit_row is not None:
+                        assert maker_center_audit is not None
+                        maker_center_audit.append(audit_row)
     return BackgroundWindowResult(
         submitted, accepted, cancelled, cancelled_accepted, rejected, fills,
     )

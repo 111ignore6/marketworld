@@ -61,6 +61,8 @@ class PublicKnownHoldFormalEngineV1(BoundFormalEngine):
         context, adapter, roster = prepared.fee, prepared.economy, prepared.roster
         arm = prepared.arm
         pair = arm.pair
+        if pair.maker_center_plan_sha256 != self._maker_center_plan_sha256():
+            raise ValueError("known hold formal engine/diagnostic identity differs")
         if (type(context) is not PreparedFeeExecution
                 or (arm.has_physical and (type(adapter) is not NominalPhysicalAdapterV1
                                           or adapter.core_sha256 != arm.commitment))
@@ -162,6 +164,9 @@ class PublicKnownHoldFormalEngineV1(BoundFormalEngine):
         self._null_control_boundary: KnownNullControlBoundary | None = None
         self._entrant_initial_cash = declared[ENTRANT].cash_minor
         self._last_cut = self._cut()
+
+    def _maker_center_plan_sha256(self) -> str | None:
+        return None
 
     @property
     def is_control(self) -> bool:

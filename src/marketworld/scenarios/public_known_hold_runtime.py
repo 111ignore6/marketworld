@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
@@ -34,6 +34,10 @@ from marketworld.scenarios.public_known_hold_pair import (
     KNOWN_BASELINE_LEDGER_SHA256, KNOWN_SEED, PreparedPublicKnownHoldGenesisV1,
 )
 from marketworld.scenarios.public_known_hold_formal import PublicKnownHoldFormalEngineV1
+from marketworld.scenarios.public_known_maker_center_ablation import (
+    ARM_VERSION as MAKER_CENTER_VERSION, MakerCenterHoldFormalEngine, VerifiedMakerCenterPlan,
+    verify_maker_center_plan,
+)
 from marketworld.scenarios.windows import ENTRANT
 from marketworld.storage.fee_execution_init import initialize_fee_execution_v2
 from marketworld.storage.hybrid_recovery import _HybridReadStore
@@ -51,9 +55,13 @@ def _sha(path: Path) -> str:
     return result.hexdigest()
 
 
-def _run_arm(root: Path, prepared: PreparedPublicKnownHoldGenesisV1) -> dict[str, Any]:
+def _run_arm(root: Path, prepared: PreparedPublicKnownHoldGenesisV1,
+             maker_center_plan: VerifiedMakerCenterPlan | None = None) -> dict[str, Any]:
     _require(type(prepared) is PreparedPublicKnownHoldGenesisV1
-             and prepared.arm.pair.config.seed == KNOWN_SEED,
+             and prepared.arm.pair.config.seed == KNOWN_SEED
+             and ((maker_center_plan is None and prepared.arm.pair.maker_center_plan_sha256 is None)
+                  or (type(maker_center_plan) is VerifiedMakerCenterPlan and prepared.arm.kind == "H"
+                      and prepared.arm.pair.maker_center_plan_sha256 == maker_center_plan.expected_sha256)),
              "actual exact prepared public-known hold arm required")
     started = time.perf_counter()
     budget = TrialBudget(wall_seconds=HOST_WALL_BUDGET_SECONDS)
@@ -72,7 +80,10 @@ def _run_arm(root: Path, prepared: PreparedPublicKnownHoldGenesisV1) -> dict[str
              "private-known-background-windows.jsonl", "private-known-prior-close-maps.jsonl",
              "private-known-hold-decisions.jsonl", "private-known-own-fee-pages.jsonl",
              "private-known-frame-cuts.jsonl")
+    diagnostic_names = ("private-known-maker-center-plan.json", "private-known-maker-center-windows.jsonl") if maker_center_plan is not None else ()
     try:
+        if maker_center_plan is not None:
+            _write(root / diagnostic_names[0], maker_center_plan.raw)
         for name, raw in (
             ("public-known-pair.json", arm.pair.raw),
             ("public-known-arm.json", canonical(arm.record())),
@@ -112,8 +123,12 @@ def _run_arm(root: Path, prepared: PreparedPublicKnownHoldGenesisV1) -> dict[str
             )
             _write_record(root / "history-bars.json", bars)
             _write_record(root / "private-bound-history-report.json", history_report)
-            engine = PublicKnownHoldFormalEngineV1(manager, prepared, actors, entrant, sentiment,
-                history_report, physical_path, check_budget=check_budget)
+            if maker_center_plan is None:
+                engine = PublicKnownHoldFormalEngineV1(manager, prepared, actors, entrant, sentiment,
+                    history_report, physical_path, check_budget=check_budget)
+            else:
+                engine = MakerCenterHoldFormalEngine(manager, prepared, actors, entrant, sentiment,
+                    history_report, physical_path, check_budget=check_budget, plan=maker_center_plan)
             phase = "actual-formal-hold-windows"
             with (
                 (root / names[0]).open("xb") as tape,
@@ -123,11 +138,17 @@ def _run_arm(root: Path, prepared: PreparedPublicKnownHoldGenesisV1) -> dict[str
                 (root / names[4]).open("xb") as decisions,
                 (root / names[5]).open("xb") as pages_file,
                 (root / names[6]).open("xb") as frame_cuts,
+                ((root / diagnostic_names[1]).open("xb") if maker_center_plan is not None else nullcontext()) as maker_file,
             ):
                 for w in range(1, 721):
                     frame = engine.advance_background()
                     _require(frame.market_window == w and digest(frame.public_bytes) == frame.public_sha256,
                              "actual known post-background frame differs")
+                    if maker_file is not None:
+                        _require(frame.maker_center_bytes is not None, "actual diagnostic frame evidence missing")
+                        maker_file.write(cast(bytes, frame.maker_center_bytes) + b"\n")
+                    else:
+                        _require(frame.maker_center_bytes is None, "unexpected diagnostic frame evidence")
                     tape.write(frame.tape_bytes)
                     frames.write(frame.public_bytes + b"\n")
                     frame_cuts.write(canonical({"market_window": w, "cut": asdict(frame.cut),
@@ -248,7 +269,9 @@ def _run_arm(root: Path, prepared: PreparedPublicKnownHoldGenesisV1) -> dict[str
             "actual_db_bytes": db.stat().st_size, "verified_history_state_fingerprint": history.prefix.state_fingerprint,
             "actual_own_fact_sha256": actual_fact_sha, "actual_paid": paid,
             "actual_actor_schedule_sha256": digest(final.actual_actor_schedule_bytes),
-            "artifact_sha256": {name: _sha(root / name) for name in (*names,
+            **({"maker_center_plan_sha256": maker_center_plan.expected_sha256}
+                if maker_center_plan is not None else {}),
+            "artifact_sha256": {name: _sha(root / name) for name in (*names, *diagnostic_names,
                 "public-known-pair.json", "public-known-arm.json", "known-stimulus.json", "source-lock.json",
                 "market-manifest.json", "fee-edition.json", "private-nominal-baseline-ledger.jsonl",
                 "history-bars.json", "private-bound-history-report.json",
@@ -291,6 +314,8 @@ def run_public_known_hold_pair(output: Path, prepared_H: PreparedPublicKnownHold
     """One externally preregistered public-known pair, fixed H0 then H, no reroll."""
     _require(type(prepared_H) is type(prepared_H0) is PreparedPublicKnownHoldGenesisV1
              and prepared_H.arm.kind == "H" and prepared_H0.arm.kind == "H0"
+             and prepared_H.arm.pair.maker_center_plan_sha256 is None
+             and prepared_H0.arm.pair.maker_center_plan_sha256 is None
              and prepared_H.arm.pair.raw == prepared_H0.arm.pair.raw
              and prepared_H.verified_runtime == prepared_H0.verified_runtime
              and prepared_H.fee.manifest_bytes == prepared_H0.fee.manifest_bytes
@@ -328,6 +353,34 @@ def run_public_known_hold_pair(output: Path, prepared_H: PreparedPublicKnownHold
         try:
             _write_record(root / "private-known-pair-failure.json", {"version": VERSION,
                 "pair_sha256": prepared_H.arm.pair.expected_sha256, "phase": phase,
+                "exception_type": type(exc).__name__, "ranking_eligible": False})
+        except OSError:
+            pass
+        raise
+
+def run_public_known_maker_center_ablation(output: Path, prepared_H: PreparedPublicKnownHoldGenesisV1,
+                                          plan_bytes: bytes, expected_plan_sha256: str) -> dict[str, Any]:
+    """One H-only, externally precommitted diagnostic; no default/rank or H0 replay."""
+    plan = verify_maker_center_plan(prepared_H, plan_bytes, expected_plan_sha256)
+    root = output.absolute()
+    root.mkdir(mode=0o700)
+    attempt = {"version": MAKER_CENTER_VERSION, "pair_sha256": prepared_H.arm.pair.expected_sha256,
+        "arm_kind": "H", "arm_commitment": prepared_H.arm.commitment,
+        "maker_center_plan_sha256": plan.expected_sha256, "no_H0_actual_rerun": True,
+        "no_reroll": True, "HTTP_session": False, "ranking_eligible": False}
+    _write_record(root / "public-known-maker-center-attempt.json", attempt)
+    try:
+        result = _run_arm(root / "H", prepared_H, plan)
+        evidence = {"version": MAKER_CENTER_VERSION, "attempt": attempt,
+            "actual_arm_engine_evidence": result, "external_independent_causal_verification": "pending",
+            "HTTP_session": False, "terminal_HTTP_ACK": None, "LLM_participant": False,
+            "ranking_eligible": False, "score_eligible": False, "full_hour_completed": False}
+        _publish_record(root / "private-known-maker-center-engine-evidence.json", evidence)
+        return evidence
+    except BaseException as exc:
+        try:
+            _write_record(root / "private-known-maker-center-failure.json", {
+                "version": MAKER_CENTER_VERSION, "attempt": attempt,
                 "exception_type": type(exc).__name__, "ranking_eligible": False})
         except OSError:
             pass

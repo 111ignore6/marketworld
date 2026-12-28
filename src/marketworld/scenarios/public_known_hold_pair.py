@@ -63,10 +63,12 @@ def _authored(raw: bytes) -> ExamStimulusPlan:
 
 
 def build_public_known_hold_pair_bytes(stimulus_bytes: bytes, *, expected_source_lock_sha256: str,
-                                       expected_artifacts: ExpectedRuntimeArtifactsV1) -> bytes:
+                                       expected_artifacts: ExpectedRuntimeArtifactsV1,
+                                       maker_center_plan_sha256: str | None = None) -> bytes:
     """Ex ante one fixed known seed; no seed generation or selecting outcomes."""
     plan = _authored(stimulus_bytes)
-    _require(_hash(expected_source_lock_sha256) and type(expected_artifacts) is ExpectedRuntimeArtifactsV1,
+    _require(_hash(expected_source_lock_sha256) and type(expected_artifacts) is ExpectedRuntimeArtifactsV1
+             and (maker_center_plan_sha256 is None or _hash(maker_center_plan_sha256)),
              "externally frozen actual pair runtime artifact identity required")
     command = plan.physical_command
     assert command is not None
@@ -79,6 +81,9 @@ def build_public_known_hold_pair_bytes(stimulus_bytes: bytes, *, expected_source
         "known_baseline_ledger_sha256": KNOWN_BASELINE_LEDGER_SHA256,
         "qualified_engine_policy_sha256": digest(canonical(fixed_policy_record())),
         "declarations": {
+            **({"maker_center_plan_sha256": maker_center_plan_sha256,
+                "actual_execution_scope": "H-maker-center-only-no-H0-rerun"}
+                if maker_center_plan_sha256 is not None else {}),
             "paired_arms": ["H", "H0"], "explicit_empty_decisions_each": 180,
             "H_physical_command_sha256": physical_shock_sha256(command),
             "H0_physical_command": None, "H0_fact_grant": None, "H0_physical_public_announcement": False,
@@ -114,11 +119,13 @@ class PublicKnownHoldPairV1:
     stimulus_bytes: bytes
     expected_source_lock_sha256: str
     expected_artifacts: ExpectedRuntimeArtifactsV1
+    maker_center_plan_sha256: str | None = None
 
     def __post_init__(self) -> None:
         _require(digest(self.raw) == self.expected_sha256 and self.raw == build_public_known_hold_pair_bytes(
             self.stimulus_bytes, expected_source_lock_sha256=self.expected_source_lock_sha256,
             expected_artifacts=self.expected_artifacts,
+            maker_center_plan_sha256=self.maker_center_plan_sha256,
         ), "actual externally frozen public-known pair differs")
 
     @property
@@ -280,7 +287,8 @@ def prepare_known_hold_pair_genesis(
     edition_bytes: bytes, edition_sha256: str,
 ) -> PreparedPublicKnownHoldGenesisV1:
     """Externally frozen source and arm-specific committed actual genesis, no DB."""
-    _require(type(pair) is PublicKnownHoldPairV1 and _hash(manifest_sha256) and _hash(edition_sha256)
+    _require(type(pair) is PublicKnownHoldPairV1 and (pair.maker_center_plan_sha256 is None or kind == "H")
+             and _hash(manifest_sha256) and _hash(edition_sha256)
              and digest(manifest_bytes) == manifest_sha256 and digest(edition_bytes) == edition_sha256,
              "external exact known hold arm fee manifest/edition differs")
     verified = verify_runtime_source_lock_v1(source_lock_bytes, pair.expected_source_lock_sha256,
