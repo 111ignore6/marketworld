@@ -1,0 +1,84 @@
+# MarketWorld research product session (not formal admission)
+
+This is the first versioned research integration of the actual standard V2 20-company / 100-background market with continuous 120-day traded history and 180 participant decisions, real V14 matching, original public/entrant terminal and a scoped external HTTP participant. It does not replace existing free simulator, CLI, web terminal, operator control, or paced-intraday paths. The old exact PR38/39/41 pilots are preserved as narrower evidence and PR42 red comparison remains intact. This research session has no official rank or score, no true confidential future facts, and no full-hour timing qualification.
+
+## Start (Windows 10/11 x64)
+From a checkout of this research branch with Python 3.12:
+\`\`\`powershell
+python -m pip install .
+marketworld-product-session .\my-new-research-run --mode simulator
+\`\`\`
+The output directory must not exist. The trusted operator console prints an ephemeral loopback URL and **two different bearer tokens**. The server does not execute entrant code. Give only the URL and entrant token to the entrant (separate local shell or separately secured tunnel/host); keep operator token and the output directory private. Do not run tokenless trusted control services on an untrusted participant's accessible network. Local loopback transport with bounded connections/header/body deadlines is not a hostile same-user process sandbox; for actual adversarial competition deploy external participants under separate OS identity or network/host isolation and restrict filesystem/evidence access.
+
+In a second PowerShell window:
+\`\`\`powershell
+$env:MW_PRODUCT_ENTRANT_TOKEN = "<entrant token only>"
+$base = "http://127.0.0.1:PORT"
+marketworld-product-client $base contract
+marketworld-product-client $base ready
+marketworld-product-client $base status
+marketworld-product-client $base window --summary
+\`\`\`
+Or open the existing participant terminal at \`http://127.0.0.1:PORT/participant\` and paste the entrant token only. The terminal and old endpoints remain available; new machine-readable fields are in the HTTP contract. The prompt/config for an external agent should contain only the entrant-scoped URL, token through its environment, and this protocol. No host source, work directory, operator artifacts or model-specific harness required. \`GET /public\` returns the already-delivered public world, issuer identity and quotes only.
+
+The server gives an exact decision round, logical tick and observation market_revision. When \`window\` returns204, poll \`status\` and retry after a short interval. Query \`status\` for true remaining decision milliseconds. Use full \`window\` for historical reference + traded history and all first/next fields. \`--summary\` is a client-side view of actual issuer↔industry and quotes, news, own available resources, reservations/open orders, own action receipts and actual durable fills, not a prediction. Best bid/ask pair is [price in integer ticks, first FIFO order remaining quantity], not aggregate depth. Last-trade tick null denotes initial mark rather than actual execution. No hidden future observations.
+
+Submit exactly one typed decision batch per round. Explicit hold is an empty actions array:
+\`\`\`powershell
+marketworld-product-client $base decision --json '{"protocol":"marketworld-economic-window-v1","round":1,"observed_revision":123,"actions":[]}'
+\`\`\`
+Replace illustrative round/revision with current observed values. Submit/cancel examples as action objects in the decision array:
+\`\`\`json
+{"kind":"submit","order_id":"order-1","instrument_id":"F01","side":"buy","price_ticks":1362,"quantity":5}
+{"kind":"cancel","order_id":"order-1"}
+\`\`\`
+A 202 \`received\` is **transport acceptance, not trade execution**. Original market matching validates funds, order ownership, quantity/reservations and executes the action; the next observation carries own sanitized actual receipts, remaining quantity when known, and cursor-based own durable fills including passive fills. Explicit hold differs from missing/deadline response. Invalid typed payload returns400 before enqueue, stale/future/revised accepted payload409, identical last accepted retry202 already_received and no duplicate action; timed-out session fails unscored. Do not silently reprice or send actions under a stale revision. No order field permits choosing another participant. Final terminal delivery is gated on independent retained matching/ledger/tape and causal information journal reconstruction; call \`terminal\` then \`ack --rounds 180\` within the negotiated five-second terminal ACK interval. A missing ACK is not success. The operator's \`participant-result.json\` is recipient-only mark/own receipts/fills/orders, not a liquidation or official rank. Do not share the whole output directory.
+
+Minimal stdlib Python entrant (external process, this deliberately holds):
+\`\`\`python
+from marketworld.scenarios.product_client import call
+import os,time
+url = "http://127.0.0.1:PORT"
+token = os.environ["MW_PRODUCT_ENTRANT_TOKEN"]
+assert call(url,"/ready",token,ready=True)[0] == 200
+while True:
+    code,w = call(url,"/window",token)
+    if code == 204:
+        time.sleep(.05); continue
+    if code != 200:
+        raise RuntimeError(code)
+    if w.get("terminal") == "completed":
+        assert call(url,"/terminal",token)[0] == 200
+        assert call(url,"/terminal-ack?completed_rounds="+str(w["completed_rounds"]),
+                    token,post=True)[0] == 200
+        break
+    decision = {"protocol":w["protocol"],"round":w["round"],
+                "observed_revision":w["observation"]["market_revision"],"actions":[]}
+    assert call(url,"/decision",token,decision)[0] == 202
+\`\`\`
+The reference helper is pure stdlib; an agent may use any HTTP library/language against the machine-readable \`contract\`, not the host Python package. No backend subprocess launch of arbitrary entrant code. The provided product test invokes a frozen reference policy **in the separate test client process only**, not in the server. This is not OS security isolation evidence.
+
+## Trusted simulator/operator
+Simulator permits deliberate scoped information interventions while a live decision is active, with no price-setting API. Human or agent operator sees public observations at \`public\`, exact boundary at \`operator-state\`. In a separate trusted shell:
+\`\`\`powershell
+$env:MW_PRODUCT_OPERATOR_TOKEN = "<operator token only>"
+marketworld-product-client $base operator-state
+\`\`\`
+Schedule one future-round typed immutable event. Quote revision/tick/round exactly from the current boundary; operator has a separate credential and cannot inspect own-account/participant endpoint. Example:
+\`\`\`json
+{"event_id":"director-first","kind":"rumor","audience":"entrant:entrant","industry":"materials","release_round":5,"expected_round":2,"expected_tick":122,"expected_revision":23456,"headline":"Unconfirmed distributor warning.","signal_bps":5000}
+\`\`\`
+Use \`marketworld-product-client $base event --file .\event.json\` (client reads local JSON; path never sent to server). Public audience influences background sentiment only after actual release; targeted private packet arrives only in recipient's scoped request. Truth kind accepts symbol instead of headline/signal and references already released observable reference mark, not a secret future fact; correction accepts corrects_event_id only, same audience/industry, after target released, no retroactive deletes. Reactor trading may lose money or do nothing, no guaranteed market response. Do not mistake issuer industry for causality or a guaranteed recommendation. The regular free simulator remains available through legacy controls and PR41 manual CLI; this standard six-window product simulator supports explicit per-decision 1..120s budget via \`--decision-seconds\` (default30) and \`--wall INTEGER\` overall budget, both chosen before launch, no mid-window extension. Existing paced-intraday/raw-clock tests are retained, not conflated with this fast-forward research session.
+
+With \`--physical\`, exactly one trusted physical intervention can be submitted after the actual D5 completed boundary, via \`operator-state\` and \`physical --file .\command.json\`. It requires a matching live request and typed command; actual accepted physical ledger and unchanged before/after exchange state are independently verified. Physical and rehearsal use exact30s decision budget. Physical factual selective grant integration is separate pending its own proven branch; don't claim true early factual packet from this version. Do not reveal physical operator request/nonce/private provenance to an entrant.
+
+## Benchmark rehearsal
+\`\`\`powershell
+marketworld-product-session .\rehearsal --mode benchmark-rehearsal
+\`\`\`
+This is an unranked protocol rehearsal, fixed known engineering seed and standard profile, no live operator events or physical intervention. It preserves the same entrant API and observable world, but rejects intervention requests403. Actual competition needs immutable preregistered edition/scenario/seed commitments, independent actor isolation and comparable timing, independently verified scoring/cohort eligibility. The separate registry is a read-only public research board, not yet competition admission. User retains the free simulator functionality; no simplification/removal of legacy modes. Public branch code preserves source ancestry of both parent research branches.
+
+## Validation limits and inspiration
+Borrowed concepts (no copied implementation): [PettingZoo AEC](https://github.com/Farama-Foundation/PettingZoo), [OpenSpiel](https://github.com/google-deepmind/open_spiel), [Inspect AI external agent bridge](https://github.com/UKGovernmentBEIS/inspect_ai): explicit observation/action interface, separate trusted host and external agent, terminal lifecycle and action conformance. This remains MarketWorld's original matching and storage architecture. Actual qualification is known-seed engineering evidence, no formal rank, protected future seed trial, LLM skill separation or real-hour performance claim.
+
+The real product integration probe uses separate operator and entrant HTTP processes, 180 actual decisions and exact durable matching, independently verified chain/ledger/tape. It includes physical comparator, public rumor against no-edit benchmark rehearsal, and malformed/stale/duplicate decisions, actual correction, terminal handoff. Cross-run comparison excludes only raw hash chain identity (registration token hashes differ naturally); semantic ordered action/trade tape, independently verified individual chains, public projection and other comparator facts must match. No lowering of actual decision deadlines. Full native qualification must be distinguished from source-only evidence.

@@ -1,0 +1,87 @@
+"""Research adapter protocol conformance at the actual loopback entry point."""
+
+import socket
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from marketworld.scenarios.product_client import call
+from marketworld.scenarios.product_research import ProductBridge
+
+
+def sock(url):
+    port = urlsplit(url).port
+    return socket.create_connection(("127.0.0.1", port), timeout=2)
+
+
+def test_product_contract_roles_and_framing(tmp_path: Path):
+    with ProductBridge(tmp_path / "trial", "benchmark-rehearsal") as bridge:
+        url = bridge.url
+        code, contract = call(url, "/contract")
+        assert code == 200 and contract["ranking_eligible"] is False
+        assert "$defs" in contract["decision_schema"]
+        assert call(url, "/window", bridge.operator_token)[0] == 401
+        assert call(url, "/operator/state", bridge.token)[0] == 401
+        assert call(url, "/operator/events", bridge.operator_token, {"bad": True})[0] == 403
+        assert call(url, "/terminal", bridge.token)[0] == 409
+        assert call(url, "/operator/events", bridge.operator_token, {"x": "a" * 5000})[0] == 413
+        with sock(url) as s:
+            s.sendall(
+                (
+                    "GET /status HTTP/1.1\r\nHost: localhost\r\n"
+                    f"Authorization: Bearer {bridge.token}\r\n"
+                    f"Authorization: Bearer {bridge.operator_token}\r\n\r\n"
+                ).encode()
+            )
+            assert b" 400 " in s.recv(1024)
+        assert call(url, "/status", bridge.token)[0] == 200
+
+
+def test_product_preheader_deadline_and_recovery(tmp_path: Path):
+    with ProductBridge(tmp_path / "trial", "simulator") as bridge:
+        start = time.monotonic()
+        with sock(bridge.url) as s:
+            s.sendall(b"GET /contract HTTP/1.1\r\nHost: localhost\r\nX-Slow: ")
+            closed = False
+            while time.monotonic() - start < 7.5:
+                time.sleep(0.4)
+                try:
+                    s.sendall(b"x")
+                    s.settimeout(0.02)
+                    if s.recv(1) == b"":
+                        closed = True
+                        break
+                except TimeoutError:
+                    continue
+                except OSError:
+                    closed = True
+                    break
+            assert closed and time.monotonic() - start >= 5.5
+        assert call(bridge.url, "/contract")[0] == 200
+
+
+def test_product_preheader_idle_and_connection_cap(tmp_path: Path):
+    with ProductBridge(tmp_path / "trial", "simulator") as bridge:
+        with sock(bridge.url) as s:
+            s.sendall(b"GET /contract")
+            s.settimeout(3)
+            assert s.recv(1) == b""
+        sockets = []
+        try:
+            for _ in range(24):
+                s = sock(bridge.url)
+                s.sendall(b"GET /contract")
+                sockets.append(s)
+            with sock(bridge.url) as extra:
+                extra.settimeout(1.5)
+                try:
+                    extra.sendall(b"GET /contract HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                    response = extra.recv(1024)
+                    assert response == b""
+                except ConnectionResetError:
+                    pass
+        finally:
+            for s in sockets:
+                s.close()
+        time.sleep(0.05)
+        assert call(bridge.url, "/contract")[0] == 200

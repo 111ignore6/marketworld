@@ -24,6 +24,8 @@ marketworld-observatory = "marketworld.benchmarks.observatory_report:main"
 marketworld-resource-growth = "marketworld.benchmarks.resource_growth:main"
 marketworld-request-observations = "marketworld.benchmarks.request_observations:main"
 marketworld-control = "marketworld.control.cli:main"
+marketworld-product-session = "marketworld.scenarios.run_product_research:main"
+marketworld-product-client = "marketworld.scenarios.product_client:main"
 marketworld-doctor = "marketworld.doctor:main"
 
 [project.optional-dependencies]

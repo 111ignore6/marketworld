@@ -1,0 +1,83 @@
+name: Windows full product research integration
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/product-integration-v1"]
+permissions:
+  contents: read
+jobs:
+  market:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [physical, public, rehearsal]
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exact source and dependencies
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong checkout' }
+          if ((git rev-parse HEAD^1) -ne 'd223b21fdd778e4a7dc22da7762f5aa87a92a708') { throw 'Wrong physical parent' }
+          if ((git rev-parse HEAD^2) -ne '0e2215f65a596ce6aa812deeca306de55c6354da') { throw 'Wrong participant parent' }
+          python -m pip install ".[dev,storage-next]"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+          python -c 'import platform,struct; assert platform.system()=="Windows" and platform.machine().lower() in ("amd64","x86_64") and struct.calcsize("P")==8'
+          if ($LASTEXITCODE) { throw 'Not native Windows x64' }
+      - name: Focused legacy profile and new transport regressions
+        if: matrix.arm == 'physical'
+        shell: pwsh
+        run: |
+          python -m pytest -q tests/test_product_research.py tests/test_live_physical_operator.py tests/test_physical_exchange_profile.py tests/test_native_paced_research_contract.py tests/test_unified_paced_research_contract.py tests/test_intraday_research_scoring.py tests/test_unified_intraday_snapshot.py
+          if ($LASTEXITCODE) { throw 'Regression failed' }
+      - name: Actual external HTTP standard full trial
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          python tools/product_integration_probe.py --arm "${{ matrix.arm }}" --output (Join-Path $env:RUNNER_TEMP "${{ matrix.arm }}")
+          if ($LASTEXITCODE) { throw 'Product probe failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-${{ matrix.arm }}
+          path: |
+            ${{ runner.temp }}/${{ matrix.arm }}/summary.json
+            ${{ runner.temp }}/${{ matrix.arm }}/entrant.json
+            ${{ runner.temp }}/${{ matrix.arm }}/operator.json
+            ${{ runner.temp }}/${{ matrix.arm }}/market/private-product-journal.jsonl
+            ${{ runner.temp }}/${{ matrix.arm }}/market/public-window-evidence.jsonl
+            ${{ runner.temp }}/${{ matrix.arm }}/market/participant-result.json
+            ${{ runner.temp }}/${{ matrix.arm }}/market/failure.json
+          if-no-files-found: error
+  compare:
+    runs-on: windows-latest
+    needs: market
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .
+      - uses: actions/download-artifact@v4
+        with:
+          name: product-physical
+          path: proofs/physical
+      - uses: actions/download-artifact@v4
+        with:
+          name: product-public
+          path: proofs/public
+      - uses: actions/download-artifact@v4
+        with:
+          name: product-rehearsal
+          path: proofs/rehearsal
+      - run: python tools/product_integration_aggregate.py proofs --source "${{ github.sha }}" --output proof.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: product-aggregate
+          path: proof.json
