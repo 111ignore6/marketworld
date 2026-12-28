@@ -63,6 +63,17 @@ class Tests(unittest.TestCase):
             if mode=="early":
                 for r in q["H_rows"][:24]:r["reference_ticks"][0][1]+=1
             with self.subTest(mode=mode),self.assertRaises(ValueError):load(q)
+    def test_exact_single_arm_manifest_and_fee_edition_link(self):
+        p={"arm":{"arm_commitment":"a"*64,"manifest_sha256":"b"*64,"fee_edition_sha256":"c"*64}}
+        rec={"arm_kind":"H","arm_commitment":"a"*64,"manifest_sha256":"b"*64,"fee_edition_sha256":"c"*64}
+        # Single-arm precommit has no arms key. The earlier copied function
+        # raised KeyError at exactly this point on actual well-formed input.
+        self.assertNotIn("arms",p)
+        v._single_arm_linkage(rec,p,"a"*64)
+        for k,x in (("arm_kind","H0"),("arm_commitment","0"*64),("manifest_sha256","1"*64),("fee_edition_sha256","2"*64)):
+            with self.subTest(field=k),self.assertRaises(ValueError):
+                v._single_arm_linkage({**rec,k:x},p,"a"*64)
+        with self.assertRaises(ValueError):v._single_arm_linkage(rec,p,"3"*64)
     def fixture(self,mutate=None):
         actor=Trader();zero=Trader(participant_id="zero")
         q=Snap();halt=Snap(trading_halted=True);account=Account();zero_ac=Account(account_id="zero")
