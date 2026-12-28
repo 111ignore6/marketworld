@@ -20,7 +20,11 @@ from fastapi.routing import APIRoute
 from marketworld.evaluation.intraday_bound_quote_risk_v2 import risk_execution_identity
 from marketworld.participants.bound_fee_live_projection import RESERVE_RULE
 from marketworld.runs.checkpoint import config_fingerprint
-from marketworld.scenarios.bound_policy_core import PreparedPolicyGenesis, canonical, digest
+from marketworld.scenarios.bound_policy_core import (
+    PRETERMINAL_READINESS_WAIT_SECONDS, TERMINAL_ACK_BUDGET_SECONDS,
+    PreparedPolicyGenesis, canonical, digest,
+)
+from marketworld.scenarios.http_decider import TERMINAL_ACK_TIMEOUT_SECONDS
 from marketworld.scenarios.economic_trial import EconomicDecision
 from marketworld.scenarios.paced_bound_fee_product import (
     BoundFeePacedSessionBridge, VERSION as FEE_WIRE_VERSION, bound_fee_transport_identity,
@@ -32,6 +36,10 @@ CONTRACT_CORE_VERSION = "marketworld-bound-admission-public-contract-core-v1"
 RECEIPT_VERSION = "marketworld-admission-payload-v1"
 HEADER_ADMISSION = "X-MarketWorld-Admission"
 HEADER_CONTRACT_CORE = "X-MarketWorld-Contract-Core"
+OPERATOR_PHASES = (
+    "initializing", "history", "waiting_ready", "formal_windows", "sealing",
+    "independent_engine_replay", "independent_paid_risk_replay", "terminal_ready", "completed",
+)
 RECEIPT_FIELDS = frozenset({
     "admission_receipt_version", "admission_commitment", "public_contract_core_sha256",
     "admission_payload_sha256", "admission_receipt_sha256",
@@ -102,6 +110,9 @@ def derive_bound_admission_records(
         "fee_execution_binding": binding.record(),
         "market_windows": 720, "decisions": 180, "decision_stride": 4,
         "actual_decision_budget_seconds": 2,
+        "preterminal_readiness_wait_seconds": PRETERMINAL_READINESS_WAIT_SECONDS,
+        "terminal_ack_budget_seconds": TERMINAL_ACK_BUDGET_SECONDS,
+        "preterminal_status_route": "/status",
         "nominal_market_period_seconds": 5, "nominal_decision_period_seconds": 20,
         "decision_schema": EconomicDecision.model_json_schema(),
         "role_sizing": ROLE_SIZING, "momentum_anchor": MOMENTUM_ANCHOR,
@@ -197,7 +208,11 @@ class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
             expected_risk_execution_sha256=admission.risk_execution_sha256,
         )
         self._admission = verified
+        self._operator_phase = "initializing"
+        self._actual_ready_evidence: dict[str, Any] | None = None
         fee = verified.genesis.fee
+        if TERMINAL_ACK_TIMEOUT_SECONDS != TERMINAL_ACK_BUDGET_SECONDS:
+            raise ValueError("actual inherited terminal ACK budget differs")
         super().__init__(
             root, "economic-network-accounting-v2", verified.genesis.core.expected_core_sha256,
             fee_execution_binding=fee.config.fee_execution_binding, fee_bps=fee.config.fee_bps,
@@ -210,6 +225,33 @@ class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
         return wrap_payload(
             body, self._admission.admission_commitment, self._admission.public_contract_core_sha256,
         )
+
+    def set_operator_phase(self, phase: str) -> None:
+        """Trusted host progress only, monotonic actual phase (not entrant input)."""
+        with self._lock:
+            current = self._operator_phase
+            if phase == "failed":
+                self._operator_phase = "failed"
+            elif (current in OPERATOR_PHASES and phase in OPERATOR_PHASES
+                  and OPERATOR_PHASES.index(phase) == OPERATOR_PHASES.index(current) + 1):
+                self._operator_phase = phase
+            else:
+                raise RuntimeError("invalid bound operator phase transition")
+
+    def _status(self) -> dict[str, Any]:
+        # Parent authenticated /status already holds lock. No additional lock
+        # or new unauthenticated route; exact wrapper digest binds this status.
+        return self.wrap_actual_payload({
+            **super()._status(),
+            "operator_phase": self._operator_phase,
+            "terminal_preparation_failed": self._operator_phase == "failed",
+            "preterminal_readiness_wait_seconds": PRETERMINAL_READINESS_WAIT_SECONDS,
+        })
+
+    def __exit__(self, *args: object) -> None:
+        if args and args[0] is not None:
+            self.set_operator_phase("failed")
+        super().__exit__(*args)
 
     def _app(self) -> FastAPI:
         app = super()._app()
@@ -279,6 +321,9 @@ class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
                 **parent, "public_contract_core": core,
                 "model_family": core["model_family"], "economic_profile": core["economic_profile"],
                 "model_identity_note": "model is legacy family label; economic_profile is exact new model",
+                "preterminal_readiness_wait_seconds": core["preterminal_readiness_wait_seconds"],
+                "terminal_ack_budget_seconds": core["terminal_ack_budget_seconds"],
+                "preterminal_status_route": core["preterminal_status_route"],
                 "public_contract_core_sha256": self._admission.public_contract_core_sha256,
                 "admission_envelope": self._admission.admission_envelope(),
                 "admission_commitment": self._admission.admission_commitment,
@@ -293,7 +338,23 @@ class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
                 or request.headers.get(HEADER_CONTRACT_CORE) != self._admission.public_contract_core_sha256
             ):
                 raise HTTPException(409, "explicit external admission and contract core mismatch")
-            return self.wrap_actual_payload(ready_endpoint(request))
+            response = self.wrap_actual_payload(ready_endpoint(request))
+            record = {
+                "actual_accepted_headers": {
+                    "X-MarketWorld-Bound-Fee": request.headers.get("X-MarketWorld-Bound-Fee"),
+                    "X-MarketWorld-Transport-Commitment": request.headers.get("X-MarketWorld-Transport-Commitment"),
+                    "X-MarketWorld-Terminal-Ack": request.headers.get("X-MarketWorld-Terminal-Ack"),
+                    HEADER_ADMISSION: request.headers.get(HEADER_ADMISSION),
+                    HEADER_CONTRACT_CORE: request.headers.get(HEADER_CONTRACT_CORE),
+                },
+                "actual_ready_response_sha256": digest(canonical(response)),
+                "actual_ready_response": response,
+            }
+            with self._lock:
+                if self._actual_ready_evidence is not None and self._actual_ready_evidence != record:
+                    raise RuntimeError("actual repeated readiness evidence differs")
+                self._actual_ready_evidence = json.loads(canonical(record))
+            return response
 
         @app.get("/window", dependencies=window_route.dependencies)
         def window(request: Request) -> Response:
@@ -327,6 +388,36 @@ class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
 
     def decide_with_timeout(self, request: dict[str, Any], timeout_seconds: float) -> str:
         return super().decide_with_timeout(self.wrap_actual_payload(request), timeout_seconds)
+
+    def actual_ready_evidence(self) -> dict[str, Any]:
+        """Operator-only accepted server readiness record, excluding bearer."""
+        with self._lock:
+            if self._actual_ready_evidence is None:
+                raise RuntimeError("actual accepted readiness evidence missing")
+            return json.loads(canonical(self._actual_ready_evidence))
+
+    def actual_terminal_ack_evidence(self) -> dict[str, Any]:
+        """Parent ACK callback is the actual final-response authentication proof."""
+        with self._lock:
+            terminal = self.terminal_view
+            if terminal is None:
+                raise RuntimeError("actual wrapped terminal missing")
+            expected = digest(canonical({
+                "version": "terminal-receipt-v2", "plan_commitment": self.plan_commitment,
+                "terminal": terminal,
+            }))
+            if self._terminal_acknowledged and (
+                self._completed_rounds != 180 or self._terminal_served_sha256 != expected
+            ):
+                raise RuntimeError("actual parent terminal ACK evidence differs")
+            return {
+                "completed_rounds": self._completed_rounds,
+                "actual_terminal_acknowledged": self._terminal_acknowledged,
+                "terminal_served_sha256": self._terminal_served_sha256,
+                "actual_wrapped_terminal_sha256": digest(canonical(terminal)),
+                "expected_terminal_receipt_sha256": expected,
+                "ack_scope": "authenticated-parent-successful-final-http-response-callback-v1",
+            }
 
     def set_actual_terminal(self, body: dict[str, Any]) -> None:
         if self.terminal_view is not None:

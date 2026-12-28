@@ -38,6 +38,9 @@ from marketworld.storage.v10_init import InitManifest
 VERSION: Final = "marketworld-integrated-admission-v1"
 PROFILE: Final = "nominal-physical-actor-carry-quote-risk-research-v1"
 MAX_CORE_BYTES: Final = 65536
+PRETERMINAL_READINESS_WAIT_SECONDS: Final = 1200
+TERMINAL_ACK_BUDGET_SECONDS: Final = 5
+HOST_WALL_BUDGET_SECONDS: Final = 1200
 
 
 def canonical(value: object) -> bytes:
@@ -75,7 +78,9 @@ def fixed_policy_record() -> dict[str, Any]:
         "clock": {
             "history_days": 120, "history_sessions_per_day": 1, "market_windows": 720,
             "decision_stride": 4, "decisions": 180, "decision_budget_seconds": 2,
-            "max_actions": MAX_ACTIONS,
+            "preterminal_readiness_wait_seconds": PRETERMINAL_READINESS_WAIT_SECONDS,
+            "terminal_ack_budget_seconds": TERMINAL_ACK_BUDGET_SECONDS,
+            "host_wall_budget_seconds": HOST_WALL_BUDGET_SECONDS, "max_actions": MAX_ACTIONS,
             "nominal_market_period_seconds": 5, "nominal_decision_period_seconds": 20,
             "timing": "accelerated-no-real-window-wait", "terminal_logical_tick": 841,
         },

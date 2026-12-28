@@ -34,7 +34,7 @@ from marketworld.scenarios.bound_formal_engine import (
     AppliedDecision, BoundFormalEngine, DurableCut, FormalFinal,
 )
 from marketworld.scenarios.bound_policy_core import (
-    PreparedPolicyGenesis, canonical, digest, prepare_policy_genesis,
+    HOST_WALL_BUDGET_SECONDS, PreparedPolicyGenesis, canonical, digest, prepare_policy_genesis,
 )
 from marketworld.scenarios.bound_public_projection_audit import audit_bound_full_projection_tape
 from marketworld.scenarios.carry_actor_refresh_evidence import verify_carry_actor_refresh_order
@@ -273,6 +273,68 @@ def _private_branch_record(branch: NominalPhysicalBranchV1) -> dict[str, Any]:
     }
 
 
+def _actual_terminal_financials(
+    prepared: PreparedPolicyGenesis, account: dict[str, Any],
+    open_orders: Sequence[dict[str, Any]], actual_mark: dict[str, Any],
+    risk: dict[str, Any], final: FormalFinal,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Actual paid cash/flatness vs marked and explicitly hypothetical risk."""
+    initial = next(p.cash_minor for p in prepared.fee.genesis().participants if p.participant_id == ENTRANT)
+    positions = {p["instrument_id"]: p["quantity"] for p in account["positions"] if p["quantity"]}
+    settled = risk["actual_paid_settlement"]
+    row = risk["rows"][-1]
+    has_reservations = bool(account["reserved_cash_minor"]) or any(
+        p["reserved_quantity"] for p in account["positions"]
+    )
+    _require(initial > 0 and positions == settled["positions"]
+             and account["cash_minor"] == settled["cash_minor"] == row["settled_cash_minor"]
+             and row["tick"] == final.cut.logical_tick - 1
+             and row["revision"] == final.cut.revision
+             and row["old_last_trade_mark_equity_minor"] == actual_mark["equity_minor"]
+             and settled["paid_fees_minor"] == row["paid_fees_minor"]
+             and settled["fee_remainder"] == row["actual_fee_remainder"]
+             and bool(open_orders) == bool(has_reservations),
+             "actual terminal finance/position/order/mark reconciliation differs")
+    holdings_flat = not positions
+    orders_flat = not open_orders
+    fully_flat = holdings_flat and orders_flat
+    cash = account["cash_minor"]
+    cash_change = cash - initial
+    mark = actual_mark["equity_minor"]
+    residual = {
+        p["instrument_id"]: p["residual_unsold_quantity"]
+        for p in row["positions_and_prints"] if p["residual_unsold_quantity"]
+    }
+    executable = row["fully_immediately_executable"]
+    _require(type(executable) is bool and executable == (not residual)
+             and (row["counterfactual_full_equity_minor"] is None) == (not executable)
+             and (row["quote_mark_equity_minor_x2"] is None) == (not row["quote_supported"]),
+             "terminal hypothetical exit/support semantics differ")
+    settlement = {
+        "initial_cash_minor": initial, "settled_cash_minor": cash,
+        "settled_cash_change_minor_not_pnl": cash_change,
+        "positions": positions, "holdings_flat": holdings_flat,
+        "orders_flat": orders_flat, "fully_flat": fully_flat,
+        "forced_liquidation_performed": False,
+        "actual_cash_only_pnl_minor": cash_change if fully_flat else None,
+        "actual_cash_only_return": cash_change / initial if fully_flat else None,
+        "paid_fee_minor": settled["paid_fees_minor"], "fee_remainder": settled["fee_remainder"],
+    }
+    valuation = {
+        "last_trade_mark_equity_minor": mark, "last_trade_mark_pnl_minor": mark - initial,
+        "last_trade_mark_return": (mark - initial) / initial,
+        "quote_mark_equity_minor_x2": row["quote_mark_equity_minor_x2"],
+        "quote_supported": row["quote_supported"],
+        "counterfactual_full_equity_minor": row["counterfactual_full_equity_minor"],
+        "counterfactual_partial_cash_minor_not_bound": row["counterfactual_partial_cash_minor_not_bound"],
+        "fully_immediately_executable": executable,
+        "counterfactual_exit_fee_minor": row["counterfactual_exit_fee_minor"],
+        "residual_unsold_by_instrument": residual,
+        "hypothetical_projection_not_actual": True,
+    }
+    return settlement, valuation
+
+
 def _prepare(inputs: FrozenOperatorInputs) -> PreparedBoundAdmission:
     if type(inputs) is not FrozenOperatorInputs:
         raise ValueError("exact external frozen operator inputs required")
@@ -313,9 +375,12 @@ def run_bound_operator(
     fee = prepared.fee
     run_id = fee.config.run_id
     root = output.absolute()
+    # Windows mkdir mode is not an ACL-based malicious-process sandbox.
+    # This known-engineering trusted host requires externally isolated operator
+    # paths; competitive untrusted participant isolation is a separate gate.
     root.mkdir(mode=0o700)
     db = root / "full.sqlite3"
-    budget = TrialBudget(wall_seconds=1200)
+    budget = TrialBudget(wall_seconds=HOST_WALL_BUDGET_SECONDS)
     phase = "verified-operator-input"
     recovered_ok = False
     evidence: dict[str, Any] = {}
@@ -392,6 +457,7 @@ def run_bound_operator(
                 live_fee = BoundFeeLiveProjection(manager, fee, entrant)
                 sentiment = PublicSentiment(24)
                 phase = "actual-bound-history"
+                bridge.set_operator_phase("history")
                 bars, history_report = execute_fee_bound_continuous_history(
                     manager, fee, ENTRANT, world.history, prepared.roster, actors,
                     sentiment=sentiment, industries=industry, listed_shares=shares,
@@ -411,9 +477,11 @@ def run_bound_operator(
                      for p in world.history], bars,
                 )
                 phase = "actual-authenticated-readiness"
+                bridge.set_operator_phase("waiting_ready")
                 bridge.wait_ready(180)
                 bridge.clock_anchor_ns = time.perf_counter_ns()
                 phase = "actual-formal-windows"
+                bridge.set_operator_phase("formal_windows")
                 with (
                     (root / "public-market-tape.jsonl").open("xb") as quote_file,
                     (root / "private-frozen-public-frames.jsonl").open("xb") as frame_file,
@@ -506,6 +574,14 @@ def run_bound_operator(
                         _require(proof["frozen_request_sha256"] == digest(canonical(expected_request))
                                  and proof["decision_sha256"] == digest(actual.decision_bytes),
                                  "actual bound transport request or decision digest differs")
+                        coverage = bridge.fill_coverage_trace[-1]
+                        expected_coverage = {
+                            **pending["execution_updates"]["snapshot"],
+                            "first_page_served": True, "continuation_pages_served": len(pages) - 1,
+                            "final_cursor": list(pages[-1].next_cursor),
+                        }
+                        _require(canonical(coverage) == canonical(expected_coverage),
+                                 "actual ASGI accepted own fee page coverage differs")
                         prior = [_public_receipt(rr) for rr in actual.receipts]
                         for action in json.loads(actual.decision_bytes)["actions"]:
                             if action["kind"] == "submit":
@@ -544,12 +620,15 @@ def run_bound_operator(
                          and final_obs["market_revision"] == final.cut.revision,
                          "actual final observation differs")
             phase = "seal-actual-bound-database"
+            bridge.set_operator_phase("sealing")
+            _write_record(root / "private-actual-readiness-evidence.json", bridge.actual_ready_evidence())
             check_budget()
             seal_hybrid_hot(db, run_id, through_sequence=final.cut.head_sequence, codec="zstd-19")
             raw_db_bytes = db.stat().st_size
             compact_completed_hybrid(db, run_id, expected_head=final.cut.head_sequence, check_budget=check_budget)
             db_sha = hashlib.sha256(db.read_bytes()).hexdigest()
             phase = "independent-engine-public-projection-replay"
+            bridge.set_operator_phase("independent_engine_replay")
             with closing(_HybridReadStore(db)) as store:
                 _require(store.verify_hash_chain(run_id), "actual sealed bound chain invalid")
                 recovered = RunManager(store).get_run(run_id)
@@ -584,6 +663,7 @@ def run_bound_operator(
                 _require(engine_fee_sha == projection.quote_tape.terminal_replayed_fee_state_sha256,
                          "actual engine and public tape fee-state differ")
             phase = "independent-live-paid-and-quote-risk-replay"
+            bridge.set_operator_phase("independent_paid_risk_replay")
             check_budget()
             paid = _verify_live_fee_pages(db, prepared, tokens[ENTRANT], live_page_groups, final)
             _require(paid["independent_terminal_fee_state_sha256"] == engine_fee_sha,
@@ -607,9 +687,14 @@ def run_bound_operator(
             recovered_ok = True
             _write_record(root / "private-bound-risk-evidence.json", risk)
             _write_record(root / "private-actual-transport-evidence.json", bridge.decision_evidence)
+            _require(len(bridge.fill_coverage_trace) == DECISIONS, "actual ASGI own page coverage incomplete")
+            _write_record(root / "private-actual-fill-coverage-evidence.json", bridge.fill_coverage_trace)
             _write_record(root / "private-bound-projection-audit.json", asdict(projection))
             _write_record(root / "private-actual-live-paid-audit.json", paid)
             phase = "terminal-receipt"
+            settlement, valuation = _actual_terminal_financials(
+                prepared, final_obs["account"], final_orders, asdict(final_mark), risk, final,
+            )
             bridge.set_actual_terminal({
                 **bridge.terminal_transport_fields(),
                 "status": "bound-full-accelerated-independently-replayed",
@@ -617,11 +702,15 @@ def run_bound_operator(
                 "actual_final_tick": final.cut.logical_tick,
                 "actual_account": final_obs["account"],
                 "actual_mark_valuation": asdict(final_mark),
+                "actual_terminal_settlement": settlement,
+                "actual_terminal_valuation": valuation,
                 "final_receipts": prior, "own_orders": final_orders,
                 "ranking_eligible": False, "score_eligible": False,
                 "full_hour_completed": False, "full_logical_session_completed": True,
-                "actual_liquidated": False, "recovery_verified": True,
+                "recovery_verified": True,
             })
+            bridge.set_operator_phase("terminal_ready")
+            _write_record(root / "private-actual-wrapped-terminal.json", bridge.terminal_view)
             evidence = {
                 "version": VERSION, "admission_commitment": admission.admission_commitment,
                 "public_contract_core_sha256": admission.public_contract_core_sha256,
@@ -633,7 +722,10 @@ def run_bound_operator(
                 "actual_db_bytes": db.stat().st_size, "pre_compaction_db_bytes": raw_db_bytes,
                 "actual_action_counts": counts, "verified_history_boundary": history.prefix.state_fingerprint,
                 "verified_actor_schedule": schedule, "verified_bound_projection": asdict(projection),
-                "actual_paid": paid, "risk_policy_sha256": prepared.risk.commitment,
+                "actual_paid": paid, "actual_terminal_settlement": settlement,
+                "actual_terminal_valuation": valuation,
+                "private_storage_scope": "trusted-operator-directory-not-process-isolation",
+                "risk_policy_sha256": prepared.risk.commitment,
                 "risk_execution_sha256": admission.risk_execution_sha256,
                 "risk_coverage": risk["coverage"], "risk_rows_sha256": risk["rows_sha256"],
                 "source_lock_sha256": prepared.verified_runtime.lock_sha256,
@@ -653,10 +745,12 @@ def run_bound_operator(
             except Exception:
                 # Actual independent replay is already complete, but the terminal
                 # receipt could not be verified. Preserve the full private result.
+                evidence["actual_server_terminal_ack"] = bridge.actual_terminal_ack_evidence()
                 retain_terminal_failure(root, evidence)
                 raise
             evidence["terminal_ack"] = ack
             evidence["terminal_receipt_sha256"] = bridge.terminal_served_sha256
+            evidence["actual_server_terminal_ack"] = bridge.actual_terminal_ack_evidence()
             evidence["wall_seconds"] = time.perf_counter() - started
             if not ack:
                 retain_terminal_failure(root, evidence)
@@ -665,8 +759,10 @@ def run_bound_operator(
             # Qualification is not a market-running-only claim. Require genuine
             # positive entrant settlement and terminal receipt; no fabricated fee
             # or fallback second attempt when participant activity is insufficient.
-            _require(paid["positive_paid_receipts"] > 0 and isinstance(bridge.terminal_served_sha256, str),
+            _require(paid["positive_paid_receipts"] > 0 and isinstance(bridge.terminal_served_sha256, str)
+                     and evidence["actual_server_terminal_ack"]["actual_terminal_acknowledged"] is True,
                      "positive actual entrant paid settlement or exact terminal receipt missing")
+            bridge.set_operator_phase("completed")
         phase = "complete-unranked-evidence"
         _write_record(root / "private-full-qualified-research-evidence.json", evidence)
         _publish_record(root / "public-result.json", {
