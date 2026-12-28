@@ -1,7 +1,7 @@
 name: One precommitted PR63 combined accelerated native research session
 on:
   push:
-    branches: [evidence/pr63-full-integrated-precommit-v1]
+    branches: [evidence/pr63-full-integrated-first-actual-v1]
 jobs:
   one-known-engineering:
     runs-on: windows-latest
@@ -17,7 +17,7 @@ jobs:
         shell: pwsh
         run: |
           $hostCommit = "0a5bc93045898eb2b7a54b14d4dcfaac6d046bd7"
-          git archive --format=zip --output="$env:RUNNER_TEMP\pr63-host.zip" $hostCommit
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\pr63-host.zip" $hostCommit
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Expand-Archive -LiteralPath "$env:RUNNER_TEMP\pr63-host.zip" -DestinationPath "$env:RUNNER_TEMP\pr63-host"
           python -m pip install "$env:RUNNER_TEMP\pr63-host"
