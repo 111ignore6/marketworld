@@ -9,7 +9,7 @@ def terminal(cash=100_000_000):
     return {"initial_cash_minor":100_000_000,"settled_cash_minor":cash,
         "positions":[],"open_order_count":0,"reserved_cash_minor":0,
         "forced_liquidation_performed":False,"own_action_count":0,"own_fill_count":0,
-        "paid_fee_minor":0,"fee_remainder":0}
+        "paid_fee_minor":0,"fee_remainder":0,"own_turnover_minor":0}
 def make():
     weights=[{"symbol":"S1","numerator":1,"denominator":3},
              {"symbol":"S2","numerator":2,"denominator":3}]
@@ -37,7 +37,7 @@ def make():
     arms=[]
     for role in m.ROLES:
         t=terminal(100_100_000 if role=="A" else 100_000_000)
-        if role=="A":t.update(own_action_count=2,own_fill_count=2,paid_fee_minor=99,fee_remainder=50)
+        if role in ("A","B","R"):t.update(own_action_count=2,own_fill_count=2,paid_fee_minor=99,fee_remainder=50,own_turnover_minor=198010)
         arms.append({"role":role,"arm_entry_sha256":fake(role+"entry"),
             "verified_arm_receipt_sha256":fake(role+"receipt"),"sealed_db_sha256":fake(role+"db"),
             "inventory_sha256":fake(role+"inventory"),"terminal":t})
@@ -112,6 +112,31 @@ rejection("wrong sum",lambda p,o:(p["weights"][0].update(numerator=1,denominator
 rejection("weight order",lambda p,o:(p["weights"].reverse(),rebind(p,o)))
 rejection("wrong role",lambda p,o:o["arms"][2].update(role="R"))
 rejection("duplicate arm identity",lambda p,o:o["arms"][2].update(arm_entry_sha256=o["arms"][4]["arm_entry_sha256"]))
+rejection("phantom flat cash gain with no fill",lambda p,o:o["arms"][2].update(terminal=terminal(100_100_000)))
+rejection("zero fills with impossible fee",lambda p,o:o["arms"][2]["terminal"].update(own_fill_count=0))
+rejection("zero actions with actual fills",lambda p,o:o["arms"][2]["terminal"].update(own_action_count=0))
+rejection("one fill fully flat",lambda p,o:o["arms"][2]["terminal"].update(own_fill_count=1))
+rejection("no-fill pre-genesis inventory",lambda p,o:o["arms"][2]["terminal"].update(own_fill_count=0,positions=[{"symbol":"S1","quantity":1,"reserved_quantity":0}],settled_cash_minor=100_000_000,paid_fee_minor=0,fee_remainder=0))
+rejection("carry-only fills impossible positive cash profit",lambda p,o:o["arms"][2]["terminal"].update(paid_fee_minor=0,fee_remainder=15,own_turnover_minor=3))
+rejection("actual turnover omitted",lambda p,o:o["arms"][2]["terminal"].pop("own_turnover_minor"))
+rejection("actual turnover fee carry contradiction",lambda p,o:o["arms"][2]["terminal"].update(own_turnover_minor=198011))
+rejection("positive fills zero turnover",lambda p,o:o["arms"][2]["terminal"].update(settled_cash_minor=100_000_000,paid_fee_minor=0,fee_remainder=0,own_turnover_minor=0))
+rejection("zero fills positive turnover",lambda p,o:o["arms"][2]["terminal"].update(own_fill_count=0))
+rejection("reused inventory identity",lambda p,o:o["arms"][2].update(inventory_sha256=o["arms"][4]["inventory_sha256"]))
+# Genuine no-fill flat active A avoids actual R loss: cash-only contrast
+# retains preregistered arithmetic, separately identifies zero-paid activity.
+p,o=make();o["arms"][2]["terminal"]=terminal();o["arms"][4]["terminal"].update(settled_cash_minor=99_900_000)
+r=go(p,o);assert r["decision_gate"]["status"]=="success"
+assert r["decision_gate"]["actual_terminal_activity_by_role"]["A"]["status"]=="active_no_own_fills"
+assert r["decision_gate"]["A_R_both_positive_aggregate_paid_fee"] is False
+p,o=make();o["arms"][2]["terminal"]=terminal();o["arms"][4]["terminal"]=terminal()
+r=go(p,o);assert r["decision_gate"]["status"]=="valid_non_success" and r["decision_gate"]["A_minus_R_cash_bp"]=={"numerator":0,"denominator":1}
+p,o=make();o["arms"][2]["terminal"].update(settled_cash_minor=100_000_001,paid_fee_minor=0,fee_remainder=15,own_turnover_minor=3)
+r=go(p,o);assert r["decision_gate"]["actual_terminal_activity_by_role"]["A"]["status"]=="active_own_fills_zero_aggregate_paid_fee"
+# A single standing order can have many passive fills; counts must not
+# assume one own action per fill. A valid positive-fill nonflat still loses.
+p,o=make();o["arms"][2]["terminal"].update(own_action_count=1,own_fill_count=5,positions=[{"symbol":"S1","quantity":2,"reserved_quantity":0}])
+assert go(p,o)["decision_gate"]["status"]=="valid_non_success"
 rejection("hold not actually hold",lambda p,o:o["arms"][0]["terminal"].update(own_fill_count=1))
 rejection("forced liquidation",lambda p,o:o["arms"][2]["terminal"].update(forced_liquidation_performed=True))
 rejection("reserve mismatch",lambda p,o:o["arms"][2]["terminal"].update(open_order_count=1))

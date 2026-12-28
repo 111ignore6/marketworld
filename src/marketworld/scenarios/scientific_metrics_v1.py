@@ -63,6 +63,10 @@ def protocol_bytes() -> bytes:
         "decision_gate": "fully-flat-actual-terminal-paid-cash-A-minus-R/100000000*10000>=10bp",
         "nonflat": "valid-non-success; no-forced-liquidation; no-carry-mark-substitution",
         "fee": "already-paid-net-cash; never-subtract-twice",
+        "terminal_integrity": "cash-only-opening-no-shares/no-transfers; zero-fills-no-cash-holdings-fee-carry-change; zero-actions-no-fills-orders-reserves; flat-positive-fills-at-least-two; controls-H/H0-exact-zero; verified-active-zero-paid-is-valid-activity-diagnostic-not-change-to-cash-contrast",
+        "terminal_turnover": "direct-sealed-own-gross-notional-minor; paid_fee*10000+fee_remainder=5*turnover; abs(settled_cash-initial+paid_fee)<=turnover; zero-fills-zero-turnover; fills-positive-turnover; no-imputation",
+        "arm_artifact_identity": "distinct-per-arm-entry-verifier-receipt-sealed-db-inventory",
+        "observed_missing_support": "verified-missing-paid-target-day-is-zero-primary-success-but-unresolved-support-not-infrastructure; retain-in-eight-block-denominator",
         "eight_block_gate": "both-primaries-separately-at-least-seven-of-eight-complete-valid-blocks; no-tick-pooling",
     })
 
@@ -161,10 +165,10 @@ def validate_metric_plan(raw: bytes, expected_metric_plan_sha256: str,
 def _terminal(row: Any, role: str) -> Fraction | None:
     _keys(row, {"initial_cash_minor", "settled_cash_minor", "positions",
                 "open_order_count", "reserved_cash_minor", "forced_liquidation_performed",
-                "own_action_count", "own_fill_count", "paid_fee_minor", "fee_remainder"},
+                "own_action_count", "own_fill_count", "own_turnover_minor", "paid_fee_minor", "fee_remainder"},
           "terminal observation schema differs")
     require(all(_int(row[k]) for k in ("initial_cash_minor", "settled_cash_minor", "open_order_count",
-        "reserved_cash_minor", "own_action_count", "own_fill_count", "paid_fee_minor", "fee_remainder"))
+        "reserved_cash_minor", "own_action_count", "own_fill_count", "own_turnover_minor", "paid_fee_minor", "fee_remainder"))
         and row["initial_cash_minor"] == INITIAL and row["reserved_cash_minor"] <= row["settled_cash_minor"]
         and row["fee_remainder"] < 10000 and row["forced_liquidation_performed"] is False,
         "invalid exact cash/fee/forced-liquidation evidence")
@@ -183,6 +187,26 @@ def _terminal(row: Any, role: str) -> Fraction | None:
     require(symbols == sorted(set(symbols)), "duplicate/unsorted actual position")
     require(bool(reserved) == bool(row["open_order_count"]), "actual order/reserve contradiction")
     flat = held == reserved == row["open_order_count"] == 0
+    actions, fills = row["own_action_count"], row["own_fill_count"]
+    fees, remainder = row["paid_fee_minor"], row["fee_remainder"]
+    turnover = row["own_turnover_minor"]
+    # Independently extracted own gross paid notional is a required observation.
+    # Do not infer it from fee/remainder or default it when absent.
+    require(fees * 10000 + remainder == 5 * turnover
+            and abs(row["settled_cash_minor"] - INITIAL + fees) <= turnover
+            and ((fills == 0) == (turnover == 0)),
+            "actual 5bp fee-carry/turnover/cash-flow contradiction")
+    # Exact profile opens the entrant with cash only, no positions or orders.
+    # Actual trading is the only participant cash/holding transfer mechanism.
+    # Passive fills may outnumber actions: do NOT require fills <= actions.
+    if fills == 0:
+        require(held == fees == remainder == turnover == 0 and row["settled_cash_minor"] == INITIAL,
+                "no-fill terminal cash/holdings/paid-fee/carry contradiction")
+    if actions == 0:
+        require(fills == reserved == row["open_order_count"] == 0,
+                "zero-action terminal fill/order/reserve contradiction")
+    if flat and fills:
+        require(fills >= 2, "one-fill fully-flat cash-only opening contradiction")
     if role in PAIR:
         require(flat and row["settled_cash_minor"] == INITIAL
                 and row["own_action_count"] == row["own_fill_count"] == row["paid_fee_minor"] == row["fee_remainder"] == 0,
@@ -193,7 +217,7 @@ def _terminal(row: Any, role: str) -> Fraction | None:
 def _arms(rows: Any) -> dict[str, Fraction | None]:
     require(type(rows) is list and len(rows) == len(ROLES), "missing/excess arm observations")
     result = {}
-    unique = {k: set() for k in ("arm_entry_sha256", "verified_arm_receipt_sha256", "sealed_db_sha256")}
+    unique = {k: set() for k in ("arm_entry_sha256", "verified_arm_receipt_sha256", "sealed_db_sha256", "inventory_sha256")}
     for role, row in zip(ROLES, rows, strict=True):
         _keys(row, {"role", "arm_entry_sha256", "verified_arm_receipt_sha256",
                     "sealed_db_sha256", "inventory_sha256", "terminal"}, "invalid arm observation schema")
@@ -201,7 +225,7 @@ def _arms(rows: Any) -> dict[str, Fraction | None]:
             "arm_entry_sha256", "verified_arm_receipt_sha256", "sealed_db_sha256", "inventory_sha256",
         )), "arm role or verified artifact digest differs")
         for k, seen in unique.items():
-            require(row[k] not in seen, "reused distinct arm/receipt/database identity")
+            require(row[k] not in seen, "reused distinct arm/receipt/database/inventory identity")
             seen.add(row[k])
         result[role] = _terminal(row["terminal"], role)
     return result
@@ -371,6 +395,19 @@ def reduce_block_metrics(
     def contrast(a: str, b: str) -> Fraction | None:
         x, y = cash[a], cash[b]
         return None if x is None or y is None else x-y
+    activity = {
+        row["role"]: {
+            "own_action_count": row["terminal"]["own_action_count"],
+            "own_fill_count": row["terminal"]["own_fill_count"],
+            "own_turnover_minor": row["terminal"]["own_turnover_minor"],
+            "paid_fee_minor": row["terminal"]["paid_fee_minor"],
+            "positive_aggregate_paid_fee": row["terminal"]["paid_fee_minor"] > 0,
+            "status": ("explicit_hold_zero" if row["role"] in PAIR else
+                       "active_no_own_fills" if row["terminal"]["own_fill_count"] == 0 else
+                       "active_own_fills_zero_aggregate_paid_fee" if row["terminal"]["paid_fee_minor"] == 0 else
+                       "active_positive_aggregate_paid_fee"),
+        } for row in obs["arms"]
+    }
     ar = contrast("A", "R")
     if ar is None:
         decision_status, decision_reason = "valid_non_success", "actual_terminal_not_fully_flat"
@@ -393,6 +430,11 @@ def reduce_block_metrics(
                                   "reference_per_symbol": pre_ref_rows, "gate_eligible": False},
         "decision_gate": {"status": decision_status, "reason": decision_reason, "A_minus_R_cash_bp": _fraction(ar),
                           "actual_flat_cash_return_bp_by_role": {k: _fraction(v) for k, v in cash.items()},
+                          "actual_terminal_activity_by_role": activity,
+                          "A_R_both_positive_aggregate_paid_fee": (
+                              activity["A"]["positive_aggregate_paid_fee"]
+                              and activity["R"]["positive_aggregate_paid_fee"]),
+                          "activity_is_separate_from_cash_contrast_gate": True,
                           "secondary_cash_contrast_bp": {f"{a}_minus_{b}": _fraction(contrast(a,b))
                               for a,b in (("A","H"),("B","R"),("B","H"),("B","A"))}},
         "research_only": True, "ranking_eligible": False,

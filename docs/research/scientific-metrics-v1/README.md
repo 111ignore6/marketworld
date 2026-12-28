@@ -1,3 +1,5 @@
+> **Superseded dormant source note:** See [terminal integrity correction](TERMINAL-INTEGRITY-CORRECTION.md) for current exact source, updated protocol and mandatory terminal `own_turnover_minor`. The historical original source note below remains as prior evidence; do not freeze its old protocol hash.
+
 # Exact dormant scientific metrics reducer
 
 Source-only, parent corrected independent verifier 7173d50811787ccbe23eec284ecedca3296ae8d3 tree85d00c3ede9740dbfff984775d2f22cc37a9bb03. Frozen preregistration 37a9d411e530e69f6f23ce9d065fda4ee56d29dc. Module scientific_metrics_v1.py source SHA256 ef3f78cf3de7ac07057661e37998f67b8b9ec650c9354755a9aa40a1890bac6b; canonical METRIC_PROTOCOL_SHA256 6eb518aac2b06eb93c0c9ba5c06fc5461ee89293a8e96fc34cd42eef38226b2c, protocol.json exact bytes no newline. No seeds/market, activation, default change, ranking or external claims.
@@ -26,3 +28,4 @@ Output canonical private evidence includes exact input plan/observations, per-sy
 
 ## Synthetic arithmetic checks
 Fixture run exit0 (no market or seed), exact 10bp boundary both successes, fixed fraction weights produce -32/3bp, D8/9 opposite +10000bp still not part of primary, missing traded support unresolved, nonflat/tie/below-threshold/nonbinding valid non-success (including exact zero intended direction). 26 adversarial rejections: missing/duplicate/reordered day, wrong symbol/role/arm receipt identity, bool/float/negative/zero contradictory money/qty, preeffect contradiction, nominal paid tamper, wrong sign, unreduced/zero/wrong-sum/unsorted weights, false hold, forced liquidation, inconsistent reserves, wrong initial denominator, invalid digest, invented score field, wrong plan/source and noncanonical/duplicate JSON. Fixture SHA1406a605f0fc629066ea7519cb93d8297bd43b46df342c4d35ec36b51a2de31f. Run from copied fixture and module in same temp directory with python -B fixture.py. No actual market evidence or admission.
+

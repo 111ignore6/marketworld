@@ -1,0 +1,149 @@
+{
+  "base": {
+    "accepted": true,
+    "ar": {
+      "denominator": 1,
+      "numerator": 10
+    },
+    "binding": true,
+    "case": "base",
+    "decision": "success",
+    "market": "success",
+    "market_did": {
+      "denominator": 1,
+      "numerator": 10
+    },
+    "missing": []
+  },
+  "cases": [
+    {
+      "accepted": false,
+      "case": "no_fill_positive_cash",
+      "reason": "actual 5bp fee-carry/turnover/cash-flow contradiction"
+    },
+    {
+      "accepted": false,
+      "case": "one_fill_flat_positive_cash",
+      "reason": "one-fill fully-flat cash-only opening contradiction"
+    },
+    {
+      "accepted": false,
+      "case": "zero_action_positive_cash_fills",
+      "reason": "zero-action terminal fill/order/reserve contradiction"
+    },
+    {
+      "accepted": false,
+      "case": "zero_fill_nonzero_fee_profit",
+      "reason": "actual 5bp fee-carry/turnover/cash-flow contradiction"
+    },
+    {
+      "accepted": false,
+      "case": "inventory_alias",
+      "reason": "reused distinct arm/receipt/database/inventory identity"
+    },
+    {
+      "accepted": false,
+      "case": "db_alias",
+      "reason": "reused distinct arm/receipt/database/inventory identity"
+    },
+    {
+      "accepted": false,
+      "case": "no_fill_positive_inventory",
+      "reason": "no-fill terminal cash/holdings/paid-fee/carry contradiction"
+    },
+    {
+      "accepted": true,
+      "ar": {
+        "denominator": 1,
+        "numerator": 10
+      },
+      "binding": true,
+      "case": "binding_missing_trade_support",
+      "decision": "success",
+      "market": "unresolved",
+      "market_did": null,
+      "missing": [
+        {
+          "day": 10,
+          "role": "H",
+          "symbol": "Q"
+        }
+      ]
+    },
+    {
+      "accepted": true,
+      "ar": {
+        "denominator": 1,
+        "numerator": 10
+      },
+      "binding": false,
+      "case": "nonbinding_and_missing_trade_support",
+      "decision": "success",
+      "market": "valid_non_success",
+      "market_did": null,
+      "missing": [
+        {
+          "day": 10,
+          "role": "H",
+          "symbol": "Q"
+        }
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "unequal_pre_same_vwap",
+      "reason": "pre-effect paired extraction differs"
+    },
+    {
+      "accepted": true,
+      "ar": {
+        "denominator": 1,
+        "numerator": 10
+      },
+      "binding": true,
+      "case": "equal_daily_vs_volume_weighted",
+      "decision": "success",
+      "market": "success",
+      "market_did": {
+        "denominator": 1,
+        "numerator": 10
+      },
+      "missing": []
+    }
+  ],
+  "one_unit_disjoint_materiality": {
+    "binding": true,
+    "paid_changes": {
+      "paid_payment_changed_rows": 1,
+      "paid_quantity_changed_rows": 1,
+      "post_effect_changed_rows_by_field": {
+        "paid_final_minor": 1,
+        "paid_final_units": 1,
+        "paid_intercompany_minor": 0,
+        "paid_intercompany_units": 0,
+        "produced_units": 0
+      },
+      "post_effect_totals": {
+        "H": {
+          "paid_final_minor": 10000001,
+          "paid_final_units": 5000001,
+          "paid_intercompany_minor": 0,
+          "paid_intercompany_units": 0,
+          "produced_units": 5000000
+        },
+        "H0": {
+          "paid_final_minor": 10000000,
+          "paid_final_units": 5000000,
+          "paid_intercompany_minor": 0,
+          "paid_intercompany_units": 0,
+          "produced_units": 5000000
+        }
+      }
+    },
+    "reference_did_bp": {
+      "denominator": 1,
+      "numerator": 10
+    }
+  },
+  "scope": "synthetic pure source audit only; externally authenticated actual provenance not tested"
+}
