@@ -1,0 +1,193 @@
+﻿2026-12-28T08:36:59.0660213Z Current runner version: '2.338.2'
+2026-12-28T08:36:59.0683712Z ##[group]Runner Image Provisioner
+2026-12-28T08:36:59.0684336Z Hosted Compute Agent
+2026-12-28T08:36:59.0684718Z Version: 20261207.648
+2026-12-28T08:36:59.0685105Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-28T08:36:59.0685539Z Build Date: 2026-12-07T12:11:09Z
+2026-12-28T08:36:59.0685942Z Worker ID: {3533c03e-dbd4-4c5b-a031-ed9cbb236e7d}
+2026-12-28T08:36:59.0686354Z Region: southcentralus
+2026-12-28T08:36:59.0686707Z Cloud: Azure
+2026-12-28T08:36:59.0687029Z ##[endgroup]
+2026-12-28T08:36:59.0688187Z ##[group]Operating System
+2026-12-28T08:36:59.0688552Z Microsoft Windows Server 2025
+2026-12-28T08:36:59.0688917Z 10.0.26100
+2026-12-28T08:36:59.0689362Z Datacenter
+2026-12-28T08:36:59.0689700Z ##[endgroup]
+2026-12-28T08:36:59.0690021Z ##[group]Runner Image
+2026-12-28T08:36:59.0690376Z Image: windows-2025-vs2026
+2026-12-28T08:36:59.0690738Z Version: 20261213.340.1
+2026-12-28T08:36:59.0691827Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+2026-12-28T08:36:59.0692817Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+2026-12-28T08:36:59.0693411Z ##[endgroup]
+2026-12-28T08:36:59.0694104Z ##[group]GITHUB_TOKEN Permissions
+2026-12-28T08:36:59.0695398Z Contents: read
+2026-12-28T08:36:59.0695725Z Metadata: read
+2026-12-28T08:36:59.0696032Z ##[endgroup]
+2026-12-28T08:36:59.0698575Z Secret source: Actions
+2026-12-28T08:36:59.0699385Z Cache mode: write
+2026-12-28T08:36:59.0699980Z Prepare workflow directory
+2026-12-28T08:36:59.0961846Z Prepare all required actions
+2026-12-28T08:36:59.1012015Z Getting action download info
+2026-12-28T08:36:59.4496027Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-28T08:36:59.5277713Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-12-28T08:36:59.7090220Z Complete job name: recovery
+2026-12-28T08:36:59.8227603Z ##[group]Run actions/checkout@v4
+2026-12-28T08:36:59.8228662Z with:
+2026-12-28T08:36:59.8229061Z   repository: 111ignore6/marketworld
+2026-12-28T08:36:59.8231438Z   token: ***
+2026-12-28T08:36:59.8231665Z   ssh-strict: true
+2026-12-28T08:36:59.8231893Z   ssh-user: git
+2026-12-28T08:36:59.8232130Z   persist-credentials: true
+2026-12-28T08:36:59.8232388Z   clean: true
+2026-12-28T08:36:59.8232624Z   sparse-checkout-cone-mode: true
+2026-12-28T08:36:59.8232905Z   fetch-depth: 1
+2026-12-28T08:36:59.8233132Z   fetch-tags: false
+2026-12-28T08:36:59.8233365Z   show-progress: true
+2026-12-28T08:36:59.8233605Z   lfs: false
+2026-12-28T08:36:59.8233820Z   submodules: false
+2026-12-28T08:36:59.8234065Z   set-safe-directory: true
+2026-12-28T08:36:59.8234336Z   allow-unsafe-pr-checkout: false
+2026-12-28T08:36:59.8234738Z ##[endgroup]
+2026-12-28T08:36:59.9448560Z Syncing repository: 111ignore6/marketworld
+2026-12-28T08:36:59.9450005Z ##[group]Getting Git version info
+2026-12-28T08:36:59.9450463Z Working directory is 'D:\a\marketworld\marketworld'
+2026-12-28T08:36:59.9918700Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-28T08:37:00.3613217Z git version 2.56.1.windows.2
+2026-12-28T08:37:00.3654675Z ##[endgroup]
+2026-12-28T08:37:00.3670466Z Temporarily overriding HOME='D:\a\_temp\0b98ef2a-6326-46c7-b930-de0b25efeacb' before making global git config changes
+2026-12-28T08:37:00.3671407Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T08:37:00.3678641Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld
+2026-12-28T08:37:00.4254870Z Deleting the contents of 'D:\a\marketworld\marketworld'
+2026-12-28T08:37:00.4259963Z ##[group]Initializing the repository
+2026-12-28T08:37:00.4266975Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\marketworld\marketworld
+2026-12-28T08:37:00.4947466Z Initialized empty Git repository in D:/a/marketworld/marketworld/.git/
+2026-12-28T08:37:00.4991309Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/111ignore6/marketworld
+2026-12-28T08:37:00.5623006Z ##[endgroup]
+2026-12-28T08:37:00.5624050Z ##[group]Disabling automatic garbage collection
+2026-12-28T08:37:00.5631338Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-28T08:37:00.5917856Z ##[endgroup]
+2026-12-28T08:37:00.5918632Z ##[group]Setting up auth
+2026-12-28T08:37:00.5927193Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T08:37:00.6232336Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-28T08:37:01.9723843Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T08:37:02.0015291Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-28T08:37:02.4443854Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T08:37:02.4750430Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-28T08:37:02.9496528Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-28T08:37:02.9796319Z ##[endgroup]
+2026-12-28T08:37:02.9796736Z ##[group]Fetching the repository
+2026-12-28T08:37:02.9807536Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f3f2aececf67dec6837722864115f6ef70f890b5:refs/remotes/origin/evidence/tournament-recovery-fixture-v1
+2026-12-28T08:37:04.8792743Z From https://github.com/111ignore6/marketworld
+2026-12-28T08:37:04.8794072Z  * [new ref]         f3f2aececf67dec6837722864115f6ef70f890b5 -> origin/evidence/tournament-recovery-fixture-v1
+2026-12-28T08:37:04.8829760Z ##[endgroup]
+2026-12-28T08:37:04.8830188Z ##[group]Determining the checkout info
+2026-12-28T08:37:04.8832549Z ##[endgroup]
+2026-12-28T08:37:04.8839981Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-28T08:37:04.9256523Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-28T08:37:04.9516558Z ##[group]Checking out the ref
+2026-12-28T08:37:04.9523838Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B evidence/tournament-recovery-fixture-v1 refs/remotes/origin/evidence/tournament-recovery-fixture-v1
+2026-12-28T08:37:05.1542016Z Switched to a new branch 'evidence/tournament-recovery-fixture-v1'
+2026-12-28T08:37:05.1592817Z branch 'evidence/tournament-recovery-fixture-v1' set up to track 'origin/evidence/tournament-recovery-fixture-v1'.
+2026-12-28T08:37:05.1637604Z ##[endgroup]
+2026-12-28T08:37:05.2012060Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-28T08:37:05.2255861Z f3f2aececf67dec6837722864115f6ef70f890b5
+2026-12-28T08:37:05.2609931Z ##[group]Run actions/setup-python@v5
+2026-12-28T08:37:05.2610233Z with:
+2026-12-28T08:37:05.2610349Z   python-version: 3.12
+2026-12-28T08:37:05.2610488Z   check-latest: false
+2026-12-28T08:37:05.2611802Z   token: ***
+2026-12-28T08:37:05.2611920Z   update-environment: true
+2026-12-28T08:37:05.2612050Z   allow-prereleases: false
+2026-12-28T08:37:05.2612172Z   freethreaded: false
+2026-12-28T08:37:05.2612291Z ##[endgroup]
+2026-12-28T08:37:05.3728557Z ##[group]Installed versions
+2026-12-28T08:37:05.3800872Z (node:3936) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T08:37:05.3802508Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T08:37:05.3802824Z Successfully set up CPython (3.12.10)
+2026-12-28T08:37:05.3803134Z ##[endgroup]
+2026-12-28T08:37:05.4066215Z ##[group]Run python -m unittest discover -s tools -p test_recovery_journal_fixture.py -v
+2026-12-28T08:37:05.4066679Z [36;1mpython -m unittest discover -s tools -p test_recovery_journal_fixture.py -v[0m
+2026-12-28T08:37:05.4544241Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-28T08:37:05.4544501Z env:
+2026-12-28T08:37:05.4544670Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T08:37:05.4544964Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T08:37:05.4598066Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T08:37:05.4598338Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T08:37:05.4598621Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T08:37:05.4598809Z ##[endgroup]
+2026-12-28T08:37:07.6580361Z test_kill_after_claim (test_recovery_journal_fixture.TestRecovery.test_kill_after_claim) ... ok
+2026-12-28T08:37:08.1695876Z test_kill_after_commit (test_recovery_journal_fixture.TestRecovery.test_kill_after_commit) ... ok
+2026-12-28T08:37:08.6278421Z test_kill_uncommitted (test_recovery_journal_fixture.TestRecovery.test_kill_uncommitted) ... ok
+2026-12-28T08:37:08.7927260Z test_manifest_tamper (test_recovery_journal_fixture.TestRecovery.test_manifest_tamper) ... ok
+2026-12-28T08:37:08.9993497Z test_partial_receipt (test_recovery_journal_fixture.TestRecovery.test_partial_receipt) ... ERROR
+2026-12-28T08:37:09.4057285Z test_receipt_tamper (test_recovery_journal_fixture.TestRecovery.test_receipt_tamper) ... ERROR
+2026-12-28T08:37:09.4057772Z 
+2026-12-28T08:37:09.4057891Z ======================================================================
+2026-12-28T08:37:09.4058556Z ERROR: test_partial_receipt (test_recovery_journal_fixture.TestRecovery.test_partial_receipt)
+2026-12-28T08:37:09.4059074Z ----------------------------------------------------------------------
+2026-12-28T08:37:09.4059412Z Traceback (most recent call last):
+2026-12-28T08:37:09.4065229Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\shutil.py", line 633, in _rmtree_unsafe
+2026-12-28T08:37:09.4065721Z     os.unlink(fullname)
+2026-12-28T08:37:09.4066435Z PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmprl2vtpy2\\fixture\\journal.sqlite3'
+2026-12-28T08:37:09.4067100Z 
+2026-12-28T08:37:09.4067259Z During handling of the above exception, another exception occurred:
+2026-12-28T08:37:09.4067485Z 
+2026-12-28T08:37:09.4067573Z Traceback (most recent call last):
+2026-12-28T08:37:09.4067980Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\tempfile.py", line 954, in cleanup
+2026-12-28T08:37:09.4068453Z     self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+2026-12-28T08:37:09.4068907Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\tempfile.py", line 934, in _rmtree
+2026-12-28T08:37:09.4069290Z     _shutil.rmtree(name, onexc=onexc)
+2026-12-28T08:37:09.4069655Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\shutil.py", line 781, in rmtree
+2026-12-28T08:37:09.4070029Z     return _rmtree_unsafe(path, onexc)
+2026-12-28T08:37:09.4070255Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-28T08:37:09.4070638Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\shutil.py", line 635, in _rmtree_unsafe
+2026-12-28T08:37:09.4071015Z     onexc(os.unlink, fullname, err)
+2026-12-28T08:37:09.4071361Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\tempfile.py", line 909, in onexc
+2026-12-28T08:37:09.4071714Z     _os.unlink(path)
+2026-12-28T08:37:09.4072344Z PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmprl2vtpy2\\fixture\\journal.sqlite3'
+2026-12-28T08:37:09.4073273Z 
+2026-12-28T08:37:09.4075472Z ======================================================================
+2026-12-28T08:37:09.4075948Z ERROR: test_receipt_tamper (test_recovery_journal_fixture.TestRecovery.test_receipt_tamper)
+2026-12-28T08:37:09.4076353Z ----------------------------------------------------------------------
+2026-12-28T08:37:09.4076690Z Traceback (most recent call last):
+2026-12-28T08:37:09.4077082Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\shutil.py", line 633, in _rmtree_unsafe
+2026-12-28T08:37:09.4077442Z     os.unlink(fullname)
+2026-12-28T08:37:09.4078028Z PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpp82vx9cm\\fixture\\journal.sqlite3'
+2026-12-28T08:37:09.4078570Z 
+2026-12-28T08:37:09.4078722Z During handling of the above exception, another exception occurred:
+2026-12-28T08:37:09.4078983Z 
+2026-12-28T08:37:09.4079063Z Traceback (most recent call last):
+2026-12-28T08:37:09.4079460Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\tempfile.py", line 954, in cleanup
+2026-12-28T08:37:09.4079906Z     self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+2026-12-28T08:37:09.4080413Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\tempfile.py", line 934, in _rmtree
+2026-12-28T08:37:09.4080836Z     _shutil.rmtree(name, onexc=onexc)
+2026-12-28T08:37:09.4081188Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\shutil.py", line 781, in rmtree
+2026-12-28T08:37:09.4081546Z     return _rmtree_unsafe(path, onexc)
+2026-12-28T08:37:09.4081773Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-28T08:37:09.4082143Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\shutil.py", line 635, in _rmtree_unsafe
+2026-12-28T08:37:09.4082512Z     onexc(os.unlink, fullname, err)
+2026-12-28T08:37:09.4082872Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\tempfile.py", line 909, in onexc
+2026-12-28T08:37:09.4083231Z     _os.unlink(path)
+2026-12-28T08:37:09.4083846Z PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpp82vx9cm\\fixture\\journal.sqlite3'
+2026-12-28T08:37:09.4084565Z 
+2026-12-28T08:37:09.4084691Z ----------------------------------------------------------------------
+2026-12-28T08:37:09.4084965Z Ran 6 tests in 2.618s
+2026-12-28T08:37:09.4085075Z 
+2026-12-28T08:37:09.4085142Z FAILED (errors=2)
+2026-12-28T08:37:09.5142794Z ##[error]Process completed with exit code 1.
+2026-12-28T08:37:09.5352324Z Post job cleanup.
+2026-12-28T08:37:09.6523762Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-28T08:37:09.6794785Z git version 2.56.1.windows.2
+2026-12-28T08:37:09.6858653Z Temporarily overriding HOME='D:\a\_temp\c7e0f778-285e-4fd6-b87e-8a308da15110' before making global git config changes
+2026-12-28T08:37:09.6859400Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T08:37:09.6867191Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld
+2026-12-28T08:37:09.7186657Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T08:37:09.7487308Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-28T08:37:10.2735015Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T08:37:10.3061175Z http.https://github.com/.extraheader
+2026-12-28T08:37:10.3107869Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-28T08:37:10.3425808Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-28T08:37:10.8652812Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T08:37:10.8955062Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-28T08:37:11.4528606Z Cleaning up orphan processes
+2026-12-28T08:37:11.4733681Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
