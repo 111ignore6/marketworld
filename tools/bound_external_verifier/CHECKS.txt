@@ -1,0 +1,11 @@
+Source-only verifier AST/stdlib check, no market, no SQLite creation or SDK import.
+Command: Python -B, compile exact source and execute check_wire_mismatches.py against it.
+Observed output:
+changed origin without wrapper update outer-receipt
+rehashed outer still changes inner terminal digest
+missing decision client-round-order
+duplicate decision client-round-order
+missing continuation despite accepted decision client-continuation-count
+wrong continuation cursor client-continuation-cursor
+ASGI coverage mismatch actual-server-page-coverage
+verifier source sha256 57c3f7f0a9e121b1051e6edd804bccbe7e17b675fb792d1b0d2696454ac0136c
