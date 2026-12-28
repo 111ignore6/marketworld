@@ -113,3 +113,6 @@ src/marketworld/runs/experiment.py text eol=lf
 src/marketworld/scenarios/paced_http_product.py text eol=lf
 src/marketworld/scenarios/paced_http_full_runtime.py text eol=lf
 tools/paced_aggregate_depth/short_probe.py text eol=lf
+
+# Preserve exact bundled immutable exam fixture bytes in ordinary Windows wheels.
+src/marketworld/scenarios/fixtures/exam_stimulus_known_demo.json text eol=lf
