@@ -32,6 +32,7 @@ from marketworld.scenarios.network_accounting import (
     Inventory,
     audit_accounted_days,
 )
+from marketworld.scenarios.physical_shock_contract import PhysicalShock
 from marketworld.scenarios.randomness import SeededRandomStreams
 
 WORLD_MODEL: Final = ACCOUNTING_VERSION
@@ -91,6 +92,11 @@ class NetworkWorld:
 @dataclass(frozen=True, slots=True)
 class _ResearchServiceProjection(NetworkWorld):
     """Internal service projection, never accepted by ordinary ledger writers/verifiers."""
+
+
+@dataclass(frozen=True, slots=True)
+class _PhysicalDirectorProjection(NetworkWorld):
+    """Private physical director projection; ordinary writer rejects this type."""
 
 
 def _genesis(
@@ -164,6 +170,7 @@ def generate_network_world(
 def _generate_network_world(
     config: WorldConfig, *, schedule_version: str = "fixed-engineering-v1",
     service_schedule: Mapping[int, int] | None = None,
+    physical_shock: PhysicalShock | None = None,
 ) -> NetworkWorld:
     """Internal distinct research primitives; no unstated mixed event schedule."""
     if service_schedule is not None:
@@ -173,6 +180,13 @@ def _generate_network_world(
             raise ValueError("service research requires canonical normal comparator")
         service_schedule = dict(service_schedule)
     firms = build_firms(config)
+    if physical_shock is not None:
+        if service_schedule is not None or schedule_version != "fixed-engineering-v1":
+            raise ValueError("physical director cannot compose with other research schedules")
+        if type(physical_shock) is not PhysicalShock:
+            raise ValueError("exact typed physical shock required")
+        physical_shock.validate(config, firms)
+    firm_service_schedule: dict[int, dict[str, int]] = {}
     specs, opening, wallet = _genesis(config, firms)
     opening_accounts = {a.symbol: a for a in opening}
     by_spec = {f.symbol: f for f in specs}
@@ -231,6 +245,23 @@ def _generate_network_world(
                 for e in events
                 if (e.release_day, e.release_window * release_stride) == (day, window)
             )
+            if physical_shock is not None and (day, window) == (
+                physical_shock.release_day, physical_shock.release_window,
+            ):
+                # Factual neutral disclosure of operator-applied physical rates, not a signal.
+                sectors = sorted({f.industry for f in firms if physical_shock.targets(f)})
+                news += tuple(
+                    PublicNews(
+                        f"physical-director-{sector}",
+                        f"Physical change {physical_shock.target}; capacity "
+                        f"{physical_shock.capacity_bps} bps, "
+                        f"demand {physical_shock.demand_bps} bps, "
+                        f"service {physical_shock.service_bps} bps; "
+                        f"effective day {physical_shock.effective_day} for "
+                        f"{physical_shock.duration_days} days.",
+                        False, sector, 0,
+                    ) for sector in sectors
+                )
             public = PublicWindow(
                 day,
                 window,
@@ -247,6 +278,7 @@ def _generate_network_world(
         capacity_limits = {}
         final_demand = {}
         requests = []
+        firm_rates = {}
         for firm in firms:
             spec = by_spec[firm.symbol].physical
             account = network.account(firm.symbol)
@@ -259,6 +291,10 @@ def _generate_network_world(
                 ):
                     cap = cap * event.capacity_bps // BPS
                     demand_bps = demand_bps * event.demand_bps // BPS
+            if physical_shock is not None and physical_shock.active(day, firm):
+                cap = cap * physical_shock.capacity_bps // BPS
+                demand_bps = demand_bps * physical_shock.demand_bps // BPS
+                firm_rates[firm.symbol] = physical_shock.service_bps
             # No produce-on-paper: capacity is an upper bound, physical stocks
             # and paid services determine actual output. A finite buffer avoids
             # unbounded production into unsold stock.
@@ -286,12 +322,15 @@ def _generate_network_world(
                         max(0, 2 * firm.capacity - account.input.units - account.in_transit.units),
                     )
                 )
+        if firm_rates:
+            firm_service_schedule[network.next_day] = firm_rates
         record = network.advance(
             network.next_day,
             requests,
             final_demand,
             capacity_limits=capacity_limits,
             service_bps=(service_schedule or {}).get(network.next_day, BPS),
+            firm_service_bps=firm_rates,
         )
         truth.append(record)
         rows = {r.symbol: r for r in record.flows}
@@ -316,8 +355,12 @@ def _generate_network_world(
         prior_macro = macro
     summary = audit_accounted_days(
         specs, opening, wallet, truth, service_schedule=service_schedule,
+        firm_service_schedule=firm_service_schedule,
     )
-    world_type = _ResearchServiceProjection if service_schedule is not None else NetworkWorld
+    if physical_shock is not None:
+        world_type: type[NetworkWorld] = _PhysicalDirectorProjection
+    else:
+        world_type = _ResearchServiceProjection if service_schedule is not None else NetworkWorld
     return world_type(
         config,
         firms,

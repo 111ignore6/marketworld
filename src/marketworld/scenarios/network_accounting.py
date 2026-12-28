@@ -357,10 +357,18 @@ class AccountedNetwork:
         *,
         capacity_limits: Mapping[str, int] | None = None,
         service_bps: int = 10000,
+        firm_service_bps: Mapping[str, int] | None = None,
     ) -> AccountedDay:
         if type(day) is not int or day != self._day or not 0 <= day < MAX_DAYS:
             raise ValueError("network accounting clock must advance one day")
         _validate_service_bps(service_bps)
+        firm_rates = dict(firm_service_bps or {})
+        if any(s not in self._firms for s in firm_rates):
+            raise ValueError("unknown service rate firm")
+        if firm_rates and service_bps != 10000:
+            raise ValueError("global and firm service rates cannot compose")
+        for rate in firm_rates.values():
+            _validate_service_bps(rate)
         limits = dict(capacity_limits or {})
         if any(s not in self._firms for s in (*limits, *final_demand)):
             raise ValueError("unknown capacity or final demand")
@@ -454,8 +462,9 @@ class AccountedNetwork:
         for s, spec in self._firms.items():
             a = opening[s]
             physical = spec.physical
-            conversion_cost = max(1, spec.conversion_cost_minor * service_bps // 10000)
-            operating_cost = spec.operating_cost_minor * service_bps // 10000
+            rate = firm_rates.get(s, service_bps)
+            conversion_cost = max(1, spec.conversion_cost_minor * rate // 10000)
+            operating_cost = spec.operating_cost_minor * rate // 10000
             primary = physical.input_supplier is None
             if a.in_transit != Inventory(arrived_units[s], arrived_cost[s]):
                 raise ValueError("opening transit does not reconcile")
@@ -586,6 +595,7 @@ def audit_accounted_days(
     records: Sequence[AccountedDay],
     *,
     service_schedule: Mapping[int, int] | None = None,
+    firm_service_schedule: Mapping[int, Mapping[str, int]] | None = None,
 ) -> dict[str, int]:
     """Independent chronological evidence audit, not a call to the live allocator."""
     schedule = dict(service_schedule or {})
@@ -594,6 +604,16 @@ def audit_accounted_days(
             raise ValueError("service schedule outside audited days")
         _validate_service_bps(multiplier)
     specs = {f.symbol: f for f in firms}
+    firm_schedule = {d: dict(rates) for d, rates in (firm_service_schedule or {}).items()}
+    if schedule and firm_schedule:
+        raise ValueError("global and firm service schedules cannot compose")
+    for schedule_day, rates in firm_schedule.items():
+        if type(schedule_day) is not int or not 0 <= schedule_day < len(records):
+            raise ValueError("firm service schedule outside audited days")
+        if any(s not in specs for s in rates):
+            raise ValueError("unknown audited service rate firm")
+        for rate in rates.values():
+            _validate_service_bps(rate)
     accounts = {a.symbol: a for a in opening}
     pending: tuple[PaidShipment, ...] = ()
     wallet = external_opening_cash
@@ -743,7 +763,7 @@ def audit_accounted_days(
                 raise ValueError("audit receipts, purchases or arrivals differ")
             _bounded(limits[symbol], spec.physical.capacity_units)
             available = a.raw.units if primary else a.input.units + arrivals_u[symbol]
-            multiplier = schedule.get(day.day, 10000)
+            multiplier = firm_schedule.get(day.day, {}).get(symbol, schedule.get(day.day, 10000))
             conversion_cost = max(1, spec.conversion_cost_minor * multiplier // 10000)
             operating_cost = spec.operating_cost_minor * multiplier // 10000
             expected_output = min(
