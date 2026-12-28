@@ -1,0 +1,73 @@
+"""Local synthetic HTTP only, no market, no external credentials."""
+import os, threading, socket, time, json, pathlib, hashlib, sys
+from collections import Counter
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlsplit
+calls=Counter();effects=Counter();seen={};connections=0
+class Server(ThreadingHTTPServer):
+    daemon_threads=True
+    def get_request(self):
+        global connections
+        x=super().get_request();connections+=1;return x
+class Handler(BaseHTTPRequestHandler):
+    protocol_version="HTTP/1.1"
+    def log_message(self,*a): pass
+    def response(self,status,value=None):
+        data=b"" if value is None else json.dumps(value).encode()
+        self.send_response(status);self.send_header("Content-Length",str(len(data)));self.end_headers()
+        if data:self.wfile.write(data)
+    def drop(self):
+        self.close_connection=True
+        self.connection.shutdown(socket.SHUT_RDWR)
+        self.connection.close()
+    def do_GET(self):
+        route=urlsplit(self.path).path;calls[route]+=1
+        if route=="/window" and calls[route]<=2:self.response(204)
+        elif route=="/history" and calls[route]==1:self.drop()
+        elif route=="/private-fills" and "stale=1" in self.path:self.response(409,{"waiting":True})
+        elif route=="/private-fills" and calls[route]==1:self.response(409,{"waiting":True})
+        elif route=="/malformed":
+            self.send_response(200);self.send_header("Content-Length","1");self.end_headers();self.wfile.write(b"!") 
+        else:self.response(200,{"route":route})
+    def do_POST(self):
+        route=urlsplit(self.path).path;calls[route]+=1
+        raw=self.rfile.read(int(self.headers.get("Content-Length","0")))
+        if route not in ("/decision","/terminal-ack"):
+            effects[route]+=1;self.response(200);return
+        key=(self.path,raw)
+        if route in seen:assert seen[route]==key
+        else:
+            seen[route]=key;effects[route]+=1;self.drop();return
+        self.response(202 if route=="/decision" else 200,{"accepted":True})
+server=Server(("127.0.0.1",0),Handler);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+os.environ["MW_PRODUCT_URL"]="http://127.0.0.1:"+str(server.server_port)
+os.environ["MW_PRODUCT_ENTRANT_TOKEN"]="synthetic-fixture-only"
+import client as c
+try:
+    assert c.wait("/window",{200},timeout=1)=={"route":"/window"} and connections==1
+    assert c.wait("/history",{200},timeout=1)=={"route":"/history"} and connections==2
+    code,val,retries=c.retry_pending("/private-fills?snapshot_id=fixture",deadline=time.monotonic()+1)
+    assert code==200 and len(retries)==1 and retries[0]["status"]==409
+    body={"protocol":"fixture","round":1,"observed_revision":2,"actions":[]}
+    code,val,retries=c.retry_pending("/decision","POST",body,deadline=time.monotonic()+1)
+    assert code==202 and effects["/decision"]==1 and calls["/decision"]==2 and retries[0]["status"] is None
+    assert seen["/decision"][1]==json.dumps(body,separators=(",",":")).encode()
+    ack="/terminal-ack?completed_rounds=180&terminal_sha256="+("f"*64)
+    code,val,retries=c.retry_pending(ack,"POST",deadline=time.monotonic()+1)
+    assert code==200 and effects["/terminal-ack"]==1 and calls["/terminal-ack"]==2 and retries[0]["status"] is None
+    start=time.monotonic()
+    code,val,retries=c.retry_pending("/private-fills?stale=1",deadline=start+.12)
+    assert code is None and retries and time.monotonic()-start<.25
+    try:c.retry_pending("/ready","POST",deadline=time.monotonic()+1)
+    except ValueError:pass
+    else:raise AssertionError("arbitrary POST retry allowed")
+    assert calls["/ready"]==0
+    try:c.wait("/malformed",{200},timeout=.5)
+    except ValueError:pass
+    else:raise AssertionError("malformed success response swallowed")
+    assert calls["/malformed"]==1
+    before=pathlib.Path(__file__).with_name("previous.py").read_text();after=pathlib.Path(c.__file__).read_text()
+    def policy(s):return s[s.index("def action_id("):s.index("def retry_pending(")]
+    assert policy(before)==policy(after)
+    print(json.dumps({"success":True,"scope":"nonmarket actual local HTTP1.1 synthetic idempotent server", "candidate_sha256":hashlib.sha256(pathlib.Path(c.__file__).read_bytes()).hexdigest(),"policy_byte_identical":True,"requests":dict(calls),"connections":connections,"effects":dict(effects),"expired_pending_returns_no_status":True,"malformed_200_fails":True,"arbitrary_POST_retries_rejected":True},sort_keys=True))
+finally:c.close_transport();server.shutdown();server.server_close()
