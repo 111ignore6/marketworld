@@ -23,10 +23,78 @@ VERSION = "marketworld-http-paced-accelerated-product-research-v1"
 class ProductPacedSessionBridge(AcceleratedHTTPBridge):
     endpoint_version = VERSION
 
-    def __init__(self, root: Path, model: str, plan_commitment: str) -> None:
+    def __init__(
+        self,
+        root: Path,
+        model: str,
+        plan_commitment: str,
+        *,
+        aggregate_top_depth: bool = False,
+    ) -> None:
+        self.aggregate_top_depth = aggregate_top_depth
+        self.depth_feed: list[dict[str, Any]] = []
         self.history_view: dict[str, Any] | None = None
         self._accepted_submit_ids: set[str] = set()
         super().__init__(root, model, plan_commitment)
+
+    def publish_market_with_depth(
+        self,
+        number: int,
+        tick: int,
+        revision: int,
+        public: dict[str, Any],
+        quotes: list[dict[str, Any]],
+        depth: list[dict[str, Any]],
+        capture_elapsed_ns: int,
+    ) -> dict[str, Any]:
+        with self._lock:
+            require(
+                self.aggregate_top_depth and len(depth) == len(quotes),
+                "depth mode/scope",
+            )
+            require(len(self.depth_feed) + 1 == number, "depth cursor differs")
+            require(
+                type(capture_elapsed_ns) is int and capture_elapsed_ns >= 0, "depth capture time"
+            )
+            for q, d in zip(quotes, depth, strict=True):
+                require(
+                    set(d) == {"instrument_id", "bid", "ask", "trading_halted"}
+                    and d["instrument_id"] == q["instrument_id"]
+                    and d["trading_halted"] == q["trading_halted"],
+                    "depth instrument scope",
+                )
+                for side in ("bid", "ask"):
+                    top = d[side]
+                    best = q["best_" + side]
+                    require((top is None) == (best is None), "depth availability differs")
+                    if top is not None:
+                        require(
+                            set(top)
+                            == {
+                                "price_ticks",
+                                "first_fifo_quantity",
+                                "aggregate_quantity",
+                            }
+                            and [top["price_ticks"], top["first_fifo_quantity"]] == list(best)
+                            and type(top["aggregate_quantity"]) is int
+                            and top["aggregate_quantity"] >= top["first_fifo_quantity"] > 0,
+                            "depth price/FIFO/aggregate differs",
+                        )
+            frozen = json.loads(
+                canonical(
+                    {
+                        "version": "aggregate-top-depth-v1",
+                        "market_window": number,
+                        "logical_tick": tick,
+                        "market_revision": revision,
+                        "instruments": depth,
+                        "capture_elapsed_ns": capture_elapsed_ns,
+                    }
+                )
+            )
+            market = super().publish_market(number, tick, revision, public, quotes)
+            self.depth_feed.append(frozen)
+            return market
 
     def publish_history(
         self, reference: list[dict[str, Any]], traded: list[dict[str, Any]]
@@ -140,6 +208,18 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                     "ack": "POST /terminal-ack?completed_rounds=180",
                     "explicit_hold": "actions: []",
                 },
+                **(
+                    {
+                        "market_depth": {
+                            "version": "aggregate-top-depth-v1",
+                            "route": "GET /market-depth?after=<cursor>; bounded pages of 32",
+                            "semantics": "gross resting at best price; includes own orders; halt is not executable; no deeper ladder",
+                            "existing_best_bid_ask": "price ticks and first FIFO order remaining quantity",
+                        }
+                    }
+                    if self.aggregate_top_depth
+                    else {}
+                ),
                 "note": "full logical accelerated session; no actual-hour or delayed intent",
             }
 
@@ -149,5 +229,19 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                 if self.history_view is None:
                     raise HTTPException(409, "public history not prepared")
                 return self.history_view
+
+        if self.aggregate_top_depth:
+
+            @app.get("/market-depth")
+            def market_depth(after: int = 0) -> dict[str, Any]:
+                with self._lock:
+                    if not 0 <= after <= len(self.depth_feed):
+                        raise HTTPException(409, "cursor outside already released market depth")
+                    return {
+                        "version": "aggregate-top-depth-v1",
+                        "after": after,
+                        "latest_market_window": len(self.depth_feed),
+                        "windows": self.depth_feed[after : after + self.feed_page_size],
+                    }
 
         return app
