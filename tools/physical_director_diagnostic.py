@@ -27,16 +27,25 @@ MANIFEST = ROOT / "tools/physical_director_manifest.json"
 def attest(source, tree, manifest):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=ROOT)
-    if (
-        platform.system() != "Windows" or platform.machine().lower() not in ("amd64", "x86_64")
-        or struct.calcsize("P") != 8 or git("rev-parse", "HEAD").decode().strip() != source
-        or git("rev-parse", "HEAD^{tree}").decode().strip() != tree
-        or git("rev-parse", "HEAD^").decode().strip() != "9a8354b4058e128379541eeafef84eccd9a160e8"
-        or git("rev-parse", "HEAD^^").decode().strip() != manifest["parent"]
-        or git("rev-parse", "HEAD^^{tree}").decode().strip() != manifest["parent_tree"]
-        or git("show", "HEAD:tools/physical_director_manifest.json") != MANIFEST.read_bytes()
-    ):
-        raise ValueError("native exact physical-director source differs")
+    prior_fix = "1af5e5d369f84cc4a991aed6c2bf867ce6051a58"
+    initial = "9a8354b4058e128379541eeafef84eccd9a160e8"
+    checks = {
+        "native Windows x64": platform.system() == "Windows"
+            and platform.machine().lower() in ("amd64", "x86_64") and struct.calcsize("P") == 8,
+        "current HEAD": git("rev-parse", "HEAD").decode().strip() == source,
+        "current tree": git("rev-parse", "HEAD^{tree}").decode().strip() == tree,
+        "direct parent": git("rev-parse", "HEAD^1").decode().strip() == prior_fix,
+        "initial prototype": git("rev-parse", prior_fix + "^1").decode().strip() == initial,
+        "exact PR34 parent": git("rev-parse", initial + "^1").decode().strip()
+            == manifest["parent"],
+        "exact PR34 tree": git("rev-parse", manifest["parent"] + "^{tree}").decode().strip()
+            == manifest["parent_tree"],
+        "manifest checkout": git("show", "HEAD:tools/physical_director_manifest.json")
+            == MANIFEST.read_bytes(),
+    }
+    for label, passed in checks.items():
+        if not passed:
+            raise ValueError(f"native physical-director provenance differs: {label}")
     pins = {}
     for name in ("economic_world", "network_world", "network_accounting",
                  "physical_shock_contract", "physical_research_world"):
@@ -48,7 +57,7 @@ def attest(source, tree, manifest):
             raise ValueError(f"installed source differs: {name}")
         pins[rel] = hashlib.sha256(raw).hexdigest()
     return {"source":source,"tree":tree,"parent":manifest["parent"],
-            "direct_parent":"9a8354b4058e128379541eeafef84eccd9a160e8",
+            "direct_parent":prior_fix,"initial_prototype":initial,
             "platform":"Windows","machine":platform.machine(),"pointer_bits":64,
             "source_file_sha256":pins}
 
