@@ -123,6 +123,8 @@ class LocalCompletionSessionBridge(BoundAdmissionSessionBridge):
             receipts=independent_receipts,paid_audit=independent_paid_audit,
             account=normalized["actual_account"],own_orders=normalized["own_orders"],
             terminal_fee_state=normalized["execution_fee_state"],
+            expected_plan_commitment=self.plan_commitment,expected_transport_commitment=self.transport_commitment,
+            expected_fee_execution_binding=self._admission.genesis.fee.config.fee_execution_binding.record(),
         )
         payload={**normalized,"execution_outcome":outcome}
         # Validate all profile/coverage and digest fields BEFORE publication.

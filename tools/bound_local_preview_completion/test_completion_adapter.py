@@ -12,6 +12,7 @@ from marketworld.evaluation.bound_local_preview_completion_verifier_v1 import (
 )
 H="1"*64
 PLAN="2"*64
+BINDING={"schema_version":2,"manifest_sha256":"3"*64,"edition_sha256":"4"*64}
 
 def receipt(i,price,qty,carry,side="buy",passive=False):
     fee,after=divmod(carry+price*qty*FEE_BPS,DEN)
@@ -36,25 +37,36 @@ def fixture(rows,reserved=0,orders=None):
            "own_receipts_sha256":digest(rows)}
     account={"cash_minor":cash,"available_cash_minor":cash-reserved,"reserved_cash_minor":reserved,
              "positions":[{"instrument_id":"F01","quantity":qty,"reserved_quantity":0}] if qty else []}
-    state={"version":"own-actual-bound-fee-cut-v2","current_tick":841,"fee_bps":5,
+    ts=base_records()["base_transport_sha256"]
+    state={"version":"own-actual-bound-fee-cut-v2","plan_commitment":PLAN,"transport_commitment":ts,"fee_execution_binding":BINDING,
+            "current_tick":841,"market_revision":10,"fee_bps":5,
             "fee_denominator":10000,"fee_policy":"account-carry-fee-v1","reserve_rule":"unit-share-ceil-v1",
             "settlement_provenance":"authoritative-committed-journal-projection-v2",
-            "committed_head":500,"committed_head_sha256":H,"next_cursor":[501,0],
+            "committed_head":500,"committed_head_sha256":H,"request_cursor":[490,0],"next_cursor":[501,0],
+            "source_cut_identity_sha256":H,"source_cut_sha256":[H],"pages_sha256":H,
             "own_cash_minor":cash,"own_cumulative_paid_fee_minor":paid,"own_fee_remainder":carry,
             "available_cash_minor":cash-reserved,"reserved_cash_minor":reserved}
     state["fee_state_sha256"]=digest(state)
     return {"receipts":rows,"paid_audit":audit,"account":account,"own_orders":orders or [],
-            "terminal_fee_state":state}
+            "terminal_fee_state":state,"expected_plan_commitment":PLAN,"expected_transport_commitment":ts,
+            "expected_fee_execution_binding":BINDING}
 
 def base_records():
-    transport=canonical({"plan_commitment":PLAN})
+    transport=canonical({"plan_commitment":PLAN,"version":"marketworld-bound-carry-paced-transport-v2",
+                         "fee_execution_binding":BINDING,"fee_policy":"account-carry-fee-v1",
+                         "reserve_rule":"unit-share-ceil-v1","settlement_provenance":"authoritative-committed-journal-projection-v2",
+                         "fee_bps":5,"fee_denominator":10000})
     co=canonical({"version":"marketworld-bound-admission-public-contract-core-v1",
         "fee_wire_version":"marketworld-bound-carry-paced-http-research-v2",
         "plan_commitment":PLAN,"transport_commitment":raw_sha(transport),"risk_policy_sha256":H,
+        "fee_execution_binding":BINDING,"private_core_commitment":{"version":"marketworld-integrated-admission-v1",
+          "profile":"nominal-physical-actor-carry-quote-risk-research-v1","core_sha256":PLAN,"seed_commitment":H,
+          "ranking_eligible":False,"score_eligible":False},
         "ranking_eligible":False,"score_eligible":False})
     a=canonical({"version":"marketworld-bound-admission-envelope-v1","qualification_only":True,
         "core_sha256":PLAN,"public_contract_core_sha256":raw_sha(co),
         "transport_commitment":raw_sha(transport),"source_lock_sha256":H,"risk_policy_sha256":H,
+        "manifest_sha256":BINDING["manifest_sha256"],"fee_edition_sha256":BINDING["edition_sha256"],
         "ranking_eligible":False,"score_eligible":False})
     return {"base_contract_bytes":co,"base_contract_sha256":raw_sha(co),
             "base_admission_bytes":a,"base_admission_sha256":raw_sha(a),
@@ -69,7 +81,8 @@ def adapter_fixture(f):
               "terminal_completion_profile":POLICY,"trusted_owner_local":True,"qualification_only":False,
               "ranking_eligible":False,"score_eligible":False,"public_contract_core":json.loads(co),
               "admission_envelope":json.loads(a),"public_contract_core_sha256":cs,
-              "admission_commitment":ads,"transport_commitment":ts}
+              "admission_commitment":ads,"transport_commitment":ts,
+              "transport_identity":json.loads(base_records()["base_transport_bytes"]),"fee_execution":{"binding":BINDING}}
     fh=not outcome["actual_positions"];fo=outcome["actual_open_order_count"]==0;flat=fh and fo
     change=outcome["actual_cash_minor"]-INITIAL
     body={"terminal_completion_profile":PROFILE,"execution_outcome":outcome,
@@ -102,6 +115,9 @@ def adapter_fixture(f):
           "qualification_only":False}
     return dict(expected_contract_core_bytes=co,expected_contract_core_sha256=cs,
         expected_admission_bytes=a,expected_admission_sha256=ads,expected_transport_commitment=ts,
+        expected_base_contract_bytes=base_records()["base_contract_bytes"],expected_base_contract_sha256=base_records()["base_contract_sha256"],
+        expected_base_admission_bytes=base_records()["base_admission_bytes"],expected_base_admission_sha256=base_records()["base_admission_sha256"],
+        expected_base_transport_bytes=base_records()["base_transport_bytes"],
         actual_contract=contract,independent_receipts=f["receipts"],independent_paid_audit=f["paid_audit"],
         independently_recovered_account=f["account"],independently_verified_own_orders=f["own_orders"],
         independently_verified_terminal_fee_state=f["terminal_fee_state"],
@@ -121,7 +137,7 @@ class CompletionTests(unittest.TestCase):
         self.assertFalse(result["external_full_replay_claimed_by_this_adapter"])
 
     def test_no_fills_open_buy_reserved_cash(self):
-        o=derive_execution_outcome(**fixture([],reserved=1000,orders=[{"order_id":"O1"}]))
+        o=derive_execution_outcome(**fixture([],reserved=1001,orders=[{"order_id":"O1","instrument_id":"F01","side":"buy","limit_price_ticks":1000,"remaining_quantity":1,"reserved_cash_minor":1001,"current_tick":841,"market_revision":10}]))
         self.assertEqual(o["actual_open_order_count"],1)
         self.assertEqual(o["category"],"no-own-fills")
 
@@ -170,6 +186,49 @@ class CompletionTests(unittest.TestCase):
     def test_old_external_identity_not_new(self):
         f=adapter_fixture(fixture([]));f["expected_contract_core_sha256"]=base_records()["base_contract_sha256"]
         with self.assertRaises(CompletionRejected):verify_local_completion_extension(**f)
+    def test_receipt_formal_tick_scope_and_monotonicity(self):
+        for tick in (120,841):
+            row=receipt(1,100,1,0);row["executed_at"]=tick
+            with self.assertRaises(CompletionRejected):derive_execution_outcome(**fixture([row]))
+        a=receipt(1,100,1,0);b=receipt(2,100,1,a["remainder_after"])
+        a["executed_at"]=400;b["executed_at"]=300
+        with self.assertRaises(CompletionRejected):derive_execution_outcome(**fixture([a,b]))
+
+    def test_nonentrant_durable_order_id(self):
+        row=receipt(1,100,1,0);row["order_id"]="background:other"
+        with self.assertRaises(CompletionRejected):derive_execution_outcome(**fixture([row]))
+
+    def test_actual_order_shape_and_exact_reserve(self):
+        with self.assertRaises(CompletionRejected):derive_execution_outcome(**fixture([],reserved=1001,orders=[None]))
+        order={"order_id":"O1","instrument_id":"F01","side":"buy","limit_price_ticks":1000,
+               "remaining_quantity":1,"reserved_cash_minor":1000,"current_tick":841,"market_revision":10}
+        with self.assertRaises(CompletionRejected):derive_execution_outcome(**fixture([],reserved=1000,orders=[order]))
+        order["reserved_cash_minor"]=1001
+        with self.assertRaises(CompletionRejected):derive_execution_outcome(**fixture([],reserved=1001,orders=[order,order]))
+        sell={"order_id":"S1","instrument_id":"F01","side":"sell","limit_price_ticks":1000,
+              "remaining_quantity":1,"reserved_cash_minor":0,"current_tick":841,"market_revision":10}
+        f=fixture([receipt(1,100,1,0)],orders=[sell]);f["account"]["positions"][0]["reserved_quantity"]=1
+        self.assertEqual(derive_execution_outcome(**f)["actual_open_order_count"],1)
+        f["account"]["positions"][0]["reserved_quantity"]=0
+        with self.assertRaises(CompletionRejected):derive_execution_outcome(**f)
+
+    def test_rehashed_nested_fee_identity(self):
+        for key,value in (("plan_commitment",H),("transport_commitment",H),("fee_execution_binding",{"schema_version":2,"manifest_sha256":H,"edition_sha256":H})):
+            f=fixture([]);state=f["terminal_fee_state"];state[key]=value
+            state["fee_state_sha256"]=digest({k:v for k,v in state.items() if k!="fee_state_sha256"})
+            with self.assertRaises(CompletionRejected):derive_execution_outcome(**f)
+        f=fixture([]);f["terminal_fee_state"].pop("pages_sha256")
+        f["terminal_fee_state"]["fee_state_sha256"]=digest({k:v for k,v in f["terminal_fee_state"].items() if k!="fee_state_sha256"})
+        with self.assertRaises(CompletionRejected):derive_execution_outcome(**f)
+
+    def test_rehashed_local_admission_core_or_internal_base_mismatch(self):
+        import json
+        for key in ("core_sha256","internal_base_admission_commitment"):
+            f=adapter_fixture(fixture([]));a=json.loads(f["expected_admission_bytes"]);a[key]=H
+            f["expected_admission_bytes"]=canonical(a);f["expected_admission_sha256"]=raw_sha(f["expected_admission_bytes"])
+            f["actual_contract"]["admission_envelope"]=a;f["actual_contract"]["admission_commitment"]=f["expected_admission_sha256"]
+            with self.assertRaises(CompletionRejected):verify_local_completion_extension(**f)
+
     def test_changed_base_identity_rejected(self):
         f=base_records();f["base_admission_bytes"]+=b" "
         with self.assertRaises(CompletionRejected):derive_local_admission_records(**f)

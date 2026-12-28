@@ -10,13 +10,16 @@ from typing import Any, Iterable, Mapping, Sequence
 from marketworld.scenarios.bound_local_preview_completion_v1 import (
     ADMISSION_VERSION, CONTRACT, CORE_VERSION, OUTCOME_VERSION, POLICY, PROFILE,
     RESULT_VERSION, canonical, derive_execution_outcome, digest, hash_ok, need,
-    strict_record, assert_local_terminal, verify_actual_server_ack,
+    strict_record, assert_local_terminal, verify_actual_server_ack, derive_local_admission_records,
 )
 
 
 def verify_local_completion_extension(*, expected_contract_core_bytes: bytes,
     expected_contract_core_sha256: str, expected_admission_bytes: bytes,
     expected_admission_sha256: str, expected_transport_commitment: str,
+    expected_base_contract_bytes: bytes, expected_base_contract_sha256: str,
+    expected_base_admission_bytes: bytes, expected_base_admission_sha256: str,
+    expected_base_transport_bytes: bytes,
     actual_contract: dict[str,Any], independent_receipts: Iterable[object],
     independent_paid_audit: Mapping[str,Any], independently_recovered_account: dict[str,Any],
     independently_verified_own_orders: Sequence[object],
@@ -33,6 +36,14 @@ def verify_local_completion_extension(*, expected_contract_core_bytes: bytes,
     """
     co=strict_record(expected_contract_core_bytes,expected_contract_core_sha256)
     a=strict_record(expected_admission_bytes,expected_admission_sha256)
+    regenerated_core,regenerated_admission=derive_local_admission_records(
+        base_contract_bytes=expected_base_contract_bytes,base_contract_sha256=expected_base_contract_sha256,
+        base_admission_bytes=expected_base_admission_bytes,base_admission_sha256=expected_base_admission_sha256,
+        base_transport_bytes=expected_base_transport_bytes,base_transport_sha256=expected_transport_commitment,
+    )
+    base_transport=strict_record(expected_base_transport_bytes,expected_transport_commitment)
+    need(regenerated_core==expected_contract_core_bytes and regenerated_admission==expected_admission_bytes,
+         "local admission differs from externally committed underlying canonical records")
     need(co.get("version")==CORE_VERSION and a.get("version")==ADMISSION_VERSION
          and co.get("terminal_completion_profile")==POLICY
          and a.get("terminal_completion_profile_sha256")==digest(POLICY)
@@ -51,7 +62,10 @@ def verify_local_completion_extension(*, expected_contract_core_bytes: bytes,
          and actual_contract.get("public_contract_core")==co and actual_contract.get("admission_envelope")==a
          and actual_contract.get("public_contract_core_sha256")==expected_contract_core_sha256
          and actual_contract.get("admission_commitment")==expected_admission_sha256
-         and actual_contract.get("transport_commitment")==expected_transport_commitment,
+         and actual_contract.get("transport_commitment")==expected_transport_commitment
+         and actual_contract.get("transport_identity")==base_transport
+         and type(actual_contract.get("fee_execution")) is dict
+         and actual_contract["fee_execution"].get("binding")==co["fee_execution_binding"],
          "actual local contract differs from external freeze")
     need(type(host_exit_code) is int and type(client_exit_code) is int
          and host_exit_code==client_exit_code==0,"independent host/client completion exits differ")
@@ -64,6 +78,8 @@ def verify_local_completion_extension(*, expected_contract_core_bytes: bytes,
         receipts=independent_receipts,paid_audit=independent_paid_audit,
         account=independently_recovered_account,own_orders=independently_verified_own_orders,
         terminal_fee_state=independently_verified_terminal_fee_state,
+        expected_plan_commitment=co["plan_commitment"],expected_transport_commitment=expected_transport_commitment,
+        expected_fee_execution_binding=co["fee_execution_binding"],
     )
     td=assert_local_terminal(
         actual_wrapped_terminal,local_admission=expected_admission_sha256,
