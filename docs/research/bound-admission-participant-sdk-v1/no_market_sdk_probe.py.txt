@@ -1,0 +1,116 @@
+"""Synthetic typed fee cuts on exact actual BoundAdmission HTTP bridge, no market.
+
+Dummy source artifact values and no actual economic/genesis execution. One
+synthetic decision and manually staged terminal only, NOT 180 executed rounds.
+"""
+import copy,hashlib,json,tempfile,threading,time
+from pathlib import Path
+from dataclasses import replace,asdict
+from marketworld.scenarios import bound_admission_bridge as bridge_mod
+from marketworld.scenarios.bound_admission_bridge import BoundAdmissionSessionBridge, derive_bound_admission_records, prepare_bound_admission
+from marketworld.scenarios.bound_policy_core import PreparedPolicyGenesis,PolicyPlanCore,build_private_core_bytes,fixed_world_config,digest
+from marketworld.scenarios.nominal_physical_adapter import NominalPhysicalAdapterV1,physical_shock_sha256
+from marketworld.scenarios.runtime_source_lock_v1 import ExpectedRuntimeArtifactsV1,RuntimeSourceAdmissionV1
+from marketworld.scenarios.exam_stimulus import ExamStimulusPlan
+from marketworld.scenarios.economic_trial import RUN_ID
+from marketworld.scenarios.windows import ENTRANT
+from marketworld.evaluation.intraday_bound_quote_risk_v2 import BoundQuoteRiskPolicyV2
+from marketworld.storage.v10_init import InitManifest,InstrumentInput,ParticipantInput
+from marketworld.storage.fee_policy_manifest import FeePolicyInitManifestV2,build_fee_execution_edition,canonical_edition,canonical_manifest
+from marketworld.storage.fee_execution_init import PreparedFeeExecution
+from marketworld.participants.bound_fee_live_projection import BoundFeeWindowCutV2
+from marketworld.evaluation.fee_settlement_trace_v2 import FeeReceiptV2
+from marketworld.market.fee_policy import ACCOUNT_CARRY_FEE_POLICY
+from bound_admission_sdk import BoundAdmissionSDK,HTTP,ProtocolError,digest as wire_digest
+import inspect
+CASH=100001993
+ACCOUNT={"cash_minor":CASH,"reserved_cash_minor":0,"available_cash_minor":CASH}
+def synthetic_genesis():
+    fixture=Path(inspect.getfile(ExamStimulusPlan)).parent/"fixtures/exam_stimulus_known_demo.json"
+    raw=fixture.read_bytes();stim=ExamStimulusPlan.from_bytes(raw,digest(raw));cfg=fixed_world_config(stim.seed)
+    art=ExpectedRuntimeArtifactsV1("1"*40,"2"*40,"3"*64,"4"*64,"5"*64);lock="6"*64;baseline="7"*64
+    core_bytes=build_private_core_bytes(cfg,stim,nominal_baseline_ledger_sha256=baseline,source_lock_sha256=lock,source_artifacts=art)
+    core=PolicyPlanCore(core_bytes,digest(core_bytes),lock,art)
+    adapter=NominalPhysicalAdapterV1(cfg,stim.physical_command,core.expected_core_sha256,physical_shock_sha256(stim.physical_command),baseline)
+    genesis=InitManifest(run_id=RUN_ID,seed=stim.seed,duration_ticks=841,fee_bps=5,equity_sample_interval_ticks=1,
+        instruments=[InstrumentInput(instrument_id="F01",name="Synthetic",lot_size=1,initial_price_ticks=10)],
+        participants=[ParticipantInput(participant_id=ENTRANT,cash_minor=100000000)])
+    m=FeePolicyInitManifestV2(schema_version=2,fee_policy=ACCOUNT_CARRY_FEE_POLICY,genesis=genesis)
+    e=build_fee_execution_edition(m,economic_plan_sha256=core.expected_core_sha256,actual_source_sha256=lock);mb=canonical_manifest(m);eb=canonical_edition(e)
+    fee=PreparedFeeExecution(mb,eb,digest(eb),core.expected_core_sha256,lock)
+    # Synthetic type only, not a source verification result/admission permission.
+    fake=RuntimeSourceAdmissionV1(lock,art.source_commit,art.source_tree,art.source_zip_sha256,art.host_wheel_sha256,art.runtime_hash_lock_sha256,"8"*64,1,1,"9"*64)
+    p=PreparedPolicyGenesis(core,b"synthetic lock",raw,fee,adapter,(),BoundQuoteRiskPolicyV2(120,720,4,500,4,100),fake)
+    t,c,a,r=derive_bound_admission_records(p)
+    return prepare_bound_admission(p,expected_transport_identity_bytes=t,expected_transport_commitment=digest(t),
+        expected_public_contract_core_bytes=c,expected_public_contract_core_sha256=digest(c),expected_admission_envelope_bytes=a,expected_admission_commitment=digest(a),expected_risk_execution_sha256=r)
+def seal(cut):
+    w=cut.own_wire();body={k:v for k,v in w.items() if k not in ("receipts","request_cursor","next_cursor","has_more","cut_identity_sha256","cut_sha256")}
+    cut=replace(cut,cut_identity_sha256=wire_digest(body));w=cut.own_wire()
+    cut=replace(cut,cut_sha256=wire_digest({k:v for k,v in w.items() if k!="cut_sha256"}));assert cut.verify();return cut
+def make_cut(adm,start,end,more,receipts=(),head=8,tick=121,revision=4,cash=CASH,paid=1,remainder=0):
+    return seal(BoundFeeWindowCutV2(run_id=RUN_ID,participant_id=ENTRANT,fee_execution_binding=adm.genesis.fee.config.fee_execution_binding,
+        fee_policy=ACCOUNT_CARRY_FEE_POLICY,fee_bps=5,fee_denominator=10000,reserve_rule="unit-share-ceil-v1",
+        settlement_provenance="authoritative-committed-journal-projection-v2",current_tick=tick,market_revision=revision,head_sequence=head,head_sha256="d"*64,
+        own_cash_minor=cash,reserved_cash_minor=0,available_cash_minor=cash,own_fee_remainder=remainder,own_cumulative_paid_fee_minor=paid,
+        receipts=tuple(receipts),request_cursor=start,next_cursor=end,has_more=more,cut_identity_sha256="0"*64,cut_sha256="0"*64))
+def rejected(fn):
+    try:fn()
+    except (ProtocolError,ValueError,KeyError):return True
+    raise AssertionError("invalid payload accepted")
+def run(root):
+    adm=synthetic_genesis();t=adm.transport_commitment;a=adm.admission_commitment;c=adm.public_contract_core_sha256
+    bridge=BoundAdmissionSessionBridge(root,adm)
+    h={"reference_history":[{"day":i} for i in range(-120,0)],"traded_history":[],"history_sessions":120,"basis":{"synthetic":True}}
+    bridge.history_view={**h,"history_sha256":wire_digest(h)}
+    logs=[]
+    def log(kind,**data):logs.append({"kind":kind,**data})
+    with bridge:
+        # Old/wrong-profile readiness actual HTTP, and local commitment mismatch before mutation.
+        http=HTTP(bridge.url,bridge.token)
+        old=http.call("/ready","POST",extra={"X-MarketWorld-Terminal-Ack":"v1"})[0];assert old==409
+        wrong=http.call("/ready","POST",extra={"X-MarketWorld-Bound-Fee":"v2","X-MarketWorld-Transport-Commitment":t,"X-MarketWorld-Terminal-Ack":"v1","X-MarketWorld-Admission":"f"*64,"X-MarketWorld-Contract-Core":c})[0];assert wrong==409
+        http.close()
+        wrongsdk=BoundAdmissionSDK(bridge.url,bridge.token,t,"f"*64,c,log);assert rejected(wrongsdk.open) and wrongsdk.state=="failed"
+        sdk=BoundAdmissionSDK(bridge.url,bridge.token,t,a,c,log);opened=sdk.open();assert sdk.state=="ready" and opened["contract"]["admission_commitment"]==a
+        assert sdk.public_page("/market-feed")["after"]==0 and sdk.public_page("/market-depth")["after"]==0
+        first=FeeReceiptV2(3,0,"fixture-buy","F01","entrant:buy","buy",3,1,121,3,0,0,15,False)
+        second=FeeReceiptV2(6,0,"fixture-sell","F01","entrant:sell","sell",1997,1,121,1997,1,15,0,True)
+        bridge.clock_anchor_ns=time.perf_counter_ns()
+        bridge.market_feed=[{"logical_tick":121,"market_revision":4,"projection_sha256":"e"*64}]
+        fields=bridge.freeze_bound_fee_pages(1,[make_cut(adm,(1,0),(5,0),True,(first,)),make_cut(adm,(5,0),(9,0),False,(second,))])
+        request={"protocol":"marketworld-economic-window-v1","round":1,"tick":121,"market_window":1,"plan_commitment":adm.genesis.core.expected_core_sha256,
+            "observation":{"market_revision":4,"account":ACCOUNT},"max_actions":16,**fields}
+        results=[];worker=threading.Thread(target=lambda:results.append(bridge.decide_with_timeout(request,2.0)));worker.start()
+        try:
+            p=sdk.next_window();assert len(p["actual_fee_receipts"])==2 and p["actual_fee_receipts"][1]["paid_fee_minor"]==1 and p["actual_fee_receipts"][1]["passive"] is True
+            assert sdk.cursor==(1,0) and sdk.paid==0 # don't advance on mere observation
+            bad=copy.deepcopy(sdk.pending[0]);bad["tick"]=122;assert rejected(lambda:sdk._unwrap(bad))
+            badfee=copy.deepcopy(fields["execution_fee_state"]);badfee["own_fee_remainder"]=1;assert rejected(lambda:sdk._fee(badfee,ACCOUNT,121,4))
+            # Detached return: policy cannot alter internal coordinates.
+            p["window"]["round"]=99
+            assert sdk.submit([])["status"]=="received";assert sdk.cursor==(9,0) and sdk.paid==1 and sdk.rem==0 and sdk.completed==1
+            code,repeat=sdk.http.call("/decision","POST",{"protocol":"marketworld-economic-window-v1","round":1,"observed_revision":4,"actions":[]})
+            assert code==202 and repeat["status"]=="already_received"
+        finally:worker.join(3)
+        assert len(results)==1 and len(bridge.fill_coverage_trace)==1 and bridge._accepted_fee_cursor==(9,0)
+        # Manually stage terminal after one synthetic decision, not full session.
+        with bridge._lock:
+            bridge._round=180;bridge._last_accepted_key=("marketworld-economic-window-v1",180,4)
+        sdk.completed=180
+        third=FeeReceiptV2(10,0,"fixture-terminal","F01","entrant:last","buy",1,1,841,1,0,0,5,True)
+        bridge.prepare_bound_terminal([make_cut(adm,(9,0),(11,0),True,(third,),head=12,tick=841,revision=9,paid=1,remainder=5),
+                                      make_cut(adm,(11,0),(13,0),False,head=12,tick=841,revision=9,paid=1,remainder=5)])
+        bridge.set_actual_terminal({**bridge.terminal_transport_fields(),"actual_account":ACCOUNT,"actual_final_tick":841})
+        terminal=[];tt=threading.Thread(target=lambda:terminal.append(bridge.finish(180)));tt.start()
+        try:
+            end=sdk.finish();assert end["actual_fee_receipts"][0]["remainder_after"]==5 and end["ack"]["status"]=="acknowledged"
+        finally:tt.join(6)
+        assert terminal==[True] and sdk.state=="complete" and sdk.cursor==(13,0) and sdk.paid==1 and sdk.rem==5
+    return {"scope":"actual exact wrapper loopback; synthetic typed cuts and dummy prepared source artifacts; one actual synthetic admission, manually staged terminal, no market/180-round settlement/ranking",
+          "wrapper_sha256":hashlib.sha256(Path(inspect.getfile(bridge_mod)).read_bytes()).hexdigest(),"sdk_sha256":hashlib.sha256(Path(inspect.getfile(BoundAdmissionSDK)).read_bytes()).hexdigest(),
+          "old_ready_status":old,"wrong_ready_status":wrong,"wrong_external_commitment_rejected":True,"public_wrapped_history_feed_depth":True,
+          "two_actual_private_pages":True,"tamper_outer_and_fee_rejected":True,"receipt_carry_exact":True,"accepted_cursor_only_after_202":True,
+          "exact_decision_retry_single_effect":True,"terminal_two_boundaries":True,"terminal_digest_ack":True,"terminal_paid":sdk.paid,"terminal_carry":sdk.rem}
+if __name__=="__main__":
+    with tempfile.TemporaryDirectory() as t:print(json.dumps(run(Path(t)),sort_keys=True))
