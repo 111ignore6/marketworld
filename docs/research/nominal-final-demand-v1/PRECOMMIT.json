@@ -1,0 +1,44 @@
+{
+  "version": "final-demand-nominal-budget-v1-research",
+  "parent": "exact competitive ask evidence commit6cee1f478f7ff65028ce4eaad59c3315f967a0e3; guarded host2e85e076...",
+  "seeds": [
+    1050460228811614643,
+    412538801446497273
+  ],
+  "seed_derivation": "SHA256 label MarketWorld nominal final demand holdout v1 seed index [1,2], first8 bytes big-endian & ((1<<63)-1)",
+  "scenarios": [
+    "normal",
+    "transition"
+  ],
+  "actual_arms": [
+    "competitive ask physical fixed quantity",
+    "competitive ask nominal final demand"
+  ],
+  "scope": "8 actual hosted Linux complete V2 six-window20/100 continuous120+formal30x6 fixed hold, no real hour/official ranking. 4 same-seed normal/transition fixed ask original vs nominal-only generator equivalence controls, no redundant market runs.",
+  "settings": {
+    "background_group_traders": 16,
+    "maker_depth_multiplier": 1,
+    "maker_policy": "inventory-v1",
+    "liquidity_profile": "notional-v1",
+    "maker_quote_anchor_policy": "reference-on-untraded-v1",
+    "background_role_allocation_policy": "seeded-stratified-v1",
+    "willingness_policy": "bounded-willingness-v1",
+    "history_mode": "continuous-v1",
+    "world_model": "economic-network-accounting-v2"
+  },
+  "rule": {
+    "activation": "only formal absolute day>=120, prior history exact",
+    "nominal_budget": "existing exogenous final q (same completed current macro/noise/event, no future info) times immutable genesis goods ask for supplier. Genesis ask is public initial physical goods quote not stock mark. No new money; willingness ceiling only.",
+    "requested": "floor(B/current positive opening goods ask), bounded by MAX_UNITS, do not zero request merely for zero available offer. Opening offer day must be index-1, roster exact. Beta/unit elasticity stylization.",
+    "rounding": "actual desired payment q_new*P <= B, residual <P unless explicit MAX_UNITS bound; wallet rationing weights unchanged use rounded actual desired payments, not exact nominal B.",
+    "unchanged": "intermediate recipe and requested physical inventory, producer quantity constraints, existing single opening external wallet ration, stock allocation/real cash settlement, services, goods repricing and stock market per prior exact code. No elasticity estimation, no additional cash, no same-day receipts to fund purchases."
+  },
+  "verification_and_metrics": [
+    "exact fixed ask nominal-only economic truth/day bodies and public history/trading equivalence on all4 comparator seeds/scenarios; no actual market claim",
+    "independently derive original exogenous q, B schedule from committed seed/day/firm/event and current prior opening ask, replay ledger expected requests and actual wallet+stock settlement; no circular trust in retained requested quantities; reject tamper",
+    "zero forced target returns; compare signed P vs baseline genesis, q adjusted vs pre-price q, q*P vs B residue, price/quantity floors and caps; count actual desired/affordable/paid differences, affordability binding and stock rationing, external final demand paid volume/payment, upstream internal quantity/payment, output/zero production, cash min/wallet and net losses",
+    "compare at same seed/scenario actual physical fixed vs nominal; transition vs normal within arm consumer/tech D6\u201323 and D24\u201329 stock reference and actual last; quote/volume/spread/rejects, exact continuous prehistory and roster and settled market recovery; candidate always research-only, no rank",
+    "do not claim ideal equilibrium: nominal budget fixed, intermediate demand exogenous, production no expectation or substitute. No direction or magnitude pass criterion, preserve failures/no tuning."
+  ],
+  "parallelism": "max3, no source/default or user-PC change; exact isolated copies, freeze source and tests plus independent reviewer before actual."
+}
