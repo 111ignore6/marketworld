@@ -53,4 +53,34 @@ class VerifyBoundaryTests(unittest.TestCase):
         self.assertEqual(v._fee_page_verify(page(identity,[],[1,0]),cut,(1,0),own,fee,{"revision":8}),(6,0))
         for bad in (page({**identity,"own_cash_minor":101},[],[1,0]),page(identity,[{"fake":1}],[1,0]),page(identity,[],[2,0]),page({**identity,"market_revision":9},[],[1,0])):
             with self.assertRaises(ValueError):v._fee_page_verify(bad,cut,(1,0),own,fee,{"revision":8})
+    def test_external_output_paths_rejected_before_verification(self):
+        from unittest.mock import patch
+        with TemporaryDirectory() as td:
+            base=Path(td);root=base/"pair";root.mkdir()
+            nested=root/"H";nested.mkdir()
+            files={}
+            for key in ("precommit","inventory","source_zip","host_wheel","runtime_hash_lock"):
+                path=base/key;path.write_bytes(b"fixture");files[key]=path
+            wheelhouse=base/"wheelhouse";wheelhouse.mkdir();files["wheelhouse"]=wheelhouse
+            args=SimpleNamespace(pair_root=root,output=base/"result.json",**files)
+            self.assertEqual(v._external_paths(args),base.resolve()/"result.json")
+            for output in (root/"result.json",nested/"result.json",base/"pair"/".."/"pair"/"result.json",files["precommit"]):
+                args.output=output
+                with self.subTest(output=output),self.assertRaises(ValueError):v._external_paths(args)
+            args.output=root/"result.json"
+            argv=["verify"]
+            for k,val in vars(args).items():argv.extend(["--"+k.replace("_","-"),str(val)])
+            argv.extend(["--expected-precommit-sha256","a"*64,"--expected-inventory-sha256","b"*64])
+            with patch("sys.argv",argv),patch.object(v,"actual_verify",side_effect=AssertionError("must reject before market replay")):
+                with self.assertRaisesRegex(ValueError,"outside retained pair root"):v.main()
+            self.assertFalse(args.output.exists())
+            args.output=base/"outside.json"
+            inside=root/"precommit";inside.write_bytes(b"fixture")
+            wrong=SimpleNamespace(**{**vars(args),"precommit":inside})
+            with self.assertRaises(ValueError):v._external_paths(wrong)
+            alias=base/"alias"
+            try:alias.symlink_to(root,target_is_directory=True)
+            except OSError:return # Windows standard users may not create links.
+            args.output=alias/"alias-result.json"
+            with self.assertRaises(ValueError):v._external_paths(args)
 if __name__=="__main__":unittest.main(verbosity=2)
