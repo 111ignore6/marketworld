@@ -1,0 +1,26 @@
+name: Manual blind operator CLI short native gate
+on:
+  workflow_dispatch:
+jobs:
+  blind-short:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - shell: pwsh
+        run: python -m pip install .
+      - name: Explicit manual partial blind CLI validation
+        shell: pwsh
+        run: |
+          python -B -X utf8 tools/blind_operator/short_gate.py "$env:RUNNER_TEMP\mw-blind-operator-short"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blind-operator-short-safe-only
+          path: ${{ runner.temp }}/mw-blind-operator-short/safe-result.json
+          if-no-files-found: warn
