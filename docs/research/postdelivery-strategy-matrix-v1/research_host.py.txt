@@ -1,0 +1,19 @@
+"""Explicit research-only seed adapter; product sources untouched."""
+import sys
+from pathlib import Path
+from dataclasses import asdict,replace
+from marketworld.scenarios import paced_http_full_runtime as r
+from marketworld.scenarios.paced_http_full_plan import Plan
+from marketworld.scenarios.product_research import digest
+seed=int(sys.argv[1])
+class ResearchPlan(Plan):
+    def __init__(self,profile,path):
+        super().__init__(profile,path)
+        self.config=replace(self.config,seed=seed)
+        self.identity={**self.identity,'version':'marketworld-research-multiseed-v1','world_config':asdict(self.config),'template_known_plan':True}
+        self.commitment=digest(self.identity)
+fixture=Path(r.__file__).parent/'fixtures/exam_stimulus_known_demo.json'
+plan=ResearchPlan('v2-scripted',fixture)
+r.Plan=ResearchPlan
+r.SEED=seed
+r.run_session(Path(sys.argv[2]),'v2-scripted',fixture,plan.commitment)
