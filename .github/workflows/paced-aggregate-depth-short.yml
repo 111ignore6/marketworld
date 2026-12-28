@@ -1,0 +1,28 @@
+name: Paced optional aggregate top-depth short acceptance
+on:
+  push:
+    branches: [experiment/paced-aggregate-top-depth-v1]
+  workflow_dispatch:
+jobs:
+  depth:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact checkout
+        run: python -m pip install .
+      - name: Verify native source and actual short opt-in/default parity
+        shell: pwsh
+        run: |
+          python -c "import hashlib, pathlib, platform, marketworld; p=pathlib.Path(marketworld.__file__).parent; assert platform.system()=='Windows' and platform.machine().lower() in ('amd64','x86_64'); expected={'runs/experiment.py':'77ae8d4d72a6b3e3d0ff3ae010f9ca33e5d679df3086ee01910f7fd9d12000d4','scenarios/paced_http_product.py':'f15bc6d5c2c22557dda5ebffb6163b18b8fd1454920078dd44d7b2d513d76179','scenarios/paced_http_full_runtime.py':'ed933457b84b378da59a33f291cd8bf9a8595f078076e982f369016cb2842297'}; assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==v for n,v in expected.items())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/paced_aggregate_depth/short_probe.py "$env:RUNNER_TEMP\mw-paired-depth"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paced-aggregate-depth-safe
+          path: ${{ runner.temp }}/mw-paired-depth/safe-result.json
+          if-no-files-found: warn
