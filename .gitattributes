@@ -116,3 +116,8 @@ tools/paced_aggregate_depth/short_probe.py text eol=lf
 
 # Preserve exact bundled immutable exam fixture bytes in ordinary Windows wheels.
 src/marketworld/scenarios/fixtures/exam_stimulus_known_demo.json text eol=lf
+
+# Freeze explicit shape identity and original candidate bytes on Windows.
+src/marketworld/scenarios/paced_http_full_plan.py text eol=lf
+src/marketworld/scenarios/background_market_ladder_research.py text eol=lf
+tools/paced_maker_ladder/short_probe.py text eol=lf
