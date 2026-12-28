@@ -1,0 +1,101 @@
+{
+  "cases": [
+    {
+      "accepted_shape_only": true,
+      "case": "valid",
+      "formal_trade_count": 14400,
+      "paid_target_effect": {
+        "denominator": 1,
+        "numerator": 100
+      },
+      "reference_effect": {
+        "denominator": 1,
+        "numerator": 100
+      }
+    },
+    {
+      "accepted_shape_only": true,
+      "case": "rejected_trade",
+      "formal_trade_count": 14400,
+      "paid_target_effect": {
+        "denominator": 1,
+        "numerator": 100
+      },
+      "reference_effect": {
+        "denominator": 1,
+        "numerator": 100
+      }
+    },
+    {
+      "accepted_shape_only": true,
+      "case": "cancel_trade",
+      "formal_trade_count": 14400,
+      "paid_target_effect": {
+        "denominator": 1,
+        "numerator": 100
+      },
+      "reference_effect": {
+        "denominator": 1,
+        "numerator": 100
+      }
+    },
+    {
+      "accepted_shape_only": true,
+      "case": "after_cut_trade",
+      "formal_trade_count": 14401,
+      "paid_target_effect": {
+        "denominator": 2,
+        "numerator": 999
+      },
+      "reference_effect": {
+        "denominator": 1,
+        "numerator": 100
+      }
+    },
+    {
+      "accepted_shape_only": true,
+      "case": "after_last_cut_trade",
+      "formal_trade_count": 14401,
+      "paid_target_effect": {
+        "denominator": 1,
+        "numerator": 100
+      },
+      "reference_effect": {
+        "denominator": 1,
+        "numerator": 100
+      }
+    },
+    {
+      "accepted_shape_only": true,
+      "case": "cross_symbol_duplicate",
+      "formal_trade_count": 14400,
+      "paid_target_effect": {
+        "denominator": 1,
+        "numerator": 100
+      },
+      "reference_effect": {
+        "denominator": 1,
+        "numerator": 100
+      }
+    },
+    {
+      "accepted_shape_only": true,
+      "case": "intraday_ref",
+      "formal_trade_count": 14400,
+      "paid_target_effect": {
+        "denominator": 1,
+        "numerator": 100
+      },
+      "reference_effect": {
+        "denominator": 1,
+        "numerator": 100
+      }
+    },
+    {
+      "accepted_shape_only": true,
+      "case": "nominal_duplicate_target_alias",
+      "reported_target_output_delta": -500
+    }
+  ],
+  "scope": "synthetic pure metric contradiction audit; not independently admitted actual data"
+}
