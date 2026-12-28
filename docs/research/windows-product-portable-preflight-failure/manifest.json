@@ -1,0 +1,12 @@
+{
+  "source": "9bef293aec3b1210d0068d12ea47338b36f1bd51",
+  "tree": "941ced849d771fb7b79c345896b69840d5757166",
+  "workflow": 52287619801,
+  "job": 161702958982,
+  "status": "failed-before-wheel",
+  "artifact_created": false,
+  "market_launched": false,
+  "raw_sha256": "b00e122047a59f50b9f9d14b408d94f8e563ef6c1b52b43aca8f820f81633e38",
+  "gzip_sha256": "2c7f1f985d2e941b071dcfdbded99c54bda2b488ae0383c3bb731bf15e1fd032",
+  "raw_bytes": 42050
+}
