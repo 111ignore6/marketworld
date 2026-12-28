@@ -121,3 +121,7 @@ src/marketworld/scenarios/fixtures/exam_stimulus_known_demo.json text eol=lf
 src/marketworld/scenarios/paced_http_full_plan.py text eol=lf
 src/marketworld/scenarios/background_market_ladder_research.py text eol=lf
 tools/paced_maker_ladder/short_probe.py text eol=lf
+
+# Preserve exact optional role-sizing research source bytes and probe.
+src/marketworld/scenarios/background_market_role_sizing_research.py text eol=lf
+tools/paced_role_sizing/short_probe.py text eol=lf

@@ -1,0 +1,28 @@
+name: Explicit role sizing short native acceptance
+on:
+  push:
+    branches: [experiment/paced-role-sizing-optin-v1]
+  workflow_dispatch:
+jobs:
+  sizing:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact ordinary wheel
+        run: python -m pip install .
+      - name: Exact native source and default vs sizing 13-tick scoped HTTP
+        shell: pwsh
+        run: |
+          python -c "import hashlib, pathlib, platform, marketworld; p=pathlib.Path(marketworld.__file__).parent/'scenarios'; assert platform.system()=='Windows' and platform.machine().lower() in ('amd64','x86_64'); expected={'paced_http_full_plan.py':'87ee71c040c6a8bb41c78d08b2c1df0b1f1782d29e21a5bf085fc0b22e38855e','paced_http_full_runtime.py':'0bb808329546c7d331acecb7999bc708cf5f2c00179e87c39bc09fcb99c1bcfe','paced_http_product.py':'3c4deee156822dd86465271778df6e163850c7beafd353373f83a2911031b73f','background_market_role_sizing_research.py':'439c79e4b82cacbdb5ae82f3a68fa3dd5a880fba073c916bcc54d3a3ec1d4782'}; assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==v for n,v in expected.items())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/paced_role_sizing/short_probe.py "$env:RUNNER_TEMP\mw-sizing-short"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paced-role-sizing-short-safe
+          path: ${{ runner.temp }}/mw-sizing-short/safe-result.json
+          if-no-files-found: warn
