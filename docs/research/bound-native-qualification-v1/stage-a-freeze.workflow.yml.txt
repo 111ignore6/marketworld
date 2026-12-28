@@ -1,0 +1,48 @@
+# INERT WORKFLOW TEMPLATE — review/fill exact commit/tree/hash placeholders.
+# Publish on a NEW dedicated branch only after root approves no-market freeze.
+name: Bound native A - retained runtime artifact freeze (no market)
+on:
+  push:
+    branches: [APPROVED_STAGE_A_BRANCH]
+jobs:
+  no-market-freeze:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Materialize exact external harness as raw archive
+        shell: pwsh
+        run: |
+          $p="docs/research/bound-native-qualification-v1"
+          $c="APPROVED_HARNESS_COMMIT";$t="APPROVED_HARNESS_TREE"
+          if ((git rev-parse "$c^{tree}") -ne $t) {throw "harness tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-bootstrap.zip" $c $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-bootstrap.zip" "$env:RUNNER_TEMP\bound-bootstrap"
+          $h="$env:RUNNER_TEMP\bound-bootstrap\$p"
+          if ((Get-FileHash "$h\freeze_native.ps1" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "APPROVED_FREEZE_PS_SHA") {throw "bootstrap bytes differ"}
+          & "$h\freeze_native.ps1" -HostCommit "APPROVED_FINAL_HOST_COMMIT" -HostTree "APPROVED_FINAL_HOST_TREE" -HarnessCommit $c -HarnessTree $t -HarnessMapSha "APPROVED_HARNESS_MAP_SHA"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: bound-native-retained-runtime-v1
+          path: ${{ runner.temp }}/mw-bound-native-v1/bundle/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: bound-native-stage-a-red-safe
+          path: |
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/expected-artifacts.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/safe-preimport.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/safe-source-admission.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/builder-lock.txt
+          if-no-files-found: warn
+# Failure before market: keep CI log and any safe provenance only in an explicitly
+# separate failure artifact; never mark a partial bundle eligible for B0/B1.
