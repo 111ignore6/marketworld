@@ -1,0 +1,63 @@
+{
+  "schema": "pr63-integrated-one-known-engineering-market-v1",
+  "scope": "one actual Windows native accelerated V2 20/100 120 history+720 market updates+180 participant decisions, nonranked; no reroll or second full run",
+  "host_source_commit": "0a5bc93045898eb2b7a54b14d4dcfaac6d046bd7",
+  "source_attestation": "e7b408257c206bc85a91c5b254582a4c28d3a3cdac6fe332cbe546101a351b55",
+  "plan_commitment": "cd36a1d10e815a7e63af407e44734772e2b7953f23305890f9ce92f74c95d896",
+  "transport_commitment": "493bbaa7c3e753578e154bb4e1daa4912e6f6474169ccfba7774f0c83aa20e80",
+  "known_fixture_sha256": "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5",
+  "exact_source_sha256": {
+    "paced_http_full_runtime.py": "3af13b65fa2507e66c4ca8af7a3b27d82d7efc3c3f4caa9de473bb2e91a3368e",
+    "paced_http_full_plan.py": "1da23265c8672d597535adc6fbe8537ed5f888a1d8a2dcb2500125993d07e801",
+    "paced_http_full_research.py": "055f5e9483252c61a36fa6540f9ff79e0491f2559555ec32fddf9ecdbc514232",
+    "paced_http_product.py": "58d25dfd05ce64ffa9fe59a3cbd2f4e7fbeb262eb77dbf14007a058bc99d6afb",
+    "paced_http_client.py": "cfa1db9457468813fae4de8ea9c929de6a713f85273bc361292e55215cda9e00",
+    "paced_http_research.py": "1a899265c056e7a570ffd70f9cc089ca821f91c1b24dd6c60dc0f5b95ba871d2",
+    "fixtures/exam_stimulus_known_demo.json": "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5",
+    "background_market.py": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+    "background_market_role_sizing_research.py": "439c79e4b82cacbdb5ae82f3a68fa3dd5a880fba073c916bcc54d3a3ec1d4782",
+    "background_market_momentum_anchor_research.py": "e16d28f055bf2c4792fd8de82dccb378bdbf6fd48352c4bc1bd2601664438a46",
+    "paced_momentum_anchor_evidence.py": "12b87475cab3c31cea0222560adfff9728eb8f7285bb78c8386c92f447bd9ac5",
+    "paced_response_completion.py": "d30ac15a4da321422cf3bf8eaabdc6d289979e364504f6f6df3b03c95cf68f32",
+    "../runs/experiment.py": "77ae8d4d72a6b3e3d0ff3ae010f9ca33e5d679df3086ee01910f7fd9d12000d4"
+  },
+  "solver_id": "reference-value-b-transport-only-pr63",
+  "solver_source_commit": "11c7cd05834bec04c06aaee17383b307bcca5b97",
+  "solver_sha256": "c9ae46eca95683ea97f18a7b7fde6e871eca7f5dbb501879cb537aba588e8ea2",
+  "original_solver_sha256": "898ad4159f7867dabc37e3f70dd98aa485622b8bbb2c14fbb0b4c7d876a4e57e",
+  "invocation": {
+    "argv": [
+      "{PYTHON_EXECUTABLE}",
+      "-I",
+      "-B",
+      "{SOLVER_ARTIFACT}"
+    ],
+    "participant_env": [
+      "MW_PRODUCT_URL",
+      "MW_PRODUCT_ENTRANT_TOKEN"
+    ],
+    "windows_runtime_env": [
+      "SystemRoot",
+      "WINDIR",
+      "TEMP",
+      "TMP"
+    ]
+  },
+  "runner_sha256": "b4cf2098147f9734ca7f3ba2d8664f708cac2f4776af9b79dadaf0b302d99c4a",
+  "independent_verifier_sha256": "799185a3a894ef51cec65826560f4e4b0e6ccf0919941cf6bc2bad182d8c93d7",
+  "private_replay_sha256": "195011a8eb3c25adfc05f40113c384ec84e4efd906e822b746336389d99edfd1",
+  "operator_args": [
+    "--profile",
+    "v2-scripted",
+    "--role-sizing",
+    "role-notional-sizing-v1",
+    "--momentum-anchor",
+    "prior-traded-close-v1",
+    "--aggregate-top-depth",
+    "--private-fill-paging-v1",
+    "--terminal-receipt-v2",
+    "--expected-plan-sha",
+    "cd36a1d10e815a7e63af407e44734772e2b7953f23305890f9ce92f74c95d896"
+  ],
+  "conditions": "Raw exact Git archive of host PR63 (no CRLF checkout transformation), native exact installed source verified before host, actual contract verified before participant, independently replay all actual private accounts/orders/pages/depth/anchors/terminal/fees and preserve fail; no public raw traces/DB/token."
+}
