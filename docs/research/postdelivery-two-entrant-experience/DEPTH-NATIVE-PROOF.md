@@ -7,3 +7,7 @@ Installed ordinary wheel bundled fixture SHA f354fd0b7b2bbfedb8fe05ca378bf126a24
 Most important interpretation correction: earlier matched F01 4324-share order consumed exactly FIFO head, not whole top ask. New actual top-price aggregate 8650, so only 49.99% of resting best-level quantity. This does not erase observed order/cash/depth consequence or rapid replenishment, but cannot alone claim full-level exhaustion. Separate six-seed full-aggregate impact study handles genuine exhaustion. No main merger/release update or formal score.
 
 Original proof link https://github.com/111ignore6/marketworld/actions/runs/52314645705; original startup red https://github.com/111ignore6/marketworld/actions/runs/52313960585.
+
+## Final ordinary wheel default startup proof
+
+Separate exact child `experiment/paced-wheel-fixture-lf-v1` commit `9a884d146b20864b2663808f6ad409b2022a97dc`, native run [52315554545](https://github.com/111ignore6/marketworld/actions/runs/52315554545) succeeded fresh ordinary wheel install and bundled fixture raw exact LF SHA2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5, no explicit source-plan override, actual contract200 and history200 120/2400, intentional stop before ready. Safe original artifact18059385818 size420 SHA256 4c7f8206c9a8fd6a27300afe7d4e2d2e10876988d1ae71a1da306f6dd865d4f6, downloaded and verified SHA/ZIP CRC, original ZIP exact base64 and safe JSON archived. Production market source module bytes unchanged from depth prototype. No new portable ZIP or full market claim.
