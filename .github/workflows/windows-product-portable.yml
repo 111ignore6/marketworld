@@ -1,5 +1,8 @@
 name: Windows exact optional product portable extraction acceptance
 on:
+  push:
+    branches: ["experiment/windows-product-portable-v1"]
+    paths: ["docs/research/exam-cohort-demo-windows-board.json"]
   workflow_dispatch:
     inputs:
       qualified_host:
@@ -27,8 +30,8 @@ jobs:
       - name: Exact clean host-source package, no alternate runtime
         shell: pwsh
         env:
-          QUALIFIED_HOST: ${{ inputs.qualified_host }}
-          PACKAGE_HEAD: ${{ inputs.expected_package_head }}
+          QUALIFIED_HOST: ${{ inputs.qualified_host || '0f733372a13e5a8f9928a3791f6064f0738170a7' }}
+          PACKAGE_HEAD: ${{ inputs.expected_package_head || github.sha }}
         run: |
           if ((git rev-parse HEAD).Trim() -ne $env:PACKAGE_HEAD) { throw 'Wrong package source' }
           git config core.autocrlf false
@@ -37,7 +40,9 @@ jobs:
           python -m pytest -q tests/test_product_portable_builder.py tests/test_native_portable_builder.py
           if ($LASTEXITCODE) { throw 'Builder regression failed' }
           $zip = Join-Path $env:RUNNER_TEMP 'MarketWorld-product-win-x64.zip'
-          python tools/build_windows.py --output $zip --include-product --product-host-source $env:QUALIFIED_HOST
+          $board = 'docs/research/exam-cohort-demo-windows-board.json'
+          if ((Get-FileHash -LiteralPath $board -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'bd1f0826bd5ef0c9551a372face31a8eed38e4d109394b441c5110fe552c468f') { throw 'Verified board bytes differ' }
+          python tools/build_windows.py --output $zip --include-product --product-host-source $env:QUALIFIED_HOST --product-board $board --product-board-sha256 '3997f41a3c77f43408485ffb12e592b985c3ecdbf11792ada912e14535a6f507'
           if ($LASTEXITCODE) { throw 'Exact product package failed' }
           $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $([IO.Path]::GetFileName($zip))" -Encoding ascii

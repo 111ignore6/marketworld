@@ -109,3 +109,5 @@ src/marketworld/scenarios/http_decider.py text eol=lf
 tools/portable_product_reference_agent.py text eol=lf
 tools/portable_product_session.py text eol=lf
 tools/portable_product_prepare_exam.py text eol=lf
+docs/research/exam-cohort-demo-windows-board.json text eol=lf
+docs/research/exam-cohort-demo-windows-board-status.json text eol=lf

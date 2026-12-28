@@ -128,6 +128,21 @@ evidence; merely launching or comparing returns is not official scoring.
 
 ## 4. Public research board and provenance
 
+This delivery includes the independently verified **native Windows two-entrant
+scripted engineering reproduction** from exact host S; start that current
+unranked publication first:
+
+    .\ProductBoard.cmd demo ".\examples\current-engineering-board.json" --sha256 "3997f41a3c77f43408485ffb12e592b985c3ecdbf11792ada912e14535a6f507"
+
+Its original native reproduction workflow 52286564400 completed successfully;
+safe board checkpoint artifact 18047136644, exact board bytes SHA256
+bd1f0826bd5ef0c9551a372face31a8eed38e4d109394b441c5110fe552c468f, canonical envelope SHA256 3997f41a3c77f43408485ffb12e592b985c3ecdbf11792ada912e14535a6f507.
+This is the separately declared deterministic reproduction of an earlier
+artifact-publication failure, **not an additional independent seed/sample or
+formal cohort rank**.
+
+For the separate historical Linux sample:
+
     .\ProductBoard.cmd demo ".\examples\public-research-board.json" --sha256 "<example_public_board_sha256 from PRODUCT-SOURCE.json>"
 
 The example is a historical known engineering Linux publication, explicitly

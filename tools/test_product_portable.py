@@ -73,6 +73,16 @@ def run(archive: Path, output: Path) -> None:
     if os.name != "nt" or platform.machine().lower() not in ("amd64", "x86_64"):
         raise RuntimeError("actual Windows x64 acceptance required")
     output.mkdir(parents=True, exist_ok=False)
+    proof_path = output / "public-product-portable-proof.json"
+    progress: dict[str, Any] = {
+        "status":"incomplete","research_only":True,"ranking_eligible":False,
+        "phase":"fresh-extraction","archive_sha256":digest(archive),
+    }
+
+    def save() -> None:
+        proof_path.write_text(json.dumps(progress,sort_keys=True,indent=2),encoding="utf-8")
+
+    save()
     app = output / "fresh extracted 产品"
     app.mkdir()
     system = Path(os.environ["SystemRoot"])
@@ -129,6 +139,13 @@ def run(archive: Path, output: Path) -> None:
     installed=json.loads(invoke("ProductSource.cmd"))
     assert installed["source_file_sha256"] == meta["source_file_sha256"]
     assert installed["host_source_sha256"] == meta["host_source_sha256"]
+    progress.update(
+        phase="board-route", fresh_extraction=True, no_system_python_on_path=True,
+        host_source_commit=meta["host_source_commit"],
+        package_source_commit=meta["package_source_commit"],
+        host_source_sha256=meta["host_source_sha256"],
+    )
+    save()
     board = app/"examples/public-research-board.json"
     board_sha = meta["example_public_board_sha256"]
     assert digest(board)==meta["example_public_board_file_sha256"]
@@ -154,6 +171,9 @@ def run(archive: Path, output: Path) -> None:
         assert get_json(ready["url"],"/v1/research/leaderboards/missing")[0]==404
     finally:
         stop(proc,system,env)
+    progress.update(phase="precommitted-exam-edition",actual_board_read_only_route=True,
+                    current_engineering_board_included=current_board,board_sha256=board_sha)
+    save()
     plan=app/"operator-only/known-exam-plan.json"
     assert digest(plan)==meta["known_demo_plan_sha256"]
     launch=output/"precommitted-launch.json"
@@ -164,6 +184,9 @@ def run(archive: Path, output: Path) -> None:
     assert prepared["plan_sha256"]==digest(plan)
     assert prepared["host_source_commit"]==meta["host_source_commit"]
     assert prepared["host_source_sha256"]==meta["host_source_sha256"]
+    progress.update(phase="actual-scripted-market",launch_edition_sha256=digest(launch),
+                    plan_sha256=digest(plan))
+    save()
     world=output/"actual scripted market"
     host=subprocess.Popen(
         command(comspec,app/"ProductSession.cmd",world,"--mode","scripted-exam-demo",
@@ -226,6 +249,9 @@ def run(archive: Path, output: Path) -> None:
     assert report["network_accounting"]["independent_recovery_verified"] is True
     assert not (world/"report.json").exists()
     db=world/"market.sqlite3"
+    progress.update(phase="independent-chain-replay",client=client,
+                    market=report["product_proof"]["market"],database_bytes=db.stat().st_size)
+    save()
     before=digest(db)
     replay=(
         "import json,sys; from pathlib import Path; from contextlib import closing; "
@@ -257,9 +283,8 @@ def run(archive: Path, output: Path) -> None:
         "database_bytes":db.stat().st_size,"elapsed_seconds":time.perf_counter()-started,
         "other_predeclared_demo_solver_not_run_in_this_packaging_check":True,
     }
-    (output/"public-product-portable-proof.json").write_text(
-        json.dumps(evidence,sort_keys=True,indent=2),encoding="utf-8",
-    )
+    progress.update(evidence,phase="completed")
+    save()
 
 
 if __name__=="__main__":
@@ -267,4 +292,13 @@ if __name__=="__main__":
     p.add_argument("archive",type=Path)
     p.add_argument("output",type=Path)
     a=p.parse_args()
-    run(a.archive.resolve(),a.output.resolve())
+    out=a.output.resolve()
+    try:
+        run(a.archive.resolve(),out)
+    except Exception as exc:
+        proof=out/"public-product-portable-proof.json"
+        if proof.is_file():
+            failure=json.loads(proof.read_bytes())
+            failure.update(status="failed",error_type=type(exc).__name__)
+            proof.write_text(json.dumps(failure,sort_keys=True,indent=2),encoding="utf-8")
+        raise
