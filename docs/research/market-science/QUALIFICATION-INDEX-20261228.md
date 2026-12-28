@@ -239,3 +239,36 @@ V2生成器网格检查2公开种子×5场景：24窗与6窗同日实体账本/�
 同已知计划短配对冲击[实际安全结果](https://github.com/111ignore6/marketworld/blob/evidence/postdelivery-two-entrant-experience-v1/docs/research/postdelivery-two-entrant-experience/impact-safe-result.json)，冻结规则脚本SHA70ab2cdd…，匹配same120前史及首报价，真实hold vs一单F01 4324@5267全部成交，资金100m→77,214,105，下一tick最佳价+last一致，后续0–3tick价差，仅第三轮后13个真实行情边界有意部分停止不发分。随后独立opt-in aggregate读取发现该最优价总量8650而FIFO首单4324，故真实冲击只消耗约50%最优价总量，不能称为吃穿价位/市场冲击失效。当前maker中心(3×公开参考价+last)/4+shading，库存偏移有界；价值参与者也用公开参考价，构成潜在强锚定机制，但因果强度仍需跨种子和真实剂量研究。
 
 [后端对接单独契约](https://github.com/111ignore6/marketworld/blob/evidence/postdelivery-two-entrant-experience-v1/docs/research/postdelivery-two-entrant-experience/BACKEND-INTEGRATION.md)明确实际/参考前史区别、bearer范围、实际回执/游标、终局主责、HTTP错误形状、无通用OpenAPI/CORS、不同localhost端口需同源反代；不改用户前端。原paced Plan固定已知seed/planSHA、2s实际决策预算，非通用新盲测。正进行三条研究：多seed的实际成交量级/价冲击匹配、供需及消息的实际传导匹配、冻结两策略+cash跨seed完整比较。必要独立版本化试验driver，不改默认、不用挑选种子/漂亮结果或强制盈利。综合科学门槛待这些试验及失败原因处理后再判定。另opt-in版本化聚合盘口只读旁路在独立源prototype实测（不改旧tuple语义、已交付包及默认评测），正在另行提交。
+
+
+## 22:30 多种子真实市场研究：经济传导与微观冲击
+
+按用户22:14最新要求，现阶段优先研究市场本身合理性/可靠性，不把后端速度、一次通过或一次赢家即当市场科研验收。
+
+### 六种子 × 三经济环境：18场实际完整市场
+
+[安全证据](https://github.com/111ignore6/marketworld/tree/evidence/economic-transmission-six-seed-v1/docs/research/economic-transmission-six-seed-v1) exact `914dbbd043bb47059b92b1d1377a8773ddd71778`，预承诺 SHA `d2e3ef7f9af4532919fccd12511893d394f1227ee351bc71853cc9af2b6408c7`，冻结driver340ca0c9…；SHA256固定标签独立导出6 seed，三组分别normal/supply_crisis/false rumor+correction。实际current guarded source V2 20/100、连续120天前史、6个窗口/日180完整实际决策 Linux（**不是24窗新版720或新原生Windows**）。18/18实际持久化、终局、网络经济、独立恢复均完成，第二独立成交时间线核对64,800实际quote/tick/OHLC/量/额观测完全一致；初始独立核对误把首笔成交当open失败保留，按预承诺initial_price_ticks修正独立核对，无市场重跑。安全ZIP116,138B SHA256 `181b87cfbaff18cf199531de2055bff4f7c20bc1c518ebd78bd906a80d2460c8`，远端内容逐字节复核，未上传raw私有账本/数据库。
+
+| 预注册对照机制 | 六种子真实效果 | 注释 |
+|---|---|---|
+| 材料供应受损D5–12 | 实际产能约束96/192企业日生效；96/96实际产出减少；产出均值−51.88% [−54.71,−46.47]，支付−19.77% [−21.56,−18.55] | 实际资源与财务支付非指定股价 |
+| 供给冲击公开后D7–14 | 材料last成交价比各自normal −270.28bp [−274.70,−264.99]，6/6负，公开后期−269.94bp | 参考价D7–14−111.92bp；真实成交与参考差异，lag0 corr .8878/lag6 .9075，仅该窗口 |
+| 虚假消息及澄清 | 真实私有网络经济账本与参考字段6/6完全同normal；能源实际成交价−211.71bp [−222.56,−204.19]，6/6负；更正至D10−1.35bp，后期+.24bp | 消息改变真实交易行为，不凭空改变产值 |
+
+谣言期实际spread14.62→18.04bp、匹配交易股数均值279.5→462.3；供应公告后spread14.54→17.16bp、748.5→1189.3。18场均观测双边盘口100%、背景提交0拒绝，公司/外部现金非负；流动性可能过于理想化，不能因通过就作真实市场外部统计校准。这个试验有实际经济/信息传导证据，不证明任意策略信息利用一定获利。
+
+### 六种子 × 三真实订单剂量：18场实际短市场
+
+[复现安全证据](https://github.com/111ignore6/marketworld/tree/evidence/matched-orderflow-dose-v1/docs/research/matched-orderflow-dose-v1) exact `e78cee11d6b52b98b5bd1ee0fb7fadb94d38c8f1`，冻结源driver SHA `70c006a9979062d8acde4f771664d2b7329e54e7e2d9deb3fcce3ecf87e23208`，6 seed314159265(旧anchor)/17/41/73/101/137，exact guarded market settings的独立V2研究driver（固定已知seed的发布Plan不声称多seed），20/100、24窗、同seed120天真实前史及首个背景tick字节相同，复制后hold/中等half FIFO/全部aggregate best ask三真实Durable匹配分支至13tick，18/18封存/只读状态、账本核验；有意部分运行无完整成绩。
+
+中等单6/6成交1,515–2,895股，立即减少当价位数量、报价不变。大单6/6全实际成交6,066–11,612股，恰两个不同卖方FIFO订单（研究私有审计证实、不公开身份），消耗整个aggregate top且当时无更深卖价，立即没有ask/mid/spread（非0），未触发现金上限；真实订单额占初始现金约45.5%，整个13窗口成交量占82.59–90.84%中位88.72%。下个市场tick全6恢复卖盘，大单+1相较hold的mid高6/6、中位1tick，+4/+12高5/6、中位1.75tick；ask高4/6及5/6中位1.5tick，低剂量ask高2/3/4 of6、中位0/.5/1tick。方向与剂量存在可复核差异，价格持续影响很小。市场真实有效地响应流动性和费用/资金压力，但每次报价同一价位、逐tick撤单重报、75%市场参考锚有结构性微观局限。
+
+新研究独立候选只改**报价层级**，仍75/25 anchor、相同基础库存和现金费率约束、拆分现有数量成最多3个价位、不注入免费流动性、稳定versioned slots/cancel/prefetch/group cap，禁止默认变更。冻结candidate SHAe1c12884…、diff b5a95647…、6新seed211/307/401/503/601/701、driver8b8bf0e…，同真实120前史，formal first refresh才改变profile，与base使用同instrument、绝对qty/limit (baseline ask+3 base spreads，≤50%cash)，hold/moderate/full 36对照及6独立relative-top辅助臂（42真实短分支计划）；1200单元生成案例old-off等价、总qty/fee/unique slots先验已过。对照包括相同剂量跨profile及mid/价位深度、流动性是否断层、恢复、费用、持续’impact，不调试seed/强制收益。此前25%锚定研究未证明策略分辨能力更好，故暂不同时改变锚权。候选思路参照开源[ABIDES AdaptiveMarketMakerAgent](https://github.com/abides-sim/abides/blob/master/agent/market_makers/AdaptiveMarketMakerAgent.py)多价位/成交量自适应spread及库存偏移，以及原[ABIDES论文](https://arxiv.org/abs/1904.12066)，未复制代码。
+
+### 独立策略跨种子矩阵（仍运行）
+
+[预注册研究档案](https://github.com/111ignore6/marketworld/tree/evidence/postdelivery-strategy-matrix-v1/docs/research/postdelivery-strategy-matrix-v1) SHA cdefe75b… ，4 fresh预冻结种子2026122801–04×原两冻结独立策略及cash=12完整真实V2 720/180世界。单独research Plan subclass仅允许seed变更及身份承诺并保留原V2事件/实体模板，不是已发布Plan支持多seed。22:30实际9/12完整/逐180 HTTP、持久化fill/fee/position、ACK及同seed外生账本全过；末组三臂在跑，不宣布最终。已完成的前三A +.524384/+ .384252/+.649368%，B −.137349/+.146583/+.095196%，cash0；差异真实但还未四组全，预设规则、不重挑。
+
+### 新盘口API（独立可选，不替换已交付版）
+
+[PR57](https://github.com/111ignore6/marketworld/pull/57) opt-in published same-tick aggregate-top-depth-v1 public sidecar: 默认原tuple/FIFO、旧projection/评分不变，bounded cursor/no private identities，gross含自己且halts非保证执行。实际20/100两源13 boundaries旧投影及前史完全一致，520side中370 FIFO≠aggregate，F01 FIFO4324 vs gross8650。原生首次前置[52313960585](https://github.com/111ignore6/marketworld/actions/runs/52313960585)红，因为普通pip wheel checkout默认bundled plan CRLF raw SHA不符，正确fail-closed、未开市。仅harness child47abd710…用独立repo canonical exact raw已冻结plan；[52314645705](https://github.com/111ignore6/marketworld/actions/runs/52314645705)真Windows原生短13 ticks paired green相同370/520；默认route404，optin正确cursor/retry、future409、synthetic 1+999 aggregate1000，side capture中位0.3837ms/最大0.9925ms仅短样。原proof误写Linux的label保留，workflow/x64 gate核验证明真实Windows；非完整720。便携已交付ZIP本来正确LF未改。另只pin fixture文本LF普通wheel原装默认短启动待确认，非新默认市场设计。
