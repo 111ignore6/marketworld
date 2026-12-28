@@ -1,0 +1,81 @@
+name: Windows exact optional product portable extraction acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      qualified_host:
+        description: Exact independently qualified unchanged host Git SHA
+        required: true
+        type: string
+      expected_package_head:
+        description: Exact packaging-only descendant Git SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv pytest
+      - name: Exact clean host-source package, no alternate runtime
+        shell: pwsh
+        env:
+          QUALIFIED_HOST: ${{ inputs.qualified_host }}
+          PACKAGE_HEAD: ${{ inputs.expected_package_head }}
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:PACKAGE_HEAD) { throw 'Wrong package source' }
+          git config core.autocrlf false
+          git checkout-index --force --all
+          if (git status --porcelain --untracked-files=all) { throw 'Dirty source' }
+          python -m pytest -q tests/test_product_portable_builder.py tests/test_native_portable_builder.py
+          if ($LASTEXITCODE) { throw 'Builder regression failed' }
+          $zip = Join-Path $env:RUNNER_TEMP 'MarketWorld-product-win-x64.zip'
+          python tools/build_windows.py --output $zip --include-product --product-host-source $env:QUALIFIED_HOST
+          if ($LASTEXITCODE) { throw 'Exact product package failed' }
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $([IO.Path]::GetFileName($zip))" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: product-portable-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld-product-win-x64.zip
+            ${{ runner.temp }}/MarketWorld-product-win-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+  fresh:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: product-portable-${{ github.sha }}
+          path: ${{ runner.temp }}/product-package
+      - name: Fresh extraction, no system Python on app PATH, actual scripted reference entrant
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'product-package/MarketWorld-product-win-x64.zip'
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split ' ')[0]
+          if ($actual -ne $expected) { throw 'Portable ZIP digest differs' }
+          $out = Join-Path $env:RUNNER_TEMP 'product-portable-proof'
+          python tools/test_product_portable.py $zip $out
+          if ($LASTEXITCODE) { throw 'Fresh product portable acceptance failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-portable-public-proof-${{ github.sha }}
+          path: ${{ runner.temp }}/product-portable-proof/public-product-portable-proof.json
+          if-no-files-found: warn
+          retention-days: 14
