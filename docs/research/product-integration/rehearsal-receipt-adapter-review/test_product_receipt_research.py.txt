@@ -1,0 +1,62 @@
+from dataclasses import dataclass,asdict
+from pathlib import Path
+import json,tempfile,unittest
+from marketworld.evaluation.product_receipt_research import (
+ make_spec,digest,replay_journal,verify_client_trace,file_digest,public_envelope,
+ SCHEMA,canonical,
+)
+
+@dataclass(frozen=True)
+class Window:
+ x:int
+@dataclass(frozen=True)
+class World:
+ trading:list
+
+class BridgeTests(unittest.TestCase):
+ def setUp(self):
+  self.t=tempfile.TemporaryDirectory();self.addCleanup(self.t.cleanup)
+  self.root=Path(self.t.name);self.world=World([Window(i) for i in range(180)])
+  self.rows=[];self.decisions=[];head="0"*64
+  for r,w in enumerate(self.world.trading,1):
+   d={"protocol":"marketworld-economic-window-v1","round":r,"observed_revision":r,
+      "actions":[]};self.decisions.append(d)
+   for kind,data in (("boundary",{"round":r,"tick":120+r,"revision":r,
+                                   "public_sha256":digest(asdict(w)),"private_news_sha256":digest([])}),
+                     ("decision",{"round":r,"decision":d})):
+    row={"seq":len(self.rows)+1,"prev":head,"kind":kind,"data":data}
+    head=digest(row);self.rows.append({**row,"sha256":head})
+  self.proof={"journal_sha256":head,"rows":360,"events":0,"public_events":0,"private_events":0}
+  self.path=self.root/"private-product-journal.jsonl";self.save()
+ def save(self):self.path.write_bytes(b"".join(canonical(r)+b"\n" for r in self.rows))
+ def test_no_event_journal(self):
+  proof,actions,decisions=replay_journal(self.root,self.world,self.proof)
+  self.assertEqual(proof,self.proof);self.assertEqual(actions,{})
+  self.assertEqual(decisions,self.decisions)
+ def test_tamper_and_missing(self):
+  self.rows[0]["data"]["revision"]=2;self.save()
+  with self.assertRaises(ValueError):replay_journal(self.root,self.world,self.proof)
+  self.rows.pop();self.save()
+  with self.assertRaises(ValueError):replay_journal(self.root,self.world,self.proof)
+ def test_event_even_rehashed(self):
+  self.rows[0]["kind"]="accepted";head="0"*64
+  for r in self.rows:
+   r["prev"]=head;head=digest({k:v for k,v in r.items() if k!="sha256"});r["sha256"]=head
+  self.save()
+  with self.assertRaises(ValueError):replay_journal(self.root,self.world,{**self.proof,"journal_sha256":head})
+ def test_trace_and_ack(self):
+  target={"completed_rounds":180}
+  rows=[{"round":d["round"],"revision":d["observed_revision"],"actions":[],"decision_status":202}
+         for d in self.decisions]
+  rows.append({"terminal_status":200,"ack_status":200,"completed_rounds":180,"terminal":target})
+  p=self.root/"client.jsonl";p.write_bytes(b"".join(canonical(r)+b"\n" for r in rows))
+  verify_client_trace(p,file_digest(p),self.decisions,target)
+  rows[-1]["ack_status"]=409;p.write_bytes(b"".join(canonical(r)+b"\n" for r in rows))
+  with self.assertRaises(ValueError):verify_client_trace(p,file_digest(p),self.decisions,target)
+ def test_spec_quarantine(self):
+  s=make_spec("a"*40,"b"*64,"c"*64)
+  self.assertEqual(s["mode"],"benchmark-rehearsal")
+  self.assertFalse(s["ranking_eligible"])
+  with self.assertRaises(ValueError):public_envelope({"schema":SCHEMA,"ranking_eligible":True,
+                                                    "score_eligible":False,"mode":"benchmark-rehearsal"})
+if __name__=="__main__":unittest.main()
