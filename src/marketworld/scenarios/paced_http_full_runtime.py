@@ -67,7 +67,8 @@ def require(ok: Any, message: str) -> None:
 
 
 def run_session(
-    output: Path, profile: str, source_plan: Path, expected_plan_sha: str
+    output: Path, profile: str, source_plan: Path, expected_plan_sha: str,
+    *, private_fill_paging_v1: bool = False,
 ) -> dict[str, Any]:
     """Trusted operator engine; never executes a user-supplied entrant program."""
     root = output.resolve()
@@ -105,7 +106,9 @@ def run_session(
     )
     sentiment = PublicSentiment(24)
     industry = {f.symbol: f.industry for f in world.firms}
-    bridge = ProductPacedSessionBridge(root, plan.model, plan.commitment)
+    bridge = ProductPacedSessionBridge(
+        root, plan.model, plan.commitment, private_fill_paging_v1=private_fill_paging_v1
+    )
     bridge.company_profiles = [
         {"symbol": f.symbol, "industry": f.industry, "shares": f.shares} for f in world.firms
     ]
@@ -269,6 +272,27 @@ def run_session(
                                 "nominal_decision_period_seconds": 20,
                             },
                         }
+                        if private_fill_paging_v1:
+                            first_head = page.head_sequence
+                            pages = [request["execution_updates"].copy()]
+                            require(page.market_revision == obs.market_revision,
+                                    "private fill snapshot revision differs")
+                            while page.has_more:
+                                require(len(pages) < 64, "private fill snapshot exceeds page cap")
+                                page = manager.fills(entrant, fill_seq, fill_index, limit=256)
+                                require(page.head_sequence == first_head
+                                        and page.market_revision == obs.market_revision,
+                                        "private fill snapshot head/revision changed")
+                                fill_seq, fill_index = page.next_sequence, page.next_trade_index
+                                extras = [asdict(f) for f in page.fills]
+                                for f in extras:
+                                    f["order_id"] = f["order_id"].removeprefix("entrant:")
+                                pages.append({"fills": extras, "has_more": page.has_more,
+                                              "next_sequence": fill_seq,
+                                              "next_trade_index": fill_index})
+                            request["execution_updates"]["snapshot"] = bridge.freeze_fill_pages(
+                                n, obs.market_revision, first_head, pages
+                            )
                         request["plan_commitment"] = plan.commitment
                         if n == 1:
                             assert bridge.history_view is not None
@@ -556,6 +580,9 @@ def run_session(
         "recovery_verified": True,
         "quote_tape_sha256": quote_digest.hexdigest(),
         "terminal_ack": ack,
+        **({"private_fill_paging_protocol": "same-window-private-fill-v1",
+            "private_fill_coverage_trace": bridge.fill_coverage_trace}
+           if private_fill_paging_v1 else {}),
         "terminal": bridge.terminal_view,
         "client_trace_sha256": None,
         "external_trace_independently_verified": False,
@@ -571,6 +598,8 @@ def run_session(
         "score_eligible": False,
         "ranking_eligible": False,
         "terminal_ack": ack,
+        **({"private_fill_paging_protocol": "same-window-private-fill-v1"}
+           if private_fill_paging_v1 else {}),
         "complete_logical_session": True,
         "full_actual_hour": False,
         "actual_mark_equity_minor": final_valuation.equity_minor,
@@ -625,11 +654,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--expected-plan-sha",
         help="optional independent known-edition commitment; mismatch rejected",
     )
+    p.add_argument('--private-fill-paging-v1', action='store_true')
     a = p.parse_args(argv)
     expected = KNOWN_PLANS[a.profile]
     if a.expected_plan_sha is not None and a.expected_plan_sha != expected:
         p.error("expected plan does not match installed known engineering edition")
-    result = run_session(a.output, a.profile, a.source_plan, expected)
+    result = run_session(a.output, a.profile, a.source_plan, expected,
+                         private_fill_paging_v1=a.private_fill_paging_v1)
     print(
         json.dumps(
             {

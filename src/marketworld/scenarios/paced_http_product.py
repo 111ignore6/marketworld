@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from secrets import token_urlsafe
+from starlette.background import BackgroundTask
 from secrets import compare_digest
 from typing import TYPE_CHECKING, Any
 
@@ -23,7 +25,12 @@ VERSION = "marketworld-http-paced-accelerated-product-research-v1"
 class ProductPacedSessionBridge(AcceleratedHTTPBridge):
     endpoint_version = VERSION
 
-    def __init__(self, root: Path, model: str, plan_commitment: str) -> None:
+    def __init__(self, root: Path, model: str, plan_commitment: str, *, private_fill_paging_v1: bool = False) -> None:
+        self.private_fill_paging_v1 = private_fill_paging_v1
+        self._fill_snapshot: dict[str, Any] | None = None
+        self._fill_pages: list[dict[str, Any]] = []
+        self._fill_served = 0
+        self.fill_coverage_trace: list[dict[str, Any]] = []
         self.history_view: dict[str, Any] | None = None
         self._accepted_submit_ids: set[str] = set()
         super().__init__(root, model, plan_commitment)
@@ -73,7 +80,34 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
             }
             self.history_view = json.loads(canonical({**body, "history_sha256": digest(body)}))
 
+    def freeze_fill_pages(
+        self, number: int, revision: int, head: int, pages: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Called by owner before publishing pending observation; never stores live manager."""
+        require(self.private_fill_paging_v1 and 1 <= len(pages) <= 64, "invalid fill paging")
+        frozen = json.loads(canonical(pages))
+        require(all(p["has_more"] == (i < len(frozen) - 1)
+                    for i, p in enumerate(frozen)), "incomplete frozen fill chain")
+        with self._lock:
+            require(self._pending is None and self._round + 1 == number,
+                    "fill snapshot outside publication boundary")
+            identity = {
+                "snapshot_id": token_urlsafe(24),
+                "round": number, "observed_revision": revision, "committed_head": head,
+                "page_count": len(frozen), "pages_sha256": digest(frozen),
+            }
+            self._fill_snapshot = identity
+            self._fill_pages = frozen
+            self._fill_served = 1
+            return dict(identity)
+
     def _validate_new_submit_ids(self, decision: EconomicDecision) -> tuple[str, ...]:
+        if self.private_fill_paging_v1:
+            snapshot = self._fill_snapshot
+            if (snapshot is None or snapshot["round"] != decision.round
+                    or snapshot["observed_revision"] != decision.observed_revision
+                    or self._fill_served != len(self._fill_pages)):
+                raise HTTPException(409, "same-window private fill coverage incomplete")
         ids = tuple(action.order_id for action in decision.actions if action.kind == "submit")
         if len(ids) != len(set(ids)) or self._accepted_submit_ids.intersection(ids):
             # No reply, ID consumption or partial execution. The same active
@@ -83,6 +117,11 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
 
     def _record_new_submit_ids(self, ids: tuple[str, ...]) -> None:
         self._accepted_submit_ids.update(ids)
+        if self.private_fill_paging_v1:
+            require(self._fill_snapshot is not None, "missing fill snapshot")
+            self.fill_coverage_trace.append({
+                **self._fill_snapshot, "continuation_pages_served": self._fill_served - 1,
+            })
 
     def _app(self) -> FastAPI:
         from marketworld.scenarios.economic_trial import EconomicDecision
@@ -129,6 +168,9 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                     "unique across session and within each batch; "
                     "exact accepted retry is idempotent; duplicate new ID returns409 before receipt"
                 ),
+                **({"private_fill_paging_protocol": "same-window-private-fill-v1",
+                    "private_fill_paging": "GET /private-fills?snapshot_id=<id>&round=<r>&observed_revision=<rev>&sequence=<seq>&trade_index=<i>; retrieve before decision"}
+                   if self.private_fill_paging_v1 else {}),
                 "public_history": "GET /history; wait until available before ready",
                 "feed": "GET /market-feed?after=<cursor>; bounded pages of 32 released ticks",
                 "entrant": {
@@ -150,4 +192,42 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                     raise HTTPException(409, "public history not prepared")
                 return self.history_view
 
+        if self.private_fill_paging_v1:
+            def mark_fill_page_served(snapshot_id: str, index: int) -> None:
+                with self._lock:
+                    if (self._fill_snapshot is not None
+                            and self._fill_snapshot["snapshot_id"] == snapshot_id
+                            and self._active() and index == self._fill_served):
+                        self._fill_served += 1
+
+            @app.get("/private-fills")
+            def private_fills(
+                request: Request, snapshot_id: str, round: int, observed_revision: int,
+                sequence: int, trade_index: int
+            ) -> Response:
+                credential = request.headers.get("Authorization", "")
+                if not credential.isascii() or not compare_digest(
+                    credential, "Bearer " + self.token
+                ):
+                    raise HTTPException(401, "entrant credential required")
+                with self._lock:
+                    identity = self._fill_snapshot
+                    if (self._closed or not self._active() or identity is None
+                            or snapshot_id != identity["snapshot_id"]
+                            or round != self._round or round != identity["round"]
+                            or observed_revision != self._revision
+                            or observed_revision != identity["observed_revision"]
+                            or sequence < 1 or trade_index < 0):
+                        raise HTTPException(409, "private fill snapshot outside active window")
+                    index = next((i for i in range(1, len(self._fill_pages))
+                                  if (self._fill_pages[i-1]["next_sequence"],
+                                      self._fill_pages[i-1]["next_trade_index"])
+                                  == (sequence, trade_index)), -1)
+                    if index < 1 or index > self._fill_served:
+                        raise HTTPException(409, "cursor outside served private fill chain")
+                    return JSONResponse(
+                        {**identity, "page": index + 1, **self._fill_pages[index]},
+                        headers={"Cache-Control": "no-store"},
+                        background=BackgroundTask(mark_fill_page_served, snapshot_id, index),
+                    )
         return app
