@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from contextlib import closing
 from dataclasses import asdict
+from fractions import Fraction
 import hashlib
 import json
 import math
@@ -668,6 +669,212 @@ def safe_resource_and_paid_diagnostics(db,operator,public,paid,fee_denominator):
                 "entrant_fee_remainder_numerator":paid["actual_entrant_remainder"],"fee_denominator":fee_denominator,
                 "all_accounts_system_paid_fee_total_minor":paid["actual_system_fee_minor"]}}
 
+class PublicMarketDiagnostics:
+    """All public symbols at actual frame cuts + paid trade totals in existing scan.
+
+    No per-cut rows, order owners, transaction IDs, prices, or raw trades leave
+    this operator-only accumulator. Public depth includes entrant orders and
+    has no age, unlike the separate own-excluded portfolio risk diagnostic.
+    """
+    COUNT_FIELDS=("nonhalted_points","halted_points","two_sided_points","nonhalted_two_sided_points",
+                  "nonhalted_ordered_two_sided_points","bid_missing_points","ask_missing_points",
+                  "neither_side_points","locked_two_sided_points","crossed_two_sided_points")
+    DEPTH_FIELDS=("bid_first_fifo_shares","ask_first_fifo_shares","bid_gross_top_shares","ask_gross_top_shares",
+                  "bid_gross_top_notional_minor","ask_gross_top_notional_minor")
+    def __init__(self,symbols,frames,*,offset=120,windows_per_day=24):
+        self.symbols=set(symbols); self.offset=offset; self.windows=len(frames); self.per_day=windows_per_day
+        check(self.symbols and len(symbols)==len(self.symbols) and self.windows>0,"public-diagnostic-universe")
+        self.by_symbol={s:{**dict.fromkeys(self.COUNT_FIELDS,0),
+                           **{k:[] for k in self.DEPTH_FIELDS}, "ordered_spread_centibps_floor":[],
+                           "actual_trade_count":0,"actual_volume_shares":0,"actual_turnover_minor":0}
+                        for s in sorted(self.symbols)}
+        self.traded_windows={s:set() for s in self.symbols}
+        self.cumulative={s:[0,0] for s in self.symbols}
+        self.daily={}
+        self.reference_close={}
+        self.cuts={}
+        self.full_count=self.history_count=self.formal_count=0
+        for w,frame in enumerate(frames,1):
+            self._frame(w,frame)
+
+    def _frame(self,w,frame):
+        pub=frame["payload"]; world=pub["world"]
+        day=(w-1)//self.per_day; window=(w-1)%self.per_day
+        subset(pub,{"market_window":w,"logical_tick":self.offset+w},"public-diagnostic-frame-coordinate")
+        subset(world,{"day":day,"window":window},"public-diagnostic-day-coordinate")
+        q=pub["quotes"]; depth=pub["aggregate_top_depth"]
+        quotes={x["instrument_id"]:x for x in q}; levels={x["instrument_id"]:x for x in depth}
+        refs=world["reference_ticks"]; reference=dict(refs)
+        check(len(quotes)==len(q)==len(levels)==len(depth)==len(reference)==len(refs)==len(self.symbols)
+              and set(quotes)==set(levels)==set(reference)==self.symbols
+              and all(type(v) is int and v>0 for v in reference.values()),"public-diagnostic-symbol-coverage")
+        seq=frame["cut"]["head_sequence"]
+        check(type(seq) is int and seq>0 and seq not in self.cuts,"public-diagnostic-frame-cut")
+        cumulative={}
+        for sym in sorted(self.symbols):
+            quote=quotes[sym]; level=levels[sym]; st=self.by_symbol[sym]
+            fieldset(level,{"instrument_id","trading_halted","bid","ask"},"public-diagnostic-depth-fields")
+            halted=quote["trading_halted"]
+            check(type(halted) is bool and level["trading_halted"] is halted,"public-diagnostic-halt")
+            volume=quote["cumulative_volume"]; turnover=quote["cumulative_turnover_minor"]
+            check(type(volume) is int and volume>=0 and type(turnover) is int and turnover>=0,
+                  "public-diagnostic-cumulative-domain")
+            cumulative[sym]=(volume,turnover)
+            prices={}
+            for name in ("bid","ask"):
+                side=level[name]; best=quote["best_"+name]
+                if side is None:
+                    check(best is None,"public-missing-depth-vs-quote")
+                    prices[name]=None
+                    continue
+                fieldset(side,{"price_ticks","first_fifo_quantity","aggregate_quantity"},"public-depth-shape")
+                px,first,total=(side[k] for k in ("price_ticks","first_fifo_quantity","aggregate_quantity"))
+                check(all(type(x) is int for x in (px,first,total)) and px>0 and 0<first<=total,
+                      "public-gross-top-depth-domain")
+                equal(best,[px,first],"public-gross-depth-vs-best-fifo")
+                prices[name]=px
+                if not halted:
+                    st[name+"_first_fifo_shares"].append(first)
+                    st[name+"_gross_top_shares"].append(total)
+                    st[name+"_gross_top_notional_minor"].append(px*total)
+            bid,ask=prices["bid"],prices["ask"]
+            both=bid is not None and ask is not None
+            st["nonhalted_points"]+=not halted
+            st["halted_points"]+=halted
+            st["two_sided_points"]+=both
+            st["nonhalted_two_sided_points"]+=not halted and both
+            st["bid_missing_points"]+=bid is None
+            st["ask_missing_points"]+=ask is None
+            st["neither_side_points"]+=bid is None and ask is None
+            st["locked_two_sided_points"]+=both and bid==ask
+            st["crossed_two_sided_points"]+=both and bid>ask
+            ordered=not halted and both and bid<ask
+            st["nonhalted_ordered_two_sided_points"]+=ordered
+            if ordered:
+                # Relative spread to midpoint, in 0.01bps (floor), not price ticks.
+                st["ordered_spread_centibps_floor"].append((2_000_000*(ask-bid))//(ask+bid))
+            if window==self.per_day-1 and day in (3,4,5,10,11,12):
+                self.reference_close[(sym,day)]=reference[sym]
+        self.cuts[seq]=cumulative
+
+    def event(self,row):
+        """Consume actual projected normalized trades ONCE per timeline event."""
+        for trade in row["trades"]:
+            sym=trade["instrument_id"]; tick=trade["executed_at"]; qty=trade["quantity"]; px=trade["price_ticks"]
+            check(sym in self.symbols and all(type(x) is int for x in (tick,qty,px))
+                  and 0<=tick<=self.offset+self.windows and tick==row["tick"] and qty>0 and px>0,
+                  "public-diagnostic-trade-coordinate")
+            notional=qty*px
+            self.full_count+=1
+            self.cumulative[sym][0]+=qty
+            self.cumulative[sym][1]+=notional
+            if tick<=self.offset:
+                self.history_count+=1
+                continue
+            self.formal_count+=1; w=tick-self.offset
+            st=self.by_symbol[sym]
+            st["actual_trade_count"]+=1; st["actual_volume_shares"]+=qty; st["actual_turnover_minor"]+=notional
+            self.traded_windows[sym].add(w)
+            day=(w-1)//self.per_day
+            if day in (3,4,5,10,11,12):
+                daily=self.daily.setdefault((sym,day),[0,0])
+                daily[0]+=qty;daily[1]+=notional
+        seq=row["sequence"]
+        if seq in self.cuts:
+            # Snapshot is after background at its exact durable head, before
+            # this decision's entrant actions; the trade scan includes history.
+            expected=self.cuts.pop(seq)
+            check(all(tuple(self.cumulative[s])==expected[s] for s in self.symbols),
+                  "actual-public-cumulative-trade-reconciliation")
+
+    def _target_response(self,command,profiles):
+        if command is None:
+            return {"status":"no_physical_command_control","causal_inference":False}
+        if (command.accepted_after_day,command.effective_day,command.release_day,command.release_window)!=(5,8,10,0):
+            return {"status":"fixed_descriptive_windows_not_defined_for_this_command","causal_inference":False}
+        # Public company profiles were externally reconciled by the actual
+        # bridge and host independent projection tape. No seed/physical
+        # magnitude/participant scope is disclosed in the summary.
+        names=[p["symbol"] for p in profiles]
+        check(len(names)==len(set(names))==len(self.symbols) and set(names)==self.symbols,
+              "target-public-profile-universe")
+        check(command.target_kind in ("firm","industry"),"target-public-command-kind")
+        targets=sorted(p["symbol"] for p in profiles if command.target==(
+            p["symbol"] if command.target_kind=="firm" else p["industry"]))
+        check(bool(targets),"target-public-basket-empty")
+        period_days={"pre":(3,4,5),"post":(10,11,12)}
+        per_symbol={};returns=[];reference_returns=[]
+        for sym in targets:
+            stats={};vwap_means={};ref_means={}
+            for name,days in period_days.items():
+                daily=[self.daily.get((sym,d),(0,0)) for d in days]
+                covered=sum(qty>0 for qty,_ in daily)
+                vwap=(sum((Fraction(turn,qty) for qty,turn in daily),Fraction(0))/len(days)
+                      if covered==len(days) else None)
+                refs=[self.reference_close[(sym,d)] for d in days]
+                ref=Fraction(sum(refs),len(days))
+                vwap_means[name]=vwap;ref_means[name]=ref
+                stats[name]={"expected_symbol_days":len(days),"actually_traded_symbol_days":covered,
+                             "actual_paid_volume_shares":sum(qty for qty,_ in daily),
+                             "actual_paid_turnover_minor":sum(turn for _,turn in daily),
+                             "equal_day_mean_actual_daily_vwap_minor":float(vwap) if vwap is not None else None,
+                             "equal_day_mean_published_day_close_reference_minor":float(ref)}
+            vr=(10000*(vwap_means["post"]-vwap_means["pre"])/vwap_means["pre"]
+                if vwap_means["pre"] is not None and vwap_means["post"] is not None else None)
+            rr=10000*(ref_means["post"]-ref_means["pre"])/ref_means["pre"]
+            stats["actual_daily_vwap_pre_post_change_bps"]=float(vr) if vr is not None else None
+            stats["published_reference_pre_post_change_bps"]=float(rr)
+            per_symbol[sym]=stats
+            if vr is not None:
+                returns.append(vr)
+            reference_returns.append(rr)
+        return {"status":"descriptive_single_shocked_arm_not_causal","causal_inference":False,
+                "pre_public_days":[3,4,5],"post_public_days":[10,11,12],
+                "public_target_symbols":targets,"per_public_target_symbol":per_symbol,
+                "complete_actual_vwap_target_symbols":len(returns),
+                "equal_symbol_mean_actual_vwap_change_bps":float(sum(returns,Fraction(0))/len(targets))
+                    if len(returns)==len(targets) else None,
+                "equal_symbol_mean_published_reference_change_bps":float(sum(reference_returns,Fraction(0))/len(targets)),
+                "scope":"all paid trade parties per day; equal-day daily VWAP then equal-symbol relative change; missing day null; last published reference not traded price; no H0 comparison"}
+
+    def safe_summary(self,independently_verified_total_trade_count,command,profiles):
+        check(not self.cuts and self.full_count==independently_verified_total_trade_count
+              and self.history_count+self.formal_count==self.full_count
+              and sum(st["actual_trade_count"] for st in self.by_symbol.values())==self.formal_count,
+              "public-diagnostic-verified-trade-coverage")
+        report={};cross={k:[] for k in (*self.COUNT_FIELDS,"distinct_traded_windows",
+                                        "actual_trade_count","actual_volume_shares","actual_turnover_minor")}
+        distributions=("ordered_spread_centibps_floor",*self.DEPTH_FIELDS)
+        pooled={k:[] for k in distributions}
+        for sym,st in self.by_symbol.items():
+            st["distinct_traded_windows"]=len(self.traded_windows[sym])
+            row={k:st[k] for k in cross}
+            row["public_frame_points"]=self.windows
+            for k in cross:
+                cross[k].append(st[k])
+            for k in distributions:
+                row[k]=distribution(st[k])
+                pooled[k].extend(st[k])
+            report[sym]=row
+        total={"public_symbol_window_points":len(self.symbols)*self.windows,
+               **{k:sum(v) for k,v in cross.items() if k!="distinct_traded_windows"},
+               "traded_symbol_window_cells":sum(cross["distinct_traded_windows"]),
+               "distinct_market_windows_with_any_trade":len(set().union(*self.traded_windows.values()))}
+        return {"version":"marketworld-bound-public-market-diagnostic-v1","public_symbols":len(self.symbols),
+                "public_market_windows":self.windows,"public_depth_cut_scope":"post-background/pre-entrant",
+                "per_public_symbol_aggregate":report,"pooled_counts_and_paid_totals":total,
+                "cross_sectional_distribution_of_each_symbol_counts_and_totals":{k:distribution(v) for k,v in cross.items()},
+                "cross_sectional_distribution_of_each_symbol_conditional_median":{
+                    k:distribution([x[k]["median"] for x in report.values() if x[k]["median"] is not None])
+                    for k in distributions},
+                "pooled_nonhalted_symbol_window_quote_depth_distributions":{k:distribution(v) for k,v in pooled.items()},
+                "formal_actual_paid_trade_count_all_parties":self.formal_count,
+                "full_history_plus_formal_trade_count_matches_independent_trace":True,
+                "public_cut_cumulative_volume_turnover_reconciled":True,
+                "descriptive_public_physical_target_response":self._target_response(command,profiles),
+                "scope":"actual formal paid trades counted once all parties, distinct traded windows per symbol; public resting depth is gross including own orders, no freshness/executable claim; spread centibps floor conditional on nonhalted ordered two-sided quotes; no raw rows or causal/realism/rank claim"}
+
+
 def actual_verify(args):
     root=args.operator_root
     check(root.is_dir() and not root.is_symlink(),"operator-root-invalid")
@@ -741,6 +948,7 @@ def actual_verify(args):
     tape=rows(root/"public-market-tape.jsonl",720)
     check(len(applications)==len(proofs)==len(covers)==N and len(groups)==N+1
           and len(frames)==len(tape)==720,"operator-coverage")
+    public_market_acc=PublicMarketDiagnostics([x.instrument_id for x in fee.config.instruments],frames)
     risk=record(root/"private-bound-risk-evidence.json")
     risk_rows=risk["rows"]
     check([r["tick"] for r in risk_rows]==list(range(120,841)),"risk-grid-coverage")
@@ -798,6 +1006,7 @@ def actual_verify(args):
         equal(q,{k:pub[k] for k in ("market_window","logical_tick","market_revision","quotes")},"actual-public-tape")
         register_cut(cut)
     expected_actions={}; groups_by_head={}; snapshot_ids=set(); fact_count=0
+    public_profiles=None
     for n,((d,continuations),app,proof,cover,group) in enumerate(zip(
             decisions,applications,proofs,covers,groups[:-1],strict=True),1):
         w=unwrap(d["window"],p); b=d["body"]; origin=app["origin"]; apply=app["apply"]
@@ -824,6 +1033,10 @@ def actual_verify(args):
                   "previous_receipts":prior},"client-origin-observation")
         subset(w["observation"],{"current_tick":tick,"market_revision":revision,
                                  "instruments":pub["quotes"]},"client-actual-quotes")
+        if public_profiles is None:
+            public_profiles=w["public_company_profiles"]
+        else:
+            equal(w["public_company_profiles"],public_profiles,"public-diagnostic-profile-invariance")
         projection={**{k:pub[k] for k in ("market_window","logical_tick","market_revision","world","quotes")},
                     "issuers":w["public_company_profiles"]}
         check(f["bridge_public_projection_sha256"]==digest(projection),"actual-origin-public-projection")
@@ -876,6 +1089,9 @@ def actual_verify(args):
             if seq in target_cuts:
                 c=target_cuts.pop(seq)
                 check(row["event_hash"].hex()==c["head_sha256"],"actual-durable-cut-hash")
+            # Additive aggregate from this existing durable scan. Only publish
+            # after normalized fee-provider verification below also succeeds.
+            public_market_acc.event(row)
             if row["event_type"] not in ("submit_order","cancel_order"):
                 continue
             if row["tick"]>120:
@@ -973,8 +1189,10 @@ def actual_verify(args):
     risk_diag=safe_risk_diagnostics(risk,coverage,{x.instrument_id:x.lot_size for x in fee.config.instruments},
                                      expected_risk_policy)
     small_summary=safe_resource_and_paid_diagnostics(db,evidence,public,paid,final_cut.fee_denominator)
-    return {"version":"marketworld-bound-external-trace-evidence-v2","status":"independent-external-trace-verified-unranked",
-            "risk_support_diagnostics":risk_diag,**small_summary,
+    check(public_profiles is not None,"public-diagnostic-profiles-missing")
+    market_wide=public_market_acc.safe_summary(final_cut.trade_count,stimulus.physical_command,public_profiles)
+    return {"version":"marketworld-bound-external-trace-evidence-v3","status":"independent-external-trace-verified-unranked",
+            "risk_support_diagnostics":risk_diag,"market_wide_diagnostics":market_wide,**small_summary,
             "admission_commitment":p["admission_commitment"],"core_sha256":p["core_sha256"],
             "transport_commitment":p["transport_commitment"],"precommit_sha256":args.expected_precommit_sha256,
             "source_lock_sha256":p["source_lock_sha256"],"sdk_sha256":p["sdk_sha256"],"verifier_sha256":p["verifier_sha256"],
