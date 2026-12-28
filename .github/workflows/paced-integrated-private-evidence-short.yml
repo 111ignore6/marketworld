@@ -1,0 +1,30 @@
+name: Integrated paced private evidence scoped native acceptance
+on:
+  push:
+    branches: [experiment/paced-integrated-private-evidence-v1]
+  workflow_dispatch:
+jobs:
+  private-evidence:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact ordinary wheel
+        run: python -m pip install .
+      - name: Verify source and actual durable overflow combined live HTTP
+        shell: pwsh
+        run: |
+          python -c "import hashlib, pathlib, platform, marketworld; p=pathlib.Path(marketworld.__file__).parent/'scenarios'; assert platform.system()=='Windows' and platform.machine().lower() in ('amd64','x86_64'); expected={'paced_http_product.py':'159bccd84a65475f95dd7c4bb60091391615f8dc30f8c3eebc65fb7e806ba519','paced_http_full_runtime.py':'3af13b65fa2507e66c4ca8af7a3b27d82d7efc3c3f4caa9de473bb2e91a3368e','paced_http_client.py':'cfa1db9457468813fae4de8ea9c929de6a713f85273bc361292e55215cda9e00'}; assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==v for n,v in expected.items())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m marketworld.scenarios.paced_http_client --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/paced_integrated_evidence/combined_probe.py "$env:RUNNER_TEMP\mw-private-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paced-integrated-private-evidence-safe
+          path: ${{ runner.temp }}/mw-private-evidence/safe-result.json
+          if-no-files-found: warn

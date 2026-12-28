@@ -86,6 +86,8 @@ def run_session(
     market_shape: str | None = None,
     role_sizing: str | None = None,
     momentum_anchor: str | None = None,
+    terminal_receipt_v2: bool = False,
+    private_fill_paging_v1: bool = False,
 ) -> dict[str, Any]:
     """Trusted operator engine; never executes a user-supplied entrant program."""
     root = output.resolve()
@@ -165,6 +167,8 @@ def run_session(
         market_shape=plan.identity.get("market_shape"),
         role_sizing=plan.identity.get("role_sizing"),
         momentum_anchor=plan.identity.get("momentum_anchor"),
+        terminal_receipt_v2=terminal_receipt_v2,
+        private_fill_paging_v1=private_fill_paging_v1,
     )
     depth_capture_ns: list[int] = []
     bridge.company_profiles = [
@@ -196,6 +200,10 @@ def run_session(
                         {"momentum_anchor": plan.identity["momentum_anchor"]}
                         if momentum_anchor else {}
                     ),
+                    **({
+                        "transport_identity": bridge.transport_identity,
+                        "transport_commitment": bridge.transport_commitment,
+                    } if bridge.transport_identity is not None else {}),
                     "version": PRODUCT_VERSION,
                     "plan_commitment": plan.commitment,
                     "ranking_eligible": False,
@@ -452,6 +460,27 @@ def run_session(
                                 "nominal_decision_period_seconds": 20,
                             },
                         }
+                        if private_fill_paging_v1:
+                            first_head = page.head_sequence
+                            pages = [request["execution_updates"].copy()]
+                            require(page.market_revision == obs.market_revision,
+                                    "private fill snapshot revision differs")
+                            while page.has_more:
+                                require(len(pages) < 64, "private fill snapshot exceeds page cap")
+                                page = manager.fills(entrant, fill_seq, fill_index, limit=256)
+                                require(page.head_sequence == first_head
+                                        and page.market_revision == obs.market_revision,
+                                        "private fill snapshot head/revision changed")
+                                fill_seq, fill_index = page.next_sequence, page.next_trade_index
+                                extras = [asdict(f) for f in page.fills]
+                                for f in extras:
+                                    f["order_id"] = f["order_id"].removeprefix("entrant:")
+                                pages.append({"fills": extras, "has_more": page.has_more,
+                                              "next_sequence": fill_seq,
+                                              "next_trade_index": fill_index})
+                            request["execution_updates"]["snapshot"] = bridge.freeze_fill_pages(
+                                n, obs.market_revision, first_head, pages
+                            )
                         request["plan_commitment"] = plan.commitment
                         if momentum_anchor:
                             request["prior_traded_closes"] = anchors[-1]
@@ -617,11 +646,16 @@ def run_session(
                 for e in execution
                 for i, action in enumerate(e["decision"]["actions"])
             }
-            trades = background = 0
+            trades = participant_party_fills = background = 0
             for raw_row in store.iter_timeline(RUN_ID, include_trades=True):
                 r = cast(dict[str, Any], raw_row)
                 if r["event_type"] not in ("submit_order", "cancel_order"):
                     continue
+                if r["tick"] > OFFSET:
+                    participant_party_fills += sum(
+                        1 for trade in r["trades"]
+                        if trade["buyer_id"] == ENTRANT or trade["seller_id"] == ENTRANT
+                    )
                 if r["participant_id"] == ENTRANT:
                     _match_action(r, expected_actions.pop(r["action_id"]))
                     actor.append(
@@ -687,6 +721,7 @@ def run_session(
                     "V1 released public projection differs",
                 )
         bridge.terminal_view = {
+            **bridge.terminal_transport_fields(),
             "status": "full-accelerated-independently-replayed",
             "completed_rounds": DECISIONS,
             "market_windows": WINDOWS,
@@ -775,7 +810,11 @@ def run_session(
         "decision_ingress": bridge.decision_evidence,
         "execution_receipts": execution,
         "durable_actor_actions": actor,
+        # The legacy diagnostic counts only entrant-initiated trade rows.
         "durable_actor_fills": trades,
+        "durable_initiated_fill_count": trades,
+        "durable_participant_party_fill_count": participant_party_fills,
+        "fill_count_semantics": "participant-party-per-durable-trade-v1",
         "durable_background_actions": background,
         "db_sha256": db_sha,
         "db_bytes": db.stat().st_size,
@@ -783,6 +822,18 @@ def run_session(
         "recovery_verified": True,
         "quote_tape_sha256": quote_digest.hexdigest(),
         "terminal_ack": ack,
+        **({
+            "transport_identity": bridge.transport_identity,
+            "transport_commitment": bridge.transport_commitment,
+        } if bridge.transport_identity is not None else {}),
+        **({
+            "terminal_receipt_protocol": "terminal-receipt-v2",
+            "terminal_receipt_sha256": bridge.terminal_served_sha256,
+        } if terminal_receipt_v2 else {}),
+        **({
+            "private_fill_paging_protocol": "same-window-private-fill-v1",
+            "private_fill_coverage_trace": bridge.fill_coverage_trace,
+        } if private_fill_paging_v1 else {}),
         "terminal": bridge.terminal_view,
         "client_trace_sha256": None,
         "external_trace_independently_verified": False,
@@ -805,6 +856,17 @@ def run_session(
         "score_eligible": False,
         "ranking_eligible": False,
         "terminal_ack": ack,
+        **({
+            "transport_identity": bridge.transport_identity,
+            "transport_commitment": bridge.transport_commitment,
+        } if bridge.transport_identity is not None else {}),
+        **({
+            "terminal_receipt_protocol": "terminal-receipt-v2",
+            "terminal_receipt_sha256": bridge.terminal_served_sha256,
+        } if terminal_receipt_v2 else {}),
+        **({
+            "private_fill_paging_protocol": "same-window-private-fill-v1",
+        } if private_fill_paging_v1 else {}),
         "complete_logical_session": True,
         "full_actual_hour": False,
         "actual_mark_equity_minor": final_valuation.equity_minor,
@@ -884,6 +946,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--momentum-anchor", choices=(MOMENTUM_ANCHOR,),
         help="explicit prior actual completed traded close research; v2-scripted without ladder",
     )
+    p.add_argument("--terminal-receipt-v2", action="store_true")
+    p.add_argument("--private-fill-paging-v1", action="store_true")
     a = p.parse_args(argv)
     if a.market_shape is not None and a.profile != "v2-scripted":
         p.error("maker-ladder-v1 requires v2-scripted")
@@ -913,6 +977,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         market_shape=a.market_shape,
         role_sizing=a.role_sizing,
         momentum_anchor=a.momentum_anchor,
+        terminal_receipt_v2=a.terminal_receipt_v2,
+        private_fill_paging_v1=a.private_fill_paging_v1,
     )
     print(
         json.dumps(
