@@ -1,0 +1,12 @@
+actual launch without durable intent denied
+crash after reserve: same arm never retried
+crash after reserve: other arm blocked
+stale intent head denied
+unrecorded crash cannot be abandoned as seal/reveal
+mismatched attempt receipt denied
+repeat launch denied
+cross-slot market/R same raw material denied
+same raw material burned in prior lane denied
+Pure replay/transition and shared-material union only; no real private seed draw, process, market or filesystem.
+fault injection: exact host-entry claim cannot retry after simulated durable-write crash
+Claim failure test emulated exclusive persistence; native filesystem crash/ACL remains untested.

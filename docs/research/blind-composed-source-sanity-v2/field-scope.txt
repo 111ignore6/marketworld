@@ -1,0 +1,8 @@
+ARM success/failure exact field sets agree 31
+PAIR exact field set agrees 13
+METRIC exact field set agrees 14
+metric terminal observation exact field set agrees 11
+actor/verifier keyword signature agrees: verify_arm_evidence 7
+actor/verifier keyword signature agrees: verify_pair_evidence 7
+actor/verifier keyword signature agrees: verify_block_metrics 7
+ARM/PAIR receipt version agrees, exact metric protocol 9002aa3e87d350c957ef7ff74d8fc853401b81f7a622dd1e33d2415a5021c0a1
