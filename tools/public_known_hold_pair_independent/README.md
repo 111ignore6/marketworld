@@ -1,0 +1,23 @@
+# Independent public-known H/H0 causal verifier (source only)
+
+Exact actor host source f1733a1bfb9fcb585a8c9145468eb2582d013d7d tree c123090bc43c367437ddc2bb6952364101430376, external verifier not in installed host wheel. No actual market run, new seed, HTTP/ACK/LLM, blind admission, ranking, user package or default profile changed. The previously frozen [metrics-only source](https://github.com/111ignore6/marketworld/tree/evidence/public-known-hold-pair-causal-metrics-source-v1/docs/research/market-science/public-known-hold-pair-metrics-v1) is retained byte-identical here. Independent verifier sources are local actual CLI help/AST and 3 synthetic boundary groups green; separate 6 synthetic causal-metrics groups green. No actual DB or engine replay yet, no native claim.
+
+- verify_public_known_hold_pair_v1.py SHA256 344db793188956bbf6aa370f8adcaf3861c2da43c0648f39fd49bc9af3e50cf4
+- public_known_hold_pair_metrics_v1.py SHA256 11dd6453d0fdf7ea9762066593380a4174503f4a1310d944e9ebaf88a8500290
+- test_verify_public_known_hold_pair_v1.py SHA256 185510e35b6feb777a606cb4824021852f40d27dbe2b19ba38d73ae379ea75ff
+- test_public_known_hold_pair_metrics_v1.py SHA256 c6f589d9d80c512338b300cfdecb7da94db7dcda9c28a7c533e1b1756aa50a55
+
+External precommit compact sorted canonical JSON, raw SHA held by root, no LF:
+`{version:"marketworld-public-known-hold-pair-external-precommit-v1",pair_sha256,stimulus_sha256,source_lock_sha256,source_artifacts:{source_commit,source_tree,source_zip_sha256,host_wheel_sha256,runtime_hash_lock_sha256},arms:{H:{arm_commitment,manifest_sha256,fee_edition_sha256},H0:same},verifier_sha256,metrics_sha256}`
+Must use actual fresh runtime artifact/source lock from exact host f1733…; old Stage12 B0 unchanged/not reusable. Match both manifest identities, distinct H/H0 fee editions.
+
+Independent neutral supervisor after trusted actual runner exits captures *actual process exit code* and retains raw inventory canonical JSON outside root, external digest retained:
+`{version:"marketworld-public-known-hold-pair-retained-inventory-v1",pair_sha256,actual_host_exit_code:0,files:{relative_path:{bytes,sha256}}}`
+No raw credential/token/env. Exact complete known file set, no sidecars/failure files accepted as completed. Independent source audits all bytes before and after. Never manufacture exit0; no reroll.
+
+CLI:
+`python -B verify_public_known_hold_pair_v1.py --pair-root PATH --precommit PATH --expected-precommit-sha256 SHA --inventory PATH --expected-inventory-sha256 SHA --source-zip PATH --host-wheel PATH --wheelhouse PATH --runtime-hash-lock PATH --output NEW_PATH`
+
+Use exact external files in same directory as metrics source. Native execution using isolated installed runtime with -I should load sibling metrics explicitly (or trusted wrapper imports source via explicit safe module path); ordinary `-B` standalone script on trusted isolated operator runtime is documented local CLI. No dynamic dependencies. Actual verifier independently reconstructs typed pair/arm source and fee admission from raw external source artifact, verifies all files, actual sealed chain/head/recovery, full 720 frame/quote/depth/actual cut replay, 30 prior-day traded close maps, exact accepted D5 branch or true null boundary, actual D6 fact bytes on H only, 180 explicit empty applied packets and 181 real own cut groups, independent all-account paid ledger state/zero entrant actions/fills/fees/positions/carry and system fees, independent semantic actor/action/trade/public/paid-account equality before D8, paid equity stock VWAP and regenerated actual nominal physical paid flows, no reference fill substitution. Full independent quote and fee replays and actual market evidence necessary; synthetic fixtures cannot establish this actual result.
+
+Output safe top-level keys exactly version,status,pair_sha256,precommit_sha256,inventory_sha256,public_known_seed,H,H0,actual_market_causal_model_contrast,actual_nominal_physical_flow_contrast,ranking_eligible,score_eligible,HTTP_session,terminal_HTTP_ACK,LLM_participant,full_hour_completed,scope. Version marketworld-public-known-hold-pair-independent-evidence-v1; status independent-actual-public-known-pair-verified-unranked only after every actual gate. Safe aggregate only, no raw DB/tape/log/token. All relative flows / equity daily VWAP use preregistered exact rational model contrast and no forced sign; single named public known engineering seed only. No real market external validity or LLM skill claim. Actual runner and this independent verifier must be separately frozen and executed, no actual until root reviews complete source/precommit.
