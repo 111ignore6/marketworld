@@ -1,0 +1,66 @@
+{
+  "version": "physical-director-forward-research-v1",
+  "scope": "offline predeclared future branch at end-D5; no live exchange, no calibrated market, no ranking",
+  "parent": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+  "parent_tree": "63f38bd8e7cfda43785a622c3d124916530c9b20",
+  "seeds": [
+    271828182,
+    314159265
+  ],
+  "seed_rule": "two public previously fixed pilot engineering seeds; no reroll; not blind",
+  "decision_cutoff_day": 5,
+  "effective_day": 8,
+  "release_day": 10,
+  "release_window": 0,
+  "duration_days": 10,
+  "arms": [
+    {
+      "name": "capacity",
+      "target_kind": "industry",
+      "target": "materials",
+      "capacity_bps": 6000,
+      "demand_bps": 10000,
+      "service_bps": 10000
+    },
+    {
+      "name": "demand",
+      "target_kind": "industry",
+      "target": "materials",
+      "capacity_bps": 10000,
+      "demand_bps": 8000,
+      "service_bps": 10000
+    },
+    {
+      "name": "cost",
+      "target_kind": "industry",
+      "target": "materials",
+      "capacity_bps": 10000,
+      "demand_bps": 10000,
+      "service_bps": 15000
+    },
+    {
+      "name": "combined",
+      "target_kind": "industry",
+      "target": "materials",
+      "capacity_bps": 6000,
+      "demand_bps": 8000,
+      "service_bps": 15000
+    },
+    {
+      "name": "firm",
+      "target_kind": "firm",
+      "target": "first-sorted-firm",
+      "capacity_bps": 6000,
+      "demand_bps": 8000,
+      "service_bps": 15000
+    }
+  ],
+  "gates": [
+    "exact PR34 direct parent and installed module checkout bytes",
+    "legacy canonical ledger bytes exact known seeds42/43",
+    "all 10 branches retain identical completed accounting and public prefix; no public leak",
+    "independent accounting + exact private ledger regeneration + cash conserved",
+    "target and whole-network causal flows and book/profit valuation decomposition, no payoff direction gate",
+    "no ordinary writer or verifier admission, no live exchange claim"
+  ]
+}

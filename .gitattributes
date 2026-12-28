@@ -51,3 +51,9 @@ tests/test_research_edition_contract.py text eol=lf
 .github/workflows/windows-unified-research-qualification.yml text eol=lf
 
 tests/test_unified_native_qualification.py text eol=lf
+
+# Physical director exact native source and preregistered command bytes.
+src/marketworld/scenarios/physical_shock_contract.py text eol=lf
+src/marketworld/scenarios/physical_research_world.py text eol=lf
+tools/physical_director_diagnostic.py text eol=lf
+tools/physical_director_manifest.json text eol=lf

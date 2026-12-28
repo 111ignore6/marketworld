@@ -1,0 +1,461 @@
+{
+  "scope": "in-memory overlay exact PR34 core source; generator-only exploratory 42/43, not native or traded",
+  "v1_normal": [
+    {
+      "seed": 42,
+      "book": 0.029613913394230855,
+      "profit": -0.0037244024239773328,
+      "rounding": -0.00002789054844198883,
+      "ref": 0.02586162042181154
+    },
+    {
+      "seed": 43,
+      "book": 0.023955864466727067,
+      "profit": 0.0037847843252279537,
+      "rounding": -0.0000019849038470044375,
+      "ref": 0.027738663888108018
+    }
+  ],
+  "v2_exploratory": [
+    {
+      "seed": 42,
+      "arm": "capacity",
+      "baseline": {
+        "book_equity_contribution": 0.01939963097700966,
+        "trailing_profit_contribution": -0.00006223953556082045,
+        "rounding_residual": 0.000009394337624717497,
+        "reference_return": 0.01934678577907356
+      },
+      "candidate": {
+        "book_equity_contribution": 0.017922261346714898,
+        "trailing_profit_contribution": -0.0067104064324438216,
+        "rounding_residual": -0.000011344035894236868,
+        "reference_return": 0.01120051087837684
+      },
+      "physical_delta": {
+        "target": {
+          "output_units": -9320,
+          "final_sold_units": -1962,
+          "internal_sold_units": -6426,
+          "service_paid_minor": -2575060,
+          "net_income_minor": -5130306,
+          "cash_change_minor": -6359483,
+          "opening_cash_minor": 0
+        },
+        "market": {
+          "output_units": -20582,
+          "final_sold_units": -4869,
+          "internal_sold_units": -13021,
+          "service_paid_minor": -6422257,
+          "net_income_minor": -7623120,
+          "cash_change_minor": -2717086,
+          "opening_cash_minor": 0
+        }
+      },
+      "first_truth": 8,
+      "first_public": [
+        10,
+        0
+      ],
+      "prefix_truth": "ccf084846a929fe34f19ab2370de70b8f088affd4da982ae3ba2b54720f8d257",
+      "prefix_public": "980d49bdfe98b179763992b6e9b40cd5aea934aefa6990de8623b5ab6b1e7af5",
+      "candidate_ledger": "4e85a9b9841b96d5e78c163066050773cf39ceeb24b175bbd3351c91c631d9a6"
+    },
+    {
+      "seed": 42,
+      "arm": "demand",
+      "baseline": {
+        "book_equity_contribution": 0.01939963097700966,
+        "trailing_profit_contribution": -0.00006223953556082045,
+        "rounding_residual": 0.000009394337624717497,
+        "reference_return": 0.01934678577907356
+      },
+      "candidate": {
+        "book_equity_contribution": 0.019353798663513756,
+        "trailing_profit_contribution": -0.00026845759753232575,
+        "rounding_residual": 0.000025940179995952326,
+        "reference_return": 0.019111281245977385
+      },
+      "physical_delta": {
+        "target": {
+          "output_units": -955,
+          "final_sold_units": -1713,
+          "internal_sold_units": 651,
+          "service_paid_minor": -335615,
+          "net_income_minor": -826374,
+          "cash_change_minor": -1103329,
+          "opening_cash_minor": 0
+        },
+        "market": {
+          "output_units": 192,
+          "final_sold_units": -1371,
+          "internal_sold_units": 1302,
+          "service_paid_minor": 47581,
+          "net_income_minor": -571684,
+          "cash_change_minor": -1382410,
+          "opening_cash_minor": 0
+        }
+      },
+      "first_truth": 8,
+      "first_public": [
+        10,
+        0
+      ],
+      "prefix_truth": "ccf084846a929fe34f19ab2370de70b8f088affd4da982ae3ba2b54720f8d257",
+      "prefix_public": "980d49bdfe98b179763992b6e9b40cd5aea934aefa6990de8623b5ab6b1e7af5",
+      "candidate_ledger": "1828e64a12c3d8768a4c9a4740c873a8030f9c0edb54a0643ad3a08b01490ee0"
+    },
+    {
+      "seed": 42,
+      "arm": "cost",
+      "baseline": {
+        "book_equity_contribution": 0.01939963097700966,
+        "trailing_profit_contribution": -0.00006223953556082045,
+        "rounding_residual": 0.000009394337624717497,
+        "reference_return": 0.01934678577907356
+      },
+      "candidate": {
+        "book_equity_contribution": 0.018700659063639668,
+        "trailing_profit_contribution": -0.0032076028481332884,
+        "rounding_residual": 0.000006057434254556847,
+        "reference_return": 0.015499113649760938
+      },
+      "physical_delta": {
+        "target": {
+          "output_units": 0,
+          "final_sold_units": 0,
+          "internal_sold_units": 0,
+          "service_paid_minor": 5571150,
+          "net_income_minor": -4699312,
+          "cash_change_minor": -5571150,
+          "opening_cash_minor": 0
+        },
+        "market": {
+          "output_units": 0,
+          "final_sold_units": 0,
+          "internal_sold_units": 0,
+          "service_paid_minor": 5571150,
+          "net_income_minor": -4699312,
+          "cash_change_minor": -5571150,
+          "opening_cash_minor": 0
+        }
+      },
+      "first_truth": 8,
+      "first_public": [
+        10,
+        0
+      ],
+      "prefix_truth": "ccf084846a929fe34f19ab2370de70b8f088affd4da982ae3ba2b54720f8d257",
+      "prefix_public": "980d49bdfe98b179763992b6e9b40cd5aea934aefa6990de8623b5ab6b1e7af5",
+      "candidate_ledger": "131de63e6a0a2206ee9223f0f159b940f5626871e6fb6acd1383786fd35afce6"
+    },
+    {
+      "seed": 42,
+      "arm": "combined",
+      "baseline": {
+        "book_equity_contribution": 0.01939963097700966,
+        "trailing_profit_contribution": -0.00006223953556082045,
+        "rounding_residual": 0.000009394337624717497,
+        "reference_return": 0.01934678577907356
+      },
+      "candidate": {
+        "book_equity_contribution": 0.01733721427753116,
+        "trailing_profit_contribution": -0.009343103829145303,
+        "rounding_residual": 0.000020349943266022665,
+        "reference_return": 0.008014460391651884
+      },
+      "physical_delta": {
+        "target": {
+          "output_units": -10275,
+          "final_sold_units": -3417,
+          "internal_sold_units": -6033,
+          "service_paid_minor": 1210055,
+          "net_income_minor": -9386286,
+          "cash_change_minor": -11583542,
+          "opening_cash_minor": 0
+        },
+        "market": {
+          "output_units": -20790,
+          "final_sold_units": -6114,
+          "internal_sold_units": -12181,
+          "service_paid_minor": -2386302,
+          "net_income_minor": -11709629,
+          "cash_change_minor": -8091589,
+          "opening_cash_minor": 0
+        }
+      },
+      "first_truth": 8,
+      "first_public": [
+        10,
+        0
+      ],
+      "prefix_truth": "ccf084846a929fe34f19ab2370de70b8f088affd4da982ae3ba2b54720f8d257",
+      "prefix_public": "980d49bdfe98b179763992b6e9b40cd5aea934aefa6990de8623b5ab6b1e7af5",
+      "candidate_ledger": "eb8472a978d746221a6d5ecef3859961ac63dc728f910b8c81046c27ecbfff4b"
+    },
+    {
+      "seed": 42,
+      "arm": "firm",
+      "baseline": {
+        "book_equity_contribution": 0.01939963097700966,
+        "trailing_profit_contribution": -0.00006223953556082045,
+        "rounding_residual": 0.000009394337624717497,
+        "reference_return": 0.01934678577907356
+      },
+      "candidate": {
+        "book_equity_contribution": 0.018544567477965224,
+        "trailing_profit_contribution": -0.003910024286734306,
+        "rounding_residual": 0.00003869520338840731,
+        "reference_return": 0.014673238394619325
+      },
+      "physical_delta": {
+        "target": {
+          "output_units": -3970,
+          "final_sold_units": -769,
+          "internal_sold_units": -2804,
+          "service_paid_minor": -14080,
+          "net_income_minor": -2797457,
+          "cash_change_minor": -3330248,
+          "opening_cash_minor": 0
+        },
+        "market": {
+          "output_units": -9025,
+          "final_sold_units": -1949,
+          "internal_sold_units": -5869,
+          "service_paid_minor": -1939157,
+          "net_income_minor": -4044627,
+          "cash_change_minor": -1756976,
+          "opening_cash_minor": 0
+        }
+      },
+      "first_truth": 8,
+      "first_public": [
+        10,
+        0
+      ],
+      "prefix_truth": "ccf084846a929fe34f19ab2370de70b8f088affd4da982ae3ba2b54720f8d257",
+      "prefix_public": "980d49bdfe98b179763992b6e9b40cd5aea934aefa6990de8623b5ab6b1e7af5",
+      "candidate_ledger": "cd9a99a4315901ddf549916145426fd8be7b768ca681043c075a743436d5a4e8"
+    },
+    {
+      "seed": 43,
+      "arm": "capacity",
+      "baseline": {
+        "book_equity_contribution": 0.019463071131738473,
+        "trailing_profit_contribution": -0.00013997670798443886,
+        "rounding_residual": 0.000025599753301715524,
+        "reference_return": 0.019348694177055748
+      },
+      "candidate": {
+        "book_equity_contribution": 0.018035610341316753,
+        "trailing_profit_contribution": -0.0065635389606449,
+        "rounding_residual": 0.000004614976126766843,
+        "reference_return": 0.011476686356798622
+      },
+      "physical_delta": {
+        "target": {
+          "output_units": -8030,
+          "final_sold_units": -1299,
+          "internal_sold_units": -5928,
+          "service_paid_minor": -2764750,
+          "net_income_minor": -5506947,
+          "cash_change_minor": -6824489,
+          "opening_cash_minor": 0
+        },
+        "market": {
+          "output_units": -18485,
+          "final_sold_units": -3952,
+          "internal_sold_units": -12088,
+          "service_paid_minor": -6484362,
+          "net_income_minor": -7924814,
+          "cash_change_minor": -2478861,
+          "opening_cash_minor": 0
+        }
+      },
+      "first_truth": 8,
+      "first_public": [
+        10,
+        0
+      ],
+      "prefix_truth": "e2c2d77a3e6266b4860ce54cf27acb46f13b451923e9a50b409ad36253c9de6e",
+      "prefix_public": "3f5660ac49dd8d08b4389ba38499362e92e742ce33d2daf3aa7aa6586ad406f9",
+      "candidate_ledger": "767671457910431cd03d2480e34b5e08164ab4ebf2e3c1b2b075ad37419ff0bb"
+    },
+    {
+      "seed": 43,
+      "arm": "demand",
+      "baseline": {
+        "book_equity_contribution": 0.019463071131738473,
+        "trailing_profit_contribution": -0.00013997670798443886,
+        "rounding_residual": 0.000025599753301715524,
+        "reference_return": 0.019348694177055748
+      },
+      "candidate": {
+        "book_equity_contribution": 0.01939772486756835,
+        "trailing_profit_contribution": -0.0004340379164140625,
+        "rounding_residual": 0.00004770181782617549,
+        "reference_return": 0.019011388768980463
+      },
+      "physical_delta": {
+        "target": {
+          "output_units": -779,
+          "final_sold_units": -1349,
+          "internal_sold_units": 480,
+          "service_paid_minor": -270196,
+          "net_income_minor": -666473,
+          "cash_change_minor": -890714,
+          "opening_cash_minor": 0
+        },
+        "market": {
+          "output_units": 90,
+          "final_sold_units": -1101,
+          "internal_sold_units": 984,
+          "service_paid_minor": 43195,
+          "net_income_minor": -457506,
+          "cash_change_minor": -1156795,
+          "opening_cash_minor": 0
+        }
+      },
+      "first_truth": 8,
+      "first_public": [
+        10,
+        0
+      ],
+      "prefix_truth": "e2c2d77a3e6266b4860ce54cf27acb46f13b451923e9a50b409ad36253c9de6e",
+      "prefix_public": "3f5660ac49dd8d08b4389ba38499362e92e742ce33d2daf3aa7aa6586ad406f9",
+      "candidate_ledger": "dc91ecd97f5e8f0520eb94a9a7654ac7206f3fc268ae8e8f643eca71c64e8421"
+    },
+    {
+      "seed": 43,
+      "arm": "cost",
+      "baseline": {
+        "book_equity_contribution": 0.019463071131738473,
+        "trailing_profit_contribution": -0.00013997670798443886,
+        "rounding_residual": 0.000025599753301715524,
+        "reference_return": 0.019348694177055748
+      },
+      "candidate": {
+        "book_equity_contribution": 0.01875788627691914,
+        "trailing_profit_contribution": -0.0033133172413648783,
+        "rounding_residual": 0.00003539423051906695,
+        "reference_return": 0.015479963266073326
+      },
+      "physical_delta": {
+        "target": {
+          "output_units": 0,
+          "final_sold_units": 0,
+          "internal_sold_units": 0,
+          "service_paid_minor": 5469997,
+          "net_income_minor": -4701917,
+          "cash_change_minor": -5469997,
+          "opening_cash_minor": 0
+        },
+        "market": {
+          "output_units": 0,
+          "final_sold_units": 0,
+          "internal_sold_units": 0,
+          "service_paid_minor": 5469997,
+          "net_income_minor": -4701917,
+          "cash_change_minor": -5469997,
+          "opening_cash_minor": 0
+        }
+      },
+      "first_truth": 8,
+      "first_public": [
+        10,
+        0
+      ],
+      "prefix_truth": "e2c2d77a3e6266b4860ce54cf27acb46f13b451923e9a50b409ad36253c9de6e",
+      "prefix_public": "3f5660ac49dd8d08b4389ba38499362e92e742ce33d2daf3aa7aa6586ad406f9",
+      "candidate_ledger": "35ffcccca728c94084ec2e2ccf34b74ff4eb661894572d4c3d2485707c003303"
+    },
+    {
+      "seed": 43,
+      "arm": "combined",
+      "baseline": {
+        "book_equity_contribution": 0.019463071131738473,
+        "trailing_profit_contribution": -0.00013997670798443886,
+        "rounding_residual": 0.000025599753301715524,
+        "reference_return": 0.019348694177055748
+      },
+      "candidate": {
+        "book_equity_contribution": 0.017430001633490698,
+        "trailing_profit_contribution": -0.009288788941562175,
+        "rounding_residual": 0.0000342466330499766,
+        "reference_return": 0.008175459324978502
+      },
+      "physical_delta": {
+        "target": {
+          "output_units": -8809,
+          "final_sold_units": -2452,
+          "internal_sold_units": -5644,
+          "service_paid_minor": 921593,
+          "net_income_minor": -9536352,
+          "cash_change_minor": -11671742,
+          "opening_cash_minor": 0
+        },
+        "market": {
+          "output_units": -18715,
+          "final_sold_units": -4950,
+          "internal_sold_units": -11476,
+          "service_paid_minor": -2601025,
+          "net_income_minor": -11820608,
+          "cash_change_minor": -7460520,
+          "opening_cash_minor": 0
+        }
+      },
+      "first_truth": 8,
+      "first_public": [
+        10,
+        0
+      ],
+      "prefix_truth": "e2c2d77a3e6266b4860ce54cf27acb46f13b451923e9a50b409ad36253c9de6e",
+      "prefix_public": "3f5660ac49dd8d08b4389ba38499362e92e742ce33d2daf3aa7aa6586ad406f9",
+      "candidate_ledger": "a5f32bea69ea547cc3f5817477252731cb199ff0ddf66f46096d2ee76fcff58c"
+    },
+    {
+      "seed": 43,
+      "arm": "firm",
+      "baseline": {
+        "book_equity_contribution": 0.019463071131738473,
+        "trailing_profit_contribution": -0.00013997670798443886,
+        "rounding_residual": 0.000025599753301715524,
+        "reference_return": 0.019348694177055748
+      },
+      "candidate": {
+        "book_equity_contribution": 0.018596800936524892,
+        "trailing_profit_contribution": -0.004038190897376842,
+        "rounding_residual": 0.00003300419997252875,
+        "reference_return": 0.014591614239120582
+      },
+      "physical_delta": {
+        "target": {
+          "output_units": -4190,
+          "final_sold_units": -1006,
+          "internal_sold_units": -2765,
+          "service_paid_minor": -16430,
+          "net_income_minor": -4008147,
+          "cash_change_minor": -4768969,
+          "opening_cash_minor": 0
+        },
+        "market": {
+          "output_units": -9106,
+          "final_sold_units": -2203,
+          "internal_sold_units": -5703,
+          "service_paid_minor": -1881533,
+          "net_income_minor": -5224605,
+          "cash_change_minor": -2714698,
+          "opening_cash_minor": 0
+        }
+      },
+      "first_truth": 8,
+      "first_public": [
+        10,
+        0
+      ],
+      "prefix_truth": "e2c2d77a3e6266b4860ce54cf27acb46f13b451923e9a50b409ad36253c9de6e",
+      "prefix_public": "3f5660ac49dd8d08b4389ba38499362e92e742ce33d2daf3aa7aa6586ad406f9",
+      "candidate_ledger": "16ca3064254550807a969385e693c1080fb27444b0fb92cb5ae712cfc959a8c7"
+    }
+  ]
+}
