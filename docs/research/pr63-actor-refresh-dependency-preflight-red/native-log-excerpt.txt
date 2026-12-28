@@ -1,0 +1,61 @@
+Successfully installed annotated-doc-0.0.7 annotated-types-0.9.0 anyio-4.16.0 fastapi-0.170.0 h11-0.16.0 httptools-0.9.0 idna-3.22 marketworld-0.1.0 opentelemetry-api-1.46.2 pydantic-2.14.4 pydantic-core-2.50.5 python-dotenv-1.2.5 pyyaml-6.0.5 starlette-1.11.2 typing-extensions-4.16.0 typing-inspection-0.4.5 uvicorn-0.58.0 watchfiles-1.3.0 websockets-17.4 zstandard-0.26.0
+2026-12-28T17:05:05.3751733Z ##[group]Run $p="$env:RUNNER_TEMP\harness\docs\research\pr63-actor-refresh-short-gate-v1"
+2026-12-28T17:05:05.3752452Z [36;1m$p="$env:RUNNER_TEMP\harness\docs\research\pr63-actor-refresh-short-gate-v1"[0m
+2026-12-28T17:05:05.3753038Z [36;1m$wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName[0m
+2026-12-28T17:05:05.3754136Z [36;1mpython -I -B "$p\native_preflight.py" "$env:RUNNER_TEMP\actor-host" $wheel "$p\driver.py.txt" "$env:RUNNER_TEMP\safe-preflight.json"[0m
+2026-12-28T17:05:05.3754785Z [36;1mif ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}[0m
+2026-12-28T17:05:05.3755233Z [36;1m$v=Get-Content "$env:RUNNER_TEMP\safe-preflight.json" -Raw | ConvertFrom-Json[0m
+2026-12-28T17:05:05.3756183Z [36;1mif ($v.source_package_sha256 -ne "9580d9e6bf02b27da0000f747eeba57d0648a6b667e864d725ddab955ddd2b6b" -or $v.source_package_files_checked -ne 272) {throw "diagnosed exact raw package set changed"}[0m
+2026-12-28T17:05:05.3757526Z [36;1m$d=@{"fastapi"="0.169.1";"h11"="0.16.0";"marketworld"="0.1.0";"pydantic"="2.14.4";"starlette"="1.11.2";"uvicorn"="0.58.0";"zstandard"="0.26.0"}[0m
+2026-12-28T17:05:05.3758401Z [36;1mforeach ($name in $d.Keys) {if ($v.required_distribution_versions.$name -ne $d[$name]) {throw "diagnosed dependency version changed: $name"}}[0m
+2026-12-28T17:05:05.3831648Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-28T17:05:05.3831994Z env:
+2026-12-28T17:05:05.3832260Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:05:05.3832710Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T17:05:05.3833166Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:05:05.3833967Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:05:05.3834483Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:05:05.3834801Z ##[endgroup]
+2026-12-28T17:05:07.0382894Z {"all_raw_bytes_equal": true, "driver_sha256": "e45910ab12a1b915112e686117e0303267afba2de1fd2d298adc0e601bf794cf", "native_platform": "Windows-2025Server-10.0.26100-SP0", "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]", "required_actor_sources": {"market/accounting.py": "c11547c3e6c21059bf84c4a71065d1d531dd35aa166f421be2303679e1748118", "market/compact_ledger.py": "50b24f8c6bd5a8bc38f6ac3c5a09fb3e89b6eb265a38837f48f1daa9bab82ca5", "market/exchange.py": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22", "market/market.py": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437", "participants/service.py": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2", "runs/checkpoint.py": "cfaae5da45e089f5ef91ab0ad9ba11c137539fefd374fb1cfc1260b3e52f77fc", "runs/experiment.py": "77ae8d4d72a6b3e3d0ff3ae010f9ca33e5d679df3086ee01910f7fd9d12000d4", "runs/state_stream.py": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9", "scenarios/background_market.py": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2", "scenarios/background_market_actor_refresh_research.py": "8d6bd28364750f1a50dc1b711b77b310dc03187fe20b112fa12c199e865c8874", "scenarios/continuous_history.py": "18ce3d8e666bd0e99323e526f0ace875ad62ae9da7d0fded7203a60f17426ca2", "scenarios/economic_world.py": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f", "scenarios/network_accounting.py": "8fe92f998167f1cab52ab3fda62639d0d4dc04cf4bb76009af0c6ae858e4fa10", "scenarios/network_world.py": "64458c41c67763588a9e16f2da7a0b7766712da317314d8c3dff9680b8521866", "scenarios/paced_actor_refresh_evidence.py": "cf674a8464aada79eb22d6f4653058c6bf2cb144e33aa3258fdbf8631b45b296", "scenarios/paced_http_product.py": "c787cd6d8ad56b4f1e3e18c69425306837a621e8aefe05046f621705adf40eda", "scenarios/paced_response_completion.py": "d30ac15a4da321422cf3bf8eaabdc6d289979e364504f6f6df3b03c95cf68f32", "scenarios/physical_research_world.py": "04990e564f17e0ce97fb8a445d3df3caa282d51b3d32a64ac7204fd0421e525a", "storage/v10_init.py": "12e26accaf253e03deceae89778c371c3a98a1173e858367cfb609a7b2cad169"}, "required_distribution_versions": {"fastapi": "0.170.0", "h11": "0.16.0", "marketworld": "0.1.0", "pydantic": "2.14.4", "starlette": "1.11.2", "uvicorn": "0.58.0", "zstandard": "0.26.0"}, "scope": "provenance only; no market executed yet", "source_package_files_checked": 272, "source_package_sha256": "9580d9e6bf02b27da0000f747eeba57d0648a6b667e864d725ddab955ddd2b6b", "wheel_sha256": "619bc4030818753a915b3264a60a03471044eabe47b0290682e751eda731971d"}
+2026-12-28T17:05:07.3346025Z [31;1mException: [0mD:\a\_temp\5b91e46c-437b-49bf-8727-12313e8dbc2c.ps1:9[0m
+2026-12-28T17:05:07.3347402Z [31;1m[0m[36;1mLine |[0m
+2026-12-28T17:05:07.3348725Z [31;1m[0m[36;1m[36;1m   9 | [0m … -ne $d[$name]) {[36;1mthrow "diagnosed dependency version changed: $name"[0m}}[0m
+2026-12-28T17:05:07.3350366Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+2026-12-28T17:05:07.3351549Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mdiagnosed dependency version changed: fastapi[0m
+2026-12-28T17:05:07.3912054Z ##[error]Process completed with exit code 1.
+2026-12-28T17:05:07.4138534Z ##[group]Run actions/upload-artifact@v4
+2026-12-28T17:05:07.4138869Z with:
+2026-12-28T17:05:07.4139099Z   name: actor-refresh-short-first-actual-safe
+2026-12-28T17:05:07.4139852Z   path: D:\a\_temp/safe-harness-sha.json
+D:\a\_temp/safe-preflight.json
+D:\a\_temp/safe-status.json
+D:\a\_temp/actor-short-partial/safe-summary.json
+
+2026-12-28T17:05:07.4140611Z   if-no-files-found: warn
+2026-12-28T17:05:07.4140921Z   compression-level: 6
+2026-12-28T17:05:07.4141127Z   overwrite: false
+2026-12-28T17:05:07.4141342Z   include-hidden-files: false
+2026-12-28T17:05:07.4141561Z env:
+2026-12-28T17:05:07.4141820Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:05:07.4142272Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T17:05:07.4142713Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:05:07.4143110Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:05:07.4143530Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:05:07.4143851Z ##[endgroup]
+2026-12-28T17:05:07.6192300Z (node:820) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T17:05:07.6193341Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T17:05:07.6265552Z Multiple search paths detected. Calculating the least common ancestor of all paths
+2026-12-28T17:05:07.6270138Z The least common ancestor is D:\a\_temp. This will be the root directory of the artifact
+2026-12-28T17:05:07.6271013Z With the provided path, there will be 2 files uploaded
+2026-12-28T17:05:07.6276251Z Artifact name is valid!
+2026-12-28T17:05:07.6278497Z Root directory input is valid!
+2026-12-28T17:05:07.9776226Z Beginning upload of artifact content to blob storage
+2026-12-28T17:05:08.0134639Z (node:820) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-28T17:05:08.2537588Z Uploaded bytes 2019
+2026-12-28T17:05:08.3220151Z Finished uploading artifact content to blob storage!
+2026-12-28T17:05:08.3221747Z SHA256 digest of uploaded artifact zip is 8992b7d529c0c348b909cf4caab03e7bb94fa916447eda3524bf958693cc9d07
+2026-12-28T17:05:08.3224236Z Finalizing artifact upload
+2026-12-28T17:05:08.6998444Z Artifact actor-refresh-short-first-actual-safe.zip successfully finalized. Artifact ID 18070820680
+2026-12-28T17:05:08.6999784Z Artifact actor-refresh-short-first-actual-safe has been successfully uploaded! Final size is 2019 bytes. Artifact ID is 18070820680
+2026-12-28T17:05:08.7010144Z Artifact download URL: https://github.com/111ignore6/marketworld/actions/runs/52343383153/artifacts/18070820680
+2026-12-28T17:05:08.7377708Z 
