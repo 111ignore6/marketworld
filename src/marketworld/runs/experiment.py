@@ -12,7 +12,7 @@ from marketworld.market.accounting import AccountState, OrderReservation
 from marketworld.market.exchange import Cancellation
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import Market, MarketSnapshot, PortfolioValuation
-from marketworld.market.models import Order, Trade
+from marketworld.market.models import Order, Side, TopPriceDepth, Trade
 from marketworld.scenarios.events import ScenarioEvent, ScenarioEventRegistry
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.simulation.kernel import SimulationKernel
@@ -306,6 +306,11 @@ class ExperimentRun:
     def snapshot(self, instrument_id: str) -> MarketSnapshot:
         with self._lock:
             return self._market.snapshot(instrument_id)
+
+    def top_price_depth(self, instrument_id: str, side: Side) -> TopPriceDepth | None:
+        """Read gross public best-level liquidity without order identities."""
+        with self._lock:
+            return self._market.top_price_depth(instrument_id, side)
 
     def set_trading_halt(
         self, instrument_id: str, halted: bool, reason: str | None = None
