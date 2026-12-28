@@ -1,0 +1,73 @@
+name: Windows exact precommitted scripted exam and independent public board
+on:
+  push:
+    branches: ['experiment/scripted-exam-native-cohort-v1']
+permissions:
+  contents: read
+jobs:
+  actual-cohort:
+    runs-on: windows-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact frozen host, precommit, and source byte preflight
+        shell: pwsh
+        run: |
+          $source = '0f733372a13e5a8f9928a3791f6064f0738170a7'
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong checkout' }
+          if ((git rev-parse HEAD^) -ne '914a9371974f9108b2befece583e9a2b641c5b10') { throw 'Wrong precommit parent' }
+          if ((git rev-parse "$source^{tree}") -ne '8285309a6981fc4b5783ca02bb8ce635794aa62e') {throw 'Wrong source tree'}
+          git diff --quiet $source HEAD -- src pyproject.toml
+          if ($LASTEXITCODE) { throw 'Host source changed after precommit' }
+          git -c core.autocrlf=false checkout-index -a -f
+          if ($LASTEXITCODE) {throw 'Raw LF checkout failed'}
+          python -m pip install '.[dev,storage-next]'
+          if ($LASTEXITCODE) {throw 'Installation failed'}
+          python -c "from marketworld.scenarios.exam_launch import digest,host_source_files; import struct,platform; assert platform.system()=='Windows' and struct.calcsize('P')==8; assert digest(host_source_files())=='29463df3fc0bdea4c8d3ec3b5e49a5c99cda6e0386ea26544ec1a3eb8fe86843'"
+          if ($LASTEXITCODE) {throw 'Installed exact source bytes differ'}
+          $p = 'docs/research/scripted-exam-precommit'
+          $expect = @{'launch.json'='be13cf424efa2dda45a8e6e1404718855dd812fe2bab7791ddc6bb355f4acb9a'; 'solver_a.py.txt'='be0baa55e8d5a18dc4f5a04016208a82bc10b800de08b6e057e57acd19730031'; 'invocation_a.json'='e80682db8a01f130592f3099ee36ad3cecaf61600a26ddf503dc9ebe90b7bcbb'; 'solver_b.py.txt'='22e3c601965861b52657749c8108652e78a2608db265e0ce59a04ce4bda176fd'; 'invocation_b.json'='daadbf12a1d2348d936fd808c281d9bc00c977c1e5d7c175511f4485be98b641'}
+          foreach ($key in $expect.Keys) {if ((Get-FileHash "$p/$key").Hash.ToLower() -ne $expect[$key]) {throw 'Frozen precommit byte mismatch'}}
+          $tools = 'tools/scripted_exam_native'
+          $frozen = @{'run_scripted_exam_arm.py'='7ffc23a917b94e348bb42b23d69557467b4f321ff5f605b3dba229379b7affb6'; 'verify_board_service.py'='98095a7b13f943eb827ed1f5f429458c0222725ed89690a01b0b0e49de2b6b8f'; 'scripted_cohort_research.py'='6ee7679a05df36f7c915b8071dae26f2b64beaf87b46c2052aa8b80d60c70a7a'; 'product_receipt_research.py'='6444df6ba506d9880e00d3ac75042a82378780fcd2fc7f12eb1180b70f68fd5f'}
+          foreach ($key in $frozen.Keys) {if ((Get-FileHash "$tools/$key").Hash.ToLower() -ne $frozen[$key]) {throw 'Frozen runner/reducer byte mismatch'}}
+          python -m pytest -q tests/test_scripted_product.py tests/test_product_research.py tests/test_exam_stimulus.py tests/test_exam_registry_research.py
+          if ($LASTEXITCODE) { throw 'Focused host contracts failed' }
+      - name: Two exact independent scoped HTTP entrants, same approved plan
+        shell: pwsh
+        run: |
+          $private = Join-Path $env:RUNNER_TEMP 'scripted-exam-private'
+          $public = Join-Path $env:RUNNER_TEMP 'scripted-exam-public'
+          New-Item -ItemType Directory $private,$public | Out-Null
+          $p = (Resolve-Path 'docs/research/scripted-exam-precommit').Path
+          $tools = 'tools/scripted_exam_native'
+          $edition = 'be13cf424efa2dda45a8e6e1404718855dd812fe2bab7791ddc6bb355f4acb9a'
+          Copy-Item "$p/solver_a.py.txt" "$private/solver_a.py"
+          Copy-Item "$p/solver_b.py.txt" "$private/solver_b.py"
+          $a = python "$tools/run_scripted_exam_arm.py" --repo . --edition "$p/launch.json" --edition-sha $edition --solver "$private/solver_a.py" --invocation "$p/invocation_a.json" --solver-id risk-aware-a --output "$private/arm-a" --run-id 2a14c6b44897f399e55def66c9b87eb8530c3ee015414508a10e444b09f9c5d2
+          if ($LASTEXITCODE) {throw 'First exact committed entrant world failed; no reroll'}
+          $ra = $a | ConvertFrom-Json
+          if (!$ra.terminal_ack) {throw 'First terminal receipt missing'}
+          $b = python "$tools/run_scripted_exam_arm.py" --repo . --edition "$p/launch.json" --edition-sha $edition --solver "$private/solver_b.py" --invocation "$p/invocation_b.json" --solver-id reference-value-b --output "$private/arm-b" --run-id e3dac622f0815fa00b0375b10a87e3e9afd6f43bfd30ef6d2abd47cf1ea40216
+          if ($LASTEXITCODE) {throw 'Second exact committed entrant world failed; no reroll'}
+          $rb = $b | ConvertFrom-Json
+          if (!$rb.terminal_ack) {throw 'Second terminal receipt missing'}
+          # Independent reducer replays both private actual worlds and verifies the
+          # operator-held printed SHA, not a participant-provided report metric.
+          python "$tools/scripted_cohort_research.py" --plan tools/exam_stimulus_known_demo.json --plan-sha 2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5 --edition "$p/launch.json" --edition-sha $edition --arm-root "$private/arm-a" --arm-root "$private/arm-b" --operator-receipt-sha $ra.operator_receipt_sha256 --operator-receipt-sha $rb.operator_receipt_sha256 --out "$public/board.json"
+          if ($LASTEXITCODE) {throw 'Independent receipt/cohort validation failed; no public rank or board'}
+          python "$tools/verify_board_service.py" "$public/board.json" "$public/board-http-proof.json"
+          if ($LASTEXITCODE) {throw 'Installed board read-only query failed'}
+          # Only commitments and explicitly public board are published. Raw world,
+          # private journal, trace, and credential-bearing logs are never uploaded.
+          @{'source'='0f733372a13e5a8f9928a3791f6064f0738170a7'; 'precommit'='914a9371974f9108b2befece583e9a2b641c5b10'; 'edition_sha256'=$edition; 'operator_receipt_a_sha256'=$ra.operator_receipt_sha256; 'operator_receipt_b_sha256'=$rb.operator_receipt_sha256; 'native_windows'=$true; 'ranking_eligible'=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/run-summary.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-scripted-two-entrant-public-proof
+          path: ${{ runner.temp }}/scripted-exam-public
+          if-no-files-found: error
