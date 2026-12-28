@@ -1,0 +1,61 @@
+name: One frozen PR63 actor refresh partial native gate
+on:
+  push:
+    branches: [evidence/pr63-actor-refresh-short-native-v1]
+jobs:
+  one-partial-actor-refresh:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and install exact candidate wheel
+        shell: pwsh
+        run: |
+          $hostCommit="b82becf73cc5115655f2497f18cce7bce01a0ad3"
+          if ((git rev-parse "$hostCommit^{tree}") -ne "6b04214a687eb6cd12745208c35eec972ee3ac5d") {throw "exact source tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\actor-host.zip" $hostCommit
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\actor-host.zip" "$env:RUNNER_TEMP\actor-host"
+          python -m pip wheel --no-deps --wheel-dir "$env:RUNNER_TEMP\actor-wheel" "$env:RUNNER_TEMP\actor-host"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName
+          python -m pip install $wheel
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Exact driver, source and installed wheel provenance
+        shell: pwsh
+        run: |
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName
+          python -I -B docs/research/pr63-actor-refresh-short-gate-v1/native_preflight.py "$env:RUNNER_TEMP\actor-host" $wheel docs/research/pr63-actor-refresh-short-gate-v1/driver.py.txt "$env:RUNNER_TEMP\safe-preflight.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: One actual 120 history and 48 formal partial engine gate
+        shell: pwsh
+        run: |
+          $out="$env:RUNNER_TEMP\actor-short-partial"
+          $stdout="$env:RUNNER_TEMP\actor-private-stdout.txt"
+          $stderr="$env:RUNNER_TEMP\actor-private-stderr.txt"
+          python -I -B docs/research/pr63-actor-refresh-short-gate-v1/driver.py.txt $out 1>$stdout 2>$stderr
+          $code=$LASTEXITCODE
+          $diag=@{exit_code=$code;success=($code -eq 0);stdout_sha256=(Get-FileHash $stdout -Algorithm SHA256).Hash.ToLowerInvariant();stderr_sha256=(Get-FileHash $stderr -Algorithm SHA256).Hash.ToLowerInvariant()}
+          if ($code -ne 0) {
+            $line=(Get-Content $stderr | Select-Object -Last 1)
+            if ($line -match '^([A-Za-z_][A-Za-z0-9_.]*Error|AssertionError)(:|$)') {$diag.exception_type=$Matches[1]}
+            $frames=@(Get-Content $stderr | Where-Object {$_ -match 'driver\.py\.txt", line ([0-9]+)' } | ForEach-Object { [int]$Matches[1] })
+            $diag.driver_traceback_lines=$frames
+          }
+          $diag | ConvertTo-Json | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\safe-status.json"
+          if ($code -ne 0) {Write-Output "Frozen partial gate RED; safe status retained";exit $code}
+          Get-Content "$out\safe-summary.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actor-refresh-short-native-safe
+          path: |
+            ${{ runner.temp }}/safe-preflight.json
+            ${{ runner.temp }}/safe-status.json
+            ${{ runner.temp }}/actor-short-partial/safe-summary.json
+          if-no-files-found: warn
