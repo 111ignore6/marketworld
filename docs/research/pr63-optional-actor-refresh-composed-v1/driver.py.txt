@@ -1,0 +1,99 @@
+"""Bounded optional actor-refresh composition proof. No full market or product run."""
+import sys
+from pathlib import Path
+from contextlib import closing
+
+def identity():
+    from marketworld.scenarios import paced_http_full_plan as plan
+    from marketworld.scenarios import paced_http_full_runtime as runtime
+    fixture = Path(plan.__file__).resolve().parent / "fixtures/exam_stimulus_known_demo.json"
+    cases = [
+        ("v1", {}, runtime.KNOWN_PLANS["v1"]),
+        ("v2-scripted", {}, runtime.KNOWN_PLANS["v2-scripted"]),
+        ("v2-scripted", {"market_shape": plan.LADDER_SHAPE}, runtime.KNOWN_LADDER_PLAN),
+        ("v2-scripted", {"role_sizing": plan.ROLE_SIZING}, runtime.KNOWN_SIZING_PLAN),
+        ("v2-scripted", {"momentum_anchor": plan.MOMENTUM_ANCHOR}, runtime.KNOWN_MOMENTUM_PLAN),
+        ("v2-scripted", {"role_sizing": plan.ROLE_SIZING,"momentum_anchor": plan.MOMENTUM_ANCHOR}, runtime.KNOWN_SIZING_MOMENTUM_PLAN),
+    ]
+    static_old = (
+        "bca0315b1f11eeb2bf897ca387af997a1fa2fa0b7e7d8a88afe2762bb341d1fc",
+        "827c61370b98c1362558f906163ceba639620372bcd3445f751d7b900fd22ff4",
+        "5a590c1f15997706f7c3fde14a66f46dc6c782dc0723c5e0fca895bf0ba731ec",
+        "d4c2d7d6334bb723e4fa661f3356ad4cbafb23df7402ae24e19594c75b08d91f",
+        "161cd3e7eb893aff724a6e729e566c55f011a34238831c733713c2275509d6c3",
+        "cd36a1d10e815a7e63af407e44734772e2b7953f23305890f9ce92f74c95d896",
+    )
+    for (profile,opts,expected), gold in zip(cases,static_old,strict=True):
+        value=plan.Plan(profile,fixture,**opts)
+        assert expected==gold==value.commitment
+        assert "actor_refresh" not in value.identity
+        print("legacy_identity",profile,opts,value.commitment,flush=True)
+    combo=dict(role_sizing=plan.ROLE_SIZING,momentum_anchor=plan.MOMENTUM_ANCHOR,actor_refresh=plan.ACTOR_REFRESH)
+    value=plan.Plan("v2-scripted",fixture,**combo)
+    assert value.commitment==runtime.KNOWN_ACTOR_REFRESH_PLAN=="2979490302199d21d07c8797772fc9fc3254245f62227de495c0f1ed932229f9"
+    assert value.identity["actor_refresh"]["history_activation_logical_tick"]==1
+    assert value.identity["actor_refresh"]["transport"]==plan.ACTOR_REFRESH_TRANSPORT
+    print("actor_identity",value.commitment,flush=True)
+    for profile,opts in [
+        ("v1",combo),("v2-scripted",{"actor_refresh":plan.ACTOR_REFRESH}),
+        ("v2-scripted",{**combo,"market_shape":plan.LADDER_SHAPE})]:
+        try:
+            plan.Plan(profile,fixture,**opts)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unsupported actor admission accepted")
+
+def makers():
+    from marketworld.market.exchange import use_compact_backends
+    from marketworld.market.instruments import InstrumentSpec
+    from marketworld.market.models import Side
+    from marketworld.runs.experiment import ExperimentConfig
+    from marketworld.participants.service import RunManager
+    from marketworld.storage.sqlite import SQLiteStore
+    from marketworld.scenarios import background_market_actor_refresh_research as candidate
+    from marketworld.scenarios.paced_actor_refresh_evidence import verify_actor_refresh_order
+    use_compact_backends(True)
+    spec=InstrumentSpec("F","F",initial_price_ticks=5000)
+    results={}
+    for policy in ("fixed-roster-v1","seeded-phase-permutation-v1"):
+        for seq in (("m1","m2"),("m2","m1")):
+            with closing(SQLiteStore(":memory:")) as store:
+                mgr=RunManager(store,checkpoint_interval_events=None)
+                run=mgr.create_run(ExperimentConfig("r",61,(spec,),14,5))
+                roster=tuple(candidate.BackgroundTrader(p,"F","maker",500,100000000,10000) for p in seq)
+                principals={t.participant_id:mgr.authenticate("r",mgr.register_participant("r",t.participant_id,t.initial_cash_minor,{"F":t.initial_quantity})) for t in roster}
+                buyer=mgr.authenticate("r",mgr.register_participant("r","buyer",100000000,{}))
+                mgr.start_run("r")
+                anchors=candidate.capture_prior_traded_closes(mgr,"r",0)
+                prices=[]
+                for w in range(1,14):
+                    mgr.advance_run("r",w)
+                    candidate.execute_background_window(mgr,"r",roster,principals,{"F":5000},61,w,
+                        actor_refresh_policy=policy,maker_policy="inventory-v1",
+                        maker_quote_anchor_policy="reference-on-untraded-v1",willingness_policy="bounded-willingness-v1",
+                        role_sizing_policy="role-notional-sizing-v1",
+                        momentum_anchor_policy="prior-traded-close-v1",momentum_anchors=anchors,
+                        formal_tick_offset=0,windows_per_day=24,group_traders=1)
+                    ask=run.snapshot("F").best_ask
+                    assert ask is not None
+                    result=mgr.submit_order(buyer,f"ba{w}",f"b{w}","F",Side.BUY,ask[0],1)
+                    assert result.accepted and len(result.trades)==1
+                    prices.append(result.trades[0].price_ticks)
+                assert store.verify_hash_chain("r")
+                allocation=tuple(10000-run.account(p).positions["F"] for p in ("m1","m2"))
+                actual=verify_actor_refresh_order(store,"r",roster,61,13) if policy.startswith("seeded") else None
+                results[(policy,seq)]=(allocation,prices, actual)
+                print("two_maker",policy,seq,allocation,prices,actual,flush=True)
+    a,b=(results[("fixed-roster-v1",s)][0] for s in (("m1","m2"),("m2","m1")))
+    assert (a,b)==((12,1),(1,12))
+    a,b=(results[("seeded-phase-permutation-v1",s)] for s in (("m1","m2"),("m2","m1")))
+    assert a==b and a[0]==(4,9)
+    assert all(v[1]==[5005,5006]+[5007]*11 for v in results.values())
+    assert a[2]["logical_ticks"]==13 and a[2]["policy_action_generation_certified"] is False
+    print("actual_candidate_roster_reversal",True,flush=True)
+
+if __name__=="__main__":
+    if sys.argv[1]=="identity": identity()
+    elif sys.argv[1]=="makers": makers()
+    else: raise SystemExit("choose identity or makers")
