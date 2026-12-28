@@ -1,0 +1,19 @@
+{
+  "seal_sha256": "865d7448a94e4fd3d8c2da3cf5a00b684f6f957c397a1de1a37c60ff1ce3c1eb",
+  "proof_sha256": "9ecb4fe89debf5380552be40fa5470b15039aa820cc3af5e9b68b4e15c7031a0",
+  "durable_actions": 60609,
+  "trades": 11225,
+  "periods": 180,
+  "database_bytes": 3489792,
+  "rank": false,
+  "killed_postseal_prereceipt": true,
+  "repeat_verified": true,
+  "bad_external_commitment_rejected": true,
+  "receipt_sha256_recomputed_from_console": "2688534d1471f4e48c1f87d4253ab4546738bf390de6b24c02dd8ad5616e7369",
+  "schema": "native-public-known-seed-actual-recovery-v1",
+  "source": "912b89b29d0edb168373171d6b2fc01c9e626ae2",
+  "run": 52258916366,
+  "job": 161607706715,
+  "console_sha256": "65e52bceb565beb87a727ad84bec839946d5fbc5f36b8c165901c8494987fe89",
+  "scope": "One native Windows public known-seed42 canonical V2 cash source fixture. Same 20/100 continuous120+180; worker completed sealed world then killed before receipt, operator retained digest and independently replayed, adopted transaction, repeated proof and rejected wrong digest. Receipt SHA independently recomputed from console summary, not fetched raw receipt. No raw DB or JUnit/artifact uploaded; actual cloud-reset recovery, external CAS/backup, adversarial sandbox, process-tree kill while entrant active, rank remain unqualified."
+}
