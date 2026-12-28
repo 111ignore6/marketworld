@@ -10,21 +10,24 @@ TARGET=SYMS[:4]
 def fixture(price_delta=0, missing=None, early=False):
     rows=[];frames=[];cumulative={s:[0,0] for s in SYMS}
     for w in range(1,721):
-        tick=120+w;day=(w-1)//24;seq=w
+        tick=120+w;day=(w-1)//24;seq=len(rows)+1
         trades=[]
         for s in SYMS:
             if missing==(s,day):continue
             p=100+int(s[1:])+(price_delta if s in TARGET and (day>=8 or early) else 0)
             trades.append({"trade_id":f"{s}-{w}","instrument_id":s,"buyer_id":"bg1","seller_id":"bg2","executed_at":tick,"quantity":2,"price_ticks":p})
             cumulative[s][0]+=2;cumulative[s][1]+=2*p
-        event={"sequence":seq,"tick":tick,"event_type":"advance","participant_id":None,"action_id":None,"payload":{},"accepted":True,"response":{},"event_hash":bytes.fromhex("a"*64),"trades":trades}
+        event={"sequence":seq,"tick":tick,"event_type":"advance","participant_id":None,"action_id":None,"payload":{},"accepted":True,"response":{},"event_hash":bytes.fromhex("a"*64),"trades":[]}
         rows.append(event)
+        for tr in trades:
+            seq=len(rows)+1
+            rows.append({**event,"sequence":seq,"event_type":"submit_order","participant_id":"bg1","action_id":f"submit-{seq}","trades":[tr]})
         news=[{"event_id":"physical-director-fixture"}] if w==241 and price_delta else []
         payload={"market_window":w,"logical_tick":tick,"market_revision":seq,"world":{"day":day,"window":(w-1)%24,"reference_ticks":[[s,100+int(s[1:])] for s in SYMS],"news":news},
           "quotes":[{"instrument_id":s,"cumulative_volume":cumulative[s][0],"cumulative_turnover_minor":cumulative[s][1]} for s in SYMS],
           "aggregate_top_depth":[],"prior_traded_close":{}}
         frames.append({"payload":payload,"cut":{"head_sequence":seq,"logical_tick":tick,"revision":seq,"head_sha256":"a"*64},"public_sha256":sha(canonical(payload))})
-    rows.append({"sequence":721,"tick":841,"event_type":"advance","participant_id":None,"action_id":None,"payload":{},"accepted":True,"response":{},"trades":[]})
+    rows.append({"sequence":len(rows)+1,"tick":841,"event_type":"advance","participant_id":None,"action_id":None,"payload":{},"accepted":True,"response":{},"trades":[]})
     return frames,rows
 class Tests(unittest.TestCase):
     def test_exact_pair_positive_and_no_forced_sign(self):
@@ -68,6 +71,7 @@ class Tests(unittest.TestCase):
         r=check_truth_pair(tuple(h),h0,SYMS,TARGET)
         self.assertEqual(r["periods"]["whole_effective"]["H_minus_H0"]["target"]["output_produced_units"],-2000)
         self.assertEqual(r["periods"]["whole_effective"]["H_minus_H0"]["non_target"]["output_produced_units"],0)
+        with self.assertRaises(ValueError):check_truth_pair(tuple(h),h0,SYMS,(TARGET[0],)*4)
         h[127]=h[128]
         with self.assertRaises(ValueError):check_truth_pair(tuple(h),h0,SYMS,TARGET)
     def test_no_trade_is_null_and_not_imputed(self):
@@ -87,9 +91,51 @@ class Tests(unittest.TestCase):
     def test_reject_own_trade_duplicate_or_missing_announcement(self):
         for mutation in ("own","duplicate","announce"):
             a,_=fixture(10),None
-            if mutation=="own":a[1][0]["trades"][0]["buyer_id"]="entrant"
-            elif mutation=="duplicate":a[1][1]["trades"][0]["trade_id"]=a[1][0]["trades"][0]["trade_id"]
+            if mutation=="own":a[1][1]["trades"][0]["buyer_id"]="entrant"
+            elif mutation=="duplicate":a[1][2]["trades"][0]["trade_id"]=a[1][1]["trades"][0]["trade_id"]
             else:
                 a[0][240]["payload"]["world"]["news"]=[];a[0][240]["public_sha256"]=sha(canonical(a[0][240]["payload"]))
             with self.subTest(mutation=mutation),self.assertRaises(ValueError):derive_paid_windows(*a,SYMS,shocked=True,expected_total_trade_count=14400)
+def false_pass_inputs():
+    """Contradictory derived inputs; the old pure reducer accepted these."""
+    for kind in ("rejected_submit","cancel_trade","cross_symbol_duplicate","after_cut193","after_cut720","intraday_reference"):
+        fs,rows=fixture(10)
+        count=14400
+        first=fs[191]["cut"]["head_sequence"]+1 # first accepted submit of w193 (zero-based row index)
+        if kind=="rejected_submit":rows[first]["accepted"]=False
+        elif kind=="cancel_trade":rows[first]["event_type"]="cancel_order"
+        elif kind=="cross_symbol_duplicate":rows[first+1]["trades"][0]["trade_id"]=rows[first]["trades"][0]["trade_id"]
+        elif kind=="intraday_reference":
+            p=fs[193]["payload"];p["world"]["reference_ticks"][0][1]+=1
+            fs[193]["public_sha256"]=sha(canonical(p))
+        else:
+            w=193 if kind=="after_cut193" else 720
+            seq=fs[w-1]["cut"]["head_sequence"];base=rows[seq-1]
+            extra={**base,"sequence":seq+1,"action_id":"after-cut","trades":[{**base["trades"][0],"trade_id":"unique-late","instrument_id":TARGET[0],"quantity":1000,"price_ticks":600}]}
+            rows.insert(seq,extra);count+=1
+            for row in rows[seq+1:]:row["sequence"]+=1
+            for row in fs[w:]:
+                row["cut"]["head_sequence"]+=1
+                q=row["payload"]["quotes"][0];q["cumulative_volume"]+=1000;q["cumulative_turnover_minor"]+=600000
+                row["public_sha256"]=sha(canonical(row["payload"]))
+        yield kind,fs,rows,count
+
+class Contradictions(unittest.TestCase):
+    def test_reject_all_known_false_passes(self):
+        for kind,fs,rows,count in false_pass_inputs():
+            with self.subTest(kind=kind),self.assertRaises(ValueError):
+                derive_paid_windows(fs,rows,SYMS,shocked=True,expected_total_trade_count=count)
+    def test_accepted_history_and_passive_party(self):
+        fs,rows=fixture(10)
+        first=rows[1];history={**first,"tick":120,"action_id":"history","sequence":1,"trades":[{**first["trades"][0],"trade_id":"history-1","executed_at":120}]}
+        rows.insert(0,history)
+        for row in rows[1:]:row["sequence"]+=1
+        for fr in fs:
+            fr["cut"]["head_sequence"]+=1
+            q=fr["payload"]["quotes"][0];q["cumulative_volume"]+=2;q["cumulative_turnover_minor"]+=202
+            fr["public_sha256"]=sha(canonical(fr["payload"]))
+        x=derive_paid_windows(fs,rows,SYMS,shocked=True,expected_total_trade_count=14401)
+        self.assertEqual(x.formal_trade_count,14400)
+        self.assertEqual(x.total_trade_count,14401)
+
 if __name__=="__main__":unittest.main(verbosity=2)
