@@ -3,6 +3,17 @@ import pathlib, json, sys, os, time, subprocess, urllib.request, urllib.error, c
 P = pathlib.Path(sys.argv[1]).resolve()
 P.mkdir()
 
+# Verify the exact known fixture bytes independently; native wheel default may have CRLF.
+import hashlib
+import marketworld
+expected_fixture = '2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5'
+installed_fixture = pathlib.Path(marketworld.__file__).parent / 'scenarios/fixtures/exam_stimulus_known_demo.json'
+installed_sha = hashlib.sha256(installed_fixture.read_bytes()).hexdigest() if installed_fixture.is_file() else None
+explicit_fixture = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else installed_fixture
+assert hashlib.sha256(explicit_fixture.read_bytes()).hexdigest() == expected_fixture
+fallback = installed_sha != expected_fixture
+print(json.dumps({'installed_fixture_sha256': installed_sha, 'expected_fixture_sha256': expected_fixture, 'explicit_fixture_fallback': fallback}), flush=True)
+
 
 def arm(on):
     d = P / ("on" if on else "off")
@@ -17,6 +28,7 @@ def arm(on):
                 str(d / "run"),
                 "--profile",
                 "v2-scripted",
+                *(["--source-plan", str(explicit_fixture)] if fallback else []),
                 *(["--aggregate-top-depth"] if on else []),
             ],
             env=os.environ.copy(),
@@ -25,7 +37,13 @@ def arm(on):
             text=True,
         )
         try:
-            h = json.loads(p.stdout.readline())
+            line = p.stdout.readline()
+            if not line:
+                err.flush()
+                # No credential line was received: retain bounded exception type/message, never stdout or raw trace.
+                last = (d / "stderr").read_text(encoding="utf-8", errors="replace").splitlines()[-1:]
+                raise RuntimeError("host startup before credentials: " + (last[0][:350] if last else "no stderr"))
+            h = json.loads(line)
             base = h["url"]
             token = h["entrant_token"]
 
@@ -172,6 +190,8 @@ result = {
     "default_route404": True,
     "future_negative_cursor409": True,
     "exact_repeat": True,
+    "installed_fixture_sha256": installed_sha,
+    "explicit_fixture_fallback": fallback,
     "fixture_fifo1_aggregate1000": True,
 }
 assert diff
