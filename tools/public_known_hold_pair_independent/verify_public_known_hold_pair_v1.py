@@ -323,12 +323,13 @@ def actual_verify(args):
     cmd=pair.stimulus_plan().physical_command
     require(cmd is not None and cmd.target_kind=="industry" and cmd.target=="materials","exact public known target differs")
     target=tuple(sorted(firm.symbol for firm in f if firm.industry==cmd.target))
+    require(len(target)==4 and len(set(target))==4 and set(target)<set(m.symbols),"exact distinct typed direct target basket required")
     market=paired_report(m,m0,target);physical=check_truth_pair(t,t0,m.symbols,target)
     require(_inventory(root,p,args.inventory,args.expected_inventory_sha256)==inv,"verification modified actual retained files")
     return {"version":VERSION,"status":"independent-actual-public-known-pair-verified-unranked","pair_sha256":p["pair_sha256"],"precommit_sha256":args.expected_precommit_sha256,"inventory_sha256":args.expected_inventory_sha256,
             "public_known_seed":KNOWN,"H":h,"H0":h0,"actual_market_causal_model_contrast":market,"actual_nominal_physical_flow_contrast":physical,
             "ranking_eligible":False,"score_eligible":False,"HTTP_session":False,"terminal_HTTP_ACK":None,"LLM_participant":False,"full_hour_completed":False,
-            "scope":"one actual known-seed matched deterministic model engineering causal response; no blind or real-world generalization"}
+            "scope":"one actual known-seed matched deterministic model engineering causal response; full projection means chain/action order/quote/tape/all-account settlement, not regeneration of every background policy choice; post-effect role summaries are hash-bound diagnostics; no blind or real-world generalization"}
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     for name in ("pair-root","precommit","inventory","source-zip","host-wheel","wheelhouse","runtime-hash-lock","output"):ap.add_argument("--"+name,type=Path,required=True)
