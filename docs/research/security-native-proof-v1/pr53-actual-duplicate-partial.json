@@ -1,0 +1,18 @@
+{
+  "sibling_before": 200,
+  "first_round": 1,
+  "actual_bid_ask_order_count": 2,
+  "transport_status": 202,
+  "transport_receipt": "received",
+  "host_exit_code": 1,
+  "duplicate_error_exact": true,
+  "public_completed_report_exists": false,
+  "private_completed_evidence_exists": false,
+  "own_listener_closed": true,
+  "sibling_after": 200,
+  "durable_partial_action_count": 1,
+  "durable_partial_action_accepted": true,
+  "durable_partial_action_tick": 121,
+  "first_round_only": true,
+  "elapsed_seconds": 6.144
+}
