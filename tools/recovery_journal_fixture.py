@@ -88,9 +88,16 @@ def verify(root, db):
     return rows
 
 
-def run(root, stop):
+def checkpoint(rows):
+    return sha(raw({"manifest": sha(raw(PLAN)), "states": [
+        {"id": i, "state": s, "receipt_sha256": d} for i,s,_,d in rows]}))
+
+
+def run(root, stop, expected_checkpoint=None):
     with exclusive(root), closing(open_db(root)) as db:
         rows = verify(root, db)
+        if expected_checkpoint is not None:
+            require(checkpoint(rows) == expected_checkpoint, "external checkpoint differs")
         # Claim committed before any work; ambiguous in-flight attempts remain
         # interrupted, cannot be rerun, even if process died before first action.
         with db:
@@ -121,17 +128,20 @@ def run(root, stop):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["init","run","inspect"])
+    p.add_argument("action", choices=["init","run","inspect","checkpoint"])
     p.add_argument("root", type=Path)
     p.add_argument("--fault-ready", default="")
+    p.add_argument("--expected-checkpoint")
     a = p.parse_args()
     if a.action == "init":
         init(a.root)
     elif a.action == "run":
-        print(json.dumps(run(a.root,a.fault_ready)))
+        print(json.dumps(run(a.root,a.fault_ready,a.expected_checkpoint)))
     else:
         with exclusive(a.root), closing(open_db(a.root)) as db:
-            print(json.dumps([{"id":i,"state":s} for i,s,_,_ in verify(a.root,db)]))
+            rows=verify(a.root,db)
+            print(json.dumps(checkpoint(rows) if a.action=="checkpoint" else
+                             [{"id":i,"state":s} for i,s,_,_ in rows]))
 
 
 if __name__ == "__main__":
