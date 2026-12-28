@@ -1,0 +1,61 @@
+# Execute against exact package PYTHONPATH=<runtime/packages> python -B driver.py <background_market.py>
+from pathlib import Path
+from hashlib import sha256
+import types,sys,json,time
+from dataclasses import asdict
+from collections import Counter
+p=Path(sys.argv[1]); s=p.read_text(); start=s.index('def execute_background_window('); a,b=s[:start],s[start:]
+b=b.replace('    willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,\n) -> BackgroundWindowResult:', '    willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,\n    actor_refresh_policy: str = "fixed-roster-v1",\n) -> BackgroundWindowResult:',1)
+b=b.replace('    max_traders = MAX_GROUP_ACTIONS if experimental_large_groups else 64','    if actor_refresh_policy not in ("fixed-roster-v1", "seeded-phase-permutation-v1"):\n        raise ValueError("unknown actor refresh policy")\n    max_traders = MAX_GROUP_ACTIONS if experimental_large_groups else 64',1)
+b=b.replace('        subset = tuple(trader for trader in roster if (trader.role == "maker") == phase)\n','        subset = tuple(trader for trader in roster if (trader.role == "maker") == phase)\n        if actor_refresh_policy == "seeded-phase-permutation-v1":\n            actors = sorted(subset, key=lambda actor: actor.participant_id)\n            label = "maker" if phase else "taker"\n            SeededRandomStreams(seed).stream(\n                f"background-refresh:seeded-phase-permutation-v1:{label}:{window}"\n            ).shuffle(actors)\n            subset = tuple(actors)\n',1)
+c=a+b; assert sha256(c.encode()).hexdigest()=='3ea1dc081c08303a7b6aee6d586789f14c956df2fa0ed1b1eaabda42237d2759'
+mod=types.ModuleType('marketworld.scenarios._schedule_research'); sys.modules[mod.__name__]=mod; exec(compile(c,str(p),'exec'),mod.__dict__)
+from marketworld.market.exchange import use_compact_backends
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.market.models import Side
+from marketworld.runs.experiment import ExperimentConfig
+from marketworld.participants.service import RunManager
+from marketworld.storage.sqlite import SQLiteStore
+from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.scenarios.randomness import SeededRandomStreams
+from marketworld.scenarios.network_world import generate_network_world
+from marketworld.scenarios.economic_world import WorldConfig,PublicSentiment
+from marketworld.scenarios.economic_trial import _specs
+use_compact_backends(True)
+spec=InstrumentSpec('F','F',initial_price_ticks=5000)
+kwargs=dict(maker_policy='inventory-v1',maker_quote_anchor_policy='reference-on-untraded-v1',willingness_policy='bounded-willingness-v1')
+for policy in ['fixed-roster-v1','seeded-phase-permutation-v1']:
+ for seq in [('m1','m2'),('m2','m1')]:
+  mgr=RunManager(); run=mgr.create_run(ExperimentConfig('r',61,(spec,),14,5)); roster=tuple(mod.BackgroundTrader(p,'F','maker',500,100000000,10000) for p in seq)
+  principals={t.participant_id:mgr.authenticate('r',mgr.register_participant('r',t.participant_id,t.initial_cash_minor,{'F':t.initial_quantity})) for t in roster}
+  buyer=mgr.authenticate('r',mgr.register_participant('r','buyer',100000000,{})); mgr.start_run('r'); price=[]; trace=[]
+  for w in range(1,14):
+   mgr.advance_run('r',w); bg=mod.execute_background_window(mgr,'r',roster,principals,{'F':5000},61,w,actor_refresh_policy=policy,**kwargs)
+   ask=run.snapshot('F').best_ask; result=mgr.submit_order(buyer,f'ba{w}',f'b{w}','F',Side.BUY,ask[0],1)
+   assert result.accepted and len(result.trades)==1; price.append(run.snapshot('F').last_price_ticks)
+   actors=list(sorted(seq)); SeededRandomStreams(61).stream(f'background-refresh:seeded-phase-permutation-v1:maker:{w}').shuffle(actors); trace.append(actors)
+  print('two_maker',policy,seq,[(p,10000-run.account(p).positions['F']) for p in ('m1','m2')],price,'candidate_schedule',sha256(json.dumps(trace).encode()).hexdigest(),flush=True)
+seed=314159265; world=generate_network_world(WorldConfig(seed,'normal',windows_per_day=24)); specs=_specs(world,'continuous-v1'); original=mod.build_roster(specs,100,seed,liquidity_profile='notional-v1',listed_shares={f.symbol:f.shares for f in world.firms},background_role_allocation_policy='seeded-stratified-v1'); ind={f.symbol:f.industry for f in world.firms}
+for policy in ['fixed-roster-v1','seeded-phase-permutation-v1']:
+ t=time.monotonic(); store=SQLiteStore(':memory:'); mgr=RunManager(store,checkpoint_interval_events=None); run=mgr.create_run(ExperimentConfig('r',seed,specs,134,5)); roster=original
+ principals={a.participant_id:mgr.authenticate('r',mgr.register_participant('r',a.participant_id,a.initial_cash_minor,{a.symbol:a.initial_quantity})) for a in roster}
+ buyer=mgr.authenticate('r',mgr.register_participant('r','buyer',100000000,{})); mgr.start_run('r'); sentiment=PublicSentiment(24); total=Counter(); schedule=[]; prefix=None
+ for tick,public in enumerate([*world.history,*world.trading[:13]],1):
+  mgr.advance_run('r',tick); signals=dict(sentiment.update(public)); active=policy if tick>120 else 'fixed-roster-v1'; bg=mod.execute_background_window(mgr,'r',roster,principals,dict(public.reference_ticks),seed,tick,group_traders=1,sentiments={sym:signals[sector] for sym,sector in ind.items()},actor_refresh_policy=active,**kwargs)
+  if tick==120: prefix=stream_state_fingerprint(run); print('prefix',policy,prefix,round(time.monotonic()-t,2),flush=True)
+  if tick>120:
+   total.update(asdict(bg)); ask=run.snapshot('F01').best_ask
+   if ask is not None: result=mgr.submit_order(buyer,f'ba{tick}',f'b{tick}','F01',Side.BUY,ask[0],1); assert result.accepted
+   for phase in [True,False]:
+    actors=[a for a in roster if (a.role=='maker')==phase]
+    if active=='seeded-phase-permutation-v1':
+     actors.sort(key=lambda a:a.participant_id); SeededRandomStreams(seed).stream(f'background-refresh:seeded-phase-permutation-v1:{"maker" if phase else "taker"}:{tick}').shuffle(actors)
+    schedule.append([tick,phase,[a.participant_id for a in actors]])
+ fp=stream_state_fingerprint(run); recovered=RunManager(store,recover=True,checkpoint_interval_events=None); fp2=stream_state_fingerprint(recovered.get_run('r')); assert fp==fp2; assert store.verify_hash_chain('r')
+ maker_ids={a.participant_id for a in roster if a.role=='maker' and a.symbol=='F01'}; shares=Counter(); f01volume=0; f01buyer=0
+ for tr in store.iter_trade_records('r',store.timeline_head_sequence('r')):
+  if tr['executed_at']>120 and tr['instrument_id']=='F01':
+   f01volume+=tr['quantity']
+   if tr['seller_id'] in maker_ids: shares[tr['seller_id']]+=tr['quantity']
+   if tr['buyer_id']=='buyer': f01buyer+=tr['quantity']
+ print('world',policy,'prefix',prefix,'fp',fp,'replay',fp==fp2,'F01 makers',sorted(maker_ids),'F01 seller shares',dict(shares),'F01 volume',f01volume,'buyer shares',f01buyer,'cash',run.account('buyer').cash_minor,'background',dict(total),'schedule sha',sha256(json.dumps(schedule,separators=(',',':')).encode()).hexdigest(),'time',round(time.monotonic()-t,2),flush=True); store.close()
