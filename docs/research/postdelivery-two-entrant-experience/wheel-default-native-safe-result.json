@@ -1,0 +1,11 @@
+{
+  "bundled_fixture_sha256": "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5",
+  "contract_status": 200,
+  "explicit_fixture_override": false,
+  "history_sessions": 120,
+  "history_sha256": "202eedb1e8da6ffdb63a9888a6a0c65b723e2975f1ceb710220521ce2a3b3e41",
+  "history_status": 200,
+  "intentional_stop_before_ready": true,
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "traded_bars": 2400
+}
