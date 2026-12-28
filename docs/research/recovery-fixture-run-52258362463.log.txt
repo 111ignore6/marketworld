@@ -1,0 +1,148 @@
+﻿2026-12-28T08:38:17.9883864Z Current runner version: '2.338.2'
+2026-12-28T08:38:18.0133323Z ##[group]Runner Image Provisioner
+2026-12-28T08:38:18.0134141Z Hosted Compute Agent
+2026-12-28T08:38:18.0134719Z Version: 20261207.648
+2026-12-28T08:38:18.0135296Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-28T08:38:18.0135965Z Build Date: 2026-12-07T12:11:09Z
+2026-12-28T08:38:18.0136605Z Worker ID: {3ba976f4-bad7-425d-9f03-918cca4bb243}
+2026-12-28T08:38:18.0137265Z Region: eastus
+2026-12-28T08:38:18.0137766Z Cloud: Azure
+2026-12-28T08:38:18.0138246Z ##[endgroup]
+2026-12-28T08:38:18.0139673Z ##[group]Operating System
+2026-12-28T08:38:18.0140387Z Microsoft Windows Server 2025
+2026-12-28T08:38:18.0140965Z 10.0.26100
+2026-12-28T08:38:18.0141472Z Datacenter
+2026-12-28T08:38:18.0141967Z ##[endgroup]
+2026-12-28T08:38:18.0142472Z ##[group]Runner Image
+2026-12-28T08:38:18.0143085Z Image: windows-2025-vs2026
+2026-12-28T08:38:18.0143639Z Version: 20261213.340.1
+2026-12-28T08:38:18.0145079Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+2026-12-28T08:38:18.0146662Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+2026-12-28T08:38:18.0147640Z ##[endgroup]
+2026-12-28T08:38:18.0148722Z ##[group]GITHUB_TOKEN Permissions
+2026-12-28T08:38:18.0151096Z Contents: read
+2026-12-28T08:38:18.0151717Z Metadata: read
+2026-12-28T08:38:18.0152265Z ##[endgroup]
+2026-12-28T08:38:18.0154434Z Secret source: Actions
+2026-12-28T08:38:18.0155312Z Cache mode: write
+2026-12-28T08:38:18.0155980Z Prepare workflow directory
+2026-12-28T08:38:18.1202450Z Prepare all required actions
+2026-12-28T08:38:18.1275314Z Getting action download info
+2026-12-28T08:38:18.3810261Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-28T08:38:18.5513146Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-12-28T08:38:19.1009272Z Complete job name: recovery
+2026-12-28T08:38:19.7907260Z ##[group]Run actions/checkout@v4
+2026-12-28T08:38:19.7909143Z with:
+2026-12-28T08:38:19.7909665Z   repository: 111ignore6/marketworld
+2026-12-28T08:38:19.7915447Z   token: ***
+2026-12-28T08:38:19.7915991Z   ssh-strict: true
+2026-12-28T08:38:19.7916532Z   ssh-user: git
+2026-12-28T08:38:19.7917075Z   persist-credentials: true
+2026-12-28T08:38:19.7917669Z   clean: true
+2026-12-28T08:38:19.7918218Z   sparse-checkout-cone-mode: true
+2026-12-28T08:38:19.7918877Z   fetch-depth: 1
+2026-12-28T08:38:19.7919414Z   fetch-tags: false
+2026-12-28T08:38:19.7919964Z   show-progress: true
+2026-12-28T08:38:19.7920517Z   lfs: false
+2026-12-28T08:38:19.7921036Z   submodules: false
+2026-12-28T08:38:19.7921614Z   set-safe-directory: true
+2026-12-28T08:38:19.7922240Z   allow-unsafe-pr-checkout: false
+2026-12-28T08:38:19.7923166Z ##[endgroup]
+2026-12-28T08:38:20.0120750Z Syncing repository: 111ignore6/marketworld
+2026-12-28T08:38:20.0128945Z ##[group]Getting Git version info
+2026-12-28T08:38:20.0132155Z Working directory is 'D:\a\marketworld\marketworld'
+2026-12-28T08:38:20.1203906Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-28T08:38:20.4379002Z git version 2.56.1.windows.2
+2026-12-28T08:38:20.4423980Z ##[endgroup]
+2026-12-28T08:38:20.4466011Z Temporarily overriding HOME='D:\a\_temp\c47506aa-f07a-4d6d-8ddd-f2a416190759' before making global git config changes
+2026-12-28T08:38:20.4469343Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T08:38:20.4472468Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld
+2026-12-28T08:38:20.5084975Z Deleting the contents of 'D:\a\marketworld\marketworld'
+2026-12-28T08:38:20.5092368Z ##[group]Initializing the repository
+2026-12-28T08:38:20.5101143Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\marketworld\marketworld
+2026-12-28T08:38:20.6031446Z Initialized empty Git repository in D:/a/marketworld/marketworld/.git/
+2026-12-28T08:38:20.6103722Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/111ignore6/marketworld
+2026-12-28T08:38:20.6748980Z ##[endgroup]
+2026-12-28T08:38:20.6750422Z ##[group]Disabling automatic garbage collection
+2026-12-28T08:38:20.6758587Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-28T08:38:20.7110510Z ##[endgroup]
+2026-12-28T08:38:20.7112766Z ##[group]Setting up auth
+2026-12-28T08:38:20.7123120Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T08:38:20.7477768Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-28T08:38:22.1543549Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T08:38:22.2016036Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-28T08:38:22.7261067Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T08:38:22.7639024Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-28T08:38:23.3226660Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-28T08:38:23.3607752Z ##[endgroup]
+2026-12-28T08:38:23.3608682Z ##[group]Fetching the repository
+2026-12-28T08:38:23.3689919Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +ccf0eb4b67b9bb601fc8837cad8ec0d1cb2c002a:refs/remotes/origin/evidence/tournament-recovery-fixture-v1
+2026-12-28T08:38:24.8616013Z From https://github.com/111ignore6/marketworld
+2026-12-28T08:38:24.8617264Z  * [new ref]         ccf0eb4b67b9bb601fc8837cad8ec0d1cb2c002a -> origin/evidence/tournament-recovery-fixture-v1
+2026-12-28T08:38:24.8658837Z ##[endgroup]
+2026-12-28T08:38:24.8659328Z ##[group]Determining the checkout info
+2026-12-28T08:38:24.8662066Z ##[endgroup]
+2026-12-28T08:38:24.8676826Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-28T08:38:24.9187162Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-28T08:38:24.9562624Z ##[group]Checking out the ref
+2026-12-28T08:38:24.9575701Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B evidence/tournament-recovery-fixture-v1 refs/remotes/origin/evidence/tournament-recovery-fixture-v1
+2026-12-28T08:38:25.3102536Z Switched to a new branch 'evidence/tournament-recovery-fixture-v1'
+2026-12-28T08:38:25.3203342Z branch 'evidence/tournament-recovery-fixture-v1' set up to track 'origin/evidence/tournament-recovery-fixture-v1'.
+2026-12-28T08:38:25.3260622Z ##[endgroup]
+2026-12-28T08:38:25.3884607Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-28T08:38:25.4214337Z ccf0eb4b67b9bb601fc8837cad8ec0d1cb2c002a
+2026-12-28T08:38:25.4718073Z ##[group]Run actions/setup-python@v5
+2026-12-28T08:38:25.4718428Z with:
+2026-12-28T08:38:25.4718632Z   python-version: 3.12
+2026-12-28T08:38:25.4718876Z   check-latest: false
+2026-12-28T08:38:25.4721483Z   token: ***
+2026-12-28T08:38:25.4721699Z   update-environment: true
+2026-12-28T08:38:25.4721947Z   allow-prereleases: false
+2026-12-28T08:38:25.4722181Z   freethreaded: false
+2026-12-28T08:38:25.4722403Z ##[endgroup]
+2026-12-28T08:38:25.6649844Z ##[group]Installed versions
+2026-12-28T08:38:25.6764581Z (node:7268) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T08:38:25.6766451Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T08:38:25.6767428Z Successfully set up CPython (3.12.10)
+2026-12-28T08:38:25.6768171Z ##[endgroup]
+2026-12-28T08:38:25.7175403Z ##[group]Run python -m unittest discover -s tools -p test_recovery_journal_fixture.py -v
+2026-12-28T08:38:25.7176753Z [36;1mpython -m unittest discover -s tools -p test_recovery_journal_fixture.py -v[0m
+2026-12-28T08:38:25.8643501Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-28T08:38:25.8644005Z env:
+2026-12-28T08:38:25.8644361Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T08:38:25.8645430Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T08:38:25.8646451Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T08:38:25.8647424Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T08:38:25.8648469Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T08:38:25.8649143Z ##[endgroup]
+2026-12-28T08:38:28.8132831Z test_kill_after_claim (test_recovery_journal_fixture.TestRecovery.test_kill_after_claim) ... ok
+2026-12-28T08:38:29.3831494Z test_kill_after_commit (test_recovery_journal_fixture.TestRecovery.test_kill_after_commit) ... ok
+2026-12-28T08:38:29.9390188Z test_kill_uncommitted (test_recovery_journal_fixture.TestRecovery.test_kill_uncommitted) ... ok
+2026-12-28T08:38:30.1434489Z test_manifest_tamper (test_recovery_journal_fixture.TestRecovery.test_manifest_tamper) ... ok
+2026-12-28T08:38:30.3653958Z test_partial_receipt (test_recovery_journal_fixture.TestRecovery.test_partial_receipt) ... ok
+2026-12-28T08:38:30.8105579Z test_receipt_tamper (test_recovery_journal_fixture.TestRecovery.test_receipt_tamper) ... ok
+2026-12-28T08:38:31.3976975Z test_stale_snapshot (test_recovery_journal_fixture.TestRecovery.test_stale_snapshot) ... ok
+2026-12-28T08:38:31.3977719Z 
+2026-12-28T08:38:31.3977991Z ----------------------------------------------------------------------
+2026-12-28T08:38:31.3978573Z Ran 7 tests in 3.541s
+2026-12-28T08:38:31.3978796Z 
+2026-12-28T08:38:31.3979449Z OK
+2026-12-28T08:38:31.5642208Z Post job cleanup.
+2026-12-28T08:38:31.7082990Z (node:9136) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T08:38:31.7083903Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T08:38:31.7401561Z Post job cleanup.
+2026-12-28T08:38:31.9621507Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-28T08:38:31.9972993Z git version 2.56.1.windows.2
+2026-12-28T08:38:32.0060271Z Temporarily overriding HOME='D:\a\_temp\4b88627b-4e52-4393-a204-c552b26ed8e4' before making global git config changes
+2026-12-28T08:38:32.0061538Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T08:38:32.0073725Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld
+2026-12-28T08:38:32.0511598Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T08:38:32.0894358Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-28T08:38:32.6561098Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T08:38:32.6892555Z http.https://github.com/.extraheader
+2026-12-28T08:38:32.6941526Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-28T08:38:32.7306565Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-28T08:38:33.3051157Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T08:38:33.3419204Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-28T08:38:33.9160978Z Cleaning up orphan processes
+2026-12-28T08:38:33.9287201Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
