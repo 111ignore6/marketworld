@@ -1,0 +1,18 @@
+[GNUPG:] NEWSIG
+[GNUPG:] KEY_CONSIDERED 7ED10B6531D7C8E1BC296021FC624643487034E5 0
+[GNUPG:] SIG_ID 3ms02yrknh9O+HsPtNukpKGNKys 2025-04-08 1744120641
+[GNUPG:] GOODSIG FC624643487034E5 Steve Dower (Python Release Signing) <steve.dower@microsoft.com>
+[GNUPG:] VALIDSIG 7ED10B6531D7C8E1BC296021FC624643487034E5 2025-04-08 1744120641 0 4 0 1 8 00 7ED10B6531D7C8E1BC296021FC624643487034E5
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+
+gpg: Signature made Tue Apr  8 22:57:21 2025 JST
+gpg:                using RSA key FC624643487034E5
+gpg: /tmp/mw-python-verify-2qllefmz/gpg/trustdb.gpg: trustdb created
+gpg: Good signature from "Steve Dower (Python Release Signing) <steve.dower@microsoft.com>" [unknown]
+gpg: WARNING: This key is not certified with a trusted signature!
+gpg:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 7ED1 0B65 31D7 C8E1 BC29  6021 FC62 4643 4870 34E5
+
+exit 0
+entries 35 ['python.exe', 'pythonw.exe', 'python312.dll', 'python3.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'LICENSE.txt', 'pyexpat.pyd', 'select.pyd', 'unicodedata.pyd', 'winsound.pyd', '_asyncio.pyd', '_bz2.pyd', '_ctypes.pyd', '_decimal.pyd', '_elementtree.pyd', '_hashlib.pyd', '_lzma.pyd', '_msi.pyd', '_multiprocessing.pyd', '_overlapped.pyd', '_queue.pyd', '_socket.pyd', '_sqlite3.pyd', '_ssl.pyd', '_uuid.pyd', '_wmi.pyd', '_zoneinfo.pyd', 'libcrypto-3.dll', 'libffi-8.dll', 'libssl-3.dll', 'sqlite3.dll', 'python312.zip', 'python312._pth', 'python.cat']
+{"bytes": 11133606, "key_sha256": "6540096672a54a25e30f37e8700b98a94ba79b047b96a38df91db798f94a38e9", "key_url": "https://keybase.io/stevedower/pgp_keys.asc?fingerprint=7ed10b6531d7c8e1bc296021fc624643487034e5", "md5": "fe8ef205f2e9c3ba44d0cf9954e1abd3", "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "signature_sha256": "4d974950e3e53e5436c8dfd7d2adf4e5449fc618bc6b8a245cb0399429612f63", "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip", "validsig": "[GNUPG:] VALIDSIG 7ED10B6531D7C8E1BC296021FC624643487034E5 2025-04-08 1744120641 0 4 0 1 8 00 7ED10B6531D7C8E1BC296021FC624643487034E5"}
