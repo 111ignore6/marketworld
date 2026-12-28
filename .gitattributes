@@ -63,3 +63,7 @@ tools/physical_exchange_manifest.json text eol=lf
 tools/physical_live_manifest.json text eol=lf
 src/marketworld/scenarios/live_physical_operator.py text eol=lf
 tools/physical_live_boundary.py text eol=lf
+src/marketworld/scenarios/physical_selective_fact.py text eol=lf
+examples/entrants/physical_fact_probe.py text eol=lf
+tools/physical_fact_pair.py text eol=lf
+tools/physical_fact_manifest.json text eol=lf
