@@ -1,0 +1,19 @@
+name: Windows director journal research fixture
+on:
+  push:
+    branches: [evidence/director-journal-research-v1]
+permissions:
+  contents: read
+jobs:
+  journal:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - shell: pwsh
+        run: |
+          $env:PYTHONPATH = 'src'
+          python -m unittest discover -s tests -p test_director_journal_research.py -v
