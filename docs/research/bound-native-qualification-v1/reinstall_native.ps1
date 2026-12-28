@@ -26,7 +26,7 @@ foreach ($name in $map.Keys) {CheckSha "$h\$name" $map[$name]}
 InvokeChecked {python -I -B -c "import sys,platform;assert sys.version_info[:3]==(3,12,10) and platform.system()=='Windows' and platform.machine().lower() in ('amd64','x86_64')"}
 InvokeChecked {python -I -B "$h\artifact_manifest.py" verify $bundle $ApprovedBundleManifestSha}
 CheckSha "$bundle\runtime-source-lock.json" $ApprovedSourceLockSha
-CheckSha "$bundle\runtime-win-cp312-hashes.txt" "54889ddff7bdfe8f2d4801b83bae2ecbf668ce87c690d45116bdc3577533783c"
+CheckSha "$bundle\runtime-win-cp312-hashes.txt" "e71afbb5bab082075688fc431eed842754dd49a8b94c2ce3146357d0fa2ad0af"
 InvokeChecked {python -I -B "$h\artifact_manifest.py" preinstall $bundle}
 $hostWheel=(Get-ChildItem "$bundle\host\*.whl").FullName
 InvokeChecked {python -m venv --copies --without-pip "$root\runtime"}

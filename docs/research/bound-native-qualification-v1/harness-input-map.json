@@ -5,7 +5,7 @@
   "freeze_dependency_closure_native.ps1": "b25dd3b094f8303e15e2aef46d5bad4a68d3ea16a388b9d638ad371fd0777bf2",
   "freeze_native.ps1": "2a191fbafb083a0db8ae5b3a34da74af44ef92a94488838b9adc7c907e69b393",
   "freeze_runtime_v1.py": "e58bf318868a18f0538f1b5162b5b6479bff61be3b5e059823e01c04401ac582",
-  "reinstall_native.ps1": "c2faa40f2f0d4de446627f76517e444a313e73cdb23eb79abbefadc3a1f86399",
+  "reinstall_native.ps1": "4c0a3a0e78a8f3266b2ed63acb8cd8e076c91fb21f6950560759318d3758ca55",
   "run_external_v1.py": "b1737dd77c7f8a6bc540c8c6525d488ea9d390fe4c5d4e218dbae18541dbcd86",
   "runtime-win-cp312-hashes-v2.txt": "e71afbb5bab082075688fc431eed842754dd49a8b94c2ce3146357d0fa2ad0af",
   "stage-a-freeze.workflow.yml.txt": "6bb8f322b2312a0719be954580904de2f6d3bce28d2c0ceaedcbdaf74a19cfa7",
