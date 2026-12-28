@@ -1,0 +1,402 @@
+"""Private composed formal-window engine, not a public launcher or admission.
+
+Reuses the actual prepared V14 account-carry exchange and the historical
+boundary; the caller must first authenticate the committed operator core.
+A public transport must still enforce scoped visibility, receipt deadlines,
+own-paid fee pages, private fact grants and terminal ACK. No such transport,
+score or authorization is conferred by this module.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from marketworld.market.models import Side
+from marketworld.participants.service import ActionReceipt, ParticipantPrincipal, RunManager
+from marketworld.runs.experiment import FeeBoundExperimentConfig, RunStatus
+from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.scenarios import background_market_carry_actor_research as actor
+from marketworld.scenarios.bound_fee_history_writer import (
+    ACTOR_POLICY, GROUP_TRADERS, verify_fee_bound_continuous_history,
+)
+from marketworld.scenarios.carry_actor_refresh_evidence import verify_carry_actor_refresh_order
+from marketworld.scenarios.economic_trial import EconomicDecision, _specs
+from marketworld.scenarios.economic_world import PublicSentiment
+from marketworld.scenarios.nominal_physical_adapter import (
+    AcceptedPhysicalBoundary, NominalPhysicalAdapterV1, NominalPhysicalBranchV1,
+)
+from marketworld.scenarios.windows import ENTRANT, Submit
+from marketworld.storage.fee_execution_init import PreparedFeeExecution
+from marketworld.storage.hybrid_writer import _HybridWriteStore
+
+
+VERSION = "bound-formal-private-engine-v1"
+OFFSET = 120
+WINDOWS = 720
+DECISIONS = 180
+
+
+def canonical(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def digest(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class DurableCut:
+    logical_tick: int
+    head_sequence: int
+    head_sha256: str
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class FormalWindow:
+    market_window: int
+    decision_round: int | None
+    cut: DurableCut
+    public_bytes: bytes
+    public_sha256: str
+    tape_bytes: bytes
+    background_bytes: bytes
+    prior_close_bytes: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class AppliedDecision:
+    """Operator-private actual receipts; do NOT send this object to an entrant."""
+    decision_round: int
+    origin_market_window: int
+    origin_cut: DurableCut
+    apply_cut: DurableCut
+    decision_bytes: bytes
+    receipts: tuple[ActionReceipt, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FormalFinal:
+    cut: DurableCut
+    state_fingerprint: str
+    actual_actor_schedule_bytes: bytes
+    role_sizing_audit_bytes: bytes
+
+
+class BoundFormalEngine:
+    """Actual integrated window state machine. Single trusted writer only.
+
+    The exact historical report and same live sentiment must be supplied.
+    The adapter is restricted to its committed nominal physical scenario;
+    the fee edition must bind its core digest. The new public admission
+    layer is intentionally absent; this does not enable any legacy Plan.
+    """
+
+    def __init__(
+        self, manager: RunManager, context: PreparedFeeExecution,
+        adapter: NominalPhysicalAdapterV1, roster: Sequence[actor.BackgroundTrader],
+        principals: Mapping[str, ParticipantPrincipal], entrant: ParticipantPrincipal,
+        sentiment: PublicSentiment, history_report: Mapping[str, Any],
+        private_physical_path: Path, *, check_budget: Callable[[], None],
+    ) -> None:
+        if (type(context) is not PreparedFeeExecution
+                or type(adapter) is not NominalPhysicalAdapterV1
+                or context.expected_economic_plan_sha256 != adapter.core_sha256):
+            raise ValueError("formal engine requires one core-bound fee and economic plan")
+        manifest = context.genesis()
+        world = adapter.baseline()
+        config = context.config
+        run_id = config.run_id
+        run = manager.get_run(run_id)
+        store = manager._store
+        if (type(config) is not FeeBoundExperimentConfig or config != run.config
+                or not isinstance(store, _HybridWriteStore)
+                or store._connection.in_transaction
+                or store._connection.execute("PRAGMA user_version").fetchone()[0] != 14
+                or run.status is not RunStatus.RUNNING or run.current_tick != OFFSET
+                or config.duration_ticks != OFFSET + WINDOWS + 1
+                or config.seed != world.config.seed or config.fee_bps != world.config.fee_bps
+                or config.instruments != _specs(world, "continuous-v1")
+                or type(entrant) is not ParticipantPrincipal
+                or entrant.participant_id != ENTRANT or entrant.run_id != run_id):
+            raise ValueError("formal engine requires exact live historical boundary and committed world")
+        declared = {p.participant_id: p for p in manifest.participants}
+        if (declared[ENTRANT].cash_minor != world.config.initial_participant_cash_minor
+                or entrant.scopes != frozenset(declared[ENTRANT].scopes)):
+            raise ValueError("formal entrant differs from committed genesis")
+        roster, principals = tuple(roster), dict(principals)
+        industries = {f.symbol: f.industry for f in world.firms}
+        listed_shares = {f.symbol: f.shares for f in world.firms}
+        if (set(principals) != {a.participant_id for a in roster}
+                or any(type(p) is not ParticipantPrincipal or p.run_id != run_id
+                       or p.participant_id != pid or p.scopes != frozenset(declared[pid].scopes)
+                       for pid, p in principals.items())):
+            raise ValueError("formal background principals differ from committed genesis")
+        check_budget()
+        verified = verify_fee_bound_continuous_history(
+            store, context, ENTRANT, world.history, roster, history_report,
+            industries=industries, listed_shares=listed_shares,
+        )
+        if (verified.prefix.head_sequence != store.timeline_head_sequence(run_id)
+                or verified.prefix.state_fingerprint != stream_state_fingerprint(run)):
+            raise ValueError("live historical state differs from verified actual boundary")
+        # Reconstruct only historical public sentiment, never future private truth.
+        independent_sentiment = PublicSentiment(24)
+        for public in world.history:
+            independent_sentiment.update(public)
+        if (type(sentiment) is not PublicSentiment or sentiment.windows_per_day != 24
+                or any(getattr(sentiment, field) != getattr(independent_sentiment, field)
+                       for field in ("_position", "_signals", "_seen", "_corrected"))):
+            raise ValueError("formal sentiment differs from exact history")
+        if private_physical_path.exists():
+            raise ValueError("private physical branch must not overwrite prior evidence")
+        self._manager, self._store = manager, store
+        self._context, self._adapter = context, adapter
+        self._world = world
+        self._run_id = run_id
+        self._roster, self._principals = roster, principals
+        self._entrant, self._sentiment = entrant, sentiment
+        self._industries = industries
+        self._private_physical_path = private_physical_path
+        self._check_budget = check_budget
+        self._completed_windows = 0
+        self._completed_decisions = 0
+        self._pending: FormalWindow | None = None
+        self._published = False
+        self._poisoned = False
+        self._finished = False
+        self._used_orders: set[str] = set()
+        self._prior_closes: dict[str, actor.PriorTradedClose] = {}
+        self._prior_close_bytes = b""
+        self._role_sizing_audit: dict[str, dict[str, int]] = {}
+        self._branch: NominalPhysicalBranchV1 | None = None
+        self._last_cut = self._cut()
+
+    def _cut(self) -> DurableCut:
+        if self._store._connection.in_transaction:
+            raise RuntimeError("formal cut cannot hold a write transaction")
+        run = self._manager.get_run(self._run_id)
+        if run.config != self._context.config:
+            raise RuntimeError("actual bound formal config changed")
+        seq = self._store.timeline_head_sequence(self._run_id)
+        row = self._store.timeline_record(self._run_id, seq, include_trades=False)
+        if (row is None or row["tick"] != run.current_tick
+                or type(row["event_hash"]) is not bytes or len(row["event_hash"]) != 32):
+            raise RuntimeError("actual formal durable cut differs")
+        return DurableCut(run.current_tick, seq, row["event_hash"].hex(), run.market_revision)
+
+    def _require_cut(self, expected: DurableCut) -> None:
+        if self._poisoned or self._finished or self._cut() != expected:
+            raise RuntimeError("formal engine failed, ended, or durable cut changed")
+
+    def advance_background(self) -> FormalWindow:
+        """Advance exactly one real window and freeze actual post-background cut.
+
+        No entrant actions or network publication are performed. New public
+        windows come only from the adapter's current committed projection.
+        Scripted overlays/private grants require a separately bound core and
+        are not synthesized here.
+        """
+        self._require_cut(self._last_cut)
+        if self._pending is not None or self._completed_windows >= WINDOWS:
+            raise RuntimeError("previous formal window not closed or horizon reached")
+        self._check_budget()
+        self._poisoned = True
+        w = self._completed_windows + 1
+        tick = OFFSET + w
+        if (w - 1) % 24 == 0:
+            self._prior_closes = actor.capture_prior_traded_closes(
+                self._manager, self._run_id, tick - 1,
+            )
+            mapping = {symbol: asdict(value) for symbol, value in self._prior_closes.items()}
+            self._prior_close_bytes = canonical({
+                "market_window": w, "boundary": tick - 1, "mapping": mapping,
+                "sha256": digest(canonical(mapping)),
+            })
+        public = self._adapter.public_window(self._world, w)
+        if (public.day, public.window) != ((w - 1) // 24, (w - 1) % 24):
+            raise RuntimeError("actual committed public row chronology differs")
+        self._manager.advance_run(self._run_id, tick)
+        sent = dict(self._sentiment.update(public))
+        bg = actor.execute_background_window(
+            self._manager, self._run_id, self._roster, self._principals,
+            dict(public.reference_ticks), self._context.config.seed, tick,
+            group_traders=GROUP_TRADERS,
+            sentiments={symbol: sent[industry] for symbol, industry in self._industries.items()},
+            maker_policy="inventory-v1", maker_quote_anchor_policy="reference-on-untraded-v1",
+            willingness_policy="bounded-willingness-v1", role_sizing_policy="role-notional-sizing-v1",
+            role_sizing_audit=self._role_sizing_audit, momentum_anchor_policy="prior-traded-close-v1",
+            momentum_anchors=self._prior_closes, formal_tick_offset=OFFSET,
+            windows_per_day=24, actor_refresh_policy=ACTOR_POLICY,
+        )
+        cut = self._cut()
+        run = self._manager.get_run(self._run_id)
+        obs = self._manager.observation(self._entrant)
+        if (cut.logical_tick != tick or obs.current_tick != tick
+                or obs.market_revision != cut.revision or run.status is not RunStatus.RUNNING):
+            raise RuntimeError("post-background actual observation differs")
+        quotes = [asdict(q) for q in obs.instruments]
+        depth = []
+        for q in obs.instruments:
+            bid = run.top_price_depth(q.instrument_id, Side.BUY)
+            ask = run.top_price_depth(q.instrument_id, Side.SELL)
+            depth.append({
+                "instrument_id": q.instrument_id, "trading_halted": q.trading_halted,
+                "bid": asdict(bid) if bid is not None else None,
+                "ask": asdict(ask) if ask is not None else None,
+            })
+        tape = {
+            "market_window": w, "logical_tick": tick, "market_revision": cut.revision,
+            "quotes": quotes,
+        }
+        payload = canonical({
+            **tape, "world": asdict(public), "aggregate_top_depth": depth,
+            "prior_traded_close": json.loads(self._prior_close_bytes),
+        })
+        if self._cut() != cut:
+            raise RuntimeError("public projection changed actual durable window")
+        decision_round = (w - 1) // 4 + 1 if (w - 1) % 4 == 0 else None
+        self._pending = FormalWindow(
+            w, decision_round, cut, payload, digest(payload), canonical(tape) + b"\n",
+            canonical(asdict(bg)), self._prior_close_bytes,
+        )
+        self._published = False
+        self._last_cut = cut
+        self._check_budget()
+        self._poisoned = False
+        return self._pending
+
+    def acknowledge_publication(self, public_sha256: str) -> None:
+        """Record trusted in-process transport handoff, not a network receipt."""
+        pending = self._pending
+        if pending is None or self._published or public_sha256 != pending.public_sha256:
+            raise ValueError("formal publication does not match exact frozen public bytes")
+        self._require_cut(pending.cut)
+        self._published = True
+
+    def close_nondecision(self) -> None:
+        pending = self._pending
+        if pending is None or not self._published or pending.decision_round is not None:
+            raise RuntimeError("not an acknowledged nondesignated window")
+        self._require_cut(pending.cut)
+        self._close_window()
+
+    def apply_decision(self, decision_bytes: bytes) -> AppliedDecision:
+        """Apply actual typed entrant actions only at the exact published stride-four cut.
+
+        The outer trusted transport must verify identity, own-paid paging,
+        origin/deadline and atomic decision handoff before calling. No fallback
+        invalid/empty decision or auto-ACK is manufactured here.
+        """
+        pending = self._pending
+        if pending is None or not self._published or pending.decision_round is None:
+            raise RuntimeError("not an acknowledged designated decision window")
+        self._require_cut(pending.cut)
+        if type(decision_bytes) is not bytes:
+            raise ValueError("formal decision requires actual immutable bytes")
+        decision = EconomicDecision.model_validate_json(decision_bytes)
+        n = pending.decision_round
+        if (n != self._completed_decisions + 1 or decision.round != n
+                or decision.observed_revision != pending.cut.revision):
+            raise ValueError("formal decision round/origin revision differs")
+        # Prevalidate all IDs before durable mutation; keep actual rejection
+        # semantics (invalid funds/positions etc.) with the exchange itself.
+        next_ids = self._used_orders.copy()
+        for action in decision.actions:
+            if isinstance(action, Submit):
+                if action.order_id in next_ids:
+                    raise ValueError("formal entrant submit order ID reused")
+                next_ids.add(action.order_id)
+        self._check_budget()
+        self._poisoned = True
+        receipts: list[ActionReceipt] = []
+        for i, action in enumerate(decision.actions):
+            aid = f"paced-http-full:{n}:{i}"
+            oid = "entrant:" + action.order_id
+            if isinstance(action, Submit):
+                rr = self._manager.submit_order(
+                    self._entrant, aid, oid, action.instrument_id, Side(action.side),
+                    action.price_ticks, action.quantity,
+                )
+            else:
+                rr = self._manager.cancel_order(self._entrant, aid, oid)
+            receipts.append(rr)
+        after = self._cut()
+        if after.logical_tick != pending.cut.logical_tick:
+            raise RuntimeError("actual decision applied outside designated logical tick")
+        self._used_orders = next_ids
+        self._completed_decisions += 1
+        self._last_cut = after
+        result = AppliedDecision(
+            n, pending.market_window, pending.cut, after,
+            canonical(decision.model_dump(mode="json")), tuple(receipts),
+        )
+        self._close_window()
+        return result
+
+    def _close_window(self) -> None:
+        pending = self._pending
+        assert pending is not None
+        self._poisoned = True
+        self._completed_windows = pending.market_window
+        if self._completed_windows == 144:
+            if self._completed_decisions != 36:
+                raise RuntimeError("nominal physical branch requires 36 actual decisions")
+            before = self._cut()
+            state = stream_state_fingerprint(self._manager.get_run(self._run_id))
+            obs = self._manager.observation(self._entrant)
+            boundary = AcceptedPhysicalBoundary(
+                before.logical_tick, self._completed_windows, self._completed_decisions,
+                before.head_sequence, before.head_sha256, state, before.revision,
+            )
+            branch = self._adapter.branch(boundary)
+            self._adapter.write_branch(branch, self._private_physical_path)
+            after = self._cut()
+            if (after != before or stream_state_fingerprint(self._manager.get_run(self._run_id)) != state
+                    or self._manager.observation(self._entrant) != obs):
+                raise RuntimeError("nominal physical branch mutated actual exchange")
+            self._branch = branch
+            self._world = branch._projection
+        self._pending = None
+        self._published = False
+        self._last_cut = self._cut()
+        self._check_budget()
+        self._poisoned = False
+
+    @property
+    def physical_branch(self) -> NominalPhysicalBranchV1 | None:
+        """Operator-private, never participant-visible."""
+        return self._branch
+
+    def finalize_exchange(self) -> FormalFinal:
+        """Actual terminal advance only, no seal, scoring, ACK or publication."""
+        self._require_cut(self._last_cut)
+        if (self._pending is not None or self._completed_windows != WINDOWS
+                or self._completed_decisions != DECISIONS or self._branch is None):
+            raise RuntimeError("incomplete actual formal horizon")
+        self._check_budget()
+        self._poisoned = True
+        self._manager.advance_run(self._run_id, OFFSET + WINDOWS + 1)
+        cut = self._cut()
+        run = self._manager.get_run(self._run_id)
+        if cut.logical_tick != OFFSET + WINDOWS + 1 or run.status is not RunStatus.COMPLETED:
+            raise RuntimeError("actual formal terminal state differs")
+        schedule = verify_carry_actor_refresh_order(
+            self._store, self._run_id, self._roster, self._context.config.seed,
+            OFFSET + WINDOWS, prefix_only=False,
+        )
+        result = FormalFinal(
+            cut, stream_state_fingerprint(run), canonical(schedule),
+            canonical(self._role_sizing_audit),
+        )
+        if self._cut() != cut:
+            raise RuntimeError("terminal schedule evidence changed durable cut")
+        self._finished = True
+        self._last_cut = cut
+        self._check_budget()
+        self._poisoned = False
+        return result
