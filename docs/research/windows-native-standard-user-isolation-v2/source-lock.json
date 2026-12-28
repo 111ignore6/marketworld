@@ -2,7 +2,7 @@
   "version": "marketworld-native-standard-user-isolation-v2-source-lock",
   "scope": "source-only; full disposable hosted Windows synthetic fixture, no market or real plan; no actual authorized",
   "source_sha256": {
-    "native_launcher.py": "dfab0ed0340d42907208a3e207109a3d5784e8914b2cbb9da00cfaf2476170d3",
+    "native_launcher.py": "dca461187640369094d4f05901f22c82834540f788424475f26c95f040003a74",
     "native_windows_api.py": "6699ce42c9714999dc71b11b3528e88c7fb7a4dab455c735e06c7a372d31cdae",
     "fixture_worker.py": "bb2d78aae5c3f9731198663cc4e77aa43934001c6673f568ddda60d601d74bf7",
     "observe_argv.py": "f0fd244acdbf4ee8638d868b243b0af583984dfcc306430ea5fc5951c1115d8e",

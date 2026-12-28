@@ -297,7 +297,7 @@ def main(args):
         for role,j in jobs.items():
             try:
                 account=api.accounting(j)
-                if account["active_processes"]>0 and role not in closed:
+                if account["active_processes"]>0:
                     # A known or unobserved descendant could still run on an earlier failure.
                     api.win(api.TerminateJob(j,72))
                 if role in desc:
