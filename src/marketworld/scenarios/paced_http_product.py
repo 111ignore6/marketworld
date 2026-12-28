@@ -5,15 +5,18 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
-from starlette.background import BackgroundTask
 
 from marketworld.scenarios.paced_http_full_research import AcceleratedHTTPBridge
+from marketworld.scenarios.paced_response_completion import (
+    ConfirmFinalResponse, after_successful_response,
+)
 from marketworld.scenarios.product_research import canonical, digest, require
 
 if TYPE_CHECKING:
@@ -52,6 +55,7 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
             "plan_commitment": plan_commitment,
             "terminal_receipt": "terminal-receipt-v2" if terminal_receipt_v2 else "round-count-v1",
             "private_fill_paging": "same-window-private-fill-v1" if private_fill_paging_v1 else "single-page-v1",
+            "completion_evidence": "outer-asgi-final-body-success-v1",
         } if terminal_receipt_v2 or private_fill_paging_v1 else None
         self.transport_commitment = digest(self.transport_identity) if self.transport_identity else None
         self.momentum_anchor = momentum_anchor
@@ -386,10 +390,12 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                     require(identity is not None and identity["round"] == self._round
                             and identity["observed_revision"] == self._revision,
                             "missing current private fill snapshot")
+                    after_successful_response(
+                        request, partial(mark_fill_page_served, identity["snapshot_id"], 0)
+                    )
                     return Response(
                         self._pending, media_type="application/json",
                         headers={"Cache-Control": "no-store"},
-                        background=BackgroundTask(mark_fill_page_served, identity["snapshot_id"], 0),
                     )
 
             @app.get("/private-fills")
@@ -417,10 +423,12 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                                   == (sequence, trade_index)), -1)
                     if index < 1 or index > self._fill_served:
                         raise HTTPException(409, "cursor outside served private fill chain")
+                    after_successful_response(
+                        request, partial(mark_fill_page_served, snapshot_id, index)
+                    )
                     return JSONResponse(
                         {**identity, "page": index + 1, **self._fill_pages[index]},
                         headers={"Cache-Control": "no-store"},
-                        background=BackgroundTask(mark_fill_page_served, snapshot_id, index),
                     )
         if self.terminal_receipt_v2:
             app.router.routes = [
@@ -446,6 +454,9 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
             def mark_served(sha: str) -> None:
                 with self._lock:
                     if (not self._closed and self._completed_rounds is not None
+                            and self._terminal_ack_required
+                            and self.terminal_view is not None
+                            and time.monotonic() <= self._terminal_deadline
                             and terminal_digest() == sha):
                         self._terminal_served_sha256 = sha
 
@@ -458,10 +469,10 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                     if self._completed_rounds is None or self.terminal_view is None:
                         raise HTTPException(409, "terminal not verified")
                     sha = terminal_digest()
+                    after_successful_response(request, partial(mark_served, sha))
                     return JSONResponse(
                         {**self.terminal_view, "terminal_receipt_sha256": sha},
                         headers={"Cache-Control": "no-store"},
-                        background=BackgroundTask(mark_served, sha),
                     )
 
             def confirm_receipt(rounds: int, sha: str) -> None:
@@ -491,10 +502,15 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                     if (not self._terminal_acknowledged
                             and time.monotonic() > self._terminal_deadline):
                         raise HTTPException(410, "terminal acknowledgement deadline closed")
+                    after_successful_response(
+                        request, partial(confirm_receipt, completed_rounds, terminal_sha256)
+                    )
                     return JSONResponse(
                         {"status": "acknowledged", "terminal_receipt_sha256": terminal_sha256},
                         headers={"Cache-Control": "no-store"},
-                        background=BackgroundTask(confirm_receipt, completed_rounds, terminal_sha256),
                     )
 
+        if self.private_fill_paging_v1 or self.terminal_receipt_v2:
+            # Added last: outermost application middleware, outside BaseHTTPMiddleware.
+            app.add_middleware(ConfirmFinalResponse)
         return app
