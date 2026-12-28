@@ -32,6 +32,7 @@ from marketworld.evaluation.metrics import EvaluationInputError, evaluate_equity
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import (
+    ParticipantPrincipal,
     RunManager,
     experimental_checkpoint_registration_projection,
 )
@@ -43,6 +44,7 @@ from marketworld.runs.checkpoint import (
 )
 from marketworld.runs.experiment import RunStatus
 from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.scenarios import live_physical_operator as live_operator_protocol
 from marketworld.scenarios.background_market import (
     BACKGROUND_ROLE_ALLOCATION_POLICIES,
     DEFAULT_BACKGROUND_ROLE_ALLOCATION,
@@ -264,6 +266,29 @@ def _init_manifest(
             {"participant_id": ENTRANT, "cash_minor": config.initial_participant_cash_minor},
         ],
     })
+
+
+def _live_boundary(
+    manager: RunManager, entrant: ParticipantPrincipal, manifest: InitManifest,
+    completed_decisions: int, root: Path,
+) -> dict[str, Any]:
+    store = manager._store
+    if store is None:
+        raise RuntimeError("live operator requires a durable market store")
+    current = manager.observation(entrant)
+    return {
+        "manifest_sha256": sha256(_canonical(manifest.model_dump(mode="json"))).hexdigest(),
+        "completed_decisions": completed_decisions,
+        "tick": current.current_tick,
+        "revision": current.market_revision,
+        "durable_head": store.timeline_head_sequence(RUN_ID),
+        "state_sha256": stream_state_fingerprint(
+            manager.get_run(RUN_ID), include_journal=True,
+        ),
+        "consumed_public_log_sha256": sha256((
+            root / "public-window-evidence.jsonl"
+        ).read_bytes()).hexdigest(),
+    }
 
 
 def _score(
@@ -499,6 +524,7 @@ def run_economic_trial(
     research_edition_plan: ResearchEditionPlan | None = None,
     physical_director_trial: bool = False,
     physical_shock: PhysicalShock | None = None,
+    live_physical_operator: live_operator_protocol.LiveOperatorChannel | None = None,
     research_schedule_version: str | None = None,
     research_joint_version: str | None = None,
     service_cost_research: ServiceResearchSeverity | None = None,
@@ -516,6 +542,11 @@ def run_economic_trial(
         raise ValueError("invalid operator progress option")
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
         raise ValueError("unsupported economic world model")
+    if live_physical_operator is not None and (
+        type(live_physical_operator) is not live_operator_protocol.LiveOperatorChannel
+        or not physical_director_trial or physical_shock is not None
+    ):
+        raise ValueError("live operator requires isolated initially canonical physical trial")
     if type(physical_director_trial) is not bool or (
         physical_shock is not None and not physical_director_trial
     ):
@@ -791,6 +822,8 @@ def run_economic_trial(
     decision_started: float | None = None
     network_sha: str | None = None
     network_recovery_verified = False
+    live_receipt: dict[str, Any] | None = None
+    live_baseline: NetworkWorld | None = None
 
     milestones: list[dict[str, Any]] = []
     diagnostic_genesis_prefix: int | None = None
@@ -1107,7 +1140,8 @@ def run_economic_trial(
                             "x", encoding="utf-8", newline="\n",
                         )
                     ) if intraday else None)
-                    for number, public in enumerate(world.trading, 1):
+                    for number in range(1, len(world.trading) + 1):
+                        public = world.trading[number - 1]
                         active_window = number
                         if pacer is not None:
                             require_idle_transaction(manager)
@@ -1328,6 +1362,69 @@ def run_economic_trial(
                         latencies.append((time.perf_counter() - before) * 1000)
                         completed_decisions += 1
                         if (
+                            live_physical_operator is not None
+                            and completed_decisions == live_operator_protocol.CUTOFF
+                        ):
+                            require_idle_transaction(manager)
+                            log.flush()
+                            if (
+                                not isinstance(world, NetworkWorld)
+                                or (public.day, public.window) != (5, 5)
+                            ):
+                                raise RuntimeError("live operator cutoff differs")
+
+                            before_boundary = _live_boundary(
+                                manager, entrant, manifest, completed_decisions, root,
+                            )
+                            physical_shock = live_physical_operator.receive(before_boundary)
+                            live_baseline = world
+                            physical_world = branch_physical_world(config, physical_shock)
+                            candidate = physical_world._projection
+                            if (
+                                candidate.history != live_baseline.history
+                                or candidate.trading[:number] != live_baseline.trading[:number]
+                                or _init_manifest(
+                                    candidate, maker_depth_multiplier, liquidity_profile,
+                                    history_mode,
+                                    background_role_allocation_policy=(
+                                        background_role_allocation_policy
+                                    ),
+                                ) != manifest
+                            ):
+                                raise RuntimeError(
+                                    "live physical branch changed consumed projection",
+                                )
+                            prior_network_sha = network_sha
+                            network_sha = write_physical_ledger(
+                                physical_world, root / "private-live-physical-ledger.jsonl",
+                            )
+                            after_boundary = _live_boundary(
+                                manager, entrant, manifest, completed_decisions, root,
+                            )
+                            if after_boundary != before_boundary:
+                                raise RuntimeError("live physical branch changed matching state")
+                            live_receipt = {
+                                "version": live_operator_protocol.VERSION,
+                                "request": live_physical_operator.request,
+                                "authenticated_response_sha256":
+                                    live_physical_operator.response_sha256,
+                                "command": asdict(physical_shock),
+                                "before": before_boundary, "after": after_boundary,
+                                "baseline_ledger_sha256": prior_network_sha,
+                                "candidate_ledger_sha256": network_sha,
+                                "prefix_truth_sha256": physical_world.prefix_truth_sha256,
+                                "prefix_public_sha256": physical_world.prefix_public_sha256,
+                            }
+                            _write_private(
+                                root / "private-live-operator-receipt.json", live_receipt,
+                            )
+                            world = candidate
+                            actual_world_model = PHYSICAL_DIRECTOR_VERSION
+                            public_digest = sha256(_canonical({
+                                "history": [asdict(view) for view in world.history],
+                                "trading": [asdict(view) for view in world.trading],
+                            })).hexdigest()
+                        if (
                             operator_sample is not None
                             and not manager._store._connection.in_transaction
                         ):
@@ -1484,8 +1581,32 @@ def run_economic_trial(
                             raise RuntimeError("joint research commitment differs")
                     if isinstance(world, NetworkWorld):
                         if physical_shock is not None:
+                            ledger_path = root / "private-network-ledger.jsonl"
+                            if live_physical_operator is not None:
+                                if live_baseline is None or live_receipt is None:
+                                    raise RuntimeError("live acceptance evidence missing")
+                                baseline_sha, baseline = verify_network_ledger(
+                                    live_baseline, ledger_path,
+                                )
+                                if (
+                                    baseline != live_baseline
+                                    or baseline_sha != live_receipt["baseline_ledger_sha256"]
+                                    or json.loads((root / "private-live-operator-receipt.json")
+                                                  .read_text()) != live_receipt
+                                    or live_receipt["before"] != live_receipt["after"]
+                                    or sha256(b"".join((
+                                        root / "public-window-evidence.jsonl"
+                                    ).read_bytes().splitlines(keepends=True)[
+                                        :live_operator_protocol.CUTOFF
+                                    ]))
+                                    .hexdigest() != live_receipt["before"][
+                                        "consumed_public_log_sha256"
+                                    ]
+                                ):
+                                    raise RuntimeError("retained live operator prefix differs")
+                                ledger_path = root / "private-live-physical-ledger.jsonl"
                             replay_sha, regenerated_physical = verify_physical_ledger(
-                                config, physical_shock, root / "private-network-ledger.jsonl"
+                                config, physical_shock, ledger_path,
                             )
                             replay_world = regenerated_physical._projection
                             if replay_world != world:
@@ -1680,6 +1801,9 @@ def run_economic_trial(
                 "score_eligible": False, "ranking_eligible": False,
                 "physical_director_trial_version": PHYSICAL_DIRECTOR_VERSION,
                 "physical_command": asdict(physical_shock) if physical_shock is not None else None,
+                **({"live_operator_version": live_operator_protocol.VERSION,
+                    "live_operator_receipt": live_receipt}
+                   if live_physical_operator is not None else {}),
                 "research_metrics": diagnostic["marked_curve_diagnostic"],
                 "research_terminal_liquidation": diagnostic["terminal_execution"],
                 "research_evaluation_error": diagnostic.get("marked_curve_error"),

@@ -1,0 +1,56 @@
+name: Windows live physical director boundary qualification
+on:
+  push:
+    branches: ["experiment/physical-director-live-boundary-v1"]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Exact legacy accounting and isolated research admission gates
+        shell: pwsh
+        run: |
+          python -m pytest -vv tests/test_live_physical_operator.py tests/test_physical_exchange_profile.py tests/test_physical_research_world.py tests/test_network_accounting.py tests/test_research_service_world.py
+          if ($LASTEXITCODE) { throw 'Focused gates failed' }
+          python -m ruff check src/marketworld/scenarios/economic_trial.py src/marketworld/scenarios/live_physical_operator.py tools/physical_live_boundary.py tests/test_live_physical_operator.py
+          if ($LASTEXITCODE) { throw 'Lint failed' }
+          python -m mypy -p marketworld
+          if ($LASTEXITCODE) { throw 'Strict types failed' }
+  actual-live:
+    needs: focused
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Actual external operator submission and comparison against frozen adverse tape
+        shell: pwsh
+        env:
+          SOURCE: ${{ github.sha }}
+        run: |
+          $tree = git rev-parse 'HEAD^{tree}'
+          $work = Join-Path $env:RUNNER_TEMP 'physical-live-private'
+          $out = Join-Path $env:RUNNER_TEMP 'physical-live-evidence'
+          python -B -X utf8 tools/physical_live_boundary.py --source $env:SOURCE --tree $tree --work $work --evidence $out
+          if ($LASTEXITCODE) { throw 'Live boundary incomplete; retain evidence' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: physical-director-live-boundary
+          path: ${{ runner.temp }}/physical-live-evidence/
+          if-no-files-found: error
+          retention-days: 14
