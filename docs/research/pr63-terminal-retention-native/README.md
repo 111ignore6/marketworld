@@ -1,0 +1,3 @@
+# Optional terminal failure retention — native no-market evidence
+
+Exact source c7f3d39bb7e50338bf1788b8ac89c35eaf940196, [run52337871476](https://github.com/111ignore6/marketworld/actions/runs/52337871476), artifact18067442318 SHA256 e43b1c076bd19a3068a3a5c00555e509c54f4bab2b472202226975ee04d50c09 downloaded+CRC verified. Real loopback bridge with synthetic terminal state; no market or actual independent replay claimed. Legacy raises and optional returns false, elapsed5.016s both unchanged negotiated5s. Fixture private evidence atomic/fsync retained; no full/public successful result, invalid/duplicate rejected. Operator runner candidate inert until new precommit; no full rerun authorized by this artifact.
