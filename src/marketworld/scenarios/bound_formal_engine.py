@@ -29,6 +29,7 @@ from marketworld.scenarios.economic_world import PublicSentiment
 from marketworld.scenarios.nominal_physical_adapter import (
     AcceptedPhysicalBoundary, NominalPhysicalAdapterV1, NominalPhysicalBranchV1,
 )
+from marketworld.scenarios.stimulus_projection import StimulusOrigin, StimulusProjectionV1
 from marketworld.scenarios.windows import ENTRANT, Submit
 from marketworld.storage.fee_execution_init import PreparedFeeExecution
 from marketworld.storage.hybrid_writer import _HybridWriteStore
@@ -101,11 +102,17 @@ class BoundFormalEngine:
         adapter: NominalPhysicalAdapterV1, roster: Sequence[actor.BackgroundTrader],
         principals: Mapping[str, ParticipantPrincipal], entrant: ParticipantPrincipal,
         sentiment: PublicSentiment, history_report: Mapping[str, Any],
-        private_physical_path: Path, *, check_budget: Callable[[], None],
+        private_physical_path: Path, *, stimulus: StimulusProjectionV1,
+        expected_stimulus_sha256: str, check_budget: Callable[[], None],
     ) -> None:
         if (type(context) is not PreparedFeeExecution
                 or type(adapter) is not NominalPhysicalAdapterV1
-                or context.expected_economic_plan_sha256 != adapter.core_sha256):
+                or context.expected_economic_plan_sha256 != adapter.core_sha256
+                or type(stimulus) is not StimulusProjectionV1
+                or stimulus.core_sha256 != adapter.core_sha256
+                or stimulus.authored_stimulus_sha256 != expected_stimulus_sha256
+                or stimulus._adapter is not adapter or stimulus._last != 0
+                or stimulus._branch is not None or stimulus._fact_origin is not None):
             raise ValueError("formal engine requires one core-bound fee and economic plan")
         manifest = context.genesis()
         world = adapter.baseline()
@@ -122,7 +129,8 @@ class BoundFormalEngine:
                 or config.seed != world.config.seed or config.fee_bps != world.config.fee_bps
                 or config.instruments != _specs(world, "continuous-v1")
                 or type(entrant) is not ParticipantPrincipal
-                or entrant.participant_id != ENTRANT or entrant.run_id != run_id):
+                or entrant.participant_id != ENTRANT or entrant.run_id != run_id
+                or stimulus._run_id != run_id):
             raise ValueError("formal engine requires exact live historical boundary and committed world")
         declared = {p.participant_id: p for p in manifest.participants}
         if (declared[ENTRANT].cash_minor != world.config.initial_participant_cash_minor
@@ -156,7 +164,7 @@ class BoundFormalEngine:
             raise ValueError("private physical branch must not overwrite prior evidence")
         self._manager, self._store = manager, store
         self._context, self._adapter = context, adapter
-        self._world = world
+        self._stimulus = stimulus
         self._run_id = run_id
         self._roster, self._principals = roster, principals
         self._entrant, self._sentiment = entrant, sentiment
@@ -197,9 +205,9 @@ class BoundFormalEngine:
         """Advance exactly one real window and freeze actual post-background cut.
 
         No entrant actions or network publication are performed. New public
-        windows come only from the adapter's current committed projection.
-        Scripted overlays/private grants require a separately bound core and
-        are not synthesized here.
+        windows come only from the exact sequential stimulus projection bound
+        to the same committed core, including due authored public events.
+        Own fact is separately scoped to authenticated actual decision cut.
         """
         self._require_cut(self._last_cut)
         if self._pending is not None or self._completed_windows >= WINDOWS:
@@ -217,7 +225,7 @@ class BoundFormalEngine:
                 "market_window": w, "boundary": tick - 1, "mapping": mapping,
                 "sha256": digest(canonical(mapping)),
             })
-        public = self._adapter.public_window(self._world, w)
+        public = self._stimulus.next_public(w, tick)
         if (public.day, public.window) != ((w - 1) // 24, (w - 1) % 24):
             raise RuntimeError("actual committed public row chronology differs")
         self._manager.advance_run(self._run_id, tick)
@@ -269,6 +277,23 @@ class BoundFormalEngine:
         self._check_budget()
         self._poisoned = False
         return self._pending
+
+    def own_fact(self, principal: ParticipantPrincipal, expected_cut: DurableCut) -> bytes | None:
+        """Own private fact at the exact pending actual authorized origin.
+
+        The bridge must authenticate the bearer and use the actual same principal
+        instance (not an externally supplied participant identity or tick).
+        Returned canonical bytes are never part of the public payload.
+        """
+        pending = self._pending
+        if (principal is not self._entrant or pending is None
+                or pending.decision_round is None or expected_cut != pending.cut):
+            raise PermissionError("own fact requires authenticated same pending decision cut")
+        self._require_cut(pending.cut)
+        return self._stimulus.own_fact(principal, StimulusOrigin(
+            pending.market_window, pending.cut.logical_tick,
+            pending.decision_round, pending.cut.revision,
+        ))
 
     def acknowledge_publication(self, public_sha256: str) -> None:
         """Record trusted in-process transport handoff, not a network receipt."""
@@ -359,8 +384,10 @@ class BoundFormalEngine:
             if (after != before or stream_state_fingerprint(self._manager.get_run(self._run_id)) != state
                     or self._manager.observation(self._entrant) != obs):
                 raise RuntimeError("nominal physical branch mutated actual exchange")
+            self._stimulus.bind_accepted_branch(branch)
+            if self._cut() != before:
+                raise RuntimeError("stimulus branch binding changed durable cut")
             self._branch = branch
-            self._world = branch._projection
         self._pending = None
         self._published = False
         self._last_cut = self._cut()
