@@ -1,0 +1,65 @@
+{
+  "cases": [
+    {
+      "accepted": false,
+      "case": "entrant_fill_in_history",
+      "why": "invalid actual own receipt notional or side"
+    },
+    {
+      "accepted": false,
+      "case": "entrant_fill_on_terminal_advance",
+      "why": "invalid actual own receipt notional or side"
+    },
+    {
+      "accepted": false,
+      "case": "other_order_id",
+      "why": "duplicate or malformed actual trade identity"
+    },
+    {
+      "accepted": false,
+      "case": "reversed_tick_chronology",
+      "why": "invalid actual own receipt notional or side"
+    },
+    {
+      "accepted": false,
+      "case": "nonsense_order_with_reserved_cash",
+      "why": "actual scoped own order shape or cutoff differs"
+    },
+    {
+      "accepted": false,
+      "case": "wrong_nested_fee_plan_transport",
+      "why": "terminal actual fee policy or tick differs"
+    },
+    {
+      "accepted": false,
+      "case": "mixed_expected_admission_core_and_base_identity",
+      "why": "local admission differs from externally committed underlying canonical records"
+    },
+    {
+      "accepted": true,
+      "case": "valid_empty_scope",
+      "extension_scope": false
+    },
+    {
+      "accepted": true,
+      "case": "valid_no_fill_reserved_buy",
+      "extension_scope": false
+    },
+    {
+      "accepted": true,
+      "case": "valid_carry_only_reserved_sell",
+      "extension_scope": false
+    },
+    {
+      "accepted": true,
+      "case": "valid_positive",
+      "extension_scope": false
+    },
+    {
+      "accepted": true,
+      "case": "invalid_position_available_quantity",
+      "extension_scope": false
+    }
+  ],
+  "scope": "pure synthetic malformed shape only, not independent actual replay"
+}
