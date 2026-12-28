@@ -1,0 +1,35 @@
+{
+  "schema": "pr45-independent-first-use-connector-blocker-v1",
+  "source": "3d3d62372dedb30d8da13854183c10a8849643fb",
+  "tree": "a0a58916010b19b8166c794c49fec14235ef12bf",
+  "prior_pr44_install_blocker": "2517b8ea294aa656bd2fda58687913bbf37d1084",
+  "installed_wheel_sha256": "d010f2487e16c418031c4d0f365ae51a722d5e29ce506127afb721f758b96518",
+  "dependency_versions": {
+    "fastapi": "0.141.1",
+    "pydantic": "2.13.4",
+    "uvloop": "0.24.0"
+  },
+  "frozen_rehearsal_spec_sha256": "8c4155fc6d00ac100a05d7e2c8fe40e9befac16a7afc5ef9e37eba3cb21573c3",
+  "original_policy_sha256": "f2456278f9e076b7b5f6c9cb6b52aadae8e6a2a0855f0575c813a34a6e31f9f8",
+  "transport_only_policy_sha256": "26a76eea3a3419d5eb06a91491e2a42505b4874f9bbaf68c3979a7a90b18fa37",
+  "transport_only_change": "/operator-state -> /operator/state; trading decision unchanged",
+  "invocation_sha256": "0f7ecb5d25d47b7a002833f401a62910f9764d4a095e1d7979c111de73ec1c44",
+  "adapter_sha256": "2faf88870e50c9b5ed2ad4b7c4e3019ab5e32bf6bf9a6540aa8d04e77e73a6e0",
+  "observation": {
+    "launcher_credentials_returned": true,
+    "credentials_not_published": true,
+    "contract_cli_exit_code": 1,
+    "contract_stdout_bytes": 0,
+    "contract_stderr": "not retained",
+    "wrapper_exit_code": 1,
+    "wrapper_error": "RuntimeError: contract failed",
+    "predecessor_initialized": true,
+    "formal_public_window_evidence_bytes": 0,
+    "entrant_ready": false,
+    "entrant_decisions": 0,
+    "terminal_ack": false
+  },
+  "rank_eligible": false,
+  "score_eligible": false,
+  "diagnosis": "This trace alone does not establish connector failure cause. Separate root/security investigation identified uvloop transport guard incompatibility; wait exact corrected child rather than rerun same default. No private seed generation or source edit. Failed attempt retained, no board admission."
+}
