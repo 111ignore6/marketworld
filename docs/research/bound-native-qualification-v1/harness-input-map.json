@@ -1,0 +1,11 @@
+{
+  "artifact_manifest.py": "967d14a73406e5cf41f051332ed7a18f64fae13672e18f14c3cb32a01376dea2",
+  "derive_private_inputs_v1.py": "72a4f082059989a3ad5fb484fb7e29e8b24ab8efcda22e3929358c5b65d2fa97",
+  "freeze_native.ps1": "057f772c587c575b3157a8a900a706b1b9f0ea3237dfa60fe3324861796975d7",
+  "freeze_runtime_v1.py": "e58bf318868a18f0538f1b5162b5b6479bff61be3b5e059823e01c04401ac582",
+  "reinstall_native.ps1": "08a99bb4ac4ac199c4526b25f49d1a4d2335efadacf4ce4c3e1a5092239f8b90",
+  "run_external_v1.py": "b1737dd77c7f8a6bc540c8c6525d488ea9d390fe4c5d4e218dbae18541dbcd86",
+  "stage-a-freeze.workflow.yml.txt": "6bb8f322b2312a0719be954580904de2f6d3bce28d2c0ceaedcbdaf74a19cfa7",
+  "stage-b0-derive.workflow.yml.txt": "902e8efeb936c763c9df91a9e28387ea250f1cabf1ef6965c9d30c62a97f1345",
+  "stage-b1-one-actual.workflow.yml.txt": "08fb66a51c90b9e0323f7f57aad508141203c840b7776b49e4c395462fa7bfd2"
+}
