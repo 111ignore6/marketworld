@@ -1,0 +1,190 @@
+{
+  "source": "d223b21fdd778e4a7dc22da7762f5aa87a92a708",
+  "tree": "79b1ebc9926c79eb2f4487c48aa1460733f08e35",
+  "direct_ancestors": [
+    "f7027404ecfbbc1fa88c7a0ea82020be1815a3d3",
+    "13841e9f6a04a0941102015113e127253e414312",
+    "6b97ad5e7c4e1a84ac3f34f457ed6ece95dfdace"
+  ],
+  "status": "comparison-mismatch",
+  "scope": "one actual live accepted command; strict cross-run chain hash comparator failed; no retry",
+  "artifact": {
+    "id": 18042530057,
+    "sha256": "feb043cfc3b352651159f6005b441a2cea4baf7c77d7ea586eafd330070c017c",
+    "crc": "all members verified",
+    "bytes": 4856
+  },
+  "preflight_runs": [
+    {
+      "id": 52272261712,
+      "outcome": "37 passed, Ruff failed, actual skipped"
+    },
+    {
+      "id": 52273055826,
+      "outcome": "37 passed, Ruff green, mypy union-attr failed, actual skipped"
+    },
+    {
+      "id": 52273656955,
+      "outcome": "37 passed, Ruff green, mypy 244 sources green, actual completed row verified, comparison-mismatch"
+    }
+  ],
+  "logs": [
+    {
+      "name": "preflight-1-52272261712.log.gz",
+      "job": 161651904743,
+      "raw_sha256": "d822d5ac4bb25b0a0ba87b936f21e2a7ac790ddf97a86fd15c349c42b88ccb66",
+      "raw_bytes": 73516,
+      "gzip_sha256": "de781b46af9ae7d47c8c8eb072ee3c9da211a70ebba97e4171a74b14250519d0"
+    },
+    {
+      "name": "preflight-2-52273055826.log.gz",
+      "job": 161654527681,
+      "raw_sha256": "76a6de89cebee32face182b0b6f5cc572fb5accdb4442c23944f6b5845f83954",
+      "raw_bytes": 51815,
+      "gzip_sha256": "6c06d9d5cafe249ee133e6e04e844b2d60c396aa688e3dfa94da7a003ab7f687"
+    },
+    {
+      "name": "preflight-3-52273656955.log.gz",
+      "job": 161656517653,
+      "raw_sha256": "12a6d45a2dc70f06384d54be76f08bc380565cef20606afed2b226868186130f",
+      "raw_bytes": 51280,
+      "gzip_sha256": "bd2207ec7b96eb18344e23029b7cba05b61feb0a3f4a191f139230b195a0865e"
+    },
+    {
+      "name": "actual-52273656955.log.gz",
+      "job": 161657588589,
+      "raw_sha256": "836eabce5664453d16e46c526b8c4c828db08ad9360a00a4dc0610df2524a728",
+      "raw_bytes": 48486,
+      "gzip_sha256": "ac1a0bb92f77c2a95e89c38cfd9c106e97e110914f9494313c4ba057db405715"
+    }
+  ],
+  "comparison": {
+    "identical_fields": [
+      "complete_sealed_head_sequence",
+      "complete_tape_trade_count",
+      "durable_action_count",
+      "ledger_and_tape_replayed",
+      "ordered_actions_and_trades_sha256",
+      "public_projection_sha256",
+      "ledger_sha256",
+      "history_boundary",
+      "pre_release_public_sha256",
+      "prehistory_sha256",
+      "public_release",
+      "valuation",
+      "reaction.pre_disclosure_prefix_sha256",
+      "reaction.pre_disclosure_actions",
+      "reaction.reaction_actions",
+      "reaction.reaction_fills"
+    ],
+    "mismatch": {
+      "field": "actual_tape.complete_sealed_head_sha256",
+      "prior": "1688c825afb068a2a631e413057d033866a83825a9131bc623ff06249463f4ff",
+      "actual": "020bd22b2f3a390422195735d219f4c8d740d29db35949ed8ad11843b6a0e7d6"
+    }
+  },
+  "live_receipt": {
+    "after": {
+      "completed_decisions": 36,
+      "consumed_public_log_sha256": "c20fb1d095ea51c30c5d975caa4aa418be65fb4f64e54de71818f140e51141a1",
+      "durable_head": 31893,
+      "manifest_sha256": "709b15388b8580b545386003af32f0c95bd7f44994cac7578be491b834045885",
+      "revision": 31603,
+      "state_sha256": "6d6776d3f2628e11c783e8fcd00173a3764bdec37879bbcb9e2761bad10f8b86",
+      "tick": 156
+    },
+    "authenticated_response_sha256": "9c425ea25a540a0d83d7de1f3f9ecd1e4ceb00156a51c4cb3d654f77d189cb8e",
+    "baseline_ledger_sha256": "b81c767726426549d213cdfd43f15976ba9db937be9b884e94323a8a165acd89",
+    "before": {
+      "completed_decisions": 36,
+      "consumed_public_log_sha256": "c20fb1d095ea51c30c5d975caa4aa418be65fb4f64e54de71818f140e51141a1",
+      "durable_head": 31893,
+      "manifest_sha256": "709b15388b8580b545386003af32f0c95bd7f44994cac7578be491b834045885",
+      "revision": 31603,
+      "state_sha256": "6d6776d3f2628e11c783e8fcd00173a3764bdec37879bbcb9e2761bad10f8b86",
+      "tick": 156
+    },
+    "candidate_ledger_sha256": "be1f91fa99d8ac790426ab795c2036f3d4cd7dd804c08727278856857fc6f254",
+    "command": {
+      "accepted_after_day": 5,
+      "capacity_bps": 6000,
+      "demand_bps": 8000,
+      "duration_days": 10,
+      "effective_day": 8,
+      "release_day": 10,
+      "release_window": 0,
+      "service_bps": 15000,
+      "target": "materials",
+      "target_kind": "industry"
+    },
+    "prefix_public_sha256": "001b178c1198e1a0bd31594b7d0f90cd97ee3880298db52749fc542c30ec200a",
+    "prefix_truth_sha256": "9536581051836679738c870a506253adc06be6b159b5cbe1cbee415ee5f0a703",
+    "request": {
+      "boundary": {
+        "completed_decisions": 36,
+        "consumed_public_log_sha256": "c20fb1d095ea51c30c5d975caa4aa418be65fb4f64e54de71818f140e51141a1",
+        "durable_head": 31893,
+        "manifest_sha256": "709b15388b8580b545386003af32f0c95bd7f44994cac7578be491b834045885",
+        "revision": 31603,
+        "state_sha256": "6d6776d3f2628e11c783e8fcd00173a3764bdec37879bbcb9e2761bad10f8b86",
+        "tick": 156
+      },
+      "nonce": "055914fd4c759a69df2f727e41630f1d",
+      "version": "physical-live-boundary-research-v1"
+    },
+    "version": "physical-live-boundary-research-v1"
+  },
+  "resource": {
+    "database_bytes": 3514368,
+    "formal_counts": {
+      "background_accepted": 21634,
+      "background_cancelled": 14881,
+      "background_cancelled_accepted": 14881,
+      "background_fills_on_actions": 6660,
+      "background_rejected": 0,
+      "background_submitted": 21634,
+      "entrant_accepted": 31,
+      "entrant_actions": 31,
+      "entrant_fills_on_actions": 31
+    },
+    "resource_sample_count": 738,
+    "sampled_peak_rss_bytes": 116580352,
+    "sampled_peak_workspace_bytes": 53275928,
+    "wall_seconds": 53.358777799999984,
+    "window_p95_ms": 291.7012000000341,
+    "window_p99_ms": 330.9757000000104
+  },
+  "valuation": {
+    "full_liquidation_return": 0.00879911,
+    "fully_executable": true,
+    "marked_inventory_executable_fraction": 1,
+    "marked_return": 0.010124269999999935,
+    "maximum_drawdown": 0.00091763
+  },
+  "source_diagnosis": {
+    "participant_registration": "initialize_v10 default participant_tokens=None -> token_urlsafe(32) -> SHA256 credential -> participant_registered payload token_hash incorporated into previous-linked event hash",
+    "sources": {
+      "src/marketworld/storage/v10_init.py": "d260c143edd60282a39b05c20e9d94a98a6463c6",
+      "src/marketworld/participants/service.py": "04bdd3aea7988e3affcf27371d8b327e4a18d595",
+      "src/marketworld/storage/sqlite.py": "fa39f93e60d3fe6c47de3b5615c6fb85ff49b8ba"
+    },
+    "same_across_PR40_PR42": true,
+    "read_only_example": "same economic registration and follow-up event, two randomly generated credential digests: subsequent chain hashes differed",
+    "limitation": "No raw databases or actual credential values retained, so direct source semantics disproves universal cross-run chain identity requirement but cannot isolate actual first differing registration byte."
+  },
+  "offline_comparison_v2": {
+    "live_raw_chain_head": "020bd22b2f3a390422195735d219f4c8d740d29db35949ed8ad11843b6a0e7d6",
+    "live_zip_sha256": "feb043cfc3b352651159f6005b441a2cea4baf7c77d7ea586eafd330070c017c",
+    "native_individual_chain_tape_replay_evidence": true,
+    "original_native_ci_green": false,
+    "original_native_status": "comparison-mismatch",
+    "prior_raw_chain_head": "1688c825afb068a2a631e413057d033866a83825a9131bc623ff06249463f4ff",
+    "prior_zip_sha256": "72d34c4f95ff08beba1cf8cb80a2e831dd089747ef6254ada0fa2e65db323a4e",
+    "raw_private_chain_reverified_offline": false,
+    "scope": "offline original sanitized evidence comparison only; no new market run",
+    "semantic_field_count": 16,
+    "status": "sanitized-evidence-semantic-match",
+    "version": "physical-live-offline-semantic-comparison-v2"
+  },
+  "offline_tampered_zip_rejections": "2/2"
+}

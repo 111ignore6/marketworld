@@ -1,0 +1,14 @@
+{
+  "live_raw_chain_head": "020bd22b2f3a390422195735d219f4c8d740d29db35949ed8ad11843b6a0e7d6",
+  "live_zip_sha256": "feb043cfc3b352651159f6005b441a2cea4baf7c77d7ea586eafd330070c017c",
+  "native_individual_chain_tape_replay_evidence": true,
+  "original_native_ci_green": false,
+  "original_native_status": "comparison-mismatch",
+  "prior_raw_chain_head": "1688c825afb068a2a631e413057d033866a83825a9131bc623ff06249463f4ff",
+  "prior_zip_sha256": "72d34c4f95ff08beba1cf8cb80a2e831dd089747ef6254ada0fa2e65db323a4e",
+  "raw_private_chain_reverified_offline": false,
+  "scope": "offline original sanitized evidence comparison only; no new market run",
+  "semantic_field_count": 16,
+  "status": "sanitized-evidence-semantic-match",
+  "version": "physical-live-offline-semantic-comparison-v2"
+}
