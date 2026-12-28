@@ -1,0 +1,71 @@
+{
+  "actual_short_market_windows_each": 13,
+  "candidate_source_sha256": "e1c12884b27299807e668ad33f649d1cda3d7de1000b3da960131658ee6235b7",
+  "default": {
+    "contract_plan": "827c61370b98c1362558f906163ceba639620372bcd3445f751d7b900fd22ff4",
+    "first_depth_chosen": {
+      "ask": {
+        "aggregate_quantity": 8650,
+        "first_fifo_quantity": 4324,
+        "price_ticks": 5267
+      },
+      "bid": {
+        "aggregate_quantity": 8651,
+        "first_fifo_quantity": 4324,
+        "price_ticks": 5257
+      },
+      "instrument_id": "F01",
+      "trading_halted": false
+    },
+    "first_fill": {
+      "executed_at": 121,
+      "instrument_id": "F01",
+      "order_id": "short-shape-one-share",
+      "price_ticks": 5267,
+      "quantity": 1,
+      "side": "buy",
+      "trade_id": "F01-176"
+    },
+    "first_quote_hash": "0ce4f85c5e83ef7ae981f5fc05d571b56a46d89dadb2c854413c55eb9cae914d",
+    "history": "202eedb1e8da6ffdb63a9888a6a0c65b723e2975f1ceb710220521ce2a3b3e41",
+    "instrument": "F01",
+    "last_market_window": 13,
+    "terminal_rejected_before_completion": true
+  },
+  "independent_known_plans": true,
+  "intentional_stop_before_fourth_decision": true,
+  "ladder": {
+    "contract_plan": "5a590c1f15997706f7c3fde14a66f46dc6c782dc0723c5e0fca895bf0ba731ec",
+    "first_depth_chosen": {
+      "ask": {
+        "aggregate_quantity": 2882,
+        "first_fifo_quantity": 1440,
+        "price_ticks": 5267
+      },
+      "bid": {
+        "aggregate_quantity": 2885,
+        "first_fifo_quantity": 1442,
+        "price_ticks": 5257
+      },
+      "instrument_id": "F01",
+      "trading_halted": false
+    },
+    "first_fill": {
+      "executed_at": 121,
+      "instrument_id": "F01",
+      "order_id": "short-shape-one-share",
+      "price_ticks": 5267,
+      "quantity": 1,
+      "side": "buy",
+      "trade_id": "F01-176"
+    },
+    "first_quote_hash": "4102969ebcc838e6210bec7f102c8ae1ff2b340ac2818a898de31179a143a06a",
+    "history": "202eedb1e8da6ffdb63a9888a6a0c65b723e2975f1ceb710220521ce2a3b3e41",
+    "instrument": "F01",
+    "last_market_window": 13,
+    "terminal_rejected_before_completion": true
+  },
+  "no_terminal_completion_or_ack": true,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "same_history_and_public_world": true
+}
