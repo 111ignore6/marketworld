@@ -1,0 +1,90 @@
+{
+  "compare.py": {
+    "sha256": "ac701da8facae8f10265652ee711356066d784a1e0c15704471909afcf99dd5f",
+    "bytes": 3134
+  },
+  "provenance.py": {
+    "sha256": "e4912a9918df9132c0664fdbaad7d50fbeaf43fe6f717e4cc1dc4d4748f5b0fc",
+    "bytes": 3075
+  },
+  "analyze.py": {
+    "sha256": "84de47dfa931a0c960b88641a71bce736a820d19a94c0401042355dfb5ac105a",
+    "bytes": 6878
+  },
+  "signed-activity.py": {
+    "sha256": "12a199d3d6ecaf9b97d0d9ac68617e252a40ea5f0592c92d2271de9674b1242c",
+    "bytes": 2610
+  },
+  "audit.py": {
+    "sha256": "bd7b9c33f2de622b720396af9312cbefb3b756b792fa6400f630901d929d4dca",
+    "bytes": 5511
+  },
+  "run.py": {
+    "sha256": "a6101357aead0817365ef75d143136f51e046979532a395e92bc3409766f3484",
+    "bytes": 5632
+  },
+  "comparison.json.gz": {
+    "sha256": "609937a9a15b43b868d25221e6bddd54be60089cd228d1e0bb78c5fcb55d0f92",
+    "bytes": 9130
+  },
+  "candidate.aggregate.json.gz": {
+    "sha256": "d3dc4267ea57a21fa84d86281b2f571fdf63a392178bbcc09e75fb3092b3ac94",
+    "bytes": 11678
+  },
+  "6186791463017060034-supply_crisis.json.gz": {
+    "sha256": "1eaad68109ad26145b677fd614e6cb8521df4378b330b455b3170b2dc5c2ae41",
+    "bytes": 43296
+  },
+  "6186791463017060034-normal.json.gz": {
+    "sha256": "b3df9241798a93897a22f2a0b6f95d891f880419072c1a0ee80d68ce1c52d054",
+    "bytes": 41208
+  },
+  "6186791463017060034-information_noise.json.gz": {
+    "sha256": "21df062c0498b07d194e1f00b1f93d68b29fe1c6f619e074c497bf71362e35d5",
+    "bytes": 41517
+  },
+  "3882599345416367996-supply_crisis.json.gz": {
+    "sha256": "ca4e7c860e21467b72d526f3db0dba9d903288711ea8a9b7ab8a6c9f38e62cc5",
+    "bytes": 42331
+  },
+  "3882599345416367996-normal.json.gz": {
+    "sha256": "2311a2f3e99c3e318bbbb1d36fc24ee13de6047492ea0f6b231f84ad6b901409",
+    "bytes": 41046
+  },
+  "3882599345416367996-information_noise.json.gz": {
+    "sha256": "cdc591ac3eced65c0146a7feffef0b1a8c8141b8973cad594fa7d7b62d6bd2f2",
+    "bytes": 41403
+  },
+  "3660389968358880965-supply_crisis.json.gz": {
+    "sha256": "bacb230ee1f5ed0b9185cd8bbe2dc8e39ff56b4437477fd61554a6aced9ba92e",
+    "bytes": 42021
+  },
+  "3660389968358880965-normal.json.gz": {
+    "sha256": "c12edff194fe17e97fc2669754181693b8ffedf2fe77c0928c32cb5e98a14c3f",
+    "bytes": 40769
+  },
+  "3660389968358880965-information_noise.json.gz": {
+    "sha256": "c905f11f9667414092ee6d72dc6e842495fd7797e335a1e1dc6c089a2f97ffed",
+    "bytes": 41333
+  },
+  "2828487918323764045-supply_crisis.json.gz": {
+    "sha256": "87c388d5486cb2c1c923bf5f0ffecb404a3d9d7f067266c528883a4fece95fca",
+    "bytes": 43449
+  },
+  "2828487918323764045-normal.json.gz": {
+    "sha256": "6e504f6beccb50613e378e3dad67984d1505982dd52c71ba7a8ab794757830b3",
+    "bytes": 41418
+  },
+  "2828487918323764045-information_noise.json.gz": {
+    "sha256": "d9d5f0ac373880f08e0e5d9e915fe6245b4c7801b3be843190102de617584826",
+    "bytes": 41826
+  },
+  "precommit.json": {
+    "sha256": "4a50bdbf23010330033a528e48c54cdbe33d799f34d857752331d96afa80bb29",
+    "bytes": 6145
+  },
+  "run.log": {
+    "sha256": "08f655f81c1208ac34b0627d11c0572425d6d57a5da21d1a29339978cb8caf3b",
+    "bytes": 480
+  }
+}

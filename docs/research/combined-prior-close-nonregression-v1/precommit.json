@@ -1,0 +1,63 @@
+{
+  "activation": "formal tick121, 6-grid, exact actual prior completed boundary before advance, 30 captured maps, no history mutation",
+  "actual_signals": "Built-in supply shock materials capacity 35% D5-12, D7/w1 public release. Built-in energy rumor D2/w4, D5/w2 correction. Use actual public day/window labels zero-based. For each variant separately pair each treatment vs same-seed normal; then compare variant differences. Exact exogenous ledger bodies/reference paths per same-seed same-scenario original vs candidate and exact actual prior-market history OHLCV hashes required.",
+  "arms": [
+    "original",
+    "candidate"
+  ],
+  "baseline_source_commit": "2e85e07689dfcf980e0ce253c6f6d599839bd71f",
+  "candidate_sha256": "e16d28f055bf2c4792fd8de82dccb378bdbf6fd48352c4bc1bd2601664438a46",
+  "candidate_source_commit": "TBD frozen source from independent developer; readiness and exact diff verified before launch",
+  "design": "Combined frozen sizing+prior-traded-close confirmation of stale genesis direction, existing baseline and sizing-only evidence e77a40d retained, not rerun",
+  "driver_sha256": {
+    "analyze.py": "84de47dfa931a0c960b88641a71bce736a820d19a94c0401042355dfb5ac105a",
+    "audit.py": "bd7b9c33f2de622b720396af9312cbefb3b756b792fa6400f630901d929d4dca",
+    "provenance.py": "e4912a9918df9132c0664fdbaad7d50fbeaf43fe6f717e4cc1dc4d4748f5b0fc",
+    "run.py": "a6101357aead0817365ef75d143136f51e046979532a395e92bc3409766f3484",
+    "signed-activity.py": "12a199d3d6ecaf9b97d0d9ac68617e252a40ea5f0592c92d2271de9674b1242c"
+  },
+  "execution": "No candidate launch until exact frozen source and short test pass; parallelism <=3 shared workers, budget unchanged, distinct workdirs, preserve initial failures. No candidate tuning or other economic rules changed. If environment access lost, document and recover exact source, not sample results.",
+  "metrics": [
+    "physical binding and actual production D5-12 among materials firm-days",
+    "intercompany settled payments D5-12",
+    "pre-event actual price prefix identical across scenarios within variant, not across variants after activation",
+    "paired reference, actual last and midpoint log bps by fixed periods as previous six-seed research: supply pre D0..D4, postrelease D7..D14, late D15..D29; rumor pre, during exact event coords, after correction through D10/w5, late D11..29",
+    "reference / actual paired correlation at fixed 0,1,6 observation lags, descriptive only",
+    "full actual trade mark/OHLC/volume/turnover timeline audit where available",
+    "market/account/network recovery and resource numbers",
+    "candidate - baseline per-seed causal effect difference with sign and range",
+    "actual volume, turnover, fill-size quantile, one-share fraction, cash/inventory and order acceptance or explicit skips, spread/active trading",
+    "candidate/baseline exact prehistory and exogenous accounting equality"
+  ],
+  "notes": "This is directed engineering research with new public deterministic seeds. No hidden-seed competition, no claims about empirical realism or profitability, no full real hour, no Windows-native claim unless separately tested.",
+  "participant": "fixed no-trade cash baseline, no contestant variation. No participant share claim beyond zero by design; separate impact probe belongs to other research.",
+  "primary_gate_direction": "all actual signed requests agree with contemporaneous exact prior-close+existing sentiment signal (no forced direction or symmetric ratio), 600 durable prior-close mark validations per world; report actual prior declines, signed volume, no signal, rejects and adverse periods; old open diagnostic not policy",
+  "primary_gate_integrity": "All 24 completed, full terminal/network/history recovery, exact candidate/baseline prehistory ledger and public traded history, same role allocation and economic settings, no negative cash/inventory, no additional rejected background orders; no silently skipped/failed world or retry for better result.",
+  "primary_gate_liquidity": "Candidate >=95% two-sided formal instrument-windows in every world, candidate median actual spread <=2x matched baseline if defined. No new reject counts. Report missing sides, active trades, market halts, mean/median/P90/P99 shares per execution, aggregate formal volume/turnover, exact fraction one-share and maker/nonmaker participation if durable role attribution supported. Quantity improvement target (not validity substitute): larger mean and median formal trade size and realized volume in majority (>6/12) matched pairs; no price-level target.",
+  "primary_gate_transmission": "Supplied material binding output unchanged across variant based on same economic ledger; directional materials actual paired mean log-price D7-14 negative and rumor energy actual paired mean log-price during D2/w4..<D5/w2 negative in >=3 of 4 seeds for each variant. Candidate rumor correction remaining absolute aggregate mean post D5/w2..D10/w5 <50bp and at most 25% of active rumor magnitude in >=3 of 4 pairs. All pair effects, ranges, signs and baseline comparison shown; no formal calibration claim.",
+  "scenarios": [
+    "normal",
+    "supply_crisis",
+    "information_noise"
+  ],
+  "scope": "24 persistent hosted Linux V2 worlds, 20 firms, 100 background traders, continuous 120 predecessor days, 30 formal days x6 windows, fast-forward, not 720-grid",
+  "seed_derivation": "first 8 SHA-256 bytes big-endian AND ((1<<63)-1), labels 'MarketWorld role-sized paired nonregression v1 seed index 1' ... 'index 4'; distinct from previous six-seed matrix",
+  "seeds": [
+    3882599345416367996,
+    6186791463017060034,
+    3660389968358880965,
+    2828487918323764045
+  ],
+  "settings": {
+    "background_group_traders": 16,
+    "background_role_allocation_policy": "seeded-stratified-v1",
+    "history_mode": "continuous-v1",
+    "liquidity_profile": "notional-v1",
+    "maker_depth_multiplier": 1,
+    "maker_policy": "inventory-v1",
+    "maker_quote_anchor_policy": "reference-on-untraded-v1",
+    "willingness_policy": "bounded-willingness-v1",
+    "world_model": "economic-network-accounting-v2"
+  },
+  "workers": 2
+}
