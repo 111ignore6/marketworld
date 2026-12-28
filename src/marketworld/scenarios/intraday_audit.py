@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -63,12 +64,19 @@ def audit_fee_bound_market_tape(
     store: SQLiteStore, context: PreparedFeeExecution, entrant_id: str, *,
     path: Path, expected_digest: str,
 ) -> BoundTapeAudit:
-    """Bound continuous-history 24-grid research tape replay.
+    """Bound continuous-history 24-grid quote tape; unchanged public contract."""
+    return _audit_bound_market_tape_with_callbacks(
+        store, context, entrant_id, path=path, expected_digest=expected_digest,
+    )
 
-    Offset120 and decision-stride4 are fixed, market length comes from the
-    committed duration; the future new research plan must bind that profile.
-    No caller-supplied naked config, ledger policy or alternate cadence.
-    """
+
+def _audit_bound_market_tape_with_callbacks(
+    store: SQLiteStore, context: PreparedFeeExecution, entrant_id: str, *,
+    path: Path, expected_digest: str,
+    capture_extra: Callable[[ExperimentRun, int, int, bytes], None] | None = None,
+    before_advance_extra: Callable[[ExperimentRun, int], None] | None = None,
+) -> BoundTapeAudit:
+    """Private trusted composition hook; callers must not accept entrant callbacks."""
     if type(context) is not PreparedFeeExecution:
         raise ValueError("bound tape requires verified immutable execution context")
     manifest = context.genesis()
@@ -87,6 +95,7 @@ def audit_fee_bound_market_tape(
     terminal, fees = _audit_market_tape_worker(
         store, manifest, context.config, entrant_id, offset=HISTORY_TICKS, path=path,
         expected_digest=expected_digest, market_windows=market_windows, decision_stride=4,
+        capture_extra=capture_extra, before_advance_extra=before_advance_extra,
     )
     if terminal is None or fees is None:
         raise ValueError("bound tape incomplete fee/state replay")
@@ -99,6 +108,8 @@ def audit_fee_bound_market_tape(
 def _audit_market_tape_worker(
     store: SQLiteStore, manifest: InitManifest, config: ExperimentConfig, entrant_id: str, *,
     offset: int, path: Path, expected_digest: str, market_windows: int, decision_stride: int,
+    capture_extra: Callable[[ExperimentRun, int, int, bytes], None] | None = None,
+    before_advance_extra: Callable[[ExperimentRun, int], None] | None = None,
 ) -> tuple[str | None, str | None]:
     """Shared legacy algorithm; only validated wrappers supply the replay config."""
     if market_windows < 1 or manifest.duration_ticks != offset + market_windows + 1:
@@ -109,6 +120,8 @@ def _audit_market_tape_worker(
     registered: set[str] = set()
     count = 0
     captured = False
+    last_sequence = 0
+    last_event_hash = b""
     digest = sha256()
     with path.open("rb") as tape:
 
@@ -138,6 +151,8 @@ def _audit_market_tape_worker(
             if row != canonical:
                 raise ValueError("intraday market quote differs from durable replay")
             digest.update(row)
+            if capture_extra is not None:
+                capture_extra(run, count, last_sequence, last_event_hash)
             captured = True
 
         for raw in store.iter_timeline(manifest.run_id, include_trades=True):
@@ -169,6 +184,8 @@ def _audit_market_tape_worker(
                 capture()
                 if payload != {"until_tick": run.current_tick + 1, "max_events": None}:
                     raise ValueError("intraday advances must be sequential")
+                if before_advance_extra is not None:
+                    before_advance_extra(run, payload["until_tick"])
                 result = run.advance(payload["until_tick"])
                 if RunManager._advance_response(result) != event["response"]:
                     raise ValueError("intraday advance differs")
@@ -206,6 +223,11 @@ def _audit_market_tape_worker(
                 raise ValueError("unsupported intraday lifecycle event")
             if event["tick"] != run.current_tick:
                 raise ValueError("intraday replay tick differs")
+            if capture_extra is not None:
+                if type(event["sequence"]) is not int or type(event["event_hash"]) is not bytes:
+                    raise ValueError("intraday replay durable coordinate differs")
+                last_sequence = event["sequence"]
+                last_event_hash = event["event_hash"]
         if (
             run.status is not RunStatus.COMPLETED
             or count != market_windows

@@ -13,6 +13,7 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from time import perf_counter_ns
 from typing import Any
 
 from marketworld.market.models import Side
@@ -67,6 +68,7 @@ class FormalWindow:
     tape_bytes: bytes
     background_bytes: bytes
     prior_close_bytes: bytes
+    depth_capture_elapsed_ns: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +250,7 @@ class BoundFormalEngine:
                 or obs.market_revision != cut.revision or run.status is not RunStatus.RUNNING):
             raise RuntimeError("post-background actual observation differs")
         quotes = [asdict(q) for q in obs.instruments]
+        depth_started = perf_counter_ns()
         depth = []
         for q in obs.instruments:
             bid = run.top_price_depth(q.instrument_id, Side.BUY)
@@ -257,6 +260,7 @@ class BoundFormalEngine:
                 "bid": asdict(bid) if bid is not None else None,
                 "ask": asdict(ask) if ask is not None else None,
             })
+        depth_capture_elapsed_ns = perf_counter_ns() - depth_started
         tape = {
             "market_window": w, "logical_tick": tick, "market_revision": cut.revision,
             "quotes": quotes,
@@ -270,7 +274,7 @@ class BoundFormalEngine:
         decision_round = (w - 1) // 4 + 1 if (w - 1) % 4 == 0 else None
         self._pending = FormalWindow(
             w, decision_round, cut, payload, digest(payload), canonical(tape) + b"\n",
-            canonical(asdict(bg)), self._prior_close_bytes,
+            canonical(asdict(bg)), self._prior_close_bytes, depth_capture_elapsed_ns,
         )
         self._published = False
         self._last_cut = cut
