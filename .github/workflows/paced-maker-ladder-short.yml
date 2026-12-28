@@ -1,0 +1,28 @@
+name: Explicit maker ladder shape short native acceptance
+on:
+  push:
+    branches: [experiment/paced-maker-ladder-optin-v1]
+  workflow_dispatch:
+jobs:
+  shape:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact ordinary wheel
+        run: python -m pip install .
+      - name: Exact native source and default vs ladder 13-tick scoped HTTP
+        shell: pwsh
+        run: |
+          python -c "import hashlib, pathlib, platform, marketworld; p=pathlib.Path(marketworld.__file__).parent/'scenarios'; assert platform.system()=='Windows' and platform.machine().lower() in ('amd64','x86_64'); expected={'paced_http_full_plan.py':'f16b60ff2597cf84a208ebba86c760d989862cdd87dc313c8499c18de2dde981','paced_http_full_runtime.py':'fb74000e73ce481b64d5c7b7d051498da5c2e4e8860f81620593e21c4530c6ab','paced_http_product.py':'789dcb208117b1afe603770cca3f250a0dd54b25ac8fc9ef28492f6525003cfc','background_market_ladder_research.py':'e1c12884b27299807e668ad33f649d1cda3d7de1000b3da960131658ee6235b7'}; assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==v for n,v in expected.items())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/paced_maker_ladder/short_probe.py "$env:RUNNER_TEMP\mw-shape-short"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paced-maker-ladder-short-safe
+          path: ${{ runner.temp }}/mw-shape-short/safe-result.json
+          if-no-files-found: warn
