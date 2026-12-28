@@ -1,0 +1,34 @@
+name: Windows isolated exact Q external entrant fixture
+on:
+  push:
+    branches: ["experiment/product-q-windows-identity-v1"]
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exact source and dependency installation
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong source' }
+          if ((git rev-parse HEAD^) -ne "3d3d62372dedb30d8da13854183c10a8849643fb") { throw 'Wrong parent' }
+          python -m pip install ".[storage-next]"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+      - name: Ephemeral standard-user product identity proof
+        shell: pwsh
+        run: |
+          tools/product_security/windows_isolated_fixture.ps1 -Report (Join-Path $env:RUNNER_TEMP 'product-isolated-proof.json')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-isolated-${{ github.sha }}
+          path: ${{ runner.temp }}/product-isolated-proof.json
+          if-no-files-found: warn
