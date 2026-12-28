@@ -1,0 +1,29 @@
+{
+  "schema": "pr44-independent-first-use-blocker-v1",
+  "source": "1f5f5413e91c6e4a3df34b39d0f2dbc703e81cc9",
+  "tree": "c6d3f11df10aaa99e6207b212e7154a64b88fbfb",
+  "scope": "Independent user-facing README only before first launch; exact package installed in isolated Linux venv using documented pip install .; no source edits or hidden truth.",
+  "python": "3.12",
+  "fastapi": "0.141.1",
+  "pydantic": "2.13.4",
+  "installed_wheel_sha256": "0e4c88a393030a772bf854d7ea5c656920b5d6d8015438dba05471c303c41d55",
+  "frozen_independent_policy_sha256": "f2456278f9e076b7b5f6c9cb6b52aadae8e6a2a0855f0575c813a34a6e31f9f8",
+  "launcher": "marketworld-product-session NEW_DIR --mode benchmark-rehearsal",
+  "attempts": [
+    {
+      "status": "failed before credential",
+      "detail": "No stdout; wrapper JSON parse rejected, no output root"
+    },
+    {
+      "status": "failed before credential from exact checkout",
+      "detail": "FastAPIError: Invalid args for response field! Hint: check that dict[str, typing.Any] | starlette.responses.Response is a valid Pydantic field type. If using a non-Pydantic response annotation, disable generating response model."
+    }
+  ],
+  "post_failure_diagnosis": "Exact source product_research.py /public and /terminal routes lines456–457 and478–479 declare dict[str,Any] | Response return type without response_model=None. Installed FastAPI route registration rejects before world/credentials. Requirements permit installed version.",
+  "actual_world_started": false,
+  "entrant_connected": false,
+  "ranking_eligible": false,
+  "official_score": false,
+  "no_private_seed_generated": true,
+  "limitation": "No participant result, receipts, choices or replay to verify; cannot adapt this failed rehearsal to a leaderboard. Await verified narrow source fix; original failure must remain visible."
+}
