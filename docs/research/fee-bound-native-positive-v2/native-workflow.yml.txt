@@ -1,0 +1,86 @@
+name: One native committed carry positive-fill manual ledger gate
+on:
+  push:
+    branches: [evidence/bound-carry-positive-native-one-v2]
+permissions:
+  contents: read
+jobs:
+  one-bound-native-positive:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Materialize and validate all exact raw source and experiment inputs
+        shell: pwsh
+        run: |
+          $p="docs/research/fee-bound-native-positive-v2"
+          $hostCommit="4ae72f7670ee60dff12e28809a99609588fca25f"
+          if ((git rev-parse "$hostCommit^{tree}") -ne "5d4cc550876d1f2df13e521415bdb4da2e37e889") {throw "Exact host source tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-harness.zip" HEAD $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-harness.zip" "$env:RUNNER_TEMP\bound-harness"
+          $raw="$env:RUNNER_TEMP\bound-harness\$p"
+          $expected=@{"driver.py"="27d9a38d9eb36480703f29ce0cb84f52f71e096fc6ba107ea94bf6dddb5573e9";"native_preflight.py"="828c4b8200c3ce91c1b58226fa3e62c62495b16a00200c5fa9e8e2d8f4b1bcde";"prepare.py"="a6be6f93b2084de7dab6c7d3e67d8ee98fa8e0b0e47555320527130b11adffc0";"source-package-sha256.json"="fc3681704a4f356b8e675208b26ea6402c5b6dc53e01d96edd1a703ec4017027";"source-identity.json"="8b6af0fdbcc47eaf498cfaf453ac04028da5d2d876cb470a4f204d2f6adf4e59";"action-plan.json"="31cb002b968b72e294b6a9863339fb14d98ed7ffe3c3afea3771f8b58883e21c";"manifest.json"="1e4228beabd84e625c57ea4e89417f413a9d2f041e87765449ac3d35a0f35939";"edition.json"="977c43b6bde39f2302d5a26a8bfb60285459319798d9c60965c68bdc35924193";"preregistered.json"="4bacf401c3322b244934c458057110f51fd6145b528a39bc9d359e79681ff3fa";"runtime-win-cp312-hashes.txt"="54889ddff7bdfe8f2d4801b83bae2ecbf668ce87c690d45116bdc3577533783c"}
+          foreach ($name in $expected.Keys) {if ((Get-FileHash "$raw\$name" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$name]) {throw "Raw harness input changed: $name"}}
+          $expected | ConvertTo-Json | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\safe-harness-sha.json"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-host.zip" $hostCommit
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-host.zip" "$env:RUNNER_TEMP\bound-host"
+      - name: Build exact raw source host wheel and install binary-hash locked runtime offline
+        shell: pwsh
+        run: |
+          $raw="$env:RUNNER_TEMP\bound-harness\docs\research\fee-bound-native-positive-v2"
+          $hashlock="$raw\runtime-win-cp312-hashes.txt"
+          python -m pip wheel --no-deps --wheel-dir "$env:RUNNER_TEMP\bound-wheel" "$env:RUNNER_TEMP\bound-host"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\bound-wheel\marketworld-*.whl").FullName
+          python -m pip download --require-hashes --no-deps --only-binary=:all: --dest "$env:RUNNER_TEMP\bound-runtime-wheels" -r $hashlock
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m pip install --require-hashes --force-reinstall --no-index --no-deps --find-links "$env:RUNNER_TEMP\bound-runtime-wheels" -r $hashlock
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m pip install --force-reinstall --no-index --no-deps $wheel
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Verify full raw source/wheel/installed byte identity and runtime lock before actual
+        shell: pwsh
+        run: |
+          $raw="$env:RUNNER_TEMP\bound-harness\docs\research\fee-bound-native-positive-v2"
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\bound-wheel\marketworld-*.whl").FullName
+          python -I -B "$raw\native_preflight.py" "$env:RUNNER_TEMP\bound-host" $wheel "$env:RUNNER_TEMP\bound-runtime-wheels" $raw "$env:RUNNER_TEMP\safe-preflight.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: One actual frozen positive fee path (two manual logical ticks only)
+        shell: pwsh
+        run: |
+          $raw="$env:RUNNER_TEMP\bound-harness\docs\research\fee-bound-native-positive-v2"
+          $out="$env:RUNNER_TEMP\bound-one"
+          $stdout="$env:RUNNER_TEMP\private-stdout.txt"
+          $stderr="$env:RUNNER_TEMP\private-stderr.txt"
+          python -I -B "$raw\driver.py" $raw "$env:RUNNER_TEMP\safe-preflight.json" $out 1>$stdout 2>$stderr
+          $code=$LASTEXITCODE
+          $diag=@{exit_code=$code;success=($code -eq 0);stdout_sha256=(Get-FileHash $stdout -Algorithm SHA256).Hash.ToLowerInvariant();stderr_sha256=(Get-FileHash $stderr -Algorithm SHA256).Hash.ToLowerInvariant()}
+          $diag.phases=@(Get-Content $stdout | Where-Object {$_ -match '^PHASE_[A-Z0-9_]+$'})
+          if (Test-Path "$out\bound-positive.db") {$diag.db_exists=$true;$diag.db_bytes=(Get-Item "$out\bound-positive.db").Length;$diag.db_sha256=(Get-FileHash "$out\bound-positive.db" -Algorithm SHA256).Hash.ToLowerInvariant()} else {$diag.db_exists=$false}
+          if ($code -ne 0) {
+            $line=(Get-Content $stderr | Select-Object -Last 1)
+            if ($line -match '^([A-Za-z_][A-Za-z0-9_.]*Error|AssertionError)(:|$)') {$diag.exception_type=$Matches[1]}
+            $diag.driver_traceback_lines=@(Get-Content $stderr | Where-Object {$_ -match 'driver\.py", line ([0-9]+)'} | ForEach-Object {[int]$Matches[1]})
+          }
+          $diag | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\safe-status.json"
+          if ($code -ne 0) {Write-Output "Frozen native carry gate RED; safe status retained; no rerun";exit $code}
+          Get-Content "$out\safe-summary.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bound-carry-positive-native-safe-only
+          path: |
+            ${{ runner.temp }}/safe-harness-sha.json
+            ${{ runner.temp }}/safe-preflight.json
+            ${{ runner.temp }}/safe-status.json
+            ${{ runner.temp }}/bound-one/safe-summary.json
+          if-no-files-found: warn
