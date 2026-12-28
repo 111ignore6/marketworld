@@ -1,0 +1,28 @@
+name: Windows exam stimulus manifest contract
+on:
+  push:
+    branches: ["experiment/exam-stimulus-manifest-v1"]
+permissions:
+  contents: read
+jobs:
+  manifest-only:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Exact source and immutable fixture checks, no market launch
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD^1) -ne '3d3d62372dedb30d8da13854183c10a8849643fb') { throw 'Wrong exact base' }
+          python -m pytest -q tests/test_exam_stimulus.py
+          if ($LASTEXITCODE) { throw 'Manifest tests failed' }
+          python -m ruff check src/marketworld/scenarios/exam_stimulus.py tests/test_exam_stimulus.py
+          if ($LASTEXITCODE) { throw 'Lint failed' }
+          python -m mypy --follow-imports=silent src/marketworld/scenarios/exam_stimulus.py
+          if ($LASTEXITCODE) { throw 'Strict types failed' }

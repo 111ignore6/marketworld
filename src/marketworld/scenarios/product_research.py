@@ -11,7 +11,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, replace
 from hashlib import sha256
 from pathlib import Path
@@ -24,6 +24,8 @@ from pydantic import ValidationError
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from marketworld.scenarios.economic_world import INDUSTRIES, EconomicWorld, PublicNews, PublicWindow
+from marketworld.scenarios.exam_launch import host_source_files, select_solver, validate_launch
+from marketworld.scenarios.exam_stimulus import ExamStimulusPlan, load_exam_plan
 from marketworld.scenarios.http_decider import HTTPDecisionBridge, _unique_object
 from marketworld.scenarios.live_physical_operator import (
     LiveOperatorChannel,
@@ -34,8 +36,8 @@ from marketworld.scenarios.network_world import NetworkWorld
 from marketworld.scenarios.physical_shock_contract import PhysicalShock
 from marketworld.scenarios.process_decider import MAX_REPLY_BYTES
 
-VERSION = "marketworld-product-http-fact-research-v2"
-Mode = Literal["simulator", "benchmark-rehearsal"]
+VERSION = "marketworld-product-http-scripted-exam-research-v3"
+Mode = Literal["simulator", "benchmark-rehearsal", "scripted-exam-demo"]
 PREFIX = "director-"
 AUDIENCES = ("public", "entrant:entrant")
 
@@ -241,17 +243,81 @@ class ProductBridge(HTTPDecisionBridge):
         mode: Mode,
         timeout_seconds: float = 30,
         channel: LiveOperatorChannel | None = None,
+        exam_plan: ExamStimulusPlan | None = None,
+        solver_identity: dict[str, str] | None = None,
+        launch_edition: dict[str, Any] | None = None,
+        publications: Mapping[str, tuple[Path, str]] | None = None,
     ):
-        require(mode in ("simulator", "benchmark-rehearsal"), "invalid session mode")
         require(
-            channel is None or mode == "simulator", "physical intervention forbidden in rehearsal"
+            mode in ("simulator", "benchmark-rehearsal", "scripted-exam-demo"),
+            "invalid session mode",
+        )
+        require(
+            (mode == "scripted-exam-demo") == (exam_plan is not None),
+            "scripted exam requires exact approved plan",
+        )
+        require(
+            (exam_plan is None) == (solver_identity is None),
+            "scripted exam requires operator-supplied solver identity",
+        )
+        require(
+            (exam_plan is None) == (launch_edition is None),
+            "scripted exam requires separately approved exact host launch edition",
+        )
+        self.exam_plan = exam_plan
+        self.launch_edition = launch_edition
+        self.launch_edition_sha256 = (
+            sha256(canonical(launch_edition) + b"\n").hexdigest()
+            if launch_edition is not None
+            else None
+        )
+        self.solver_identity = solver_identity
+        self.publications = dict(publications or {})
+        require(
+            exam_plan is None or not self.publications,
+            "scripted exam excludes arbitrary live board publication; serve after exam",
+        )
+        if exam_plan is not None:
+            require(
+                (exam_plan.physical_command is not None) == (channel is not None)
+                and timeout_seconds == 30,
+                "physical channel or decision budget differs from plan",
+            )
+            assert solver_identity is not None and launch_edition is not None
+            assert self.launch_edition_sha256 is not None
+            require(
+                validate_launch(
+                    canonical(launch_edition) + b"\n", self.launch_edition_sha256, exam_plan
+                )
+                == launch_edition,
+                "launch edition invalid",
+            )
+            require(
+                select_solver(launch_edition, solver_identity["solver_id"]) == solver_identity,
+                "solver differs from exact predeclared edition",
+            )
+            require(
+                set(solver_identity) == {"solver_id", "artifact_sha256", "invocation_sha256"}
+                and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", solver_identity["solver_id"]) is not None
+                and all(
+                    re.fullmatch(r"[a-f0-9]{64}", solver_identity[k]) is not None
+                    for k in ("artifact_sha256", "invocation_sha256")
+                ),
+                "invalid operator-attested solver identity",
+            )
+        require(
+            channel is None or mode != "benchmark-rehearsal",
+            "physical intervention forbidden in rehearsal",
         )
         self.root = root.resolve()
         self.mode = mode
         self.operator_token = token_urlsafe(32)
         self.channel = channel
         self.company_profiles: list[dict[str, Any]] = []
-        self.accepted: dict[str, dict[str, Any]] = {}
+        self.accepted: dict[str, dict[str, Any]] = (
+            {e["event_id"]: e for e in exam_plan.compiled_events()} if exam_plan is not None else {}
+        )
+        self.exam_invocation: dict[str, Any] | None = None
         self.released: set[str] = set()
         self.corrected: set[str] = set()
         self.private_news: list[dict[str, Any]] = []
@@ -284,6 +350,42 @@ class ProductBridge(HTTPDecisionBridge):
         self.journal_count += 1
         self.journal_head = next_head
 
+    def initialize_exam(self) -> None:
+        if self.exam_plan is None:
+            return
+        source_files = host_source_files()
+        assert self.launch_edition is not None and self.launch_edition_sha256 is not None
+        invocation = {
+            "plan_sha256": self.exam_plan.commitment,
+            "launch_edition_sha256": self.launch_edition_sha256,
+            "solver": self.solver_identity,
+            "source_file_sha256": source_files,
+            "host_source_sha256": digest(source_files),
+            "operator_attested_identity_only": True,
+            "formal_admission": "blocked",
+        }
+        with (self.root / "private-exam-manifest.json").open("xb") as out:
+            out.write(self.exam_plan.canonical_bytes())
+            out.flush()
+            os.fsync(out.fileno())
+        with (self.root / "private-exam-launch-edition.json").open("xb") as out:
+            out.write(canonical(self.launch_edition) + b"\n")
+            out.flush()
+            os.fsync(out.fileno())
+        with (self.root / "private-exam-invocation.json").open("xb") as out:
+            out.write(canonical(invocation) + b"\n")
+            out.flush()
+            os.fsync(out.fileno())
+        self.exam_invocation = invocation
+        self.append(
+            "scripted-plan",
+            {
+                "plan_sha256": self.exam_plan.commitment,
+                "launch_edition_sha256": self.launch_edition_sha256,
+                "host_source_sha256": invocation["host_source_sha256"],
+            },
+        )
+
     def release(self, public: PublicWindow, number: int, tick: int) -> PublicWindow:
         """Owner thread, before public sentiment and background matching."""
         with self._lock:
@@ -311,6 +413,11 @@ class ProductBridge(HTTPDecisionBridge):
         request["private_news"] = list(self.private_news)
         request["product_protocol"] = VERSION
         request["mode"] = self.mode
+        if self.exam_plan is not None:
+            request["exam_commitment"] = {
+                **self.exam_plan.public_commitment(),
+                "launch_edition_sha256": self.launch_edition_sha256,
+            }
         request["quote_semantics"] = (
             "best_bid/ask = [price_ticks, first FIFO order remaining quantity]"
         )
@@ -427,7 +534,7 @@ class ProductBridge(HTTPDecisionBridge):
                         {"detail": "empty lifecycle body required"}, status_code=400
                     )
             if (
-                self.mode == "benchmark-rehearsal"
+                self.mode in ("benchmark-rehearsal", "scripted-exam-demo")
                 and request.url.path == "/ready"
                 and request.method == "POST"
             ):
@@ -438,10 +545,14 @@ class ProductBridge(HTTPDecisionBridge):
                     return JSONResponse({"detail": "entrant credential required"}, status_code=401)
                 if request.headers.get("X-MarketWorld-Terminal-Ack") != "v1":
                     return JSONResponse(
-                        {"detail": "benchmark rehearsal requires terminal ACK capability v1"},
+                        {"detail": "exam/rehearsal requires terminal ACK capability v1"},
                         status_code=400,
                     )
             return await call_next(request)
+
+        from marketworld.evaluation.exam_registry_research import router as public_board_router
+
+        app.include_router(public_board_router(self.publications))
 
         @app.get("/contract")
         def contract() -> dict[str, Any]:
@@ -449,6 +560,17 @@ class ProductBridge(HTTPDecisionBridge):
                 "version": VERSION,
                 "mode": self.mode,
                 "ranking_eligible": False,
+                "public_board": "/v1/research/leaderboards",
+                **(
+                    {
+                        "exam_commitment": {
+                            **self.exam_plan.public_commitment(),
+                            "launch_edition_sha256": self.launch_edition_sha256,
+                        }
+                    }
+                    if self.exam_plan is not None
+                    else {}
+                ),
                 "decision_schema": EconomicDecision.model_json_schema(),
                 "entrant": {
                     "ready": "POST /ready",
@@ -555,7 +677,7 @@ class ProductBridge(HTTPDecisionBridge):
                     **self._status(),
                     "information_open": self.mode == "simulator" and self._active(),
                     "physical_boundary": self.channel.request
-                    if self.channel and not self.physical_submitted
+                    if self.mode == "simulator" and self.channel and not self.physical_submitted
                     else None,
                 }
 
@@ -565,7 +687,9 @@ class ProductBridge(HTTPDecisionBridge):
             body = await bounded_object(request, 4096)
             with self._lock:
                 if self.mode != "simulator":
-                    raise HTTPException(403, "intervention unavailable in benchmark rehearsal")
+                    raise HTTPException(
+                        403, "runtime intervention unavailable in frozen research mode"
+                    )
                 if not self._active() or self.public is None:
                     raise HTTPException(409, "operator boundary not open")
                 try:
@@ -640,6 +764,28 @@ class ProductBridge(HTTPDecisionBridge):
                 rows.append(row)
         require(head == self.journal_head and len(rows) == self.journal_count, "journal commitment")
         events: dict[str, dict[str, Any]] = {}
+        plan_seen = False
+        if self.exam_plan is not None:
+            plan = load_exam_plan(
+                self.root / "private-exam-manifest.json", self.exam_plan.commitment
+            )
+            require(plan.canonical_bytes() == self.exam_plan.canonical_bytes(), "exam plan changed")
+            require(self.exam_invocation is not None, "invocation missing")
+            assert self.exam_invocation is not None and self.launch_edition_sha256 is not None
+            retained_edition = validate_launch(
+                (self.root / "private-exam-launch-edition.json").read_bytes(),
+                self.launch_edition_sha256,
+                plan,
+            )
+            require(retained_edition == self.launch_edition, "launch edition changed")
+            require(
+                (self.root / "private-exam-invocation.json").read_bytes()
+                == canonical(self.exam_invocation) + b"\n",
+                "exam invocation changed",
+            )
+            events = {e["event_id"]: e for e in plan.compiled_events()}
+        else:
+            plan = None
         released: set[str] = set()
         corrected: set[str] = set()
         completed = 0
@@ -655,7 +801,26 @@ class ProductBridge(HTTPDecisionBridge):
         )
         for row in rows:
             kind, data = row["kind"], row["data"]
-            if kind == "release":
+            if kind == "scripted-plan":
+                require(
+                    plan is not None
+                    and not plan_seen
+                    and row["seq"] == 1
+                    and self.exam_invocation is not None,
+                    "unexpected scripted commitment",
+                )
+                assert plan is not None and self.exam_invocation is not None
+                require(
+                    data
+                    == {
+                        "plan_sha256": plan.commitment,
+                        "launch_edition_sha256": self.launch_edition_sha256,
+                        "host_source_sha256": self.exam_invocation["host_source_sha256"],
+                    },
+                    "scripted plan commitment differs",
+                )
+                plan_seen = True
+            elif kind == "release":
                 require(
                     boundary is None
                     and data["round"] == completed + 1
@@ -733,7 +898,10 @@ class ProductBridge(HTTPDecisionBridge):
             else:
                 raise ValueError("unknown journal row")
         require(
-            completed == 180 and boundary is None and set(events) == released,
+            completed == 180
+            and boundary is None
+            and set(events) == released
+            and plan_seen == (plan is not None),
             "incomplete product journal",
         )
         return replace(world, trading=tuple(windows)), {
@@ -743,4 +911,14 @@ class ProductBridge(HTTPDecisionBridge):
             "public_events": sum(e["audience"] == "public" for e in events.values()),
             "private_events": sum(e["audience"] != "public" for e in events.values()),
             "verified_physical_fact_round": fact_round,
+            **(
+                {
+                    "exam_plan_sha256": plan.commitment,
+                    "scripted_events": len(events),
+                    "host_source_sha256": self.exam_invocation["host_source_sha256"],
+                    "launch_edition_sha256": self.launch_edition_sha256,
+                }
+                if plan is not None and self.exam_invocation is not None
+                else {}
+            ),
         }

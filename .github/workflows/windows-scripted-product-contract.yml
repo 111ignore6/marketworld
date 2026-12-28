@@ -1,0 +1,35 @@
+name: Windows scripted product source contract before launch edition
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/scripted-product-host-v1"]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exact installed host and known plan fixture
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong checkout' }
+          if ((git rev-parse HEAD^1) -ne '074e0469c0f4f82d98f86d6c0654502b08e87aba') { throw 'Wrong product loop parent' }
+          python -m pip install ".[dev,storage-next]"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+          marketworld-product-session --help
+          if ($LASTEXITCODE) { throw 'Launcher missing' }
+          marketworld-product-client --help
+          if ($LASTEXITCODE) { throw 'Client missing' }
+          marketworld-product-board --help
+          if ($LASTEXITCODE) { throw 'Board missing' }
+          python -m marketworld.scenarios.exam_launch
+          if ($LASTEXITCODE) { throw 'Source commitment helper failed' }
+      - name: Precommit, launch scope, public board, prior mode contracts
+        run: python -m pytest -q tests/test_scripted_product.py tests/test_product_research.py tests/test_exam_stimulus.py tests/test_exam_registry_research.py tests/test_physical_selective_fact.py

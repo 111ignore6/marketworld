@@ -85,6 +85,7 @@ def summary(window: dict[str, Any]) -> dict[str, Any]:
             if "private_physical_fact" in window
             else {}
         ),
+        **({"exam_commitment": window["exam_commitment"]} if "exam_commitment" in window else {}),
         "quote_semantics": window["quote_semantics"],
         "trading_rules": window["trading_rules"],
     }
