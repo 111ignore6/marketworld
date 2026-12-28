@@ -1,0 +1,9 @@
+high-word distinction at namespace economic-v1-firm-spec-01
+high-word distinction at namespace network-v2-macro
+high-word distinction at namespace background-role-allocation:seeded-stratified-v1
+high-word distinction at namespace background-roster:0
+high-word distinction at namespace background-intent:bg-0001:1
+high-word distinction at namespace role-notional-sizing-v1:bg-0001
+high-word distinction at namespace background-refresh:seeded-phase-permutation-v1:maker:1
+actual Python JSON, Pydantic canonical manifest, bound fee edition/config checkpoint record preserve full high word
+actual R HMAC high-word distinction, full synthetic 32-byte key; no market, generator, DB or seed draw

@@ -1,0 +1,22 @@
+[
+  {
+    "accepted_shape_only": true,
+    "case": "microscopic_turnover_100k_gain"
+  },
+  {
+    "accepted_shape_only": true,
+    "case": "flat_one_fill"
+  },
+  {
+    "accepted_shape_only": true,
+    "case": "zero_action_fills"
+  },
+  {
+    "accepted_shape_only": true,
+    "case": "zero_action_nonflat"
+  },
+  {
+    "accepted_shape_only": true,
+    "case": "own_fills_two_normalized_trade_zero"
+  }
+]

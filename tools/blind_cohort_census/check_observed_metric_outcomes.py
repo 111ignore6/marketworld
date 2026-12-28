@@ -156,6 +156,29 @@ v,r=receipt("seed-01:A","active-no-own-fills",0,0,0,0,0,99999000,False)
 print(refuses(lambda:check(v,r),"no-fill cash changed rejected"))
 v,r=receipt("seed-01:A","active-own-fills-zero-paid-fee",1,0,0,1000,0,99999000,False)
 print(refuses(lambda:check(v,r),"carry-only invalid exact turnover/fee identity rejected"))
+# Independent formerly passing impossible ARM receipt shapes, before metric gate.
+v,r=receipt("seed-01:A","active-own-fills-zero-paid-fee",2,0,0,3,15,100100000,True)
+print(refuses(lambda:check(v,r),"microscopic turnover cannot support large settled gain"))
+v,r=receipt("seed-01:A","active-positive-paid-fee",1,1,1,2000,0,100000001,True)
+print(refuses(lambda:check(v,r),"one own fill cannot return to fully flat cash-only opening"))
+v,r=receipt("seed-01:A","active-positive-paid-fee",2,1,1,2000,0,100000000,True)
+v["actual_entrant_actions"]=0
+print(refuses(lambda:check(v,r),"zero own actions cannot have positive own fills"))
+v,r=receipt("seed-01:A","active-no-own-fills",0,0,0,0,0,100000000,False)
+v["actual_entrant_actions"]=0
+print(refuses(lambda:check(v,r),"zero own actions cannot have nonflat holdings/orders/reserves"))
+v,r=receipt("seed-01:A","active-positive-paid-fee",2,1,1,2000,0,100000000,True)
+v["actual_normalized_trade_count"]=0
+print(refuses(lambda:check(v,r),"own fills cannot exceed normalized all-party trade count"))
+# Genuine zero-action flat active, no-fill nonflat with resting actions,
+# carry-only small fills and own fill multiplicity continue to pass.
+v,r=receipt("seed-01:A","active-no-own-fills",0,0,0,0,0,100000000,True)
+v["actual_entrant_actions"]=0;assert check(v,r)=="seed-01:A"
+v,r=receipt("seed-01:A","active-own-fills-zero-paid-fee",2,0,0,3,15,100000001,True)
+assert check(v,r)=="seed-01:A"
+v,r=receipt("seed-01:A","active-positive-paid-fee",3,1,1,2000,0,99997999,False)
+v["actual_entrant_actions"]=1;assert check(v,r)=="seed-01:A"
+print("legitimate zero-action flat, microscopic carry-only and passive multiplicity preserved")
 # Actual host classifier, synthetic typed prepared object and exact per-cut zero data.
 p=object.__new__(PreparedBlindArmGenesisV1)
 object.__setattr__(p,"arm",SimpleNamespace(is_control=False))

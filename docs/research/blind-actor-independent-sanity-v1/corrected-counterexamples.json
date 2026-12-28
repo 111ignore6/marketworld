@@ -1,0 +1,27 @@
+[
+  {
+    "accepted_shape_only": false,
+    "case": "microscopic_turnover_100k_gain",
+    "reason": "actual ARM settled cash flow exceeds verified gross turnover"
+  },
+  {
+    "accepted_shape_only": false,
+    "case": "flat_one_fill",
+    "reason": "one-fill fully-flat ARM contradicts cash-only genesis"
+  },
+  {
+    "accepted_shape_only": false,
+    "case": "zero_action_fills",
+    "reason": "zero-action ARM cannot have fills or nonflat holdings/orders/reserves"
+  },
+  {
+    "accepted_shape_only": false,
+    "case": "zero_action_nonflat",
+    "reason": "zero-action ARM cannot have fills or nonflat holdings/orders/reserves"
+  },
+  {
+    "accepted_shape_only": false,
+    "case": "own_fills_two_normalized_trade_zero",
+    "reason": "actual ARM own fills exceed full normalized trade count"
+  }
+]
