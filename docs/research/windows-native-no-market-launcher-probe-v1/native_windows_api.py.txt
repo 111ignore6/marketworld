@@ -1,0 +1,192 @@
+"""Narrow Windows native primitives for isolated NO-MARKET launcher fixture."""
+from __future__ import annotations
+import ctypes as C
+from ctypes import wintypes as W
+import os, pathlib, stat, subprocess, json, hashlib, time
+
+def canonical(v):
+    return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode()
+def sha_bytes(v):return hashlib.sha256(v).hexdigest()
+def file_sha(p):
+    h=hashlib.sha256()
+    with pathlib.Path(p).open("rb") as f:
+        for block in iter(lambda:f.read(1024*1024),b""):h.update(block)
+    return h.hexdigest()
+def path_sha(p):return sha_bytes(os.path.normcase(os.path.abspath(os.fspath(p))).encode("utf-8"))
+class FixtureInvariantError(ValueError):pass
+def require(ok,msg):
+    if not ok:raise FixtureInvariantError(msg)
+def safe_path(p, directory=None):
+    """No reparse points/links on existing path or ancestors; never resolve through them."""
+    p=pathlib.Path(os.path.abspath(os.fspath(p)))
+    require(p.is_absolute(),"absolute path required")
+    for q in reversed((p,*p.parents)):
+        st=q.lstat()
+        require(not stat.S_ISLNK(st.st_mode) and not (getattr(st,"st_file_attributes",0)&0x400),"reparse/link forbidden")
+    if directory is not None:
+        require((p.is_dir() if directory else p.is_file()) and (directory or stat.S_ISREG(p.stat().st_mode)),"unexpected path type")
+    return p
+def exact_argv(interpreter, script, policy):
+    """Trusted builder, never accept arbitrary argv; role fixed externally."""
+    require(policy in ("operator-fixture","hold","child"),"unsupported no-market policy")
+    a,b=pathlib.Path(interpreter),pathlib.Path(script)
+    require(a.is_absolute() and b.is_absolute(),"absolute interpreter and script required")
+    return [str(a),"-I","-B",str(b),"--policy",policy]
+
+if os.name=="nt":
+    K=C.WinDLL("kernel32",use_last_error=True);A=C.WinDLL("advapi32",use_last_error=True)
+    N=C.WinDLL("netapi32",use_last_error=True);S=C.WinDLL("shell32",use_last_error=True)
+    H=W.HANDLE;DWORD=W.DWORD;BOOL=W.BOOL;PVOID=C.c_void_p;SIZE=C.c_size_t
+    def api(lib,name,restype,args):
+        f=getattr(lib,name);f.restype=restype;f.argtypes=args;return f
+    def win(ok):
+        if not ok:raise C.WinError(C.get_last_error())
+        return ok
+    class SIDATTR(C.Structure):
+        _fields_=[("Sid",PVOID),("Attributes",DWORD)]
+    class TOKGROUPS(C.Structure):
+        _fields_=[("GroupCount",DWORD),("Groups",SIDATTR*1)]
+    class STARTUP(C.Structure):
+        _fields_=[("cb",DWORD),("lpReserved",W.LPWSTR),("lpDesktop",W.LPWSTR),("lpTitle",W.LPWSTR),
+         ("dwX",DWORD),("dwY",DWORD),("dwXSize",DWORD),("dwYSize",DWORD),("dwXCountChars",DWORD),("dwYCountChars",DWORD),
+         ("dwFillAttribute",DWORD),("dwFlags",DWORD),("wShowWindow",W.WORD),("cbReserved2",W.WORD),
+         ("lpReserved2",C.POINTER(C.c_byte)),("hStdInput",H),("hStdOutput",H),("hStdError",H)]
+    class PROCESSINFO(C.Structure):
+        _fields_=[("hProcess",H),("hThread",H),("dwProcessId",DWORD),("dwThreadId",DWORD)]
+    class JOBBASIC(C.Structure):
+        _fields_=[("PerProcessUserTimeLimit",C.c_longlong),("PerJobUserTimeLimit",C.c_longlong),("LimitFlags",DWORD),
+         ("MinimumWorkingSetSize",SIZE),("MaximumWorkingSetSize",SIZE),("ActiveProcessLimit",DWORD),("Affinity",SIZE),
+         ("PriorityClass",DWORD),("SchedulingClass",DWORD)]
+    class IOCOUNTERS(C.Structure):
+        _fields_=[(n,C.c_ulonglong) for n in ("ReadOperationCount","WriteOperationCount","OtherOperationCount","ReadTransferCount","WriteTransferCount","OtherTransferCount")]
+    class JOBEXT(C.Structure):
+        _fields_=[("BasicLimitInformation",JOBBASIC),("IoInfo",IOCOUNTERS),("ProcessMemoryLimit",SIZE),("JobMemoryLimit",SIZE),("PeakProcessMemoryUsed",SIZE),("PeakJobMemoryUsed",SIZE)]
+    class JOBACT(C.Structure):
+        _fields_=[("TotalUserTime",C.c_longlong),("TotalKernelTime",C.c_longlong),("ThisPeriodTotalUserTime",C.c_longlong),("ThisPeriodTotalKernelTime",C.c_longlong),
+         ("TotalPageFaultCount",DWORD),("TotalProcesses",DWORD),("ActiveProcesses",DWORD),("TotalTerminatedProcesses",DWORD)]
+    class USERINFO1(C.Structure):
+        _fields_=[("name",W.LPWSTR),("password",W.LPWSTR),("password_age",DWORD),("priv",DWORD),
+         ("home_dir",W.LPWSTR),("comment",W.LPWSTR),("flags",DWORD),("script_path",W.LPWSTR)]
+    CloseHandle=api(K,"CloseHandle",BOOL,[H])
+    GetCurrentProcess=api(K,"GetCurrentProcess",H,[])
+    GetStdHandle=api(K,"GetStdHandle",H,[DWORD])
+    OpenProcess=api(K,"OpenProcess",H,[DWORD,BOOL,DWORD])
+    OpenProcessToken=api(A,"OpenProcessToken",BOOL,[H,DWORD,C.POINTER(H)])
+    GetTokenInformation=api(A,"GetTokenInformation",BOOL,[H,C.c_int,PVOID,DWORD,C.POINTER(DWORD)])
+    ConvertSidToStringSidW=api(A,"ConvertSidToStringSidW",BOOL,[PVOID,C.POINTER(W.LPWSTR)])
+    LocalFree=api(K,"LocalFree",PVOID,[PVOID])
+    GetProcessTimes=api(K,"GetProcessTimes",BOOL,[H,C.POINTER(W.FILETIME),C.POINTER(W.FILETIME),C.POINTER(W.FILETIME),C.POINTER(W.FILETIME)])
+    QueryImage=api(K,"QueryFullProcessImageNameW",BOOL,[H,DWORD,W.LPWSTR,C.POINTER(DWORD)])
+    CreateProcess=api(K,"CreateProcessW",BOOL,[W.LPCWSTR,W.LPWSTR,PVOID,PVOID,BOOL,DWORD,PVOID,W.LPCWSTR,C.POINTER(STARTUP),C.POINTER(PROCESSINFO)])
+    CreateAsUser=api(A,"CreateProcessAsUserW",BOOL,[H,W.LPCWSTR,W.LPWSTR,PVOID,PVOID,BOOL,DWORD,PVOID,W.LPCWSTR,C.POINTER(STARTUP),C.POINTER(PROCESSINFO)])
+    CreateJob=api(K,"CreateJobObjectW",H,[PVOID,W.LPCWSTR])
+    AssignJob=api(K,"AssignProcessToJobObject",BOOL,[H,H])
+    SetJob=api(K,"SetInformationJobObject",BOOL,[H,C.c_int,PVOID,DWORD])
+    QueryJob=api(K,"QueryInformationJobObject",BOOL,[H,C.c_int,PVOID,DWORD,C.POINTER(DWORD)])
+    IsInJob=api(K,"IsProcessInJob",BOOL,[H,H,C.POINTER(BOOL)])
+    ResumeThread=api(K,"ResumeThread",DWORD,[H])
+    TerminateProcess=api(K,"TerminateProcess",BOOL,[H,C.c_uint])
+    TerminateJob=api(K,"TerminateJobObject",BOOL,[H,C.c_uint])
+    Wait=api(K,"WaitForSingleObject",DWORD,[H,DWORD])
+    GetExit=api(K,"GetExitCodeProcess",BOOL,[H,C.POINTER(DWORD)])
+    NetUserAdd=api(N,"NetUserAdd",DWORD,[W.LPCWSTR,DWORD,PVOID,C.POINTER(DWORD)])
+    NetUserDel=api(N,"NetUserDel",DWORD,[W.LPCWSTR,W.LPCWSTR])
+    NetUserGetInfo=api(N,"NetUserGetInfo",DWORD,[W.LPCWSTR,W.LPCWSTR,DWORD,C.POINTER(PVOID)])
+    NetApiBufferFree=api(N,"NetApiBufferFree",DWORD,[PVOID])
+    LogonUser=api(A,"LogonUserW",BOOL,[W.LPCWSTR,W.LPCWSTR,W.LPCWSTR,DWORD,DWORD,C.POINTER(H)])
+    ConvertSD=api(A,"ConvertStringSecurityDescriptorToSecurityDescriptorW",BOOL,[W.LPCWSTR,DWORD,C.POINTER(PVOID),C.POINTER(DWORD)])
+    SetFileSecurity=api(A,"SetFileSecurityW",BOOL,[W.LPCWSTR,DWORD,PVOID])
+    GetFileSecurity=api(A,"GetFileSecurityW",BOOL,[W.LPCWSTR,DWORD,PVOID,DWORD,C.POINTER(DWORD)])
+    CommandLineToArgv=api(S,"CommandLineToArgvW",C.POINTER(W.LPWSTR),[W.LPCWSTR,C.POINTER(C.c_int)])
+    def sidstr(ptr):
+        out=W.LPWSTR();win(ConvertSidToStringSidW(ptr,C.byref(out)))
+        try:return out.value
+        finally:LocalFree(C.cast(out,PVOID))
+    def token_buffer(t,info):
+        needed=DWORD()
+        ok=GetTokenInformation(t,info,None,0,C.byref(needed))
+        require(not ok and needed.value>0,"token size discovery failed")
+        buf=C.create_string_buffer(needed.value);win(GetTokenInformation(t,info,buf,needed,C.byref(needed)));return buf
+    def token_info(token):
+        u=token_buffer(token,1);sid=sidstr(SIDATTR.from_buffer_copy(u).Sid)
+        il=token_buffer(token,25);integrity=int(sidstr(SIDATTR.from_buffer_copy(il).Sid).rsplit("-",1)[1])
+        el=token_buffer(token,20);elev=bool(DWORD.from_buffer_copy(el).value)
+        g=token_buffer(token,2);n=DWORD.from_buffer_copy(g).value;offset=TOKGROUPS.Groups.offset
+        require(offset+n*C.sizeof(SIDATTR)<=len(g),"invalid token groups")
+        groups=[sidstr(SIDATTR.from_buffer(g,offset+i*C.sizeof(SIDATTR)).Sid) for i in range(n)]
+        return {"sid":sid,"sid_sha256":sha_bytes(sid.encode("ascii")),"token_integrity_rid":integrity,"token_is_elevated":elev,
+                "administrators_sid_present":"S-1-5-32-544" in groups}
+    def process_token_info(handle):
+        t=H();win(OpenProcessToken(handle,0x0008,C.byref(t)))
+        try:return token_info(t)
+        finally:CloseHandle(t)
+    def filetime(ft):return (ft.dwHighDateTime<<32)|ft.dwLowDateTime
+    def identity(handle,pid,verify_ancestors=True):
+        ct,et,kt,ut=(W.FILETIME() for _ in range(4));win(GetProcessTimes(handle,C.byref(ct),C.byref(et),C.byref(kt),C.byref(ut)))
+        n=DWORD(32768);buf=C.create_unicode_buffer(n.value);win(QueryImage(handle,0,buf,C.byref(n)))
+        image=safe_path(buf.value,False) if verify_ancestors else pathlib.Path(buf.value);t=process_token_info(handle)
+        return {"pid":pid,"creation_filetime_100ns":filetime(ct),"image_path_sha256":path_sha(image),
+                "interpreter_sha256":file_sha(image),"principal_sid_sha256":t["sid_sha256"],"token_integrity_rid":t["token_integrity_rid"],
+                "token_is_elevated":t["token_is_elevated"],"administrators_sid_present":t["administrators_sid_present"]}
+    def standard_handles_present():
+        invalid=C.c_void_p(-1).value
+        return [h is not None and h not in (0,invalid) for h in (GetStdHandle(0xfffffff6),GetStdHandle(0xfffffff5),GetStdHandle(0xfffffff4))]
+    def observe_argv(pid,powershell,env):
+        """Actual WMI process command line, then native Windows argument parser."""
+        command=("[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+                 "$p=Get-CimInstance Win32_Process -Filter 'ProcessId = "+str(pid)+"';"
+                 "if (-not $p -or -not $p.CommandLine) { exit 17 };"
+                 "$p | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress")
+        done=subprocess.run([str(powershell),"-NoProfile","-NonInteractive","-Command",command],
+            env=env,stdin=subprocess.DEVNULL,capture_output=True,encoding="utf-8",timeout=15,check=True)
+        v=json.loads(done.stdout);require(v["ProcessId"]==pid and isinstance(v["CommandLine"],str),"native command line unavailable")
+        n=C.c_int();ptr=CommandLineToArgv(v["CommandLine"],C.byref(n));win(ptr)
+        try:return [ptr[i] for i in range(n.value)],sha_bytes(v["CommandLine"].encode("utf-8"))
+        finally:LocalFree(C.cast(ptr,PVOID))
+    def new_user(name,password_buf):
+        info=USERINFO1(name,C.cast(password_buf,W.LPWSTR),0,1,None,"temporary MarketWorld no-market fixture",0x10201,None)
+        parm=DWORD();status=NetUserAdd(None,1,C.byref(info),C.byref(parm))
+        if status!=0:raise OSError(int(status),"NetUserAdd")
+    def login(name,password_buf):
+        token=H();win(LogonUser(name,".",C.cast(password_buf,W.LPWSTR),2,0,C.byref(token)));return token
+    def delete_user(name):
+        status=NetUserDel(None,name);require(status==0,"temporary account deletion failed")
+        out=PVOID();status=NetUserGetInfo(None,name,0,C.byref(out))
+        if out:NetApiBufferFree(out)
+        require(status==2221,"temporary account still exists or cleanup unverified")
+    def protect(path,operator_sid,extra=""):
+        # Explicit protected DACL, operator/system/admin full; extra narrowly scoped participant ACEs.
+        sddl=f"D:P(A;OICI;FA;;;{operator_sid})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"+extra
+        desc=PVOID();n=DWORD();win(ConvertSD(sddl,1,C.byref(desc),C.byref(n)))
+        try:win(SetFileSecurity(str(path),0x80000004,desc))
+        finally:LocalFree(desc)
+    def acl_sha(path):
+        n=DWORD();GetFileSecurity(str(path),4,None,0,C.byref(n));require(n.value>0,"file DACL unavailable")
+        b=C.create_string_buffer(n.value);win(GetFileSecurity(str(path),4,b,n,C.byref(n)));return sha_bytes(b.raw[:n.value])
+    def spawn(interpreter,argv,cwd,env,token=None):
+        # Fresh explicit Unicode block, no inherited handles, suspended before any code.
+        require(argv[0]==str(interpreter),"native image/argv mismatch")
+        cmd=C.create_unicode_buffer(subprocess.list2cmdline(argv))
+        block=C.create_unicode_buffer("\0".join(k+"="+v for k,v in sorted(env.items(),key=lambda x:x[0].upper()))+"\0\0")
+        st=STARTUP();st.cb=C.sizeof(st);pi=PROCESSINFO();flags=0x00000004|0x00000400|0x08000000
+        args=(str(interpreter),cmd,None,None,False,flags,C.cast(block,PVOID),str(cwd),C.byref(st),C.byref(pi))
+        if token is None:win(CreateProcess(*args))
+        else:win(CreateAsUser(token,*args))
+        return pi
+    def create_job():
+        j=CreateJob(None,None);win(j)
+        try:
+            lim=JOBEXT();lim.BasicLimitInformation.LimitFlags=0x00002000 # KILL_ON_JOB_CLOSE, NO breakaway
+            win(SetJob(j,9,C.byref(lim),C.sizeof(lim)));return j
+        except BaseException:CloseHandle(j);raise
+    def in_job(proc,job):
+        out=BOOL();win(IsInJob(proc,job,C.byref(out)));return bool(out.value)
+    def accounting(job):
+        a=JOBACT();n=DWORD();win(QueryJob(job,1,C.byref(a),C.sizeof(a),C.byref(n)))
+        return {"total_processes":a.TotalProcesses,"active_processes":a.ActiveProcesses,"terminated_processes":a.TotalTerminatedProcesses}
+    def exit_code(proc):
+        code=DWORD();win(GetExit(proc,C.byref(code)));return code.value
+    def wait_exit(proc,seconds):
+        status=Wait(proc,int(seconds*1000));require(status==0,"process did not exit within finite bound");return exit_code(proc)
+    def resume(pi):
+        prev=ResumeThread(pi.hThread);require(prev==1,"suspended primary thread did not resume exactly once")

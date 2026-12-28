@@ -1,0 +1,33 @@
+{
+  "version": "marketworld-native-no-market-launcher-source-lock-v1",
+  "scope": "source-only, no account/process/market launched",
+  "source_sha256": {
+    "native_launcher.py": "79cf68238b73be6f6e95dfca589a452ed059693f10fe6dac2726c903eda44317",
+    "native_windows_api.py": "6699ce42c9714999dc71b3528e88c7fb7a4dab455c735e06c7a372d31cdae",
+    "fixture_worker.py": "843006ac9ef94936250e4f00f280a6cee26d6576270494736e15a763bd495f29"
+  },
+  "portable": {
+    "actions_artifact_id": 18084405673,
+    "outer_bytes": 50245617,
+    "outer_sha256": "e3354ce2b0ae707c30691ea2cb1475d5b04367daa7d0440bdb9cb06fecf4bf26",
+    "inner_name": "MarketWorld-Bound-Preview.zip",
+    "inner_bytes": 50457290,
+    "inner_sha256": "6dac13115fa52c590053c74535f7e7a69414dc44048f5771c7d4fab73414026a",
+    "manifest_name": "package-manifest.json",
+    "manifest_sha256": "69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6",
+    "manifest_file_count": 1049,
+    "participant_runtime_files": 35,
+    "python_exe_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+    "python_version": [
+      3,
+      12,
+      10
+    ]
+  },
+  "safe_artifact_names": [
+    "native-no-market-launcher-proof.json",
+    "safe-preflight.json",
+    "safe-launcher-exit.json"
+  ],
+  "native_run_authorized": false
+}
