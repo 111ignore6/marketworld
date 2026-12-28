@@ -1,0 +1,14 @@
+{
+  "scope": "narrow pure source/fixture correction after independent audit; no HTTP, DB, market or seed",
+  "parent": "b71800e5639bcbb1f6ed994adce0e59189ed135f",
+  "actual_position_wire_source": "https://github.com/111ignore6/marketworld/blob/f6158007caf538964c08d5460d023205e730ce3a/src/marketworld/participants/service.py",
+  "source_sha256": "62445c474771e82017e2c886c872ebca44ae7a64238093063082fcf33b8eec60",
+  "pure_probe_sha256": "603dbe286036ed73837c8215bf6eae5fb2aa7d68c522f5167f98035544243c2b",
+  "pure_test_methods": 15,
+  "pure_tests_passed": 15,
+  "valid_reserved_sell_quantity": true,
+  "forged_available_quantity_999_rejected": true,
+  "missing_available_quantity_rejected": true,
+  "prior_actual_synthetic_loopback_unchanged": "b71800e5639bcbb1f6ed994adce0e59189ed135f",
+  "full_replay_claimed": false
+}

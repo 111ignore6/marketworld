@@ -215,9 +215,11 @@ def derive_execution_outcome(*, receipts: Iterable[object], paid_audit: Mapping[
     actual: dict[str,int] = {}
     reserved_by_symbol: dict[str,int]={}
     for pos in positions:
-        need(type(pos) is dict and instrument_id(pos.get("instrument_id"))
-             and pos["instrument_id"] not in actual and integer(pos.get("quantity"))
-             and integer(pos.get("reserved_quantity")) and pos["reserved_quantity"]<=pos["quantity"],
+        need(type(pos) is dict and set(pos)=={"instrument_id","quantity","reserved_quantity","available_quantity"}
+             and instrument_id(pos.get("instrument_id")) and pos["instrument_id"] not in actual
+             and integer(pos.get("quantity")) and integer(pos.get("reserved_quantity"))
+             and pos["reserved_quantity"]<=pos["quantity"] and integer(pos.get("available_quantity"))
+             and pos["available_quantity"]==pos["quantity"]-pos["reserved_quantity"],
              "own position identity or reservation differs")
         actual[pos["instrument_id"]]=pos["quantity"]
         if pos["reserved_quantity"]:reserved_by_symbol[pos["instrument_id"]]=pos["reserved_quantity"]

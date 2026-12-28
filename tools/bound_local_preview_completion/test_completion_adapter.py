@@ -36,7 +36,7 @@ def fixture(rows,reserved=0,orders=None):
            "actual_system_fee_minor":500,"independent_terminal_fee_state_sha256":H,
            "own_receipts_sha256":digest(rows)}
     account={"cash_minor":cash,"available_cash_minor":cash-reserved,"reserved_cash_minor":reserved,
-             "positions":[{"instrument_id":"F01","quantity":qty,"reserved_quantity":0}] if qty else []}
+             "positions":[{"instrument_id":"F01","quantity":qty,"reserved_quantity":0,"available_quantity":qty}] if qty else []}
     ts=base_records()["base_transport_sha256"]
     state={"version":"own-actual-bound-fee-cut-v2","plan_commitment":PLAN,"transport_commitment":ts,"fee_execution_binding":BINDING,
             "current_tick":841,"market_revision":10,"fee_bps":5,
@@ -207,10 +207,23 @@ class CompletionTests(unittest.TestCase):
         with self.assertRaises(CompletionRejected):derive_execution_outcome(**fixture([],reserved=1001,orders=[order,order]))
         sell={"order_id":"S1","instrument_id":"F01","side":"sell","limit_price_ticks":1000,
               "remaining_quantity":1,"reserved_cash_minor":0,"current_tick":841,"market_revision":10}
-        f=fixture([receipt(1,100,1,0)],orders=[sell]);f["account"]["positions"][0]["reserved_quantity"]=1
+        f=fixture([receipt(1,100,1,0)],orders=[sell]);f["account"]["positions"][0]["reserved_quantity"]=1;f["account"]["positions"][0]["available_quantity"]=0
         self.assertEqual(derive_execution_outcome(**f)["actual_open_order_count"],1)
-        f["account"]["positions"][0]["reserved_quantity"]=0
+        f["account"]["positions"][0]["reserved_quantity"]=0;f["account"]["positions"][0]["available_quantity"]=1
         with self.assertRaises(CompletionRejected):derive_execution_outcome(**f)
+
+    def test_exact_position_wire_available_quantity(self):
+        sell={"order_id":"S1","instrument_id":"F01","side":"sell","limit_price_ticks":1000,
+              "remaining_quantity":1,"reserved_cash_minor":0,"current_tick":841,"market_revision":10}
+        f=fixture([receipt(1,100,1,0)],orders=[sell])
+        f["account"]["positions"][0]["reserved_quantity"]=1
+        f["account"]["positions"][0]["available_quantity"]=0
+        self.assertEqual(derive_execution_outcome(**f)["actual_positions"],{"F01":1})
+        for bad in (999,None):
+            x=copy.deepcopy(f)
+            if bad is None:x["account"]["positions"][0].pop("available_quantity")
+            else:x["account"]["positions"][0]["available_quantity"]=bad
+            with self.assertRaises(CompletionRejected):derive_execution_outcome(**x)
 
     def test_rehashed_nested_fee_identity(self):
         for key,value in (("plan_commitment",H),("transport_commitment",H),("fee_execution_binding",{"schema_version":2,"manifest_sha256":H,"edition_sha256":H})):
