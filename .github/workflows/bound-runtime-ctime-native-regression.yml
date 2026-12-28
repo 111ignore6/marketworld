@@ -1,0 +1,62 @@
+name: Bound source lock Windows ctime corrected frozen driver (no market)
+on:
+  push:
+    branches: [evidence/bound-runtime-ctime-native-regression-v2]
+jobs:
+  native-regression:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Reconstruct exact prior raw ZIP and validate immutable probe
+        shell: pwsh
+        run: |
+          $oldCommit="b129c07f87c99feda8afdce7d12d71bd93e126a2"
+          $newCommit="f6158007caf538964c08d5460d023205e730ce3a"
+          if ((git rev-parse "$oldCommit^{tree}") -ne "d43b56e3977307ac4d003c011066f3a6dd42d3c2") {throw "old tree differs"}
+          if ((git rev-parse "$newCommit^{tree}") -ne "faa3960c25491fb981dc41af1d69197c29ce1cb3") {throw "new tree differs"}
+          $oldArchive="$env:RUNNER_TEMP\source.zip"
+          $newArchive="$env:RUNNER_TEMP\new-source.zip"
+          $p="src/marketworld/scenarios/runtime_source_lock_v1.py"
+          $q="docs/research/runtime-source-lock-ctime-native-v1/check_runtime_source_ctime_v2.py"
+          $driverCommit="a9f4d53bd49f5ba204dfcd3ae41627c12b4a6838"
+          if ((git rev-parse "$driverCommit^{tree}") -ne "733cc3dfd1908f1f2f9fbfee154fd03ab8b3cd50") {throw "driver tree differs"}
+          $diagCommit="7e2bff6d7addbdb24be85aaedc22c5f1eaf2bb02"
+          $diagPath="docs/research/bound-runtime-windows-stat-native-proof/safe-stat.json"
+          $diagHash="8c39767cd533639c70bc23ed668280661c1cccb6117fb2e85e78eea72d6dccbd"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$oldArchive" $oldCommit
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$newArchive" $driverCommit $p $q
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $zipHash="9682244f4a170dfd1076894aa6064edb8c71aad7359278651e25afa0c5b029f5"
+          if ((Get-FileHash $oldArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $zipHash) {throw "prior raw archive differs"}
+          Expand-Archive $oldArchive "$env:RUNNER_TEMP\old-source"
+          Expand-Archive $newArchive "$env:RUNNER_TEMP\new-source"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\stat.zip" $diagCommit $diagPath
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\stat.zip" "$env:RUNNER_TEMP\stat"
+          $diag="$env:RUNNER_TEMP\stat\$diagPath"
+          if ((Get-FileHash $diag -Algorithm SHA256).Hash.ToLowerInvariant() -ne $diagHash) {throw "old diagnostic evidence differs"}
+          $oldModule="$env:RUNNER_TEMP\old-source\$p"
+          $newModule="$env:RUNNER_TEMP\new-source\$p"
+          $probe="$env:RUNNER_TEMP\new-source\$q"
+          $oldHash="0f2b1acf24fd0e0d6585e37067179bfcd7a0507868719b751a6e826d060b46d8"
+          $newHash="72f305aacf16c6b63bcce0b49f6fe1d0c190e2203e24be8522fc63577b22503c"
+          if ((Get-FileHash $oldModule -Algorithm SHA256).Hash.ToLowerInvariant() -ne $oldHash) {throw "old module differs"}
+          if ((Get-FileHash $newModule -Algorithm SHA256).Hash.ToLowerInvariant() -ne $newHash) {throw "new module differs"}
+          if ((Get-FileHash $probe -Algorithm SHA256).Hash.ToLowerInvariant() -ne "b741d57c2c1be00938fa2a0907ce9fdcf840a3ba9541d55ce43359ea53e796c7") {throw "probe differs"}
+          python -I -B -c "import ast,sys,pathlib; ast.parse(pathlib.Path(sys.argv[1]).read_bytes()); print('exact driver AST OK')" $probe
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -I -B $probe --original-source $oldModule --original-sha256 $oldHash --corrected-source $newModule --corrected-sha256 $newHash --diagnostic-evidence $diag --diagnostic-evidence-sha256 $diagHash --artifact $oldArchive --artifact-sha256 $zipHash --output "$env:RUNNER_TEMP\safe-ctime.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bound-native-ctime-regression-safe
+          path: ${{ runner.temp }}/safe-ctime.json
+          if-no-files-found: warn
