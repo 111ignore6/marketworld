@@ -1,13 +1,13 @@
 {
-  "schema": "pr63-integrated-one-known-engineering-market-v1",
-  "scope": "one actual Windows native accelerated V2 20/100 120 history+720 market updates+180 participant decisions, nonranked; no reroll or second full run",
-  "host_source_commit": "0a5bc93045898eb2b7a54b14d4dcfaac6d046bd7",
-  "source_attestation": "e7b408257c206bc85a91c5b254582a4c28d3a3cdac6fe332cbe546101a351b55",
+  "schema": "pr63-integrated-repaired-known-engineering-market-v1",
+  "scope": "one separately approved repaired Windows accelerated V2 20/100 120 history+720 updates+180 decisions, same public engineering plan and exact original economic policy; nonranked, no extra independent sample, no reroll",
+  "host_source_commit": "c7f3d39bb7e50338bf1788b8ac89c35eaf940196",
+  "source_attestation": "74aa8c64f0c41efe882561b2aeed53bf917efaf7782de11df6aff8d31d68b394",
   "plan_commitment": "cd36a1d10e815a7e63af407e44734772e2b7953f23305890f9ce92f74c95d896",
   "transport_commitment": "493bbaa7c3e753578e154bb4e1daa4912e6f6474169ccfba7774f0c83aa20e80",
   "known_fixture_sha256": "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5",
   "exact_source_sha256": {
-    "paced_http_full_runtime.py": "3af13b65fa2507e66c4ca8af7a3b27d82d7efc3c3f4caa9de473bb2e91a3368e",
+    "paced_http_full_runtime.py": "fdb5bcc947213ac5c8fea54333bad9b3df391d85835a9ad4bcfa80011b5fe521",
     "paced_http_full_plan.py": "1da23265c8672d597535adc6fbe8537ed5f888a1d8a2dcb2500125993d07e801",
     "paced_http_full_research.py": "055f5e9483252c61a36fa6540f9ff79e0491f2559555ec32fddf9ecdbc514232",
     "paced_http_product.py": "58d25dfd05ce64ffa9fe59a3cbd2f4e7fbeb262eb77dbf14007a058bc99d6afb",
@@ -21,9 +21,9 @@
     "paced_response_completion.py": "d30ac15a4da321422cf3bf8eaabdc6d289979e364504f6f6df3b03c95cf68f32",
     "../runs/experiment.py": "77ae8d4d72a6b3e3d0ff3ae010f9ca33e5d679df3086ee01910f7fd9d12000d4"
   },
-  "solver_id": "reference-value-b-transport-only-pr63",
-  "solver_source_commit": "11c7cd05834bec04c06aaee17383b307bcca5b97",
-  "solver_sha256": "c9ae46eca95683ea97f18a7b7fde6e871eca7f5dbb501879cb537aba588e8ea2",
+  "solver_id": "reference-value-b-transport-repair-v1",
+  "solver_source_commit": "d5d47ab77c88c80a8e0074c22cbbd724e2b03e1c",
+  "solver_sha256": "a20327a4617c5751271e4937e81b5394b2d06e97c8542b4823d41d5e36de2bfd",
   "original_solver_sha256": "898ad4159f7867dabc37e3f70dd98aa485622b8bbb2c14fbb0b4c7d876a4e57e",
   "invocation": {
     "argv": [
@@ -43,7 +43,7 @@
       "TMP"
     ]
   },
-  "runner_sha256": "b4cf2098147f9734ca7f3ba2d8664f708cac2f4776af9b79dadaf0b302d99c4a",
+  "runner_sha256": "29f5d6070b36ca2a704ffed43bec0d1f7962ded157726f5f9ed59349d9b940e8",
   "independent_verifier_sha256": "799185a3a894ef51cec65826560f4e4b0e6ccf0919941cf6bc2bad182d8c93d7",
   "private_replay_sha256": "195011a8eb3c25adfc05f40113c384ec84e4efd906e822b746336389d99edfd1",
   "operator_args": [
@@ -56,8 +56,21 @@
     "--aggregate-top-depth",
     "--private-fill-paging-v1",
     "--terminal-receipt-v2",
+    "--terminal-failure-retention-v1",
     "--expected-plan-sha",
     "cd36a1d10e815a7e63af407e44734772e2b7953f23305890f9ce92f74c95d896"
   ],
-  "conditions": "Raw exact Git archive of host PR63 (no CRLF checkout transformation), native exact installed source verified before host, actual contract verified before participant, independently replay all actual private accounts/orders/pages/depth/anchors/terminal/fees and preserve fail; no public raw traces/DB/token."
+  "conditions": "Raw exact archive (core.autocrlf=false core.eol=lf), verify all 13 installed source SHAs and actual contract before ready. Same engine, plan, seed, mechanism, decision cadence/2s deadline and terminal ACK5s, independent verifier and replay unchanged. Source change only optional private evidence retention; B strategy/action_id byte identical, transport only persistent/backoff bounded exact retries. Preserve RED and original evidence. No public DB/raw trace/token; stable safe counts and hashes, no fabricated ACK or decision. Root must authorize separate launch; no reroll or formal rank.",
+  "host_source_tree": "5f192156e83dc6740f125eda5bb0aec81bbff317",
+  "previous_transport_solver_sha256": "c9ae46eca95683ea97f18a7b7fde6e871eca7f5dbb501879cb537aba588e8ea2",
+  "original_failed_precommit_sha256": "e6c8527e98782230eb5e7ea331d0486a15f9bb57fd1f72da1af685b203ef363d",
+  "original_failed_native_run": 52335644712,
+  "original_failed_native_artifact_sha256": "65d92a3a529e850574475febd3a6daa2fdce0f1f793f1acbfb953a0928436962",
+  "no_market_native_proofs": {
+    "tcp_churn_run": 52337142916,
+    "terminal_retention_run": 52337871476,
+    "terminal_retention_artifact_sha256": "e43b1c076bd19a3068a3a5c00555e509c54f4bab2b472202226975ee04d50c09",
+    "client_transport_run": 52339066394,
+    "client_transport_artifact_sha256": "923dab260662657a48af4c4b756258d74d436b3edb32f84a2253d113446bce7e"
+  }
 }
