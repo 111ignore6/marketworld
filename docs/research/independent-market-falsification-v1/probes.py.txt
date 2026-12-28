@@ -1,0 +1,48 @@
+# Run against exact extracted guarded package with PYTHONPATH=<runtime/packages> python -B probes.py
+from marketworld.market.exchange import Exchange,use_compact_backends
+from marketworld.market.models import Order,Side
+from marketworld.market.instruments import InstrumentSpec
+from marketworld.scenarios.background_market import BackgroundTrader,execute_background_window
+from marketworld.runs.experiment import ExperimentConfig
+from marketworld.participants.service import RunManager
+from marketworld.scenarios.network_world import generate_network_world
+from marketworld.scenarios.economic_world import WorldConfig
+from statistics import mean
+for compact in (False,True):
+ use_compact_backends(compact)
+ for split in (False,True):
+  x=Exchange('F',5); x.register_participant('A',200000,{}); x.register_participant('B',0,{'F':100})
+  for i in range(100 if split else 1): x.submit_order(Order(f's{i}','B','F',Side.SELL,1000,1 if split else 100,0))
+  trades=x.submit_order(Order('b','A','F',Side.BUY,1000,100,1))
+  print(compact,split,len(trades),sum(t.quantity for t in trades),x.fee_revenue_minor,x.account('A').cash_minor,x.account('B').cash_minor,x.account('A').reserved_cash_minor,x.account('A').positions)
+use_compact_backends(True)
+for price in (1972,5267):
+ for split in (False,True):
+  x=Exchange('F',5); x.register_participant('A',100000000); x.register_participant('B',100000000,{'F':16})
+  x.submit_order(Order('s','B','F',Side.SELL,price,16,0)); t=[]
+  for i in range(16 if split else 1): t.extend(x.submit_order(Order(f'b{i}','A','F',Side.BUY,price,1 if split else 16,1)))
+  print(price,split,len(t),sum(z.quantity*z.price_ticks for z in t),x.fee_revenue_minor,100000000-x.account('A').cash_minor-16*price)
+spec=InstrumentSpec('F','F',initial_price_ticks=5000)
+for seq in [('m1','m2'),('m2','m1')]:
+ mgr=RunManager(); run=mgr.create_run(ExperimentConfig('r',61,(spec,),14,5))
+ roster=tuple(BackgroundTrader(p,'F','maker',500,100000000,10000) for p in seq)
+ principals={t.participant_id:mgr.authenticate('r',mgr.register_participant('r',t.participant_id,t.initial_cash_minor,{'F':t.initial_quantity})) for t in roster}
+ buyer=mgr.authenticate('r',mgr.register_participant('r','buyer',100000000,{})); mgr.start_run('r'); price=[]
+ for w in range(1,14):
+  mgr.advance_run('r',w)
+  bg=execute_background_window(mgr,'r',roster,principals,{'F':5000},61,w,maker_policy='inventory-v1',maker_quote_anchor_policy='reference-on-untraded-v1',willingness_policy='bounded-willingness-v1')
+  ask=run.snapshot('F').best_ask
+  result=mgr.submit_order(buyer,f'ba{w}',f'b{w}','F',Side.BUY,ask[0],1)
+  assert result.accepted and len(result.trades)==1
+  price.append(run.snapshot('F').last_price_ticks)
+ print(seq,[(p,10000-run.account(p).positions['F']) for p in ('m1','m2')],price)
+for scen in ('normal','supply_crisis','transition'):
+ print('SCENARIO',scen)
+ for seed in [61,191,613,1879,5101,15121]:
+  w=generate_network_world(WorldConfig(seed,scen,windows_per_day=24)); d0=w.truth[120]; d1=w.truth[-1]
+  r0=dict(w.trading[0].reference_ticks); r1=dict(w.trading[-1].reference_ticks)
+  ret=[r1[s]/v-1 for s,v in r0.items()]; flows=[f for d in w.truth[120:] for f in d.flows]
+  e0=sum(f.opening.equity_minor for f in d0.flows); e1=sum(f.closing.equity_minor for f in d1.flows)
+  fixed=sum(f.opening.fixed_assets_minor for f in d0.flows); inv0=sum(f.opening.inventory_minor for f in d0.flows); inv1=sum(f.closing.inventory_minor for f in d1.flows)
+  inc=sum(f.net_income_minor for f in flows); loss=sum(f.net_income_minor<0 for f in flows); zeros=sum(f.output_produced_units==0 for f in flows)
+  print(seed,'ref pct',round(mean(ret)*100,3),'pos',sum(x>0 for x in ret),'equity pct',round((e1/e0-1)*100,3),'income',inc,'fixed share',round(fixed/e0,3),'inv.delta',inv1-inv0,'wallet.delta',d1.closing_external_cash_minor-d0.opening_external_cash_minor,'loss firmdays',loss,'zero production',zeros)
