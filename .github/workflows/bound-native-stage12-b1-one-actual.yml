@@ -1,0 +1,141 @@
+# INERT: one actual known-engineering session; no upload as .github workflow until root approves.
+name: Bound native Stage12 B1 - one actual accelerated engineering session
+on:
+  push:
+    branches: [evidence/bound-native-stage12-b1-one-actual-v1]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  one-actual:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Download exact approved StageA artifact and verify raw ZIP before extraction
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1"
+          if (Test-Path $root) {throw "expected fresh root"}
+          New-Item -ItemType Directory $root | Out-Null
+          $retained="$root\retained.zip"
+          curl.exe --fail --silent --show-error --location --header "Authorization: Bearer $env:GH_TOKEN" --header "Accept: application/vnd.github+json" --output $retained "https://api.github.com/repos/111ignore6/marketworld/actions/artifacts/18076524963/zip"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if ((Get-FileHash $retained -Algorithm SHA256).Hash.ToLowerInvariant() -ne "28283a2cf8e4794644bbd335c1b908c98da4d6b7dd7cf714bfe465ad57e8f41d") {throw "retained bundle raw ZIP differs"}
+          python -I -B -c "import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None and len(z.namelist())==38" $retained
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive $retained "$root\bundle"
+          if ((Get-FileHash "$root\bundle\source.zip" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "96677b94e04344f3d5f2efdd52ebedcc40982944d6b60e0d0662c802275cfee7") {throw "source raw archive differs"}
+          if ((Get-FileHash "$root\bundle\host\marketworld-0.1.0-py3-none-any.whl" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "53fd6bbc579abb29ac7f3076673f3340d803b6287d0feb088511a09ef1af3e62") {throw "host wheel differs"}
+          if ((Get-FileHash "$root\bundle\expected-artifacts.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "1f4bf2f338afb3e889e55957656f3561e10e156ec36d9fbb2abf080f78e22a34") {throw "expected artifact identity differs"}
+      - name: Reinstall exact retained bundle, verify all source and binary bytes
+        shell: pwsh
+        run: |
+          $p="docs/research/bound-native-qualification-v1"
+          $c="e4bdcaf6161d8e45255c2720f45f3274ec00bf9f";$t="a8b12ec57703717fc848050084c0ff78f18d5517"
+          if ((git rev-parse "$c^{tree}") -ne $t) {throw "harness tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-bootstrap.zip" $c $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-bootstrap.zip" "$env:RUNNER_TEMP\bound-bootstrap"
+          $h="$env:RUNNER_TEMP\bound-bootstrap\$p"
+          if ((Get-FileHash "$h\reinstall_native.ps1" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "4c0a3a0e78a8f3266b2ed63acb8cd8e076c91fb21f6950560759318d3758ca55") {throw "bootstrap bytes differ"}
+          $tokens=$null;$parseErrors=$null
+          $null=[System.Management.Automation.Language.Parser]::ParseFile("$h\reinstall_native.ps1",[ref]$tokens,[ref]$parseErrors)
+          if ($parseErrors.Count -ne 0) {throw "reinstall script parser failed"}
+          & "$h\reinstall_native.ps1" -HarnessCommit $c -HarnessTree $t -HarnessMapSha "5da4679d2d8bcff8b9630fcfe4bf533d1577a931a3dfb984d32294811f6677f0" -ApprovedBundleManifestSha "f3621d58d392dd39ed14d160e4dc5aa6a8050ed27ca76abe9ffb5b6a00e410f0" -ApprovedSourceLockSha "2f043d87fb23cd1c96840be30f6b6e3811b4d92b29b88d9b570e89266d949eaa"
+      - name: Exact external raw inputs and deterministic private regeneration
+        shell: pwsh
+        run: |
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1";$runtime="$root\runtime\Scripts\python.exe"
+          $h="$root\harness\docs\research\bound-native-qualification-v1"
+          $preCommit="9c610d0bbfdac94b46cde36c79d2394ed0b3aed0"
+          $preDir="docs/research/bound-native-stage12-b1-precommit-v1"
+          $sdkCommit="6257d9c2da6f736d30f68efd69b636af655830df"
+          $sdkPath="docs/research/bound-admission-participant-sdk-terminal-ready-v1/bound_admission_sdk.py.txt"
+          $verifyCommit="b86acdb481017aa20e229afecad399408eff7102"
+          $verifyPath="tools/bound_external_verifier/verify_bound_external.py"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\precommit.zip" $preCommit $preDir
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\sdk.zip" $sdkCommit $sdkPath
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\verifier.zip" $verifyCommit $verifyPath
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$root\precommit.zip" "$root\precommit"
+          Expand-Archive "$root\sdk.zip" "$root\sdk"
+          Expand-Archive "$root\verifier.zip" "$root\verifier"
+          $pre="$root\precommit\$preDir\external-precommit.json"
+          $vp="$root\precommit\$preDir\external-verifier-precommit.json"
+          $launcher="$root\precommit\$preDir\run_external_v2.py"
+          $preflight="$root\precommit\$preDir\verify_external_preflight.py"
+          $sdk="$root\sdk\$sdkPath";$verifier="$root\verifier\$verifyPath"
+          if ((Get-FileHash $pre -Algorithm SHA256).Hash.ToLowerInvariant() -ne "409b71272a0776f1845a43963176d450086816d7dcac06f4630aa6a570e88439") {throw "external precommit differs"}
+          if ((Get-FileHash $vp -Algorithm SHA256).Hash.ToLowerInvariant() -ne "75269681411a6c865a62c6bec432097d15911538ceb1fc52cfe613ac6ea5c338") {throw "verifier precommit differs"}
+          if ((Get-FileHash $launcher -Algorithm SHA256).Hash.ToLowerInvariant() -ne "ff5efce48355ba7faf21346e8da856e88fb7ac31dc4dbe381dbf3a60b132a389") {throw "launcher differs"}
+          if ((Get-FileHash $preflight -Algorithm SHA256).Hash.ToLowerInvariant() -ne "68a4fe7c54040a0075eb721287a3fe9a4efc7ac65098d68809afea377ee4f1e6") {throw "preflight differs"}
+          if ((Get-FileHash $sdk -Algorithm SHA256).Hash.ToLowerInvariant() -ne "58bf7c2510bd2fe0c70a782708ffa66b29a59e11f288916830b261e2737a73b5") {throw "SDK differs"}
+          if ((Get-FileHash $verifier -Algorithm SHA256).Hash.ToLowerInvariant() -ne "57c3f7f0a9e121b1051e6edd804bccbe7e17b675fb792d1b0d2696454ac0136c") {throw "verifier differs"}
+          python -I -B -c "from pathlib import Path;import zipfile,sys,hashlib; z=zipfile.ZipFile(Path(sys.argv[1])); b=z.read('src/marketworld/scenarios/fixtures/exam_stimulus_known_demo.json'); assert hashlib.sha256(b).hexdigest()=='2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5'; Path(sys.argv[2]).write_bytes(b)" "$root\bundle\source.zip" "$root\known-public-stimulus.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          & $runtime -I -B "$h\derive_private_inputs_v1.py" "$root\bundle" "$root\operator-private" "$root\safe-private-commitments.json" --source-lock-sha "2f043d87fb23cd1c96840be30f6b6e3811b4d92b29b88d9b570e89266d949eaa" --stimulus "$root\known-public-stimulus.json" --stimulus-sha "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5" --seed 314159265
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if ((Get-FileHash "$root\safe-private-commitments.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "c698f5a0c165ce319f0b0618aa93ed41554954d322a8d2809c780e7fa2f478be") {throw "private deterministic regeneration differs"}
+          python -m venv --copies --without-pip "$root\participant-runtime"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          @{pre=$pre;vp=$vp;sdk=$sdk;verifier=$verifier;launcher=$launcher;preflight=$preflight} | ConvertTo-Json | Set-Content -Encoding utf8 "$root\local-external-paths.json"
+      - name: Independent exact verifier CLI and precommit preflight, no market
+        shell: pwsh
+        run: |
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1";$runtime="$root\runtime\Scripts\python.exe"
+          $paths=Get-Content "$root\local-external-paths.json" -Raw | ConvertFrom-Json
+          & $runtime -I -B $paths.preflight "$root\bundle" "$root\operator-private" "$root\safe-private-commitments.json" $paths.pre $paths.sdk $paths.verifier $paths.vp $paths.launcher "$root\safe-external-preflight.json" --expected-precommit-sha "409b71272a0776f1845a43963176d450086816d7dcac06f4630aa6a570e88439"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: One actual integrated operator and external participant session
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$false
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1";$runtime="$root\runtime\Scripts\python.exe"
+          $paths=Get-Content "$root\local-external-paths.json" -Raw | ConvertFrom-Json
+          if (!(Test-Path "$root\safe-external-preflight.json")) {throw "preflight absent"}
+          & $runtime -I -B $paths.launcher "$root\bundle" "$root\operator-private" "$root\safe-private-commitments.json" $paths.pre $paths.sdk $paths.verifier $paths.vp "$root\participant-runtime\Scripts\python.exe" "$root\actual" --expected-precommit-sha "409b71272a0776f1845a43963176d450086816d7dcac06f4630aa6a570e88439"
+          $actualExit=$LASTEXITCODE
+          @{host_process_exit_code=$actualExit;external_precommit_sha256="409b71272a0776f1845a43963176d450086816d7dcac06f4630aa6a570e88439"} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-host-process-exit.json"
+          if ($actualExit -ne 0) {exit $actualExit}
+      - name: Independent externally committed actual trace and replay verifier
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$false
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1";$runtime="$root\runtime\Scripts\python.exe"
+          $paths=Get-Content "$root\local-external-paths.json" -Raw | ConvertFrom-Json
+          $hostWheel=(Get-ChildItem "$root\bundle\host\*.whl").FullName
+          $status=Get-Content "$root\actual\safe-status.json" -Raw | ConvertFrom-Json
+          $proc=Get-Content "$root\safe-host-process-exit.json" -Raw | ConvertFrom-Json
+          if ($status.status -ne "host-client-complete-independent-verifier-pending" -or $status.sdk_exit_code -ne 0 -or $status.host_exit_code -ne 0 -or $proc.host_process_exit_code -ne 0) {throw "host/client incomplete"}
+          if ($proc.external_precommit_sha256 -ne "409b71272a0776f1845a43963176d450086816d7dcac06f4630aa6a570e88439") {throw "host process identity differs"}
+          & $runtime -I -B $paths.verifier --operator-root "$root\actual\market" --client-trace "$root\actual\private-sdk-trace.jsonl" --client-exit-code $status.sdk_exit_code --host-exit-code $proc.host_process_exit_code --sdk-file "$root\actual\entrant\bound_admission_sdk.py" --precommit $paths.vp --expected-precommit-sha256 "75269681411a6c865a62c6bec432097d15911538ceb1fc52cfe613ac6ea5c338" --source-zip "$root\bundle\source.zip" --host-wheel $hostWheel --wheelhouse "$root\bundle\wheelhouse" --runtime-hash-lock "$root\bundle\runtime-win-cp312-hashes.txt" --output "$root\safe-independent-verifier-result.json"
+          $verifyExit=$LASTEXITCODE
+          @{verifier_process_exit_code=$verifyExit;external_verifier_precommit_sha256="75269681411a6c865a62c6bec432097d15911538ceb1fc52cfe613ac6ea5c338"} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-verifier-process-exit.json"
+          if ($verifyExit -ne 0) {exit $verifyExit}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bound-native-stage12-one-actual-safe
+          path: |
+            ${{ runner.temp }}/mw-bound-native-v1/actual/safe-status.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-host-process-exit.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-verifier-process-exit.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-private-commitments.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-source-admission.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-preimport.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-external-preflight.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-independent-verifier-result.json
+          if-no-files-found: warn
+# Never upload actual private DB, raw participant trace/stderr, private inputs or token.
+# Only exact external verifier success after actual SDK and host exit0 counts.
+# No blind rank, no reroll; preserve failure.
