@@ -1,0 +1,71 @@
+# INERT Stage B template only; do not move to .github/workflows before
+# actual independently reviewed Stage A freeze and explicit separate root approval.
+name: Public-known native H/H0 one pair execution
+on:
+  push:
+    branches: [evidence/public-known-native-stage-b-approved-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: public-known-H-H0-one-pair-externally-authorized
+  cancel-in-progress: false
+jobs:
+  stage-b:
+    runs-on: windows-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Exact independent external freeze and owner activation (no rerun)
+        shell: pwsh
+        env:
+          HARNESS_COMMIT: "6f9b9641207cb543e5f12ef4c88cec7a3af5e9da"
+          HARNESS_TREE: "f8bca3ecff210aade9a81a52726048eb4242b9fd"
+          FROZEN_ID: "18087004511"
+          FROZEN_SHA: "53518fd95ded8e3cfc87880e7d4c61c5a5fbe0c720839024c21102a219f73ccb"
+          MANIFEST_SHA: "ae9de9529bcc8630f0f35de807700441a667aa5d64b2e093a123acf5fc78f82b"
+          PRECOMMIT_SHA: "ef88aea6b1be390b1c013ff3d3882e76643ef29d1f194834a39bb62c17dbc727"
+          ACTIVATION_SHA: "2961b5e5f68a59becb362de49114c811ee0ee32ea9f13c45233eacb4735e3a93"
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "No rerun"}
+          if ((git rev-parse "$env:HARNESS_COMMIT^{tree}") -ne $env:HARNESS_TREE) {throw "exact harness tree differs"}
+          $h="$env:RUNNER_TEMP\known-native-harness"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\known-native-harness.zip" $env:HARNESS_COMMIT tools/public_known_hold_pair_native
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\known-native-harness.zip" $h
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          $frozen="$env:RUNNER_TEMP\exact-frozen-source-plan.zip"
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:FROZEN_ID/zip" -OutFile $frozen
+          Remove-Item Env:GH_READ_TOKEN
+          if ((Get-FileHash $frozen -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:FROZEN_SHA) {throw "actual frozen bundle raw SHA differs"}
+          $activationPath="docs/research/public-known-native-stage-b-activation.json"
+          $actZip="$env:RUNNER_TEMP\exact-owner-activation.zip"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$actZip" HEAD $activationPath
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $actRoot="$env:RUNNER_TEMP\exact-owner-activation"
+          Expand-Archive $actZip $actRoot
+          $activation="$actRoot\$activationPath"
+          if ((Get-FileHash $activation -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:ACTIVATION_SHA) {throw "separate exact external owner activation differs"}
+          & "$h\tools\public_known_hold_pair_native\native_stage_b.ps1" -FrozenBundleZip $frozen -ExpectedFrozenBundleZipSha $env:FROZEN_SHA -ExpectedBundleManifestSha $env:MANIFEST_SHA -ExpectedExternalPrecommitSha $env:PRECOMMIT_SHA -ActivationEnvelope "$activation" -ExpectedActivationSha $env:ACTIVATION_SHA -OutputRoot "$env:RUNNER_TEMP\known-native-actual"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: public-known-H-H0-native-one-pair-safe-only
+          path: |
+            ${{ runner.temp }}/known-native-actual/safe/safe-native-pair-status.json
+            ${{ runner.temp }}/known-native-actual/safe/safe-independent-causal-result.json
+            ${{ runner.temp }}/known-native-actual/safe/safe-prelaunch-nominal-record.json
+            ${{ runner.temp }}/known-native-actual/safe/safe-stage-b-failure.json
+            ${{ runner.temp }}/known-native-actual/safe-preimport.json
+          if-no-files-found: warn
+# NOTE no raw market DBs, traces, credentials, or private retention root upload.
+# Root may separately approve a safe owner-scoped synthetic forensic artifact.
