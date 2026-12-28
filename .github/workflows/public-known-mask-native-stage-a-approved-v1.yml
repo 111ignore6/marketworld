@@ -1,0 +1,90 @@
+# INERT template, outside .github/workflows. Root activates only after review.
+name: Public-known H-mask native Stage A nonexchange freeze
+on:
+  push:
+    branches: [evidence/public-known-mask-native-stage-a-approved-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: public-known-H-mask-native-stage-a-one-freeze
+  cancel-in-progress: false
+jobs:
+  no-market-stage-a:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Exact source and external owner no-market approval
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "No rerun"}
+          $hc="600ccb86ec854205fc61bed70669e38be3450c17";$ht="fe21fd8cb2909e8057cabbc54a8a70fde1dc230d"
+          $bc="6f9b9641207cb543e5f12ef4c88cec7a3af5e9da";$bt="f8bca3ecff210aade9a81a52726048eb4242b9fd"
+          $bv="d8efc22f025a0b284e99881e8191161573e13c37";$bvt="92233c8917eef34dcb7fc60ca4ddcf85e354aeb5"
+          $vc="261d1f2fb9ed26157495c6f7c113f6591c5f33e8";$vt="941ae8264c89b6fe7d5bae3434858a8b6b7f92ed"
+          $oc="2c3abb8aee46d7b3b2122abca17ad810bfd5c34f";$ot="1d2b2a4b3ef7d1e86826ee1315618e45b11a04c9"
+          $ds="0c31ca0f94a608d508212335c2227ff1787f916cf038588095d93041f1a974a9";$ps="0d3c4f80824d2cf86faf2fabf9f13270c98957f3eb5d5ceaae58abd053328d0a"
+          $approvalSha="792d269e46380d6020d14634643fff280fdec54c5556d2414588cb021df5e835"
+          foreach ($pair in @(@($hc,$ht),@($bc,$bt),@($bv,$bvt),@($vc,$vt),@($oc,$ot))) {
+            if ((git rev-parse "$($pair[0])^{tree}") -ne $pair[1]) {throw "exact external source tree differs"}
+          }
+          function Archive([string]$commit,[string]$label,[string[]]$paths) {
+            $out="$env:RUNNER_TEMP\$label"
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$out.zip" $commit @paths
+            if ($LASTEXITCODE -ne 0) {throw "exact git archive failed"}
+            Expand-Archive "$out.zip" $out
+            return $out
+          }
+          $hpath="tools/public_known_maker_center_native"
+          $h=Archive $hc "mask-native-harness" @("$hpath/native_mask_driver.py","$hpath/native_stage_a.ps1","$hpath/native_stage_b.ps1")
+          $driver="$h\$hpath\native_mask_driver.py";$script="$h\$hpath\native_stage_a.ps1"
+          if ((Get-FileHash $driver -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ds -or (Get-FileHash $script -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ps) {throw "reviewed driver/PS raw hash differs"}
+          $bp="tools/public_known_hold_pair_native/native_driver.py"
+          $base=Archive $bc "mask-prior-helper" @($bp)
+          $bvp="tools/public_known_hold_pair_independent"
+          $basev=Archive $bv "mask-base-verifier" @("$bvp/public_known_hold_pair_metrics_v1.py","$bvp/verify_public_known_hold_pair_v1.py")
+          $vp="tools/public_known_maker_center_independent"
+          $v=Archive $vc "mask-new-verifier" @("$vp/public_known_maker_center_metrics_v1.py","$vp/verify_public_known_maker_center_ablation_v1.py")
+          $verifierDir="$env:RUNNER_TEMP\mask-verifier-dir";New-Item -ItemType Directory $verifierDir | Out-Null
+          Copy-Item "$basev\$bvp\*.py","$v\$vp\*.py" $verifierDir
+          $op="docs/research/public-known-native-stage-b-independent-readback-v1/original-safe-artifact.zip.b64"
+          $old=Archive $oc "mask-archived-safe" @($op);$oldZip="$env:RUNNER_TEMP\archived-original-safe.zip"
+          [IO.File]::WriteAllBytes($oldZip,[Convert]::FromBase64String([IO.File]::ReadAllText("$old\$op")))
+          if ((Get-FileHash $oldZip -Algorithm SHA256).Hash.ToLowerInvariant() -ne "dcd5d09508a0921e0f0bb4da1c339ae977846fe69f30becd91a2ee992902e093") {throw "old safe archive differs"}
+          $approvalPath="docs/research/public-known-mask-native-stage-a-approval.json"
+          $ar=Archive HEAD "mask-stage-a-owner-approval" @($approvalPath);$approval="$ar\$approvalPath"
+          if ((Get-FileHash $approval -Algorithm SHA256).Hash.ToLowerInvariant() -ne $approvalSha) {throw "separate exact owner no-market approval differs"}
+          $prior="$env:RUNNER_TEMP\exact-prior-runtime.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18076524963/zip" -OutFile $prior
+          Remove-Item Env:GH_READ_TOKEN
+          & $script -PriorRuntimeZip $prior -ExternalNativeDriver $driver -ExpectedNativeDriverSha $ds -PriorHelper "$base\$bp" -ExternalStageBScript "$h\$hpath\native_stage_b.ps1" -ExternalVerifierDir $verifierDir -ArchivedSafeZip $oldZip -StageAApproval $approval -ExpectedStageAApprovalSha $approvalSha -OutputRoot "$env:RUNNER_TEMP\mask-native-freeze"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: public-known-H-mask-native-frozen-no-market
+          path: ${{ runner.temp }}/mask-native-freeze/bundle/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: public-known-H-mask-native-freeze-red-safe
+          path: |
+            ${{ runner.temp }}/mask-native-freeze/bundle/safe-dependency-closure.json
+            ${{ runner.temp }}/mask-native-freeze/bundle/expected-artifacts.json
+            ${{ runner.temp }}/mask-native-freeze/bundle/safe-preimport.json
+            ${{ runner.temp }}/mask-native-freeze/bundle/frozen-plan/safe-freeze-summary.json
+          if-no-files-found: warn
+# No StageB, no market, no seed draw, no DB and no automatic approval.
