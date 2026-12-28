@@ -1,0 +1,285 @@
+{
+  "schema": "director-first-user-correction-followup-v1",
+  "source": "2f8a261cb507e2b6414170fe8bff6b4038fbcb6d",
+  "first_use_failure_preserved": "fea02e9b8a50fe97bc24db83c68a1e3417ab7699",
+  "known_public_seed": 42,
+  "scope": "Separate already-launched public-known-seed engineering followup using only exact README-listed correction fields; no extra headline, no source viewed until all decisions/observations finished.",
+  "admissions": [
+    {
+      "event_id": "director-private-correct",
+      "expected_tick": 3,
+      "expected_revision": 473,
+      "release_tick": 5,
+      "audience": "entrant:entrant",
+      "corrects_event_id": "director-private-fixture",
+      "status": 201
+    },
+    {
+      "event_id": "director-public-correct",
+      "expected_tick": 5,
+      "expected_revision": 874,
+      "release_tick": 7,
+      "audience": "public",
+      "corrects_event_id": "director-public-fixture",
+      "status": 201
+    }
+  ],
+  "scoped_actual_responses": [
+    {
+      "entrant": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-private-fixture",
+            "headline": "Unconfirmed supplier note: materials bottleneck may worsen.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -2000,
+            "unverified": true
+          }
+        ],
+        "revision": 473,
+        "status": 200,
+        "tick": 3
+      },
+      "public": {
+        "director_news": [],
+        "revision": 473,
+        "status": 200,
+        "tick": 3
+      }
+    },
+    {
+      "entrant": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-private-fixture",
+            "headline": "Unconfirmed supplier note: materials bottleneck may worsen.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -2000,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 671,
+        "status": 200,
+        "tick": 4
+      },
+      "public": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 671,
+        "status": 200,
+        "tick": 4
+      }
+    },
+    {
+      "entrant": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-private-fixture",
+            "headline": "Unconfirmed supplier note: materials bottleneck may worsen.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -2000,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": "director-private-fixture",
+            "event_id": "director-private-correct",
+            "headline": "Retract unverified claim director-private-fixture.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "revision": 874,
+        "status": 200,
+        "tick": 5
+      },
+      "public": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 874,
+        "status": 200,
+        "tick": 5
+      }
+    },
+    {
+      "entrant": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-private-fixture",
+            "headline": "Unconfirmed supplier note: materials bottleneck may worsen.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -2000,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": "director-private-fixture",
+            "event_id": "director-private-correct",
+            "headline": "Retract unverified claim director-private-fixture.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "revision": 1076,
+        "status": 200,
+        "tick": 6
+      },
+      "public": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 1076,
+        "status": 200,
+        "tick": 6
+      }
+    },
+    {
+      "entrant": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-private-fixture",
+            "headline": "Unconfirmed supplier note: materials bottleneck may worsen.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -2000,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": "director-private-fixture",
+            "event_id": "director-private-correct",
+            "headline": "Retract unverified claim director-private-fixture.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          },
+          {
+            "corrects_event_id": "director-public-fixture",
+            "event_id": "director-public-correct",
+            "headline": "Retract unverified claim director-public-fixture.",
+            "industry": "materials",
+            "release_tick": 7,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "revision": 1278,
+        "status": 200,
+        "tick": 7
+      },
+      "public": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": "director-public-fixture",
+            "event_id": "director-public-correct",
+            "headline": "Retract unverified claim director-public-fixture.",
+            "industry": "materials",
+            "release_tick": 7,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "revision": 1278,
+        "status": 200,
+        "tick": 7
+      }
+    }
+  ],
+  "terminal": {
+    "exit": 0,
+    "timeline_rows": 1578,
+    "database_bytes": 700416,
+    "database_sha256": "841aa81f6d0e179e570fb5301a348c491e6df52aeaf7f188713b068352da6e3a",
+    "journal_head": "e7899e8f5acba5fbbf91cea9f32b6d3153ca7ae833afa420e2dfea0d3ba4086a",
+    "journal_rows": 17,
+    "entrant_actions": 0,
+    "recovered_read_only": true,
+    "partial": true,
+    "research_only": true,
+    "official_report": false
+  },
+  "post_test_diagnosis": "Exact PR38 pilot.py line165 requires correction fields set equal to keys plus corrects_event_id, rejecting extra headline. First-use generic 409 did not explain that; README lacked explicit correction JSON. Exact listed fields worked. Public/private correction content observed in proper scopes and old rumor retained.",
+  "limit": "No actual independent participant order, account/quote access, causal payoff or formal fairness; interactive tool automatically holds. Release records only event ID/tick, separate journal not integrated. No true early factual disclosure or macro integration. No rank."
+}
