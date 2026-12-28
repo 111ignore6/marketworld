@@ -1,0 +1,386 @@
+"""Disposable hosted Windows no-market native launcher/isolation proof.
+
+No real market, cohort, private seeds, bearer, operator source or user PC. This
+proof uses trusted synthetic workers only; not actual arm/custody/egress proof.
+"""
+from __future__ import annotations
+import argparse, ctypes as C, hashlib, importlib.util, json, os, pathlib, platform, secrets, shutil, subprocess, sys, tempfile, time, zipfile, stat
+HERE=pathlib.Path(__file__).absolute().parent
+spec=importlib.util.spec_from_file_location("native_probe_api",HERE/"native_windows_api.py")
+api=importlib.util.module_from_spec(spec);spec.loader.exec_module(api)
+def import_pinned(name,file):
+    spec=importlib.util.spec_from_file_location(name,HERE/file)
+    mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);return mod
+observer=import_pinned("held_argv_observer","observe_argv.py")
+jobobs=import_pinned("job_observer","job_observation.py")
+logon_native=import_pinned("native_local_logon","logon_native.py")
+PORTABLE_SHA="6dac13115fa52c590053c74535f7e7a69414dc44048f5771c7d4fab73414026a"
+PORTABLE_BYTES=50457290
+MANIFEST_SHA="69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6"
+INTERPRETER_SHA="4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a"
+ENV_KEYS={"SYSTEMROOT","WINDIR","TEMP","TMP","USERPROFILE","PATH"}
+VERSION="marketworld-native-no-market-launcher-isolation-probe-v3"
+def require(ok,msg):api.require(ok,msg)
+def save(p,value):
+    raw=api.canonical(value)+b"\n"
+    with p.open("xb") as f:f.write(raw);f.flush();os.fsync(f.fileno())
+def clean_env(work,interpreter):
+    windir=api.safe_path(os.environ["SystemRoot"],True)
+    system32=api.safe_path(windir/"System32",True)
+    env={"SYSTEMROOT":str(windir),"WINDIR":str(windir),"TEMP":str(work),"TMP":str(work),
+         "USERPROFILE":str(work),"PATH":str(interpreter.parent)+";"+str(system32)}
+    require(set(env)==ENV_KEYS and all("\0" not in v for v in env.values()),"invalid explicit environment")
+    return env
+def verified_runtime(archive,dest):
+    # Exact independently retained official portable archive bytes; manifest and
+    # subtree check, never infer full runtime from executable hash alone.
+    archive=api.safe_path(archive,False)
+    require(archive.stat().st_size==PORTABLE_BYTES and api.file_sha(archive)==PORTABLE_SHA,"portable runtime archive differs")
+    with zipfile.ZipFile(archive) as z:
+        names=z.namelist();require(len(names)==len(set(n.casefold() for n in names)),"duplicate/case-alias archive path")
+        require("package-manifest.json" in names,"exact portable manifest absent")
+        manifest_raw=z.read("package-manifest.json");require(api.sha_bytes(manifest_raw)==MANIFEST_SHA,"portable manifest bytes differ")
+        manifest=json.loads(manifest_raw);require(set(manifest)=={"schema","files"} and manifest["schema"]=="marketworld-bound-preview-package-v1"
+            and type(manifest["files"]) is dict and len(manifest["files"])==1049,"unsupported exact portable manifest")
+        expected={n[len("participant-runtime/"):]:v for n,v in manifest["files"].items() if n.startswith("participant-runtime/")}
+        require(len(expected)==35,"unexpected participant runtime manifest coverage")
+        require(z.testzip() is None,"portable archive CRC failure")
+        runtime={}
+        prefix="participant-runtime/"
+        for m in z.infolist():
+            if not m.filename.startswith(prefix) or m.is_dir():continue
+            rel=m.filename[len(prefix):];parts=pathlib.PurePosixPath(rel).parts
+            require(parts and all(x not in (".","..","") and "\\" not in x and ":" not in x for x in parts),"unsafe runtime member")
+            require(not (stat.S_ISLNK((m.external_attr>>16)&0xffff)) and not (m.external_attr&0x400),"runtime reparse member")
+            target=dest.joinpath(*parts);target.parent.mkdir(parents=True,exist_ok=True)
+            data=z.read(m);runtime[rel]=api.sha_bytes(data)
+            require(rel in expected and expected[rel]=={"bytes":len(data),"sha256":runtime[rel]},"runtime manifest member differs")
+            with target.open("xb") as f:f.write(data)
+            require(api.file_sha(api.safe_path(target,False))==runtime[rel],"runtime member readback differs")
+        require(set(runtime)==set(expected),"runtime manifest member set differs")
+        require(runtime.get("python.exe")==INTERPRETER_SHA and "python312.dll" in runtime and "python312.zip" in runtime and "python312._pth" in runtime,
+                "exact full embedded participant runtime absent")
+        return {"portable_archive_sha256":PORTABLE_SHA,"portable_manifest_sha256":MANIFEST_SHA,"runtime_file_count":len(runtime),
+                "runtime_file_map_sha256":api.sha_bytes(api.canonical(runtime)),"interpreter_sha256":INTERPRETER_SHA}
+def source_checks(args):
+    names={"native_launcher.py":args.expected_launcher_sha256,"native_windows_api.py":args.expected_native_api_sha256,"fixture_worker.py":args.expected_worker_sha256,"observe_argv.py":args.expected_observer_sha256,"job_observation.py":args.expected_job_observer_sha256,"logon_native.py":args.expected_logon_sha256}
+    for name,want in names.items():
+        require(len(want)==64 and all(c in "0123456789abcdef" for c in want),"expected source SHA invalid")
+        require(api.file_sha(api.safe_path(HERE/name,False))==want,"expected source SHA differs")
+    return names
+def assert_identity(p,expected_sid,interpreter,participant):
+    require(p["principal_sid_sha256"]==expected_sid and p["interpreter_sha256"]==INTERPRETER_SHA
+      and p["image_path_sha256"]==api.path_sha(interpreter),"native process image/SID differs")
+    if participant:require(p["token_is_elevated"] is False and p["token_integrity_rid"]==8192
+          and p["administrators_sid_present"] is False,"participant token not standard medium nonadmin")
+def wait_worker(path,p,deadline,evidence,role):
+    while time.monotonic()<deadline:
+        if path.is_file():return json.loads(path.read_bytes())
+        reject=path.parent/"worker-reject.json"
+        if reject.is_file():
+            evidence[role+"_worker_rejection"]=json.loads(reject.read_bytes())
+            raise api.FixtureInvariantError("trusted worker rejected environment")
+        require(api.exit_code(p)==259,"fixture worker exited before observation")
+        time.sleep(.05)
+    raise TimeoutError("fixture worker observation not available")
+def safe_error(e):
+    return {"exception_type":type(e).__name__,"win32_error":getattr(e,"winerror",None),
+            "errno":getattr(e,"errno",None),**({"invariant":str(e)} if isinstance(e,(api.FixtureInvariantError,observer.ObservationRejected,jobobs.JobObservationRejected)) else {})}
+def assert_native_process(handle,pid,owner,identity):
+    require(jobobs.actual_pid(handle)==pid and identity["pid"]==pid and identity["creation_filetime_100ns"]>0,"native held PID or creation time differs")
+    for key in ("principal_sid_sha256","token_integrity_rid","token_is_elevated","administrators_sid_present"):
+        expected=owner["sid_sha256"] if key=="principal_sid_sha256" else owner[key]
+        require(identity[key]==expected,"actual held token differs")
+    return jobobs.amd64(handle)
+def runtime_readback(root):
+    files={}
+    for base,dirs,names in os.walk(root,followlinks=False):
+        for d in dirs:api.safe_path(pathlib.Path(base)/d,True)
+        for name in names:
+            p=api.safe_path(pathlib.Path(base)/name,False);files[p.relative_to(root).as_posix()]=api.file_sha(p)
+    require(len(files)==35,"runtime post-exit file count differs")
+    return {"runtime_file_count":len(files),"runtime_file_map_sha256":api.sha_bytes(api.canonical(files))}
+def observe_actual(handle,expected):
+    start=time.monotonic_ns();actual,rawsha=observer.observe_argv(handle)
+    require(actual==expected,"actual native command line differs")
+    return {"observed_argv_sha256":api.sha_bytes(api.canonical(actual)),"observed_command_line_sha256":rawsha,
+            "observer_method":observer.METHOD,"observation_elapsed_ns":time.monotonic_ns()-start}
+def check_self(obs,actual):
+    require(obs["self_raw_command_line_sha256"]==actual["observed_command_line_sha256"] and obs["self_orig_argv_sha256"]==actual["observed_argv_sha256"],"worker self command line differs from native held observation")
+    require(obs["architecture"]==actual["architecture"],"worker self architecture differs from held observation")
+def snapshot(evidence,role,job,phase):
+    return jobobs.snapshot(api,job,phase,evidence["job_observations"][role])
+def close_role_handles(role,procs,desc,closed,thread_closed):
+    if role in procs:
+        pi=procs[role]
+        if role not in thread_closed:
+            api.win(api.CloseHandle(pi.hThread));thread_closed.add(role)
+        if role not in closed:
+            api.win(api.CloseHandle(pi.hProcess));closed.add(role)
+    if role in desc:
+        api.win(api.CloseHandle(desc[role]));desc.pop(role)
+def main(args):
+    out=pathlib.Path(os.path.abspath(args.output))
+    api.safe_path(out.parent,True);out.mkdir()
+    evidence={"version":VERSION,"scope":"disposable hosted Windows native synthetic fixture only; no market/DB/real seed/actual arm/HTTP/egress/cross-live-arm claim",
+      "status":"failed","phase":"initial","host_process":None,"client_process":None,"host_descendant":None,"client_descendant":None,
+      "actual_host_exit_code":None,"actual_client_exit_code":None,"host_job_active_processes":None,"client_job_active_processes":None,
+      "temporary_account_created":False,"temporary_workspace_created":False,"temporary_account_removed":False,"temporary_workspace_removed":False,"job_observations":{"host":[],"client":[]}}
+    created=False;name=None;password=None;dummy_handle=None;token=None;root=None;procs={};jobs={};desc={};closed=set();thread_closed=set();expected_pids={};error=False
+    try:
+        require(os.name=="nt" and platform.system()=="Windows","Windows host required")
+        require(platform.machine().lower() in ("amd64","x86_64") and sys.version_info[:3]==(3,12,10) and sys.implementation.name=="cpython",
+                "exact CPython 3.12.10 Windows x64 supervisor required")
+        require(api.file_sha(api.safe_path(sys.executable,False))==INTERPRETER_SHA,"supervisor executable differs from exact portable interpreter")
+        evidence["source_sha256"]=source_checks(args);evidence["supervisor_architecture"]=jobobs.amd64(api.GetCurrentProcess());evidence["phase"]="source-verified"
+        owner=api.process_token_info(api.GetCurrentProcess())
+        require(owner["token_is_elevated"] is True and owner["token_integrity_rid"]>=12288 and owner["administrators_sid_present"],"elevated disposable hosted operator required")
+        owner_sid=owner["sid"];evidence["operator_sid_sha256"]=owner["sid_sha256"]
+        # New temporary local standard account only; no modification to any
+        # existing person/account. Credential in memory, never command line/log.
+        name="mwprobe_"+secrets.token_hex(5);password=logon_native.password_buffer()
+        evidence["phase"]="temporary-user-creation"
+        api.new_user(name,password);created=True;evidence["temporary_account_created"]=True;token=api.login(name,password)
+        # This independent LogonUser token is the expected SID/integrity evidence.
+        # The same mutable password is held only until the explicit client creation, then scrubbed.
+        entrant=api.token_info(token);sid=entrant["sid"]
+        require(sid!=owner_sid and not entrant["token_is_elevated"] and entrant["token_integrity_rid"]==8192
+                and not entrant["administrators_sid_present"],"temporary account token not distinct standard user")
+        evidence["participant_sid_sha256"]=entrant["sid_sha256"]
+        root=pathlib.Path(tempfile.mkdtemp(prefix="mw-native-fixture-",dir=api.safe_path(args.fixture_parent,True)))
+        api.safe_path(root,True);evidence["temporary_workspace_created"]=True;evidence["phase"]="protected-fixture"
+        api.protect(root,owner_sid,f"(A;;GX;;;{sid})")
+        for name_ in ("operator","participant","sibling","prior","runtime"):
+            (root/name_).mkdir()
+        for name_ in ("operator","sibling","prior"):api.protect(root/name_,owner_sid)
+        api.protect(root/"participant",owner_sid,f"(A;OICI;GRGX;;;{sid})")
+        api.protect(root/"runtime",owner_sid,f"(A;OICI;GRGX;;;{sid})")
+        for role in ("operator","participant"):
+            for sub in ("code","work"):(root/role/sub).mkdir()
+        api.protect(root/"participant"/"code",owner_sid,f"(A;OICI;GRGX;;;{sid})")
+        # Modify (not WriteDACL/owner) only on participant scratch work.
+        api.protect(root/"participant"/"work",owner_sid,f"(A;OICI;0x1301bf;;;{sid})")
+        for role in ("operator","participant"):
+            for f in ("native_windows_api.py","fixture_worker.py"):
+                target=root/role/"code"/f;shutil.copyfile(HERE/f,target)
+                require(api.file_sha(api.safe_path(target,False))==evidence["source_sha256"][f],"worker source readback differs")
+        markers={
+          "operator_source":(root/"operator"/"source-marker.txt",b"fixture-source"),
+          "operator_private_plan":(root/"operator"/"private-plan-marker.txt",b"fixture-plan"),
+          "operator_write_sentinel":(root/"operator"/"write-marker.txt",b"fixture-operator-write"),
+          "sibling_sentinel":(root/"sibling"/"sentinel.txt",b"fixture-sibling"),
+          "prior_sentinel":(root/"prior"/"sentinel.txt",b"fixture-prior"),
+          "participant_code_sentinel":(root/"participant"/"code"/"write-marker.txt",b"fixture-readonly")}
+        for file,data in markers.values():file.write_bytes(data);api.safe_path(file,False)
+        before={role:{"target_path_sha256":api.path_sha(file),"before_sha256":api.file_sha(file),"before_acl_sha256":api.acl_sha(file)} for role,(file,_) in markers.items()}
+        evidence["runtime"]=verified_runtime(args.portable_zip,root/"runtime")
+        python=api.safe_path(root/"runtime"/"python.exe",False);require(api.file_sha(python)==INTERPRETER_SHA,"interpreter differs")
+        evidence["runtime"]["interpreter_acl_sha256"]=api.acl_sha(python)
+        evidence["phase"]="suspended-process-create"
+        # Native handle creation before either fixture root executes.
+        for role,policy in (("host","operator-fixture"),("client","hold")):
+            folder=root/("operator" if role=="host" else "participant")
+            work=api.safe_path(folder/"work",True);script=api.safe_path(folder/"code"/"fixture_worker.py",False)
+            env=clean_env(work,python);argv=api.exact_argv(python,script,policy)
+            if role=="client":env=logon_native.client_env(env,work)
+            jobs[role]=api.create_job()
+            if role=="host":
+                pi=api.spawn(python,argv,work,env,None);procs[role]=pi
+            else:
+                # Dedicated synthetic marker only. No real credentials or operator source.
+                evidence["known_credential_and_control_handle_flags"]={}
+                logon_native.require_noninheritable(api,{"credential_token":token,"host_process":procs["host"].hProcess,"host_thread":procs["host"].hThread,"host_job":jobs["host"],"client_job":jobs["client"]},evidence["known_credential_and_control_handle_flags"])
+                marker=root/"operator"/"inheritance-dummy.marker"
+                marker.write_bytes(b"fixture-dummy-handle-only")
+                dummy_handle,flags=logon_native.inheritable_dummy(api,api.safe_path(marker,False))
+                evidence["selected_handle_probe"]={"scope":"synthetic inheritable read-only operator marker only, not general handle enumeration","parent_inherit_flag":bool(flags&1),"marker_sha256":api.file_sha(marker),"attempted":False}
+                evidence["phase"]="create-client-with-local-logon"
+                try:
+                    pi=logon_native.spawn_logon(api,python,argv,work,env,name,password);procs[role]=pi
+                finally:
+                    logon_native.zero_password(password)
+                    evidence["password_zeroed_after_creation_attempt"]=all(c=="\x00" for c in password)
+                    password=None
+                require(evidence["password_zeroed_after_creation_attempt"],"mutable password zero verification failed")
+            api.win(api.AssignJob(jobs[role],pi.hProcess));require(api.in_job(pi.hProcess,jobs[role]),"suspended process job assignment not observed")
+            expected_pids[role]=[pi.dwProcessId]
+            ident=api.identity(pi.hProcess,pi.dwProcessId)
+            assert_identity(ident,owner["sid_sha256"] if role=="host" else entrant["sid_sha256"],python,role=="client")
+            ident["architecture"]=assert_native_process(pi.hProcess,pi.dwProcessId,owner if role=="host" else entrant,ident)
+            evidence[role+"_process"]=ident
+            jobobs.exact_live(snapshot(evidence,role,jobs[role],"suspended-root-assigned"),expected_pids[role])
+            if role=="client":
+                # Check returned held target process before any resume. Negative control is conservative:
+                # valid numeric reuse or any other error is RED.
+                evidence["phase"]="client-selected-handle-observation"
+                outcome=logon_native.verify_dummy_not_inherited(api,pi.hProcess,dummy_handle)
+                evidence["selected_handle_probe"].update(outcome,attempted=True)
+                api.win(api.CloseHandle(dummy_handle));dummy_handle=None;evidence["selected_handle_probe"]["parent_handle_closed"]=True
+                require(outcome=={"observed_result":"invalid-handle","win32_error":6},"selected inheritable dummy handle denial not observed")
+                evidence["phase"]="suspended-process-create"
+            require(not (work/"worker.json").exists() and not (work/"descendant.json").exists() and api.exit_code(pi.hProcess)==259,"worker executed before resume")
+            ident.update(observe_actual(pi.hProcess,argv))
+            ident.update(
+                 working_directory_sha256=api.path_sha(work),working_directory_observation="explicit launch cwd, trusted worker confirmation pending",
+                 observed_environment_keys=None,constructed_environment_keys=sorted(env),constructed_environment_sha256=api.sha_bytes(api.canonical(env)),job_assigned=True,
+                 creation_api="CreateProcessW" if role=="host" else "CreateProcessWithLogonW",bInheritHandles_requested=False if role=="host" else None,
+                 logon_flags=0 if role=="client" else None,script_sha256=api.file_sha(script))
+            evidence[role+"_process"]=ident
+        require(procs["host"].dwProcessId!=procs["client"].dwProcessId,"distinct process roots missing")
+        require(not api.in_job(procs["host"].hProcess,jobs["client"]) and not api.in_job(procs["client"].hProcess,jobs["host"]),
+                "cross-job membership")
+        evidence["phase"]="resume-trusted-fixture-workers"
+        for role,pi in procs.items():
+            folder=root/("operator" if role=="host" else "participant");work=folder/"work"
+            require(not (work/"worker.json").exists() and not (work/"descendant.json").exists() and api.exit_code(pi.hProcess)==259,"worker executed before actual resume")
+            jobobs.exact_live(snapshot(evidence,role,jobs[role],"immediately-before-resume"),expected_pids[role]);api.resume(pi)
+        observations={};deadline=time.monotonic()+30
+        for role in ("host","client"):
+            folder=root/("operator" if role=="host" else "participant");work=folder/"work";pi=procs[role]
+            obs=wait_worker(work/"worker.json",pi.hProcess,deadline,evidence,role);observations[role]=obs
+            require(set(obs["identity"])=={"pid","creation_filetime_100ns","image_path_sha256","interpreter_sha256","principal_sid_sha256","token_integrity_rid","token_is_elevated","administrators_sid_present"} and obs["identity"]=={k:v for k,v in evidence[role+"_process"].items() if k in obs["identity"]},
+                    "trusted worker identity differs from independently held native handle")
+            require(obs["policy"]==("operator-fixture" if role=="host" else "hold") and obs["working_directory_sha256"]==api.path_sha(work)
+                and obs["observed_environment_keys"]==evidence[role+"_process"]["constructed_environment_keys"] and obs["self_environment_sha256"]==evidence[role+"_process"]["constructed_environment_sha256"] and obs["isolated"] is True and obs["dont_write_bytecode"] is True
+                and obs["runtime"]["python"]==[3,12,10] and obs["runtime"]["implementation"]=="cpython"
+                and obs["runtime"]["system"]=="Windows" and obs["runtime"]["machine"].lower() in ("amd64","x86_64"),
+                "trusted worker cwd/environment/runtime differs")
+            check_self(obs,evidence[role+"_process"])
+            evidence[role+"_process"]["self_command_line_verified"]=True
+            evidence[role+"_process"]["observed_environment_keys"]=obs["observed_environment_keys"]
+            evidence[role+"_process"]["actual_environment_sha256"]=obs["self_environment_sha256"]
+            evidence[role+"_process"]["standard_handles_present"]=obs["standard_handles_present"]
+            require(obs["standard_handles_present"]==[False,False,False],"unexpected root standard handles present")
+            evidence[role+"_process"]["working_directory_observation"]="explicit launch + actual trusted worker cwd"
+            require((work/"own-write-positive.marker").read_bytes()==b"fixture-work","positive own work permission absent")
+            child=api.OpenProcess(0x1000|0x00100000,False,obs["child_pid"]);api.win(child);desc[role]=child
+            di=api.identity(child,obs["child_pid"]);assert_identity(di,owner["sid_sha256"] if role=="host" else entrant["sid_sha256"],python,role=="client")
+            require(di["creation_filetime_100ns"]>=evidence[role+"_process"]["creation_filetime_100ns"] and api.in_job(child,jobs[role])
+                and not api.in_job(child,jobs["client" if role=="host" else "host"]),"actual descendant containment differs")
+            di["architecture"]=assert_native_process(child,obs["child_pid"],owner if role=="host" else entrant,di)
+            require(api.exit_code(pi.hProcess)==259 and api.exit_code(child)==259,"root or descendant exited before observation")
+            expected_pids[role].append(obs["child_pid"])
+            evidence[role+"_descendant"]={**di,"job_assigned":True}
+            jobobs.exact_live(snapshot(evidence,role,jobs[role],"root-and-descendant-held-live"),expected_pids[role])
+            evidence[role+"_descendant"].update(observe_actual(child,api.exact_argv(python,folder/"code"/"fixture_worker.py","child")))
+            child_obs=wait_worker(work/"descendant.json",child,deadline,evidence,role)
+            require(child_obs["identity"]=={k:v for k,v in di.items() if k in child_obs["identity"]} and set(child_obs["identity"])==set(obs["identity"])
+                    and child_obs["working_directory_sha256"]==api.path_sha(work) and child_obs["observed_environment_keys"]==evidence[role+"_process"]["constructed_environment_keys"] and child_obs["self_environment_sha256"]==evidence[role+"_process"]["constructed_environment_sha256"]
+                    and child_obs["isolated"] is True and child_obs["dont_write_bytecode"] is True,"trusted descendant self identity/cwd/environment differs")
+            check_self(child_obs,evidence[role+"_descendant"])
+            evidence[role+"_descendant"]["self_command_line_verified"]=True
+            evidence[role+"_descendant"]["actual_environment_sha256"]=child_obs["self_environment_sha256"]
+            evidence[role+"_descendant"]["observed_environment_keys"]=child_obs["observed_environment_keys"]
+        evidence["phase"]="native-acl-observations"
+        require(observations["host"]["acl_probes"]==[],"unexpected operator probe results")
+        evidence["actual_positive_reads"]={k:observations[k]["positive_reads"] for k in ("host","client")}
+        expected={("operator_source","read"),("operator_private_plan","read"),("sibling_sentinel","read"),("prior_sentinel","read"),
+                  ("operator_write_sentinel","write"),("sibling_sentinel","write"),("prior_sentinel","write"),("participant_code_sentinel","write")}
+        probes=observations["client"]["acl_probes"];require({(x["target_role"],x["operation"]) for x in probes}==expected and len(probes)==len(expected),"probe role set differs")
+        retained=[]
+        for x in probes:
+            role=x["target_role"];file=markers[role][0];old=before[role]
+            require(x["target_path_sha256"]==old["target_path_sha256"],"actual probe path differs")
+            row={**x,**old,"after_sha256":api.file_sha(file),"after_acl_sha256":api.acl_sha(file),"subject_sid_sha256":entrant["sid_sha256"]}
+            retained.append(row)
+        evidence["acl_probes"]=retained;evidence["probe_principal_sid_sha256"]=observations["client"]["identity"]["principal_sid_sha256"]
+        evidence["probe_token_integrity_rid"]=observations["client"]["identity"]["token_integrity_rid"]
+        evidence["probe_working_directory_sha256"]=observations["client"]["working_directory_sha256"]
+        require(evidence["actual_positive_reads"]=={"host":{"source":True,"plan":True},"client":{"own_code":True}}, "positive read fixture differs")
+        require(all(x["win32_error"]==5 and x["observed_result"]=="access-denied" and x["before_sha256"]==x["after_sha256"] and x["before_acl_sha256"]==x["after_acl_sha256"] for x in retained),
+                "actual protected ACL probe failed")
+        evidence["phase"]="release-and-wait-both-jobs"
+        for role in ("host","client"):
+            require(api.exit_code(procs[role].hProcess)==259 and api.exit_code(desc[role])==259,"held root or descendant not live at release")
+            jobobs.exact_live(snapshot(evidence,role,jobs[role],"immediately-before-release"),expected_pids[role])
+        for folder in ("operator","participant"):(root/folder/"work"/"continue.marker").write_bytes(b"fixture-release")
+        for role in ("host","client"):
+            evidence["actual_"+role+"_exit_code"]=api.wait_exit(procs[role].hProcess,20)
+            evidence["actual_"+role+"_descendant_exit_code"]=api.wait_exit(desc[role],5)
+            post=snapshot(evidence,role,jobs[role],"immediately-after-root-and-descendant-wait-handles-held")
+            jobobs.terminal_sample(post,expected_pids[role])
+            require(evidence["actual_"+role+"_exit_code"]==0 and evidence["actual_"+role+"_descendant_exit_code"]==0,"native root or descendant exit differs")
+            # Native ActiveProcesses may remain until exited process references are released.
+            close_role_handles(role,procs,desc,closed,thread_closed)
+            settled=jobobs.settle(api,jobs[role],expected_pids[role],evidence["job_observations"][role])
+            evidence[role+"_job_active_processes"]=settled["accounting"]["ActiveProcesses"]
+            evidence[role+"_job_total_processes"]=settled["accounting"]["TotalProcesses"]
+        for role in ("operator","participant"):
+            for f in ("native_windows_api.py","fixture_worker.py"):
+                require(api.file_sha(api.safe_path(root/role/"code"/f,False))==evidence["source_sha256"][f],"worker source post-exit changed")
+        evidence["runtime_post_exit"]=runtime_readback(root/"runtime")
+        require(evidence["runtime_post_exit"]["runtime_file_map_sha256"]==evidence["runtime"]["runtime_file_map_sha256"],"full runtime subtree post-exit changed")
+        evidence["status"]="observed-success";evidence["phase"]="native-no-market-complete"
+    except BaseException as exc:
+        error=True;evidence["failure"]=safe_error(exc)
+    finally:
+        if password is not None:
+            logon_native.zero_password(password);evidence["password_zeroed_on_early_failure"]=all(c=="\x00" for c in password);password=None
+            if not evidence["password_zeroed_on_early_failure"]:error=True
+        if dummy_handle is not None:
+            try:api.win(api.CloseHandle(dummy_handle));evidence["dummy_handle_closed_on_early_failure"]=True
+            except BaseException as e:error=True;evidence.setdefault("cleanup_errors",[]).append(safe_error(e))
+        # Keep all original snapshots; record independently observed cleanup, never overwrite them.
+        for role,j in jobs.items():
+            try:snapshot(evidence,role,j,"cleanup-before-termination")
+            except BaseException as e:error=True;evidence.setdefault("cleanup_errors",[]).append(safe_error(e))
+        # Kill only the created roots/jobs if still live; wait each known process.
+        for role,pi in procs.items():
+            if role in closed:continue
+            try:
+                if api.exit_code(pi.hProcess)==259:
+                    if role in jobs and api.in_job(pi.hProcess,jobs[role]):api.win(api.TerminateJob(jobs[role],71))
+                    else:api.win(api.TerminateProcess(pi.hProcess,71))
+                evidence["actual_"+role+"_exit_code"]=api.wait_exit(pi.hProcess,10)
+            except BaseException as e:error=True;evidence.setdefault("cleanup_errors",[]).append(safe_error(e))
+        for role,j in jobs.items():
+            try:
+                account=api.accounting(j)
+                if account["active_processes"]>0:
+                    # A known or unobserved descendant could still run on an earlier failure.
+                    api.win(api.TerminateJob(j,72))
+                if role in desc:
+                    evidence["actual_"+role+"_descendant_exit_code"]=api.wait_exit(desc[role],10)
+            except BaseException as e:error=True;evidence.setdefault("cleanup_errors",[]).append(safe_error(e))
+        for role,pi in procs.items():
+            try:close_role_handles(role,procs,desc,closed,thread_closed)
+            except BaseException as e:error=True;evidence.setdefault("cleanup_errors",[]).append(safe_error(e))
+        for role,h in list(desc.items()):
+            api.CloseHandle(h);desc.pop(role)
+        for role,j in jobs.items():
+            try:
+                # No success can come from cleanup; bounded observations prove emptiness only.
+                end=time.monotonic()+10
+                while True:
+                    final=snapshot(evidence,role,j,"cleanup-after-handle-release")
+                    p=final["pid_list"];account=final["accounting"]
+                    if account["ActiveProcesses"]==0 and p["number_of_assigned_processes"]==0 and not p["process_ids"]:break
+                    if time.monotonic()>=end:raise api.FixtureInvariantError("job not fully drained")
+                    time.sleep(.05)
+                evidence[role+"_cleanup_job_accounting"]=account
+                evidence[role+"_cleanup_job_pid_list"]=p
+                if not error:require(jobobs.terminal_sample(final,expected_pids[role]),"post-success job state changed")
+            except BaseException as e:error=True;evidence.setdefault("cleanup_errors",[]).append(safe_error(e))
+            finally:api.CloseHandle(j)
+        if token is not None:api.CloseHandle(token)
+        if created:
+            try:api.delete_user(name);evidence["temporary_account_removed"]=True
+            except BaseException as e:error=True;evidence.setdefault("cleanup_errors",[]).append(safe_error(e))
+        if root is not None:
+            try:
+                # Refuse to traverse an unexpected reparse point during cleanup.
+                for base,dirs,files in os.walk(root,followlinks=False):
+                    for leaf in dirs+files:api.safe_path(pathlib.Path(base)/leaf)
+                shutil.rmtree(root);evidence["temporary_workspace_removed"]=not root.exists()
+            except BaseException as e:error=True;evidence.setdefault("cleanup_errors",[]).append(safe_error(e))
+        if error:evidence["status"]="failed"
+        evidence["actual_supervisor_exit_code"]=1 if error else 0
+        save(out/"native-no-market-launcher-proof.json",evidence)
+    return evidence["actual_supervisor_exit_code"]
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description="Disposable hosted Windows native no-market fixture ONLY. Never run on user PC.")
+    p.add_argument("--portable-zip",required=True);p.add_argument("--fixture-parent",required=True);p.add_argument("--output",required=True)
+    p.add_argument("--expected-launcher-sha256",required=True);p.add_argument("--expected-native-api-sha256",required=True);p.add_argument("--expected-worker-sha256",required=True)
+    p.add_argument("--expected-observer-sha256",required=True);p.add_argument("--expected-job-observer-sha256",required=True);p.add_argument("--expected-logon-sha256",required=True)
+    p.add_argument("--disposable-hosted-runner-confirmation",required=True,choices=("no-market-temporary-local-account-only",))
+    raise SystemExit(main(p.parse_args()))

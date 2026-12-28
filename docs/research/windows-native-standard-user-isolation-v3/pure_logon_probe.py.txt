@@ -1,0 +1,18 @@
+"""Pure explicit environment and mutable credential-buffer checks; no logon."""
+from logon_native import *
+base={"SYSTEMROOT":r"C:\Windows","WINDIR":r"C:\Windows","TEMP":r"D:\scratch\work","TMP":r"D:\scratch\work","USERPROFILE":r"D:\scratch\work","PATH":r"D:\runtime;C:\Windows\System32"}
+result=client_env(base,r"D:\scratch\work")
+assert set(result)==ENV_KEYS and result["HOMEDRIVE"]=="D:" and result["HOMEPATH"]==r"\scratch\work" and set(base)==ENV_KEYS-{"HOMEDRIVE","HOMEPATH"}
+for x in ("relative",r"\\server\share\x","D:\\"):
+    try:client_env(base,x)
+    except (ValueError,TypeError):continue
+    raise AssertionError("invalid scratch home accepted")
+bad=dict(base);bad["GH_TOKEN"]="fixture-not-real"
+try:client_env(bad,r"D:\scratch\work")
+except ValueError:pass
+else:raise AssertionError("extra env key accepted")
+buf=password_buffer()
+try:assert len(buf)==41 and all(buf[i]!="\x00" for i in range(40)) and buf[40]=="\x00"
+finally:zero_password(buf)
+assert all(c=="\x00" for c in buf)
+print("pure environment/credential buffer green, no native logon")

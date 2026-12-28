@@ -1,0 +1,23 @@
+{
+  "version": "marketworld-native-standard-user-isolation-v3-source-lock",
+  "scope": "source-only full disposable hosted Windows synthetic fixture; no market, no real plan or actual launch",
+  "source_sha256": {
+    "native_launcher.py": "398a009194d218a665388863be68efd5ec7deea5169504bab6f4e33749ef6c7d",
+    "native_windows_api.py": "6699ce42c9714999dc71b11b3528e88c7fb7a4dab455c735e06c7a372d31cdae",
+    "fixture_worker.py": "1ef712b589a6cd71ab029b91f0e4093256a3ac3b623b17b31e1aa4bc09b19d8d",
+    "observe_argv.py": "f0fd244acdbf4ee8638d868b243b0af583984dfcc306430ea5fc5951c1115d8e",
+    "job_observation.py": "4713fdad20009e6b89e4abea5ad97dc54128400d016561a9d03d5628b99fefc2",
+    "logon_native.py": "0d017a13c8878d60129420dff78919a16ce27e67e54574728e0e4361a8582e00"
+  },
+  "portable": {
+    "outer_bytes": 50245617,
+    "outer_sha256": "e3354ce2b0ae707c30691ea2cb1475d5b04367daa7d0440bdb9cb06fecf4bf26",
+    "inner_bytes": 50457290,
+    "inner_sha256": "6dac13115fa52c590053c74535f7e7a69414dc44048f5771c7d4fab73414026a",
+    "manifest_sha256": "69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6",
+    "python_exe_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a"
+  },
+  "prior_v2_red_run": 52386626715,
+  "prior_v2_red_artifact": 18086299831,
+  "prior_v2_red_artifact_sha256": "23d400a0045d0ba7c0c6caff29a3c90395be7baba8c71fdceb1a6455d32fd6c9"
+}

@@ -1,0 +1,91 @@
+"""Explicit CreateProcessWithLogonW synthetic fixture alternative; no fallback.
+
+Only the newly created local fixture account, with ordinary local logon and no
+profile loading. No credential on command line/env/output. This API has no
+bInheritHandles control; selected dummy-handle and actual worker std/environment
+checks are mandatory, not a general no-inheritance guarantee.
+"""
+from __future__ import annotations
+import ctypes as C
+from ctypes import wintypes as W
+import pathlib
+import subprocess
+import secrets
+import re
+
+ENV_KEYS={"SYSTEMROOT","WINDIR","TEMP","TMP","USERPROFILE","PATH","HOMEDRIVE","HOMEPATH"}
+
+def password_buffer():
+    # Never assemble a complete immutable Python password string.
+    buf=C.create_unicode_buffer(41)
+    alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    for i in range(36):buf[i]=secrets.choice(alphabet)
+    for i,c in enumerate("!aA7",36):buf[i]=c
+    return buf
+
+def zero_password(buf):
+    if buf is not None:
+        C.memset(C.addressof(buf),0,C.sizeof(buf))
+
+def client_env(base,work):
+    result=dict(base)
+    drive,home=pathlib.PureWindowsPath(work).drive, str(pathlib.PureWindowsPath(work).relative_to(pathlib.PureWindowsPath(work).anchor))
+    if not re.fullmatch(r"[A-Za-z]:",drive) or not home or home==".":raise ValueError("absolute local scratch home required")
+    result.update(HOMEDRIVE=drive,HOMEPATH="\\"+home)
+    if set(result)!=ENV_KEYS or any("\x00" in v for v in result.values()):raise ValueError("exact explicit logon environment required")
+    return result
+
+def spawn_logon(api,interpreter,argv,cwd,env,name,password):
+    api.require(re.fullmatch(r"mwprobe_[0-9a-f]{10}",name) is not None,"disposable fixture user name required")
+    api.require(argv==api.exact_argv(interpreter,pathlib.Path(argv[3]),"hold") and argv[0]==str(interpreter),"exact fixture logon argv required")
+    api.require(set(env)==ENV_KEYS and all("\x00" not in v for v in env.values()),"exact logon environment keys required")
+    api.require(pathlib.Path(interpreter).is_absolute() and pathlib.Path(cwd).is_absolute(),"absolute executable and cwd required")
+    api.require(all(password[i]!="\x00" for i in range(len(password)-1)) and password[-1]=="\x00","mutable password buffer invalid")
+    cmd_text=subprocess.list2cmdline(argv)
+    # Documented smaller command-line maximum vs CreateProcessW.
+    api.require(len(cmd_text.encode("utf-16-le"))//2+1<=1024,"logon command line exceeds native bound")
+    cmd=C.create_unicode_buffer(cmd_text)
+    block=C.create_unicode_buffer("\x00".join(k+"="+v for k,v in sorted(env.items(),key=lambda x:x[0].upper()))+"\x00\x00")
+    st=api.STARTUP();st.cb=C.sizeof(st);pi=api.PROCESSINFO()
+    # lpDesktop NULL: inherited desktop access may fail; never change its ACL.
+    # No STARTF_USESTDHANDLES. No explicit bInheritHandles parameter in this API.
+    fn=api.api(api.A,"CreateProcessWithLogonW",api.BOOL,
+      [W.LPCWSTR,W.LPCWSTR,W.LPCWSTR,api.DWORD,W.LPCWSTR,W.LPWSTR,api.DWORD,api.PVOID,W.LPCWSTR,C.POINTER(api.STARTUP),C.POINTER(api.PROCESSINFO)])
+    api.win(fn(name,".",C.cast(password,W.LPWSTR),0,str(interpreter),cmd,
+      0x00000004|0x00000400|0x08000000,C.cast(block,api.PVOID),str(cwd),C.byref(st),C.byref(pi)))
+    return pi
+
+def inheritable_dummy(api,path):
+    """Operator-only synthetic file; explicitly inheritable for negative control."""
+    class SECURITY_ATTRIBUTES(C.Structure):
+        _fields_=[("nLength",W.DWORD),("lpSecurityDescriptor",C.c_void_p),("bInheritHandle",W.BOOL)]
+    sa=SECURITY_ATTRIBUTES();sa.nLength=C.sizeof(sa);sa.bInheritHandle=True
+    create=api.api(api.K,"CreateFileW",api.H,[W.LPCWSTR,api.DWORD,api.DWORD,C.POINTER(SECURITY_ATTRIBUTES),api.DWORD,api.DWORD,api.H])
+    get=api.api(api.K,"GetHandleInformation",api.BOOL,[api.H,C.POINTER(api.DWORD)])
+    h=create(str(path),0x80000000,1,C.byref(sa),3,0x80,None)
+    api.require(h is not None and h!=C.c_void_p(-1).value,"dummy inheritable handle creation failed")
+    try:
+        flags=api.DWORD();api.win(get(h,C.byref(flags)))
+        api.require(flags.value & 1,"dummy inherit flag absent")
+        return h,int(flags.value)
+    except BaseException:
+        api.CloseHandle(h);raise
+
+def verify_dummy_not_inherited(api,client,handle):
+    """Treat any valid matching numeric handle as RED, even unrelated handle reuse."""
+    duplicate=api.api(api.K,"DuplicateHandle",api.BOOL,[api.H,api.H,api.H,C.POINTER(api.H),api.DWORD,api.BOOL,api.DWORD])
+    out=api.H()
+    ok=duplicate(client,handle,api.GetCurrentProcess(),C.byref(out),0,False,2)
+    if ok:
+        api.CloseHandle(out)
+        return {"observed_result":"unexpected-valid-handle","win32_error":None}
+    code=C.get_last_error()
+    return {"observed_result":"invalid-handle" if code==6 else "other-error","win32_error":code}
+
+def require_noninheritable(api,handles,result):
+    get=api.api(api.K,"GetHandleInformation",api.BOOL,[api.H,C.POINTER(api.DWORD)])
+    for name,handle in handles.items():
+        flags=api.DWORD();api.win(get(handle,C.byref(flags)))
+        result[name]={"inherit_flag":bool(flags.value&1)}
+        api.require(not result[name]["inherit_flag"],"known credential/control handle unexpectedly inheritable")
+    return result
