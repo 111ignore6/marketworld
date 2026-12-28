@@ -1,0 +1,60 @@
+import pathlib,json,hashlib,statistics
+p=pathlib.Path(__file__).parent
+def dg(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode()).hexdigest()
+def read(p): return json.loads(p.read_text())
+def pct(a,b):return 100*(b/a-1) if a else None
+def arm(k):
+ a=p/k;d=a/'private-market';r=read(d/'public-result.json');e=read(d/'full-evidence.json')
+ t=[json.loads(x) for x in (a/'client.jsonl').read_text().splitlines()]
+ decisions=[x for x in t if x['kind']=='decision'];assert len(decisions)==180
+ history=next(x.get('data',x.get('value')) for x in t if x['kind']=='history')
+ assert len(history['traded_history'])==2400
+ assert len(e['actual_public_feed'])==720
+ receipt=0;failed=0;unfilled=0;buy=sell=0;fills={}
+ for i,(x,y,z) in enumerate(zip(decisions,e['execution_receipts'],e['decision_ingress']),1):
+  w=x['window'];b=x.get('decision',x.get('body'));assert dg(w)==z['frozen_request_sha256'];assert b==y['decision'];assert dg(b)==z['decision_sha256'];assert x.get('http',x.get('status'))==202
+  assert w['round']==i and w['market_window']==1+4*(i-1)
+  assert z['accepted_ns']-z['exchange_begin_ns']<2e9
+  assert w['previous_receipts']==([] if i==1 else e['execution_receipts'][i-2]['receipts'])
+  for f in w['execution_updates']['fills']: 
+   key=(f['sequence'],f['trade_index']);assert key not in fills;fills[key]=f
+  for act,rr in zip(b['actions'],y['receipts']):
+   receipt+=1;failed+=not rr['accepted'];unfilled+=act['kind']=='submit' and rr['accepted'] and not rr['trades']
+   if act['kind']=='submit':
+    buy+=act['side']=='buy';sell+=act['side']=='sell'
+ term=e['terminal']
+ for f in term['final_unseen_fills']:
+  key=(f['sequence'],f['trade_index']);assert key not in fills;fills[key]=f
+ assert term['completed_rounds']==180 and r['terminal_ack']
+ assert term['final_receipts']==e['execution_receipts'][-1]['receipts']
+ account=term['actual_account'];positive={z['instrument_id']:z['quantity'] for z in account['positions'] if z['quantity']}
+ # Reconcile economic quantity/cash changes on actual participant-visible fills, including passive fills.
+ initial=decisions[0]['window']['observation']['account']; qty={z['instrument_id']:z['quantity'] for z in initial['positions']};cash=initial['cash_minor']; fees=decisions[0]['window']['trading_rules']['fee_bps']
+ for f in fills.values():
+  side=1 if f['side']=='buy' else -1;qty[f['instrument_id']]+=side*f['quantity'];notional=f['price_ticks']*f['quantity'];cash-=side*notional+notional*fees//10000
+ assert {k:v for k,v in qty.items() if v}==positive
+ assert cash==account['cash_minor']
+ feed=e['actual_public_feed'];initquotes={z['instrument_id']:z for z in feed[0]['quotes']};finalquotes={z['instrument_id']:z for z in feed[-1]['quotes']}
+ equal_weight=statistics.mean(pct(initquotes[k]['last_price_ticks'],v['last_price_ticks']) for k,v in finalquotes.items() if initquotes[k]['last_price_ticks'] and v['last_price_ticks'])
+ idx0=dict(feed[0]['world']['index_levels']);idx1=dict(feed[-1]['world']['index_levels'])
+ events=[]
+ for i,row in enumerate(feed):
+  for event in row['world']['news']:
+   syms=[z['symbol'] for z in row['issuers'] if z['industry']==event['industry']]
+   before=feed[max(i-1,0)];after=feed[min(i+24,719)]
+   q0={z['instrument_id']:z for z in before['quotes']};q1={z['instrument_id']:z for z in after['quotes']}
+   events.append({'market_window':i+1,'tick':row['logical_tick'],'industry':event['industry'],'kind':'correction' if event.get('corrects_event_id') else 'unverified' if event['unverified'] else 'public-news','event_id':event['event_id'],'sector_equal_weight_last_price_change_pct_next24':statistics.mean(pct(q0[s]['last_price_ticks'],q1[s]['last_price_ticks']) for s in syms),'sector_incremental_volume_next24':sum(q1[s]['cumulative_volume']-q0[s]['cumulative_volume'] for s in syms)})
+ out={'receipt_count':receipt,'market_rejected':failed,'accepted_submits_without_immediate_fill':unfilled,'submit_buys':buy,'submit_sells':sell,'hold_count':sum(not x.get('decision',x.get('body'))['actions'] for x in decisions),'fill_count':len(fills),'shares_traded':sum(f['quantity'] for f in fills.values()),'turnover_minor':sum(f['quantity']*f['price_ticks'] for f in fills.values()),'actual_final_pos_count':len(positive),'actual_final_shares':sum(positive.values()),'actual_cash_minor':cash,'actual_mark_equity_minor':r['actual_mark_equity_minor'],'mark_return_pct':pct(initial['cash_minor'],r['actual_mark_equity_minor']),'cash_baseline_return_pct':0,'last_trade_equal_weight_price_return_pct':equal_weight,'public_reference_index_returns_pct':{k:pct(v,idx1[k]) for k,v in idx0.items()},'news_windows':events,'private_fact_rounds':[x['window']['round'] for x in decisions if 'private_physical_fact' in x['window']],'db_bytes':r['db_bytes'],'wall_seconds':r['actual_wall_seconds'],'exact_client_trace_to_host_hashes':180,'max_ingress_ms':max((z['accepted_ns']-z['exchange_begin_ns'])/1e6 for z in e['decision_ingress']),'final_orders':len(term['own_orders']),'no_forced_liquidation':True}
+ return out,history,decisions,e
+a,ha,da,ea=arm('a');b,hb,db,eb=arm('b')
+assert ha==hb
+assert ea['plan_commitment']==eb['plan_commitment']
+assert ea['baseline_ledger_sha256']==eb['baseline_ledger_sha256'] and ea['candidate_ledger_sha256']==eb['candidate_ledger_sha256']
+assert [r['world'] for r in ea['actual_public_feed']]==[r['world'] for r in eb['actual_public_feed']]
+# Divergence at first differing action body (ignore IDs) and first actual public quote change.
+def semantic(r):return [{k:v for k,v in x.items() if k!='order_id'} for x in r['actions']]
+diff=next(i for i,(x,y) in enumerate(zip(da,db),1) if semantic(x['decision'])!=semantic(y['body']))
+quote=next(i for i,(x,y) in enumerate(zip(ea['actual_public_feed'],eb['actual_public_feed']),1) if x['quotes']!=y['quotes'])
+result={'scope':'two independent deterministic participants, same known public engineering plan, Linux extracted packaged source, actual logical accelerated; not official rank, not real-hour or LLM calls','exact_common_history':True,'exact_common_exogenous_public_world_all_720':True,'exact_common_baseline_candidate_economic_ledgers':True,'first_semantic_order_divergence_round':diff,'first_quote_divergence_market_window':quote,'a':a,'b':b}
+(p/'safe-comparison.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
+print(json.dumps(result,indent=2,sort_keys=True))
