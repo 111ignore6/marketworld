@@ -1,0 +1,23 @@
+{
+  "archive_exact_blob": true,
+  "checkout": {
+    "bytes": 17064,
+    "crlf": 281,
+    "lf": 281,
+    "sha256": "5962ba77d17c46da6e5501312bbefd6b6598e2e7f0d01b41547ead7c63b78960"
+  },
+  "checkout_exact_crlf_translation": true,
+  "raw_archive": {
+    "bytes": 16783,
+    "crlf": 0,
+    "lf": 281,
+    "sha256": "e45910ab12a1b915112e686117e0303267afba2de1fd2d298adc0e601bf794cf"
+  },
+  "raw_blob": {
+    "bytes": 16783,
+    "crlf": 0,
+    "lf": 281,
+    "sha256": "e45910ab12a1b915112e686117e0303267afba2de1fd2d298adc0e601bf794cf"
+  },
+  "scope": "no market; native driver bytes only"
+}
