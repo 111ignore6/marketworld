@@ -214,3 +214,28 @@ V2生成器网格检查2公开种子×5场景：24窗与6窗同日实体账本/�
 最终[PR56](https://github.com/111ignore6/marketworld/pull/56) 独立[52297996959](https://github.com/111ignore6/marketworld/actions/runs/52297996959) 原生build/fresh均通过，精确包源码 `19579b385cd0b294ff8bf27329b3fed06f8d6696`，精确兼容+guard宿主 `2e85e07689dfcf980e0ce253c6f6d599839bd71f`。最终内ZIP `MarketWorld-paced-product-win-x64.zip` 21,159,779字节，SHA256 `637f83f5f9e72c744879b10857609d2690b85973d4ca85e770b325c88d888676`，外artifact18050623851 SHA256 `b784fa7d9b08796f26afcd9faf1d109504a9964962e74c35b6a96a4e9155092a`，全部1660成员CRC有效、总解压54,676,750字节，无不安全路径、SQLite/私密/凭证发现。对先前全程原生包逐成员比较相同集合、1655项字节一致，只差两paced guard模块、RECORD、PRODUCT-SOURCE.json、PACED-PRODUCT.md；44+7源映射与guarded宿主Git对象一致。
 
 独立冻结真实原生短试验18.891秒：中文干净解压路径、无系统Python、旧Doctor/Start/Batch help及双榜单实际通过；同轮重复ID返回409且持久化0，正常修正202+真实成交1，精确重试202/already_received；第二轮旧ID409且仍只有1项持久化，正常新ID202+真实成交1；完整独立原生核对恰两项参赛持久化tick121/125且host contract200、第三轮pending，主动停在部分验证边界无完成报告。最终证明 artifact18050872805，SHA256 `7a0139d23cd688fdf13d90a3f2781bd71ca78ac3d3dfa81c5c6b6b2a575fcd3d`，独立ZIP CRC、安全库存、原生结果证据[归档](https://github.com/111ignore6/marketworld/blob/evidence/security-native-proof-v1/docs/research/security-native-proof-v1/PR54-FINAL-GUARDED-PORTABLE-GREEN.md) `8076cc01e3430d83eef315cffc07666c633ddefa`。原完整真实原生便携包[档案](https://github.com/111ignore6/marketworld/tree/evidence/windows-paced-portable-full-v1/docs/research/windows-paced-portable-full-proof) `081d9f0f15d14b2740c05029b5668993ccf194ae` 仍为独立原证据，不替换不覆盖；旧缺陷报告保留。最终guard版本是原全程真实Windows + 原180合法决策全通过新校验 + 精确最终原生正反短试组合资格，不声称最终版本另跑完整720/180，也不声称真实1小时或正式盲测。用户本地未改动，保留自由模拟和旧入口、新独立paced入口以及基线同题工程榜单和新版诊断榜单；用户前端自行设计不在本阶段修改。此版本适合后端工程交付/本地接入，正式隐藏seed外部模型排行榜和完整新实时一小时另有条件，不能以工程测试代替科学结论。
+
+
+## 22:14 实际再验收：两独立参赛者与市场科研门槛重新打开
+
+用户21:57明确前端自行开发，只推进后端；21:59要求两个独立代理真实使用临时市场。22:14明确拒绝用偶然成功/性能作为市场验收标准，重点转为跨种子、跨条件的真实市场有效性可靠性。先前Windows交付及工程验证仍然有效，但**科研市场验收尚未完成**。
+
+[独立使用和后端接口验收档案](https://github.com/111ignore6/marketworld/tree/evidence/postdelivery-two-entrant-experience-v1/docs/research/postdelivery-two-entrant-experience) head `7336942d8bed0be20a57c461499b4bb6af81f6b6`，exact guarded host2e85e076…，冻结两独立客户端及同已知工程V2计划的赛前承诺 `bbc66cd7cf2af6650efec6e1e8f8c31c68d6891762e3298e45a8927205fe8040`。Linux提取原最终便携源，不是新Windows原生；两个独立等条件世界各实际完整720行情/180决策及ACK，独立全部360客户端请求hash/host ingress、交易回执、资金/持仓、封存成交及回放一致；未调用外部模型或声称180次LLM。
+
+| 实际指标 | A | B |
+|---|---:|---:|
+| 成交笔数 | 60 | 283 |
+| 买卖合计股数 | 18,248 | 151,548 |
+| 真实买额/卖额（minor） | 32,023,162 / 32,343,874 | 251,346,877 / 251,621,533 |
+| 手续费（minor） | 32,162 | 251,352 |
+| 实际终局现金与账面权益 | 100,288,550 | 100,023,304 |
+| 已实现收益 | +0.288550% | +0.023304% |
+| 最大账面回撤 | 0.3154% | 0.09845% |
+| 实际运行 | 176.455s | 177.205s |
+| 压缩DB | 15,429,632B | 15,466,496B |
+
+二者均主动清仓、无剩余单，host未强制清算。真实手续费显著影响策略收益（B费用约占其毛交易剩余91.5%）。同120天前史、720公开外生行情输入及实体账本；首轮实际行动不同、第二tick报价不同。14,400证券×tick最佳买/卖**价格**差异分别910/743，实际last价差733（5.09%），价差中位0，最大last价差11tick/21.06bp；最终全部last价格相同。可观察市场成交量75,491/208,790股，参赛者占24.17%/72.58%，不是可忽略量级。真实匹配、价量、资金及成本非随机分配；但价格发现/行为反馈偏弱，单一已知种子无法判定总体有效性，更不能正式排名。[安全聚合](https://github.com/111ignore6/marketworld/blob/evidence/postdelivery-two-entrant-experience-v1/docs/research/postdelivery-two-entrant-experience/safe-comparison.json)；[详细独立结论](https://github.com/111ignore6/marketworld/blob/evidence/postdelivery-two-entrant-experience-v1/docs/research/postdelivery-two-entrant-experience/FINDINGS.md)。
+
+同已知计划短配对冲击[实际安全结果](https://github.com/111ignore6/marketworld/blob/evidence/postdelivery-two-entrant-experience-v1/docs/research/postdelivery-two-entrant-experience/impact-safe-result.json)，冻结规则脚本SHA70ab2cdd…，匹配same120前史及首报价，真实hold vs一单F01 4324@5267全部成交，资金100m→77,214,105，下一tick最佳价+last一致，后续0–3tick价差，仅第三轮后13个真实行情边界有意部分停止不发分。随后独立opt-in aggregate读取发现该最优价总量8650而FIFO首单4324，故真实冲击只消耗约50%最优价总量，不能称为吃穿价位/市场冲击失效。当前maker中心(3×公开参考价+last)/4+shading，库存偏移有界；价值参与者也用公开参考价，构成潜在强锚定机制，但因果强度仍需跨种子和真实剂量研究。
+
+[后端对接单独契约](https://github.com/111ignore6/marketworld/blob/evidence/postdelivery-two-entrant-experience-v1/docs/research/postdelivery-two-entrant-experience/BACKEND-INTEGRATION.md)明确实际/参考前史区别、bearer范围、实际回执/游标、终局主责、HTTP错误形状、无通用OpenAPI/CORS、不同localhost端口需同源反代；不改用户前端。原paced Plan固定已知seed/planSHA、2s实际决策预算，非通用新盲测。正进行三条研究：多seed的实际成交量级/价冲击匹配、供需及消息的实际传导匹配、冻结两策略+cash跨seed完整比较。必要独立版本化试验driver，不改默认、不用挑选种子/漂亮结果或强制盈利。综合科学门槛待这些试验及失败原因处理后再判定。另opt-in版本化聚合盘口只读旁路在独立源prototype实测（不改旧tuple语义、已交付包及默认评测），正在另行提交。
