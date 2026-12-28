@@ -160,6 +160,6 @@ tree and pyproject manifest, installed selected source bytes, project wheel and
 known fixture/example board/agent commitments.
 Verify the package ZIP SHA against trusted delivery evidence; this metadata
 is not a signature. Product acceptance must use a fresh extraction with no
-system Python on PATH, actual external actions, terminal ACK, retained
+system Python on PATH, actual external one-buy order/fill and terminal ACK, retained
 independent replay, and exact precommitted package edition. No hidden seed,
 full-hour timing, generalized multi-agent security or formal leaderboard claim.

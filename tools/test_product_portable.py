@@ -136,6 +136,10 @@ def run(archive: Path, output: Path) -> None:
     assert "window" in invoke("ProductClient.cmd","--help")
     assert "--sha256" in invoke("ProductBoard.cmd","--help")
     assert "--entrants" in invoke("ProductPrepareExam.cmd","--help")
+    doctor=json.loads(invoke("doctor.cmd","--data-root",output/"doctor-data","--json"))
+    assert doctor["ok"] is True
+    assert "usage:" in invoke("Start.cmd","--help").lower()
+    assert "usage:" in invoke("Batch.cmd","--help").lower()
     installed=json.loads(invoke("ProductSource.cmd"))
     assert installed["source_file_sha256"] == meta["source_file_sha256"]
     assert installed["host_source_sha256"] == meta["host_source_sha256"]
@@ -144,6 +148,7 @@ def run(archive: Path, output: Path) -> None:
         host_source_commit=meta["host_source_commit"],
         package_source_commit=meta["package_source_commit"],
         host_source_sha256=meta["host_source_sha256"],
+        legacy_doctor_ok=doctor["ok"],legacy_start_batch_help=True,
     )
     save()
     board = app/"examples/public-research-board.json"
@@ -192,7 +197,7 @@ def run(archive: Path, output: Path) -> None:
         command(comspec,app/"ProductSession.cmd",world,"--mode","scripted-exam-demo",
                 "--exam-manifest",plan,"--exam-sha",digest(plan),
                 "--exam-launch-edition",launch,"--exam-edition-sha",digest(launch),
-                "--solver-id","portable-hold"),
+                "--solver-id","portable-one-buy"),
         cwd=output,env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
         text=True,encoding="utf-8",
     )
@@ -212,9 +217,18 @@ def run(archive: Path, output: Path) -> None:
         assert contract["exam_commitment"]["plan_sha256"]==digest(plan)
         assert contract["exam_commitment"]["launch_edition_sha256"]==digest(launch)
         client_env={**env,"MW_PRODUCT_ENTRANT_TOKEN":entrant}
+        wrong=subprocess.run(
+            [str(runtime),"-IB","-X","utf8",str(app/"clients/reference_agent.py"),url,
+             "--policy","one-buy","--expected-plan-sha","0"*64,
+             "--expected-launch-sha",digest(launch)],
+            env=client_env,cwd=output,capture_output=True,text=True,encoding="utf-8",
+            timeout=15,check=False,
+        )
+        assert wrong.returncode != 0
+        assert get_json(url,"/status",entrant)[1]["phase"] == "waiting"
         proc=subprocess.run(
             [str(runtime),"-IB","-X","utf8",str(app/"clients/reference_agent.py"),url,
-             "--policy","hold","--expected-plan-sha",digest(plan),
+             "--policy","one-buy","--expected-plan-sha",digest(plan),
              "--expected-launch-sha",digest(launch)],
             env=client_env,cwd=output,capture_output=True,text=True,encoding="utf-8",
             timeout=620,check=False,
@@ -227,7 +241,9 @@ def run(archive: Path, output: Path) -> None:
     finally:
         stop(host,system,env)
     assert client["status"]=="completed" and client["decisions"]==180
-    assert client["submitted"]==0 and client["terminal_acknowledged"] is True
+    assert client["submitted"]==client["accepted_receipts"]==1
+    assert client["actual_own_fills"] >= 1 and client["actual_filled_quantity"] > 0
+    assert client["terminal_acknowledged"] is True
     assert len(client["private_fact_receipts"])==1
     assert client["private_fact_receipts"][0]["round"]==37
     assert {"round":3,"event_id":"director-rumor"} in client["public_event_receipts"]
@@ -271,17 +287,18 @@ def run(archive: Path, output: Path) -> None:
     assert json.loads(independent.stdout)=={"embedded_runtime":True,"chain_verified":True}
     evidence={
         "status":"verified-research-portable","research_only":True,"ranking_eligible":False,
-        "scope":"one known scripted extracted package arm, not paired cohort qualification",
+        "scope":"one known scripted extracted real-buy arm, not a paired cohort qualification",
         "archive_sha256":digest(archive),"host_source_commit":meta["host_source_commit"],
         "package_source_commit":meta["package_source_commit"],
         "host_source_sha256":meta["host_source_sha256"],
         "no_system_python_on_path":True,"fresh_extraction":True,
         "actual_board_read_only_route":True,"independent_chain_replay":True,
+        "wrong_exam_commitment_rejected_before_ready":True,
         "current_engineering_board_included":current_board,"board_sha256":board_sha,
         "launch_edition_sha256":digest(launch),"plan_sha256":digest(plan),
         "client":client,"market":report["product_proof"]["market"],
         "database_bytes":db.stat().st_size,"elapsed_seconds":time.perf_counter()-started,
-        "other_predeclared_demo_solver_not_run_in_this_packaging_check":True,
+        "other_predeclared_hold_solver_not_run_in_this_packaging_check":True,
     }
     progress.update(evidence,phase="completed")
     save()

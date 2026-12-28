@@ -25,13 +25,35 @@ def main() -> None:
     p.add_argument("--expected-plan-sha")
     p.add_argument("--expected-launch-sha")
     a = p.parse_args()
+    if (a.expected_plan_sha is None) != (a.expected_launch_sha is None):
+        p.error("expected plan and launch edition SHA required together")
     token = os.environ.get("MW_PRODUCT_ENTRANT_TOKEN")
     if not token:
         p.error("entrant token environment variable required")
+    code, contract = call(a.url, "/contract")
+    if (
+        code != 200
+        or contract.get("version") != "marketworld-product-http-scripted-exam-research-v3"
+        or contract.get("ranking_eligible") is not False
+        or contract.get("entrant", {}).get("window") != "GET /window"
+        or contract.get("entrant", {}).get("decision") != "POST /decision"
+    ):
+        raise RuntimeError("unexpected product contract before readiness")
+    if a.expected_plan_sha is not None:
+        commit = contract.get("exam_commitment", {})
+        if (
+            contract.get("mode") != "scripted-exam-demo"
+            or commit.get("plan_sha256") != a.expected_plan_sha
+            or commit.get("launch_edition_sha256") != a.expected_launch_sha
+        ):
+            raise RuntimeError("exam contract commitment differs before readiness")
     if call(a.url, "/ready", token, ready=True)[0] != 200:
         raise RuntimeError("entrant readiness rejected")
     count = 0
     submits = 0
+    accepted = 0
+    fills = 0
+    filled_quantity = 0
     facts: list[dict[str, Any]] = []
     public_events: list[dict[str, Any]] = []
     start = time.monotonic()
@@ -53,6 +75,8 @@ def main() -> None:
                 raise RuntimeError("terminal acknowledgement rejected")
             print(json.dumps({
                 "status": "completed", "decisions": count, "submitted": submits,
+                "accepted_receipts": accepted, "actual_own_fills": fills,
+                "actual_filled_quantity": filled_quantity,
                 "private_fact_receipts": facts, "public_event_receipts": public_events,
                 "terminal_acknowledged": True, "ranking_eligible": False,
             },sort_keys=True))
@@ -67,6 +91,12 @@ def main() -> None:
                 or commit.get("launch_edition_sha256") != a.expected_launch_sha
             ):
                 raise RuntimeError("exam commitment differs")
+        for receipt in window["previous_receipts"]:
+            accepted += int(receipt.get("accepted") is True)
+        for fill in window["execution_updates"]["fills"]:
+            if fill.get("order_id") == "example-buy" and fill.get("side") == "buy":
+                fills += 1
+                filled_quantity += fill["quantity"]
         for event in window["world"]["news"]:
             if event["event_id"].startswith(("director-", "physical-director-")):
                 public_events.append({"round":count,"event_id":event["event_id"]})
