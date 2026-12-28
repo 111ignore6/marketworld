@@ -131,6 +131,20 @@ def unwrap(v, p, *, terminal=False):
 def terminal_digest(wrapped, p):
     return digest({"version":"terminal-receipt-v2","plan_commitment":p["core_sha256"],"terminal":wrapped})
 
+def verify_frozen_file(key, raw, expected_sha256):
+    """Exact declared producer format, never trim/normalize committed bytes."""
+    check(key in FILE_COMMITS.values(),"unknown-operator-frozen-file")
+    check(sha(raw)==expected_sha256,"operator-frozen-file-digest")
+    # ExamStimulusPlan.canonical_bytes() explicitly includes ONE LF; the
+    # other seven immutable producers encode raw canonical JSON with no LF.
+    # The digest binds the ORIGINAL bytes (including the LF). Strict parse
+    # also rejects duplicate keys; no whitespace normalization or fallback.
+    expected=canonical(parse(raw))
+    if key=="stimulus_sha256":
+        expected+=b"\n"
+    check(raw==expected,"operator-frozen-file-encoding")
+
+
 def precommit(args):
     raw=file_bytes(args.precommit, 65536)
     check(hexhash(args.expected_precommit_sha256) and sha(raw)==args.expected_precommit_sha256,
@@ -152,7 +166,7 @@ def precommit(args):
     frozen={}
     for path,key in FILE_COMMITS.items():
         b=file_bytes(args.operator_root/path)
-        check(sha(b)==p[key] and b==canonical(parse(b)), "operator-frozen-file-digest")
+        verify_frozen_file(key,b,p[key])
         frozen[key]=b
     return p,frozen
 
@@ -413,6 +427,11 @@ def actual_verify(args):
     runtime=verify_runtime_source_lock_v1(frozen["source_lock_sha256"],p["source_lock_sha256"],
         artifacts=RuntimeArtifactsV1(args.source_zip,args.host_wheel,args.wheelhouse,args.runtime_hash_lock),
         expected_artifacts=ExpectedRuntimeArtifactsV1(**p["source_artifacts"]))
+    # Source-defined strict semantic decoding is additional to the independent
+    # byte grammar above, and only after exact installed runtime attestation.
+    from marketworld.scenarios.exam_stimulus import ExamStimulusPlan
+    stimulus=ExamStimulusPlan.from_bytes(frozen["stimulus_sha256"],p["stimulus_sha256"])
+    check(stimulus.commitment==p["stimulus_sha256"],"operator-stimulus-schema-commitment")
     fee=PreparedFeeExecution(manifest_bytes=frozen["manifest_sha256"],edition_bytes=frozen["edition_sha256"],
         expected_edition_sha256=p["edition_sha256"],expected_economic_plan_sha256=p["core_sha256"],
         expected_actual_source_sha256=p["source_lock_sha256"])
