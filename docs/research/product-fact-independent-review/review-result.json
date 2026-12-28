@@ -1,0 +1,19 @@
+{
+  "actual_HTTP_recipient_log_and_journal_match": true,
+  "control_first_sell_tick": 181,
+  "control_gross_minor": 18103720,
+  "control_raw_chain_head": "14ada3228d69a3b09f968ce92f8870d9a24f2a504f2176689564316dff2cc5d4",
+  "executable_return_delta_bps": -5.1013,
+  "original_direct_pair": true,
+  "original_native_http_pair": true,
+  "ranking_eligible": false,
+  "raw_private_db_reverified_offline": false,
+  "research_only": true,
+  "same_180_public_economic_windows": true,
+  "same_D5_state_and_pre_D6_tape": true,
+  "same_actual_semantic_tapes_as_direct_PR43": true,
+  "selective_first_sell_tick": 157,
+  "selective_gross_minor": 18052683,
+  "selective_raw_chain_head": "ee0f86834b85361e5db25289298aaafc2c0d3487b8345aacbcaea421882adf5f",
+  "status": "sanitized-evidence-independent-review-verified"
+}
