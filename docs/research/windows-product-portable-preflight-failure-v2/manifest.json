@@ -1,0 +1,21 @@
+{
+  "source": "80a66e568c8d1e822368860cad25e181390edf8d",
+  "tree": "57ceb0fbbb0f9c325b80e44d9893fa036abe0aff",
+  "workflow": 52288413194,
+  "job": 161705615407,
+  "status": "failed-before-wheel",
+  "artifact_created": false,
+  "market_launched": false,
+  "dirty_path": "docs/research/exam-cohort-demo-windows-board-status.json",
+  "cause": "raw original CRLF evidence bytes conflicted with text eol=lf .gitattributes; detached checkout normalized, dirty",
+  "status_raw_sha256": "2b63141496a7a3ce44b06aa9fb4386a48028f682d86accf58d59cac7a5f567bf",
+  "status_ends_CRLF": true,
+  "board_raw_sha256": "bd1f0826bd5ef0c9551a372face31a8eed38e4d109394b441c5110fe552c468f",
+  "board_ends_LF": true,
+  "log": {
+    "raw_bytes": 43602,
+    "raw_sha256": "67a5eed13d32fbc08df83f06e293e9a8a23b388868663127ec8d50b6a6e116cc",
+    "gzip_sha256": "37ca8c22e4b46190181367536dd3943ee05442186783fea351c15abbd59d7dab"
+  },
+  "original_failure_archive": "fa046e0cc1465024e28b8d955126cd4b7787134c"
+}
