@@ -1,0 +1,116 @@
+from pathlib import Path
+import copy
+import os
+import pytest
+from scripted_cohort_research import *
+from marketworld.scenarios.exam_stimulus import load_exam_plan
+PLAN=Path(os.environ.get('MW_SCRIPTED_EXAM_REPO','.'))/'tools'/'exam_stimulus_known_demo.json'
+PLAN_SHA='2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5'
+
+def test_source_map():assert digest(host_source_files())==HOST_MAP
+
+def test_contract_negative():
+    plan=load_exam_plan(PLAN,PLAN_SHA)
+    good={'version':ENDPOINT,'mode':MODE,'ranking_eligible':False,'exam_commitment':{**plan.public_commitment(),'launch_edition_sha256':'a'*64},'decision_schema':EconomicDecision.model_json_schema(),'entrant':{'ready':'POST /ready','window':'GET /window','status':'GET /status','public':'GET /public','decision':'POST /decision','terminal':'GET /terminal','ack':'POST /terminal-ack','explicit_hold':'actions: []'}}
+    preflight(good,plan,'a'*64)
+    for k,v in [('version','v2'),('mode','simulator'),('ranking_eligible',True),('decision_schema',{}),('entrant',{})]:
+        bad=copy.deepcopy(good);bad[k]=v
+        with pytest.raises(ValueError):preflight(bad,plan,'a'*64)
+    with pytest.raises(ValueError):preflight(good,plan,'b'*64)
+
+def test_missing_ack_and_partial(tmp_path):
+    p=tmp_path/'t';p.write_text('{}\n')
+    with pytest.raises(ValueError):parse_a(p)
+    with pytest.raises(ValueError):parse_b(p)
+    plan=load_exam_plan(PLAN,PLAN_SHA)
+    with pytest.raises(ValueError):verify_trace([],plan,'a'*64,None,{},[],{})
+
+def test_cohort_partial_and_duplicate():
+    l={'entrants':[{'solver_id':'a'},{'solver_id':'b'}]}
+    with pytest.raises(ValueError):envelope(l,'a'*64,[])
+    with pytest.raises(ValueError):envelope(l,'a'*64,[{'solver_id':'a'},{'solver_id':'a'}])
+
+def test_unsafe_artifact_symlink(tmp_path):
+    (tmp_path/'market.sqlite3-wal').touch()
+    with pytest.raises(ValueError):artifacts(tmp_path)
+
+@pytest.fixture(scope='module')
+def journal_fixture():
+    from marketworld.scenarios.physical_research_world import branch_physical_world
+    from marketworld.scenarios.physical_selective_fact import _packet
+    plan=load_exam_plan(PLAN,PLAN_SHA)
+    world=branch_physical_world(plan.world_config(),plan.physical_command)._projection
+    fact=_packet(plan.fact_grant,plan.physical_command)
+    rows=[{'kind':'scripted-plan','data':{'plan_sha256':PLAN_SHA,'launch_edition_sha256':LAUNCH_SHA,'host_source_sha256':HOST_MAP}}]
+    for r in range(1,181):
+        due=[e for e in plan.compiled_events() if e['release_round']==r]
+        for e in due:rows.append({'kind':'release','data':{'event_id':e['event_id'],'round':r}})
+        pub=replace(world.trading[r-1],news=world.trading[r-1].news+tuple(PublicNews(**e['news']) for e in due))
+        boundary={'round':r,'tick':r+120,'revision':r*10,'public_sha256':digest(asdict(pub)),'private_news_sha256':digest([])}
+        if r==37:boundary['private_fact_sha256']=digest(fact)
+        rows.append({'kind':'boundary','data':boundary})
+        rows.append({'kind':'decision','data':{'round':r,'decision':{'protocol':'marketworld-economic-window-v1','round':r,'observed_revision':r*10,'actions':[]}}})
+    return plan,world,fact,rows
+
+def write_chain(path,rows):
+    head='0'*64;out=[]
+    for i,row in enumerate(rows,1):
+        body={**row,'seq':i,'prev':head};head=digest(body);out.append(canonical({**body,'sha256':head})+b'\n')
+    (path/'private-product-journal.jsonl').write_bytes(b''.join(out))
+
+def test_recomputed_tamper_rejects(tmp_path,journal_fixture):
+    plan,world,fact,rows=journal_fixture
+    write_chain(tmp_path,rows)
+    _,proof,actions,decisions=replay(tmp_path,world,plan,LAUNCH_SHA,HOST_MAP,fact)
+    assert proof['rows']==363 and len(decisions)==180 and not actions and proof['verified_physical_fact_round']==37
+    for kind,round_,edit in [('release',3,lambda d:d.update(round=4)),('boundary',37,lambda d:d.pop('private_fact_sha256')),('boundary',36,lambda d:d.update(private_fact_sha256=digest(fact))),('decision',50,lambda d:d['decision'].update(observed_revision=499))]:
+        bad=copy.deepcopy(rows);target=next(x for x in bad if x['kind']==kind and x['data'].get('round')==round_);edit(target['data']);write_chain(tmp_path,bad)
+        with pytest.raises(ValueError):replay(tmp_path,world,plan,LAUNCH_SHA,HOST_MAP,fact)
+    write_chain(tmp_path,rows[:-1])
+    with pytest.raises(ValueError):replay(tmp_path,world,plan,LAUNCH_SHA,HOST_MAP,fact)
+
+def test_precommit_operator_receipt_hash_rejected(tmp_path):
+    p=tmp_path/'operator-receipt.json';p.write_text('{}\n')
+    with pytest.raises(ValueError,match='operator receipt hash differs'):load_operator_arm(tmp_path,'0'*64,{},LAUNCH_SHA,False)
+
+def test_cli_invalid_precommit_exit_json(tmp_path):
+    import subprocess,sys,json
+    from scripted_cohort_research import __file__ as module
+    args=[sys.executable,module,'--plan',str(PLAN),'--plan-sha',PLAN_SHA,'--edition',str(tmp_path/'missing'),'--edition-sha','0'*64,'--arm-root',str(tmp_path),'--operator-receipt-sha','0'*64,'--out',str(tmp_path/'out')]
+    r=subprocess.run(args,capture_output=True,text=True)
+    assert r.returncode==1 and json.loads(r.stderr)=={'status':'rejected','stage':'manifest','error_type':'ValueError','ranking_eligible':False} and not (tmp_path/'out').exists()
+
+def test_cli_serializer_and_stdout_regression_no_world(tmp_path,monkeypatch,capsys):
+    """Only test final output path wiring (not an actual market or valid board)."""
+    import json,sys,scripted_cohort_research as adapter
+    edition=Path(os.environ.get('MW_SCRIPTED_EXAM_EDITION','/tmp/mw-s-cohort-review/launch.json'))
+    launch=validate_launch(edition.read_bytes(),LAUNCH_SHA,load_exam_plan(PLAN,PLAN_SHA))
+    a,b=launch['entrants']; root_a=tmp_path/'a';root_b=tmp_path/'b'
+    def fake_arm(root,*_):
+        return {'run_id':'a'*64 if root==root_a else 'b'*64,'solver_id':a['solver_id'] if root==root_a else b['solver_id'],'trace_sha':'c'*64,'seal':{}}
+    def fake_board(*_):
+        return {'schema':'synthetic-serializer-only-not-publication','receipt_root_sha256':'d'*64,'public_board':{'verified_arms':2}}
+    monkeypatch.setattr(adapter,'load_operator_arm',fake_arm);monkeypatch.setattr(adapter,'seal_cohort',fake_board)
+    output=tmp_path/'not-a-valid-board.json'
+    monkeypatch.setattr(sys,'argv',['adapter','--plan',str(PLAN),'--plan-sha',PLAN_SHA,'--edition',str(edition),'--edition-sha',LAUNCH_SHA,'--arm-root',str(root_a),'--arm-root',str(root_b),'--operator-receipt-sha','1'*64,'--operator-receipt-sha','2'*64,'--out',str(output)])
+    adapter.main();written=json.loads(output.read_bytes());summary=json.loads(capsys.readouterr().out)
+    assert written['schema']=='synthetic-serializer-only-not-publication' and summary['board_sha256']==digest(written) and summary['verified_arms']==2 and summary['ranking_eligible'] is False
+
+def test_cli_success_output_in_fresh_subprocess(tmp_path):
+    """Fresh subprocess exercises main output branch using explicit inert serializer stub."""
+    import json,subprocess,sys
+    edition=Path(os.environ.get('MW_SCRIPTED_EXAM_EDITION','/tmp/mw-s-cohort-review/launch.json'))
+    script="""import scripted_cohort_research as m
+from pathlib import Path
+import sys
+m.load_operator_arm=lambda root,*args:{'run_id':'a'*64,'solver_id':'serializer-only','trace_sha':'c'*64,'seal':{}}
+m.seal_cohort=lambda *args:{'schema':'synthetic-serializer-only-not-publication','receipt_root_sha256':'d'*64,'public_board':{'verified_arms':2}}
+sys.argv=['adapter',*sys.argv[1:]]
+m.main()
+"""
+    output=tmp_path/'inert-test-result.json'
+    args=[sys.executable,'-c',script,'--plan',str(PLAN),'--plan-sha',PLAN_SHA,'--edition',str(edition),'--edition-sha',LAUNCH_SHA,'--arm-root',str(tmp_path/'a'),'--arm-root',str(tmp_path/'b'),'--operator-receipt-sha','1'*64,'--operator-receipt-sha','2'*64,'--out',str(output)]
+    r=subprocess.run(args,capture_output=True,text=True)
+    assert r.returncode==0 and not r.stderr
+    v=json.loads(output.read_bytes());s=json.loads(r.stdout)
+    assert v['schema']=='synthetic-serializer-only-not-publication' and s['board_sha256']==digest(v) and s['verified_arms']==2 and s['ranking_eligible'] is False
