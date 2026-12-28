@@ -1,0 +1,301 @@
+{
+  "junction": {
+    "attributes": {
+      "st_atime_ns": 1798483041748061700,
+      "st_birthtime_ns": 1798483041748061700,
+      "st_ctime_ns": 1798483041748061700,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 1040,
+      "st_ino": 281474976714266,
+      "st_mode": 16895,
+      "st_mtime_ns": 1798483041748061700,
+      "st_nlink": 1,
+      "st_reparse_tag": 2684354563,
+      "st_size": 0
+    },
+    "created": true,
+    "guard": {
+      "error": "symlink/reparse path refused",
+      "error_type": "ValueError",
+      "refused": true
+    },
+    "nested_guard": {
+      "error": "symlink/reparse/non-directory ancestor refused",
+      "error_type": "ValueError",
+      "refused": true
+    }
+  },
+  "open_flags": 32768,
+  "path_replacement": {
+    "error_type": "PermissionError",
+    "replacement_permitted": false,
+    "winerror": 5
+  },
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "scope": "native no-market stat semantics diagnostic only",
+  "simple_file": {
+    "actual_strict_gate": {
+      "accepted": true
+    },
+    "content_stable": true,
+    "fstat_after": {
+      "st_atime_ns": 1798483041732218100,
+      "st_birthtime_ns": 1798483041732218100,
+      "st_ctime_ns": 1798483041732218100,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976714262,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483041732218100,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 27
+    },
+    "fstat_before": {
+      "st_atime_ns": 1798483041732218100,
+      "st_birthtime_ns": 1798483041732218100,
+      "st_ctime_ns": 1798483041732218100,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976714262,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483041732218100,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 27
+    },
+    "lstat_after": {
+      "st_atime_ns": 1798483041732218100,
+      "st_birthtime_ns": 1798483041732218100,
+      "st_ctime_ns": 1798483041732218100,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976714262,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483041732218100,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 27
+    },
+    "lstat_before": {
+      "st_atime_ns": 1798483041732218100,
+      "st_birthtime_ns": 1798483041732218100,
+      "st_ctime_ns": 1798483041732218100,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976714262,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483041732218100,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 27
+    },
+    "native_handle_after": {
+      "attributes": 32,
+      "creation_100ns": 134429566417322181,
+      "file_index": 281474976714262,
+      "last_write_100ns": 134429566417322181,
+      "size": 27,
+      "volume_serial": 752208168
+    },
+    "native_handle_before": {
+      "attributes": 32,
+      "creation_100ns": 134429566417322181,
+      "file_index": 281474976714262,
+      "last_write_100ns": 134429566417322181,
+      "size": 27,
+      "volume_serial": 752208168
+    },
+    "native_ids_same": true,
+    "native_reopened_path": {
+      "attributes": 32,
+      "creation_100ns": 134429566417322181,
+      "file_index": 281474976714262,
+      "last_write_100ns": 134429566417322181,
+      "size": 27,
+      "volume_serial": 752208168
+    },
+    "nofollower_fd_stamp_differences": {},
+    "path_fd_stamp_differences": {},
+    "path_stamp_stable": true,
+    "same_handle_stamp_stable": true,
+    "second_content_sha256": "30aaa2abf2cd9defc04a2e79e63028b235ca2631c10a2aa0fc2015c5db9d132f",
+    "sha256": "30aaa2abf2cd9defc04a2e79e63028b235ca2631c10a2aa0fc2015c5db9d132f",
+    "stat_nofollow_after": {
+      "st_atime_ns": 1798483041732218100,
+      "st_birthtime_ns": 1798483041732218100,
+      "st_ctime_ns": 1798483041732218100,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976714262,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483041732218100,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 27
+    },
+    "stat_nofollow_before": {
+      "st_atime_ns": 1798483041732218100,
+      "st_birthtime_ns": 1798483041732218100,
+      "st_ctime_ns": 1798483041732218100,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976714262,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483041732218100,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 27
+    }
+  },
+  "source_lock_module_sha256": "0f2b1acf24fd0e0d6585e37067179bfcd7a0507868719b751a6e826d060b46d8",
+  "source_zip": {
+    "actual_strict_gate": {
+      "accepted": false,
+      "error": "file changed before read",
+      "error_type": "ValueError"
+    },
+    "content_stable": true,
+    "fstat_after": {
+      "st_atime_ns": 1798483038970324400,
+      "st_birthtime_ns": 1798483038509790000,
+      "st_ctime_ns": 1798483038970324400,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976713138,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483038970324400,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 4655790
+    },
+    "fstat_before": {
+      "st_atime_ns": 1798483038970324400,
+      "st_birthtime_ns": 1798483038509790000,
+      "st_ctime_ns": 1798483038970324400,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976713138,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483038970324400,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 4655790
+    },
+    "lstat_after": {
+      "st_atime_ns": 1798483038970324400,
+      "st_birthtime_ns": 1798483038509790000,
+      "st_ctime_ns": 1798483038509790000,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976713138,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483038970324400,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 4655790
+    },
+    "lstat_before": {
+      "st_atime_ns": 1798483038970324400,
+      "st_birthtime_ns": 1798483038509790000,
+      "st_ctime_ns": 1798483038509790000,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976713138,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483038970324400,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 4655790
+    },
+    "native_handle_after": {
+      "attributes": 32,
+      "creation_100ns": 134429566385097900,
+      "file_index": 281474976713138,
+      "last_write_100ns": 134429566389703244,
+      "size": 4655790,
+      "volume_serial": 752208168
+    },
+    "native_handle_before": {
+      "attributes": 32,
+      "creation_100ns": 134429566385097900,
+      "file_index": 281474976713138,
+      "last_write_100ns": 134429566389703244,
+      "size": 4655790,
+      "volume_serial": 752208168
+    },
+    "native_ids_same": true,
+    "native_reopened_path": {
+      "attributes": 32,
+      "creation_100ns": 134429566385097900,
+      "file_index": 281474976713138,
+      "last_write_100ns": 134429566389703244,
+      "size": 4655790,
+      "volume_serial": 752208168
+    },
+    "nofollower_fd_stamp_differences": {
+      "st_ctime_ns": [
+        1798483038509790000,
+        1798483038970324400
+      ]
+    },
+    "path_fd_stamp_differences": {
+      "st_ctime_ns": [
+        1798483038509790000,
+        1798483038970324400
+      ]
+    },
+    "path_stamp_stable": true,
+    "same_handle_stamp_stable": true,
+    "second_content_sha256": "9682244f4a170dfd1076894aa6064edb8c71aad7359278651e25afa0c5b029f5",
+    "sha256": "9682244f4a170dfd1076894aa6064edb8c71aad7359278651e25afa0c5b029f5",
+    "stat_nofollow_after": {
+      "st_atime_ns": 1798483038970324400,
+      "st_birthtime_ns": 1798483038509790000,
+      "st_ctime_ns": 1798483038509790000,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976713138,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483038970324400,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 4655790
+    },
+    "stat_nofollow_before": {
+      "st_atime_ns": 1798483038970324400,
+      "st_birthtime_ns": 1798483038509790000,
+      "st_ctime_ns": 1798483038509790000,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 32,
+      "st_ino": 281474976713138,
+      "st_mode": 33206,
+      "st_mtime_ns": 1798483038970324400,
+      "st_nlink": 1,
+      "st_reparse_tag": 0,
+      "st_size": 4655790
+    }
+  },
+  "symlink": {
+    "attributes": {
+      "st_atime_ns": 1798483041734229100,
+      "st_birthtime_ns": 1798483041734229100,
+      "st_ctime_ns": 1798483041734229100,
+      "st_dev": 16729982007720134952,
+      "st_file_attributes": 1056,
+      "st_ino": 281474976714265,
+      "st_mode": 41398,
+      "st_mtime_ns": 1798483041734229100,
+      "st_nlink": 1,
+      "st_reparse_tag": 2684354572,
+      "st_size": 0
+    },
+    "created": true,
+    "guard": {
+      "error": "symlink/reparse path refused",
+      "error_type": "ValueError",
+      "refused": true
+    }
+  }
+}
