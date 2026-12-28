@@ -32,6 +32,10 @@ from marketworld.market.accounting import (
 from marketworld.market.compact_book import CompactOrderBook
 from marketworld.market.compact_ledger import CompactLedger
 from marketworld.market.exchange import Exchange
+from marketworld.market.fee_policy import (
+    ACCOUNT_CARRY_FEE_POLICY, FEE_DENOMINATOR, LEGACY_FEE_POLICY,
+    account_carry_charge, unit_lot_buy_reserve,
+)
 from marketworld.market.journal_digest import JournalDigest as _JournalDigest
 from marketworld.market.journal_digest import journal_entry_record as _journal_entry_record
 from marketworld.market.market import Market, _InstrumentState
@@ -50,6 +54,7 @@ from marketworld.simulation.kernel import ScheduledEvent, SimulationKernel
 from marketworld.storage.stage_profile import profile_stage
 
 CHECKPOINT_SCHEMA_VERSION = 1
+ACCOUNT_CARRY_CHECKPOINT_SCHEMA_VERSION = 2
 DEFAULT_CHECKPOINT_INTERVAL_EVENTS = 1_000
 DEFAULT_CHECKPOINT_LAYOUT = "default"
 RESERVATION_HISTORY_CHECKPOINT_COMPRESSION = "lab-reservation-history-v1"
@@ -123,6 +128,7 @@ def _config_record(config: ExperimentConfig) -> dict[str, object]:
         "seed": config.seed,
         "duration_ticks": config.duration_ticks,
         "fee_bps": config.fee_bps,
+        **({"fee_policy": config.fee_policy} if config.fee_policy != LEGACY_FEE_POLICY else {}),
         "equity_sample_interval_ticks": config.equity_sample_interval_ticks,
         "equity_sampling_policy": (
             EQUITY_SAMPLING_POLICY
@@ -179,10 +185,11 @@ def _order_fields(value: object) -> tuple[str, str, str, Side, int, int, int]:
         raise CheckpointError("invalid order in checkpoint") from exc
 
 
-def _account_record(account: AccountState) -> dict[str, object]:
+def _account_record(account: AccountState, *, fee_policy: str = LEGACY_FEE_POLICY) -> dict[str, object]:
     return {
         "account_id": account.account_id,
         "cash_minor": account.cash_minor,
+        **({"fee_remainder": account.fee_remainder} if fee_policy == ACCOUNT_CARRY_FEE_POLICY else {}),
         "positions": dict(sorted(account.positions.items())),
         "reserved_cash_minor": account.reserved_cash_minor,
         "reserved_positions": dict(sorted(account.reserved_positions.items())),
@@ -204,9 +211,11 @@ def _ledger_record(
 ) -> dict[str, object]:
     record: dict[str, object] = {
         "fee_bps": ledger.fee_bps,
+        **({"fee_policy": ledger.fee_policy} if ledger.fee_policy != LEGACY_FEE_POLICY else {}),
         "entry_sequence": ledger._entry_sequence,
         "accounts": [
-            _account_record(ledger._accounts[key]) for key in sorted(ledger._accounts)
+            _account_record(ledger._accounts[key], fee_policy=ledger.fee_policy)
+            for key in sorted(ledger._accounts)
         ],
         "reservations": [
             {
@@ -267,6 +276,53 @@ def _drain_mapping(
         yield from values.items()
 
 
+def _reconcile_carry_from_journal(
+    accounts: dict[str, AccountState], journal: Iterable[JournalEntry], rate: int
+) -> None:
+    """Independently invert charged buyer cash to recover unique gross and carry.
+
+    Normalized source rows reconstruct postings independently for durable restore.
+    Full-journal checkpoints also reconcile exact account carry from the journal;
+    a forged carry cannot hide under an otherwise balanced cash journal.
+    """
+    remainders: dict[str, int] = defaultdict(int)
+    for entry in journal:
+        if entry.reason == "account_opening":
+            continue
+        if entry.reason != "trade_settlement" or len(entry.postings) != 5:
+            raise CheckpointError("invalid account-carry journal shape")
+        buyer, seller, fees, buyer_pos, seller_pos = entry.postings
+        if (
+            buyer.account_id == seller.account_id
+            or buyer.account_id.startswith("SYSTEM:")
+            or seller.account_id.startswith("SYSTEM:")
+            or buyer.asset != "CASH" or seller.asset != "CASH"
+            or fees.account_id != "SYSTEM:FEES" or fees.asset != "CASH"
+            or buyer.delta >= 0 or seller.delta < 0 or fees.delta < 0
+            or buyer_pos.account_id != buyer.account_id
+            or seller_pos.account_id != seller.account_id
+            or not buyer_pos.asset.startswith("POSITION:")
+            or seller_pos.asset != buyer_pos.asset
+            or buyer_pos.delta <= 0 or seller_pos.delta != -buyer_pos.delta
+        ):
+            raise CheckpointError("invalid account-carry settlement postings")
+        old = remainders[buyer.account_id]
+        debit = -buyer.delta
+        # D = floor(((10000+rate)*gross+old)/10000), strictly increasing
+        # for integer gross, hence at most one actual gross can yield D.
+        gross = ((debit + 1) * FEE_DENOMINATOR - 1 - old) // (FEE_DENOMINATOR + rate)
+        if gross <= 0 or gross % buyer_pos.delta:
+            raise CheckpointError("impossible account-carry gross")
+        buyer_fee, buyer_rem = account_carry_charge(gross, rate, old)
+        seller_fee, seller_rem = account_carry_charge(gross, rate, remainders[seller.account_id])
+        if gross + buyer_fee != debit or gross - seller_fee != seller.delta or buyer_fee + seller_fee != fees.delta:
+            raise CheckpointError("account-carry fee journal does not reconcile")
+        remainders[buyer.account_id], remainders[seller.account_id] = buyer_rem, seller_rem
+    for account_id, account in accounts.items():
+        if account.fee_remainder != remainders.get(account_id, 0):
+            raise CheckpointError(f"fee remainder does not reconcile for {account_id}")
+
+
 def _restore_ledger(
     value: object,
     instrument_ids: set[str],
@@ -274,13 +330,19 @@ def _restore_ledger(
     consume: bool = False,
     journal_source: Iterable[JournalEntry] | None = None,
     compact: bool = False,
+    fee_policy: str = LEGACY_FEE_POLICY,
 ) -> PortfolioLedger | CompactLedger:
     """Rebuild the ledger, optionally consuming decoded JSON to cap peak memory."""
     data = _mapping(value, "ledger")
     fee_bps = _integer(data.get("fee_bps"), "ledger.fee_bps", 0)
     if fee_bps > 10_000:
         raise CheckpointError("ledger.fee_bps exceeds 10000")
-    ledger = CompactLedger(fee_bps) if compact else PortfolioLedger(fee_bps)
+    if data.get("fee_policy", LEGACY_FEE_POLICY) != fee_policy or (
+        fee_policy == LEGACY_FEE_POLICY and "fee_policy" in data
+    ):
+        raise CheckpointError("ledger fee policy does not match experiment configuration")
+    ledger = (CompactLedger(fee_bps, fee_policy=fee_policy) if compact
+              else PortfolioLedger(fee_bps, fee_policy=fee_policy))
 
     accounts_value = data.pop("accounts") if consume else data.get("accounts")
     accounts_raw = _sequence(accounts_value, "ledger.accounts")
@@ -331,8 +393,17 @@ def _restore_ledger(
                 raise CheckpointError(f"account {account_id} over-reserves assets")
         elif account_reserved_cash or account_reserved_positions:
             raise CheckpointError("system accounts cannot hold reservations")
+        if fee_policy == ACCOUNT_CARRY_FEE_POLICY:
+            fee_remainder = _integer(item.get("fee_remainder"), "account.fee_remainder", 0)
+            if fee_remainder >= FEE_DENOMINATOR or (account_id.startswith("SYSTEM:") and fee_remainder):
+                raise CheckpointError("invalid account fee remainder")
+        else:
+            if "fee_remainder" in item:
+                raise CheckpointError("unexpected fee carry in legacy checkpoint")
+            fee_remainder = 0
         accounts[account_id] = AccountState(
-            account_id, cash, positions, account_reserved_cash, account_reserved_positions
+            account_id, cash, positions, account_reserved_cash, account_reserved_positions,
+            fee_remainder,
         )
         if consume:
             item.clear()
@@ -367,6 +438,10 @@ def _restore_ledger(
             raise CheckpointError(f"sell reservation {order_id} cannot reserve cash")
         limit_price = _integer(item.get("limit_price_ticks"), "reservation.limit_price_ticks", 1)
         quantity = _integer(item.get("remaining_quantity"), "reservation.remaining_quantity", 1)
+        if fee_policy == ACCOUNT_CARRY_FEE_POLICY and side is Side.BUY and (
+            cash_reserved != unit_lot_buy_reserve(limit_price, quantity, fee_bps)
+        ):
+            raise CheckpointError("account-carry reservation does not cover remaining unit lots")
         if isinstance(ledger, CompactLedger):
             if not ledger._restore_reservation(
                 order_id, participant_id, instrument_id, side, limit_price, quantity, cash_reserved,
@@ -531,6 +606,8 @@ def _restore_ledger(
                         f"position reservations do not reconcile for {account_id}/{instrument_id}"
                     )
 
+    if fee_policy == ACCOUNT_CARRY_FEE_POLICY:
+        _reconcile_carry_from_journal(accounts, journal, fee_bps)
     ledger._accounts = accounts
     ledger._journal = journal
     ledger._entry_sequence = entry_sequence
@@ -607,7 +684,7 @@ def _restore_market(
 ) -> Market:
     data = _mapping(value, "market")
     revision = _integer(data.get("revision"), "market.revision", 0)
-    market = Market(config.instruments, fee_bps=config.fee_bps)
+    market = Market(config.instruments, fee_bps=config.fee_bps, fee_policy=config.fee_policy)
     states_value = (
         data.pop("instrument_states") if consume else data.get("instrument_states")
     )
@@ -695,7 +772,7 @@ def _restore_market(
     books_raw = _mapping(books_value, "exchange.books")
     if set(books_raw) != set(instrument_ids):
         raise CheckpointError("checkpoint order-book set does not match exchange")
-    exchange = Exchange(instrument_ids, fee_bps=config.fee_bps)
+    exchange = Exchange(instrument_ids, fee_bps=config.fee_bps, fee_policy=config.fee_policy)
     exchange._seen_order_ids = seen_set
     restored_books = exchange._books
     for instrument_id in instrument_ids:
@@ -816,6 +893,7 @@ def _restore_market(
         consume=consume,
         journal_source=journal_source,
         compact=isinstance(exchange._ledger, CompactLedger),
+        fee_policy=config.fee_policy,
     )
     if ledger.fee_bps != config.fee_bps:
         raise CheckpointError("ledger fee rate does not match experiment configuration")
@@ -929,7 +1007,8 @@ def export_run_state(
         for participant_id, samples in sorted(run._equity_samples.items())
     }
     return {
-        "schema_version": CHECKPOINT_SCHEMA_VERSION,
+        "schema_version": (ACCOUNT_CARRY_CHECKPOINT_SCHEMA_VERSION
+                           if run.config.fee_policy == ACCOUNT_CARRY_FEE_POLICY else CHECKPOINT_SCHEMA_VERSION),
         "config": _config_record(run.config),
         "config_fingerprint": config_fingerprint(run.config),
         "status": run.status.value,
@@ -970,7 +1049,8 @@ def restore_run_state(
     """
     data = _mapping(state, "checkpoint")
     if _integer(data.get("schema_version"), "checkpoint.schema_version", 1) != (
-        CHECKPOINT_SCHEMA_VERSION
+        ACCOUNT_CARRY_CHECKPOINT_SCHEMA_VERSION
+        if config.fee_policy == ACCOUNT_CARRY_FEE_POLICY else CHECKPOINT_SCHEMA_VERSION
     ):
         raise CheckpointError("unsupported checkpoint schema version")
     if data.get("config") != _config_record(config):
