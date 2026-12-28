@@ -1,0 +1,158 @@
+[
+  {
+    "arm": "hold",
+    "rejects": [
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 125
+      },
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 126
+      },
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 127
+      },
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 128
+      }
+    ],
+    "seed": 1201
+  },
+  {
+    "arm": "full",
+    "rejects": [
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 125
+      },
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 126
+      },
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 127
+      },
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 128
+      }
+    ],
+    "seed": 1201
+  },
+  {
+    "arm": "hold",
+    "rejects": [],
+    "seed": 1301
+  },
+  {
+    "arm": "full",
+    "rejects": [],
+    "seed": 1301
+  },
+  {
+    "arm": "hold",
+    "rejects": [],
+    "seed": 1409
+  },
+  {
+    "arm": "full",
+    "rejects": [],
+    "seed": 1409
+  },
+  {
+    "arm": "hold",
+    "rejects": [
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 131
+      },
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 132
+      },
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 133
+      }
+    ],
+    "seed": 1511
+  },
+  {
+    "arm": "full",
+    "rejects": [
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 131
+      },
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 132
+      },
+      {
+        "count": 1,
+        "error": "insufficientpositionerror",
+        "event": "submit_order",
+        "role": "noise",
+        "side": "sell",
+        "tick": 133
+      }
+    ],
+    "seed": 1511
+  }
+]
