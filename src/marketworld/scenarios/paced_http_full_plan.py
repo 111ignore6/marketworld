@@ -33,6 +33,34 @@ ROLE_SIZING_SOURCE_SHA = "439c79e4b82cacbdb5ae82f3a68fa3dd5a880fba073c916bcc54d3
 MOMENTUM_ANCHOR = "prior-traded-close-v1"
 MOMENTUM_SOURCE_SHA = "e16d28f055bf2c4792fd8de82dccb378bdbf6fd48352c4bc1bd2601664438a46"
 MOMENTUM_EVIDENCE_SHA = "12b87475cab3c31cea0222560adfff9728eb8f7285bb78c8386c92f447bd9ac5"
+ACTOR_REFRESH = "seeded-phase-permutation-v1"
+ACTOR_REFRESH_SOURCES = {
+    "market/accounting.py": "c11547c3e6c21059bf84c4a71065d1d531dd35aa166f421be2303679e1748118",
+    "market/compact_ledger.py": "50b24f8c6bd5a8bc38f6ac3c5a09fb3e89b6eb265a38837f48f1daa9bab82ca5",
+    "market/exchange.py": "41ffe7d53f34253d8982b7815f7492db8b2bdaa18e5b90cf014d1f64099f6e22",
+    "market/market.py": "be0d057cc432c5e440ee5ad7154944127338bf7f9c6c7e9f638603063f80c437",
+    "participants/service.py": "6ca05146973fc8f4404b2bb8f7b95585a91e98bb14258568427130307d99afd2",
+    "runs/checkpoint.py": "cfaae5da45e089f5ef91ab0ad9ba11c137539fefd374fb1cfc1260b3e52f77fc",
+    "runs/experiment.py": "77ae8d4d72a6b3e3d0ff3ae010f9ca33e5d679df3086ee01910f7fd9d12000d4",
+    "runs/state_stream.py": "116a657b1b8d448bf8699d9bc0351949ac338f6160f38c089b39e891bd0662d9",
+    "scenarios/background_market_actor_refresh_research.py": "8d6bd28364750f1a50dc1b711b77b310dc03187fe20b112fa12c199e865c8874",
+    "scenarios/background_market.py": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+    "scenarios/continuous_history.py": "18ce3d8e666bd0e99323e526f0ace875ad62ae9da7d0fded7203a60f17426ca2",
+    "scenarios/economic_world.py": "934ac352bb1ef357ef797f947c65efa9b833ad730a18910ce4af0138fa66cb6f",
+    "scenarios/network_accounting.py": "8fe92f998167f1cab52ab3fda62639d0d4dc04cf4bb76009af0c6ae858e4fa10",
+    "scenarios/network_world.py": "64458c41c67763588a9e16f2da7a0b7766712da317314d8c3dff9680b8521866",
+    "scenarios/paced_actor_refresh_evidence.py": "cf674a8464aada79eb22d6f4653058c6bf2cb144e33aa3258fdbf8631b45b296",
+    "scenarios/paced_http_product.py": "c787cd6d8ad56b4f1e3e18c69425306837a621e8aefe05046f621705adf40eda",
+    "scenarios/paced_response_completion.py": "d30ac15a4da321422cf3bf8eaabdc6d289979e364504f6f6df3b03c95cf68f32",
+    "scenarios/physical_research_world.py": "04990e564f17e0ce97fb8a445d3df3caa282d51b3d32a64ac7204fd0421e525a",
+    "storage/v10_init.py": "12e26accaf253e03deceae89778c371c3a98a1173e858367cfb609a7b2cad169",
+}
+ACTOR_REFRESH_TRANSPORT = {
+    "aggregate_top_depth": "aggregate-top-depth-v1",
+    "private_fill_paging": "same-window-private-fill-v1",
+    "terminal_receipt": "terminal-receipt-v2",
+    "completion_evidence": "outer-asgi-final-body-success-v1",
+}
 
 
 class Plan:
@@ -44,6 +72,7 @@ class Plan:
         market_shape: str | None = None,
         role_sizing: str | None = None,
         momentum_anchor: str | None = None,
+        actor_refresh: str | None = None,
     ) -> None:
         if profile not in ("v1", "v2-scripted"):
             raise ValueError("invalid explicit profile")
@@ -59,6 +88,15 @@ class Plan:
             or market_shape is not None
         ):
             raise ValueError("prior-traded-close-v1 requires v2-scripted without maker-ladder-v1")
+        if actor_refresh is not None:
+            if (actor_refresh != ACTOR_REFRESH or profile != "v2-scripted" or market_shape is not None
+                    or role_sizing != ROLE_SIZING or momentum_anchor != MOMENTUM_ANCHOR):
+                raise ValueError("seeded actor refresh requires v2-scripted role sizing and prior close without ladder")
+            package = Path(__file__).resolve().parents[1]
+            for name, expected in ACTOR_REFRESH_SOURCES.items():
+                if sha256((package / name).read_bytes()).hexdigest() != expected:
+                    raise ValueError(f"frozen actor-refresh source differs: {name}")
+        self.actor_refresh = actor_refresh
         self.momentum_anchor = momentum_anchor
         if momentum_anchor is not None:
             folder = Path(__file__).resolve().parent
@@ -107,7 +145,8 @@ class Plan:
                 "only predeclared zero-window physical release supported in this 24-grid version"
             )
         self.identity: dict[str, Any] = {
-            "version": "marketworld-accelerated-24x6-engineering-plan-v1",
+            "version": ("marketworld-accelerated-24x6-actor-refresh-engineering-plan-v1"
+                        if actor_refresh is not None else "marketworld-accelerated-24x6-engineering-plan-v1"),
             "profile": profile,
             "model": self.model,
             "source_plan_sha256": PLAN_SHA,
@@ -166,6 +205,32 @@ class Plan:
                 "capture": "last actual trade at or before latest completed prior day",
                 "no_trade": "carry prior actual print; never traded means no momentum intent",
                 "formal_role_sizing": ROLE_SIZING if role_sizing else "fixed-lots-v1",
+                "ranking_eligible": False,
+            }
+        if actor_refresh is not None:
+            self.identity["actor_refresh"] = {
+                "version": ACTOR_REFRESH,
+                "economic_model": V2,
+                "fee_policy": "per-fill-floor-v1",
+                "history_policy": ACTOR_REFRESH,
+                "formal_policy": ACTOR_REFRESH,
+                "history_activation_logical_tick": 1,
+                "formal_tick_offset": 120,
+                "history_role_sizing": "fixed-lots-v1",
+                "history_momentum_anchor": "genesis-open-v1",
+                "formal_role_sizing": ROLE_SIZING,
+                "formal_momentum_anchor": MOMENTUM_ANCHOR,
+                "maker_policy": "inventory-v1",
+                "maker_quote_anchor_policy": "reference-on-untraded-v1",
+                "willingness_policy": "bounded-willingness-v1",
+                "role_allocation_policy": "seeded-stratified-v1",
+                "liquidity_profile": "notional-v1",
+                "group_traders": 16,
+                "phase_schedule": "canonical-participant-sort-independent-seeded-phase-window-shuffle-v1",
+                "seed_namespace": "background-refresh:seeded-phase-permutation-v1:{maker|taker}:{window}",
+                "cancel_policy": "legacy-roster-traversal-all-cancellations-before-submissions",
+                "sources_sha256": dict(ACTOR_REFRESH_SOURCES),
+                "transport": dict(ACTOR_REFRESH_TRANSPORT),
                 "ranking_eligible": False,
             }
         self.commitment = digest(self.identity)
