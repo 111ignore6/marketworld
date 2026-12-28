@@ -1,0 +1,84 @@
+"""One actual blind SDK synthetic loopback on H fixture only; no market."""
+import hashlib,inspect,json,tempfile,threading,time
+from pathlib import Path
+from probe import build_pair,make_admission,setup,cut,ACCOUNT,CASH
+from marketworld.scenarios import blind_control_admission as module
+from marketworld.scenarios.blind_control_admission import BlindBoundAdmissionSessionBridge
+from blind_admission_sdk import BlindAdmissionSDK,ProtocolError,hold_policy,check_hold_evidence
+from bound_admission_sdk import BoundAdmissionSDK
+def run(root):
+    pair,artifacts,lock=build_pair();adm=make_admission(pair,artifacts,lock,"H")
+    bridge=BlindBoundAdmissionSessionBridge(root,adm);setup(bridge);logs=[]
+    def log(kind,**v):logs.append({"kind":kind,**v})
+    with bridge:
+        bad=BlindAdmissionSDK(bridge.url,bridge.token,adm.transport_commitment,adm.admission_commitment,"f"*64,log)
+        try:bad.open()
+        except (ProtocolError,KeyError,ValueError):pass
+        else:raise AssertionError("wrong externally fixed core accepted")
+        assert bad.state=="failed"
+        sdk=BlindAdmissionSDK(bridge.url,bridge.token,adm.transport_commitment,adm.admission_commitment,adm.public_contract_core_sha256,log)
+        opened=sdk.open();assert sdk.state=="ready" and sdk.preterminal_wait==1200 and sdk.terminal_ack_budget==5
+        # SDK itself refuses unauthenticated/legacy routes before network I/O.
+        for route,auth in (("/contract",False),("/public",True)):
+            try:sdk.http.call(route,auth=auth)
+            except ProtocolError:pass
+            else:raise AssertionError("SDK allowed unsafe route")
+        assert sdk.public_page("/market-feed")["after"]==0 and sdk.public_page("/market-depth")["after"]==0
+        bridge.set_operator_phase("formal_windows");bridge.clock_anchor_ns=time.perf_counter_ns()
+        bridge.market_feed=[{"logical_tick":121,"market_revision":4,"projection_sha256":"f"*64}]
+        pending=bridge.freeze_bound_fee_pages(1,[cut(adm,(1,0),(5,0),True),cut(adm,(5,0),(9,0),False)])
+        req={"protocol":"marketworld-economic-window-v1","round":1,"tick":121,"market_window":1,
+             "plan_commitment":adm.genesis.arm.commitment,"observation":{"market_revision":4,"account":ACCOUNT},"max_actions":16,**pending}
+        result=[];errors=[]
+        def decide():
+            try:result.append(bridge.decide_with_timeout(req,2.0))
+            except BaseException as e:errors.append(type(e).__name__)
+        th=threading.Thread(target=decide);th.start()
+        try:
+            packet=sdk.next_window();check_hold_evidence(packet);assert sdk.cursor==(1,0)
+            actions,reason=hold_policy(packet["window"]);assert actions==[]
+            assert sdk.submit(actions,reason)["status"]=="received" and sdk.cursor==(9,0)
+        finally:th.join(3)
+        assert not errors and len(result)==1 and len(bridge.fill_coverage_trace)==1
+        # Terminal is manually staged after one actual synthetic accepted hold;
+        # this is not execution of the 180-round reference entry point.
+        with bridge._lock:bridge._round=180;bridge._last_accepted_key=(req["protocol"],180,4)
+        sdk.completed=180
+        bridge.set_operator_phase("sealing");bridge.set_operator_phase("independent_engine_replay")
+        settlement={"initial_cash_minor":CASH,"settled_cash_minor":CASH,"settled_cash_change_minor_not_pnl":0,
+                     "positions":{},"holdings_flat":True,"orders_flat":True,"fully_flat":True,"forced_liquidation_performed":False,
+                     "actual_cash_only_pnl_minor":0,"actual_cash_only_return":0.0,"paid_fee_minor":0,"fee_remainder":0}
+        valuation={"last_trade_mark_equity_minor":CASH,"last_trade_mark_pnl_minor":0,"last_trade_mark_return":0.0,
+                     "quote_mark_equity_minor_x2":CASH*2,"quote_supported":True,"counterfactual_full_equity_minor":CASH,
+                     "counterfactual_partial_cash_minor_not_bound":CASH,"fully_immediately_executable":True,"counterfactual_exit_fee_minor":0,
+                     "residual_unsold_by_instrument":{},"hypothetical_projection_not_actual":True}
+        done=[]
+        def terminal():
+            time.sleep(.35);bridge.set_operator_phase("independent_paid_risk_replay")
+            bridge.prepare_bound_terminal([cut(adm,(9,0),(13,0),False,head=12,tick=841,rev=9)])
+            bridge.set_actual_terminal({**bridge.terminal_transport_fields(),"status":"blind-bound-full-accelerated-independently-replayed",
+                "completed_rounds":180,"market_windows":720,"actual_final_tick":841,"actual_account":ACCOUNT,
+                "actual_terminal_settlement":settlement,"actual_terminal_valuation":valuation,"actual_mark_valuation":{"equity_minor":CASH},
+                "own_orders":[],"ranking_eligible":False,"score_eligible":False,"full_hour_completed":False,
+                "full_logical_session_completed":True,"recovery_verified":True})
+            bridge.set_operator_phase("terminal_ready");done.append(bridge.finish(180));bridge.set_operator_phase("completed")
+        tt=threading.Thread(target=terminal);tt.start()
+        try:final=sdk.finish();check_hold_evidence(final,terminal=True)
+        finally:tt.join(6)
+        assert done==[True] and sdk.state=="complete" and sdk.cursor==(13,0) and sdk.paid==0 and sdk.rem==0
+        assert any(x["kind"]=="terminal_preparation_status" for x in logs)
+        assert [x["kind"] for x in logs].count("decision")==1
+    old=Path(inspect.getfile(BoundAdmissionSDK)).read_text();new=Path(inspect.getfile(BlindAdmissionSDK)).read_text()
+    policy=old[old.index("def action_id("):old.index("\ndef main():")]
+    newpolicy=new[new.index("def action_id("):new.index("\ndef hold_policy(")]
+    assert policy==newpolicy
+    return {"scope":"one actual loopback blind SDK H synthetic held window, manually staged terminal; dummy typed source/seed fixture, no market/DB/study draw/OS isolation/rank",
+            "sdk_sha256":hashlib.sha256(Path(inspect.getfile(BlindAdmissionSDK)).read_bytes()).hexdigest(),
+            "bridge_sha256":hashlib.sha256(Path(inspect.getfile(module)).read_bytes()).hexdigest(),
+            "B_policy_sha256":hashlib.sha256(policy.encode()).hexdigest(),"B_policy_byte_identical":True,
+            "externally_wrong_core_rejected":True,"authenticated_public_contract_history_pages":True,
+            "SDK_unauth_and_disallowed_route_rejected":True,"two_private_pages_accepted_once":True,
+            "explicit_hold_202":True,"actual_fee_state_zero":True,"preterminal_phase_verified":True,"terminal_digest_ACK":True,
+            "cash_only_actual_flat_consistent":True,"B_actual_run":False}
+if __name__=="__main__":
+    with tempfile.TemporaryDirectory() as t:print(json.dumps(run(Path(t)),sort_keys=True))

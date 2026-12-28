@@ -1,0 +1,450 @@
+"""Separate blind research participant SDK; arm-local bearer on all state routes. Stdlib only."""
+import copy,hashlib,http.client,json,math,os,time
+from collections import defaultdict,deque
+from urllib.parse import urlencode,urlsplit
+SDK_VERSION="marketworld-bound-blind-participant-sdk-v1"
+PRETERMINAL_WAIT=1200
+TERMINAL_ACK_BUDGET=5
+PHASES=("initializing","history","waiting_ready","formal_windows","sealing","independent_engine_replay","independent_paid_risk_replay","terminal_ready","completed","failed")
+VERSION="marketworld-bound-carry-paced-http-research-v2"
+CORE="marketworld-bound-blind-admission-public-contract-core-v1"
+ADMISSION="marketworld-bound-blind-admission-envelope-v1"
+ARM_AUTH="marketworld-bound-blind-arm-local-bearer-v1"
+ALLOWED_ROUTES={("GET","/contract"),("POST","/ready"),("GET","/history"),("GET","/window"),("POST","/decision"),("GET","/private-fills"),("GET","/market-feed"),("GET","/market-depth"),("GET","/status"),("GET","/terminal"),("POST","/terminal-ack")}
+HIDDEN_KEYS={"seed","seed_slot","seed_nonce_hex","physical_command","fact_grant","arm_kind","arm_id","control_only","explicit_hold_only","strategy","participant_artifact_sha256","sdk_artifact_sha256","invocation_sha256","ordered_seed_commitments","private_pair_commitment"}
+OUTER="marketworld-admission-payload-v1"
+PROTOCOL="marketworld-economic-window-v1"
+FEE_VERSION="own-actual-bound-fee-cut-v2"
+POLICY="account-carry-fee-v1"
+RULE="unit-share-ceil-v1"
+SOURCE="authoritative-committed-journal-projection-v2"
+FAMILY="economic-network-accounting-v2"
+ECONOMY="economic-network-accounting-v2-nominal-physical-v1-research"
+HEADERS=["X-MarketWorld-Admission","X-MarketWorld-Contract-Core"]
+N=180
+DEN=10000
+OUTER_KEYS={"admission_receipt_version","admission_commitment","public_contract_core_sha256","admission_payload_sha256","admission_receipt_sha256"}
+PAGE={"fills","has_more","next_sequence","next_trade_index"}
+SNAP={"snapshot_id","round","observed_revision","committed_head","page_count","pages_sha256","fee_state_sha256","committed_head_sha256"}
+FILL={"sequence","trade_index","trade_id","instrument_id","order_id","side","price_ticks","quantity","executed_at","notional_minor","paid_fee_minor","remainder_before","remainder_after","passive"}
+class ProtocolError(ValueError):pass
+def check(ok,error):
+    if not ok:raise ProtocolError(error)
+def digest(v):return hashlib.sha256(json.dumps(v,sort_keys=True,separators=(",",":"),allow_nan=False,ensure_ascii=True).encode()).hexdigest()
+def sha(x):return type(x) is str and len(x)==64 and all(c in "0123456789abcdef" for c in x)
+def integer(x,minimum=0):return type(x) is int and x>=minimum
+def keys(v,k):check(type(v) is dict and set(v)==set(k),"wire fields differ")
+def match(v,expected):check(all(v[k]==x for k,x in expected.items()),"committed semantics differ")
+def cursor(v):
+    check(type(v) in (list,tuple) and len(v)==2 and integer(v[0],1) and integer(v[1]),"invalid cursor");return tuple(v)
+def no_private_raw(v):
+    if type(v) is dict:
+        check(not (set(v)&HIDDEN_KEYS),"unexpected private raw fields")
+        for x in v.values():no_private_raw(x)
+    elif type(v) is list:
+        for x in v:no_private_raw(x)
+def emit(kind,**data):print(json.dumps({"kind":kind,**data},separators=(",",":"),allow_nan=False),flush=True)
+class HTTP:
+    errors=(OSError,http.client.IncompleteRead)
+    def __init__(self,url,token):
+        o=urlsplit(url.rstrip("/"));check(o.scheme in ("http","https") and o.hostname and not o.username and not o.password and not o.path and not o.query and not o.fragment,"one exact origin required")
+        check(type(token) is str and token and token.isascii() and "\r" not in token and "\n" not in token,"invalid bearer")
+        self.o=o;self.token=token;self.conn=None
+    def close(self):
+        if self.conn is not None:self.conn.close();self.conn=None
+    def call(self,path,method="GET",body=None,auth=True,extra=None,deadline=None):
+        check(path.startswith("/") and not path.startswith("//") and (method,urlsplit(path).path) in ALLOWED_ROUTES,"route outside exact blind allowlist")
+        check(auth is True,"all blind study state requires exact own bearer")
+        t=5 if deadline is None else min(5,deadline-time.monotonic())
+        if t<=0:raise TimeoutError("original deadline elapsed")
+        h={"Accept":"application/json"}
+        if auth:h["Authorization"]="Bearer "+self.token
+        if extra:h.update(extra)
+        b=None if body is None else json.dumps(body,separators=(",",":"),allow_nan=False).encode()
+        if b is not None:h["Content-Type"]="application/json"
+        if method=="POST" and b is None:b=b""
+        cls=http.client.HTTPConnection if self.o.scheme=="http" else http.client.HTTPSConnection
+        if self.conn is None:self.conn=cls(self.o.hostname,self.o.port,timeout=t)
+        self.conn.timeout=t
+        if self.conn.sock:self.conn.sock.settimeout(t)
+        try:
+            self.conn.request(method,path,body=b,headers=h);r=self.conn.getresponse();code=r.status;raw=r.read()
+            if r.will_close:self.close()
+            if not raw:return code,None
+            try:return code,json.loads(raw)
+            except ValueError:
+                if code<400:raise
+                return code,raw.decode(errors="replace")
+        except BaseException:self.close();raise
+    def wait(self,path,auth=True,timeout=180):
+        end=time.monotonic()+timeout;delay=.025 if path=="/window" else .1;last=None
+        while time.monotonic()<end:
+            try:
+                code,v=self.call(path,auth=auth,deadline=end)
+                if code==200:return v
+                check(code in (204,409,503),"GET status "+str(code));last=code
+                delay=.025 if path=="/window" else min(.25,delay*1.5)
+            except self.errors as e:last=type(e).__name__;delay=min(.25,max(.025,delay*2))
+            remaining=end-time.monotonic()
+            if remaining>0:time.sleep(min(delay,remaining))
+        raise TimeoutError((path,last))
+    def pending(self,path,method="GET",body=None,*,deadline):
+        check((method=="GET" and path.startswith("/private-fills?")) or (method=="POST" and (path=="/decision" or path.startswith("/terminal-ack?"))),"unsupported exact retry")
+        body=copy.deepcopy(body);retries=[];delay=.01
+        while time.monotonic()<deadline:
+            try:
+                code,v=self.call(path,method,body,deadline=deadline)
+                if code!=409:return code,v,retries
+                if path=="/decision" and isinstance(v,dict) and v.get("detail")=="this session requires explicit hold actions: []":
+                    return code,v,retries  # permanent rejection, never rewrite policy
+                retries.append({"status":code,"value":v})
+            except self.errors as e:retries.append({"status":None,"error":type(e).__name__});delay=min(.1,max(.02,delay*2))
+            left=deadline-time.monotonic()
+            if left>0:time.sleep(min(delay,left))
+        return None,{"error":"original pending deadline elapsed"},retries
+
+class BlindAdmissionSDK:
+    """One blind arm participant session; never derive approval from the server. No arm/seed inference."""
+    def __init__(self,url,token,transport,admission,core,logger=emit):
+        check(all(sha(x) for x in (transport,admission,core)),"externally approved SHA256 triple required")
+        self.http=HTTP(url,token);self.transport=transport;self.admission=admission;self.core=core;self.log=logger
+        self.state="new";self.completed=0;self.cursor=(1,0);self.paid=0;self.rem=0;self.head=0;self.tick=0;self.revision=0;self.pending=None;self.latest=None;self.last_accepted_monotonic=None
+    @classmethod
+    def from_env(cls,logger=emit):return cls(os.environ["MW_PRODUCT_URL"],os.environ["MW_PRODUCT_ENTRANT_TOKEN"],os.environ["MW_PRODUCT_EXPECTED_TRANSPORT_COMMITMENT"],os.environ["MW_PRODUCT_EXPECTED_ADMISSION_COMMITMENT"],os.environ["MW_PRODUCT_EXPECTED_CONTRACT_CORE_SHA256"],logger)
+    def close(self):self.http.close()
+    def __enter__(self):return self
+    def __exit__(self,*_):self.close()
+    def _failure(self):self.state="failed";self.close()
+    def _unwrap(self,v,terminal=False):
+        check(type(v) is dict and OUTER_KEYS<=set(v),"missing admission receipt")
+        raw={k:x for k,x in v.items() if not(terminal and k=="terminal_receipt_sha256")}
+        inner={k:x for k,x in raw.items() if k not in OUTER_KEYS};p=digest(inner)
+        match(raw,{"admission_receipt_version":OUTER,"admission_commitment":self.admission,"public_contract_core_sha256":self.core,
+            "admission_payload_sha256":p,"admission_receipt_sha256":digest({"version":OUTER,"admission_commitment":self.admission,"public_contract_core_sha256":self.core,"payload_sha256":p})})
+        return inner
+    def _contract(self,c):
+        no_private_raw(c)
+        match(c,{"version":VERSION,"mode":"bound-carry-paced-accelerated-research","model":FAMILY,"model_family":FAMILY,"economic_profile":ECONOMY,"research_only":True,"ranking_eligible":False,"score_eligible":False,"market_windows":720,"decisions":N,"actual_decision_budget_seconds":2,"preterminal_readiness_wait_seconds":PRETERMINAL_WAIT,"terminal_ack_budget_seconds":TERMINAL_ACK_BUDGET,"preterminal_status_route":"/status","terminal_receipt_protocol":"terminal-receipt-v2","private_fill_paging_protocol":"same-window-private-fill-v1","transport_commitment":self.transport,"admission_commitment":self.admission,"public_contract_core_sha256":self.core,"admission_receipt_version":OUTER,"admission_readiness_headers":HEADERS})
+        check(c["research_only"] is True and c["ranking_eligible"] is False and c["score_eligible"] is False and c["market_depth"]["version"]=="aggregate-top-depth-v1","not research profile")
+        plan=c["plan_commitment"];i=c["transport_identity"];co=c["public_contract_core"];a=c["admission_envelope"]
+        check(sha(plan) and digest(i)==self.transport and digest(co)==self.core and digest(a)==self.admission,"external commitment mismatch")
+        common={"plan_commitment":plan,"fee_policy":POLICY,"fee_denominator":DEN,"reserve_rule":RULE,"settlement_provenance":SOURCE}
+        expected={**common,"version":"marketworld-bound-carry-paced-transport-v2","aggregate_top_depth":"aggregate-top-depth-v1","private_fill_paging":"same-window-private-fill-v1","private_fee_cut":FEE_VERSION,"cutoff_identity":"committed-head-sha-tick-revision-inclusive-request-exclusive-next-v2","terminal_receipt":"terminal-receipt-v2","completion_evidence":"outer-asgi-final-body-success-v1","readiness_capability":"v2","decision_protocol":PROTOCOL,"actual_decision_budget_seconds":2}
+        keys(i,set(expected)|{"fee_execution_binding","fee_bps","source_sha256"});match(i,expected)
+        b=i["fee_execution_binding"];rate=i["fee_bps"]
+        keys(b,{"schema_version","manifest_sha256","edition_sha256"})
+        check(type(b["schema_version"]) is int and b["schema_version"]==2 and sha(b["manifest_sha256"]) and sha(b["edition_sha256"]) and integer(rate) and rate<=DEN,"fee binding/rate invalid")
+        check(type(i["source_sha256"]) is dict and i["source_sha256"] and all(sha(x) for x in i["source_sha256"].values()),"source hash invalid")
+        match(c["fee_execution"],{"binding":b,"fee_policy":POLICY,"fee_bps":rate,"fee_denominator":DEN,"reserve_rule":RULE,"settlement":SOURCE,"private_fill_cut_version":FEE_VERSION})
+        e={"version":CORE,"fee_wire_version":VERSION,"admission_payload_version":OUTER,"model_family":FAMILY,"economic_profile":ECONOMY,
+            "plan_commitment":plan,"transport_commitment":self.transport,"fee_execution_binding":b,"common_commitment":co["common_commitment"],"seed_set_commitment":co["seed_set_commitment"],"entitlement_commitment":co["entitlement_commitment"],"budget_commitment":co["budget_commitment"],"metric_protocol_commitment":co["metric_protocol_commitment"],"client_binding_commitment":co["client_binding_commitment"],
+            "market_windows":720,"decisions":N,"decision_stride":4,"actual_decision_budget_seconds":2,"preterminal_readiness_wait_seconds":PRETERMINAL_WAIT,"terminal_ack_budget_seconds":TERMINAL_ACK_BUDGET,"preterminal_status_route":"/status","nominal_market_period_seconds":5,"nominal_decision_period_seconds":20,"decision_schema":c["decision_schema"],
+            "role_sizing":{"policy":"role-notional-sizing-v1","activation_logical_tick":121},"momentum_anchor":{"policy":"prior-traded-close-v1","activation_logical_tick":121},"aggregate_top_depth":True,"same_window_private_fill_pages":True,"own_paid_fee_remainder":True,"terminal_receipt":"terminal-receipt-v2","terminal_failure_retention":"terminal-failure-private-v1","readiness_headers":HEADERS,"arm_local_auth_version":ARM_AUTH,"public_payload_scope":"arm-bearer-required-released-history-feed-depth; own-fact-and-fees-private","allowed_routes":[list(x) for x in sorted(ALLOWED_ROUTES)],"ranking_eligible":False,"score_eligible":False}
+        keys(co,set(e)|{"private_core_commitment","risk_policy_sha256"});match(co,e)
+        check(c["role_sizing"]==co["role_sizing"] and c["momentum_anchor"]==co["momentum_anchor"] and sha(co["risk_policy_sha256"]),"policy links invalid")
+        check(all(sha(co[k]) for k in ("common_commitment","seed_set_commitment","entitlement_commitment","budget_commitment","metric_protocol_commitment","client_binding_commitment")),"opaque blind cohort/client commitments invalid")
+        pr=co["private_core_commitment"];keys(pr,{"version","profile","execution_commitment","common_commitment","seed_commitment","seed_set_commitment","entitlement_commitment","ranking_eligible","score_eligible"})
+        match(pr,{"version":"marketworld-bound-blind-arm-execution-v1","profile":"nominal-physical-actor-carry-quote-risk-blind-control-research-v1","execution_commitment":plan,"common_commitment":co["common_commitment"],
+                  "seed_set_commitment":co["seed_set_commitment"],"entitlement_commitment":co["entitlement_commitment"],"ranking_eligible":False,"score_eligible":False})
+        check(sha(pr["seed_commitment"]) and pr["ranking_eligible"] is False and pr["score_eligible"] is False,"blind seed commitment/scope invalid")
+        e={"version":ADMISSION,"qualification_only":True,"core_sha256":plan,"common_sha256":co["common_commitment"],"seed_set_sha256":co["seed_set_commitment"],"entitlement_sha256":co["entitlement_commitment"],"budget_sha256":co["budget_commitment"],"metric_protocol_sha256":co["metric_protocol_commitment"],"client_binding_sha256":co["client_binding_commitment"],"manifest_sha256":b["manifest_sha256"],"fee_edition_sha256":b["edition_sha256"],"transport_commitment":self.transport,"public_contract_core_sha256":self.core,"risk_policy_sha256":co["risk_policy_sha256"],"ranking_eligible":False,"score_eligible":False}
+        keys(a,set(e)|{"source_lock_sha256","bound_config_fingerprint","risk_execution_sha256"});match(a,e)
+        check(a["qualification_only"] is True and a["ranking_eligible"] is False and a["score_eligible"] is False and all(sha(a[k]) for k in ("source_lock_sha256","bound_config_fingerprint","risk_execution_sha256")),"admission scope invalid")
+        self.plan=plan;self.binding=copy.deepcopy(b);self.rate=rate
+        self.preterminal_wait=co["preterminal_readiness_wait_seconds"];self.terminal_ack_budget=co["terminal_ack_budget_seconds"]
+        check(type(self.preterminal_wait) is int and type(self.terminal_ack_budget) is int,"terminal time bounds must be integers")
+    def open(self):
+        check(self.state=="new","session already opened")
+        try:
+            code,c=self.http.call("/contract");check(code==200,"contract unavailable");self._contract(c);self.log("contract",value=c)
+            raw=self.http.wait("/history",timeout=300);h=self._unwrap(raw)
+            keys(h,{"reference_history","traded_history","history_sessions","basis","history_sha256"})
+            check(h["history_sessions"]==120 and digest({k:v for k,v in h.items() if k!="history_sha256"})==h["history_sha256"] and [r["day"] for r in h["reference_history"]]==list(range(-120,0)) and type(h["traded_history"]) is list,"history digest/coordinates differ")
+            self.log("history",value=raw)
+            ready_headers={"X-MarketWorld-Bound-Fee":"v2","X-MarketWorld-Transport-Commitment":self.transport,"X-MarketWorld-Terminal-Ack":"v1",HEADERS[0]:self.admission,HEADERS[1]:self.core}
+            code,r=self.http.call("/ready","POST",extra=ready_headers)
+            self.log("ready",status=code,value=r,request_headers=copy.deepcopy(ready_headers));check(code in (200,202),"readiness rejected")
+            match(self._unwrap(r),{"bound_fee":"v2","transport_commitment":self.transport});self.state="ready"
+            return copy.deepcopy({"contract":c,"history":h})
+        except BaseException:self._failure();raise
+    def public_page(self,route,after=0):
+        check(self.state=="ready" and route in ("/market-feed","/market-depth") and integer(after),"feed requires ready session and cursor")
+        try:
+            code,v=self.http.call(route+"?"+urlencode({"after":after}));check(code==200,"feed unavailable");inner=self._unwrap(v);self.log("public_page",route=route,value=v);return copy.deepcopy(inner)
+        except BaseException:self._failure();raise
+    def _fee(self,s,account,tick,revision=None):
+        e={"version":FEE_VERSION,"plan_commitment":self.plan,"transport_commitment":self.transport,"fee_execution_binding":self.binding,"fee_policy":POLICY,"fee_bps":self.rate,"fee_denominator":DEN,"reserve_rule":RULE,"settlement_provenance":SOURCE}
+        keys(s,set(e)|{"current_tick","market_revision","committed_head","committed_head_sha256","request_cursor","next_cursor","own_cash_minor","reserved_cash_minor","available_cash_minor","own_fee_remainder","own_cumulative_paid_fee_minor","source_cut_identity_sha256","source_cut_sha256","pages_sha256","fee_state_sha256"});match(s,e)
+        check(all(sha(s[k]) for k in ("committed_head_sha256","source_cut_identity_sha256","pages_sha256","fee_state_sha256")) and digest({k:v for k,v in s.items() if k!="fee_state_sha256"})==s["fee_state_sha256"],"fee state digest invalid")
+        check(all(integer(s[k]) for k in ("current_tick","market_revision","committed_head","own_cash_minor","reserved_cash_minor","available_cash_minor","own_fee_remainder","own_cumulative_paid_fee_minor")),"fee state integer invalid")
+        check(s["current_tick"]==tick and tick>self.tick and s["committed_head"]>self.head and s["market_revision"]>=self.revision and (revision is None or s["market_revision"]==revision),"stale/wrong cutoff")
+        check(cursor(s["request_cursor"])==self.cursor and cursor(s["next_cursor"])==(s["committed_head"]+1,0),"fee cutoff cursor mismatch")
+        check(s["own_fee_remainder"]<DEN and s["own_cumulative_paid_fee_minor"]>=self.paid and s["own_cash_minor"]==s["reserved_cash_minor"]+s["available_cash_minor"],"own cash or cumulative fee invalid")
+        check(all(integer(account[a]) and account[a]==s[b] for a,b in (("cash_minor","own_cash_minor"),("reserved_cash_minor","reserved_cash_minor"),("available_cash_minor","available_cash_minor"))),"actual account mismatch")
+        check(type(s["source_cut_sha256"]) is list and 1<=len(s["source_cut_sha256"])<=64 and all(sha(x) for x in s["source_cut_sha256"]),"source cuts invalid")
+    def _pages(self,s,pages):
+        check(1<=len(pages)==len(s["source_cut_sha256"])<=64 and digest(pages)==s["pages_sha256"],"fee pages digest/count mismatch")
+        c=self.cursor;p=self.paid;r=self.rem;previous=None;out=[]
+        for i,page in enumerate(pages):
+            keys(page,PAGE);check(page["has_more"] is (i<len(pages)-1) and type(page["fills"]) is list and len(page["fills"])<=256,"invalid fee page")
+            nxt=cursor((page["next_sequence"],page["next_trade_index"]));check(c<nxt and nxt[0]<=s["committed_head"]+1,"cursor not advancing")
+            for f in page["fills"]:
+                keys(f,FILL);check(integer(f["sequence"],1) and integer(f["trade_index"]),"fill coordinate invalid");co=(f["sequence"],f["trade_index"])
+                check(c<=co<nxt and co[0]<=s["committed_head"] and (previous is None or previous<co),"fill outside committed cursor")
+                check(f["side"] in ("buy","sell") and all(type(f[k]) is str and f[k] for k in ("trade_id","instrument_id","order_id")) and integer(f["price_ticks"],1) and integer(f["quantity"],1) and integer(f["notional_minor"],1) and f["notional_minor"]==f["price_ticks"]*f["quantity"] and integer(f["executed_at"]) and f["executed_at"]<=s["current_tick"] and type(f["passive"]) is bool,"fill invalid")
+                check(all(integer(f[k]) for k in ("paid_fee_minor","remainder_before","remainder_after")) and f["remainder_before"]==r,"carry discontinuity")
+                fee,rem=divmod(r+f["notional_minor"]*self.rate,DEN);check(f["paid_fee_minor"]==fee and f["remainder_after"]==rem,"actual fee contradicts bound law")
+                p+=fee;r=rem;previous=co;out.append(copy.deepcopy(f))
+            c=nxt
+        check(c==cursor(s["next_cursor"]) and p==s["own_cumulative_paid_fee_minor"] and r==s["own_fee_remainder"],"cumulative fee/cursor mismatch")
+        return out
+    def _advance(self,s):
+        self.cursor=cursor(s["next_cursor"]);self.paid=s["own_cumulative_paid_fee_minor"];self.rem=s["own_fee_remainder"];self.head=s["committed_head"];self.tick=s["current_tick"];self.revision=s["market_revision"]
+    def next_window(self):
+        check(self.state=="ready" and self.pending is None and self.completed<N,"not waiting for a window")
+        try:
+            end=time.monotonic()+180
+            while True:
+                raw=self.http.wait("/window",timeout=end-time.monotonic());deadline=time.monotonic()+1.8;w=self._unwrap(raw)
+                match(w,{"protocol":PROTOCOL,"plan_commitment":self.plan,"transport_commitment":self.transport});check(integer(w["round"],1),"round invalid")
+                if w["round"]<=self.completed:time.sleep(.025);continue
+                n=self.completed+1;tick=121+4*(n-1);match(w,{"round":n,"tick":tick,"market_window":1+4*(n-1)});break
+            s=w["execution_fee_state"];o=w["observation"];self._fee(s,o["account"],tick,o["market_revision"])
+            first=w["execution_updates"];keys(first,PAGE|{"snapshot"});sn=first["snapshot"];keys(sn,SNAP)
+            match(sn,{"round":n,"observed_revision":s["market_revision"],"committed_head":s["committed_head"],"pages_sha256":s["pages_sha256"],"fee_state_sha256":s["fee_state_sha256"],"committed_head_sha256":s["committed_head_sha256"],"page_count":len(s["source_cut_sha256"])})
+            check(type(sn["snapshot_id"]) is str and sn["snapshot_id"] and integer(sn["page_count"],1),"snapshot invalid")
+            pages=[{k:first[k] for k in PAGE}];cont=[];retries=[];prev=self.cursor
+            while pages[-1]["has_more"]:
+                check(pages[-1]["has_more"] is True and len(pages)<sn["page_count"],"extra continuation")
+                nxt=cursor((pages[-1]["next_sequence"],pages[-1]["next_trade_index"]));check(prev<nxt and nxt[0]<=s["committed_head"]+1,"continuation cursor invalid");prev=nxt
+                path="/private-fills?"+urlencode({"snapshot_id":sn["snapshot_id"],"round":n,"observed_revision":sn["observed_revision"],"sequence":nxt[0],"trade_index":nxt[1]})
+                code,v,r=self.http.pending(path,deadline=deadline);self.log("private_fill_page",round=n,cursor=nxt,status=code,value=v,retries=r);check(code==200,"continuation failed");page=self._unwrap(v)
+                keys(page,SNAP|PAGE|{"page"});match(page,{**sn,"page":len(pages)+1})
+                cont.append(copy.deepcopy(v));retries.extend(r);pages.append({k:page[k] for k in PAGE})
+            check(len(pages)==sn["page_count"],"incomplete page chain");receipts=self._pages(s,pages);check(time.monotonic()<deadline,"decision budget elapsed during verification")
+            self.pending=(copy.deepcopy(raw),copy.deepcopy(w),copy.deepcopy(s),copy.deepcopy(sn),cont,retries,deadline);self.state="pending"
+            return copy.deepcopy({"window":w,"execution_fee_state":s,"actual_fee_receipts":receipts})
+        except BaseException as e:self.log("window_error",error=type(e).__name__,raw_window=locals().get("raw"));self._failure();raise
+    def submit(self,actions,reason=None):
+        check(self.state=="pending" and self.pending is not None,"no verified window")
+        raw,w,s,sn,cont,retries,deadline=self.pending
+        try:
+            check(type(actions) is list and len(actions)<=w.get("max_actions",16) and time.monotonic()<deadline,"invalid decision/deadline")
+            b={"protocol":PROTOCOL,"round":self.completed+1,"observed_revision":s["market_revision"],"actions":copy.deepcopy(actions)}
+            code,v,r=self.http.pending("/decision","POST",b,deadline=deadline);received_at=time.monotonic()
+            self.log("decision",window=raw,body=b,status=code,receipt=v,reason=reason,private_fill_pages=cont,private_fill_retries=retries,decision_retries=r)
+            check(code==202 and type(v) is dict and v.get("status") in ("received","already_received"),"decision not admitted")
+            self._advance(s);self.latest={**sn,"first_page_served":True,"continuation_pages_served":sn["page_count"]-1,"final_cursor":list(self.cursor)}
+            self.completed+=1;self.last_accepted_monotonic=received_at;self.pending=None;self.state="ready";return copy.deepcopy(v)
+        except BaseException:self._failure();raise
+    def _wait_terminal_ready(self):
+        # Preparation has its own externally committed finite bound, anchored at
+        # the received final 202, not a fresh 1200s on finish() or reconnect.
+        check(self.last_accepted_monotonic is not None,"missing final accepted decision clock")
+        end=self.last_accepted_monotonic+self.preterminal_wait;delay=.1;previous=None
+        while time.monotonic()<end:
+            try:
+                code,raw=self.http.call("/terminal",deadline=end)
+                if code==200:
+                    check(time.monotonic()<=end,"terminal response after committed readiness bound")
+                    return raw  # no further status request on the ACK clock
+                check(code in (204,409,503),"terminal unavailable status "+str(code))
+            except self.http.errors:
+                # Connection loss is not a verified explicit host failure. Retry
+                # within original bound only; never acknowledge unavailable data.
+                pass
+            if time.monotonic()>=end:break
+            try:
+                status,raw=self.http.call("/status",deadline=end)
+                if status==200:
+                    q=self._unwrap(raw);phase=q["operator_phase"];failed=q["terminal_preparation_failed"]
+                    check(type(phase) is str and phase in PHASES and type(failed) is bool
+                          and failed==(phase=="failed") and type(q["preterminal_readiness_wait_seconds"]) is int
+                          and q["preterminal_readiness_wait_seconds"]==self.preterminal_wait,"invalid terminal preparation status")
+                    if previous is not None and phase!="failed":
+                        check(PHASES.index(phase)>=PHASES.index(previous),"operator phase regressed")
+                    if phase!=previous:
+                        self.log("terminal_preparation_status",value=raw);previous=phase
+                    check(not failed,"operator explicitly failed before terminal readiness")
+                else:check(status in (204,409,503),"operator status unavailable "+str(status))
+            except self.http.errors:pass
+            remaining=end-time.monotonic()
+            if remaining>0:time.sleep(min(delay,remaining))
+            delay=min(.25,delay*1.5)
+        raise TimeoutError("externally committed preterminal readiness wait elapsed")
+    def _terminal_financials(self,v,s):
+        match(v,{"status":"blind-bound-full-accelerated-independently-replayed","completed_rounds":N,
+                 "market_windows":720,"ranking_eligible":False,"score_eligible":False,
+                 "full_hour_completed":False,"full_logical_session_completed":True,"recovery_verified":True})
+        check(v["ranking_eligible"] is False and v["score_eligible"] is False
+              and v["full_hour_completed"] is False and v["full_logical_session_completed"] is True
+              and v["recovery_verified"] is True,"terminal scope differs")
+        account=v["actual_account"];settle=v["actual_terminal_settlement"];value=v["actual_terminal_valuation"]
+        positions={q["instrument_id"]:q["quantity"] for q in account["positions"] if q["quantity"]}
+        check(all(type(k) is str and k and integer(x,1) for k,x in positions.items())
+              and len(positions)==sum(bool(q["quantity"]) for q in account["positions"]),"terminal positions invalid")
+        check(type(v["own_orders"]) is list,"terminal own orders invalid")
+        holdings_flat=not positions;orders_flat=not v["own_orders"];flat=holdings_flat and orders_flat
+        reservations=bool(account["reserved_cash_minor"]) or any(q["reserved_quantity"] for q in account["positions"])
+        check(reservations==bool(v["own_orders"]),"terminal reservations/order mismatch")
+        initial=settle["initial_cash_minor"];cash=account["cash_minor"]
+        check(integer(initial,1) and initial==100_000_000 and integer(cash),"terminal initial/settled cash invalid")
+        change=cash-initial
+        expected={"initial_cash_minor":initial,"settled_cash_minor":cash,"settled_cash_change_minor_not_pnl":change,
+             "positions":positions,"holdings_flat":holdings_flat,"orders_flat":orders_flat,"fully_flat":flat,
+             "forced_liquidation_performed":False,"actual_cash_only_pnl_minor":change if flat else None,
+             "actual_cash_only_return":change/initial if flat else None,"paid_fee_minor":s["own_cumulative_paid_fee_minor"],
+             "fee_remainder":s["own_fee_remainder"]}
+        keys(settle,expected);match(settle,expected)
+        check(all(type(settle[k]) is bool for k in ("holdings_flat","orders_flat","fully_flat","forced_liquidation_performed")),"terminal flatness flags invalid")
+        mark=v["actual_mark_valuation"]["equity_minor"];check(integer(mark),"actual last-trade mark invalid")
+        residual=value["residual_unsold_by_instrument"];check(type(residual) is dict and all(k in positions and integer(q,1) and q<=positions[k] for k,q in residual.items()),"counterfactual residual invalid")
+        e={"last_trade_mark_equity_minor":mark,"last_trade_mark_pnl_minor":mark-initial,"last_trade_mark_return":(mark-initial)/initial,
+            "fully_immediately_executable":not residual,"hypothetical_projection_not_actual":True}
+        keys(value,set(e)|{"quote_mark_equity_minor_x2","quote_supported","counterfactual_full_equity_minor",
+             "counterfactual_partial_cash_minor_not_bound","counterfactual_exit_fee_minor","residual_unsold_by_instrument"})
+        match(value,e)
+        check(type(value["quote_supported"]) is bool and type(value["fully_immediately_executable"]) is bool
+             and value["hypothetical_projection_not_actual"] is True
+             and (value["quote_mark_equity_minor_x2"] is None)==(not value["quote_supported"])
+             and (value["counterfactual_full_equity_minor"] is None)==bool(residual)
+             and all(value[k] is None or integer(value[k]) for k in ("quote_mark_equity_minor_x2","counterfactual_full_equity_minor",
+                       "counterfactual_partial_cash_minor_not_bound","counterfactual_exit_fee_minor")),"terminal hypothetical quote/exit semantics invalid")
+    def finish(self):
+        check(self.state=="ready" and self.completed==N and self.pending is None,"terminal requires all decisions")
+        try:
+            raw=self._wait_terminal_ready();deadline=time.monotonic()+self.terminal_ack_budget-.5;v=self._unwrap(raw,terminal=True)
+            match(v,{"transport_commitment":self.transport,"actual_final_tick":841,"latest_accepted_fill_snapshot":self.latest})
+            s=v["execution_fee_state"];self._fee(s,v["actual_account"],841);self._terminal_financials(v,s);check(cursor(v["final_fill_cursor"])==cursor(s["next_cursor"]),"terminal cursor invalid")
+            rows=v["final_unseen_fills"];bounds=v["final_fee_page_boundaries"];check(type(rows) is list and type(bounds) is list and 1<=len(bounds)<=64,"terminal page boundaries invalid")
+            pages=[];i=0
+            for b in bounds:
+                keys(b,{"fill_count","has_more","next_sequence","next_trade_index"});n=b["fill_count"];check(integer(n) and n<=256 and i+n<=len(rows),"terminal fill count invalid")
+                pages.append({"fills":rows[i:i+n],**{k:b[k] for k in PAGE-{"fills"}}});i+=n
+            check(i==len(rows),"terminal pages incomplete");receipts=self._pages(s,pages)
+            d=raw["terminal_receipt_sha256"];check(sha(d) and d==digest({"version":"terminal-receipt-v2","plan_commitment":self.plan,"terminal":{k:x for k,x in raw.items() if k!="terminal_receipt_sha256"}}),"terminal digest invalid")
+            self.log("terminal",value=raw,calculated_digest=d)
+            code,a,r=self.http.pending("/terminal-ack?"+urlencode({"completed_rounds":N,"terminal_sha256":d}),"POST",deadline=deadline);self.log("ack",status=code,value=a,digest=d,completed_rounds=N,retries=r)
+            check(code==200 and a["status"]=="acknowledged" and a["terminal_receipt_sha256"]==d,"terminal not acknowledged")
+            self._advance(s);self.state="complete";return copy.deepcopy({"terminal":raw,"execution_fee_state":s,"actual_fee_receipts":receipts,"ack":a})
+        except BaseException:self._failure();raise
+        finally:self.close()
+
+# Reference B policy is byte-identical to the prior Windows-verified client.
+counter = 0
+hist = defaultdict(lambda: deque(maxlen=12))
+signals = {}
+peak = 0
+def action_id():
+    global counter
+    counter+=1
+    return f"B-{counter:06d}"
+def choose(w):
+    global peak
+    n=w["round"]
+    o=w["observation"]; a=o["account"]; world=w["world"]
+    refs=dict(world["reference_ticks"])
+    profiles={p["symbol"]:p.get("industry") for p in w["public_company_profiles"]}
+    instruments={i["instrument_id"]:i for i in o["instruments"]}
+    pos={p["instrument_id"]:p for p in a["positions"]}
+    cash=int(a["available_cash_minor"])
+    # Public signals persist for eighteen decision windows, correction cancels immediately.
+    for e in world.get("news",[]):
+        if e.get("corrects_event_id"): signals.pop(e["corrects_event_id"],None)
+        if e.get("event_id") and not e.get("corrects_event_id"):
+            signals[e["event_id"]]=(n,n+18,e.get("industry"),float(e.get("signal_bps",0)),bool(e.get("unverified")))
+    for k,v in list(signals.items()):
+        if n>v[1]: signals.pop(k)
+    # Midpoint for mark and score; use actual executable side/size for orders.
+    candidates=[]; vals={}
+    for sym,i in instruments.items():
+        bid,ask=i.get("best_bid"),i.get("best_ask"); last=i.get("last_price_ticks")
+        if bid and ask: mark=(bid[0]+ask[0])/2
+        else: mark=last or refs.get(sym,0)
+        vals[sym]=mark
+        if mark>0: hist[sym].append(mark)
+        if not bid or not ask or i.get("trading_halted") or not refs.get(sym): continue
+        spread=(ask[0]-bid[0])/max(mark,1)
+        if spread>0.035: continue
+        momentum=(mark/hist[sym][0]-1) if len(hist[sym])>=4 else 0
+        news=0
+        for start,end,ind,bps,rumor in signals.values():
+            if ind==profiles.get(sym) or ind in ("all","market"):
+                news+=(bps/10000)*(0.15 if rumor else .45)*(end-n+1)/19
+        discount=refs[sym]/ask[0]-1
+        # Avoid overreaction to momentum, prefer executable discounts and costs.
+        score=discount+.25*momentum-1.5*spread+news
+        candidates.append((score,sym,news,discount,spread))
+    equity=int(a["cash_minor"])+sum(p["quantity"]*vals.get(s,0) for s,p in pos.items())
+    peak=max(peak,equity)
+    dd=(peak-equity)/max(peak,1)
+    # Every 6 rounds following initial entry, or upon sufficiently adverse held news;
+    # target eight names max, at most two per industry, 56% capital; cut risk if drawdown.
+    selected=[]; inds=defaultdict(int)
+    for score,sym,news,discount,spread in sorted(candidates,reverse=True):
+        ind=profiles.get(sym)
+        if inds[ind]>=2 or news<-.008 or score<-.014: continue
+        selected.append(sym); inds[ind]+=1
+        if len(selected)>=8: break
+    adverse={s for _,s,news,_,_ in candidates if news<-.008 and s in pos}
+    rebalance=(n==1 or n%6==1 or bool(adverse) or n>=175)
+    if not rebalance: return [],{"equity_estimate":equity,"drawdown":dd,"reason":"hold between planned rebalances"}
+    actions=[]; gross=0
+    scoremap={s:score for score,s,*_ in candidates}
+    cap=.07 if dd<=.035 else .035
+    # Close residual positions near terminal; do not report hypothetical liquidation.
+    terminal=n>=175
+    target={} if terminal else {s:equity*cap for s in selected}
+    for s,p in sorted(pos.items()):
+        i=instruments.get(s,{}); bid=i.get("best_bid")
+        quantity=int(p["quantity"])-int(p.get("reserved_quantity",0))
+        if not bid or not quantity or i.get("trading_halted"): continue
+        desired=math.floor(target.get(s,0)/bid[0])
+        excess=quantity-desired
+        if excess<=0: continue
+        if s in selected and not terminal and excess*bid[0]<equity*.015: continue
+        q=min(excess,max(1,bid[1]//3),max(1,int(equity*.025/bid[0])))
+        if q>0:
+            actions.append({"kind":"submit","order_id":action_id(),"instrument_id":s,"side":"sell","price_ticks":bid[0],"quantity":q})
+        if len(actions)>=min(w.get("max_actions",16),12): break
+    # Only use pre-decision available cash, do not presume proceeds from sales.
+    if not terminal:
+        for s in selected:
+            if len(actions)>=min(w.get("max_actions",16),12): break
+            i=instruments[s]; ask=i["best_ask"]
+            qty=int(pos.get(s,{}).get("quantity",0))
+            shortage=math.floor(target[s]/ask[0])-qty
+            if shortage<=0 or shortage*ask[0]<equity*.012: continue
+            q=min(shortage,max(1,ask[1]//3),max(0,int(equity*.025/ask[0])),max(0,int((cash-gross)/(ask[0]*1.01))))
+            if q<=0: continue
+            gross+=math.ceil(q*ask[0]*1.01)
+            actions.append({"kind":"submit","order_id":action_id(),"instrument_id":s,"side":"buy","price_ticks":ask[0],"quantity":q})
+    return actions,{"equity_estimate":equity,"drawdown":dd,"cash_available":cash,"selected":selected,"scores":scoremap,"adverse":sorted(adverse),"reason":"terminal liquidation attempt" if terminal else "scheduled/reference discount rebalance"}
+
+def hold_policy(window):
+    """Predeclared hold artifact for control sessions; never infer arm class."""
+    return [],{"reason":"explicit precommitted hold"}
+def check_hold_evidence(data,terminal=False):
+    s=data["execution_fee_state"];check(not data["actual_fee_receipts"] and s["own_cumulative_paid_fee_minor"]==0
+         and s["own_fee_remainder"]==0 and s["own_cash_minor"]==100_000_000 and s["reserved_cash_minor"]==0
+         and s["available_cash_minor"]==100_000_000,"hold control unexpectedly moved actual cash or fees")
+    a=data["terminal"]["actual_account"] if terminal else data["window"]["observation"]["account"]
+    check(all(p["quantity"]==p["reserved_quantity"]==0 for p in a["positions"]),"hold control unexpectedly owns positions")
+    if terminal:check(not data["terminal"]["own_orders"] and data["terminal"]["actual_terminal_settlement"]["fully_flat"] is True,"hold terminal unexpectedly nonflat")
+def main():
+    import argparse
+    p=argparse.ArgumentParser(description="Explicit precommitted blind participant policy; no automatic arm detection.")
+    p.add_argument("--policy",choices=("hold","b"),required=True)
+    args=p.parse_args()
+    with BlindAdmissionSDK.from_env() as sdk:
+        sdk.open()
+        for _ in range(N):
+            verified=sdk.next_window()
+            if args.policy=="hold":
+                check_hold_evidence(verified)
+                actions,reason=hold_policy(verified["window"])
+            else:actions,reason=choose(verified["window"])
+            sdk.submit(actions,reason)
+        final=sdk.finish()
+        if args.policy=="hold":check_hold_evidence(final,terminal=True)
+if __name__=="__main__":main()
