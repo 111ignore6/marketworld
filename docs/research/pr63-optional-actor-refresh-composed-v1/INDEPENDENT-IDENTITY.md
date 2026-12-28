@@ -1,0 +1,5 @@
+# Independent exact source-archive identity check
+
+Root fetched exact public commit `b82becf73cc5115655f2497f18cce7bce01a0ad3`, raw git tree `6b04214a687eb6cd12745208c35eec972ee3ac5d` in a fresh isolated repository and exported raw LF source. Six altered source-file SHA256 and frozen driver SHA256 matched the published precommit, no inherited runtime overlay. Ran the actual imported Plan constructor on Linux Python 3.12.16 with the exact source and known fixture, `PYTHONPATH=<archive>/src python -B …/driver.py.txt identity`, exit 0. All six old plan IDs and new actor-profile commitment passed, including exact source dependency and fixed visibility vector checks; unsupported V1 actor, missing role/anchor and ladder combination raise as intended. This is **not** an installed Windows package, replay, integrated market or official ranking qualification. No market/DB was launched and no maker trial was repeated. Actual maker proof from independent worker remains separate.
+
+Log SHA256 `fb6ed43e07a9ed0618cbe8fa92dc52aac26c8d3f56f6bcf1934e027b14960f57`.
