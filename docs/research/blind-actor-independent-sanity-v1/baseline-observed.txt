@@ -1,0 +1,13 @@
+original barrier would stop after a single observed support gap despite seven successes
+wrong block metric plan rejected
+contradictory reason rejected
+nonflat decision cannot reclassify as unresolved support
+old ambiguous unresolved status rejected
+one observed support gap + seven successes, valid 8 denominator, positive gate arithmetic
+support gap + one other valid non-success triggers futility
+actual infra unresolved halts and cannot count valid complete
+control and three active execution outcomes distinguish valid zero-paid, carry-only and actual paid
+no-fill cash changed rejected
+carry-only invalid exact turnover/fee identity rejected
+no-fill earlier own cut cash contradiction rejected
+Pure source arithmetic/actual function tests only; no real generator, seed draw, process, DB, independent study or market.

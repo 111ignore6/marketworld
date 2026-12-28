@@ -515,6 +515,25 @@ def _arm_verified_record(
                       else value["actual_cash_only_pnl_minor"] is None)
                  and value["failure_evidence_sha256"] is None,
                  "independently verified actual successful arm scope differs")
+        # Exact entrant genesis is cash-only; no participant cash/position
+        # transfer exists outside actual matching. Mirror the independent
+        # scientific terminal arithmetic before accepting a valid ARM receipt.
+        # Passive fills can exceed own actions, so never require fills<=actions.
+        actions, fills, fees = (value[k] for k in (
+            "actual_entrant_actions", "actual_entrant_party_fills", "actual_entrant_paid_fee_minor",
+        ))
+        _require(abs(value["actual_settled_cash_minor"] - value["actual_initial_cash_minor"] + fees)
+                 <= value["actual_own_turnover_minor"],
+                 "actual ARM settled cash flow exceeds verified gross turnover")
+        _require(actions > 0 or (fills == 0 and value["actual_fully_flat"] is True),
+                 "zero-action ARM cannot have fills or nonflat holdings/orders/reserves")
+        _require(not value["actual_fully_flat"] or fills != 1,
+                 "one-fill fully-flat ARM contradicts cash-only genesis")
+        # Ordered independent fee trace rejects self matches and counts each
+        # normalized actual trade once across history+formal. One entrant can
+        # occupy only one side of each such trade.
+        _require(value["actual_normalized_trade_count"] >= fills,
+                 "actual ARM own fills exceed full normalized trade count")
         if row["arm_kind"] in ("H", "H0"):
             _require(value["actual_entrant_actions"] == value["actual_entrant_party_fills"]
                      == value["actual_entrant_paid_fee_minor"] == value["positive_paid_receipts"] == 0
