@@ -1,0 +1,11 @@
+{
+  "participant_cash": {
+    "rejected": true,
+    "exception_type": "StorageError"
+  },
+  "sealed_payload": {
+    "rejected": true,
+    "exception_type": "StorageError"
+  },
+  "original_unchanged": true
+}

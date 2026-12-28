@@ -1,0 +1,307 @@
+﻿2026-12-28T10:42:09.5506940Z Current runner version: '2.338.2'
+2026-12-28T10:42:09.5531613Z ##[group]Runner Image Provisioner
+2026-12-28T10:42:09.5532225Z Hosted Compute Agent
+2026-12-28T10:42:09.5532604Z Version: 20261207.648
+2026-12-28T10:42:09.5533013Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-28T10:42:09.5533497Z Build Date: 2026-12-07T12:11:09Z
+2026-12-28T10:42:09.5534026Z Worker ID: {a18aea9a-2edd-4cdd-9849-dbed7aa7fc0c}
+2026-12-28T10:42:09.5534469Z Region: westcentralus
+2026-12-28T10:42:09.5534806Z Cloud: Azure
+2026-12-28T10:42:09.5535117Z ##[endgroup]
+2026-12-28T10:42:09.5535940Z ##[group]Operating System
+2026-12-28T10:42:09.5536332Z Microsoft Windows Server 2025
+2026-12-28T10:42:09.5536694Z 10.0.26100
+2026-12-28T10:42:09.5536996Z Datacenter
+2026-12-28T10:42:09.5537308Z ##[endgroup]
+2026-12-28T10:42:09.5537624Z ##[group]Runner Image
+2026-12-28T10:42:09.5537999Z Image: windows-2025-vs2026
+2026-12-28T10:42:09.5538356Z Version: 20261213.340.1
+2026-12-28T10:42:09.5539373Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+2026-12-28T10:42:09.5540342Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+2026-12-28T10:42:09.5540956Z ##[endgroup]
+2026-12-28T10:42:09.5541792Z ##[group]GITHUB_TOKEN Permissions
+2026-12-28T10:42:09.5543404Z Contents: read
+2026-12-28T10:42:09.5543803Z Metadata: read
+2026-12-28T10:42:09.5544379Z ##[endgroup]
+2026-12-28T10:42:09.5546028Z Secret source: Actions
+2026-12-28T10:42:09.5546629Z Cache mode: write
+2026-12-28T10:42:09.5547763Z Prepare workflow directory
+2026-12-28T10:42:09.5834626Z Prepare all required actions
+2026-12-28T10:42:09.5914701Z Getting action download info
+2026-12-28T10:42:09.9930586Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-28T10:42:10.0774335Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-12-28T10:42:10.1776923Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-28T10:42:10.4265968Z Complete job name: original
+2026-12-28T10:42:10.5412254Z ##[group]Run actions/checkout@v4
+2026-12-28T10:42:10.5413052Z with:
+2026-12-28T10:42:10.5413365Z   fetch-depth: 2
+2026-12-28T10:42:10.5413702Z   repository: 111ignore6/marketworld
+2026-12-28T10:42:10.5415873Z   token: ***
+2026-12-28T10:42:10.5416212Z   ssh-strict: true
+2026-12-28T10:42:10.5416519Z   ssh-user: git
+2026-12-28T10:42:10.5416826Z   persist-credentials: true
+2026-12-28T10:42:10.5417181Z   clean: true
+2026-12-28T10:42:10.5417506Z   sparse-checkout-cone-mode: true
+2026-12-28T10:42:10.5417867Z   fetch-tags: false
+2026-12-28T10:42:10.5418193Z   show-progress: true
+2026-12-28T10:42:10.5418491Z   lfs: false
+2026-12-28T10:42:10.5418798Z   submodules: false
+2026-12-28T10:42:10.5419142Z   set-safe-directory: true
+2026-12-28T10:42:10.5419503Z   allow-unsafe-pr-checkout: false
+2026-12-28T10:42:10.5419986Z ##[endgroup]
+2026-12-28T10:42:10.6557420Z Syncing repository: 111ignore6/marketworld
+2026-12-28T10:42:10.6558797Z ##[group]Getting Git version info
+2026-12-28T10:42:10.6559368Z Working directory is 'D:\a\marketworld\marketworld'
+2026-12-28T10:42:10.7099473Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-28T10:42:11.0439724Z git version 2.56.1.windows.2
+2026-12-28T10:42:11.0478405Z ##[endgroup]
+2026-12-28T10:42:11.0493371Z Temporarily overriding HOME='D:\a\_temp\adce245d-a9b7-48ac-8390-741757394ab3' before making global git config changes
+2026-12-28T10:42:11.0494288Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T10:42:11.0500624Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld
+2026-12-28T10:42:11.0988628Z Deleting the contents of 'D:\a\marketworld\marketworld'
+2026-12-28T10:42:11.0994414Z ##[group]Initializing the repository
+2026-12-28T10:42:11.1000500Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\marketworld\marketworld
+2026-12-28T10:42:11.1676371Z Initialized empty Git repository in D:/a/marketworld/marketworld/.git/
+2026-12-28T10:42:11.1711119Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/111ignore6/marketworld
+2026-12-28T10:42:11.2162659Z ##[endgroup]
+2026-12-28T10:42:11.2163911Z ##[group]Disabling automatic garbage collection
+2026-12-28T10:42:11.2169418Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-28T10:42:11.2455731Z ##[endgroup]
+2026-12-28T10:42:11.2456839Z ##[group]Setting up auth
+2026-12-28T10:42:11.2466171Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T10:42:11.2788276Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-28T10:42:12.5073746Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T10:42:12.5315317Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-28T10:42:12.9533576Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T10:42:12.9796659Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-28T10:42:13.4467416Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-28T10:42:13.4774137Z ##[endgroup]
+2026-12-28T10:42:13.4774988Z ##[group]Fetching the repository
+2026-12-28T10:42:13.4788794Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=2 origin +23b927b61b4d3a697e9fa642a1976e27428379be:refs/remotes/origin/experiment/director-original-http-deadline-repeat-v1
+2026-12-28T10:42:15.3105388Z From https://github.com/111ignore6/marketworld
+2026-12-28T10:42:15.3106161Z  * [new ref]         23b927b61b4d3a697e9fa642a1976e27428379be -> origin/experiment/director-original-http-deadline-repeat-v1
+2026-12-28T10:42:15.3139322Z ##[endgroup]
+2026-12-28T10:42:15.3139732Z ##[group]Determining the checkout info
+2026-12-28T10:42:15.3141863Z ##[endgroup]
+2026-12-28T10:42:15.3150917Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-28T10:42:15.3547318Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-28T10:42:15.3826861Z ##[group]Checking out the ref
+2026-12-28T10:42:15.3835227Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B experiment/director-original-http-deadline-repeat-v1 refs/remotes/origin/experiment/director-original-http-deadline-repeat-v1
+2026-12-28T10:42:15.5754253Z Switched to a new branch 'experiment/director-original-http-deadline-repeat-v1'
+2026-12-28T10:42:15.5769531Z branch 'experiment/director-original-http-deadline-repeat-v1' set up to track 'origin/experiment/director-original-http-deadline-repeat-v1'.
+2026-12-28T10:42:15.6166548Z ##[endgroup]
+2026-12-28T10:42:15.6170255Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-28T10:42:15.6410938Z 23b927b61b4d3a697e9fa642a1976e27428379be
+2026-12-28T10:42:15.6845238Z ##[group]Run actions/setup-python@v5
+2026-12-28T10:42:15.6845594Z with:
+2026-12-28T10:42:15.6845721Z   python-version: 3.12
+2026-12-28T10:42:15.6845914Z   check-latest: false
+2026-12-28T10:42:15.6847302Z   token: ***
+2026-12-28T10:42:15.6847428Z   update-environment: true
+2026-12-28T10:42:15.6847570Z   allow-prereleases: false
+2026-12-28T10:42:15.6847979Z   freethreaded: false
+2026-12-28T10:42:15.6848800Z ##[endgroup]
+2026-12-28T10:42:15.7921819Z ##[group]Installed versions
+2026-12-28T10:42:15.7993510Z (node:6532) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T10:42:15.7993977Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T10:42:15.7994927Z Successfully set up CPython (3.12.10)
+2026-12-28T10:42:15.7995714Z ##[endgroup]
+2026-12-28T10:42:15.8232748Z ##[group]Run if ((git rev-parse HEAD) -ne "23b927b61b4d3a697e9fa642a1976e27428379be") { throw 'Wrong source' }
+2026-12-28T10:42:15.8233276Z [36;1mif ((git rev-parse HEAD) -ne "23b927b61b4d3a697e9fa642a1976e27428379be") { throw 'Wrong source' }[0m
+2026-12-28T10:42:15.8233826Z [36;1mif ((git rev-parse HEAD^) -ne "ccf1516b8df3931935d7a9fd90eb39aa0f21c2af") { throw 'Wrong parent' }[0m
+2026-12-28T10:42:15.8234118Z [36;1mgit diff --quiet HEAD^ HEAD -- src tests[0m
+2026-12-28T10:42:15.8234351Z [36;1mif ($LASTEXITCODE) { throw 'Original source/test changed' }[0m
+2026-12-28T10:42:15.8234742Z [36;1mpython -m pip install ".[dev,storage-next]"[0m
+2026-12-28T10:42:15.8234945Z [36;1mif ($LASTEXITCODE) { throw 'Install failed' }[0m
+2026-12-28T10:42:15.8782993Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-28T10:42:15.8783272Z env:
+2026-12-28T10:42:15.8783474Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:15.8783833Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T10:42:15.8784104Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:15.8784346Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:15.8784583Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:15.8784777Z ##[endgroup]
+2026-12-28T10:42:20.0400002Z Processing .\.
+2026-12-28T10:42:20.0424279Z   Installing build dependencies: started
+2026-12-28T10:42:22.8474699Z   Installing build dependencies: finished with status 'done'
+2026-12-28T10:42:22.8489430Z   Getting requirements to build wheel: started
+2026-12-28T10:42:23.0615634Z   Getting requirements to build wheel: finished with status 'done'
+2026-12-28T10:42:23.0635907Z   Preparing metadata (pyproject.toml): started
+2026-12-28T10:42:23.3537745Z   Preparing metadata (pyproject.toml): finished with status 'done'
+2026-12-28T10:42:23.6432818Z Collecting fastapi<1,>=0.115 (from marketworld==0.1.0)
+2026-12-28T10:42:23.8274847Z   Downloading fastapi-0.169.1-py3-none-any.whl.metadata (27 kB)
+2026-12-28T10:42:23.9971268Z Collecting pydantic<3,>=2.8 (from marketworld==0.1.0)
+2026-12-28T10:42:24.0167304Z   Downloading pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
+2026-12-28T10:42:24.1374984Z Collecting uvicorn<1,>=0.30 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:42:24.1567906Z   Downloading uvicorn-0.58.0-py3-none-any.whl.metadata (6.8 kB)
+2026-12-28T10:42:24.2476797Z Collecting zstandard<1,>=0.23 (from marketworld==0.1.0)
+2026-12-28T10:42:24.2680424Z   Downloading zstandard-0.26.0-cp312-cp312-win_amd64.whl.metadata (3.1 kB)
+2026-12-28T10:42:24.3491267Z Collecting httpx<1,>=0.27 (from marketworld==0.1.0)
+2026-12-28T10:42:24.3682905Z   Downloading httpx-0.29.0-py3-none-any.whl.metadata (7.1 kB)
+2026-12-28T10:42:24.4823233Z Collecting mypy<2,>=1.11 (from marketworld==0.1.0)
+2026-12-28T10:42:24.5050493Z   Downloading mypy-1.20.2-cp312-cp312-win_amd64.whl.metadata (2.4 kB)
+2026-12-28T10:42:24.5801331Z Collecting pytest<9,>=8.3 (from marketworld==0.1.0)
+2026-12-28T10:42:24.6000367Z   Downloading pytest-8.4.2-py3-none-any.whl.metadata (7.7 kB)
+2026-12-28T10:42:24.8584699Z Collecting ruff<1,>=0.6 (from marketworld==0.1.0)
+2026-12-28T10:42:24.8782543Z   Downloading ruff-0.17.8-py3-none-win_amd64.whl.metadata (21 kB)
+2026-12-28T10:42:24.9837069Z Collecting lz4<5,>=4.3 (from marketworld==0.1.0)
+2026-12-28T10:42:25.0188191Z   Downloading lz4-4.4.5-cp312-cp312-win_amd64.whl.metadata (3.9 kB)
+2026-12-28T10:42:25.0908295Z Collecting starlette>=1.6.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:42:25.1112312Z   Downloading starlette-1.11.2-py3-none-any.whl.metadata (6.8 kB)
+2026-12-28T10:42:25.1743044Z Collecting anyio>=4.1.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:42:25.1934751Z   Downloading anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
+2026-12-28T10:42:25.2605977Z Collecting typing-extensions>=4.13.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:42:25.2794902Z   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+2026-12-28T10:42:25.3382744Z Collecting typing-inspection>=0.4.2 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:42:25.3574330Z   Downloading typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
+2026-12-28T10:42:25.4189171Z Collecting annotated-doc>=0.0.2 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:42:25.4419632Z   Downloading annotated_doc-0.0.7-py3-none-any.whl.metadata (6.4 kB)
+2026-12-28T10:42:25.5123397Z Collecting opentelemetry-api>=1.44.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:42:25.5324300Z   Downloading opentelemetry_api-1.46.2-py3-none-any.whl.metadata (1.5 kB)
+2026-12-28T10:42:25.5993115Z Collecting certifi (from httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-28T10:42:25.6277414Z   Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+2026-12-28T10:42:25.6914546Z Collecting httpcore==1.* (from httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-28T10:42:25.7108172Z   Downloading httpcore-1.0.9-py3-none-any.whl.metadata (21 kB)
+2026-12-28T10:42:25.7746658Z Collecting idna (from httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-28T10:42:25.7939193Z   Downloading idna-3.22-py3-none-any.whl.metadata (7.2 kB)
+2026-12-28T10:42:25.8614808Z Collecting h11>=0.16 (from httpcore==1.*->httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-28T10:42:25.8808081Z   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+2026-12-28T10:42:25.9403517Z Collecting mypy_extensions>=1.0.0 (from mypy<2,>=1.11->marketworld==0.1.0)
+2026-12-28T10:42:25.9604672Z   Downloading mypy_extensions-1.2.0-py3-none-any.whl.metadata (1.1 kB)
+2026-12-28T10:42:25.9843476Z Collecting pathspec>=1.0.0 (from mypy<2,>=1.11->marketworld==0.1.0)
+2026-12-28T10:42:25.9860665Z   Using cached pathspec-1.1.1-py3-none-any.whl.metadata (14 kB)
+2026-12-28T10:42:26.1009761Z Collecting librt>=0.8.0 (from mypy<2,>=1.11->marketworld==0.1.0)
+2026-12-28T10:42:26.1248338Z   Downloading librt-0.17.0-cp312-cp312-win_amd64.whl.metadata (1.4 kB)
+2026-12-28T10:42:26.1876016Z Collecting annotated-types>=0.6.0 (from pydantic<3,>=2.8->marketworld==0.1.0)
+2026-12-28T10:42:26.2070343Z   Downloading annotated_types-0.9.0-py3-none-any.whl.metadata (15 kB)
+2026-12-28T10:42:26.6775510Z Collecting pydantic-core==2.50.5 (from pydantic<3,>=2.8->marketworld==0.1.0)
+2026-12-28T10:42:26.6986828Z   Downloading pydantic_core-2.50.5-cp312-cp312-win_amd64.whl.metadata (6.7 kB)
+2026-12-28T10:42:26.7239866Z Requirement already satisfied: colorama>=0.4 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from pytest<9,>=8.3->marketworld==0.1.0) (0.4.6)
+2026-12-28T10:42:26.7633872Z Collecting iniconfig>=1 (from pytest<9,>=8.3->marketworld==0.1.0)
+2026-12-28T10:42:26.7826761Z   Downloading iniconfig-2.3.1-py3-none-any.whl.metadata (2.8 kB)
+2026-12-28T10:42:26.8035500Z Requirement already satisfied: packaging>=20 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from pytest<9,>=8.3->marketworld==0.1.0) (26.4)
+2026-12-28T10:42:26.8061614Z Collecting pluggy<2,>=1.5 (from pytest<9,>=8.3->marketworld==0.1.0)
+2026-12-28T10:42:26.8078283Z   Using cached pluggy-1.7.0-py3-none-any.whl.metadata (5.0 kB)
+2026-12-28T10:42:26.8634053Z Collecting pygments>=2.7.2 (from pytest<9,>=8.3->marketworld==0.1.0)
+2026-12-28T10:42:26.8828801Z   Downloading pygments-2.21.1-py3-none-any.whl.metadata (2.5 kB)
+2026-12-28T10:42:26.9042184Z Requirement already satisfied: click>=7.0 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from uvicorn<1,>=0.30->uvicorn[standard]<1,>=0.30->marketworld==0.1.0) (8.5.1)
+2026-12-28T10:42:26.9625425Z Collecting httptools>=0.8.0 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:42:26.9831176Z   Downloading httptools-0.9.0-cp312-cp312-win_amd64.whl.metadata (3.7 kB)
+2026-12-28T10:42:27.0484837Z Collecting python-dotenv>=0.13 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:42:27.0733633Z   Downloading python_dotenv-1.2.5-py3-none-any.whl.metadata (33 kB)
+2026-12-28T10:42:27.1534951Z Collecting pyyaml>=5.1 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:42:27.1726181Z   Downloading pyyaml-6.0.5-cp312-cp312-win_amd64.whl.metadata (2.4 kB)
+2026-12-28T10:42:27.2821440Z Collecting watchfiles>=0.20 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:42:27.3018323Z   Downloading watchfiles-1.3.0-cp310-abi3-win_amd64.whl.metadata (5.0 kB)
+2026-12-28T10:42:27.4327447Z Collecting websockets>=13.0 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:42:27.4556965Z   Downloading websockets-17.4-cp312-cp312-win_amd64.whl.metadata (6.5 kB)
+2026-12-28T10:42:27.5120008Z Downloading fastapi-0.169.1-py3-none-any.whl (169 kB)
+2026-12-28T10:42:27.5759867Z Downloading httpx-0.29.0-py3-none-any.whl (73 kB)
+2026-12-28T10:42:27.6274472Z Downloading httpcore-1.0.9-py3-none-any.whl (78 kB)
+2026-12-28T10:42:27.6808736Z Downloading lz4-4.4.5-cp312-cp312-win_amd64.whl (99 kB)
+2026-12-28T10:42:27.7301889Z Downloading mypy-1.20.2-cp312-cp312-win_amd64.whl (10.9 MB)
+2026-12-28T10:42:28.4499882Z    ---------------------------------------- 10.9/10.9 MB 15.5 MB/s  0:00:00
+2026-12-28T10:42:28.4692738Z Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+2026-12-28T10:42:28.5228746Z Downloading pydantic_core-2.50.5-cp312-cp312-win_amd64.whl (2.3 MB)
+2026-12-28T10:42:28.6086967Z    ---------------------------------------- 2.3/2.3 MB 25.7 MB/s  0:00:00
+2026-12-28T10:42:28.6274510Z Downloading pytest-8.4.2-py3-none-any.whl (365 kB)
+2026-12-28T10:42:28.6578000Z Using cached pluggy-1.7.0-py3-none-any.whl (27 kB)
+2026-12-28T10:42:28.6767507Z Downloading ruff-0.17.8-py3-none-win_amd64.whl (10.5 MB)
+2026-12-28T10:42:28.9328614Z    ---------------------------------------- 10.5/10.5 MB 40.9 MB/s  0:00:00
+2026-12-28T10:42:28.9521564Z Downloading uvicorn-0.58.0-py3-none-any.whl (89 kB)
+2026-12-28T10:42:28.9919046Z Downloading zstandard-0.26.0-cp312-cp312-win_amd64.whl (541 kB)
+2026-12-28T10:42:29.0271251Z    ---------------------------------------- 541.8/541.8 kB 5.9 MB/s  0:00:00
+2026-12-28T10:42:29.0464109Z Downloading annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+2026-12-28T10:42:29.0829894Z Downloading annotated_types-0.9.0-py3-none-any.whl (13 kB)
+2026-12-28T10:42:29.1261128Z Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+2026-12-28T10:42:29.3013741Z Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+2026-12-28T10:42:29.3453175Z Downloading httptools-0.9.0-cp312-cp312-win_amd64.whl (92 kB)
+2026-12-28T10:42:29.3836164Z Downloading idna-3.22-py3-none-any.whl (70 kB)
+2026-12-28T10:42:29.4245271Z Downloading iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+2026-12-28T10:42:29.4613853Z Downloading librt-0.17.0-cp312-cp312-win_amd64.whl (139 kB)
+2026-12-28T10:42:29.4991973Z Downloading mypy_extensions-1.2.0-py3-none-any.whl (5.1 kB)
+2026-12-28T10:42:29.5373850Z Downloading opentelemetry_api-1.46.2-py3-none-any.whl (66 kB)
+2026-12-28T10:42:29.5581367Z Using cached pathspec-1.1.1-py3-none-any.whl (57 kB)
+2026-12-28T10:42:29.5773931Z Downloading pygments-2.21.1-py3-none-any.whl (1.3 MB)
+2026-12-28T10:42:29.6174265Z    ---------------------------------------- 1.3/1.3 MB 32.1 MB/s  0:00:00
+2026-12-28T10:42:29.6362536Z Downloading python_dotenv-1.2.5-py3-none-any.whl (25 kB)
+2026-12-28T10:42:29.6794150Z Downloading pyyaml-6.0.5-cp312-cp312-win_amd64.whl (154 kB)
+2026-12-28T10:42:29.7162851Z Downloading starlette-1.11.2-py3-none-any.whl (81 kB)
+2026-12-28T10:42:29.7619291Z Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+2026-12-28T10:42:29.8002726Z Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+2026-12-28T10:42:29.8409395Z Downloading watchfiles-1.3.0-cp310-abi3-win_amd64.whl (290 kB)
+2026-12-28T10:42:29.8840489Z Downloading websockets-17.4-cp312-cp312-win_amd64.whl (219 kB)
+2026-12-28T10:42:29.9254575Z Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+2026-12-28T10:42:30.0439933Z Building wheels for collected packages: marketworld
+2026-12-28T10:42:30.0464382Z   Building wheel for marketworld (pyproject.toml): started
+2026-12-28T10:42:30.0829224Z   Building wheel for marketworld (pyproject.toml): finished with status 'done'
+2026-12-28T10:42:30.0847690Z   Created wheel for marketworld: filename=marketworld-0.1.0-py3-none-any.whl size=1005239 sha256=08ad55e053f0c8a1f30bb740cb08da74628f993b18160935c1698c004eb09daf
+2026-12-28T10:42:30.0849029Z   Stored in directory: C:\Users\runneradmin\AppData\Local\Temp\pip-ephem-wheel-cache-a0qlh8pe\wheels\d9\6b\f9\f23e38bfc8d9a498b797fe0d87ef6a0524bc26d70d04f0d010
+2026-12-28T10:42:30.0881868Z Successfully built marketworld
+2026-12-28T10:42:30.1380513Z Installing collected packages: zstandard, websockets, typing-extensions, ruff, pyyaml, python-dotenv, pygments, pluggy, pathspec, mypy_extensions, lz4, iniconfig, idna, httptools, h11, certifi, annotated-types, annotated-doc, uvicorn, typing-inspection, pytest, pydantic-core, opentelemetry-api, librt, httpcore, anyio, watchfiles, starlette, pydantic, mypy, httpx, fastapi, marketworld
+2026-12-28T10:42:40.0827751Z 
+2026-12-28T10:42:40.0850467Z Successfully installed annotated-doc-0.0.7 annotated-types-0.9.0 anyio-4.16.0 certifi-2026.11.20 fastapi-0.169.1 h11-0.16.0 httpcore-1.0.9 httptools-0.9.0 httpx-0.29.0 idna-3.22 iniconfig-2.3.1 librt-0.17.0 lz4-4.4.5 marketworld-0.1.0 mypy-1.20.2 mypy_extensions-1.2.0 opentelemetry-api-1.46.2 pathspec-1.1.1 pluggy-1.7.0 pydantic-2.14.4 pydantic-core-2.50.5 pygments-2.21.1 pytest-8.4.2 python-dotenv-1.2.5 pyyaml-6.0.5 ruff-0.17.8 starlette-1.11.2 typing-extensions-4.16.0 typing-inspection-0.4.5 uvicorn-0.58.0 watchfiles-1.3.0 websockets-17.4 zstandard-0.26.0
+2026-12-28T10:42:40.3258934Z ##[group]Run $env:PYTHONPATH = Join-Path $PWD 'tools/director_information'
+2026-12-28T10:42:40.3259310Z [36;1m$env:PYTHONPATH = Join-Path $PWD 'tools/director_information'[0m
+2026-12-28T10:42:40.3259598Z [36;1m$env:MW_DIAG_BASETEMP = Join-Path $env:RUNNER_TEMP 'original-http-repeat'[0m
+2026-12-28T10:42:40.3259966Z [36;1m$env:MW_DIAG_OUTPUT = Join-Path $env:RUNNER_TEMP 'original-http-result.json'[0m
+2026-12-28T10:42:40.3260558Z [36;1mpython -m pytest -q -p original_deadline_diagnostic --basetemp "$env:MW_DIAG_BASETEMP" 'tests/test_http_decider.py::test_unacknowledged_completed_http_market_has_no_completed_report[False]'[0m
+2026-12-28T10:42:40.3261117Z [36;1mif ($LASTEXITCODE) { throw 'Exact original regression still failed' }[0m
+2026-12-28T10:42:40.3316067Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-28T10:42:40.3316273Z env:
+2026-12-28T10:42:40.3316462Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:40.3316764Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T10:42:40.3317020Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:40.3317250Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:40.3317477Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:40.3317660Z ##[endgroup]
+2026-12-28T10:42:46.0225267Z .                                                                        [100%]
+2026-12-28T10:42:46.0225540Z 1 passed in 4.40s
+2026-12-28T10:42:46.1460817Z ##[group]Run actions/upload-artifact@v4
+2026-12-28T10:42:46.1461014Z with:
+2026-12-28T10:42:46.1461195Z   name: original-http-repeat-23b927b61b4d3a697e9fa642a1976e27428379be
+2026-12-28T10:42:46.1461427Z   path: D:\a\_temp/original-http-result.json
+2026-12-28T10:42:46.1461591Z   if-no-files-found: warn
+2026-12-28T10:42:46.1461902Z   compression-level: 6
+2026-12-28T10:42:46.1462023Z   overwrite: false
+2026-12-28T10:42:46.1462140Z   include-hidden-files: false
+2026-12-28T10:42:46.1462269Z env:
+2026-12-28T10:42:46.1462420Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:46.1462685Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T10:42:46.1462939Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:46.1463164Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:46.1463391Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:42:46.1463601Z ##[endgroup]
+2026-12-28T10:42:46.2724221Z (node:876) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T10:42:46.2724689Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T10:42:46.2758361Z With the provided path, there will be 1 file uploaded
+2026-12-28T10:42:46.2761357Z Artifact name is valid!
+2026-12-28T10:42:46.2762482Z Root directory input is valid!
+2026-12-28T10:42:46.7544532Z Beginning upload of artifact content to blob storage
+2026-12-28T10:42:46.7670400Z (node:876) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-28T10:42:46.9774006Z Uploaded bytes 340
+2026-12-28T10:42:47.0357055Z Finished uploading artifact content to blob storage!
+2026-12-28T10:42:47.0357692Z SHA256 digest of uploaded artifact zip is 68e260da4c390a07ffb1097062e816df9f07b1762fb3234e5509210e438c6eaf
+2026-12-28T10:42:47.0359264Z Finalizing artifact upload
+2026-12-28T10:42:47.5200055Z Artifact original-http-repeat-23b927b61b4d3a697e9fa642a1976e27428379be.zip successfully finalized. Artifact ID 18044170105
+2026-12-28T10:42:47.5201101Z Artifact original-http-repeat-23b927b61b4d3a697e9fa642a1976e27428379be has been successfully uploaded! Final size is 340 bytes. Artifact ID is 18044170105
+2026-12-28T10:42:47.5209801Z Artifact download URL: https://github.com/111ignore6/marketworld/actions/runs/52278107834/artifacts/18044170105
+2026-12-28T10:42:47.5494242Z Post job cleanup.
+2026-12-28T10:42:47.6438324Z (node:5364) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T10:42:47.6438750Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T10:42:47.6662816Z Post job cleanup.
+2026-12-28T10:42:47.7830398Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-28T10:42:47.8127556Z git version 2.56.1.windows.2
+2026-12-28T10:42:47.8178453Z Temporarily overriding HOME='D:\a\_temp\41ddcc8b-ac85-4adf-8adc-1fd8895b5e7d' before making global git config changes
+2026-12-28T10:42:47.8179103Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T10:42:47.8186388Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld
+2026-12-28T10:42:47.8513640Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T10:42:47.8793704Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-28T10:42:48.2758346Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T10:42:48.3023029Z http.https://github.com/.extraheader
+2026-12-28T10:42:48.3065523Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-28T10:42:48.3347821Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-28T10:42:48.7320961Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T10:42:48.7559546Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-28T10:42:49.1858139Z Cleaning up orphan processes
+2026-12-28T10:42:49.1934282Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v5, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
