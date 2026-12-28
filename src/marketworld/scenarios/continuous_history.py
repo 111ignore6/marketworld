@@ -246,6 +246,7 @@ def execute_continuous_history(
     background_role_allocation_policy: BackgroundRoleAllocationPolicy = (
         DEFAULT_BACKGROUND_ROLE_ALLOCATION
     ),
+    actor_refresh_policy: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run 120 actual historical sessions on the already-open formal exchange."""
     if (
@@ -262,6 +263,14 @@ def execute_continuous_history(
         or entrant_id in principals
     ):
         raise ValueError("continuous history requires a fresh formal exchange and background only")
+    if actor_refresh_policy is not None and actor_refresh_policy != "seeded-phase-permutation-v1":
+        raise ValueError("unsupported history actor refresh policy")
+    refresh_roster: tuple[Any, ...] = ()
+    if actor_refresh_policy is not None:
+        from marketworld.scenarios.background_market_actor_refresh_research import (
+            BackgroundTrader as RefreshTrader,
+        )
+        refresh_roster = tuple(RefreshTrader(**asdict(trader)) for trader in roster)
     started = perf_counter()
     counts = dict.fromkeys(COUNTER_KEYS, 0)
     for tick, public in enumerate(history, 1):
@@ -272,13 +281,25 @@ def execute_continuous_history(
             symbol: public_sentiment[industry] if enable_public_sentiment else 0
             for symbol, industry in industries.items()
         }
-        result = execute_background_window(
-            manager, run_id, roster, principals, dict(public.reference_ticks),
-            manifest.seed, tick, group_traders=group_traders, sentiments=signals,
-            maker_policy=maker_policy, maker_quote_anchor_policy=maker_quote_anchor_policy,
-            willingness_policy=willingness_policy,
-        )
-        for key, value in asdict(result).items():
+        if actor_refresh_policy is None:
+            window_counts = asdict(execute_background_window(
+                manager, run_id, roster, principals, dict(public.reference_ticks),
+                manifest.seed, tick, group_traders=group_traders, sentiments=signals,
+                maker_policy=maker_policy, maker_quote_anchor_policy=maker_quote_anchor_policy,
+                willingness_policy=willingness_policy,
+            ))
+        else:
+            from marketworld.scenarios.background_market_actor_refresh_research import (
+                execute_background_window as refresh_window,
+            )
+            window_counts = asdict(refresh_window(
+                manager, run_id, refresh_roster, principals, dict(public.reference_ticks),
+                manifest.seed, tick, group_traders=group_traders, sentiments=signals,
+                maker_policy=maker_policy, maker_quote_anchor_policy=maker_quote_anchor_policy,
+                willingness_policy=willingness_policy,
+                actor_refresh_policy=actor_refresh_policy,
+            ))
+        for key, value in window_counts.items():
             counts[key] += value
         if on_committed_session is not None and not store._connection.in_transaction:
             on_committed_session(tick)
@@ -298,6 +319,7 @@ def execute_continuous_history(
         "maker_quote_anchor_policy": maker_quote_anchor_policy,
         "willingness_policy": willingness_policy,
         "background_role_allocation_policy": background_role_allocation_policy,
+        **({"actor_refresh_policy": actor_refresh_policy} if actor_refresh_policy else {}),
         "sessions_per_day": 1, "history_days": HISTORY_TICKS, "formal_tick_offset": HISTORY_TICKS,
         "missing_bars_are_null": True, "volume_unit": "shares",
         "formal_genesis_basis": "same exchange, retained accounts, orders and traded marks",
