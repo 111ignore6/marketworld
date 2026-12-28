@@ -129,3 +129,38 @@
 [完整原始失败ZIP、四份作业日志、独立来源诊断和版本2离线比较](https://github.com/111ignore6/marketworld/tree/evidence/physical-live-boundary-v1/docs/research/physical-live-boundary-proof) `15d865966f0f04bd9cfcbab16f2f440ea62ac372`，原artifact18042530057 ZIP SHA256 `feb043cfc3b352651159f6005b441a2cea4baf7c77d7ea586eafd330070c017c`、CRC独立核验。离线比较原始两份ZIP精确核验16个语义字段，保留两原密封链头与 `original_ci_green=false`、`raw_private_chain_reverified_offline=false`；不声称离线重新打开原私有DB。运行中可信操作者未来干预的工程机制具备实质证据，原红色PR42和所有失败不覆盖。
 
 **这一阶段的边界：** 消息导演PR41和实体导演PR42仍是两个独立科研入口；实时实体干预仅允许已固定的D5完成边界，以重新生成并切换未来投影证明可行性，并非任意时刻增量经济引擎，也没有真实敌对程序隔离、独立长期操作者持久存储或共享产品API。下一步可使用经过审查的事件合同统一两个入口并链接可信真实事件到提前私密事实发布，再验证同市场多参赛者的相对信息与动作影响。正式科学有效性及排行榜仍未验收；不追求完全理性、不强制负收益、不用性能数字掩盖体验及因果缺陷。用户原前端及稳定后端未改。
+
+## 19:42 第四阶段：共同考试、Agent接入、独立判卷与安全
+
+用户18:26要求持续直至完成，目标是有标准化能力考试味道的Benchmark，同时保留自由模拟器、人工操盘、场景及不同角色，不为榜单砍掉功能。18:29要求借鉴成熟代码及设计，固定9个公开工程参考、许可证元数据与可复用/不照搬的明确取舍见[BENCHMARK-DESIGN-20261228.md](BENCHMARK-DESIGN-20261228.md)；无上游代码复制或新依赖安装。用户此前已明确真实体验重于跑通和测试数量，不要求完全理性市场。
+
+### 统一市场接口、提前事实与独立接入
+
+- [PR43](https://github.com/111ignore6/marketworld/pull/43) `acc261db…`，Windows[52276857682](https://github.com/111ignore6/marketworld/actions/runs/52276857682)完成同一真实运行中物理冲击两组对照：公开信息组D10获得正常披露，合法授权组D6获得由已承诺实体行动衍生的事实（容量60%、需求80%、服务成本150%，生效D8–17，不泄漏未发生的实际财务或未来成交），独立控制和定向信息作用。相同31,603个先前持久操作/成交、完整经济账本与公开信息、相同4411股卖出，真实4/5笔成交分别在D6/D10；提前组最终全可执行清算收益0.828898%，公开组0.879911%，−5.1013基点。信息提供机会而非强制获利。[原生证据](https://github.com/111ignore6/marketworld/tree/evidence/physical-selective-fact-v1/docs/research/physical-selective-fact-proof) `bc44d237…`。
+- [PR44](https://github.com/111ignore6/marketworld/pull/44) 联合初版独立实际安装失败，FastAPI富响应类型导致启动前拒绝，原CI及多名从零体验原件保留。修复后[PR45](https://github.com/111ignore6/marketworld/pull/45) `3d3d6237…` 原生[52280477432](https://github.com/111ignore6/marketworld/actions/runs/52280477432) 五个实际标准20/100连续120+180通过：自由操盘实体干预、公开谣言及更正、竞赛预演拒绝随意干预、提前事实和公开对照。原真实交易/公开账本与PR43一致，[独立事实及原件复核](https://github.com/111ignore6/marketworld/tree/evidence/product-fact-independent-review-v1/docs/research/product-fact-independent-review) `2e5e0d6…`。安全体验还发现Linux默认可选uvloop传输不兼容，原样失败保留；[PR46](https://github.com/111ignore6/marketworld/pull/46) `074e0469…`只对产品绑定已验证的标准asyncio事件循环，允许默认声明依赖完整安装，Windows/Ubuntu[52281880336](https://github.com/111ignore6/marketworld/actions/runs/52281880336)全市场实际180、终局ACK、边界和回放均成功，跨平台原件[归档](https://github.com/111ignore6/marketworld/tree/evidence/product-loop-native-v1/docs/research/product-loop-native) `c56a473…`。
+- 独立首次使用A：PR45直接跨工具环境 localhost 不通；一次明确标记的同命名空间公开/自身信息转接，实际180次HTTP、9预提交人工判断窗口和171明确持有，共11真实操作、9实际成交、最后一轮真实卖出和终局ACK，账面+0.440879%仍有5持仓。[体验原件](https://github.com/111ignore6/marketworld/tree/evidence/independent-first-user-q-v1/docs/research/independent-first-user-q) `bacd4556…`。独立首次使用B：PR46默认依赖真实外部接入成功，180决策、7股买入及1股卖出、178持有、终局ACK；实际现金99975964+剩余6股F05标记24168=100000132，假设按真实终局盘口全清算100000112。独立复核导入实际成绩查询成功，但原提前锁定协议v1错误对实际v2，严格拒绝。另作同原始证据的回顾性诊断，不追认原资格或混入可比较榜单。[独立体验及回顾性导入](https://github.com/111ignore6/marketworld/tree/evidence/product-pr46-independent-rehearsal-receipt) `317d5b1…`。这是准参赛体验（非180轮实际大模型推理），不夸大远程接入，保留失败。
+
+### 安全与篡改
+
+实际独立标准用户的Windows托管CI测试证明：参赛身份与操作者SID不同，不能读写受保护的实际程序副本与合成操作者文件，但可合法HTTP180轮、真1股成交，重复请求无第二次成交，确认终局并独立恢复，临时身份及目录已清理。联合接口真实测试[52281513741](https://github.com/111ignore6/marketworld/actions/runs/52281513741)及原始证据[安全分支](https://github.com/111ignore6/marketworld/tree/evidence/security-native-proof-v1/docs/research/security-native-proof-v1) `f599434…`。实际合成同用户测试可读写操作者文件，环境过滤绝非安全沙盒；对复制DB初始现金+1、封存块单字节篡改均独立拦截。真实接口scope、异常JSON/超大/重复请求、旧版本、越权、并发及总截止、榜单写入/非法修改均有相应验证。新安全测试某原旧HTTP回归10s超时失败保留，唯一独立原样复测通过但原因未确定。此隔离是选定ACL路径/宿主测试，并非用户机器已设置或普遍恶意程序安全认证；自由模拟不被强制沙箱，正式竞赛需要可信隔离和操作者权限。
+
+### 标准化题型及可比较成绩
+
+12个已知种子原生实际案例按两种子×谣言/供应危机×全量反应/分级风控/持有，连续120+180且独立回放，Windows[52276685830](https://github.com/111ignore6/marketworld/actions/runs/52276685830)全部完成，Linux/Windows行为、真实成交、风险和收盘结果一致。两组谣言全量反应交易额约为分级风险4倍，降低回撤但牺牲净收益；确认冲击时两个主动策略动作及收益完全一致（正对照）。不给交易多/自动卖出加分。[原生题型](https://github.com/111ignore6/marketworld/tree/evidence/exam-policy-native-proof-v1/docs/research/exam-policy-diagnostic-v1/native-proof) `3c5df116…`。可选预测能力试验预先锁定公共参考估值问题（不是实际股票价格），两个公开种子×两种概率规则，120/120真实及时预测收据及4场交易回放。两规则实际交易完全一样，因此经济结果相同；供应10/30次下降，历史概率Brier0.28412、趋势0.11667、均衡0.25；谣言0/30下降，历史0.01415、趋势0.09，暴露题型基率过易，不能调分数制造区分。[原始预测证据](https://github.com/111ignore6/marketworld/tree/evidence/forecast-slice-v1) `285683b4…`；可复用严格[可选预测合同](https://github.com/111ignore6/marketworld/tree/experiment/optional-forecast-contract-v1) `8b02dcf2…`13测试，不是生产路由、强制考试项或正式模型评分。
+
+独立实际成绩登记四个真实工程世界及只读榜单原生[52277215079](https://github.com/111ignore6/marketworld/actions/runs/52277215079)通过，冻结独立世界、策略、版本、预算、结果回执；修改程序、回执、原始报告及重算错误180期为181期的报告仍拒绝。[实际原生榜单原件](https://github.com/111ignore6/marketworld/tree/evidence/exam-cohort-registry-research-v1) docs child7804eb30…；允许独立维度和冻结可选综合，未默认综合分。
+
+### 实际统一脚本考试及榜单
+
+[PR47](https://github.com/111ignore6/marketworld/pull/47)固定情境合同19原生测试绿色，预注册命令、受众、发布时刻与种子承诺，不能自由改写过去；[PR48](https://github.com/111ignore6/marketworld/pull/48) S源 `0f733372a13e5a8f9928a3791f6064f0738170a7`、树`8285309a6981fc4b5783ca02bb8ce635794aa62e`，独立源文件图摘要29463df3…，实际安装、只读榜单查询和模式隔离，源端原生前置[52284112816](https://github.com/111ignore6/marketworld/actions/runs/52284112816)通过。先冻结实际S、public known seed314159265、同一场景plan、同30s/180/600s/1GiB预算和两名独立策略程序/argv，原B协议不符在赛前修正，仅改变传输版本身份，行为不改变，无世界已开。赛前[承诺](https://github.com/111ignore6/marketworld/tree/evidence/scripted-exam-two-entrant-precommit/docs/research/scripted-exam-precommit) `914a937…` launch SHAbe13cf42… 。原[52285419594](https://github.com/111ignore6/marketworld/actions/runs/52285419594)两场实际完成、严格判卷写板后漏import json阻断发布，原CI红及无可用榜单事实保留。只有一次单独命名的相同公共工程seed确定性复现，无改参/重选，额外独立样本数0；修CLI并增加先保存安全原始板/状态再查询的always上传。[原失败及复现承诺](https://github.com/111ignore6/marketworld/tree/evidence/scripted-exam-two-entrant-precommit)；复现承诺SHA2b92b405… 。
+
+[真实复现52286564400](https://github.com/111ignore6/marketworld/actions/runs/52286564400)两名真实外部HTTP策略程序、实际同脚本、180决策、独立市场/台账/实际成交/终局ACK回放、只读榜单查询、修改拒绝及恢复全部通过。原始safe artifact18047136644 SHAa346754d…与查询18047515653 SHA5affb66a…均独立CRC/SHA核验；榜单canonical SHA3997f41a3c77f43408485ffb12e592b985c3ecdbf11792ada912e14535a6f507，receipt root ba1748bc…，[安全榜单及证明](https://github.com/111ignore6/marketworld/tree/evidence/scripted-exam-native-reproduction-proof/docs/research/scripted-exam-native-reproduction) `2360da25…`。
+
+| 独立参赛策略 | 实际账面收益 | 终局盘口全可执行清算的假设收益 | 最大回撤 | 真实成交 |
+|---|---:|---:|---:|---:|
+| A risk-aware | +0.948457% | +0.845106% | 0.053811% | 20 |
+| B reference-value | −0.000105% | −0.000105% | 0.002313% | 10 |
+
+A实际现金55,365,413、剩余15,280股5家公司账面45,583,044，未真实全部卖出；B实际现金99,999,895且无持仓。显著活动与风险取舍；单个公开seed不能作统计归纳或正式模型比较，也不是新秘密盲测。两场DB 3,510,272/3,502,080B（约3.35MiB），wall111.87/108.95s、峰值RSS121.0/120.4MB（约115MiB）、工作区53.38/53.41MB（约51MiB）。榜单list/detail200，未知404，POST405，篡改409，恢复200。每条账本自身验证，公开只含安全原件和独立承诺，外部不能据此重开私密DB。
+
+**仍在继续：** PR49可下载便携包实际验证、真实一小时HTTP模式而非当前加速180决策，保留旧模拟器入口及用户本地前端。此前PR35 V1真实720/180、PR36短时延迟并不能直接认证统一S V2。先分离720行情发布、180参赛决策，短原生HTTP V1实时2s基线，再独立固定较长预算/应用时点与V2 24窗/实体事件映射。预测合同与可用生产接口分开；没有正式真实模型/隐藏种子资格则不发布正式模型榜单。用户要求直至完成，以上是在进行中的产品交付里程碑，不是停止工作或正式考试有效性的笼统宣告。
