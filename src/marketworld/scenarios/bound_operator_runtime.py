@@ -1,0 +1,704 @@
+"""Actual private integrated accelerated bound-carry operator.
+
+No module CLI, no public admission, no default route, no official rank. A
+trusted external launcher must freeze exact source/core/manifest/edition/
+transport/contract/admission/risk inputs and independently authorize the
+single qualification. No entrant program runs inside this operator.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+from collections.abc import Callable, Sequence
+from contextlib import closing
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, cast
+
+from marketworld.control.resources import sample_process, workspace_size
+from marketworld.evaluation.fee_settlement_trace_v2 import FeeReceiptV2, FeeSettlementTraceV2
+from marketworld.evaluation.intraday_bound_quote_risk_v2 import replay_fee_bound_quote_risk_v2
+from marketworld.evaluation.intraday_research_scoring import _match_action
+from marketworld.participants.bound_fee_live_projection import BoundFeeLiveProjection, BoundFeeWindowCutV2
+from marketworld.participants.service import OpenOrderNotFoundError, ParticipantPrincipal, RunManager
+from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.scenarios.bound_admission_bridge import (
+    BoundAdmissionSessionBridge, PreparedBoundAdmission, prepare_bound_admission,
+)
+from marketworld.scenarios.bound_fee_history_writer import (
+    execute_fee_bound_continuous_history, verify_fee_bound_continuous_history,
+)
+from marketworld.scenarios.bound_formal_engine import (
+    AppliedDecision, BoundFormalEngine, DurableCut, FormalFinal,
+)
+from marketworld.scenarios.bound_policy_core import (
+    PreparedPolicyGenesis, canonical, digest, prepare_policy_genesis,
+)
+from marketworld.scenarios.bound_public_projection_audit import audit_bound_full_projection_tape
+from marketworld.scenarios.carry_actor_refresh_evidence import verify_carry_actor_refresh_order
+from marketworld.scenarios.economic_trial import TrialBudget, _check_budget, _check_terminal_ack_budget
+from marketworld.scenarios.economic_world import PublicSentiment
+from marketworld.scenarios.fee_replay_context import replayed_fee_state_sha256
+from marketworld.scenarios.http_decider import HTTPTerminalAckTimeout
+from marketworld.scenarios.network_world import write_nominal_physical_ledger
+from marketworld.scenarios.nominal_physical_adapter import NominalPhysicalBranchV1
+from marketworld.scenarios.paced_http_full_runtime import finish_with_retention, retain_terminal_failure
+from marketworld.scenarios.runtime_source_lock_v1 import ExpectedRuntimeArtifactsV1, RuntimeArtifactsV1
+from marketworld.scenarios.windows import ENTRANT, MAX_ACTIONS, _public_receipt
+from marketworld.storage.fee_execution_init import initialize_fee_execution_v2
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+from marketworld.storage.terminal_compaction import compact_completed_hybrid
+
+VERSION = "marketworld-bound-integrated-private-operator-v1"
+WINDOWS = 720
+DECISIONS = 180
+
+
+@dataclass(frozen=True, slots=True)
+class FrozenOperatorInputs:
+    """External trusted precommit. Never construct these from entrant input."""
+    core_bytes: bytes
+    core_sha256: str
+    source_lock_bytes: bytes
+    source_lock_sha256: str
+    source_artifacts: RuntimeArtifactsV1
+    expected_source_artifacts: ExpectedRuntimeArtifactsV1
+    stimulus_bytes: bytes
+    manifest_bytes: bytes
+    manifest_sha256: str
+    edition_bytes: bytes
+    edition_sha256: str
+    transport_identity_bytes: bytes
+    transport_commitment: str
+    public_contract_core_bytes: bytes
+    public_contract_core_sha256: str
+    admission_envelope_bytes: bytes
+    admission_commitment: str
+    risk_execution_sha256: str
+
+
+def _require(condition: object, detail: str) -> None:
+    if not condition:
+        raise RuntimeError(detail)
+
+
+def _write(path: Path, raw: bytes) -> None:
+    with path.open("xb") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _write_record(path: Path, record: object) -> None:
+    _write(path, canonical(record) + b"\n")
+
+
+def _publish_record(path: Path, record: object) -> None:
+    """Atomic publication only after every actual qualification gate."""
+    if path.exists():
+        raise FileExistsError(path)
+    temporary = path.with_name(path.name + ".tmp")
+    _write_record(temporary, record)
+    os.replace(temporary, path)
+
+
+def _pages(
+    projector: BoundFeeLiveProjection, principal: ParticipantPrincipal, cut: DurableCut,
+    cursor: tuple[int, int],
+) -> tuple[BoundFeeWindowCutV2, ...]:
+    """Actual own pages at ONE immutable live cut, never an offline trace."""
+    pages = []
+    for _ in range(64):
+        page = projector.freeze_own_cut(
+            principal, cursor_sequence=cursor[0], cursor_trade_index=cursor[1],
+            expected_tick=cut.logical_tick, expected_head_sequence=cut.head_sequence,
+            expected_head_sha256=cut.head_sha256, expected_market_revision=cut.revision,
+            limit=256,
+        )
+        _require(page.verify() and page.request_cursor == cursor
+                 and (page.current_tick, page.head_sequence, page.head_sha256, page.market_revision)
+                 == (cut.logical_tick, cut.head_sequence, cut.head_sha256, cut.revision),
+                 "actual live own fee page/cut differs")
+        if pages:
+            _require(page.cut_identity_sha256 == pages[0].cut_identity_sha256,
+                     "actual live own fee pages changed cut identity")
+        pages.append(page)
+        cursor = page.next_cursor
+        if not page.has_more:
+            _require(cursor == (cut.head_sequence + 1, 0), "own fee terminal cursor differs at cut")
+            return tuple(pages)
+    raise RuntimeError("actual own fee page budget exhausted")
+
+
+def _actual_own_orders(manager: RunManager, principal: ParticipantPrincipal,
+                       used_orders: set[str]) -> list[dict[str, Any]]:
+    result = []
+    for oid in sorted(used_orders):
+        try:
+            found = asdict(manager.own_order(principal, "entrant:" + oid))
+        except OpenOrderNotFoundError:
+            continue
+        found["order_id"] = oid
+        result.append(found)
+    return result
+
+
+def _verify_applied_actions(
+    store: _HybridReadStore, run_id: str, applications: Sequence[AppliedDecision],
+    decision_proofs: Sequence[dict[str, Any]],
+) -> dict[str, int]:
+    _require(len(applications) == len(decision_proofs) == DECISIONS, "actual decision coverage differs")
+    expected: dict[str, tuple[dict[str, Any], int, Any]] = {}
+    for i, (app, proof) in enumerate(zip(applications, decision_proofs, strict=True), 1):
+        decision = json.loads(app.decision_bytes)
+        _require(app.decision_round == i and app.origin_market_window == 1 + 4 * (i - 1)
+                 and proof["round"] == i and proof["origin_market_window"] == app.origin_market_window
+                 and proof["origin_tick"] == app.origin_cut.logical_tick
+                 and proof["origin_revision"] == app.origin_cut.revision
+                 and proof["decision_sha256"] == digest(app.decision_bytes)
+                 and app.apply_cut.logical_tick == app.origin_cut.logical_tick
+                 and len(decision["actions"]) == len(app.receipts),
+                 "actual transport/decision/application identity differs")
+        for j, (action, receipt) in enumerate(zip(decision["actions"], app.receipts, strict=True)):
+            aid = f"paced-http-full:{i}:{j}"
+            expected[aid] = (action, app.origin_cut.logical_tick, receipt)
+    counts = {"entrant_actions": 0, "entrant_accepted": 0, "entrant_rejected": 0,
+              "entrant_party_fills": 0, "background_formal_actions": 0}
+    for row in store.iter_timeline(run_id, include_trades=True):
+        if row["event_type"] not in ("submit_order", "cancel_order"):
+            continue
+        if row["tick"] > 120:
+            counts["entrant_party_fills"] += sum(
+                ENTRANT in (t["buyer_id"], t["seller_id"]) for t in row["trades"]
+            )
+        if row["participant_id"] == ENTRANT:
+            aid = row["action_id"]
+            if aid not in expected:
+                raise ValueError("unexpected actual durable entrant action")
+            action, tick, actual = expected.pop(aid)
+            _match_action(row, [action, {"tick": tick}])
+            _require(RunManager._receipt_from_record({**row, "run_id": run_id}) == actual,
+                     "actual durable entrant receipt differs from recorded application")
+            counts["entrant_actions"] += 1
+            counts["entrant_accepted" if row["accepted"] else "entrant_rejected"] += 1
+        elif row["tick"] > 120:
+            counts["background_formal_actions"] += 1
+    _require(not expected, "recorded entrant application missing actual durable action")
+    return counts
+
+
+def _verify_live_fee_pages(
+    db: Path, prepared: PreparedPolicyGenesis, token: str,
+    page_groups: Sequence[tuple[BoundFeeWindowCutV2, ...]], final: FormalFinal,
+) -> dict[str, Any]:
+    """Independent sealed account/fee replay compares every live emitted cut.
+
+    The independent all-account reducer is absent from the live path. Exact
+    actual emitted own receipts are compared once in original durable order.
+    """
+    _require(len(page_groups) == DECISIONS + 1 and all(page_groups), "missing actual live own fee cuts")
+    originals: list[FeeReceiptV2] = []
+    cursor = (1, 0)
+    for pages in page_groups:
+        for page in pages:
+            _require(page.verify() and page.request_cursor == cursor, "live own receipt chain differs")
+            originals.extend(page.receipts)
+            cursor = page.next_cursor
+        _require(not pages[-1].has_more, "live own receipt chain incomplete")
+    heads = tuple(pages[0].head_sequence for pages in page_groups)
+    _require(heads == tuple(sorted(set(heads))) and heads[-1] == final.cut.head_sequence,
+             "actual live own cut chronology differs")
+    with FeeSettlementTraceV2(db, prepared.fee) as trace:
+        _require(trace.identity.verified_head_sequence == final.cut.head_sequence
+                 and trace.identity.verified_head_sha256 == final.cut.head_sha256,
+                 "sealed independent trace head differs from actual terminal")
+        terminal = None
+        for pages, cut in zip(page_groups, trace.iter_cuts(heads), strict=True):
+            terminal = cut
+            page = pages[0]
+            own = next(a for a in cut.accounts if a.account_id == ENTRANT)
+            _require(cut.sequence == page.head_sequence and cut.event_hash_sha256 == page.head_sha256
+                     and cut.tick == page.current_tick
+                     and own.cash_minor == page.own_cash_minor
+                     and own.reserved_cash_minor == page.reserved_cash_minor
+                     and own.cash_minor - own.reserved_cash_minor == page.available_cash_minor
+                     and own.fee_remainder == page.own_fee_remainder
+                     and own.cumulative_paid_fee_minor == page.own_cumulative_paid_fee_minor,
+                     "independent ordered paid settlement differs from actual live fee cut")
+        independent: list[FeeReceiptV2] = []
+        request_cursor = (1, 0)
+        for _ in range(len(originals) // 256 + 2):
+            page = trace.private_fee_receipts(
+                token, sequence=request_cursor[0], trade_index=request_cursor[1], limit=256,
+                through_sequence=final.cut.head_sequence,
+                expected_snapshot_head_sha256=final.cut.head_sha256,
+            )
+            independent.extend(page.receipts)
+            request_cursor = (page.next_sequence, page.next_trade_index)
+            if not page.has_more:
+                break
+        else:
+            raise RuntimeError("independent own receipt reconstruction incomplete")
+        _require(independent == originals and cursor == request_cursor,
+                 "live emitted own paid receipts differ from independent actual durable sequence")
+        _require(terminal is not None and terminal.sequence == final.cut.head_sequence,
+                 "independent actual terminal cut missing")
+        assert terminal is not None
+        own = next(a for a in terminal.accounts if a.account_id == ENTRANT)
+        return {
+            "verified_cut_count": len(page_groups),
+            "verified_own_receipts": len(independent),
+            "positive_paid_receipts": sum(r.paid_fee_minor > 0 for r in independent),
+            "passive_own_receipts": sum(r.passive for r in independent),
+            "active_own_receipts": sum(not r.passive for r in independent),
+            "actual_entrant_paid_fee_minor": own.cumulative_paid_fee_minor,
+            "actual_entrant_remainder": own.fee_remainder,
+            "actual_system_fee_minor": terminal.system_fee_revenue_minor,
+            "independent_terminal_fee_state_sha256": terminal.independent_fee_state_sha256,
+            "own_receipts_sha256": digest(canonical([asdict(r) for r in independent])),
+        }
+
+
+def _private_branch_record(branch: NominalPhysicalBranchV1) -> dict[str, Any]:
+    return {
+        "core_sha256": branch.core_sha256, "boundary": asdict(branch.boundary),
+        "command_sha256": branch.command_sha256, "baseline_ledger_sha256": branch.baseline_ledger_sha256,
+        "candidate_ledger_sha256": branch.candidate_ledger_sha256,
+        "prefix_truth_sha256": branch.prefix_truth_sha256, "prefix_public_sha256": branch.prefix_public_sha256,
+        "pre_effective_truth_sha256": branch.pre_effective_truth_sha256,
+        "pre_effective_public_sha256": branch.pre_effective_public_sha256,
+    }
+
+
+def _prepare(inputs: FrozenOperatorInputs) -> PreparedBoundAdmission:
+    if type(inputs) is not FrozenOperatorInputs:
+        raise ValueError("exact external frozen operator inputs required")
+    genesis = prepare_policy_genesis(
+        core_bytes=inputs.core_bytes, expected_core_sha256=inputs.core_sha256,
+        expected_source_lock_sha256=inputs.source_lock_sha256,
+        source_lock_bytes=inputs.source_lock_bytes, source_artifacts=inputs.source_artifacts,
+        expected_source_artifacts=inputs.expected_source_artifacts,
+        stimulus_bytes=inputs.stimulus_bytes, manifest_bytes=inputs.manifest_bytes,
+        expected_manifest_sha256=inputs.manifest_sha256, edition_bytes=inputs.edition_bytes,
+        expected_edition_sha256=inputs.edition_sha256,
+    )
+    return prepare_bound_admission(
+        genesis, expected_transport_identity_bytes=inputs.transport_identity_bytes,
+        expected_transport_commitment=inputs.transport_commitment,
+        expected_public_contract_core_bytes=inputs.public_contract_core_bytes,
+        expected_public_contract_core_sha256=inputs.public_contract_core_sha256,
+        expected_admission_envelope_bytes=inputs.admission_envelope_bytes,
+        expected_admission_commitment=inputs.admission_commitment,
+        expected_risk_execution_sha256=inputs.risk_execution_sha256,
+    )
+
+
+def run_bound_operator(
+    output: Path, inputs: FrozenOperatorInputs, *,
+    trusted_announce: Callable[[dict[str, Any]], None],
+) -> dict[str, Any]:
+    """Actual private one-shot qualification; no caller-supplied market callbacks.
+
+    Only the external trusted launch callback receives the one-use HTTP bearer.
+    It must not publish the credential or execute entrant code in this process.
+    Validation of all external commitments and the installed runtime precedes
+    any DB/output creation; there is no auto-approval or fallback old Plan.
+    """
+    started = time.perf_counter()
+    admission = _prepare(inputs)
+    prepared = admission.genesis
+    fee = prepared.fee
+    run_id = fee.config.run_id
+    root = output.absolute()
+    root.mkdir(mode=0o700)
+    db = root / "full.sqlite3"
+    budget = TrialBudget(wall_seconds=1200)
+    phase = "verified-operator-input"
+    recovered_ok = False
+    evidence: dict[str, Any] = {}
+    ack = False
+    peak_rss_bytes = 0
+    peak_workspace_bytes = 0
+
+    def check_budget() -> None:
+        nonlocal peak_rss_bytes, peak_workspace_bytes
+        _check_budget(root, started, budget)
+        measured = sample_process(os.getpid())
+        _require(measured is not None, "actual process resource sample missing")
+        assert measured is not None
+        peak_rss_bytes = max(peak_rss_bytes, measured.rss_bytes)
+        peak_workspace_bytes = max(peak_workspace_bytes, workspace_size(root))
+
+    try:
+        for name, raw in (
+            ("private-policy-core.json", inputs.core_bytes),
+            ("private-source-lock.json", inputs.source_lock_bytes),
+            ("private-stimulus.json", inputs.stimulus_bytes),
+            ("private-market-manifest.json", inputs.manifest_bytes),
+            ("private-fee-edition.json", inputs.edition_bytes),
+            ("private-transport-identity.json", inputs.transport_identity_bytes),
+            ("private-public-contract-core.json", inputs.public_contract_core_bytes),
+            ("private-admission-envelope.json", inputs.admission_envelope_bytes),
+        ):
+            _write(root / name, raw)
+        world = prepared.economy.baseline()
+        _require(write_nominal_physical_ledger(
+            world, root / "private-nominal-baseline-ledger.jsonl",
+        ) == prepared.economy.expected_baseline_ledger_sha256,
+                 "actual nominal baseline ledger differs from committed private plan")
+        phase = "bound-genesis"
+        init = initialize_fee_execution_v2(
+            db, manifest_bytes=fee.manifest_bytes, edition_bytes=fee.edition_bytes,
+            expected_edition_sha256=fee.expected_edition_sha256,
+            expected_economic_plan_sha256=fee.expected_economic_plan_sha256,
+            expected_actual_source_sha256=fee.expected_actual_source_sha256, codec="zstd-19",
+        )
+        tokens = cast(dict[str, str], init["participant_tokens"])
+        bridge = BoundAdmissionSessionBridge(root, admission)
+        bridge.company_profiles = [
+            {"symbol": f.symbol, "industry": f.industry, "shares": f.shares} for f in world.firms
+        ]
+        industry = {f.symbol: f.industry for f in world.firms}
+        shares = {f.symbol: f.shares for f in world.firms}
+        applications: list[AppliedDecision] = []
+        live_page_groups: list[tuple[BoundFeeWindowCutV2, ...]] = []
+        prior: list[dict[str, Any]] = []
+        used_orders: set[str] = set()
+        quote_digest, frame_digest = hashlib.sha256(), hashlib.sha256()
+        fact_sha: str | None = None
+        fee_cursor = (1, 0)
+        with bridge:
+            _require(bridge.url is not None, "actual authenticated bridge failed start")
+            trusted_announce({
+                "url": bridge.url, "entrant_token": bridge.token,
+                "plan_commitment": prepared.core.expected_core_sha256,
+                "transport_commitment": admission.transport_commitment,
+                "admission_commitment": admission.admission_commitment,
+                "public_contract_core_sha256": admission.public_contract_core_sha256,
+                "ranking_eligible": False,
+            })
+            with open_hybrid_manager(db) as manager:
+                _require(manager._store is not None, "actual bound writer unavailable")
+                actors = {
+                    r.participant_id: manager.authenticate(run_id, tokens[r.participant_id])
+                    for r in prepared.roster
+                }
+                entrant = manager.authenticate(run_id, tokens[ENTRANT])
+                # Must be at committed tick0, BEFORE history. No offline trace
+                # and no later unverified reconstitution of the live projector.
+                live_fee = BoundFeeLiveProjection(manager, fee, entrant)
+                sentiment = PublicSentiment(24)
+                phase = "actual-bound-history"
+                bars, history_report = execute_fee_bound_continuous_history(
+                    manager, fee, ENTRANT, world.history, prepared.roster, actors,
+                    sentiment=sentiment, industries=industry, listed_shares=shares,
+                    check_budget=check_budget,
+                )
+                _write_record(root / "private-bound-history-report.json", history_report)
+                _write_record(root / "history-bars.json", bars)
+                engine = BoundFormalEngine(
+                    manager, fee, prepared.economy, prepared.roster, actors, entrant,
+                    sentiment, history_report, root / "private-nominal-physical-ledger.jsonl",
+                    stimulus=prepared.stimulus(),
+                    expected_stimulus_sha256=prepared.core.record()["stimulus_manifest_sha256"],
+                    check_budget=check_budget,
+                )
+                bridge.publish_history(
+                    [{"day": p.day, "reference_ticks": p.reference_ticks, "index_levels": p.index_levels}
+                     for p in world.history], bars,
+                )
+                phase = "actual-authenticated-readiness"
+                bridge.wait_ready(180)
+                bridge.clock_anchor_ns = time.perf_counter_ns()
+                phase = "actual-formal-windows"
+                with (
+                    (root / "public-market-tape.jsonl").open("xb") as quote_file,
+                    (root / "private-frozen-public-frames.jsonl").open("xb") as frame_file,
+                    (root / "private-actual-decision-applications.jsonl").open("xb") as decision_file,
+                    (root / "private-actual-own-fee-pages.jsonl").open("xb") as fee_file,
+                ):
+                    for w in range(1, WINDOWS + 1):
+                        check_budget()
+                        frame = engine.advance_background()
+                        _require(frame.market_window == w, "actual formal market cursor differs")
+                        public = json.loads(frame.public_bytes)
+                        _require(digest(frame.public_bytes) == frame.public_sha256,
+                                 "actual frozen public frame hash differs")
+                        feed = bridge.publish_market_with_depth(
+                            w, frame.cut.logical_tick, frame.cut.revision, public["world"],
+                            public["quotes"], public["aggregate_top_depth"], frame.depth_capture_elapsed_ns,
+                        )
+                        expected_projection = {
+                            "market_window": w, "logical_tick": frame.cut.logical_tick,
+                            "market_revision": frame.cut.revision, "world": public["world"],
+                            "quotes": public["quotes"], "issuers": bridge.company_profiles,
+                        }
+                        _require(feed["projection_sha256"] == digest(canonical(expected_projection))
+                                 and canonical(bridge.depth_feed[-1]["instruments"])
+                                 == canonical(public["aggregate_top_depth"]),
+                                 "actual published feed/depth differs from frozen actual cut")
+                        quote_file.write(frame.tape_bytes)
+                        quote_file.flush()
+                        quote_digest.update(frame.tape_bytes)
+                        frame_raw = canonical({
+                            "cut": asdict(frame.cut), "payload": public,
+                            "public_sha256": frame.public_sha256,
+                            "bridge_public_projection_sha256": feed["projection_sha256"],
+                        }) + b"\n"
+                        frame_file.write(frame_raw)
+                        frame_file.flush()
+                        frame_digest.update(frame_raw)
+                        engine.acknowledge_publication(frame.public_sha256)
+                        n = frame.decision_round
+                        if n is None:
+                            engine.close_nondecision()
+                            if w == 144:
+                                branch = engine.physical_branch
+                                _require(branch is not None, "actual accepted D5 physical receipt missing")
+                                assert branch is not None
+                                _write_record(root / "private-nominal-physical-receipt.json",
+                                              _private_branch_record(branch))
+                            continue
+                        pages = _pages(live_fee, entrant, frame.cut, fee_cursor)
+                        pending = bridge.freeze_bound_fee_pages(n, pages)
+                        obs = asdict(manager.observation(entrant))
+                        _require(obs["market_revision"] == frame.cut.revision
+                                 and obs["current_tick"] == frame.cut.logical_tick,
+                                 "actual own observation differs from published origin")
+                        request = {
+                            "protocol": "marketworld-economic-window-v1",
+                            "round": n, "tick": frame.cut.logical_tick, "market_window": w,
+                            "observation": obs, "world": public["world"],
+                            "previous_receipts": prior,
+                            "own_orders": _actual_own_orders(manager, entrant, used_orders),
+                            "public_company_profiles": bridge.company_profiles, "max_actions": MAX_ACTIONS,
+                            "trading_rules": {
+                                "fee_bps": fee.config.fee_bps,
+                                "fee_policy": fee.config.fee_policy,
+                                "lot_sizes": {s.instrument_id: s.lot_size for s in fee.config.instruments},
+                            },
+                            "timing": {
+                                "mode": "accelerated-no-real-window-wait", "decision_budget_seconds": 2,
+                                "nominal_market_period_seconds": 5, "nominal_decision_period_seconds": 20,
+                            },
+                            "plan_commitment": prepared.core.expected_core_sha256,
+                            "prior_traded_closes": public["prior_traded_close"], **pending,
+                        }
+                        if n == 1:
+                            _require(bridge.history_view is not None, "actual history publication missing")
+                            request["public_history"] = {
+                                "route": "/history", "history_sha256": bridge.history_view["history_sha256"],
+                                "sessions": 120,
+                            }
+                        fact = engine.own_fact(entrant, frame.cut)
+                        if fact is not None:
+                            _require(n == 37 and fact_sha is None, "own private fact escaped exact origin")
+                            fact_sha = digest(fact)
+                            request["private_physical_fact"] = json.loads(fact)
+                        expected_request = bridge.wrap_actual_payload(request)
+                        decision = bridge.decide_with_timeout(request, 2.0)
+                        actual = engine.apply_decision(decision.encode())
+                        applications.append(actual)
+                        proof = bridge.decision_evidence[-1]
+                        _require(proof["frozen_request_sha256"] == digest(canonical(expected_request))
+                                 and proof["decision_sha256"] == digest(actual.decision_bytes),
+                                 "actual bound transport request or decision digest differs")
+                        prior = [_public_receipt(rr) for rr in actual.receipts]
+                        for action in json.loads(actual.decision_bytes)["actions"]:
+                            if action["kind"] == "submit":
+                                used_orders.add(action["order_id"])
+                        live_page_groups.append(pages)
+                        fee_cursor = pages[-1].next_cursor
+                        fee_file.write(canonical({"round": n, "pages": [p.own_wire() for p in pages]}) + b"\n")
+                        fee_file.flush()
+                        decision_file.write(canonical({
+                            "request": expected_request, "decision": json.loads(actual.decision_bytes),
+                            "origin": asdict(actual.origin_cut), "apply": asdict(actual.apply_cut),
+                            "receipts": [asdict(rr) for rr in actual.receipts], "proof": proof,
+                        }) + b"\n")
+                        decision_file.flush()
+                    _require(fact_sha is not None and len(applications) == DECISIONS,
+                             "actual complete decision/fact coverage differs")
+                    phase = "actual-terminal-cut"
+                    final = engine.finalize_exchange()
+                    final_pages = _pages(live_fee, entrant, final.cut, fee_cursor)
+                    bridge.prepare_bound_terminal(final_pages)
+                    live_page_groups.append(final_pages)
+                    fee_file.write(canonical({"terminal": True, "pages": [p.own_wire() for p in final_pages]}) + b"\n")
+                    fee_file.flush()
+                    for stream in (quote_file, frame_file, fee_file, decision_file):
+                        os.fsync(stream.fileno())
+                actual_branch = engine.physical_branch
+                _require(actual_branch is not None, "actual nominal branch missing")
+                assert actual_branch is not None
+                _require((root / "private-nominal-physical-receipt.json").read_bytes()
+                         == canonical(_private_branch_record(actual_branch)) + b"\n",
+                         "actual persisted D5 physical branch receipt differs")
+                final_obs = asdict(manager.observation(entrant))
+                _, final_mark = manager.get_run(run_id).value_portfolio(ENTRANT)
+                final_orders = _actual_own_orders(manager, entrant, used_orders)
+                _require(final_obs["current_tick"] == final.cut.logical_tick
+                         and final_obs["market_revision"] == final.cut.revision,
+                         "actual final observation differs")
+            phase = "seal-actual-bound-database"
+            check_budget()
+            seal_hybrid_hot(db, run_id, through_sequence=final.cut.head_sequence, codec="zstd-19")
+            raw_db_bytes = db.stat().st_size
+            compact_completed_hybrid(db, run_id, expected_head=final.cut.head_sequence, check_budget=check_budget)
+            db_sha = hashlib.sha256(db.read_bytes()).hexdigest()
+            phase = "independent-engine-public-projection-replay"
+            with closing(_HybridReadStore(db)) as store:
+                _require(store.verify_hash_chain(run_id), "actual sealed bound chain invalid")
+                recovered = RunManager(store).get_run(run_id)
+                _require(stream_state_fingerprint(recovered) == final.state_fingerprint
+                         and recovered.current_tick == final.cut.logical_tick
+                         and store.timeline_head_sequence(run_id) == final.cut.head_sequence,
+                         "actual sealed bound recovery differs")
+                history = verify_fee_bound_continuous_history(
+                    store, fee, ENTRANT, world.history, prepared.roster, history_report,
+                    industries=industry, listed_shares=shares,
+                )
+                _require(actual_branch is not None and fact_sha is not None, "actual branch/fact missing")
+                projection = audit_bound_full_projection_tape(
+                    store, prepared, quote_path=root / "public-market-tape.jsonl",
+                    expected_quote_sha256=quote_digest.hexdigest(),
+                    frame_path=root / "private-frozen-public-frames.jsonl",
+                    expected_frame_sha256=frame_digest.hexdigest(),
+                    physical_ledger_path=root / "private-nominal-physical-ledger.jsonl",
+                    actual_branch=actual_branch, expected_own_fact_sha256=fact_sha,
+                )
+                _require(projection.quote_tape.terminal_state_fingerprint == final.state_fingerprint,
+                         "independent full projection terminal replay differs")
+                schedule = verify_carry_actor_refresh_order(
+                    store, run_id, prepared.roster, fee.config.seed, 840, prefix_only=False,
+                )
+                _require(canonical(schedule) == final.actual_actor_schedule_bytes,
+                         "independent actual actor schedule differs")
+                counts = _verify_applied_actions(store, run_id, applications, bridge.decision_evidence)
+                engine_fee_sha = replayed_fee_state_sha256(
+                    recovered, (p.participant_id for p in fee.genesis().participants),
+                )
+                _require(engine_fee_sha == projection.quote_tape.terminal_replayed_fee_state_sha256,
+                         "actual engine and public tape fee-state differ")
+            phase = "independent-live-paid-and-quote-risk-replay"
+            check_budget()
+            paid = _verify_live_fee_pages(db, prepared, tokens[ENTRANT], live_page_groups, final)
+            _require(paid["independent_terminal_fee_state_sha256"] == engine_fee_sha,
+                     "independent actual settled fee state differs")
+            risk = replay_fee_bound_quote_risk_v2(
+                db, fee, ENTRANT, prepared.risk,
+                expected_risk_policy_sha256=prepared.risk.commitment,
+                expected_risk_execution_sha256=admission.risk_execution_sha256,
+            )
+            _require(risk["state_fingerprint"] == final.state_fingerprint
+                     and risk["actual_paid_settlement"]["fee_state_sha256"] == engine_fee_sha
+                     and risk["actual_paid_settlement"]["paid_fees_minor"] == paid["actual_entrant_paid_fee_minor"]
+                     and risk["coverage"]["expected_market_points"] == 721
+                     and risk["coverage"]["expected_decision_points"] == 181
+                     and risk["ranking_eligible"] is False and risk["score_eligible"] is False,
+                     "independent quote risk and actual paid settlement differ")
+            _require(hashlib.sha256(db.read_bytes()).hexdigest() == db_sha,
+                     "independent actual replay modified sealed database")
+            _require(len(bridge.market_feed) == len(bridge.depth_feed) == 720,
+                     "actual released feed/depth coverage differs")
+            recovered_ok = True
+            _write_record(root / "private-bound-risk-evidence.json", risk)
+            _write_record(root / "private-actual-transport-evidence.json", bridge.decision_evidence)
+            _write_record(root / "private-bound-projection-audit.json", asdict(projection))
+            _write_record(root / "private-actual-live-paid-audit.json", paid)
+            phase = "terminal-receipt"
+            bridge.set_actual_terminal({
+                **bridge.terminal_transport_fields(),
+                "status": "bound-full-accelerated-independently-replayed",
+                "completed_rounds": DECISIONS, "market_windows": WINDOWS,
+                "actual_final_tick": final.cut.logical_tick,
+                "actual_account": final_obs["account"],
+                "actual_mark_valuation": asdict(final_mark),
+                "final_receipts": prior, "own_orders": final_orders,
+                "ranking_eligible": False, "score_eligible": False,
+                "full_hour_completed": False, "full_logical_session_completed": True,
+                "actual_liquidated": False, "recovery_verified": True,
+            })
+            evidence = {
+                "version": VERSION, "admission_commitment": admission.admission_commitment,
+                "public_contract_core_sha256": admission.public_contract_core_sha256,
+                "transport_commitment": admission.transport_commitment,
+                "actual_market_windows": len(bridge.market_feed), "actual_decisions": len(applications),
+                "full_logical_session_completed": True, "full_hour_completed": False,
+                "actual_final_tick": final.cut.logical_tick, "actual_final_head": asdict(final.cut),
+                "recovery_verified": recovered_ok, "actual_db_sha256": db_sha,
+                "actual_db_bytes": db.stat().st_size, "pre_compaction_db_bytes": raw_db_bytes,
+                "actual_action_counts": counts, "verified_history_boundary": history.prefix.state_fingerprint,
+                "verified_actor_schedule": schedule, "verified_bound_projection": asdict(projection),
+                "actual_paid": paid, "risk_policy_sha256": prepared.risk.commitment,
+                "risk_execution_sha256": admission.risk_execution_sha256,
+                "risk_coverage": risk["coverage"], "risk_rows_sha256": risk["rows_sha256"],
+                "source_lock_sha256": prepared.verified_runtime.lock_sha256,
+                "actual_verified_runtime": asdict(prepared.verified_runtime),
+                "terminal_ack": False, "terminal_receipt_sha256": None,
+                "peak_sampled_rss_bytes": peak_rss_bytes,
+                "peak_sampled_workspace_bytes": peak_workspace_bytes,
+                "ranking_eligible": False, "score_eligible": False,
+                "wall_seconds": time.perf_counter() - started,
+            }
+            _write_record(root / "private-replayed-before-terminal-ack.json", evidence)
+            try:
+                ack = finish_with_retention(
+                    bridge, lambda required: _check_terminal_ack_budget(root, started, budget, required),
+                    True,
+                )
+            except Exception:
+                # Actual independent replay is already complete, but the terminal
+                # receipt could not be verified. Preserve the full private result.
+                retain_terminal_failure(root, evidence)
+                raise
+            evidence["terminal_ack"] = ack
+            evidence["terminal_receipt_sha256"] = bridge.terminal_served_sha256
+            evidence["wall_seconds"] = time.perf_counter() - started
+            if not ack:
+                retain_terminal_failure(root, evidence)
+                raise HTTPTerminalAckTimeout("missing actual bound admission terminal ACK; private replay retained")
+            _write_record(root / "private-terminal-receipt-evidence.json", evidence)
+            # Qualification is not a market-running-only claim. Require genuine
+            # positive entrant settlement and terminal receipt; no fabricated fee
+            # or fallback second attempt when participant activity is insufficient.
+            _require(paid["positive_paid_receipts"] > 0 and isinstance(bridge.terminal_served_sha256, str),
+                     "positive actual entrant paid settlement or exact terminal receipt missing")
+        phase = "complete-unranked-evidence"
+        _write_record(root / "private-full-qualified-research-evidence.json", evidence)
+        _publish_record(root / "public-result.json", {
+            "version": VERSION, "status": "qualified-accelerated-research-unranked",
+            "admission_commitment": evidence["admission_commitment"],
+            "public_contract_core_sha256": evidence["public_contract_core_sha256"],
+            "transport_commitment": evidence["transport_commitment"],
+            "actual_market_windows": evidence["actual_market_windows"],
+            "actual_decisions": evidence["actual_decisions"],
+            "actual_final_tick": evidence["actual_final_tick"],
+            "recovery_verified": True, "terminal_ack": True,
+            "terminal_receipt_sha256": evidence["terminal_receipt_sha256"],
+            "actual_db_bytes": evidence["actual_db_bytes"],
+            "verified_own_receipts": paid["verified_own_receipts"],
+            "positive_paid_receipts": paid["positive_paid_receipts"],
+            "ranking_eligible": False, "score_eligible": False,
+            "full_hour_completed": False,
+        })
+        return evidence
+    except BaseException as exc:
+        # Never turn a partial/failed run into success. Keep all actual
+        # artifacts. Error class and phase only: no token/private data from
+        # arbitrary exception messages in a diagnostic record.
+        try:
+            if not (root / "private-operator-failure.json").exists():
+                _write_record(root / "private-operator-failure.json", {
+                    "phase": phase, "exception_type": type(exc).__name__,
+                    "admission_commitment": admission.admission_commitment,
+                    "recovery_verified": recovered_ok, "terminal_ack": ack,
+                    "ranking_eligible": False, "score_eligible": False,
+                })
+        except OSError:
+            # A full disk or denied output must not mask the original failure.
+            pass
+        raise
