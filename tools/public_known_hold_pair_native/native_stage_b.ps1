@@ -15,7 +15,7 @@ $HostTree="c123090bc43c367437ddc2bb6952364101430376"
 $HarnessCommit="9f0f06f8f1ea667e771d4b86d7d7fee50f622693"
 $HarnessTree="44765cd2658df1c4e3eba78b94d58effdeeb212f"
 $HarnessMapSha="38ee72735f01af7d0fd20fc508245a25f074185e1a6b19beedf87fd552c956e9"
-throw "Inert native Stage B script; separate actual owner approval required"
+# Source-capable immutable Stage B; workflow remains inactive pending separate actual root approval.
 
 function RunChecked([scriptblock]$Cmd) { & $Cmd; if ($LASTEXITCODE -ne 0) {throw "external command failed"} }
 function CheckSha([string]$Path,[string]$Expected) {
@@ -25,6 +25,10 @@ function CheckSha([string]$Path,[string]$Expected) {
 # External root must authorize exactly one dispatch; this is not a global
 # malicious-operator-proof registry, and repeated new runs are prohibited.
 if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no rerun of actual pair"}
+CheckSha $ActivationEnvelope $ExpectedActivationSha
+$act=Get-Content $ActivationEnvelope -Raw | ConvertFrom-Json -AsHashtable
+if ($act.version -ne "marketworld-public-known-hold-pair-native-activation-v1" -or $act.scope -ne "one-public-known-accelerated-H0-H-hold-pair-no-blind-HTTP-LLM-rank" -or $act.external_precommit_sha256 -ne $ExpectedExternalPrecommitSha -or $act.freeze_bundle_sha256 -ne $ExpectedFrozenBundleZipSha -or $act.freeze_bundle_manifest_sha256 -ne $ExpectedBundleManifestSha -or $act.one_pair_only -ne $true -or $act.no_reroll -ne $true) {throw "separate exact root Stage B activation differs"}
+CheckSha $PSCommandPath $act.native_stage_b_script_sha256
 if (Test-Path $OutputRoot) {throw "fresh fixed directory required"}
 New-Item -ItemType Directory $OutputRoot | Out-Null
 $phase="exact-artifact-preflight"
@@ -58,7 +62,7 @@ try {
  $phase="actual-host-and-external-independent-verifier"
  # Actual source-lock, owner activation and exact precommit rechecked inside
  # the pinned driver; native host/verifier source isolated and separately run.
- RunChecked {& $runtime -I -B "$bundle\external-runner\native_driver.py" supervise --freeze-root "$bundle\frozen-plan" --expected-precommit-sha256 $ExpectedExternalPrecommitSha --activation $ActivationEnvelope --expected-activation-sha256 $ExpectedActivationSha --freeze-bundle $FrozenBundleZip --source-zip "$bundle\source.zip" --host-wheel $hostWheel.FullName --wheelhouse "$bundle\wheelhouse" --runtime-hash-lock "$bundle\runtime-win-cp312-hashes.txt" --verifier-script "$bundle\external-verifier\verify_public_known_hold_pair_v1.py" --metrics-script "$bundle\external-verifier\public_known_hold_pair_metrics_v1.py" --pair-root "$OutputRoot\private-pair" --private-retention-root "$OutputRoot\private-supervisor" --safe-output-root "$OutputRoot\safe"}
+ RunChecked {& $runtime -I -B "$bundle\external-runner\native_driver.py" supervise --freeze-root "$bundle\frozen-plan" --expected-precommit-sha256 $ExpectedExternalPrecommitSha --activation $ActivationEnvelope --expected-activation-sha256 $ExpectedActivationSha --freeze-bundle $FrozenBundleZip --source-zip "$bundle\source.zip" --host-wheel $hostWheel.FullName --wheelhouse "$bundle\wheelhouse" --runtime-hash-lock "$bundle\runtime-win-cp312-hashes.txt" --verifier-script "$bundle\external-verifier\verify_public_known_hold_pair_v1.py" --metrics-script "$bundle\external-verifier\public_known_hold_pair_metrics_v1.py" --stage-b-script $PSCommandPath --pair-root "$OutputRoot\private-pair" --private-retention-root "$OutputRoot\private-supervisor" --safe-output-root "$OutputRoot\safe"}
 } catch {
  # Safe neutral failure evidence even before any host starts; no fake result.
  if (-not (Test-Path "$OutputRoot\safe")) {New-Item -ItemType Directory "$OutputRoot\safe" | Out-Null}

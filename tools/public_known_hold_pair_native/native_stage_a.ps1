@@ -1,13 +1,16 @@
-# INERT SOURCE-ONLY design. Do not call before root reviews final corrected verifier and driver.
+# SOURCE-ONLY dedicated Stage A; no workflow active. Explicit external owner approval is mandatory.
 # No dynamic dependency resolution, no network download, no exchange/database, no Stage B.
 param(
  [Parameter(Mandatory=$true)][string]$PriorRuntimeZip,
  [Parameter(Mandatory=$true)][string]$ExternalNativeDriver,
  [Parameter(Mandatory=$true)][string]$ExpectedNativeDriverSha,
+ [Parameter(Mandatory=$true)][string]$ExternalStageBScript,
  [Parameter(Mandatory=$true)][string]$ExternalVerifier,
  [Parameter(Mandatory=$true)][string]$ExpectedVerifierSha,
  [Parameter(Mandatory=$true)][string]$ExternalMetrics,
  [Parameter(Mandatory=$true)][string]$ExpectedMetricsSha,
+ [Parameter(Mandatory=$true)][string]$StageAApproval,
+ [Parameter(Mandatory=$true)][string]$ExpectedStageAApprovalSha,
  [Parameter(Mandatory=$true)][string]$OutputRoot
 )
 $ErrorActionPreference="Stop"
@@ -20,14 +23,20 @@ $HostTree="c123090bc43c367437ddc2bb6952364101430376"
 $HarnessCommit="9f0f06f8f1ea667e771d4b86d7d7fee50f622693"
 $HarnessTree="44765cd2658df1c4e3eba78b94d58effdeeb212f"
 $HarnessMapSha="38ee72735f01af7d0fd20fc508245a25f074185e1a6b19beedf87fd552c956e9"
-# Review-time hard gate. Final corrected independent verifier identity and
-# explicit root authorization must be frozen separately before changing this.
-throw "Inert native Stage A script; root review/activation required"
+# Independent externally approved canonical no-market envelope mandatory. The actual workflow is still inert outside .github/workflows.
 
 function RunChecked([scriptblock]$Cmd) { & $Cmd; if ($LASTEXITCODE -ne 0) {throw "external command failed"} }
 function CheckSha([string]$Path,[string]$Expected) {
  if ((Get-FileHash $Path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Expected) {throw "exact raw SHA differs"}
 }
+CheckSha $StageAApproval $ExpectedStageAApprovalSha
+$approval=Get-Content $StageAApproval -Raw | ConvertFrom-Json -AsHashtable
+if ($approval.version -ne "marketworld-public-known-hold-native-stage-a-owner-approval-v1" -or $approval.scope -ne "no-exchange-no-market-public-known-nominal-freeze-only" -or $approval.host_source_commit -ne $HostCommit -or $approval.host_source_tree -ne $HostTree -or $approval.prior_runtime_zip_sha256 -ne $PriorZipSha -or $approval.prior_runtime_bundle_manifest_sha256 -ne $PriorManifestSha -or $approval.runtime_hash_lock_sha256 -ne $RuntimeLockSha -or $approval.native_driver_sha256 -ne $ExpectedNativeDriverSha -or $approval.verifier_sha256 -ne $ExpectedVerifierSha -or $approval.metrics_sha256 -ne $ExpectedMetricsSha -or $approval.stage_b_authorized -ne $false -or $approval.no_exchange_no_DB -ne $true) {throw "exact root Stage A no-market approval differs"}
+CheckSha $PSCommandPath $approval.native_stage_a_script_sha256
+CheckSha $ExternalStageBScript $approval.native_stage_b_script_sha256
+CheckSha $ExternalNativeDriver $ExpectedNativeDriverSha
+CheckSha $ExternalVerifier $ExpectedVerifierSha
+CheckSha $ExternalMetrics $ExpectedMetricsSha
 if (Test-Path $OutputRoot) {throw "fresh fixed directory required"}
 New-Item -ItemType Directory $OutputRoot | Out-Null
 $bundle="$OutputRoot\bundle"
@@ -80,7 +89,7 @@ Copy-Item $ExternalNativeDriver "$bundle\external-runner\native_driver.py"
 Copy-Item $ExternalVerifier "$bundle\external-verifier\verify_public_known_hold_pair_v1.py"
 Copy-Item $ExternalMetrics "$bundle\external-verifier\public_known_hold_pair_metrics_v1.py"
 $specSha=(Get-FileHash "$bundle\expected-artifacts.json" -Algorithm SHA256).Hash.ToLowerInvariant()
-RunChecked {& $runtime -I -B "$bundle\external-runner\native_driver.py" freeze --source-zip "$bundle\source.zip" --host-wheel $hostWheel.FullName --wheelhouse "$bundle\wheelhouse" --runtime-hash-lock "$bundle\runtime-win-cp312-hashes.txt" --artifact-spec "$bundle\expected-artifacts.json" --expected-artifact-spec-sha256 $specSha --known-stimulus "$OutputRoot\raw-source\tools\exam_stimulus_known_demo.json" --verifier-script "$bundle\external-verifier\verify_public_known_hold_pair_v1.py" --metrics-script "$bundle\external-verifier\public_known_hold_pair_metrics_v1.py" --expected-verifier-sha256 $ExpectedVerifierSha --expected-metrics-sha256 $ExpectedMetricsSha --freeze-root "$bundle\frozen-plan"}
+RunChecked {& $runtime -I -B "$bundle\external-runner\native_driver.py" freeze --source-zip "$bundle\source.zip" --host-wheel $hostWheel.FullName --wheelhouse "$bundle\wheelhouse" --runtime-hash-lock "$bundle\runtime-win-cp312-hashes.txt" --artifact-spec "$bundle\expected-artifacts.json" --expected-artifact-spec-sha256 $specSha --known-stimulus "$OutputRoot\raw-source\tools\exam_stimulus_known_demo.json" --verifier-script "$bundle\external-verifier\verify_public_known_hold_pair_v1.py" --metrics-script "$bundle\external-verifier\public_known_hold_pair_metrics_v1.py" --expected-verifier-sha256 $ExpectedVerifierSha --expected-metrics-sha256 $ExpectedMetricsSha --stage-a-script $PSCommandPath --stage-b-script $ExternalStageBScript --stage-a-approval $StageAApproval --expected-stage-a-approval-sha256 $ExpectedStageAApprovalSha --freeze-root "$bundle\frozen-plan"}
 # Actual source-lock and isolated verifier CLI smoke run inside native driver.
 # Freeze output is a preparation-only raw bundle, no market/DB or approval.
 $manifestSha= & python -I -B "$h\artifact_manifest.py" seal $bundle

@@ -8,6 +8,7 @@ execution. Trusted synthetic engine only, not a hostile process sandbox.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import importlib.util
 import json
@@ -41,40 +42,74 @@ RUNTIME_HASH_LOCK_SHA256: Final = "e71afbb5bab082075688fc431eed842754dd49a8b94c2
 RUNTIME_WHEELS: Final = 20
 HOST_SOURCE_COMMIT: Final = "f1733a1bfb9fcb585a8c9145468eb2582d013d7d"
 HOST_SOURCE_TREE: Final = "c123090bc43c367437ddc2bb6952364101430376"
-VERIFIER_SHA256: Final = "344db793188956bbf6aa370f8adcaf3861c2da43c0648f39fd49bc9af3e50cf4"
-METRICS_SHA256: Final = "11dd6453d0fdf7ea9762066593380a4174503f4a1310d944e9ebaf88a8500290"
+VERIFIER_SHA256: Final = "2ba88b5efaea90ab69f8aede64e6e13e8a821ce2986e01cdde8fed935481712a"
+VERIFIER_SOURCE_COMMIT: Final = "d8efc22f025a0b284e99881e8191161573e13c37"
+VERIFIER_SOURCE_TREE: Final = "92233c8917eef34dcb7fc60ca4ddcf85e354aeb5"
+METRICS_SHA256: Final = "72b23955ef336167e39181b87328d5b7dad46dde28adc215e92e9f88c702a770"
+PRIOR_RUNTIME_ZIP_SHA256: Final = "28283a2cf8e4794644bbd335c1b908c98da4d6b7dd7cf714bfe465ad57e8f41d"
+PRIOR_RUNTIME_MANIFEST_SHA256: Final = "f3621d58d392dd39ed14d160e4dc5aa6a8050ed27ca76abe9ffb5b6a00e410f0"
+STAGE_A_APPROVAL: Final = "marketworld-public-known-hold-native-stage-a-owner-approval-v1"
 LIMIT_BYTES: Final = 1 << 30
 HOST_TIMEOUT_SECONDS: Final = 2700
 VERIFIER_TIMEOUT_SECONDS: Final = 1800
 CREATE_SUSPENDED: Final = 0x00000004
 SAFE_SCOPE: Final = "one-public-known-accelerated-H0-H-hold-pair-no-blind-HTTP-LLM-rank"
-# Explicitly inert until independent verifier exact source + safe schema reviewed.
-ACTIVATION_ENABLED: Final = False
-FREEZE_ENABLED: Final = False  # corrected independent verifier/metric source not yet frozen
-VERIFIER_BOOTSTRAP: Final = """import hashlib, importlib.util, pathlib, sys
+# Source-capable immutable driver. Separate externally rooted approval
+# records gate Stage A and Stage B; no mutable mode flag is flipped after freeze.
+VERIFIER_BOOTSTRAP: Final = """import ast, hashlib, importlib.util, json, pathlib, sys, traceback
 def require(ok, message):
     if not ok:
         raise ValueError(message)
 v=pathlib.Path(sys.argv[1]); m=pathlib.Path(sys.argv[2]); expected_v=sys.argv[3]; expected_m=sys.argv[4]
 require(sys.flags.isolated and sys.dont_write_bytecode and sys.flags.optimize==0,'actual isolated no-bytecode verifier required')
 require(v.name=='verify_public_known_hold_pair_v1.py' and m.name=='public_known_hold_pair_metrics_v1.py' and v.parent==m.parent,'exact external verifier sibling paths differ')
+reasons=set()
 for path, expected, name in ((m,expected_m,'public_known_hold_pair_metrics_v1'),(v,expected_v,'public_known_hold_pair_verifier_v1')):
     require(path.is_file() and not path.is_symlink() and not path.is_junction(),'regular exact external verifier artifact required')
     raw=path.read_bytes(); require(hashlib.sha256(raw).hexdigest()==expected,'exact raw verifier artifact hash differs')
+    for node in ast.walk(ast.parse(raw)):
+        if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id in ('require','ValueError','RuntimeError'):
+            for arg in node.args:
+                if isinstance(arg,ast.Constant) and type(arg.value) is str and 0<len(arg.value)<=300: reasons.add(arg.value)
     spec=importlib.util.spec_from_file_location(name,path); require(spec is not None,'exact external module spec absent')
     mod=importlib.util.module_from_spec(spec); sys.modules[name]=mod
     exec(compile(raw,str(path),'exec'),mod.__dict__)
 sys.argv=[str(v),*sys.argv[5:]]
-sys.modules['public_known_hold_pair_verifier_v1'].main()
+try:
+    sys.modules['public_known_hold_pair_verifier_v1'].main()
+except Exception as exc:
+    # Only a literal reason from the exact hash-pinned source, not arbitrary
+    # exception text, raw row, paths, tokens or traceback contents.
+    if '--output' in sys.argv:
+        out=pathlib.Path(sys.argv[sys.argv.index('--output')+1])
+        name=type(exc).__name__
+        if not name.replace('_','').isalnum() or len(name)>80:name='unmapped-exception'
+        frames=[f for f in traceback.extract_tb(exc.__traceback__) if pathlib.Path(f.filename).name in (v.name,m.name)]
+        last=frames[-1] if frames else None
+        diag={'version':'public-known-independent-verifier-safe-red-v1','failure_class':name,
+              'source_module':pathlib.Path(last.filename).name if last else None,'source_line':last.lineno if last else None,
+              'controlled_reason':str(exc) if str(exc) in reasons else None}
+        with (out.parent/'independent-verifier-failure.json').open('xb') as f:f.write(json.dumps(diag,sort_keys=True,separators=(',',':')).encode())
+    raise
 """
 
 
+FREEZE_ARG_ROLES: Final = (
+    ("source-zip","RAW_HOST_SOURCE_ZIP"),("host-wheel","HOST_WHEEL"),("wheelhouse","RUNTIME_WHEELHOUSE"),
+    ("runtime-hash-lock","RUNTIME_HASH_LOCK"),("artifact-spec","ACTUAL_SOURCE_ARTIFACT_SPEC"),
+    ("expected-artifact-spec-sha256","ACTUAL_SOURCE_ARTIFACT_SPEC_SHA256"),("known-stimulus","EXACT_KNOWN_B0_FIXTURE"),
+    ("verifier-script","EXTERNAL_VERIFIER"),("metrics-script","EXTERNAL_METRICS"),
+    ("expected-verifier-sha256","EXTERNAL_VERIFIER_SHA256"),("expected-metrics-sha256","EXTERNAL_METRICS_SHA256"),
+    ("stage-a-script","EXACT_STAGE_A_SCRIPT"),("stage-b-script","EXACT_STAGE_B_SCRIPT"),("stage-a-approval","EXTERNAL_STAGE_A_APPROVAL"),
+    ("expected-stage-a-approval-sha256","EXTERNAL_STAGE_A_APPROVAL_SHA256"),("freeze-root","NEW_FROZEN_PLAN_ROOT"),
+)
 COMMON_EXECUTION_ARG_ROLES: Final = (
     ("freeze-root","FREEZE_ROOT"),("expected-precommit-sha256","EXTERNAL_PRECOMMIT_SHA256"),
     ("activation","OWNER_ACTIVATION"),("expected-activation-sha256","OWNER_ACTIVATION_SHA256"),
     ("freeze-bundle","RAW_FREEZE_BUNDLE"),("source-zip","RAW_HOST_SOURCE_ZIP"),("host-wheel","HOST_WHEEL"),
     ("wheelhouse","RUNTIME_WHEELHOUSE"),("runtime-hash-lock","RUNTIME_HASH_LOCK"),
-    ("verifier-script","EXTERNAL_VERIFIER"),("metrics-script","EXTERNAL_METRICS"),("pair-root","NEW_PAIR_ROOT"),
+    ("verifier-script","EXTERNAL_VERIFIER"),("metrics-script","EXTERNAL_METRICS"),
+    ("stage-b-script","EXACT_STAGE_B_SCRIPT"),("pair-root","NEW_PAIR_ROOT"),
 )
 VERIFIER_ARG_ROLES: Final = (
     ("pair-root","NEW_PAIR_ROOT"),("precommit","EXTERNAL_PRECOMMIT"),
@@ -86,10 +121,12 @@ VERIFIER_ARG_ROLES: Final = (
 
 
 def invocation_contract() -> dict[str, Any]:
+    freeze=[x for name,role in FREEZE_ARG_ROLES for x in ("--"+name,"{"+role+"}")]
     common=[x for name,role in COMMON_EXECUTION_ARG_ROLES for x in ("--"+name,"{"+role+"}")]
     verifier=[x for name,role in VERIFIER_ARG_ROLES for x in ("--"+name,"{"+role+"}")]
     return {"version":"public-known-native-external-invocation-contract-v1",
             "runtime_target":"Windows-CPython3.12.10-x64-isolated-no-bytecode",
+            "stage_a_freeze":["{RUNTIME_PYTHON}","-I","-B","{NATIVE_DRIVER}","freeze",*freeze],
             "supervisor":["{RUNTIME_PYTHON}","-I","-B","{NATIVE_DRIVER}","supervise",*common,
                           "--private-retention-root","{PRIVATE_RETENTION_ROOT}","--safe-output-root","{SAFE_OUTPUT_ROOT}"],
             "host":["{RUNTIME_PYTHON}","-I","-B","{NATIVE_DRIVER}","host",*common],
@@ -249,10 +286,34 @@ def _verifier_command(a: argparse.Namespace) -> list[str]:
             VERIFIER_SHA256,METRICS_SHA256]
 
 
+def _verify_stage_a_approval(a: argparse.Namespace) -> None:
+    """Owner externally authorizes source/nominal freeze, never Stage B."""
+    actual = _read(a.stage_a_approval,a.expected_stage_a_approval_sha256)
+    expected = {
+        "version":STAGE_A_APPROVAL,"scope":"no-exchange-no-market-public-known-nominal-freeze-only",
+        "host_source_commit":HOST_SOURCE_COMMIT,"host_source_tree":HOST_SOURCE_TREE,
+        "prior_runtime_artifact_id":18076524963,"prior_runtime_zip_sha256":PRIOR_RUNTIME_ZIP_SHA256,
+        "prior_runtime_bundle_manifest_sha256":PRIOR_RUNTIME_MANIFEST_SHA256,
+        "runtime_hash_lock_sha256":RUNTIME_HASH_LOCK_SHA256,
+        "prior_native_harness_commit":"9f0f06f8f1ea667e771d4b86d7d7fee50f622693",
+        "prior_native_harness_tree":"44765cd2658df1c4e3eba78b94d58effdeeb212f",
+        "prior_native_harness_map_sha256":"38ee72735f01af7d0fd20fc508245a25f074185e1a6b19beedf87fd552c956e9",
+        "native_driver_sha256":file_sha(Path(__file__)),"native_stage_a_script_sha256":file_sha(a.stage_a_script),
+        "native_stage_b_script_sha256":file_sha(a.stage_b_script),
+        "external_verifier_source_commit":VERIFIER_SOURCE_COMMIT,"external_verifier_source_tree":VERIFIER_SOURCE_TREE,
+        "verifier_sha256":VERIFIER_SHA256,"metrics_sha256":METRICS_SHA256,
+        "verifier_bootstrap_sha256":sha(VERIFIER_BOOTSTRAP.encode()),
+        "invocation_contract_sha256":sha(canonical(invocation_contract())),
+        "public_known_seed":314159265,"stimulus_sha256":KNOWN_STIMULUS_SHA256,
+        "no_exchange_no_DB":True,"no_reroll":True,"stage_b_authorized":False,
+    }
+    _require(actual==expected,"separate exact external Stage A no-market authorization differs")
+
+
 def freeze(a: argparse.Namespace) -> None:
     """Prospective native source lock and pair plans, never start an exchange."""
-    _require(FREEZE_ENABLED, "inert source-only freeze pending exact corrected independent verifier")
     _native_target()
+    _verify_stage_a_approval(a)
     expected = _expected_runtime(_read(a.artifact_spec, a.expected_artifact_spec_sha256))
     artifacts = _runtime_artifacts(a)
     _require(a.expected_verifier_sha256==VERIFIER_SHA256 and a.expected_metrics_sha256==METRICS_SHA256,
@@ -299,6 +360,8 @@ def freeze(a: argparse.Namespace) -> None:
     _record(a.freeze_root / "safe-freeze-summary.json", {
         "version":"public-known-hold-native-freeze-summary-v1","source_admission":asdict(admitted),
         "precommit_sha256":sha(precommit_raw), "driver_sha256":file_sha(Path(__file__)),
+        "actual_stage_a_approval_sha256":a.expected_stage_a_approval_sha256,
+        "native_stage_b_script_sha256":file_sha(a.stage_b_script),
         "verifier_bootstrap_sha256":sha(VERIFIER_BOOTSTRAP.encode()),
         "invocation_contract":invocation_contract(),"invocation_contract_sha256":sha(canonical(invocation_contract())),
         "actual_isolated_verifier_help_exit_code":help_actual.returncode,
@@ -326,13 +389,32 @@ def _precommit(a: argparse.Namespace) -> tuple[dict[str, Any], ExpectedRuntimeAr
 
 def _activation(a: argparse.Namespace, p: dict[str, Any], expected: ExpectedRuntimeArtifactsV1) -> None:
     act = _read(a.activation, a.expected_activation_sha256)
+    summary_path=a.freeze_root/"safe-freeze-summary.json"
+    frozen_summary=_read(summary_path,file_sha(summary_path))
+    frozen_driver_sha=file_sha(a.freeze_root.parent/"external-runner"/"native_driver.py")
+    driver_sha=file_sha(Path(__file__))
+    _require(frozen_driver_sha==driver_sha==frozen_summary.get("driver_sha256")
+             and frozen_summary.get("precommit_sha256")==a.expected_precommit_sha256
+             and _hash(frozen_summary.get("actual_stage_a_approval_sha256"))
+             and frozen_summary.get("native_stage_b_script_sha256")==file_sha(a.stage_b_script)
+             and frozen_summary.get("verifier_bootstrap_sha256")==sha(VERIFIER_BOOTSTRAP.encode())
+             and frozen_summary.get("invocation_contract_sha256")==sha(canonical(invocation_contract()))
+             and frozen_summary.get("actual_isolated_verifier_help_exit_code")==0
+             and _hash(frozen_summary.get("actual_isolated_verifier_help_sha256"))
+             and frozen_summary.get("source_admission",{}).get("lock_sha256")==p["source_lock_sha256"]
+             and all(frozen_summary.get("source_admission",{}).get(k)==v for k,v in asdict(expected).items()),
+             "actual independently retained Stage A driver/source/CLI-smoke identity differs")
     # This exact canonical record is authored and approved externally. NO
     # helper in this module creates it; source freeze cannot approve itself.
     target = {
         "version":ACTIVATION,"external_precommit_sha256":a.expected_precommit_sha256,
         "pair_sha256":p["pair_sha256"],"source_lock_sha256":p["source_lock_sha256"],
         "source_artifacts":asdict(expected),"freeze_bundle_sha256":file_sha(a.freeze_bundle),
-        "native_driver_sha256":file_sha(Path(__file__)),
+        "freeze_bundle_manifest_sha256":file_sha(a.freeze_root.parent/"freeze-manifest.json"),
+        "actual_stage_a_freeze_summary_sha256":file_sha(summary_path),
+        "actual_stage_a_approval_sha256":frozen_summary["actual_stage_a_approval_sha256"],
+        "native_driver_sha256":driver_sha,"stage_a_frozen_driver_sha256":frozen_driver_sha,
+        "native_stage_b_script_sha256":file_sha(a.stage_b_script),
         "verifier_bootstrap_sha256":sha(VERIFIER_BOOTSTRAP.encode()),
         "invocation_contract_sha256":sha(canonical(invocation_contract())),
         "prelaunch_nominal_record_sha256":file_sha(a.freeze_root/"prelaunch-nominal-record.json"),
@@ -375,7 +457,6 @@ def _inputs(a: argparse.Namespace, p: dict[str, Any], expected: ExpectedRuntimeA
 
 
 def host(a: argparse.Namespace) -> None:
-    _require(ACTIVATION_ENABLED, "inert source-only native driver; no actual launch authorized")
     _native_target()
     p, expected = _precommit(a)
     _activation(a,p,expected)
@@ -515,7 +596,7 @@ def _safe_independent_result(a: argparse.Namespace, result: Path, p: dict[str,An
       and v["inventory_sha256"]==inventory_sha256 and v["public_known_seed"]==314159265
       and all(v[k] is False for k in ("ranking_eligible","score_eligible","HTTP_session","LLM_participant","full_hour_completed"))
       and v["terminal_HTTP_ACK"] is None
-      and v["scope"]=="one actual known-seed matched deterministic model engineering causal response; no blind or real-world generalization",
+      and v["scope"]=="one actual known-seed matched deterministic model engineering causal response; full projection means chain/action order/quote/tape/all-account settlement, not regeneration of every background policy choice; post-effect role summaries are hash-bound diagnostics; no blind or real-world generalization",
       "independent actual safe result scope or identity differs")
     proof_hashes={"independently_verified_history_bars_sha256","semantic_pre_effect_paid_accounts_sha256",
                   "semantic_pre_effect_public_sha256","semantic_pre_effect_actor_sha256","sealed_db_sha256"}
@@ -537,10 +618,11 @@ def _safe_independent_result(a: argparse.Namespace, result: Path, p: dict[str,An
             "independent actual arm aggregate proof schema differs")
     market=v["actual_market_causal_model_contrast"]
     _require(type(market) is dict and set(market)=={"version","semantic_pre_effect_equal",
-        "pre_effect_market_windows","pre_effect_tick","target_symbols","non_target_symbols","periods","scope"}
+        "pre_effect_market_windows","pre_effect_tick","target_symbols","non_target_symbols","non_target_interpretation","periods","scope"}
         and market["version"]=="public-known-hold-pair-causal-metrics-v1"
         and market["semantic_pre_effect_equal"] is True and market["pre_effect_market_windows"]==192
         and market["pre_effect_tick"]==312
+        and market["non_target_interpretation"]=="descriptive network spillover, not untreated control basket"
         and market["scope"]=="one known public deterministic model pair, no formal rank or real-world causal generalization",
         "actual market safe contrast scope differs")
     target,other=market["target_symbols"],market["non_target_symbols"]
@@ -582,6 +664,64 @@ def _safe_independent_result(a: argparse.Namespace, result: Path, p: dict[str,An
     return raw
 
 
+def _safe_host_failure(pair_root: Path, pair_sha256: str, host_status: object) -> dict[str,Any]:
+    """Literal host-written neutral failures only; don't expose arbitrary logs."""
+    result={"actual_root_exists":pair_root.is_dir(),"actual_pair_failure":None,"actual_arm_failures":{}}
+    if not pair_root.is_dir():
+        result["observed_scope"]="no-output-root-after-actual-attempt" if host_status is not None else "no-host-process-record"
+        return result
+    pair_phases={"H0","H","pre-effect-artifact-gate"}
+    arm_phases={"frozen-prepared-known-arm","actual-bound-genesis","actual-bound-history",
+                "actual-formal-hold-windows","seal-and-independent-recovery","independent-actual-fee-proof"}
+    candidates=[(pair_root/"private-known-pair-failure.json",None,pair_phases)]
+    candidates.extend((pair_root/side/"private-known-arm-failure.json",side,arm_phases) for side in ("H","H0"))
+    for path,side,phases in candidates:
+        if not path.is_file():continue
+        try:
+            _require(not path.is_symlink() and not path.is_junction() and path.stat().st_size<=65536,"neutral host failure regular bounded file required")
+            raw=path.read_bytes();v=json.loads(raw)
+            keys={"version","pair_sha256","phase","exception_type","ranking_eligible"}
+            if side is not None:keys.add("arm_kind")
+            reason=v.get("exception_type")
+            _require(type(v) is dict and canonical(v)+b"\n"==raw and set(v)==keys
+                and v["version"]=="marketworld-public-known-hold-pair-engine-runtime-v1"
+                and v["pair_sha256"]==pair_sha256 and v["ranking_eligible"] is False
+                and v["phase"] in phases and type(reason) is str and 0<len(reason)<=80
+                and reason.replace("_","").isalnum() and (side is None or v["arm_kind"]==side),
+                "host failure record not exact neutral schema")
+            if side is None:result["actual_pair_failure"]=v
+            else:result["actual_arm_failures"][side]=v
+        except (ValueError,OSError,TypeError,AttributeError):
+            result["invalid_neutral_failure_record"]=True
+    result["observed_scope"]="actual-private-output-present"
+    return result
+
+
+def _safe_verifier_failure(path: Path, a: argparse.Namespace) -> dict[str,Any] | None:
+    if not path.is_file():return None
+    try:
+        _require(not path.is_symlink() and not path.is_junction() and path.stat().st_size<=65536,"neutral verifier failure file differs")
+        reasons=set()
+        for source,expected in ((a.verifier_script,VERIFIER_SHA256),(a.metrics_script,METRICS_SHA256)):
+            raw_source=source.read_bytes();_require(sha(raw_source)==expected,"exact failure reason source differs")
+            for node in ast.walk(ast.parse(raw_source)):
+                if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id in ("require","ValueError","RuntimeError"):
+                    for arg in node.args:
+                        if isinstance(arg,ast.Constant) and type(arg.value) is str and 0<len(arg.value)<=300:reasons.add(arg.value)
+        raw=path.read_bytes();v=json.loads(raw)
+        _require(type(v) is dict and canonical(v)==raw and set(v)=={"version","failure_class","source_module",
+                    "source_line","controlled_reason"} and v["version"]=="public-known-independent-verifier-safe-red-v1"
+                 and type(v["failure_class"]) is str and 0<len(v["failure_class"])<=80
+                 and v["failure_class"].replace("_","").replace("-","").isalnum()
+                 and v["source_module"] in (None,"verify_public_known_hold_pair_v1.py","public_known_hold_pair_metrics_v1.py")
+                 and (v["source_line"] is None or _count(v["source_line"]))
+                 and (v["controlled_reason"] is None or type(v["controlled_reason"]) is str and v["controlled_reason"] in reasons),
+                 "actual neutral independent verifier failure schema differs")
+        return v
+    except (ValueError,OSError,TypeError,AttributeError):
+        return {"version":"public-known-independent-verifier-safe-red-v1","invalid_neutral_failure_record":True}
+
+
 def _separate_roots(a: argparse.Namespace) -> None:
     fresh=(a.pair_root,a.private_retention_root,a.safe_output_root)
     resolved=[v.resolve(strict=False) for v in fresh]
@@ -592,14 +732,13 @@ def _separate_roots(a: argparse.Namespace) -> None:
             _require(not left.is_relative_to(right) and not right.is_relative_to(left),
                      "pair, verifier private and safe roots must not overlap")
         for artifact in (a.freeze_root,a.freeze_bundle,a.source_zip,a.host_wheel,a.wheelhouse,
-                         a.runtime_hash_lock,a.verifier_script,a.metrics_script,a.activation):
+                         a.runtime_hash_lock,a.verifier_script,a.metrics_script,a.stage_b_script,a.activation):
             right=artifact.resolve(strict=True)
             _require(not left.is_relative_to(right) and not right.is_relative_to(left),
                      "actual retained pair/output must not overlap immutable input artifacts")
 
 
 def supervise(a: argparse.Namespace) -> None:
-    _require(ACTIVATION_ENABLED, "inert source-only native driver; no actual launch authorized")
     _native_target()
     p, expected = _precommit(a)
     _activation(a,p,expected)
@@ -645,6 +784,8 @@ def supervise(a: argparse.Namespace) -> None:
         status["external_independent_verification"]=True
     except BaseException as exc:
         status["failure_class"]=type(exc).__name__
+        status["actual_host_failure"]=_safe_host_failure(a.pair_root,p["pair_sha256"],status["actual_host"])
+        status["actual_independent_verifier_failure"]=_safe_verifier_failure(private/"independent-verifier-failure.json",a)
         raise
     finally:
         _record(safe/"safe-native-pair-status.json",status)
@@ -658,7 +799,7 @@ def _artifact_args(parser: argparse.ArgumentParser) -> None:
 
 def _execution_args(parser: argparse.ArgumentParser) -> None:
     _artifact_args(parser)
-    for name in ("activation","freeze-bundle","pair-root"):
+    for name in ("activation","freeze-bundle","pair-root","stage-b-script"):
         parser.add_argument("--"+name,type=Path,required=True)
     for name in ("expected-activation-sha256","expected-precommit-sha256"):
         parser.add_argument("--"+name,required=True)
@@ -668,9 +809,9 @@ def main() -> None:
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest="verb",required=True)
     f=sub.add_parser("freeze");_artifact_args(f)
-    for name in ("artifact-spec","known-stimulus"):
+    for name in ("artifact-spec","known-stimulus","stage-a-script","stage-b-script","stage-a-approval"):
         f.add_argument("--"+name,type=Path,required=True)
-    for name in ("expected-artifact-spec-sha256","expected-verifier-sha256","expected-metrics-sha256"):
+    for name in ("expected-artifact-spec-sha256","expected-verifier-sha256","expected-metrics-sha256","expected-stage-a-approval-sha256"):
         f.add_argument("--"+name,required=True)
     h=sub.add_parser("host");_execution_args(h)
     s=sub.add_parser("supervise");_execution_args(s)
