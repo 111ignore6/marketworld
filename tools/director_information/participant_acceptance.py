@@ -40,8 +40,10 @@ def accept(root: Path):
             operator = dict(clean, MW_DIRECTOR_OPERATOR_TOKEN=login["operator_token"])
             entrant = dict(clean, MW_DIRECTOR_ENTRANT_TOKEN=login["entrant_token"])
 
-            def call(role, kind, body=None, expected=200):
+            def call(role, kind, body=None, expected=200, summary=False):
                 cmd = [sys.executable, str(HERE / "client.py"), url, kind]
+                if summary:
+                    cmd.append("--summary")
                 if body is not None:
                     cmd += [
                         "--action-json" if kind == "action" else "--event-json",
@@ -86,6 +88,9 @@ def accept(root: Path):
                 }
 
             s = until(1)
+            assert s["session_status"] == "input_open" and 0 < s["remaining_ms"] <= 18000
+            assert not s["last_window"] and s["total_windows"] == 8
+            assert s["own_fill_feed"]["total_seen"] == 0
             op = call(operator, "state")
             rumor = event(
                 op,
@@ -104,9 +109,42 @@ def accept(root: Path):
             call(operator, "participant-state", expected=403)
             s = until(3)
             assert any(n["event_id"] == "director-warning" for n in s["news"])
-            assert len(call(operator, "public")["news"]) == 1
+            public = call(operator, "public")
+            assert len(public["news"]) == 1
+            assert public["issuers"] == s["issuers"]
+            assert len(public["issuers"]) == 20
+            assert all(
+                set(f) == {"symbol", "industry", "shares", "first_public_day"}
+                and f["first_public_day"] == -120
+                for f in s["issuers"]
+            )
+            assert not any(
+                k in public
+                for k in ("observation", "own_orders", "recent_receipts", "own_fill_feed")
+            )
+            warning = next(n for n in s["news"] if n["event_id"] == "director-warning")
+            candidates = [f["symbol"] for f in s["issuers"] if f["industry"] == warning["industry"]]
+            assert len(candidates) == 4
+            # This is the key acceptance gap: choose from a released sector mapping,
+            # not knowledge of synthetic F01 symbol naming or private world objects.
+            target = next(
+                q["instrument_id"]
+                for q in s["observation"]["instruments"]
+                if q["instrument_id"] in candidates and q["best_ask"] and q["best_bid"]
+            )
+            assert target in candidates
+            compact = call(entrant, "participant-state", summary=True)
+            public_compact = call(operator, "public", summary=True)
+            assert (
+                next(n for n in compact["news"] if n["event_id"] == warning["event_id"])[
+                    "affected_issuers"
+                ]
+                == candidates
+            )
+            assert not any(n["event_id"] == warning["event_id"] for n in public_compact["news"])
+            assert "own_fill_feed" not in public_compact and "cash_minor" not in public_compact
             assert s["observation"]["account"]["available_cash_minor"] == 100_000_000
-            quote = next(q for q in s["observation"]["instruments"] if q["instrument_id"] == "F01")
+            quote = next(q for q in s["observation"]["instruments"] if q["instrument_id"] == target)
             assert quote["best_ask"] and quote["best_bid"]
             price, quantity = quote["best_ask"]
             qty = min(10, quantity)
@@ -115,7 +153,7 @@ def accept(root: Path):
                 "actual-buy",
                 "submit",
                 order_id="buy",
-                symbol="F01",
+                symbol=target,
                 side="buy",
                 limit_ticks=price,
                 quantity=qty,
@@ -132,7 +170,7 @@ def accept(root: Path):
                 "stale",
                 "submit",
                 order_id="stale",
-                symbol="F01",
+                symbol=target,
                 side="buy",
                 limit_ticks=price,
                 quantity=qty,
@@ -140,8 +178,12 @@ def accept(root: Path):
             assert "stale" in call(entrant, "action", stale, 409)["error"]
             s = call(entrant, "participant-state")
             assert s["observation"]["account"]["cash_minor"] < 100_000_000
+            fills = s["own_fill_feed"]["recent"]
+            assert len(fills) == s["own_fill_feed"]["total_seen"] == 1
+            assert fills[0]["trade_id"] == actual["receipt"]["trades"][0]["trade_id"]
+            assert fills[0]["quantity"] == qty and fills[0]["order_id"] == "buy"
             assert any(
-                p["instrument_id"] == "F01" and p["quantity"] == qty
+                p["instrument_id"] == target and p["quantity"] == qty
                 for p in s["observation"]["account"]["positions"]
             )
             resting = action(
@@ -149,7 +191,7 @@ def accept(root: Path):
                 "rest-order",
                 "submit",
                 order_id="rest",
-                symbol="F01",
+                symbol=target,
                 side="buy",
                 limit_ticks=1,
                 quantity=1,
@@ -177,13 +219,13 @@ def accept(root: Path):
 
             s = until(5)
             assert s["news"][-1]["corrects_event_id"] == "director-warning"
-            quote = next(q for q in s["observation"]["instruments"] if q["instrument_id"] == "F01")
+            quote = next(q for q in s["observation"]["instruments"] if q["instrument_id"] == target)
             sell = action(
                 s,
                 "actual-sell",
                 "submit",
                 order_id="sell",
-                symbol="F01",
+                symbol=target,
                 side="sell",
                 limit_ticks=quote["best_bid"][0],
                 quantity=qty,
@@ -198,8 +240,16 @@ def accept(root: Path):
             assert s["explicit_hold"]
             call(entrant, "action", action(s, "after-hold", "hold"), 409)
             assert all(p["quantity"] == 0 for p in s["observation"]["account"]["positions"])
+            assert s["own_fill_feed"]["total_seen"] == 2
+            assert [f["order_id"] for f in s["own_fill_feed"]["recent"]] == ["buy", "sell"]
             market.communicate(timeout=90)
             assert market.returncode == 0
+            final = json.loads((root / "market/participant-result.json").read_bytes())
+            assert final["pilot_session_closed"] and not final["liquidated"] and final["partial"]
+            assert final["participant_state"]["session_status"] == "closed"
+            assert final["participant_state"]["remaining_ms"] == 0
+            assert final["valuation"]["positions"] == []
+            assert final["valuation"]["equity_minor"] == final["valuation"]["cash_minor"]
             result = json.loads((root / "market/evidence.json").read_bytes())
             assert [x["event_type"] for x in result["actor_actions"]] == [
                 "submit_order",
@@ -222,6 +272,10 @@ def accept(root: Path):
                         "no_decision_tick_distinct": True,
                         "replay_equal": True,
                         "cash_delta_minor": result["cash_minor"] - 100_000_000,
+                        "news_industry": warning["industry"],
+                        "affected_issuers": candidates,
+                        "selected_issuer": target,
+                        "selection_from_released_issuer_map": True,
                         "fingerprint": result["fingerprint"],
                         "journal_head": result["journal_head"],
                     }

@@ -1,0 +1,55 @@
+name: Windows director issuer and passive fill visibility research
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/director-issuer-visibility"]
+permissions:
+  contents: read
+jobs:
+  actual-market:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exact parent and install
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong exact source' }
+          if ((git rev-parse HEAD^) -ne "6f01b037b64f6258791507f0239be1bab40cd1fe") { throw 'Wrong parent' }
+          git diff --quiet HEAD^ HEAD -- src
+          if ($LASTEXITCODE) { throw 'Production source changed' }
+          python -m pip install ".[dev,storage-next]"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+          python -c 'import platform,struct; assert platform.system() == "Windows" and struct.calcsize("P") == 8 and platform.machine().lower() in ("amd64", "x86_64")'
+          if ($LASTEXITCODE) { throw 'Native Windows x64 required' }
+      - name: Scoped visible issuer identity, actual manual participant and result
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          python -B tools/director_information/participant_acceptance.py (Join-Path $env:RUNNER_TEMP 'director-issuer')
+          if ($LASTEXITCODE) { throw 'Actual issuer acceptance failed' }
+      - name: Actual passive fill observed through durable recipient feed
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          python -B tools/director_information/passive_fill_acceptance.py (Join-Path $env:RUNNER_TEMP 'director-passive')
+          if ($LASTEXITCODE) { throw 'Passive fill acceptance failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: director-issuer-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/director-issuer/**/evidence.json
+            ${{ runner.temp }}/director-issuer/**/private-director.jsonl
+            ${{ runner.temp }}/director-issuer/**/participant-result.json
+            ${{ runner.temp }}/director-issuer/acceptance.json
+            ${{ runner.temp }}/director-passive/**/evidence.json
+            ${{ runner.temp }}/director-passive/**/private-director.jsonl
+            ${{ runner.temp }}/director-passive/**/participant-result.json
+            ${{ runner.temp }}/director-passive/passive-acceptance.json
+          if-no-files-found: error

@@ -9,6 +9,7 @@ import queue
 import re
 import subprocess
 import time
+from collections import deque
 from contextlib import closing
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -33,12 +34,13 @@ from marketworld.scenarios.economic_world import (
     WorldConfig,
     generate_world,
 )
+from marketworld.scenarios.public_catalog import PublicCompany, PublicInformationCatalog
 from marketworld.storage.hybrid_recovery import _HybridReadStore
 from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
 from marketworld.storage.v10_init import initialize_v10
 
-PARENT = "2f8a261cb507e2b6414170fe8bff6b4038fbcb6d"
-VERSION = "director-manual-participant-v1"
+PARENT = "6f01b037b64f6258791507f0239be1bab40cd1fe"
+VERSION = "director-manual-participant-issuers-v2"
 MAX_PER_TICK = 12
 ID = re.compile(r"[a-zA-Z0-9_-]{1,48}")
 
@@ -46,8 +48,13 @@ ID = re.compile(r"[a-zA-Z0-9_-]{1,48}")
 class Participant:
     """HTTP threads only enqueue. All actual market access remains on the owner thread."""
 
-    def __init__(self, director: Director):
+    def __init__(self, director: Director, issuers: list[dict[str, Any]]):
         self.d = director
+        require(
+            {i["symbol"]: i["industry"] for i in issuers} == director.symbols,
+            "public issuer mapping differs",
+        )
+        self.issuers = issuers
         self.pending: queue.Queue = queue.Queue(maxsize=32)
         self.receipts: dict[str, tuple[bytes, dict[str, Any]]] = {}
         self.order_ids: set[str] = set()
@@ -56,9 +63,38 @@ class Participant:
         self.own: list[dict] = []
         self.held = False
         self.count = 0
+        self.deadline = None
+        self.window_seconds = None
+        self.fill_sequence, self.fill_index = 1, 0
+        self.fill_count = 0
+        self.recent_fills: deque[dict[str, Any]] = deque(maxlen=64)
+        self.fill_head = 0
 
-    def state(self) -> dict:
+    def boundary_open(self) -> bool:
+        return (
+            self.d.boundary
+            and not self.d.closed
+            and (self.deadline is None or time.monotonic() < self.deadline)
+        )
+
+    def timing(self) -> dict:
+        remaining = (
+            0
+            if not self.boundary_open() or self.deadline is None
+            else max(0, int((self.deadline - time.monotonic()) * 1000))
+        )
         return {
+            "session_status": "closed"
+            if self.d.closed
+            else ("input_open" if self.boundary_open() else "between_windows"),
+            "window_seconds": self.window_seconds,
+            "remaining_ms": remaining,
+            "last_window": self.d.tick == N,
+            "total_windows": N,
+        }
+
+    def state(self, *, include_clock: bool = True) -> dict:
+        result = {
             "accepting": self.d.boundary and not self.held and not self.d.closed,
             "tick": self.d.tick,
             "revision": self.d.revision,
@@ -67,17 +103,33 @@ class Participant:
             "own_orders": self.own,
             "news": self.d.projection(private=True)["news"],
             "public_window": self.public_window,
+            "issuers": self.issuers,
             "recent_receipts": [r[1] for r in list(self.receipts.values())[-16:]],
+            "own_fill_feed": {
+                "recent": list(self.recent_fills),
+                "total_seen": self.fill_count,
+                "next_sequence": self.fill_sequence,
+                "next_trade_index": self.fill_index,
+                "through_sequence": self.fill_head,
+                "earlier_fills_omitted": max(0, self.fill_count - len(self.recent_fills)),
+            },
             "quote_semantics": "best bid/ask = [price_ticks, first FIFO order remaining quantity]",
             "fee_bps": 5,
             "lot_size": 1,
         }
+        if include_clock:
+            result.update(self.timing())
+            result["accepting"] = self.boundary_open() and not self.held
+        return result
 
     def public_state(self) -> dict:
         return {
             **self.d.projection(),
+            **self.timing(),
             "public_window": self.public_window,
+            "issuers": self.issuers,
             "instruments": None if self.obs is None else self.obs["instruments"],
+            "quote_semantics": "best bid/ask = [price_ticks, first FIFO order remaining quantity]",
         }
 
     def snapshot(self, manager: RunManager, entrant: Any) -> None:
@@ -92,6 +144,21 @@ class Participant:
             except OpenOrderNotFoundError:
                 pass
         self.own = own
+        # Actual durable participant-only fills, including passive execution.
+        # Drain bounded pages to the committed head; do not infer fills from positions.
+        for _ in range(64):
+            page = manager.fills(entrant, self.fill_sequence, self.fill_index, limit=128)
+            for fill in page.fills:
+                row = asdict(fill)
+                row["order_id"] = row["order_id"].removeprefix("entrant:")
+                self.recent_fills.append(row)
+                self.fill_count += 1
+            self.fill_sequence, self.fill_index = page.next_sequence, page.next_trade_index
+            self.fill_head = page.head_sequence
+            if not page.has_more:
+                break
+        else:
+            raise RuntimeError("private durable fill feed did not catch up")
         self.d.revision = before.market_revision
 
     def request(self, value: Any) -> tuple[int, dict]:
@@ -107,7 +174,7 @@ class Participant:
                 if canonical(value) == body:
                     return 200, result
                 return 409, {"error": "action id already committed with different payload"}
-            if not self.d.boundary or self.d.closed or self.held:
+            if not self.boundary_open() or self.held:
                 return 409, {"error": "decision boundary closed"}
             response: queue.Queue = queue.Queue(maxsize=1)
             try:
@@ -130,7 +197,7 @@ class Participant:
             previous, result = self.receipts[aid]
             require(payload == previous, "action id already committed with different payload")
             return 200, result
-        require(self.d.boundary and not self.d.closed and not self.held, "decision boundary closed")
+        require(self.boundary_open() and not self.held, "decision boundary closed")
         require(
             type(body.get("expected_tick")) is int
             and type(body.get("expected_revision")) is int
@@ -267,7 +334,25 @@ def run(root: Path, seconds: float, replay: Path | None = None) -> dict:
         listed_shares={f.symbol: f.shares for f in world.firms},
     )
     d = Director(root / "private-director.jsonl", symbols)
-    p = Participant(d)
+    # Only immutable issuer identity already released by the standard public catalog
+    # on the first predecessor session; never pass the underlying Firm object.
+    catalog = PublicInformationCatalog(
+        [PublicCompany(f.symbol, f.industry, f.shares) for f in world.firms],
+        windows_per_day=cfg.windows_per_day,
+    )
+    initial_head = catalog.release(world.history[0])
+    companies = catalog.query(through=initial_head, kind="company", limit=128)["records"]
+    issuers = [
+        {
+            "symbol": row["symbol"],
+            "industry": row["industry"],
+            "shares": row["data"]["shares"],
+            "first_public_day": row["release_day"],
+        }
+        for row in companies
+    ]
+    p = Participant(d, issuers)
+    p.window_seconds = seconds if replay is None else None
     server = host(d, p)
     url = f"http://127.0.0.1:{server.server_port}"
     if replay is None:
@@ -321,10 +406,10 @@ def run(root: Path, seconds: float, replay: Path | None = None) -> dict:
                     p.count = 0
                     p.snapshot(manager, entrant)
                     d.complete(tick, d.revision, dict(v.reference_ticks))
-                    initial = digest(p.state())
+                    p.deadline = time.monotonic() + seconds if replay is None else None
+                    initial = digest(p.state(include_clock=False))
                 if replay is None:
-                    end = time.monotonic() + seconds
-                    while time.monotonic() < end:
+                    while time.monotonic() < p.deadline:
                         p.drain(manager, entrant)
                         time.sleep(0.01)
                 else:
@@ -352,7 +437,7 @@ def run(root: Path, seconds: float, replay: Path | None = None) -> dict:
                     {
                         "tick": tick,
                         "origin_state_sha256": initial,
-                        "closed_state_sha256": digest(p.state()),
+                        "closed_state_sha256": digest(p.state(include_clock=False)),
                         "background": asdict(b),
                         "held": p.held,
                         "actions": p.count,
@@ -363,6 +448,22 @@ def run(root: Path, seconds: float, replay: Path | None = None) -> dict:
                 d.append("closed", {"tick": d.tick, "revision": d.revision})
             head = manager._store.timeline_head_sequence(RUN_ID)
             fp = stream_state_fingerprint(manager.get_run(RUN_ID))
+            final_tick, valuation = manager.get_run(RUN_ID).value_portfolio(ENTRANT)
+            require(final_tick == N, "final participant mark tick differs")
+            final_view = {
+                "version": VERSION,
+                "pilot_session_closed": True,
+                "research_only": True,
+                "partial": True,
+                "official_report": False,
+                "liquidated": False,
+                "tick": final_tick,
+                "revision": d.revision,
+                "valuation": asdict(valuation),
+                "participant_state": p.state(),
+                "note": "Actual last-trade/initial mark; residual positions and open orders"
+                " retained. Underlying market is partial, not an official result.",
+            }
         seal_hybrid_hot(db, RUN_ID, through_sequence=head, codec="zstd-19")
         db_sha = hashlib.sha256(db.read_bytes()).hexdigest()
         with closing(_HybridReadStore(db)) as store:
@@ -404,12 +505,14 @@ def run(root: Path, seconds: float, replay: Path | None = None) -> dict:
             "recovered_read_only": True,
             "database_bytes": db.stat().st_size,
             "database_sha256": db_sha,
+            "public_issuers_sha256": digest(issuers),
             "trace": trace,
             "actor_actions": actor,
             "cash_minor": p.obs["account"]["cash_minor"],
             "final_positions": p.obs["account"]["positions"],
         }
         (root / "evidence.json").write_bytes(canonical(proof))
+        (root / "participant-result.json").write_bytes(canonical(final_view))
         return proof
     finally:
         server.shutdown()

@@ -260,7 +260,11 @@ def host(d: Director, participant: Any = None) -> ThreadingHTTPServer:
                     if not self.auth(d.operator):
                         self.response(403, {"error": "forbidden"})
                         return
-                    self.response(200, d.state())
+                    state = d.state()
+                    if participant is not None:
+                        state.update(participant.timing())
+                        state["accepting"] = participant.boundary_open()
+                    self.response(200, state)
                 else:
                     self.response(404, {"error": "not found"})
 
@@ -291,6 +295,10 @@ def host(d: Director, participant: Any = None) -> ThreadingHTTPServer:
                     self.response(status, result)
                 else:
                     with d.lock:
+                        if participant is not None:
+                            require(
+                                participant.boundary_open(), "operator decision deadline passed"
+                            )
                         result = d.schedule(body)
                     self.response(201, result)
             except ValueError as exc:
