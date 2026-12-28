@@ -1,0 +1,97 @@
+name: Windows corrected full product and selective-fact integration
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/product-fact-integration-v2"]
+permissions:
+  contents: read
+jobs:
+  market:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [physical, public, rehearsal, fact-control, fact-selective]
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exact two parents and installed product
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong checkout' }
+          if ((git rev-parse HEAD^1) -ne '1f5f5413e91c6e4a3df34b39d0f2dbc703e81cc9') { throw 'Wrong product parent' }
+          if ((git rev-parse HEAD^2) -ne 'acc261dbb2e1e33074006ae454836a32ae93b9dd') { throw 'Wrong fact parent' }
+          python -m pip install ".[dev,storage-next]"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+          python -c 'import platform,struct; assert platform.system()=="Windows" and platform.machine().lower() in ("amd64","x86_64") and struct.calcsize("P")==8'
+          if ($LASTEXITCODE) { throw 'Not native Windows x64' }
+          marketworld-product-session --help
+          if ($LASTEXITCODE) { throw 'Installed launcher missing' }
+          marketworld-product-client --help
+          if ($LASTEXITCODE) { throw 'Installed client missing' }
+          python -c 'from pathlib import Path; import importlib; root=Path.cwd().resolve(); names=("economic_trial","product_research","product_client","run_product_research","physical_selective_fact"); assert all(not Path(importlib.import_module("marketworld.scenarios."+n).__file__).resolve().is_relative_to(root) and Path(importlib.import_module("marketworld.scenarios."+n).__file__).read_bytes()==(root/"src/marketworld/scenarios"/(n+".py")).read_bytes() for n in names)'
+          if ($LASTEXITCODE) { throw 'Installed module bytes differ' }
+      - name: Legacy, selective fact, exact corrected launcher and transport tests
+        if: matrix.arm == 'physical'
+        shell: pwsh
+        run: |
+          python -m pytest -q tests/test_product_research.py tests/test_physical_selective_fact.py tests/test_live_physical_operator.py tests/test_physical_exchange_profile.py tests/test_native_paced_research_contract.py tests/test_unified_paced_research_contract.py tests/test_intraday_research_scoring.py tests/test_unified_intraday_snapshot.py
+          if ($LASTEXITCODE) { throw 'Regression failed' }
+      - name: Actual external HTTP standard full trial
+        shell: pwsh
+        run: |
+          python tools/product_integration_probe.py --arm "${{ matrix.arm }}" --output (Join-Path $env:RUNNER_TEMP "${{ matrix.arm }}")
+          if ($LASTEXITCODE) { throw 'Product probe failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-fact-${{ matrix.arm }}
+          path: |
+            ${{ runner.temp }}/${{ matrix.arm }}/summary.json
+            ${{ runner.temp }}/${{ matrix.arm }}/entrant.json
+            ${{ runner.temp }}/${{ matrix.arm }}/entrant.fact.jsonl
+            ${{ runner.temp }}/${{ matrix.arm }}/operator.json
+            ${{ runner.temp }}/${{ matrix.arm }}/market/private-product-journal.jsonl
+            ${{ runner.temp }}/${{ matrix.arm }}/market/public-window-evidence.jsonl
+            ${{ runner.temp }}/${{ matrix.arm }}/market/participant-result.json
+            ${{ runner.temp }}/${{ matrix.arm }}/market/failure.json
+          if-no-files-found: error
+  compare:
+    runs-on: windows-latest
+    needs: market
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .
+      - uses: actions/download-artifact@v4
+        with:
+          name: product-fact-physical
+          path: proofs/physical
+      - uses: actions/download-artifact@v4
+        with:
+          name: product-fact-public
+          path: proofs/public
+      - uses: actions/download-artifact@v4
+        with:
+          name: product-fact-rehearsal
+          path: proofs/rehearsal
+      - uses: actions/download-artifact@v4
+        with:
+          name: product-fact-fact-control
+          path: proofs/fact-control
+      - uses: actions/download-artifact@v4
+        with:
+          name: product-fact-fact-selective
+          path: proofs/fact-selective
+      - run: python tools/product_integration_aggregate.py proofs --source "${{ github.sha }}" --output proof.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: product-fact-aggregate
+          path: proof.json

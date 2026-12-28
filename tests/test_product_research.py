@@ -21,6 +21,30 @@ def test_product_contract_roles_and_framing(tmp_path: Path):
         assert code == 200 and contract["ranking_eligible"] is False
         assert "$defs" in contract["decision_schema"]
         assert call(url, "/window", bridge.operator_token)[0] == 401
+        assert call(url, "/ready", bridge.token, post=True)[0] == 400
+        assert call(url, "/ready", bridge.token, {"x": 1}, ready=True)[0] == 400
+        assert call(url, "/ready", bridge.token, ready=True)[0] == 200
+        assert call(url, "/terminal-ack?completed_rounds=1", bridge.token, {"x": 1})[0] == 400
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+
+        nested = b'{"x":' + b"[" * 1300 + b"0" + b"]" * 1300 + b"}"
+        try:
+            urlopen(
+                Request(
+                    url + "/decision",
+                    data=nested,
+                    headers={
+                        "Authorization": "Bearer " + bridge.token,
+                        "Content-Type": "application/json",
+                    },
+                )
+            )
+        except HTTPError as error:
+            assert error.code == 400
+        else:
+            raise AssertionError("deeply nested malformed request accepted")
+        assert urlopen(url + "/participant").status == 200
         assert call(url, "/operator/state", bridge.token)[0] == 401
         assert call(url, "/operator/events", bridge.operator_token, {"bad": True})[0] == 403
         assert call(url, "/terminal", bridge.token)[0] == 409
