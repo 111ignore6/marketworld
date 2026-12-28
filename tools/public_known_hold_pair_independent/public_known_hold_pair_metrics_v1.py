@@ -61,7 +61,7 @@ def derive_paid_windows(frames:Iterable[dict], timeline:Iterable[dict],
     cs={s:[0,0] for s in symbols};daily:dict[tuple[str,int],list[int]]={}
     refs={};seen=set();total=formal=volume=turnover=0
     prefix_trades=prefix_actions=0;prefix=sha256();actors=sha256()
-    window=0;last_seq=0;last_tick=0;prior_cut=0
+    window=0;last_seq=0;last_tick=0;prior_cut=0;closed_formal_tick=OFFSET;terminal_events=0
     frame_iter=iter(frames)
     def next_frame()->dict|None:
         nonlocal window,prior_cut
@@ -86,8 +86,10 @@ def derive_paid_windows(frames:Iterable[dict], timeline:Iterable[dict],
                 and all(_exact_int(x,1) for x in ref.values()),"invalid public universe/reference")
         require(all(_exact_int(q[s]["cumulative_volume"]) and _exact_int(q[s]["cumulative_turnover_minor"])
                     for s in symbols),"invalid cumulative quote")
-        if sub==23:
+        if sub==0:
             for s in symbols:refs[s,day]=ref[s]
+        else:
+            require(all(ref[s]==refs[s,day] for s in symbols),"intraday reference changed within fixed nominal day")
         announced=any(n["event_id"].startswith("physical-director-") for n in world["news"])
         require(announced==(shocked and window==241),"incorrect physical announcement timing/absence")
         if window<=PRE_EFFECT_WINDOWS:prefix.update(canonical(p)+b"\n")
@@ -99,6 +101,16 @@ def derive_paid_windows(frames:Iterable[dict], timeline:Iterable[dict],
                 and last_tick<=tick<=841,"actual timeline not contiguous or time reversed")
         last_seq,last_tick=seq,tick
         et=event["event_type"]
+        # The published formal cut follows all background actions. An explicit
+        # empty hold has identical origin/apply cuts and writes NO durable event.
+        if tick>OFFSET:
+            require(tick>closed_formal_tick,"durable event after the same-tick formal cut")
+            require(et in ("advance","submit_order","cancel_order"),"unexpected formal durable event")
+            if tick==841:
+                terminal_events+=1
+                require(terminal_events==1 and et=="advance" and event["accepted"] is True and not event["trades"],"invalid actual terminal advance")
+        require(not event["trades"] or (et=="submit_order" and event["accepted"] is True),
+                "trade not attached to an accepted submit")
         if et in ("submit_order","cancel_order"):
             require(event["participant_id"]!=ENTRANT,"hold control durable entrant action")
         if tick<=PRE_EFFECT_TICK and et in ("advance","submit_order","cancel_order") and tick>=1:
@@ -107,7 +119,7 @@ def derive_paid_windows(frames:Iterable[dict], timeline:Iterable[dict],
             prefix_trades+=len(event["trades"])
         for t in event["trades"]:
             s=t["instrument_id"];q=t["quantity"];p=t["price_ticks"]
-            identity=(s,t["trade_id"])
+            identity=t["trade_id"]
             require(s in cs and type(t["trade_id"]) is str and t["trade_id"] and identity not in seen
                     and t["buyer_id"]!=ENTRANT and t["seller_id"]!=ENTRANT
                     and t["buyer_id"]!=t["seller_id"] and t["executed_at"]==tick
@@ -127,8 +139,9 @@ def derive_paid_windows(frames:Iterable[dict], timeline:Iterable[dict],
                 q={x["instrument_id"]:x for x in p["quotes"]}
                 require(all(cs[s]==[q[s]["cumulative_volume"],q[s]["cumulative_turnover_minor"]] for s in symbols),
                         "actual paid timeline/public cumulative quote differs")
+                closed_formal_tick=tick
                 row=next_frame()
-    require(row is None and window==WINDOWS and last_tick==841 and len(refs)==600
+    require(row is None and window==WINDOWS and last_tick==841 and terminal_events==1 and len(refs)==600
             and total==expected_total_trade_count,"market/terminal/independent trade count incomplete")
     return PaidWindows(symbols,shocked,{k:tuple(v) for k,v in daily.items()},refs,total,formal,
                        volume,turnover,prefix.hexdigest(),actors.hexdigest(),prefix_trades,prefix_actions)
@@ -173,7 +186,7 @@ def paired_report(h:PaidWindows,h0:PaidWindows,target_symbols:tuple[str,...])->d
                        "paired_return_delta_bps":_ratio(rd),"reference_paired_return_delta_bps":_ratio(ref)}
         out[label]={"days":days,"target":reduce(target_symbols,rows),"non_target":reduce(other,rows),"per_symbol":rows}
     return {"version":VERSION,"semantic_pre_effect_equal":True,"pre_effect_market_windows":PRE_EFFECT_WINDOWS,
-            "pre_effect_tick":PRE_EFFECT_TICK,"target_symbols":target_symbols,"non_target_symbols":other,
+            "pre_effect_tick":PRE_EFFECT_TICK,"target_symbols":target_symbols,"non_target_symbols":other,"non_target_interpretation":"descriptive network spillover, not untreated control basket",
             "periods":out,"scope":"one known public deterministic model pair, no formal rank or real-world causal generalization"}
 
 FLOW_FIELDS=("output_produced_units","internal_sold_units","final_sold_units",
@@ -182,7 +195,7 @@ FLOW_FIELDS=("output_produced_units","internal_sold_units","final_sold_units",
 def check_truth_pair(h_truth:tuple,h0_truth:tuple,symbols:tuple[str,...],target:tuple[str,...])->dict:
     """From separately regenerated and byte-reconciled nominal ledgers; compare paid physical flows."""
     require(len(h_truth)==len(h0_truth)==150 and len(symbols)==20 and len(set(symbols))==20
-            and len(target)==4 and set(target)<set(symbols),"exact physical ledger universe/horizon")
+            and type(target) is tuple and len(target)==4 and len(set(target))==4 and set(target)<set(symbols),"exact physical ledger universe/horizon")
     require(h_truth[:128]==h0_truth[:128],"actual nominal truth before D8 differs")
     other=tuple(s for s in symbols if s not in target)
     fields=("capacity_limit",*FLOW_FIELDS,"net_income_minor")
@@ -212,4 +225,4 @@ def check_truth_pair(h_truth:tuple,h0_truth:tuple,symbols:tuple[str,...],target:
         delta={g:{k:totals["H"][g][k]-totals["H0"][g][k] for k in totals["H"][g]} for g in totals["H"]}
         out[label]={"days":days,**totals,"H_minus_H0":delta}
     return {"pre_effect_truth_equal":True,"true_effective_days":list(range(8,18)),
-            "periods":out,"scope":"actual nominal model ledger paid physical flows; no equity price assignment"}
+            "non_target_interpretation":"descriptive network spillover, not untreated control basket","periods":out,"scope":"actual nominal model ledger paid physical flows; no equity price assignment"}
