@@ -86,10 +86,10 @@ jobs:
           # REQUIRED: only activate after exact final verifier source+CLI/preflight reviewed.
           $root="$env:RUNNER_TEMP\mw-bound-native-v1";$runtime="$root\runtime\Scripts\python.exe"
           $paths=Get-Content "$root\local-external-paths.json" -Raw | ConvertFrom-Json
-          $host=(Get-ChildItem "$root\bundle\host\*.whl").FullName
+          $hostWheel=(Get-ChildItem "$root\bundle\host\*.whl").FullName
           $status=Get-Content "$root\actual\safe-status.json" -Raw | ConvertFrom-Json
           if ($status.status -ne "host-client-complete-independent-verifier-pending" -or $status.sdk_exit_code -ne 0 -or $status.host_exit_code -ne 0) {throw "host/client incomplete"}
-          & $runtime -I -B $paths.verifier --operator-root "$root\actual\market" --client-trace "$root\actual\private-sdk-trace.jsonl" --client-exit-code 0 --host-exit-code 0 --sdk-file "$root\actual\entrant\bound_admission_sdk.py" --precommit $paths.vp --expected-precommit-sha256 "APPROVED_VERIFIER_PRECOMMIT_SHA" --source-zip "$root\bundle\source.zip" --host-wheel $host --wheelhouse "$root\bundle\wheelhouse" --runtime-hash-lock "$root\bundle\runtime-win-cp312-hashes.txt" --output "$root\safe-independent-verifier-result.json"
+          & $runtime -I -B $paths.verifier --operator-root "$root\actual\market" --client-trace "$root\actual\private-sdk-trace.jsonl" --client-exit-code 0 --host-exit-code 0 --sdk-file "$root\actual\entrant\bound_admission_sdk.py" --precommit $paths.vp --expected-precommit-sha256 "APPROVED_VERIFIER_PRECOMMIT_SHA" --source-zip "$root\bundle\source.zip" --host-wheel $hostWheel --wheelhouse "$root\bundle\wheelhouse" --runtime-hash-lock "$root\bundle\runtime-win-cp312-hashes.txt" --output "$root\safe-independent-verifier-result.json"
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
       - uses: actions/upload-artifact@v4
         if: always()
