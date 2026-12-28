@@ -57,3 +57,6 @@ src/marketworld/scenarios/physical_shock_contract.py text eol=lf
 src/marketworld/scenarios/physical_research_world.py text eol=lf
 tools/physical_director_diagnostic.py text eol=lf
 tools/physical_director_manifest.json text eol=lf
+examples/entrants/physical_director_probe.py text eol=lf
+tools/physical_exchange_pair.py text eol=lf
+tools/physical_exchange_manifest.json text eol=lf

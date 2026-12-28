@@ -1,0 +1,232 @@
+"""Noncompetitive paired predeclared physical-shock exchange diagnostic, not live injection."""
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import platform
+import struct
+import subprocess
+import sys
+from contextlib import closing
+from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from unified_native_qualification import attest as unified_attest
+from unified_native_qualification import canonical, digest, resource_and_valuation
+
+from marketworld.control.economics import _reject_research_report
+from marketworld.evaluation.unified_research_scoring import audit_market_snapshot
+from marketworld.scenarios.batch import _agent_environment
+from marketworld.scenarios.economic_matrix_dispatch import _validate_report
+from marketworld.scenarios.economic_trial import (
+    RUN_ID,
+    TrialBudget,
+    _init_manifest,
+    run_economic_trial,
+)
+from marketworld.scenarios.economic_world import WorldConfig
+from marketworld.scenarios.network_world import (
+    generate_network_world,
+    verify_network_ledger,
+)
+from marketworld.scenarios.physical_research_world import verify_physical_ledger
+from marketworld.scenarios.physical_shock_contract import PhysicalShock
+from marketworld.scenarios.process_decider import ProcessDecider
+from marketworld.scenarios.windows import ENTRANT
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "tools/physical_exchange_manifest.json"
+M = json.loads(MANIFEST.read_text())
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def hashfile(path):
+    return digest(path.read_bytes())
+
+
+def attest(source, tree):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT)
+    require(platform.system()=="Windows" and platform.machine().lower() in ("amd64","x86_64")
+            and struct.calcsize("P")==8, "native Windows x64 required")
+    require(git("rev-parse","HEAD").decode().strip()==source
+            and git("rev-parse","HEAD^{tree}").decode().strip()==tree
+            and git("rev-parse","HEAD^1").decode().strip()==
+                "38655bc443969cf3a7ee3e5d21525c2741caa8c3"
+            and git("rev-parse","38655bc443969cf3a7ee3e5d21525c2741caa8c3^1").decode().strip()
+                ==M["parent"]
+            and git("rev-parse",M["parent"]+"^{tree}").decode().strip()==M["parent_tree"],
+            "exact physical exchange source differs")
+    installed = unified_attest(source,tree)
+    for name in ("physical_shock_contract","physical_research_world"):
+        rel = f"src/marketworld/scenarios/{name}.py"
+        file = Path(importlib.import_module(f"marketworld.scenarios.{name}").__file__).resolve()
+        raw = git("show",f"HEAD:{rel}")
+        require(not file.is_relative_to(ROOT) and raw == file.read_bytes()
+                and raw == (ROOT/rel).read_bytes(),"physical source differs")
+    require(git("show","HEAD:tools/physical_exchange_manifest.json")==MANIFEST.read_bytes(),
+            "manifest bytes differ")
+    for name in ("entrant","baseline"):
+        require(hashfile(ROOT/M[name]["path"])==M[name]["sha256"], "frozen entrant differs")
+    return {**installed,"source":source,"tree":tree,"parent":M["parent"],
+            "physical_exchange_manifest_sha256":hashfile(MANIFEST),
+            "platform":"Windows","machine":platform.machine(),"pointer_bits":64}
+
+
+def reject(report):
+    for gate in (lambda: _reject_research_report(report), lambda: _validate_report(report, {}, {})):
+        try:
+            gate()
+        except ValueError:
+            pass
+        else:
+            raise ValueError("official admission unexpectedly accepts physical trial")
+
+
+def durable_reaction(db, cutoff):
+    before = hashfile(db)
+    prefix = sha256()
+    action_count = 0
+    target_actions = []
+    target_fills = []
+    with closing(_HybridReadStore(db)) as store:
+        require(store.verify_hash_chain(RUN_ID), "durable market chain invalid")
+        for row in store.iter_timeline(RUN_ID, include_trades=True):
+            if row["event_type"] in ("submit_order", "cancel_order"):
+                payload = row["payload"]
+                if row["tick"] < cutoff:
+                    prefix.update(canonical({k:row[k] for k in (
+                        "event_type","tick","participant_id","action_id","accepted",
+                        "payload","trades"
+                    )})+b"\n")
+                    action_count += 1
+                if (row["participant_id"] == ENTRANT and
+                        "physical-reduce-" in json.dumps(payload,sort_keys=True)):
+                    require(row["tick"] >= cutoff, "reaction order before disclosure")
+                    target_actions.append({"tick":row["tick"],"accepted":row["accepted"],
+                                           "action_id":row["action_id"],"payload":payload})
+            for trade in row["trades"]:
+                if str(trade["sell_order_id"]).startswith("entrant:physical-reduce-"):
+                    require(trade["seller_id"]==ENTRANT and trade["executed_at"]>=cutoff,
+                            "unexpected physical reaction fill")
+                    target_fills.append(trade)
+    require(hashfile(db)==before,"retained market evidence modified")
+    return {"pre_disclosure_prefix_sha256":prefix.hexdigest(),"pre_disclosure_actions":action_count,
+            "reaction_actions":target_actions,"reaction_fills":target_fills,
+            "database_sha256":before,
+            "gross_sale_minor":sum(t["price_ticks"]*t["quantity"] for t in target_fills)}
+
+
+def arm(work, label, command):
+    config=WorldConfig(seed=M["seed"])
+    root=work/label
+    cmd=[sys.executable,"-I","-S",str(ROOT/M["entrant"]["path"]),
+         "--baseline",str(ROOT/M["baseline"]["path"]),"--policy-seed",str(M["policy_seed"])]
+    with TemporaryDirectory(prefix="physical-entrant-",dir=work) as agent:
+        with ProcessDecider(cmd,Path(agent),30.0,env=_agent_environment(Path(agent),{})) as decide:
+            report=run_economic_trial(
+                config,root,decide,physical_director_trial=True,physical_shock=command,
+                world_model="economic-network-accounting-v2",maker_policy="inventory-v1",
+                liquidity_profile="notional-v1",history_mode="continuous-v1",
+                maker_quote_anchor_policy="reference-on-untraded-v1",
+                background_role_allocation_policy="seeded-stratified-v1",
+                willingness_policy="bounded-willingness-v1",background_group_traders=16,
+                range_codec="zstd-19",budget=TrialBudget(wall_seconds=600),
+            )
+    require(report["status"]=="research-completed" and report["research_only"] is True
+            and report["score_eligible"] is False and report["ranking_eligible"] is False
+            and not (root/"report.json").exists() and "independent_metrics" not in report
+            and "terminal_liquidation" not in report, "official report leakage")
+    reject(report)
+    ledger=root/"private-network-ledger.jsonl"
+    if command is None:
+        ledger_hash,world=verify_network_ledger(generate_network_world(config),ledger)
+    else:
+        ledger_hash,branch=verify_physical_ledger(config,command,ledger)
+        world=branch._projection
+    require(ledger_hash==report["network_accounting"]["ledger_sha256"],"ledger differs")
+    require(world.summary["initial_money_minor"]==world.summary["final_money_minor"],
+            "economic cash does not conserve")
+    expected=_init_manifest(world,1,"notional-v1","continuous-v1",
+                            background_role_allocation_policy="seeded-stratified-v1")
+    db=root/"market.sqlite3"
+    db_hash=hashfile(db)
+    proof=audit_market_snapshot(root,world,expected,report)
+    require(hashfile(db)==db_hash and proof["provenance"]["ledger_and_tape_replayed"],
+            "retained market replay differs")
+    require(proof["research_report"]["marked_curve_diagnostic"]==report["research_metrics"]
+            and proof["research_report"]["terminal_execution"]==
+                report["research_terminal_liquidation"],"valuation differs")
+    resource,valuation=resource_and_valuation(report,proof)
+    reaction=durable_reaction(db,181)
+    lines=(root/"public-window-evidence.jsonl").read_text().splitlines()
+    public=[json.loads(line) for line in lines]
+    require(len(public)==180,"missing public windows")
+    public_before=hashfile(root/"public-traded-history.json")
+    prior=[r["public_window_sha256"] for r in public if r["logical_tick"]<181]
+    require(len(prior)==60,"wrong public prefix length")
+    release = next(v for v in world.trading if (v.day,v.window)==(10,0))
+    target_symbols = {f.symbol for f in world.firms if f.industry=="materials"}
+    public_release = {"day":release.day,"window":release.window,
+                      "news":[asdict(n) for n in release.news],
+                      "target_disclosures":[asdict(d) for d in release.disclosures
+                                            if d.symbol in target_symbols]}
+    return {"arm":label,"status":"verified","ranking_eligible":False,"score_eligible":False,
+            "ledger_sha256":ledger_hash,
+            "report_sha256":hashfile(root/"physical-research-report.json"),
+            "proof_sha256":digest(canonical(proof)),"resource":resource,"valuation":valuation,
+            "reaction":reaction,"public_release":public_release,
+            "pre_release_public_sha256":digest(canonical(prior)),
+            "prehistory_sha256":public_before,"history_boundary":
+            report["traded_prehistory"]["boundary_state_fingerprint"],
+            "actual_tape":proof["provenance"]}
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--source",required=True)
+    p.add_argument("--tree",required=True)
+    p.add_argument("--work",type=Path,required=True)
+    p.add_argument("--evidence",type=Path,required=True)
+    a=p.parse_args()
+    a.evidence.mkdir(parents=True,exist_ok=False)
+    a.work.mkdir(parents=True,exist_ok=False)
+    evidence={"source":attest(a.source,a.tree),"seed":M["seed"],
+              "command":M["command"],
+              "scope":"predeclared paired actual exchange, no live mutation or formal ranking",
+              "rows":[]}
+    for label,command in (("normal",None),("adverse",PhysicalShock(**M["command"]))):
+        try:
+            row=arm(a.work,label,command)
+        except Exception as exc:
+            row={"arm":label,"status":"failed",
+                 "error_type":type(exc).__name__,"error":str(exc)}
+        evidence["rows"].append(row)
+        (a.evidence/(label+".json")).write_bytes(canonical(row)+b"\n")
+    rows=evidence["rows"]
+    valid=all(r["status"]=="verified" for r in rows)
+    if valid:
+        base,adverse=rows
+        valid=(
+            base["pre_release_public_sha256"]==adverse["pre_release_public_sha256"]
+            and base["history_boundary"]==adverse["history_boundary"]
+            and base["reaction"]["pre_disclosure_prefix_sha256"]==
+                adverse["reaction"]["pre_disclosure_prefix_sha256"]
+            and not base.get("reaction",{}).get("reaction_actions")
+            and bool(adverse["reaction"]["reaction_fills"])
+        )
+    evidence["status"]="verified" if valid else "failed"
+    (a.evidence/"pair-result.json").write_bytes(canonical(evidence)+b"\n")
+    return int(not valid)
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

@@ -101,6 +101,15 @@ from marketworld.scenarios.pacing import (
     TrialTiming,
     WindowPacer,
 )
+from marketworld.scenarios.physical_research_world import (
+    branch_physical_world,
+    verify_physical_ledger,
+    write_physical_ledger,
+)
+from marketworld.scenarios.physical_shock_contract import (
+    PHYSICAL_DIRECTOR_VERSION,
+    PhysicalShock,
+)
 from marketworld.scenarios.process_decider import DecisionTimeout, ProcessDecider
 from marketworld.scenarios.public_catalog import PublicCompany
 from marketworld.scenarios.research_edition_contract import ResearchEditionPlan
@@ -488,6 +497,8 @@ def run_economic_trial(
     http_ready_timeout: float = 30.0,
     world_model: str = DEFAULT_WORLD_MODEL,
     research_edition_plan: ResearchEditionPlan | None = None,
+    physical_director_trial: bool = False,
+    physical_shock: PhysicalShock | None = None,
     research_schedule_version: str | None = None,
     research_joint_version: str | None = None,
     service_cost_research: ServiceResearchSeverity | None = None,
@@ -505,6 +516,38 @@ def run_economic_trial(
         raise ValueError("invalid operator progress option")
     if world_model not in (DEFAULT_WORLD_MODEL, NETWORK_MODEL):
         raise ValueError("unsupported economic world model")
+    if type(physical_director_trial) is not bool or (
+        physical_shock is not None and not physical_director_trial
+    ):
+        raise ValueError("physical director requires explicit research trial opt-in")
+    if physical_director_trial:
+        if (
+            research_edition_plan is not None or research_schedule_version is not None
+            or research_joint_version is not None or service_cost_research is not None
+            or service_market_composition is not None or service_market_factorial is not None
+            or world_model != NETWORK_MODEL or config.scenario != "normal"
+            or (config.firms, config.background_traders, config.history_days,
+                config.trading_days, config.windows_per_day) != (20, 100, 120, 30, 6)
+            or not isinstance(decide, ProcessDecider) or decide.timeout_seconds != 30.0
+            or timing.mode != "fast-forward" or history_mode != HISTORY_MODE
+            or maker_policy != "inventory-v1" or liquidity_profile != "notional-v1"
+            or maker_quote_anchor_policy != "reference-on-untraded-v1"
+            or background_role_allocation_policy != "seeded-stratified-v1"
+            or willingness_policy != "bounded-willingness-v1"
+            or background_group_traders != 16 or maker_depth_multiplier != 1
+            or range_codec != "zstd-19" or not compact_terminal_storage
+            or enable_public_sentiment is not True or operator_progress is not False
+            or checkpoint_layout != RESERVATION_HISTORY_CHECKPOINT_COMPRESSION
+            or public_information_http or public_statements_http
+            or experimental_large_background_groups or experimental_verified_count_fusion
+            or experimental_phase_progress or experimental_terminal_copy_seal
+        ):
+            raise ValueError("physical director requires isolated standard research market")
+        if physical_shock is not None:
+            if type(physical_shock) is not PhysicalShock:
+                raise ValueError("exact physical director command required")
+            from marketworld.scenarios.economic_world import build_firms
+            physical_shock.validate(config, build_firms(config))
     if research_edition_plan is not None:
         from marketworld.scenarios.research_edition_contract import validate_unified_entry
         validate_unified_entry(
@@ -585,9 +628,9 @@ def run_economic_trial(
         raise ValueError("service market factorial requires the exact committed market arms")
     research_trial = (
         service_cost_research is not None or service_market_composition is not None
-        or service_market_factorial is not None
+        or service_market_factorial is not None or physical_director_trial
     )
-    if research_trial and (
+    if research_trial and not physical_director_trial and (
         service_cost_research not in (None, "elevated", "severe")
         or world_model != NETWORK_MODEL
         or config.scenario != "normal"
@@ -599,7 +642,10 @@ def run_economic_trial(
         ))
     ):
         raise ValueError("service research requires canonical normal V2 and isolated policy")
-    actual_world_model = SERVICE_RESEARCH_MODEL if service_cost_research else world_model
+    actual_world_model = (
+        PHYSICAL_DIRECTOR_VERSION if physical_shock is not None else
+        SERVICE_RESEARCH_MODEL if service_cost_research else world_model
+    )
 
     intraday = timing.mode == "paced-intraday"
     if config.windows_per_day != timing.market_windows_per_day:
@@ -816,7 +862,13 @@ def run_economic_trial(
             _check_budget(root, construction_started, budget)
             with profiler.measure("world_and_genesis"):
                 world: TrialWorld
-                if service_cost_research is not None:
+                if physical_shock is not None:
+                    physical_world = branch_physical_world(config, physical_shock)
+                    world = physical_world._projection
+                    network_sha = write_physical_ledger(
+                        physical_world, root / "private-network-ledger.jsonl"
+                    )
+                elif service_cost_research is not None:
                     research_world = generate_research_service_world(config, service_cost_research)
                     world = research_world._projection
                     network_sha = write_research_service_ledger(
@@ -1165,7 +1217,10 @@ def run_economic_trial(
                             },
                         }
                         if isinstance(world, NetworkWorld):
-                            request["world_model"] = actual_world_model
+                            # Both physical experiment arms use the identical public model label.
+                            request["world_model"] = (
+                                NETWORK_MODEL if physical_director_trial else actual_world_model
+                            )
                         request["trading_rules"] = {
                             "fee_bps": run.config.fee_bps,
                             "lot_sizes": {item.instrument_id: item.lot_size
@@ -1428,7 +1483,14 @@ def run_economic_trial(
                         if verified_joint != joint_proof:
                             raise RuntimeError("joint research commitment differs")
                     if isinstance(world, NetworkWorld):
-                        if service_cost_research is not None:
+                        if physical_shock is not None:
+                            replay_sha, regenerated_physical = verify_physical_ledger(
+                                config, physical_shock, root / "private-network-ledger.jsonl"
+                            )
+                            replay_world = regenerated_physical._projection
+                            if replay_world != world:
+                                raise RuntimeError("regenerated physical projection differs")
+                        elif service_cost_research is not None:
                             replay_sha, regenerated_research = verify_research_service_ledger(
                                 config, service_cost_research, root / "private-network-ledger.jsonl"
                             )
@@ -1606,7 +1668,27 @@ def run_economic_trial(
         if experimental_phase_progress:
             _check_budget(root, construction_started, budget)
             report["wall_seconds"] = time.perf_counter() - construction_started
-        if research_edition_plan is not None:
+        if physical_director_trial:
+            from marketworld.evaluation.unified_research_scoring import audit_market_snapshot
+            proof = audit_market_snapshot(root, world, manifest, report)
+            diagnostic = proof["research_report"]
+            for key in ("independent_metrics", "terminal_liquidation",
+                        "research_diagnostic_metrics", "evaluation_error"):
+                report.pop(key, None)
+            report.update({
+                "status": "research-completed", "research_only": True,
+                "score_eligible": False, "ranking_eligible": False,
+                "physical_director_trial_version": PHYSICAL_DIRECTOR_VERSION,
+                "physical_command": asdict(physical_shock) if physical_shock is not None else None,
+                "research_metrics": diagnostic["marked_curve_diagnostic"],
+                "research_terminal_liquidation": diagnostic["terminal_execution"],
+                "research_evaluation_error": diagnostic.get("marked_curve_error"),
+                "physical_tape_audit": proof["provenance"],
+            })
+            if (root / "report.json").exists() or (root / "report.json").is_symlink():
+                raise ValueError("official report forbidden in physical director research")
+            _write_private(root / "physical-research-report.json", report)
+        elif research_edition_plan is not None:
             from marketworld.evaluation.unified_research_scoring import audit_market_snapshot
             from marketworld.scenarios.research_edition_contract import (
                 EDITION_VERSION,
@@ -1704,6 +1786,9 @@ def run_economic_trial(
                 information_host.public_summary() if information_host is not None else None
             ),
         }
+        if physical_director_trial:
+            failure.update(research_only=True,score_eligible=False,ranking_eligible=False,
+                           physical_director_trial_version=PHYSICAL_DIRECTOR_VERSION)
         if research_edition_plan is not None:
             failure.update(research_only=True, score_eligible=False, ranking_eligible=False,
                            research_edition_plan_sha256=research_edition_plan.commitment)

@@ -1,0 +1,56 @@
+name: Windows predeclared physical director actual exchange pair
+on:
+  push:
+    branches: ["experiment/physical-director-exchange-pair-v1"]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Exact legacy accounting and isolated research admission gates
+        shell: pwsh
+        run: |
+          python -m pytest -vv tests/test_physical_exchange_profile.py tests/test_physical_research_world.py tests/test_network_accounting.py tests/test_research_service_world.py
+          if ($LASTEXITCODE) { throw 'Focused gates failed' }
+          python -m ruff check src/marketworld/scenarios/economic_trial.py tools/physical_exchange_pair.py examples/entrants/physical_director_probe.py tests/test_physical_exchange_profile.py
+          if ($LASTEXITCODE) { throw 'Lint failed' }
+          python -m mypy -p marketworld
+          if ($LASTEXITCODE) { throw 'Strict types failed' }
+  actual-pair:
+    needs: focused
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Independently check two actual market tapes and public-only reaction
+        shell: pwsh
+        env:
+          SOURCE: ${{ github.sha }}
+        run: |
+          $tree = git rev-parse 'HEAD^{tree}'
+          $work = Join-Path $env:RUNNER_TEMP 'physical-exchange-private'
+          $out = Join-Path $env:RUNNER_TEMP 'physical-exchange-evidence'
+          python -B -X utf8 tools/physical_exchange_pair.py --source $env:SOURCE --tree $tree --work $work --evidence $out
+          if ($LASTEXITCODE) { throw 'Paired actual exchange incomplete; retain evidence' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: physical-director-exchange-pair
+          path: ${{ runner.temp }}/physical-exchange-evidence/
+          if-no-files-found: error
+          retention-days: 14
