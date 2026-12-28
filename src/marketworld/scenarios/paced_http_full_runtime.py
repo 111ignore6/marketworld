@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import time
 from collections.abc import Sequence
@@ -41,7 +42,13 @@ from marketworld.scenarios.network_world import (
     verify_network_ledger,
     write_network_ledger,
 )
-from marketworld.scenarios.paced_http_full_plan import LADDER_SHAPE, ROLE_SIZING, SEED, Plan
+from marketworld.scenarios.paced_http_full_plan import (
+    LADDER_SHAPE,
+    MOMENTUM_ANCHOR,
+    ROLE_SIZING,
+    SEED,
+    Plan,
+)
 from marketworld.scenarios.paced_http_full_research import (
     DECISIONS,
     WINDOWS,
@@ -78,13 +85,20 @@ def run_session(
     aggregate_top_depth: bool = False,
     market_shape: str | None = None,
     role_sizing: str | None = None,
+    momentum_anchor: str | None = None,
 ) -> dict[str, Any]:
     """Trusted operator engine; never executes a user-supplied entrant program."""
     root = output.resolve()
     root.mkdir()
     db = root / "full.sqlite3"
     started = time.perf_counter()
-    plan = Plan(profile, source_plan, market_shape=market_shape, role_sizing=role_sizing)
+    plan = Plan(
+        profile,
+        source_plan,
+        market_shape=market_shape,
+        role_sizing=role_sizing,
+        momentum_anchor=momentum_anchor,
+    )
     require(
         plan.commitment == expected_plan_sha,
         "actual plan differs from external commitment",
@@ -131,6 +145,16 @@ def run_session(
         )
 
         sizing_roster = tuple(SizingBackgroundTrader(**asdict(trader)) for trader in roster)
+    momentum_roster: tuple[Any, ...] = ()
+    anchors: list[dict[str, Any]] = []
+    momentum_anchors: dict[str, Any] = {}
+    anchor_checks: list[int] = []
+    if momentum_anchor == MOMENTUM_ANCHOR:
+        from marketworld.scenarios.background_market_momentum_anchor_research import (
+            BackgroundTrader as MomentumBackgroundTrader,
+        )
+
+        momentum_roster = tuple(MomentumBackgroundTrader(**asdict(trader)) for trader in roster)
     sentiment = PublicSentiment(24)
     industry = {f.symbol: f.industry for f in world.firms}
     bridge = ProductPacedSessionBridge(
@@ -140,6 +164,7 @@ def run_session(
         aggregate_top_depth=aggregate_top_depth,
         market_shape=plan.identity.get("market_shape"),
         role_sizing=plan.identity.get("role_sizing"),
+        momentum_anchor=plan.identity.get("momentum_anchor"),
     )
     depth_capture_ns: list[int] = []
     bridge.company_profiles = [
@@ -167,6 +192,10 @@ def run_session(
                     "profile": profile,
                     **({"market_shape": plan.identity["market_shape"]} if market_shape else {}),
                     **({"role_sizing": plan.identity["role_sizing"]} if role_sizing else {}),
+                    **(
+                        {"momentum_anchor": plan.identity["momentum_anchor"]}
+                        if momentum_anchor else {}
+                    ),
                     "version": PRODUCT_VERSION,
                     "plan_commitment": plan.commitment,
                     "ranking_eligible": False,
@@ -224,6 +253,26 @@ def run_session(
                         not manager._store._connection.in_transaction,
                         "timed work holds transaction",
                     )
+                    if momentum_anchor == MOMENTUM_ANCHOR and (w - 1) % 24 == 0:
+                        from marketworld.scenarios import (
+                            background_market_momentum_anchor_research as momentum_market,
+                        )
+
+                        momentum_anchors = momentum_market.capture_prior_traded_closes(
+                            manager, RUN_ID, tick - 1
+                        )
+                        mapping = {
+                            symbol: asdict(value) for symbol, value in momentum_anchors.items()
+                        }
+                        anchor_row = {
+                            "market_window": w, "boundary": tick - 1,
+                            "mapping": mapping, "sha256": digest(mapping),
+                        }
+                        anchors.append(anchor_row)
+                        with (root / "private-momentum-anchors.jsonl").open("ab") as anchor_file:
+                            anchor_file.write(canonical(anchor_row) + b"\n")
+                            anchor_file.flush()
+                            os.fsync(anchor_file.fileno())
                     manager.advance_run(RUN_ID, tick)
                     public = plan.public(world, w)
                     sent = dict(sentiment.update(public))
@@ -245,6 +294,31 @@ def run_session(
                             maker_policy="inventory-ladder-research-v1",
                             maker_quote_anchor_policy="reference-on-untraded-v1",
                             willingness_policy="bounded-willingness-v1",
+                        )
+                    elif momentum_anchor == MOMENTUM_ANCHOR:
+                        from marketworld.scenarios import (
+                            background_market_momentum_anchor_research as momentum_market,
+                        )
+
+                        bg = momentum_market.execute_background_window(
+                            manager,
+                            RUN_ID,
+                            momentum_roster,
+                            actors,
+                            dict(public.reference_ticks),
+                            cfg.seed,
+                            tick,
+                            group_traders=16,
+                            sentiments={s: sent[i] for s, i in industry.items()},
+                            maker_policy="inventory-v1",
+                            maker_quote_anchor_policy="reference-on-untraded-v1",
+                            willingness_policy="bounded-willingness-v1",
+                            role_sizing_policy=ROLE_SIZING if role_sizing else "fixed-lots-v1",
+                            role_sizing_audit=sizing_audit if role_sizing else None,
+                            momentum_anchor_policy=MOMENTUM_ANCHOR,
+                            momentum_anchors=momentum_anchors,
+                            formal_tick_offset=OFFSET,
+                            windows_per_day=24,
                         )
                     elif role_sizing == ROLE_SIZING:
                         from marketworld.scenarios.background_market_role_sizing_research import (
@@ -379,6 +453,8 @@ def run_session(
                             },
                         }
                         request["plan_commitment"] = plan.commitment
+                        if momentum_anchor:
+                            request["prior_traded_closes"] = anchors[-1]
                         if n == 1:
                             assert bridge.history_view is not None
                             request["public_history"] = {
@@ -527,6 +603,11 @@ def run_session(
                 expected_digest=quote_digest.hexdigest(),
                 market_windows=WINDOWS,
             )
+            if momentum_anchor:
+                from marketworld.scenarios.paced_momentum_anchor_evidence import verify_anchor_rows
+
+                require(len(anchors) == 30, "incomplete prior-close anchor coverage")
+                anchor_checks = verify_anchor_rows(store, RUN_ID, set(industry), anchors)
             actor: list[dict[str, Any]] = []
             expected_actions = {
                 f"paced-http-full:{e['round']}:{i}": [
@@ -656,6 +737,11 @@ def run_session(
         }
     evidence = {
         **depth_summary,
+        **({
+            "momentum_anchor": plan.identity["momentum_anchor"],
+            "momentum_anchor_rows": anchors,
+            "momentum_anchor_verified_boundaries": anchor_checks,
+        } if momentum_anchor else {}),
         **({"market_shape": plan.identity["market_shape"]} if market_shape else {}),
         **(
             {"role_sizing": plan.identity["role_sizing"], "role_sizing_audit": sizing_audit}
@@ -706,6 +792,10 @@ def run_session(
     (root / "full-evidence.json").write_bytes(canonical(evidence) + b"\n")
     public_result = {
         **depth_summary,
+        **({
+            "momentum_anchor": plan.identity["momentum_anchor"],
+            "momentum_anchor_verified_boundaries": anchor_checks,
+        } if momentum_anchor else {}),
         **({"market_shape": plan.identity["market_shape"]} if market_shape else {}),
         **({"role_sizing": plan.identity["role_sizing"]} if role_sizing else {}),
         "version": PRODUCT_VERSION,
@@ -750,6 +840,9 @@ def source_attestation() -> dict[str, Any]:
     return {"module_sha256": hashes, "commitment": digest(hashes)}
 
 
+KNOWN_MOMENTUM_PLAN = "161cd3e7eb893aff724a6e729e566c55f011a34238831c733713c2275509d6c3"
+KNOWN_SIZING_MOMENTUM_PLAN = "cd36a1d10e815a7e63af407e44734772e2b7953f23305890f9ce92f74c95d896"
+
 KNOWN_SIZING_PLAN = "d4c2d7d6334bb723e4fa661f3356ad4cbafb23df7402ae24e19594c75b08d91f"
 
 KNOWN_LADDER_PLAN = "5a590c1f15997706f7c3fde14a66f46dc6c782dc0723c5e0fca895bf0ba731ec"
@@ -787,13 +880,23 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--role-sizing", choices=(ROLE_SIZING,),
         help="explicit research-only role sizing; v2-scripted without maker-ladder-v1 only",
     )
+    p.add_argument(
+        "--momentum-anchor", choices=(MOMENTUM_ANCHOR,),
+        help="explicit prior actual completed traded close research; v2-scripted without ladder",
+    )
     a = p.parse_args(argv)
     if a.market_shape is not None and a.profile != "v2-scripted":
         p.error("maker-ladder-v1 requires v2-scripted")
     if a.role_sizing is not None and (a.profile != "v2-scripted" or a.market_shape is not None):
         p.error("role-notional-sizing-v1 requires v2-scripted without maker-ladder-v1")
+    if a.momentum_anchor is not None and (a.profile != "v2-scripted" or a.market_shape is not None):
+        p.error("prior-traded-close-v1 requires v2-scripted without maker-ladder-v1")
     expected = (
-        KNOWN_SIZING_PLAN
+        KNOWN_SIZING_MOMENTUM_PLAN
+        if a.momentum_anchor and a.role_sizing
+        else KNOWN_MOMENTUM_PLAN
+        if a.momentum_anchor
+        else KNOWN_SIZING_PLAN
         if a.role_sizing
         else KNOWN_LADDER_PLAN
         if a.market_shape
@@ -809,6 +912,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         aggregate_top_depth=a.aggregate_top_depth,
         market_shape=a.market_shape,
         role_sizing=a.role_sizing,
+        momentum_anchor=a.momentum_anchor,
     )
     print(
         json.dumps(

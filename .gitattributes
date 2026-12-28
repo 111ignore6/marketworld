@@ -125,3 +125,8 @@ tools/paced_maker_ladder/short_probe.py text eol=lf
 # Preserve exact optional role-sizing research source bytes and probe.
 src/marketworld/scenarios/background_market_role_sizing_research.py text eol=lf
 tools/paced_role_sizing/short_probe.py text eol=lf
+
+# Exact optional prior-close candidate and independent provenance verifier.
+src/marketworld/scenarios/background_market_momentum_anchor_research.py text eol=lf
+src/marketworld/scenarios/paced_momentum_anchor_evidence.py text eol=lf
+tools/paced_momentum_anchor/short_probe.py text eol=lf

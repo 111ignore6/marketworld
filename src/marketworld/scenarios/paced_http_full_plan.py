@@ -30,6 +30,9 @@ LADDER_SHAPE = "maker-ladder-v1"
 LADDER_SOURCE_SHA = "e1c12884b27299807e668ad33f649d1cda3d7de1000b3da960131658ee6235b7"
 ROLE_SIZING = "role-notional-sizing-v1"
 ROLE_SIZING_SOURCE_SHA = "439c79e4b82cacbdb5ae82f3a68fa3dd5a880fba073c916bcc54d3a3ec1d4782"
+MOMENTUM_ANCHOR = "prior-traded-close-v1"
+MOMENTUM_SOURCE_SHA = "e16d28f055bf2c4792fd8de82dccb378bdbf6fd48352c4bc1bd2601664438a46"
+MOMENTUM_EVIDENCE_SHA = "12b87475cab3c31cea0222560adfff9728eb8f7285bb78c8386c92f447bd9ac5"
 
 
 class Plan:
@@ -40,6 +43,7 @@ class Plan:
         *,
         market_shape: str | None = None,
         role_sizing: str | None = None,
+        momentum_anchor: str | None = None,
     ) -> None:
         if profile not in ("v1", "v2-scripted"):
             raise ValueError("invalid explicit profile")
@@ -49,6 +53,21 @@ class Plan:
             role_sizing != ROLE_SIZING or profile != "v2-scripted" or market_shape is not None
         ):
             raise ValueError("role-notional-sizing-v1 requires v2-scripted without maker-ladder-v1")
+        if momentum_anchor is not None and (
+            momentum_anchor != MOMENTUM_ANCHOR
+            or profile != "v2-scripted"
+            or market_shape is not None
+        ):
+            raise ValueError("prior-traded-close-v1 requires v2-scripted without maker-ladder-v1")
+        self.momentum_anchor = momentum_anchor
+        if momentum_anchor is not None:
+            folder = Path(__file__).resolve().parent
+            for name, expected in (
+                ("background_market_momentum_anchor_research.py", MOMENTUM_SOURCE_SHA),
+                ("paced_momentum_anchor_evidence.py", MOMENTUM_EVIDENCE_SHA),
+            ):
+                if sha256((folder / name).read_bytes()).hexdigest() != expected:
+                    raise ValueError("frozen momentum source or proof differs")
         self.role_sizing = role_sizing
         if role_sizing is not None:
             source = Path(__file__).resolve().parent / "background_market_role_sizing_research.py"
@@ -133,6 +152,20 @@ class Plan:
                     "min(initial_cash_minor,initial_quantity*public_mark)"
                     "*actor_intensity_bps//10000"
                 ),
+                "ranking_eligible": False,
+            }
+        if momentum_anchor is not None:
+            self.identity["momentum_anchor"] = {
+                "version": MOMENTUM_ANCHOR,
+                "candidate_source_sha256": MOMENTUM_SOURCE_SHA,
+                "independent_evidence_source_sha256": MOMENTUM_EVIDENCE_SHA,
+                "history_momentum_anchor": "genesis-open-v1",
+                "formal_activation_logical_tick": 121,
+                "formal_tick_offset": 120,
+                "windows_per_day": 24,
+                "capture": "last actual trade at or before latest completed prior day",
+                "no_trade": "carry prior actual print; never traded means no momentum intent",
+                "formal_role_sizing": ROLE_SIZING if role_sizing else "fixed-lots-v1",
                 "ranking_eligible": False,
             }
         self.commitment = digest(self.identity)
