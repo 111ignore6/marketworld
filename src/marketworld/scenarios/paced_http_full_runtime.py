@@ -67,7 +67,8 @@ def require(ok: Any, message: str) -> None:
 
 
 def run_session(
-    output: Path, profile: str, source_plan: Path, expected_plan_sha: str
+    output: Path, profile: str, source_plan: Path, expected_plan_sha: str,
+    *, terminal_receipt_v2: bool = False,
 ) -> dict[str, Any]:
     """Trusted operator engine; never executes a user-supplied entrant program."""
     root = output.resolve()
@@ -105,7 +106,9 @@ def run_session(
     )
     sentiment = PublicSentiment(24)
     industry = {f.symbol: f.industry for f in world.firms}
-    bridge = ProductPacedSessionBridge(root, plan.model, plan.commitment)
+    bridge = ProductPacedSessionBridge(
+        root, plan.model, plan.commitment, terminal_receipt_v2=terminal_receipt_v2
+    )
     bridge.company_profiles = [
         {"symbol": f.symbol, "industry": f.industry, "shares": f.shares} for f in world.firms
     ]
@@ -556,6 +559,9 @@ def run_session(
         "recovery_verified": True,
         "quote_tape_sha256": quote_digest.hexdigest(),
         "terminal_ack": ack,
+        **({"terminal_receipt_protocol": "terminal-receipt-v2",
+            "terminal_receipt_sha256": bridge.terminal_served_sha256}
+           if terminal_receipt_v2 else {}),
         "terminal": bridge.terminal_view,
         "client_trace_sha256": None,
         "external_trace_independently_verified": False,
@@ -571,6 +577,9 @@ def run_session(
         "score_eligible": False,
         "ranking_eligible": False,
         "terminal_ack": ack,
+        **({"terminal_receipt_protocol": "terminal-receipt-v2",
+            "terminal_receipt_sha256": bridge.terminal_served_sha256}
+           if terminal_receipt_v2 else {}),
         "complete_logical_session": True,
         "full_actual_hour": False,
         "actual_mark_equity_minor": final_valuation.equity_minor,
@@ -625,11 +634,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--expected-plan-sha",
         help="optional independent known-edition commitment; mismatch rejected",
     )
+    p.add_argument('--terminal-receipt-v2', action='store_true',
+                   help='experimental digest-bound terminal acknowledgement')
     a = p.parse_args(argv)
     expected = KNOWN_PLANS[a.profile]
     if a.expected_plan_sha is not None and a.expected_plan_sha != expected:
         p.error("expected plan does not match installed known engineering edition")
-    result = run_session(a.output, a.profile, a.source_plan, expected)
+    result = run_session(a.output, a.profile, a.source_plan, expected,
+                         terminal_receipt_v2=a.terminal_receipt_v2)
     print(
         json.dumps(
             {
