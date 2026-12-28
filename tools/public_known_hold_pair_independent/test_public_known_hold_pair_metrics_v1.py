@@ -17,17 +17,17 @@ def fixture(price_delta=0, missing=None, early=False):
             p=100+int(s[1:])+(price_delta if s in TARGET and (day>=8 or early) else 0)
             trades.append({"trade_id":f"{s}-{w}","instrument_id":s,"buyer_id":"bg1","seller_id":"bg2","executed_at":tick,"quantity":2,"price_ticks":p})
             cumulative[s][0]+=2;cumulative[s][1]+=2*p
-        event={"sequence":seq,"tick":tick,"event_type":"advance","participant_id":None,"action_id":None,"payload":{},"accepted":True,"response":{},"event_hash":bytes.fromhex("a"*64),"trades":[]}
+        event={"sequence":seq,"tick":tick,"event_type":"advance","participant_id":None,"action_id":None,"payload":{"until_tick":tick,"max_events":None},"accepted":None,"response":{"current_tick":tick,"status":"running"},"event_hash":bytes.fromhex("a"*64),"trades":[]}
         rows.append(event)
         for tr in trades:
             seq=len(rows)+1
-            rows.append({**event,"sequence":seq,"event_type":"submit_order","participant_id":"bg1","action_id":f"submit-{seq}","trades":[tr]})
+            rows.append({**event,"sequence":seq,"event_type":"submit_order","participant_id":"bg1","action_id":f"submit-{seq}","accepted":True,"trades":[tr]})
         news=[{"event_id":"physical-director-fixture"}] if w==241 and price_delta else []
         payload={"market_window":w,"logical_tick":tick,"market_revision":seq,"world":{"day":day,"window":(w-1)%24,"reference_ticks":[[s,100+int(s[1:])] for s in SYMS],"news":news},
           "quotes":[{"instrument_id":s,"cumulative_volume":cumulative[s][0],"cumulative_turnover_minor":cumulative[s][1]} for s in SYMS],
           "aggregate_top_depth":[],"prior_traded_close":{}}
         frames.append({"payload":payload,"cut":{"head_sequence":seq,"logical_tick":tick,"revision":seq,"head_sha256":"a"*64},"public_sha256":sha(canonical(payload))})
-    rows.append({"sequence":len(rows)+1,"tick":841,"event_type":"advance","participant_id":None,"action_id":None,"payload":{},"accepted":True,"response":{},"trades":[]})
+    rows.append({"sequence":len(rows)+1,"tick":841,"event_type":"advance","participant_id":None,"action_id":None,"payload":{"until_tick":841,"max_events":None},"accepted":None,"response":{"current_tick":841,"status":"completed"},"event_hash":bytes.fromhex("a"*64),"trades":[]})
     return frames,rows
 class Tests(unittest.TestCase):
     def test_exact_pair_positive_and_no_forced_sign(self):
@@ -125,6 +125,40 @@ class Contradictions(unittest.TestCase):
         for kind,fs,rows,count in false_pass_inputs():
             with self.subTest(kind=kind),self.assertRaises(ValueError):
                 derive_paid_windows(fs,rows,SYMS,shocked=True,expected_total_trade_count=count)
+    def test_real_lifecycle_and_checkpoint_marker_shape(self):
+        def with_markers():
+            fs,rows=fixture(10)
+            # One marker after an actual advance at w193 before the background
+            # submissions, and another after the single terminal advance.
+            idx=fs[191]["cut"]["head_sequence"]
+            def mk(advance):
+                seq=advance["sequence"]+1;tick=advance["tick"];status=advance["response"]["status"]
+                return {**advance,"sequence":seq,"event_type":"checkpoint_created",
+                  "payload":{"base_sequence":seq-1,"base_hash":advance["event_hash"].hex(),"tick":tick,
+                             "run_status":status,"compression":"fixture","state_hash":"b"*64,"state_size_bytes":1},
+                  "response":{"checkpoint_sequence":seq,"state_hash":"b"*64}}
+            rows.insert(idx+1,mk(rows[idx]))
+            for x in rows[idx+2:]:x["sequence"]+=1
+            for fr in fs[192:]:fr["cut"]["head_sequence"]+=1
+            rows.append(mk(rows[-1]))
+            return fs,rows,idx
+        fs,rows,idx=with_markers()
+        self.assertEqual(derive_paid_windows(fs,rows,SYMS,shocked=True,expected_total_trade_count=14400).formal_trade_count,14400)
+        for mode in ("fake_accepted","bad_base","duplicate_terminal","late_marker","marker_trade"):
+            fs,rows,idx=with_markers()
+            if mode=="fake_accepted":rows[idx+1]["accepted"]=True
+            elif mode=="bad_base":rows[idx+1]["payload"]["base_sequence"]-=1
+            elif mode=="duplicate_terminal":
+                rows.append({**rows[-1],"sequence":rows[-1]["sequence"]+1})
+            elif mode=="late_marker":
+                # Move a marker to after the cut, leave event continuity intact.
+                last=fs[192]["cut"]["head_sequence"]-1
+                rows.insert(last,rows.pop(idx+1))
+                for i,x in enumerate(rows,1):x["sequence"]=i
+                fs[192]["cut"]["head_sequence"]-=1
+            else:rows[idx+1]["trades"]=[rows[idx+2]["trades"][0]]
+            with self.subTest(mode=mode),self.assertRaises(ValueError):
+                derive_paid_windows(fs,rows,SYMS,shocked=True,expected_total_trade_count=14400)
     def test_accepted_history_and_passive_party(self):
         fs,rows=fixture(10)
         first=rows[1];history={**first,"tick":120,"action_id":"history","sequence":1,"trades":[{**first["trades"][0],"trade_id":"history-1","executed_at":120}]}
