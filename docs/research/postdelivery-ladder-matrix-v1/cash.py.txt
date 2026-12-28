@@ -1,0 +1,6 @@
+"""Independent cash control: frozen A transport, always submit zero actions."""
+import pathlib,runpy
+p=pathlib.Path(__file__).with_name('a.py')
+ns=runpy.run_path(str(p))
+ns['main'].__globals__['policy']=lambda w,state:([],[])
+ns['main']()

@@ -1,0 +1,69 @@
+"""Reconcile all completed arms; retain failures, no selective exclusions from counts."""
+import pathlib,json,hashlib,statistics,math
+P=pathlib.Path(__file__).resolve().parent
+def dig(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode()).hexdigest()
+def read(p):return json.loads(p.read_text())
+def pct(a,b):return 100*(b/a-1) if a else None
+def positions(x):return {p['instrument_id']:p['quantity'] for p in x['positions']}
+def account_equity(account,instruments):
+ marks={i['instrument_id']:i['last_price_ticks'] for i in instruments}
+ return account['cash_minor']+sum(q*marks[s] for s,q in positions(account).items() if q)
+def arm(d):
+ s=read(d/'status.json')
+ if not s['success']:return s
+ e=read(d/'private-market/full-evidence.json');r=s['public_result']
+ t=[json.loads(x) for x in (d/'client.jsonl').read_text().splitlines()]
+ assert hashlib.sha256((d/'client.jsonl').read_bytes()).hexdigest()==s['trace_sha256']
+ decisions=[x for x in t if x['kind']=='decision'];assert len(decisions)==180
+ history=next(x.get('data',x.get('value')) for x in t if x['kind']=='history')
+ assert len(history['traded_history'])==2400 and len(e['actual_public_feed'])==720
+ # identical actual exogenous public world digest is required per matched seed.
+ init=decisions[0]['window']['observation']['account'];fee=decisions[0]['window']['trading_rules']['fee_bps']
+ fills={};receipt=failed=unfilled=0;equities=[];hashes=[]
+ for i,(x,y,z) in enumerate(zip(decisions,e['execution_receipts'],e['decision_ingress']),1):
+  w=x['window'];b=x.get('decision',x.get('body'));assert dig(w)==z['frozen_request_sha256'];assert b==y['decision'];assert dig(b)==z['decision_sha256'];assert x.get('http',x.get('status'))==202
+  assert w['round']==i and w['market_window']==1+4*(i-1)
+  assert z['accepted_ns']-z['exchange_begin_ns']<2e9
+  assert w['previous_receipts']==([] if i==1 else e['execution_receipts'][i-2]['receipts'])
+  for f in w['execution_updates']['fills']:
+   key=(f['sequence'],f['trade_index']);assert key not in fills;fills[key]=f
+  for act,rr in zip(b['actions'],y['receipts']):
+   receipt+=1;failed+=not rr['accepted'];unfilled+=act['kind']=='submit' and rr['accepted'] and not rr['trades']
+  equities.append(account_equity(w['observation']['account'],w['observation']['instruments']))
+ term=e['terminal']
+ for f in term['final_unseen_fills']:
+  key=(f['sequence'],f['trade_index']);assert key not in fills;fills[key]=f
+ assert term['completed_rounds']==180 and r['terminal_ack']
+ assert term['final_receipts']==e['execution_receipts'][-1]['receipts']
+ account=term['actual_account'];qty=positions(init);cash=init['cash_minor'];fees=buy=sell=0
+ for f in fills.values():
+  side=1 if f['side']=='buy' else -1;qty[f['instrument_id']]+=side*f['quantity'];notional=f['price_ticks']*f['quantity'];fee_paid=notional*fee//10000;cash-=side*notional+fee_paid;fees+=fee_paid
+  if side==1:buy+=notional
+  else:sell+=notional
+ assert qty==positions(account) and cash==account['cash_minor']
+ assert term['actual_mark_valuation']['equity_minor']==r['actual_mark_equity_minor']
+ assert e['seed']==s['seed']
+ feed=e['actual_public_feed'];q0={z['instrument_id']:z for z in feed[0]['quotes']};q1={z['instrument_id']:z for z in feed[-1]['quotes']}
+ idx0=dict(feed[0]['world']['index_levels']);idx1=dict(feed[-1]['world']['index_levels'])
+ equal_weight=statistics.mean(pct(q0[k]['last_price_ticks'],v['last_price_ticks']) for k,v in q1.items() if q0[k]['last_price_ticks'] and v['last_price_ticks'])
+ equities.append(r['actual_mark_equity_minor']);peak=init['cash_minor'];mdd=0.
+ for v in equities: peak=max(peak,v);mdd=max(mdd,1-v/peak)
+ flat=all(q==0 for q in qty.values())
+ return {'success':True,'seed':s['seed'],'arm':s['arm'],'fill_count':len(fills),'receipts':receipt,'rejected':failed,'accepted_without_immediate_fill':unfilled,'qty_traded':sum(f['quantity'] for f in fills.values()),'buy_minor':buy,'sell_minor':sell,'fees_minor':fees,'turnover_pct':100*(buy+sell)/init['cash_minor'],'final_flat':flat,'actual_final_cash_minor':cash,'actual_final_mark_minor':r['actual_mark_equity_minor'],'realized_return_pct_if_flat':pct(init['cash_minor'],cash) if flat else None,'mark_return_pct':pct(init['cash_minor'],r['actual_mark_equity_minor']),'max_observed_drawdown_pct':mdd*100,'actual_equally_weighted_trade_price_return_pct_not_investable':equal_weight,'public_reference_index_return_pct_not_investable':{k:pct(v,idx1[k]) for k,v in idx0.items()},'remaining_qty':sum(qty.values()),'final_orders':len(term['own_orders']),'no_forced_liquidation':True,'wall_seconds':r['actual_wall_seconds'],'db_bytes':r['db_bytes'],'plan_commitment':r['plan_commitment'],'history_digest':dig(history),'world_digest':dig([x['world'] for x in feed]),'baseline_ledger_sha256':e['baseline_ledger_sha256'],'candidate_ledger_sha256':e['candidate_ledger_sha256'],'decision_count':180,'exact_client_host_hash_count':180}
+pre=read(P/'precommit.json')
+rows=[]
+for seed,k in pre['matrix']:
+ d=P/f'{seed}-{k}'
+ if not (d/'status.json').exists():rows.append({'seed':seed,'arm':k,'success':False,'pending':True});continue
+ try:rows.append(arm(d))
+ except Exception as e:rows.append({'seed':seed,'arm':k,'success':False,'comparator_error':repr(e)})
+pairs=[]
+for seed in pre['seeds']:
+ a={r['arm']:r for r in rows if r['seed']==seed}
+ if not all(r['success'] for r in a.values()):continue
+ fields=('plan_commitment','history_digest','world_digest','baseline_ledger_sha256','candidate_ledger_sha256')
+ same={f:len({r[f] for r in a.values()})==1 for f in fields}
+ pairs.append({'seed':seed,'matched':all(same.values()),'match_checks':same,'a_minus_b_mark_pct':a['a']['mark_return_pct']-a['b']['mark_return_pct'],'a_both_flat':a['a']['final_flat'] and a['b']['final_flat'],'cash_mark_pct':a['cash']['mark_return_pct']})
+result={'preregistration_sha256':hashlib.sha256((P/'precommit.json').read_bytes()).hexdigest(),'scope':'research adapter 4 distinct seeds, same scripted event template, 20/100 24-grid, frozen agents A/B and cash, actual HTTP, no ranking/no LLM calls','rows':rows,'matched':pairs,'n_completed':sum(r['success'] for r in rows),'n_planned':len(rows)}
+(P/'safe-matrix.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
+print(json.dumps(result,indent=2,sort_keys=True))
