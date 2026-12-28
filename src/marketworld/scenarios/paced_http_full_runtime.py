@@ -1,0 +1,647 @@
+"""Installed operator-owned accelerated 720/180 external HTTP research session."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import platform
+import time
+from collections.abc import Sequence
+from contextlib import closing
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Literal, cast
+
+from marketworld.evaluation.intraday_research_scoring import _match_action
+from marketworld.market.models import Side
+from marketworld.participants.service import OpenOrderNotFoundError, RunManager
+from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.scenarios.background_market import build_roster, execute_background_window
+from marketworld.scenarios.continuous_history import (
+    execute_continuous_history,
+    verify_continuous_history,
+)
+from marketworld.scenarios.economic_trial import (
+    RUN_ID,
+    EconomicDecision,
+    TrialBudget,
+    _check_budget,
+    _check_terminal_ack_budget,
+    _init_manifest,
+    _specs,
+)
+from marketworld.scenarios.economic_world import PublicSentiment
+from marketworld.scenarios.intraday_audit import audit_market_tape
+from marketworld.scenarios.network_world import (
+    NetworkWorld,
+    verify_network_ledger,
+    write_network_ledger,
+)
+from marketworld.scenarios.paced_http_full_plan import SEED, Plan
+from marketworld.scenarios.paced_http_full_research import (
+    DECISIONS,
+    WINDOWS,
+)
+from marketworld.scenarios.paced_http_product import VERSION as PRODUCT_VERSION
+from marketworld.scenarios.paced_http_product import ProductPacedSessionBridge
+from marketworld.scenarios.paced_http_research import OFFSET
+from marketworld.scenarios.physical_research_world import (
+    verify_physical_ledger,
+    write_physical_ledger,
+)
+from marketworld.scenarios.product_research import canonical, digest
+from marketworld.scenarios.windows import ENTRANT, MAX_ACTIONS, Submit, _public_receipt
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+from marketworld.storage.terminal_compaction import compact_completed_hybrid
+from marketworld.storage.v10_init import initialize_v10
+
+HISTORY: Literal["continuous-v1"] = "continuous-v1"
+ROLE: Literal["seeded-stratified-v1"] = "seeded-stratified-v1"
+
+
+def require(ok: Any, message: str) -> None:
+    if not ok:
+        raise RuntimeError(message)
+
+
+def run_session(
+    output: Path, profile: str, source_plan: Path, expected_plan_sha: str
+) -> dict[str, Any]:
+    """Trusted operator engine; never executes a user-supplied entrant program."""
+    root = output.resolve()
+    root.mkdir()
+    db = root / "full.sqlite3"
+    started = time.perf_counter()
+    plan = Plan(profile, source_plan)
+    require(plan.commitment == expected_plan_sha, "actual plan differs from external commitment")
+    cfg = plan.config
+    world = plan.world()
+    canonical_world = world
+    (root / "private-accelerated-plan.json").write_bytes(canonical(plan.identity) + b"\n")
+    if isinstance(world, NetworkWorld):
+        baseline_sha = write_network_ledger(world, root / "private-network-ledger.jsonl")
+    else:
+        baseline_sha = None
+    physical_receipt: dict[str, Any] | None = None
+    physical_fact: dict[str, Any] | None = None
+    candidate_sha: str | None = None
+    manifest = _init_manifest(
+        world,
+        liquidity_profile="notional-v1",
+        history_mode=HISTORY,
+        background_role_allocation_policy=ROLE,
+    )
+    (root / "market-manifest.json").write_bytes(canonical(manifest.model_dump(mode="json")) + b"\n")
+    init = initialize_v10(db, manifest, engine="v14-lab", codec="zstd-19")
+    roster = build_roster(
+        _specs(world, HISTORY),
+        cfg.background_traders,
+        cfg.seed,
+        liquidity_profile="notional-v1",
+        listed_shares={f.symbol: f.shares for f in world.firms},
+        background_role_allocation_policy=ROLE,
+    )
+    sentiment = PublicSentiment(24)
+    industry = {f.symbol: f.industry for f in world.firms}
+    bridge = ProductPacedSessionBridge(root, plan.model, plan.commitment)
+    bridge.company_profiles = [
+        {"symbol": f.symbol, "industry": f.industry, "shares": f.shares} for f in world.firms
+    ]
+    traces: list[dict[str, Any]] = []
+    execution: list[dict[str, Any]] = []
+    prior: list[dict[str, Any]] = []
+    used: set[str] = set()
+    history_report = None
+
+    budget = TrialBudget(wall_seconds=1200)
+
+    def check_budget() -> None:
+        _check_budget(root, started, budget)
+
+    with bridge:
+        assert bridge.url is not None
+        print(
+            json.dumps(
+                {
+                    "url": bridge.url,
+                    "entrant_token": bridge.token,
+                    "mode": "http-paced-accelerated-research",
+                    "profile": profile,
+                    "version": PRODUCT_VERSION,
+                    "plan_commitment": plan.commitment,
+                    "ranking_eligible": False,
+                }
+            ),
+            flush=True,
+        )
+        with open_hybrid_manager(db) as manager:
+            assert manager._store is not None
+            tokens = cast(dict[str, str], init["participant_tokens"])
+            actors = {
+                r.participant_id: manager.authenticate(RUN_ID, tokens[r.participant_id])
+                for r in roster
+            }
+            entrant = manager.authenticate(RUN_ID, tokens[ENTRANT])
+            bars, history_report = execute_continuous_history(
+                manager,
+                manifest,
+                ENTRANT,
+                world.history,
+                roster,
+                actors,
+                maker_policy="inventory-v1",
+                maker_quote_anchor_policy="reference-on-untraded-v1",
+                willingness_policy="bounded-willingness-v1",
+                group_traders=16,
+                sentiment=sentiment,
+                industries=industry,
+                enable_public_sentiment=True,
+                background_role_allocation_policy=ROLE,
+                check_budget=check_budget,
+            )
+            (root / "history-bars.json").write_bytes(canonical(bars) + b"\n")
+            bridge.publish_history(
+                [
+                    {
+                        "day": v.day,
+                        "reference_ticks": v.reference_ticks,
+                        "index_levels": v.index_levels,
+                    }
+                    for v in world.history
+                ],
+                bars,
+            )
+            bridge.wait_ready(180)
+            bridge.clock_anchor_ns = time.perf_counter_ns()
+            quote_digest = hashlib.sha256()
+            fill_seq = history_report["boundary_head_sequence"] + 1
+            fill_index = 0
+            with (root / "public-market-tape.jsonl").open("xb") as tape:
+                for w in range(1, WINDOWS + 1):
+                    check_budget()
+                    tick = OFFSET + w
+                    require(
+                        not manager._store._connection.in_transaction,
+                        "timed work holds transaction",
+                    )
+                    manager.advance_run(RUN_ID, tick)
+                    public = plan.public(world, w)
+                    sent = dict(sentiment.update(public))
+                    bg = execute_background_window(
+                        manager,
+                        RUN_ID,
+                        roster,
+                        actors,
+                        dict(public.reference_ticks),
+                        cfg.seed,
+                        tick,
+                        group_traders=16,
+                        sentiments={s: sent[i] for s, i in industry.items()},
+                        maker_policy="inventory-v1",
+                        maker_quote_anchor_policy="reference-on-untraded-v1",
+                        willingness_policy="bounded-willingness-v1",
+                    )
+                    obs = manager.observation(entrant)
+                    quotes = [asdict(q) for q in obs.instruments]
+                    row = {
+                        "market_window": w,
+                        "logical_tick": tick,
+                        "market_revision": obs.market_revision,
+                        "quotes": quotes,
+                    }
+                    payload = canonical(row) + b"\n"
+                    tape.write(payload)
+                    tape.flush()
+                    quote_digest.update(payload)
+                    feed = bridge.publish_market(
+                        w, tick, obs.market_revision, asdict(public), quotes
+                    )
+                    event = {
+                        "market_window": w,
+                        "tick": tick,
+                        "background": asdict(bg),
+                        "public_projection_sha256": feed["projection_sha256"],
+                    }
+                    if (w - 1) % 4 == 0:
+                        n = (w - 1) // 4 + 1
+                        page = manager.fills(entrant, fill_seq, fill_index, limit=256)
+                        fill_seq, fill_index = page.next_sequence, page.next_trade_index
+                        own_fills = [asdict(f) for f in page.fills]
+                        for f in own_fills:
+                            f["order_id"] = f["order_id"].removeprefix("entrant:")
+                        own = []
+                        for oid in sorted(used):
+                            try:
+                                found = asdict(manager.own_order(entrant, "entrant:" + oid))
+                                found["order_id"] = oid
+                                own.append(found)
+                            except OpenOrderNotFoundError:
+                                pass
+                        request = {
+                            "protocol": "marketworld-economic-window-v1",
+                            "round": n,
+                            "tick": tick,
+                            "market_window": w,
+                            "observation": asdict(obs),
+                            "world": asdict(public),
+                            "previous_receipts": prior,
+                            "own_orders": own,
+                            "execution_updates": {
+                                "fills": own_fills,
+                                "has_more": page.has_more,
+                                "next_sequence": fill_seq,
+                                "next_trade_index": fill_index,
+                            },
+                            "public_company_profiles": bridge.company_profiles,
+                            "max_actions": MAX_ACTIONS,
+                            "trading_rules": {
+                                "fee_bps": cfg.fee_bps,
+                                "lot_sizes": {
+                                    s.instrument_id: s.lot_size for s in _specs(world, HISTORY)
+                                },
+                            },
+                            "timing": {
+                                "mode": "accelerated-no-real-window-wait",
+                                "decision_budget_seconds": 2,
+                                "nominal_market_period_seconds": 5,
+                                "nominal_decision_period_seconds": 20,
+                            },
+                        }
+                        request["plan_commitment"] = plan.commitment
+                        if n == 1:
+                            assert bridge.history_view is not None
+                            request["public_history"] = {
+                                "route": "/history",
+                                "history_sha256": bridge.history_view["history_sha256"],
+                                "sessions": 120,
+                            }
+                        if n == 37 and plan.grant is not None:
+                            require(
+                                physical_fact is not None and tick == 265,
+                                "actual private fact cutoff",
+                            )
+                            request["private_physical_fact"] = physical_fact
+                        require(
+                            not manager._store._connection.in_transaction,
+                            "decision holds transaction",
+                        )
+                        decision = EconomicDecision.model_validate_json(
+                            bridge.decide_with_timeout(request, 2.0)
+                        )
+                        require(
+                            decision.round == n
+                            and decision.observed_revision == obs.market_revision,
+                            "actual stale decision",
+                        )
+                        prior = []
+                        for s, action in enumerate(decision.actions):
+                            aid = f"paced-http-full:{n}:{s}"
+                            oid = "entrant:" + action.order_id
+                            if isinstance(action, Submit):
+                                require(action.order_id not in used, "order ID reused")
+                                used.add(action.order_id)
+                                rr = manager.submit_order(
+                                    entrant,
+                                    aid,
+                                    oid,
+                                    action.instrument_id,
+                                    Side(action.side),
+                                    action.price_ticks,
+                                    action.quantity,
+                                )
+                            else:
+                                rr = manager.cancel_order(entrant, aid, oid)
+                            prior.append(_public_receipt(rr))
+                        execution.append(
+                            {
+                                "round": n,
+                                "origin_market_window": w,
+                                "origin_revision": obs.market_revision,
+                                "apply_market_window": w,
+                                "apply_revision_before": obs.market_revision,
+                                "apply_revision_after": manager.observation(
+                                    entrant
+                                ).market_revision,
+                                "decision": decision.model_dump(mode="json"),
+                                "receipts": prior,
+                            }
+                        )
+                    event["completed_elapsed_ns"] = time.perf_counter_ns() - bridge.clock_anchor_ns
+                    traces.append(event)
+                    if w == 144 and plan.command is not None:
+                        before = manager.observation(entrant)
+                        current_fp = stream_state_fingerprint(manager.get_run(RUN_ID))
+                        boundary = {
+                            "tick": tick,
+                            "market_window": w,
+                            "completed_decisions": len(execution),
+                            "revision": before.market_revision,
+                            "state_fingerprint": current_fp,
+                            "head_sequence": manager._store.timeline_head_sequence(RUN_ID),
+                        }
+                        require(
+                            len(execution) == 36 and tick == 264,
+                            "24-grid actual physical cutoff differs",
+                        )
+                        candidate = plan.branch(boundary)
+                        candidate_sha = write_physical_ledger(
+                            candidate, root / "private-physical-ledger.jsonl"
+                        )
+                        after = manager.observation(entrant)
+                        require(
+                            after == before
+                            and stream_state_fingerprint(manager.get_run(RUN_ID)) == current_fp,
+                            "physical branch improperly mutated exchange",
+                        )
+                        physical_receipt = {
+                            "version": "marketworld-paced-frozen-physical-acceptance-v1",
+                            "plan_sha256": plan.commitment,
+                            "boundary": boundary,
+                            "command": asdict(plan.command),
+                            "candidate_ledger_sha256": candidate_sha,
+                            "prefix_truth_sha256": candidate.prefix_truth_sha256,
+                            "prefix_public_sha256": candidate.prefix_public_sha256,
+                            "after_revision": after.market_revision,
+                        }
+                        physical_fact = plan.fact(physical_receipt)
+                        (root / "private-physical-receipt.json").write_bytes(
+                            canonical(physical_receipt) + b"\n"
+                        )
+                        world = candidate._projection
+            final_tick = OFFSET + WINDOWS + 1
+            manager.advance_run(RUN_ID, final_tick)
+            final = manager.get_run(RUN_ID)
+            fp = stream_state_fingerprint(final)
+            head = manager._store.timeline_head_sequence(RUN_ID)
+            final_obs = asdict(manager.observation(entrant))
+            _, final_valuation = final.value_portfolio(ENTRANT)
+            final_orders = []
+            final_unseen = []
+            for oid in sorted(used):
+                try:
+                    order = asdict(manager.own_order(entrant, "entrant:" + oid))
+                    order["order_id"] = oid
+                    final_orders.append(order)
+                except OpenOrderNotFoundError:
+                    pass
+            for _ in range(64):
+                page = manager.fills(entrant, fill_seq, fill_index, limit=256)
+                for terminal_fill in page.fills:
+                    item = asdict(terminal_fill)
+                    item["order_id"] = item["order_id"].removeprefix("entrant:")
+                    final_unseen.append(item)
+                fill_seq, fill_index = page.next_sequence, page.next_trade_index
+                if not page.has_more:
+                    break
+            else:
+                raise RuntimeError("terminal fill cursor could not be caught up")
+        seal_hybrid_hot(db, RUN_ID, through_sequence=head, codec="zstd-19")
+        raw_db_bytes = db.stat().st_size
+        compact_completed_hybrid(db, RUN_ID, expected_head=head, check_budget=check_budget)
+        db_sha = hashlib.sha256(db.read_bytes()).hexdigest()
+        with closing(_HybridReadStore(db)) as store:
+            require(store.verify_hash_chain(RUN_ID), "durable chain invalid")
+            recovered = RunManager(store).get_run(RUN_ID)
+            require(
+                stream_state_fingerprint(recovered) == fp and recovered.current_tick == final_tick,
+                "read-only replay differs",
+            )
+            verify_continuous_history(store, manifest, ENTRANT, history_report)
+            audit_market_tape(
+                store,
+                manifest,
+                ENTRANT,
+                offset=OFFSET,
+                path=root / "public-market-tape.jsonl",
+                expected_digest=quote_digest.hexdigest(),
+                market_windows=WINDOWS,
+            )
+            actor: list[dict[str, Any]] = []
+            expected_actions = {
+                f"paced-http-full:{e['round']}:{i}": [
+                    action,
+                    {"tick": OFFSET + e["origin_market_window"]},
+                ]
+                for e in execution
+                for i, action in enumerate(e["decision"]["actions"])
+            }
+            trades = background = 0
+            for raw_row in store.iter_timeline(RUN_ID, include_trades=True):
+                r = cast(dict[str, Any], raw_row)
+                if r["event_type"] not in ("submit_order", "cancel_order"):
+                    continue
+                if r["participant_id"] == ENTRANT:
+                    _match_action(r, expected_actions.pop(r["action_id"]))
+                    actor.append(
+                        {
+                            "tick": r["tick"],
+                            "kind": r["event_type"],
+                            "payload": r["payload"],
+                            "accepted": r["accepted"],
+                        }
+                    )
+                    trades += len(r["trades"])
+                elif r["tick"] > OFFSET:
+                    background += 1
+        require(not expected_actions, "missing actual entrant action")
+        require(hashlib.sha256(db.read_bytes()).hexdigest() == db_sha, "replay modified DB")
+        require(
+            all(120 < r["tick"] <= 840 and (r["tick"] - 121) % 4 == 0 for r in actor),
+            "non-decision market tick contained entrant action",
+        )
+        require(
+            len(bridge.market_feed) == WINDOWS
+            and len(execution) == DECISIONS
+            and len(bridge.decision_evidence) == DECISIONS,
+            "incomplete full accelerated session",
+        )
+        if plan.command is not None:
+            require(
+                physical_receipt is not None
+                and physical_fact is not None
+                and candidate_sha is not None,
+                "missing actual physical acceptance",
+            )
+            assert isinstance(canonical_world, NetworkWorld) and physical_receipt is not None
+            recovered_sha, regenerated = verify_network_ledger(
+                canonical_world, root / "private-network-ledger.jsonl"
+            )
+            verify_sha, verify_branch = verify_physical_ledger(
+                cfg, plan.command, root / "private-physical-ledger.jsonl"
+            )
+            require(
+                recovered_sha == baseline_sha
+                and verify_sha == candidate_sha
+                and regenerated == canonical_world
+                and verify_branch._projection == world,
+                "independent V2 ledgers differ",
+            )
+            require(
+                plan.fact(physical_receipt) == physical_fact
+                and physical_receipt["prefix_truth_sha256"] == verify_branch.prefix_truth_sha256
+                and physical_receipt["prefix_public_sha256"] == verify_branch.prefix_public_sha256,
+                "causal physical receipt differs",
+            )
+            for w, row in enumerate(bridge.market_feed, 1):
+                expected = plan.public(verify_branch._projection, w)
+                require(
+                    canonical(row["world"]) == canonical(asdict(expected)),
+                    "V2 released public projection differs",
+                )
+        else:
+            for w, row in enumerate(bridge.market_feed, 1):
+                require(
+                    canonical(row["world"]) == canonical(asdict(plan.public(canonical_world, w))),
+                    "V1 released public projection differs",
+                )
+        bridge.terminal_view = {
+            "status": "full-accelerated-independently-replayed",
+            "completed_rounds": DECISIONS,
+            "market_windows": WINDOWS,
+            "actual_final_tick": final_tick,
+            "actual_account": final_obs["account"],
+            "actual_mark_valuation": asdict(final_valuation),
+            "final_receipts": prior,
+            "final_unseen_fills": final_unseen,
+            "final_fill_cursor": [fill_seq, fill_index],
+            "own_orders": final_orders,
+            "ranking_eligible": False,
+            "score_eligible": False,
+            "full_hour_completed": False,
+            "full_logical_session_completed": True,
+            "actual_liquidated": False,
+        }
+        ack = bridge.finish(
+            DECISIONS,
+            check_ack_budget=lambda required: _check_terminal_ack_budget(
+                root, started, budget, required
+            ),
+        )
+        require(ack, "missing negotiated terminal ACK")
+    evidence = {
+        "version": PRODUCT_VERSION,
+        "research_only": True,
+        "score_eligible": False,
+        "ranking_eligible": False,
+        "platform": platform.system(),
+        "model": plan.model,
+        "profile": plan.profile,
+        "plan_commitment": plan.commitment,
+        "physical_receipt": physical_receipt,
+        "private_fact_sha256": digest(physical_fact) if physical_fact else None,
+        "baseline_ledger_sha256": baseline_sha,
+        "candidate_ledger_sha256": candidate_sha,
+        "seed": SEED,
+        "history_sessions": OFFSET,
+        "market_windows": WINDOWS,
+        "decision_windows": DECISIONS,
+        "nominal_formal_seconds": WINDOWS * 5,
+        "actual_wall_seconds": time.perf_counter() - started,
+        "full_logical_session_completed": True,
+        "full_hour_completed": False,
+        "actual_http_client": True,
+        "clock_mode": "accelerated-no-real-window-wait",
+        "actual_public_feed": bridge.market_feed,
+        "window_trace": traces,
+        "decision_ingress": bridge.decision_evidence,
+        "execution_receipts": execution,
+        "durable_actor_actions": actor,
+        "durable_actor_fills": trades,
+        "durable_background_actions": background,
+        "db_sha256": db_sha,
+        "db_bytes": db.stat().st_size,
+        "state_fingerprint": fp,
+        "recovery_verified": True,
+        "quote_tape_sha256": quote_digest.hexdigest(),
+        "terminal_ack": ack,
+        "terminal": bridge.terminal_view,
+        "client_trace_sha256": None,
+        "external_trace_independently_verified": False,
+        "source_attestation": source_attestation(),
+        "raw_db_bytes_before_compaction": raw_db_bytes,
+    }
+    (root / "full-evidence.json").write_bytes(canonical(evidence) + b"\n")
+    public_result = {
+        "version": PRODUCT_VERSION,
+        "profile": profile,
+        "model": plan.model,
+        "plan_commitment": plan.commitment,
+        "score_eligible": False,
+        "ranking_eligible": False,
+        "terminal_ack": ack,
+        "complete_logical_session": True,
+        "full_actual_hour": False,
+        "actual_mark_equity_minor": final_valuation.equity_minor,
+        "actual_cash_minor": final_valuation.cash_minor,
+        "actual_liquidated": False,
+        "independent_market_replay": True,
+        "external_trace_independently_verified": False,
+        "final_own_order_count": len(final_orders),
+        "final_unseen_fill_count": len(final_unseen),
+        "actual_market_windows": 720,
+        "actual_decisions": 180,
+        "db_bytes": db.stat().st_size,
+        "raw_db_bytes_before_compaction": raw_db_bytes,
+        "actual_wall_seconds": time.perf_counter() - started,
+        "source_attestation": source_attestation(),
+    }
+    (root / "public-result.json").write_bytes(canonical(public_result) + b"\n")
+    return public_result
+
+
+def source_attestation() -> dict[str, Any]:
+    parent = Path(__file__).resolve().parent
+    names = (
+        "paced_http_full_runtime.py",
+        "paced_http_full_plan.py",
+        "paced_http_full_research.py",
+        "paced_http_product.py",
+        "paced_http_client.py",
+        "paced_http_research.py",
+        "fixtures/exam_stimulus_known_demo.json",
+    )
+    hashes = {n: hashlib.sha256((parent / n).read_bytes()).hexdigest() for n in names}
+    return {"module_sha256": hashes, "commitment": digest(hashes)}
+
+
+KNOWN_PLANS = {
+    "v1": "bca0315b1f11eeb2bf897ca387af997a1fa2fa0b7e7d8a88afe2762bb341d1fc",
+    "v2-scripted": "827c61370b98c1362558f906163ceba639620372bcd3445f751d7b900fd22ff4",
+}
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("output", type=Path)
+    p.add_argument("--profile", choices=("v1", "v2-scripted"), required=True)
+    p.add_argument(
+        "--source-plan",
+        type=Path,
+        default=Path(__file__).resolve().parent / "fixtures/exam_stimulus_known_demo.json",
+    )
+    p.add_argument(
+        "--expected-plan-sha",
+        help="optional independent known-edition commitment; mismatch rejected",
+    )
+    a = p.parse_args(argv)
+    expected = KNOWN_PLANS[a.profile]
+    if a.expected_plan_sha is not None and a.expected_plan_sha != expected:
+        p.error("expected plan does not match installed known engineering edition")
+    result = run_session(a.output, a.profile, a.source_plan, expected)
+    print(
+        json.dumps(
+            {
+                "status": "research-completed",
+                "ranking_eligible": False,
+                "public_result": str(a.output / "public-result.json"),
+                "terminal_ack": result["terminal_ack"],
+            }
+        ),
+        flush=True,
+    )
+
+
+if __name__ == "__main__":
+    main()

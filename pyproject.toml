@@ -27,6 +27,8 @@ marketworld-control = "marketworld.control.cli:main"
 marketworld-product-session = "marketworld.scenarios.run_product_research:main"
 marketworld-product-client = "marketworld.scenarios.product_client:main"
 marketworld-product-board = "marketworld.scenarios.run_product_board:main"
+marketworld-paced-session = "marketworld.scenarios.paced_http_full_runtime:main"
+marketworld-paced-client = "marketworld.scenarios.paced_http_client:main"
 marketworld-doctor = "marketworld.doctor:main"
 
 [project.optional-dependencies]
