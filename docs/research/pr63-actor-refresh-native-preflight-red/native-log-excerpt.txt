@@ -1,0 +1,45 @@
+Successfully installed annotated-doc-0.0.7 annotated-types-0.9.0 anyio-4.16.0 fastapi-0.169.1 h11-0.16.0 httptools-0.9.0 idna-3.22 marketworld-0.1.0 opentelemetry-api-1.46.2 pydantic-2.14.4 pydantic-core-2.50.5 python-dotenv-1.2.5 pyyaml-6.0.5 starlette-1.11.2 typing-extensions-4.16.0 typing-inspection-0.4.5 uvicorn-0.58.0 watchfiles-1.3.0 websockets-17.4 zstandard-0.26.0
+2026-12-28T17:00:06.2803031Z ##[group]Run $wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName
+2026-12-28T17:00:06.2803600Z [36;1m$wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName[0m
+2026-12-28T17:00:06.2804430Z [36;1mpython -I -B docs/research/pr63-actor-refresh-short-gate-v1/native_preflight.py "$env:RUNNER_TEMP\actor-host" $wheel docs/research/pr63-actor-refresh-short-gate-v1/driver.py.txt "$env:RUNNER_TEMP\safe-preflight.json"[0m
+2026-12-28T17:00:06.2805141Z [36;1mif ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}[0m
+2026-12-28T17:00:06.2862041Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-28T17:00:06.2862313Z env:
+2026-12-28T17:00:06.2862545Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:00:06.2862907Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T17:00:06.2863245Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:00:06.2863587Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:00:06.2863879Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:00:06.2864116Z ##[endgroup]
+2026-12-28T17:00:07.8950299Z Traceback (most recent call last):
+2026-12-28T17:00:07.8956286Z   File "D:\a\marketworld\marketworld\docs\research\pr63-actor-refresh-short-gate-v1\native_preflight.py", line 8, in <module>
+2026-12-28T17:00:07.8956960Z     raw=driver.read_bytes();assert sha(raw)=="e45910ab12a1b915112e686117e0303267afba2de1fd2d298adc0e601bf794cf"
+2026-12-28T17:00:07.8957396Z                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-28T17:00:07.8957654Z AssertionError
+2026-12-28T17:00:07.9931117Z ##[error]Process completed with exit code 1.
+2026-12-28T17:00:08.0112535Z ##[group]Run actions/upload-artifact@v4
+2026-12-28T17:00:08.0112811Z with:
+2026-12-28T17:00:08.0112985Z   name: actor-refresh-short-native-safe
+2026-12-28T17:00:08.0113431Z   path: D:\a\_temp/safe-preflight.json
+D:\a\_temp/safe-status.json
+D:\a\_temp/actor-short-partial/safe-summary.json
+
+2026-12-28T17:00:08.0113827Z   if-no-files-found: warn
+2026-12-28T17:00:08.0113998Z   compression-level: 6
+2026-12-28T17:00:08.0114156Z   overwrite: false
+2026-12-28T17:00:08.0114428Z   include-hidden-files: false
+2026-12-28T17:00:08.0114656Z env:
+2026-12-28T17:00:08.0114853Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:00:08.0115346Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T17:00:08.0115687Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:00:08.0115985Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:00:08.0116312Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T17:00:08.0116559Z ##[endgroup]
+2026-12-28T17:00:08.1761901Z (node:9564) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T17:00:08.1762768Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T17:00:08.1803791Z Multiple search paths detected. Calculating the least common ancestor of all paths
+2026-12-28T17:00:08.1806165Z The least common ancestor is D:\a\_temp. This will be the root directory of the artifact
+2026-12-28T17:00:08.1820735Z ##[warning]No files were found with the provided path: D:\a\_temp/safe-preflight.json
+D:\a\_temp/safe-status.json
+D:\a\_temp/actor-short-partial/safe-summary.json. No artifacts will be uploaded.
+2026-12-28T17:00:08.2142947Z 
