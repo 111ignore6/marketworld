@@ -1,0 +1,11 @@
+{
+  "scope": "real loopback server with synthetic terminal state, no market or actual replay; fixture retention only",
+  "old_timeout_seconds": 5.0160000000000196,
+  "new_timeout_seconds": 5.0160000000000196,
+  "same_negotiated_deadline": 5.0,
+  "legacy_raised": true,
+  "optin_false": true,
+  "private_evidence_sha256": "4e2daa7001481fb291c6c066de716103e90637e10faa9c51c05f529e31679134",
+  "no_public_result": true,
+  "duplicate_invalid_rejected": true
+}
