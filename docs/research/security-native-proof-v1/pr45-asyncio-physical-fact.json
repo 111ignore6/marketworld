@@ -1,0 +1,22 @@
+{
+  "entrant_physical_attempt": 401,
+  "stale_physical_attempt": 409,
+  "operator_physical": 201,
+  "duplicate_physical": 409,
+  "rounds": 180,
+  "only_recipient_packet": [
+    [
+      37,
+      157,
+      "8c4c9910429a5f4dd17935a9346bff34e05e29d5cc3cab3cf0a1e292a6cbc132"
+    ]
+  ],
+  "public_pre_disclosure_windows": 54,
+  "actual_committed_fact_verified": true,
+  "unchanged_exchange_at_operator_boundary": true,
+  "ledger_tape_replayed": true,
+  "status": "research-completed",
+  "ack": true,
+  "ranking_eligible": false,
+  "elapsed_seconds": 53.835
+}
