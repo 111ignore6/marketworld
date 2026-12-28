@@ -14,7 +14,9 @@ from pathlib import Path
 from marketworld.scenarios.economic_world import WorldConfig
 from marketworld.scenarios.network_world import NetworkWorld, generate_network_world
 from marketworld.scenarios.physical_research_world import (
-    branch_physical_world, verify_physical_ledger, write_physical_ledger,
+    branch_physical_world,
+    verify_physical_ledger,
+    write_physical_ledger,
 )
 from marketworld.scenarios.physical_shock_contract import PhysicalShock
 
@@ -29,8 +31,9 @@ def attest(source, tree, manifest):
         platform.system() != "Windows" or platform.machine().lower() not in ("amd64", "x86_64")
         or struct.calcsize("P") != 8 or git("rev-parse", "HEAD").decode().strip() != source
         or git("rev-parse", "HEAD^{tree}").decode().strip() != tree
-        or git("rev-parse", "HEAD^").decode().strip() != manifest["parent"]
-        or git("rev-parse", "HEAD^1^{tree}").decode().strip() != manifest["parent_tree"]
+        or git("rev-parse", "HEAD^").decode().strip() != "9a8354b4058e128379541eeafef84eccd9a160e8"
+        or git("rev-parse", "HEAD^^").decode().strip() != manifest["parent"]
+        or git("rev-parse", "HEAD^^{tree}").decode().strip() != manifest["parent_tree"]
         or git("show", "HEAD:tools/physical_director_manifest.json") != MANIFEST.read_bytes()
     ):
         raise ValueError("native exact physical-director source differs")
@@ -45,6 +48,7 @@ def attest(source, tree, manifest):
             raise ValueError(f"installed source differs: {name}")
         pins[rel] = hashlib.sha256(raw).hexdigest()
     return {"source":source,"tree":tree,"parent":manifest["parent"],
+            "direct_parent":"9a8354b4058e128379541eeafef84eccd9a160e8",
             "platform":"Windows","machine":platform.machine(),"pointer_bits":64,
             "source_file_sha256":pins}
 
@@ -57,13 +61,13 @@ def valuation(world: NetworkWorld) -> dict:
     terminal = dict(next(v for v in world.trading if v.day == 29).reference_ticks)
     rows = []
     for firm in world.firms:
-        def state_at(i):
-            row = next(r for r in world.truth[i].flows if r.symbol == firm.symbol)
-            incomes = [next(r for r in d.flows if r.symbol == firm.symbol).net_income_minor
+        def state_at(i, symbol):
+            row = next(r for r in world.truth[i].flows if r.symbol == symbol)
+            incomes = [next(r for r in d.flows if r.symbol == symbol).net_income_minor
                        for d in world.truth[max(0, i-19):i+1]]
             return row.closing.equity_minor, 90 * (sum(incomes) // len(incomes))
-        eq0, pp0 = state_at(start)
-        eq1, pp1 = state_at(end)
+        eq0, pp0 = state_at(start, firm.symbol)
+        eq1, pp1 = state_at(end, firm.symbol)
         # Verify actual valuation formula, integer truncation and lower bound.
         assert max(1, (eq0 + pp0) // firm.shares) == initial[firm.symbol]
         assert max(1, (eq1 + pp1) // firm.shares) == terminal[firm.symbol]
