@@ -134,3 +134,7 @@ tools/paced_momentum_anchor/short_probe.py text eol=lf
 # Exact optional transport client and scoped combined proof.
 src/marketworld/scenarios/paced_http_client.py text eol=lf
 tools/paced_integrated_evidence/combined_probe.py text eol=lf
+
+# Exact server-facing completion proof source and fault probe.
+src/marketworld/scenarios/paced_response_completion.py text eol=lf
+tools/paced_integrated_evidence/outer_failure_probe.py text eol=lf
