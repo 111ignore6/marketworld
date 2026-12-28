@@ -1,0 +1,44 @@
+name: One precommitted PR63 combined accelerated native research session
+on:
+  push:
+    branches: [evidence/pr63-full-integrated-precommit-v1]
+jobs:
+  one-known-engineering:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact PR63 raw Git archive, not checkout CRLF bytes
+        shell: pwsh
+        run: |
+          $hostCommit = "0a5bc93045898eb2b7a54b14d4dcfaac6d046bd7"
+          git archive --format=zip --output="$env:RUNNER_TEMP\pr63-host.zip" $hostCommit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\pr63-host.zip" -DestinationPath "$env:RUNNER_TEMP\pr63-host"
+          python -m pip install "$env:RUNNER_TEMP\pr63-host"
+      - name: Verify frozen operator, solver and independent verifier artifacts
+        shell: pwsh
+        run: |
+          python -c "import hashlib,pathlib; p=pathlib.Path('tools/pr63_full_integrated'); expected={'client.py':'c9ae46eca95683ea97f18a7b7fde6e871eca7f5dbb501879cb537aba588e8ea2','run_integrated.py':'b4cf2098147f9734ca7f3ba2d8664f708cac2f4776af9b79dadaf0b302d99c4a','verify_integrated.py':'799185a3a894ef51cec65826560f4e4b0e6ccf0919941cf6bc2bad182d8c93d7','private_replay.py':'195011a8eb3c25adfc05f40113c384ec84e4efd906e822b746336389d99edfd1','precommit.json':'e6c8527e98782230eb5e7ea331d0486a15f9bb57fd1f72da1af685b203ef363d'}; assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==v for n,v in expected.items())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m py_compile tools/pr63_full_integrated/client.py tools/pr63_full_integrated/run_integrated.py tools/pr63_full_integrated/verify_integrated.py tools/pr63_full_integrated/private_replay.py
+      - name: One actual native integrated host and independent entrant
+        shell: pwsh
+        run: |
+          python tools/pr63_full_integrated/run_integrated.py "$env:RUNNER_TEMP\pr63-integrated-full" tools/pr63_full_integrated/precommit.json tools/pr63_full_integrated/client.py e6c8527e98782230eb5e7ea331d0486a15f9bb57fd1f72da1af685b203ef363d
+      - name: Independent actual sealed ledger and external receipt re-audit
+        shell: pwsh
+        run: python tools/pr63_full_integrated/verify_integrated.py "$env:RUNNER_TEMP\pr63-integrated-full"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr63-integrated-one-safe
+          path: |
+            ${{ runner.temp }}/pr63-integrated-full/safe-status.json
+            ${{ runner.temp }}/pr63-integrated-full/safe-result.json
+          if-no-files-found: warn
