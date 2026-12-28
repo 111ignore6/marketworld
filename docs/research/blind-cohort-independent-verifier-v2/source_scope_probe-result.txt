@@ -1,0 +1,13 @@
+changed execution identity: blind-actual-frozen-launch
+wrong retained launch anchor: blind-actual-retained-launch-link
+failure cannot name qualified success outcome: blind-retained-outcome-scope
+nested raw seed in public contract: blind-private-key-public
+private control label in public identity: blind-private-key-public
+missing durable prelaunch intent: blind-launch-receipt-schema
+changed prelaunch intent invalidates exact launch anchor: blind-actual-retained-launch-link
+live/nonterminated process cannot be retained: blind-actual-retained-launch-link
+Exact source compiled. Only synthetic boundary receipts/fields; no client, native process, market, DB, actual arm or pair proof.
+
+exact verifier/extractor/reducer source modules imported in isolated memory; metric protocol, roles, days and barrier signature agree; no installed host, DB or market
+
+exact actor census v2 metric receipt field set, per-role receipt key and every noninfra reason agree; verifier extraction errors reject rather than invent infrastructure receipt
