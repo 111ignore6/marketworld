@@ -1,0 +1,31 @@
+"""Trusted private operator runner and one independently frozen entrant."""
+import sys,os,json,subprocess,pathlib,hashlib
+from blind_plan import load_private,sha
+P=pathlib.Path(__file__).resolve().parent
+root=pathlib.Path(sys.argv[1]).resolve()
+os.umask(0o077)
+public=json.loads((root/'public-commitment.json').read_text());expected=public['commitment_sha256']
+private=root/'private-commitment'/'manifest.json'
+assert expected==sys.argv[2]
+load_private(private,expected)
+assert sha(P/'entrant-a.py')=='509187297044f0880b93053c7091e006319da8efc16d1e17ec1e86d8ebf6ca0e'
+def isolated(script,url,token,extra={}):
+ args=['bwrap','--die-with-parent','--unshare-user','--unshare-pid','--unshare-ipc','--unshare-uts','--cap-drop','ALL','--ro-bind','/usr','/usr','--ro-bind','/opt','/opt','--ro-bind','/lib','/lib','--ro-bind','/lib64','/lib64','--ro-bind','/etc/ld.so.cache','/etc/ld.so.cache','--proc','/proc','--dev','/dev','--tmpfs','/tmp','--dir','/workspace','--chdir','/tmp','--clearenv','--ro-bind',str(P/script),'/client.py','--setenv','MW_PRODUCT_URL',url,'--setenv','MW_PRODUCT_ENTRANT_TOKEN',token]
+ for k,v in extra.items():args+=['--setenv',k,v]
+ return args+[str(pathlib.Path(sys.executable).resolve()),'-I','-B','/client.py']
+with (root/'host.stderr').open('x') as herr,(root/'probe.json').open('x') as probe,(root/'client.jsonl').open('x') as trace,(root/'client.stderr').open('x') as cerr:
+ host=subprocess.Popen([sys.executable,'-B',str(P/'blind_host.py'),str(private),expected,str(root/'private-market')],stdout=subprocess.PIPE,stderr=herr,text=True,env={**os.environ,'PYTHONPATH':'/tmp/pr56-audit/runtime/packages'})
+ child=None
+ try:
+  first=json.loads(host.stdout.readline());assert first['plan_commitment']==expected
+  url=first['url'];token=first['entrant_token']
+  subprocess.run(isolated('probe.py',url,token,{'MW_SYNTHETIC_PROBE_PATH':str(private.parent/'synthetic-operator-sentinel.txt')}),stdout=probe,stderr=cerr,check=True,timeout=90)
+  child=subprocess.Popen(isolated('entrant-a.py',url,token),stdout=trace,stderr=cerr)
+  assert child.wait(timeout=1000)==0
+  assert host.wait(timeout=180)==0
+  result=json.loads((root/'private-market/public-result.json').read_text())
+  assert result['complete_logical_session'] and result['terminal_ack'] and result['independent_market_replay'] and result['plan_commitment']==expected and not result['ranking_eligible']
+ finally:
+  for p in (child,host):
+   if p is not None and p.poll() is None:p.terminate();p.wait(timeout=15)
+print('FULL_HOST_AND_ENTRANT_COMPLETE',expected)

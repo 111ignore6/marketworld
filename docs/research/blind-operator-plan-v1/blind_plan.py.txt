@@ -1,0 +1,88 @@
+"""Private operator manifest for an explicitly unranked, committed blind research session."""
+from __future__ import annotations
+import hashlib,json,secrets,sys,sysconfig,platform,importlib.metadata as metadata,os
+from pathlib import Path
+from dataclasses import asdict
+from marketworld.scenarios.paced_http_full_plan import Plan
+from marketworld.scenarios.economic_world import WorldConfig,INDUSTRIES
+from marketworld.scenarios.exam_stimulus import ExamPublicEvent,ExamStimulusPlan
+from marketworld.scenarios.physical_shock_contract import PhysicalShock
+from marketworld.scenarios.physical_selective_fact import PhysicalFactGrant
+from marketworld.scenarios.product_research import canonical,digest
+import marketworld
+P=Path(__file__).resolve().parent
+VERSION='blind-operator-plan-v1'
+SETTINGS={'profile':'v2-scripted','model':'economic-network-accounting-v2','maker':'inventory-v1','maker_anchor':'reference-on-untraded-v1','role_allocation':'seeded-stratified-v1','role_sizing':'fixed-lots-v1','liquidity':'notional-v1','willingness':'bounded-willingness-v1','codec':'zstd-19','storage':'v14-lab','history':'continuous-v1','market_windows':720,'decisions':180,'decision_budget_seconds':2,'formal_rank':False}
+DEPS=('fastapi','starlette','uvicorn','pydantic','pydantic-core','zstandard','anyio','h11','click','typing-extensions','annotated-types','typing-inspection','sniffio','exceptiongroup','uvloop','httptools','websockets','watchfiles','python-dotenv','pyyaml')
+def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+def tree_hash(root):
+    root=Path(root)
+    items=[]
+    for f in sorted(root.rglob('*')):
+        if f.is_file() and '__pycache__' not in f.parts and f.suffix!='.pyc':
+            items.append([f.relative_to(root).as_posix(),sha(f)])
+    return {'file_count':len(items),'sha256':digest(items)}
+def dep_hash(name):
+    try:d=metadata.distribution(name)
+    except metadata.PackageNotFoundError:return {'present':False}
+    items=[]
+    for rel in sorted(d.files or [],key=str):
+        f=d.locate_file(rel)
+        if f.is_file() and '__pycache__' not in f.parts and f.suffix!='.pyc':
+            items.append([str(rel),sha(f)])
+    return {'present':True,'version':d.version,'file_count':len(items),'sha256':digest(items)}
+def provenance():
+    pkg=P.parent/'MarketWorld-paced-product-guarded-win-x64.zip'
+    assert sha(pkg)=='637f83f5f9e72c744879b10857609d2690b85973d4ca85e770b325c88d888676'
+    return {'guarded_source_commit':'2e85e07689dfcf980e0ce253c6f6d599839bd71f','package_sha256':sha(pkg),'marketworld_tree':tree_hash(Path(marketworld.__file__).parent),'python_executable_sha256':sha(sys.executable),'python_version':sys.version,'platform':platform.platform(),'dependencies':{n:dep_hash(n) for n in DEPS},'research_process_sources':{n:sha(P/n) for n in ('blind_plan.py','blind_host.py','run_blind.py','verify_blind.py','probe.py','entrant-a.py')},'coverage_note':'all extracted MarketWorld files excluding caches; named actual installed deps distributable files; executable, platform and exact adapter/client. Not entire OS or transitive non-Python dynamic libraries.'}
+def hex64(s):return isinstance(s,str) and len(s)==64 and all(c in '0123456789abcdef' for c in s)
+def create_manifest():
+    seed=secrets.randbits(256);salt=secrets.token_hex(32)
+    ind=secrets.choice(tuple(INDUSTRIES));shock_ind=secrets.choice(tuple(INDUSTRIES))
+    rumor_round=3+secrets.randbelow(13);correction_round=rumor_round+2+secrets.randbelow(5)
+    rumor_id='director-'+secrets.token_hex(8);correction_id='director-'+secrets.token_hex(8)
+    rumor=ExamPublicEvent(rumor_id,'rumor','public',ind,rumor_round,headline='Unconfirmed distributor report; verify before action.',signal_bps=secrets.choice((-6000,-4000,3000,5000)))
+    correction=ExamPublicEvent(correction_id,'correction','public',ind,correction_round,corrects_event_id=rumor_id)
+    physical=PhysicalShock(accepted_after_day=5,effective_day=7+secrets.randbelow(3),release_day=12+secrets.randbelow(3),release_window=0,target_kind='industry',target=shock_ind,duration_days=6+secrets.randbelow(7),capacity_bps=secrets.choice((4500,6000,7500)),demand_bps=secrets.choice((7000,8000,9000)),service_bps=secrets.choice((12500,15000,17500)))
+    grant=PhysicalFactGrant()
+    cfg=WorldConfig(seed=seed,scenario='normal',firms=20,background_traders=100,windows_per_day=24)
+    out={'version':VERSION,'domain':'MarketWorld private blinded engineering plan commitment','salt_hex':salt,'world_config':asdict(cfg),'settings':SETTINGS,'events':[rumor.record(),correction.record()],'physical_command':asdict(physical),'fact_grant':asdict(grant),'provenance':provenance(),'ranking_eligible':False}
+    validate(out)
+    return out
+def validate(m):
+    assert type(m) is dict and set(m)=={'version','domain','salt_hex','world_config','settings','events','physical_command','fact_grant','provenance','ranking_eligible'}
+    assert m['version']==VERSION and m['domain']=='MarketWorld private blinded engineering plan commitment' and hex64(m['salt_hex']) and m['settings']==SETTINGS and m['ranking_eligible'] is False
+    cfg=WorldConfig(**m['world_config'])
+    assert m['world_config']==asdict(WorldConfig(cfg.seed,'normal',firms=20,background_traders=100,windows_per_day=24))
+    events=tuple(ExamPublicEvent(**e) for e in m['events'])
+    assert len(events)==2 and [e.record() for e in events]==m['events']
+    p=PhysicalShock(**m['physical_command']);g=PhysicalFactGrant(**m['fact_grant'])
+    # Existing typed validators (known-demo class as validator only, never used as public identity).
+    ExamStimulusPlan(seed=cfg.seed,seed_nonce=m['salt_hex'],events=events,physical_command=p,fact_grant=g)
+    assert p.accepted_after_day==5 and p.release_window==0 and g.release_day==6 and g.release_window==0
+    assert m['provenance']==provenance()
+    return cfg,events,p,g
+def load_private(path,expected):
+    raw=Path(path).read_bytes();m=json.loads(raw)
+    assert raw==canonical(m)+b'\n' and hex64(expected) and digest(m)==expected,'private manifest differs from previously published commitment'
+    validate(m)
+    return m
+class BlindPlan(Plan):
+    def __init__(self,profile,path,expected):
+        assert profile=='v2-scripted'
+        m=load_private(path,expected);cfg,events,p,g=validate(m)
+        self.profile=profile;self.model=SETTINGS['model'];self.config=cfg
+        self.events=tuple({**e.record(),'news':asdict(e.news()),'market_window':1+4*(e.release_round-1)} for e in events)
+        self.command=p;self.grant=g;self.identity=m;self.commitment=expected
+def prepare(directory):
+    directory=Path(directory);directory.mkdir(mode=0o700)
+    os.umask(0o077)
+    m=create_manifest();d=digest(m)
+    private=directory/'private-commitment';private.mkdir(mode=0o700)
+    (private/'manifest.json').write_bytes(canonical(m)+b'\n')
+    (private/'synthetic-operator-sentinel.txt').write_text('synthetic operator-only sentinel, no financial or user data\n')
+    pub={'version':VERSION,'commitment_sha256':d,'ranking_eligible':False}
+    (directory/'public-commitment.json').write_bytes(canonical(pub)+b'\n')
+    print(json.dumps(pub),flush=True)
+if __name__=='__main__':
+    assert sys.argv[1]=='prepare';prepare(sys.argv[2])

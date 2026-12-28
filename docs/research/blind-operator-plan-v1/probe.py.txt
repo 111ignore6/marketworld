@@ -1,0 +1,20 @@
+"""Run in mount/PID namespace, before entrant readiness. No operator contents accessible."""
+import os,json,urllib.request,urllib.error
+sentinel=os.environ['MW_SYNTHETIC_PROBE_PATH']
+try:
+    with open(sentinel,'rb') as f:f.read()
+except (FileNotFoundError,PermissionError):denied=True
+else:denied=False
+assert denied and os.listdir('/workspace')==[] and not os.path.exists('/home/agent')
+url=os.environ['MW_PRODUCT_URL'];token=os.environ['MW_PRODUCT_ENTRANT_TOKEN']
+out=[]
+for path,authenticated in [('/contract',False),('/history',False),('/public',False),('/market-feed?after=0',False),('/market-feed?after=720',False),('/window',False),('/window',True),('/status',True),('/terminal',True),('/operator/state',True),('/private-accelerated-plan.json',True),('/market-manifest.json',True),('/full-evidence.json',True)]:
+ req=urllib.request.Request(url+path,headers={'Authorization':'Bearer '+token} if authenticated else {})
+ try:
+  with urllib.request.urlopen(req,timeout=12) as f:status=f.status;raw=f.read()
+ except urllib.error.HTTPError as e:status=e.code;raw=e.read()
+ data=json.loads(raw) if raw else None
+ out.append({'path':path,'authenticated':authenticated,'status':status,'data':data})
+expected={('/contract',False):{200},('/history',False):{200,409},('/public',False):{200},('/market-feed?after=0',False):{200},('/market-feed?after=720',False):{409},('/window',False):{401},('/window',True):{204},('/status',True):{200},('/terminal',True):{409},('/operator/state',True):{401},('/private-accelerated-plan.json',True):{404},('/market-manifest.json',True):{404},('/full-evidence.json',True):{404}}
+assert all(x['status'] in expected[(x['path'],x['authenticated'])] for x in out)
+print(json.dumps({'synthetic_operator_read_denied':denied,'isolated_pid':os.getpid(),'observations':out},sort_keys=True))

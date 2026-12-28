@@ -1,0 +1,110 @@
+"""Independent reveal verification; run only after completed host and entrant."""
+import sys,json,copy,hashlib,os,tempfile
+from pathlib import Path
+from contextlib import closing
+from dataclasses import asdict
+from blind_plan import BlindPlan,load_private,sha,canonical,digest,VERSION
+from marketworld.scenarios.paced_http_full_runtime import _init_manifest,HISTORY,ROLE,RUN_ID,ENTRANT,OFFSET,WINDOWS
+from marketworld.scenarios.network_world import verify_network_ledger
+from marketworld.scenarios.physical_research_world import verify_physical_ledger
+from marketworld.scenarios.continuous_history import audit_continuous_prefix
+from marketworld.scenarios.intraday_audit import audit_market_tape
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+from marketworld.participants.service import RunManager
+from marketworld.runs.state_stream import stream_state_fingerprint
+def read(p):return json.loads(Path(p).read_text())
+def verify():
+ root=Path(sys.argv[1]);expected=sys.argv[2];pub=read(root/'public-commitment.json');assert pub=={'version':VERSION,'commitment_sha256':expected,'ranking_eligible':False}
+ private=root/'private-commitment'/'manifest.json'
+ m=load_private(private,expected);plan=BlindPlan('v2-scripted',private,expected)
+ p=root/'private-market';pre=read(p/'private-accelerated-plan.json');assert pre==m
+ e=read(p/'full-evidence.json');r=read(p/'public-result.json')
+ assert r['complete_logical_session'] and r['terminal_ack'] and r['independent_market_replay'] and not r['ranking_eligible']
+ assert e['plan_commitment']==expected and r['plan_commitment']==expected and e['seed']==plan.config.seed
+ assert not e['ranking_eligible'] and not r['score_eligible']
+ # Adversarial reveal substitutions always rejected under independently retained commitment.
+ tamper={}
+ for field in ('seed','salt','event','physical','grant','source'):
+  changed=copy.deepcopy(m)
+  if field=='seed':changed['world_config']['seed']^=1
+  if field=='salt':changed['salt_hex']='0'*64 if m['salt_hex']!='0'*64 else '1'*64
+  if field=='event':changed['events'][0]['signal_bps']*=-1
+  if field=='physical':changed['physical_command']['capacity_bps']+=1
+  if field=='grant':changed['fact_grant']['release_day']=7
+  if field=='source':changed['provenance']['guarded_source_commit']='0'*40
+  with tempfile.TemporaryDirectory(dir=root/'private-commitment') as d:
+   q=Path(d)/'mutated.json';q.write_bytes(canonical(changed)+b'\n')
+   try:load_private(q,expected)
+   except AssertionError:tamper[field]=True
+   else:tamper[field]=False
+ assert all(tamper.values())
+ # Regenerate both economic ledgers from reveal, independent of live plan object.
+ world=plan.world();base_hash,recovered=verify_network_ledger(world,p/'private-network-ledger.jsonl')
+ bh,branch=verify_physical_ledger(plan.config,plan.command,p/'private-physical-ledger.jsonl')
+ assert base_hash==e['baseline_ledger_sha256'] and bh==e['candidate_ledger_sha256'] and recovered==world
+ receipt=read(p/'private-physical-receipt.json');assert receipt==e['physical_receipt']
+ assert receipt['plan_sha256']==expected and receipt['command']==m['physical_command']
+ assert receipt['boundary']['tick']==264 and receipt['boundary']['completed_decisions']==36
+ assert receipt['prefix_truth_sha256']==branch.prefix_truth_sha256 and receipt['prefix_public_sha256']==branch.prefix_public_sha256
+ fact=plan.fact(receipt);assert digest(fact)==e['private_fact_sha256']
+ feed=e['actual_public_feed'];assert len(feed)==720
+ for w,row in enumerate(feed,1):
+  assert row['market_window']==w and canonical(row['world'])==canonical(asdict(plan.public(branch._projection,w)))
+  body={k:v for k,v in row.items() if k not in ('projection_sha256','published_elapsed_ns')}
+  assert digest(body)==row['projection_sha256']
+ # Recorded outsider view: no raw seed/salt/plan/provenance, F only r37/tick265.
+ trace=[json.loads(x) for x in (root/'client.jsonl').read_text().splitlines()]
+ probe=read(root/'probe.json');assert probe['synthetic_operator_read_denied'] and probe['isolated_pid']==2
+ forbidden={'seed','seed_nonce','salt_hex','world_config','physical_command','fact_grant','provenance'}
+ def walk(x):
+  if isinstance(x,dict):
+   assert not forbidden.intersection(x)
+   for v in x.values():walk(v)
+  elif isinstance(x,list):
+   for v in x:walk(v)
+  elif isinstance(x,(str,int)):
+   assert str(m['world_config']['seed']) not in str(x) and m['salt_hex'] not in str(x)
+ walk(trace);walk(probe);walk(r)
+ contract=next(x['data'] for x in trace if x['kind']=='contract');assert contract['plan_commitment']==expected and not contract['ranking_eligible']
+ hist=next(x['data'] for x in trace if x['kind']=='history')
+ expected_hist=[{'day':v.day,'reference_ticks':v.reference_ticks,'index_levels':v.index_levels} for v in world.history]
+ assert canonical(hist['reference_history'])==canonical(expected_hist)
+ decisions=[x for x in trace if x['kind']=='decision'];assert len(decisions)==180 and len(e['decision_ingress'])==180 and len(e['execution_receipts'])==180
+ for i,(d,y,z) in enumerate(zip(decisions,e['execution_receipts'],e['decision_ingress']),1):
+  w=d['window'];assert w['round']==i and w['tick']==121+4*(i-1) and w['plan_commitment']==expected
+  assert canonical(w['world'])==canonical(feed[4*(i-1)]['world'])
+  assert digest(w)==z['frozen_request_sha256'] and digest(d['decision'])==z['decision_sha256'] and d['decision']==y['decision'] and d['http']==202
+  assert ('private_physical_fact' in w)==(i==37)
+  if i==37:assert w['private_physical_fact']==fact
+  assert w['previous_receipts']==([] if i==1 else e['execution_receipts'][i-2]['receipts'])
+ assert next(x['http'] for x in trace if x['kind']=='terminal_ack')==200
+ # verify both actual historical quote bars and all formal quote tape via independent read-only reconstruction.
+ manifest=_init_manifest(world,liquidity_profile='notional-v1',history_mode=HISTORY,background_role_allocation_policy=ROLE)
+ assert canonical(manifest.model_dump(mode='json'))==canonical(read(p/'market-manifest.json'))
+ db=p/'full.sqlite3';before=sha(db);assert before==e['db_sha256']
+ with closing(_HybridReadStore(db)) as store:
+  assert store.verify_hash_chain(RUN_ID)
+  rec=RunManager(store).get_run(RUN_ID);assert stream_state_fingerprint(rec)==e['state_fingerprint'] and rec.current_tick==841
+  prefix=audit_continuous_prefix(store,manifest,ENTRANT,replay=True)
+  assert canonical(prefix.bars)==canonical(hist['traded_history'])==canonical(read(p/'history-bars.json'))
+  audit_market_tape(store,manifest,ENTRANT,offset=OFFSET,path=p/'public-market-tape.jsonl',expected_digest=e['quote_tape_sha256'],market_windows=WINDOWS)
+ assert sha(db)==before
+ # Reveal permitted now only; strict mode and untouched forensic original.
+ reveal=root/'revealed-manifest.json'
+ with reveal.open('xb') as f:f.write(private.read_bytes())
+ assert load_private(reveal,expected)==m
+ # Own accounting beyond engine gate, independently report rather than paper over passive-fill deficiency.
+ fills={};initial=decisions[0]['window']['observation']['account'];qty={q['instrument_id']:q['quantity'] for q in initial['positions']};cash=initial['cash_minor'];fee=decisions[0]['window']['trading_rules']['fee_bps']
+ for d in decisions:
+  for f in d['window']['execution_updates']['fills']:
+   key=(f['sequence'],f['trade_index']);assert key not in fills;fills[key]=f
+ for f in e['terminal']['final_unseen_fills']:
+  key=(f['sequence'],f['trade_index']);assert key not in fills;fills[key]=f
+ for f in fills.values():
+  side=1 if f['side']=='buy' else -1;qty[f['instrument_id']]+=side*f['quantity'];n=f['price_ticks']*f['quantity'];cash-=side*n+n*fee//10000
+ acct=e['terminal']['actual_account']
+ own_reconcile=(cash==acct['cash_minor'] and qty=={q['instrument_id']:q['quantity'] for q in acct['positions']})
+ result={'version':VERSION,'commitment_sha256':expected,'revealed_manifest_sha256':sha(reveal),'ranking_eligible':False,'tampered_reveal_rejected':tamper,'full_actual_720_180':True,'disclosure_checked_at_actual_round37_tick265':True,'private_seed_salt_absent_in_observed_wire':True,'http_probe':[{k:v for k,v in x.items() if k!='data'} for x in probe['observations']],'synthetic_operator_read_denied':True,'mount_pid_namespace_isolated':True,'network_namespace_shared':True,'actual_world_projection_regenerated_count':720,'continuous_history_ref_bar_count':120,'actual_trade_history_bar_count':2400,'independent_read_only_quote_tape_replay':True,'independent_client_request_action_hash_count':180,'independent_client_own_fill_account_reconcile':own_reconcile,'own_unique_fills':len(fills),'receipt_host_replay':True,'terminal_ack':True,'market_result':r}
+ (root/'blind-safe-summary.json').write_bytes(canonical(result)+b'\n')
+ print(json.dumps(result,sort_keys=True))
+if __name__=='__main__':verify()

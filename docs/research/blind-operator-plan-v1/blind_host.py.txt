@@ -1,0 +1,11 @@
+"""Exact guarded runtime with isolated opt-in committed blind operator Plan."""
+import sys,os
+from pathlib import Path
+from blind_plan import BlindPlan,load_private
+from marketworld.scenarios import paced_http_full_runtime as r
+os.umask(0o077)
+private,expected,out=sys.argv[1:]
+m=load_private(private,expected)
+r.Plan=lambda profile,path:BlindPlan(profile,path,expected)
+r.SEED=m['world_config']['seed']
+r.run_session(Path(out),'v2-scripted',Path(private),expected)
