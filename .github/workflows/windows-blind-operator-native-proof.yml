@@ -1,0 +1,41 @@
+name: Blind operator exact source native short qualification
+on:
+  push:
+    branches: [experiment/blind-operator-workflow-v1-native-proof]
+permissions:
+  contents: read
+jobs:
+  short:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: a3a798a6e93e80b353c571a52ade60783bb87320
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact committed source and install
+        shell: pwsh
+        run: |
+          $expected = @{
+            'src/marketworld/scenarios/blind_operator.py' = 'f30029e49fadba82b33e0f7dc9a5082c333e778f70450bb7eae7e5bc734a46c6'
+            'src/marketworld/scenarios/blind_operator_plan.py' = 'a28452ee4c1918ecfaf67e9b20d713341a0fdec95bab3ccf027c7182a6300089'
+            'src/marketworld/scenarios/blind_operator_verify.py' = '49d46fa5dcbc105a2570a29ab96086d7968cd64e2f270e0a2f70ecfe6240780d'
+            'tools/blind_operator/short_gate.py' = '5604dab22a4c51a5186035456063132741b8e7aec181a9a60571a4b6a1b17daf'
+          }
+          foreach ($path in $expected.Keys) {
+            if ((Get-FileHash -Algorithm SHA256 $path).Hash.ToLower() -ne $expected[$path]) { throw "source hash mismatch: $path" }
+          }
+          python -m pip install .
+      - name: Partial actual CLI gate (not full season or ACL certification)
+        shell: pwsh
+        run: python -B -X utf8 tools/blind_operator/short_gate.py "$env:RUNNER_TEMP\mw-blind-operator-short"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blind-operator-native-short-safe-only
+          path: ${{ runner.temp }}/mw-blind-operator-short/safe-result.json
+          if-no-files-found: warn
