@@ -28,14 +28,32 @@ V1 = "economic-world-v1"
 V2 = "economic-network-accounting-v2"
 LADDER_SHAPE = "maker-ladder-v1"
 LADDER_SOURCE_SHA = "e1c12884b27299807e668ad33f649d1cda3d7de1000b3da960131658ee6235b7"
+ROLE_SIZING = "role-notional-sizing-v1"
+ROLE_SIZING_SOURCE_SHA = "439c79e4b82cacbdb5ae82f3a68fa3dd5a880fba073c916bcc54d3a3ec1d4782"
 
 
 class Plan:
-    def __init__(self, profile: str, path: Path, *, market_shape: str | None = None) -> None:
+    def __init__(
+        self,
+        profile: str,
+        path: Path,
+        *,
+        market_shape: str | None = None,
+        role_sizing: str | None = None,
+    ) -> None:
         if profile not in ("v1", "v2-scripted"):
             raise ValueError("invalid explicit profile")
         if market_shape is not None and (market_shape != LADDER_SHAPE or profile != "v2-scripted"):
             raise ValueError("only explicit maker-ladder-v1 on v2-scripted research is supported")
+        if role_sizing is not None and (
+            role_sizing != ROLE_SIZING or profile != "v2-scripted" or market_shape is not None
+        ):
+            raise ValueError("role-notional-sizing-v1 requires v2-scripted without maker-ladder-v1")
+        self.role_sizing = role_sizing
+        if role_sizing is not None:
+            source = Path(__file__).resolve().parent / "background_market_role_sizing_research.py"
+            if sha256(source.read_bytes()).hexdigest() != ROLE_SIZING_SOURCE_SHA:
+                raise ValueError("frozen role sizing candidate source differs")
         self.market_shape = market_shape
         if market_shape is not None:
             source = Path(__file__).resolve().parent / "background_market_ladder_research.py"
@@ -96,6 +114,25 @@ class Plan:
                 "formal_activation_logical_tick": 121,
                 "candidate_source_sha256": LADDER_SOURCE_SHA,
                 "anchor_policy": "reference-on-untraded-v1",
+                "ranking_eligible": False,
+            }
+        if role_sizing is not None:
+            from marketworld.scenarios.background_market_role_sizing_research import (
+                ROLE_INTENSITY_BPS,
+            )
+
+            self.identity["role_sizing"] = {
+                "version": ROLE_SIZING,
+                "history_role_sizing": "fixed-lots-v1",
+                "formal_role_sizing": ROLE_SIZING,
+                "formal_maker_policy": "inventory-v1",
+                "formal_activation_logical_tick": 121,
+                "candidate_source_sha256": ROLE_SIZING_SOURCE_SHA,
+                "role_intensity_bps": dict(ROLE_INTENSITY_BPS),
+                "risk_budget": (
+                    "min(initial_cash_minor,initial_quantity*public_mark)"
+                    "*actor_intensity_bps//10000"
+                ),
                 "ranking_eligible": False,
             }
         self.commitment = digest(self.identity)
