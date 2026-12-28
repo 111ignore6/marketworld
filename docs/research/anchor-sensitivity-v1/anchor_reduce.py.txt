@@ -1,0 +1,43 @@
+"""Reduce public quote traces and sealed diagnostic reports without exporting private data."""
+from pathlib import Path
+import json,statistics as s,math,hashlib
+def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def reduce(folder):
+ result=[]
+ for p in sorted(folder.glob('*public.jsonl')):
+  rows=[json.loads(l) for l in p.open()]
+  assert [r['round'] for r in rows] == list(range(1,181))
+  reportpath=Path(str(p).replace('-public.jsonl','-safe-summary.json'))
+  d=json.loads(reportpath.read_text());r=d['report'];m=r['research_metrics'];l=r['research_terminal_liquidation']
+  assert r['recovery_verified'] and r['research_only'] and not r['ranking_eligible']
+  vals=[];mid_changes=[];ref_changes=[];stale=0;no_print=0;prev={}
+  for row in rows:
+   refs=dict(row['ref']);assert len(refs)==len(row['quotes'])==20
+   for q in row['quotes']:
+    sym=q['instrument_id'];ref=refs[sym];b=q['best_bid'];a=q['best_ask'];last=q['last_price_ticks']
+    if q['last_trade_tick'] is None:no_print+=1
+    if sym in prev and q['cumulative_volume']==prev[sym]['vol']:stale+=1
+    if b and a:
+     mid=(a[0]+b[0])/2
+     vals.append((abs(mid/ref-1)*1e4,(a[0]-b[0])/mid*1e4,min(b[0]*b[1],a[0]*a[1]),abs(last/ref-1)*1e4 if last and q['last_trade_tick'] is not None else None))
+     if sym in prev and prev[sym].get('mid'):
+      mid_changes.append(math.log(mid/prev[sym]['mid'])*1e4);ref_changes.append(math.log(ref/prev[sym]['ref'])*1e4)
+    else:mid=None
+    prev[sym]={'vol':q['cumulative_volume'],'mid':mid,'ref':ref}
+  # Counterfactual quote-only diagnostic, not a traded outcome: known-time discount then future bid, rank by present signal only.
+  opportunities={}
+  for horizon in (1,6):
+   obs=[]
+   for cur,nxt in zip(rows,rows[horizon:]):
+    ref=dict(cur['ref']);future={x['instrument_id']:x for x in nxt['quotes']}
+    for q in cur['quotes']:
+     sym=q['instrument_id'];a=q['best_ask'];b=future[sym]['best_bid']
+     if a and b:obs.append(((ref[sym]/a[0]-1)*1e4,cur['round'],sym,(b[0]*(1-0.0005)/(a[0]*(1+0.0005))-1)*1e4))
+   obs.sort(key=lambda i:(-i[0],i[1],i[2]));top=obs[:len(obs)//10]
+   opportunities[str(horizon)]={'all_mean_bps':s.mean(x[3] for x in obs),'top_decile_mean_bps':s.mean(x[3] for x in top),'top_profitable_fraction':sum(x[3]>0 for x in top)/len(top),'top_n':len(top)}
+  result.append(dict(arm=d['arm'],scene=d['scene'],plan=d['plan'],source_sha=d['background_source_sha'],quote_sha=digest(p),report_sha=digest(reportpath),public_projection_sha=r['public_projection_sha256'],state_fingerprint=r['state_fingerprint'],two_sided=len(vals),no_new_trade=stale,no_print=no_print,mean_abs_gap_bps=s.mean(x[0] for x in vals),mean_spread_bps=s.mean(x[1] for x in vals),median_min_top_notional_minor=s.median(x[2] for x in vals),quote_change_sd_bps=s.stdev(mid_changes),ref_change_sd_bps=s.stdev(ref_changes),quote_ref_change_corr=s.correlation(mid_changes,ref_changes),mean_print_gap_bps=s.mean(x[3] for x in vals if x[3] is not None),mark_return=m['total_return'],liq_return=l['full_liquidation_return'],mdd=m['maximum_drawdown'],fully_executable=l['fully_executable'],background_fills=r['background_fills_on_actions'],entrant_fills=r['entrant_fills_on_actions'],db=r['database_bytes'],wall=r['wall_seconds'],recovery=True,quote_only_opportunities=opportunities))
+ return result
+if __name__=='__main__':
+ import sys
+ allrows=[r for folder in map(Path,sys.argv[1:]) for r in reduce(folder)]
+ print(json.dumps(allrows,indent=2,allow_nan=False))

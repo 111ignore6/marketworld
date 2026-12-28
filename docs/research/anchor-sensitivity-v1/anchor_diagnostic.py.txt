@@ -1,0 +1,22 @@
+"""Predeclared independent source-only diagnostic, no formal rankings."""
+import hashlib,json,sys,subprocess,os
+from pathlib import Path
+ROOT=Path(__file__).resolve().parent
+BASE=ROOT/'src/marketworld/scenarios/background_market.py'
+OLD='midpoint = (3 * reference + maker_last) // 4 + shading'
+NEW='midpoint = (reference + 3 * maker_last) // 4 + shading'
+# fixed known public seed and matched variants; no selection by result
+PLAN={'source':'f516b1805401a6e2ae4f43676f887b4afdbdd415','profile':'stochastic-v2','seed':42,'scenarios':['normal','supply_crisis'],'arms':['original75','low25'],'strategy':'buy-hold','policy_seed':42,'ranking':False}
+def main():
+    arm,scene,out=sys.argv[1:]; assert arm in PLAN['arms'] and scene in PLAN['scenarios']
+    out=Path(out).resolve()
+    assert not out.exists()
+    from marketworld.scenarios.research_edition_contract import resolve_profile
+    from marketworld.scenarios.run_unified_research import run_unified_research
+    current=BASE.read_text()
+    assert (OLD in current) == (arm=='original75') and (NEW in current)==(arm=='low25')
+    plan=resolve_profile(PLAN['profile'],seed=42,scenario=scene)
+    quote=out.parent/(out.name+'-public.jsonl')
+    report=run_unified_research(plan,out,[sys.executable,'-I','-S','-B',str(ROOT/'anchor_observer.py'),str(quote)])
+    (out.parent/(out.name+'-safe-summary.json')).write_text(json.dumps(dict(plan=PLAN,arm=arm,scene=scene,background_source_sha=hashlib.sha256(BASE.read_bytes()).hexdigest(),report=report),allow_nan=False))
+if __name__=='__main__': main()

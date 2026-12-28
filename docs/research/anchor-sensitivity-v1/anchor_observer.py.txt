@@ -1,0 +1,12 @@
+"""Independent fixed buy-hold strategy, retain only public quote/reference evidence."""
+import importlib.util,json,sys
+from pathlib import Path
+p=Path(__file__).resolve().parent/'examples/entrants/economic_baseline.py'
+s=importlib.util.spec_from_file_location('baseline',p); m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+policy=m.Baseline('buy-hold',42)
+with open(sys.argv[1],'x',encoding='utf8') as f:
+    for line in sys.stdin:
+        req=json.loads(line); world=req['world']
+        quotes=[{k:i[k] for k in ('instrument_id','best_bid','best_ask','last_price_ticks','last_trade_tick','cumulative_volume','trading_halted')} for i in req['observation']['instruments']]
+        f.write(json.dumps({'round':req['round'],'ref':world['reference_ticks'],'quotes':quotes},separators=(',',':'))+'\n');f.flush()
+        print(json.dumps(policy.decide(req),separators=(',',':')),flush=True)

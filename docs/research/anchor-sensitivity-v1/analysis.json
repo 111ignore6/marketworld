@@ -1,0 +1,466 @@
+[
+  {
+    "arm": "low25",
+    "scene": "normal",
+    "plan": {
+      "source": "f516b1805401a6e2ae4f43676f887b4afdbdd415",
+      "profile": "stochastic-v2",
+      "seed": 42,
+      "scenarios": [
+        "normal",
+        "supply_crisis"
+      ],
+      "arms": [
+        "original75",
+        "low25"
+      ],
+      "strategy": "buy-hold",
+      "policy_seed": 42,
+      "ranking": false
+    },
+    "source_sha": "90e97732905d7ced8ee18f0238f5c37e5f884f58a90e1cdb6b980cc4d2e2d40c",
+    "quote_sha": "1365644d0eaded3e9cf9c08cfe06e18acda2941bb0dd3fefab592d4e474302db",
+    "report_sha": "1852139e4fc289be6d5175e84707b1e049f22ee6c477197d4f1b426eef7c83ab",
+    "public_projection_sha": "12f9f6918bd6ec8a9c3fa80de3c17c7fa498e64cc9a022f6e78147f1b3c05d18",
+    "state_fingerprint": "004496469e1b472638d254db92b9ab92b1da62410491e9ce328737730c1778eb",
+    "two_sided": 3600,
+    "no_new_trade": 0,
+    "no_print": 0,
+    "mean_abs_gap_bps": 14.15666742406776,
+    "mean_spread_bps": 14.742016384628377,
+    "median_min_top_notional_minor": 15768794.0,
+    "quote_change_sd_bps": 6.349168770160522,
+    "ref_change_sd_bps": 3.2057850933973984,
+    "quote_ref_change_corr": 0.09075309387161552,
+    "mean_print_gap_bps": 17.794650299475748,
+    "mark_return": 0.018082879999999912,
+    "liq_return": 0.0166263,
+    "mdd": 0.00040495256672613237,
+    "fully_executable": true,
+    "background_fills": 7766,
+    "entrant_fills": 23,
+    "db": 3661824,
+    "wall": 38.084145244999945,
+    "recovery": true,
+    "quote_only_opportunities": {
+      "1": {
+        "all_mean_bps": -23.54008453611238,
+        "top_decile_mean_bps": -18.629022202287562,
+        "top_profitable_fraction": 0.002793296089385475,
+        "top_n": 358
+      },
+      "6": {
+        "all_mean_bps": -18.00300153488632,
+        "top_decile_mean_bps": -2.6599511784841527,
+        "top_profitable_fraction": 0.382183908045977,
+        "top_n": 348
+      }
+    }
+  },
+  {
+    "arm": "low25",
+    "scene": "supply_crisis",
+    "plan": {
+      "source": "f516b1805401a6e2ae4f43676f887b4afdbdd415",
+      "profile": "stochastic-v2",
+      "seed": 42,
+      "scenarios": [
+        "normal",
+        "supply_crisis"
+      ],
+      "arms": [
+        "original75",
+        "low25"
+      ],
+      "strategy": "buy-hold",
+      "policy_seed": 42,
+      "ranking": false
+    },
+    "source_sha": "90e97732905d7ced8ee18f0238f5c37e5f884f58a90e1cdb6b980cc4d2e2d40c",
+    "quote_sha": "b1d6902ff523033578fbda24da68ff6f4a586dbeae2d555d841107e10dd0733e",
+    "report_sha": "48f5246849360cf5ad13707e13eed896f3212b61911a987828bc3607419e2c8d",
+    "public_projection_sha": "9389be5e32961d4ee033100e2ddb3e77ab10c3ab39b377c6ca7470a5bf7cd068",
+    "state_fingerprint": "62b3fd573da61983859151f89ef60853b0c18dbad78847991858ba9ee34a5411",
+    "two_sided": 3600,
+    "no_new_trade": 0,
+    "no_print": 0,
+    "mean_abs_gap_bps": 24.650872419822893,
+    "mean_spread_bps": 14.662264995214986,
+    "median_min_top_notional_minor": 15759928.5,
+    "quote_change_sd_bps": 8.268833688928261,
+    "ref_change_sd_bps": 5.989218896659117,
+    "quote_ref_change_corr": 0.2136228832690751,
+    "mean_print_gap_bps": 27.18928557535737,
+    "mark_return": 0.004058880000000098,
+    "liq_return": 0.00275996,
+    "mdd": 0.00631543857792802,
+    "fully_executable": true,
+    "background_fills": 7975,
+    "entrant_fills": 23,
+    "db": 3682304,
+    "wall": 38.425956412999994,
+    "recovery": true,
+    "quote_only_opportunities": {
+      "1": {
+        "all_mean_bps": -24.32192640937994,
+        "top_decile_mean_bps": -27.382120663237245,
+        "top_profitable_fraction": 0.002793296089385475,
+        "top_n": 358
+      },
+      "6": {
+        "all_mean_bps": -23.21972718344354,
+        "top_decile_mean_bps": -25.113410089700324,
+        "top_profitable_fraction": 0.3132183908045977,
+        "top_n": 348
+      }
+    }
+  },
+  {
+    "arm": "original75",
+    "scene": "normal",
+    "plan": {
+      "source": "f516b1805401a6e2ae4f43676f887b4afdbdd415",
+      "profile": "stochastic-v2",
+      "seed": 42,
+      "scenarios": [
+        "normal",
+        "supply_crisis"
+      ],
+      "arms": [
+        "original75",
+        "low25"
+      ],
+      "strategy": "buy-hold",
+      "policy_seed": 42,
+      "ranking": false
+    },
+    "source_sha": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+    "quote_sha": "186ca71e7cb33497e17aa8f41ea148ae34b36286ed1592934f1a6fd6c7c83200",
+    "report_sha": "641daa98f64ad862fa5f80edde75654bf0eb773624018f532cc3382283247864",
+    "public_projection_sha": "12f9f6918bd6ec8a9c3fa80de3c17c7fa498e64cc9a022f6e78147f1b3c05d18",
+    "state_fingerprint": "e5183902e9f212a28a1d19d121fccae77b4502b94bfdace162658c974398e055",
+    "two_sided": 3600,
+    "no_new_trade": 0,
+    "no_print": 0,
+    "mean_abs_gap_bps": 3.739798958221866,
+    "mean_spread_bps": 14.81941031429735,
+    "median_min_top_notional_minor": 15734398.5,
+    "quote_change_sd_bps": 4.651491872468558,
+    "ref_change_sd_bps": 3.2057850933973984,
+    "quote_ref_change_corr": 0.5015906582060679,
+    "mean_print_gap_bps": 9.569628297893889,
+    "mark_return": 0.016600919999999908,
+    "liq_return": 0.01512356,
+    "mdd": 0.00079193,
+    "fully_executable": true,
+    "background_fills": 6688,
+    "entrant_fills": 21,
+    "db": 3493888,
+    "wall": 36.3758484519999,
+    "recovery": true,
+    "quote_only_opportunities": {
+      "1": {
+        "all_mean_bps": -23.712795271000598,
+        "top_decile_mean_bps": -15.082783403733615,
+        "top_profitable_fraction": 0.01675977653631285,
+        "top_n": 358
+      },
+      "6": {
+        "all_mean_bps": -18.241389871180164,
+        "top_decile_mean_bps": -7.711580708611497,
+        "top_profitable_fraction": 0.16954022988505746,
+        "top_n": 348
+      }
+    }
+  },
+  {
+    "arm": "original75",
+    "scene": "supply_crisis",
+    "plan": {
+      "source": "f516b1805401a6e2ae4f43676f887b4afdbdd415",
+      "profile": "stochastic-v2",
+      "seed": 42,
+      "scenarios": [
+        "normal",
+        "supply_crisis"
+      ],
+      "arms": [
+        "original75",
+        "low25"
+      ],
+      "strategy": "buy-hold",
+      "policy_seed": 42,
+      "ranking": false
+    },
+    "source_sha": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+    "quote_sha": "36fff81c56c968d39c47fdd1f541e37808fb99d8998b57ff0f6cd4d707b381d1",
+    "report_sha": "3def644dbb715a1b0d4aacf54077e0dbf771064123ec58f0235563a75f9067e9",
+    "public_projection_sha": "9389be5e32961d4ee033100e2ddb3e77ab10c3ab39b377c6ca7470a5bf7cd068",
+    "state_fingerprint": "8390080e98306f787dbe56097c9507bd5c702de8ca753039bc4b98d173bbf1e1",
+    "two_sided": 3600,
+    "no_new_trade": 0,
+    "no_print": 0,
+    "mean_abs_gap_bps": 7.809733981549315,
+    "mean_spread_bps": 14.672827678806863,
+    "median_min_top_notional_minor": 15702517.0,
+    "quote_change_sd_bps": 7.045462599372473,
+    "ref_change_sd_bps": 5.989218896659117,
+    "quote_ref_change_corr": 0.6331931363177035,
+    "mean_print_gap_bps": 12.466671095905873,
+    "mark_return": 0.002726110000000004,
+    "liq_return": 0.00139806,
+    "mdd": 0.005723169819779491,
+    "fully_executable": true,
+    "background_fills": 6910,
+    "entrant_fills": 21,
+    "db": 3497984,
+    "wall": 36.72742301099993,
+    "recovery": true,
+    "quote_only_opportunities": {
+      "1": {
+        "all_mean_bps": -24.41909726311901,
+        "top_decile_mean_bps": -25.467947175672396,
+        "top_profitable_fraction": 0.008379888268156424,
+        "top_n": 358
+      },
+      "6": {
+        "all_mean_bps": -23.348798479848085,
+        "top_decile_mean_bps": -32.32343925494514,
+        "top_profitable_fraction": 0.10057471264367816,
+        "top_n": 348
+      }
+    }
+  },
+  {
+    "arm": "low25",
+    "scene": "normal",
+    "plan": {
+      "source": "f516b1805401a6e2ae4f43676f887b4afdbdd415",
+      "profile": "stochastic-v2",
+      "seed": 42,
+      "scenarios": [
+        "normal",
+        "supply_crisis"
+      ],
+      "arms": [
+        "original75",
+        "low25"
+      ],
+      "strategy": "momentum",
+      "policy_seed": 42,
+      "ranking": false
+    },
+    "source_sha": "90e97732905d7ced8ee18f0238f5c37e5f884f58a90e1cdb6b980cc4d2e2d40c",
+    "quote_sha": "36eca49cc6dd878f93f205401855c48aa5bf5b06e5481bc7c6b0b1988b7249b3",
+    "report_sha": "922935f40aff188ef2033723025e7ab22d66944ec2b4c1116f64aa828b26c4e5",
+    "public_projection_sha": "12f9f6918bd6ec8a9c3fa80de3c17c7fa498e64cc9a022f6e78147f1b3c05d18",
+    "state_fingerprint": "bc2d58712216235039c2f50c660a0316f13edc680b9aee4f18dffd909bce6dc1",
+    "two_sided": 3600,
+    "no_new_trade": 0,
+    "no_print": 0,
+    "mean_abs_gap_bps": 13.251833923458038,
+    "mean_spread_bps": 14.633428409627161,
+    "median_min_top_notional_minor": 15892416.0,
+    "quote_change_sd_bps": 6.331418453244399,
+    "ref_change_sd_bps": 3.2057850933973984,
+    "quote_ref_change_corr": 0.10232385220787854,
+    "mean_print_gap_bps": 16.735356170781614,
+    "mark_return": -0.004761339999999947,
+    "liq_return": -0.00559794,
+    "mdd": 0.008652058223970048,
+    "fully_executable": true,
+    "background_fills": 7712,
+    "entrant_fills": 360,
+    "db": 3747840,
+    "wall": 39.7517526019999,
+    "recovery": true,
+    "quote_only_opportunities": {
+      "1": {
+        "all_mean_bps": -23.43536762596888,
+        "top_decile_mean_bps": -18.48322334142498,
+        "top_profitable_fraction": 0.002793296089385475,
+        "top_n": 358
+      },
+      "6": {
+        "all_mean_bps": -17.88784897424119,
+        "top_decile_mean_bps": -4.202542352227897,
+        "top_profitable_fraction": 0.34195402298850575,
+        "top_n": 348
+      }
+    }
+  },
+  {
+    "arm": "low25",
+    "scene": "supply_crisis",
+    "plan": {
+      "source": "f516b1805401a6e2ae4f43676f887b4afdbdd415",
+      "profile": "stochastic-v2",
+      "seed": 42,
+      "scenarios": [
+        "normal",
+        "supply_crisis"
+      ],
+      "arms": [
+        "original75",
+        "low25"
+      ],
+      "strategy": "momentum",
+      "policy_seed": 42,
+      "ranking": false
+    },
+    "source_sha": "90e97732905d7ced8ee18f0238f5c37e5f884f58a90e1cdb6b980cc4d2e2d40c",
+    "quote_sha": "b72cda90d0c355ed4f84901b3d5e9cfa9fe40b1e2e0eed76b93fadb8a8e109a9",
+    "report_sha": "be56d0332dfa813e4465938d8e257072432894e947e547705ed1e89433f4b5f0",
+    "public_projection_sha": "9389be5e32961d4ee033100e2ddb3e77ab10c3ab39b377c6ca7470a5bf7cd068",
+    "state_fingerprint": "da8d21f7640d67fdadd92b9ab184618c5fad4931fa61acfd7e195df8b06c2a5c",
+    "two_sided": 3600,
+    "no_new_trade": 0,
+    "no_print": 0,
+    "mean_abs_gap_bps": 24.09974638961511,
+    "mean_spread_bps": 14.490296457783046,
+    "median_min_top_notional_minor": 15849121.0,
+    "quote_change_sd_bps": 8.234278276531754,
+    "ref_change_sd_bps": 5.989218896659117,
+    "quote_ref_change_corr": 0.2176419266407212,
+    "mean_print_gap_bps": 26.54222714917134,
+    "mark_return": -0.008596040000000027,
+    "liq_return": -0.00946432,
+    "mdd": 0.013944512759478344,
+    "fully_executable": true,
+    "background_fills": 7959,
+    "entrant_fills": 341,
+    "db": 3719168,
+    "wall": 39.691762515999926,
+    "recovery": true,
+    "quote_only_opportunities": {
+      "1": {
+        "all_mean_bps": -24.154992740395997,
+        "top_decile_mean_bps": -27.389428615258428,
+        "top_profitable_fraction": 0.002793296089385475,
+        "top_n": 358
+      },
+      "6": {
+        "all_mean_bps": -23.05201913735906,
+        "top_decile_mean_bps": -24.906262395921615,
+        "top_profitable_fraction": 0.2988505747126437,
+        "top_n": 348
+      }
+    }
+  },
+  {
+    "arm": "original75",
+    "scene": "normal",
+    "plan": {
+      "source": "f516b1805401a6e2ae4f43676f887b4afdbdd415",
+      "profile": "stochastic-v2",
+      "seed": 42,
+      "scenarios": [
+        "normal",
+        "supply_crisis"
+      ],
+      "arms": [
+        "original75",
+        "low25"
+      ],
+      "strategy": "momentum",
+      "policy_seed": 42,
+      "ranking": false
+    },
+    "source_sha": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+    "quote_sha": "15a1da12dcca5af6671c4f0108df368acf94c579fddbf711a6701060babc5100",
+    "report_sha": "351d8eedc5858612144f9f36c0e1d3bfeae022f1a0ed8f3a5b581a4200a23cbd",
+    "public_projection_sha": "12f9f6918bd6ec8a9c3fa80de3c17c7fa498e64cc9a022f6e78147f1b3c05d18",
+    "state_fingerprint": "54f5fc543866180261041690fe551f204811c127942aafcbf9575581f84e04ae",
+    "two_sided": 3600,
+    "no_new_trade": 0,
+    "no_print": 0,
+    "mean_abs_gap_bps": 3.643267154441929,
+    "mean_spread_bps": 14.545830301419745,
+    "median_min_top_notional_minor": 15944023.0,
+    "quote_change_sd_bps": 4.569464380307552,
+    "ref_change_sd_bps": 3.2057850933973984,
+    "quote_ref_change_corr": 0.5135246021390102,
+    "mean_print_gap_bps": 9.368081125448487,
+    "mark_return": 0.01286006999999989,
+    "liq_return": 0.01155892,
+    "mdd": 0.0008993399105091185,
+    "fully_executable": true,
+    "background_fills": 6697,
+    "entrant_fills": 301,
+    "db": 3506176,
+    "wall": 37.94219874300006,
+    "recovery": true,
+    "quote_only_opportunities": {
+      "1": {
+        "all_mean_bps": -23.440743111990948,
+        "top_decile_mean_bps": -15.411069582629166,
+        "top_profitable_fraction": 0.0111731843575419,
+        "top_n": 358
+      },
+      "6": {
+        "all_mean_bps": -17.952408632367355,
+        "top_decile_mean_bps": -8.017630013300954,
+        "top_profitable_fraction": 0.14942528735632185,
+        "top_n": 348
+      }
+    }
+  },
+  {
+    "arm": "original75",
+    "scene": "supply_crisis",
+    "plan": {
+      "source": "f516b1805401a6e2ae4f43676f887b4afdbdd415",
+      "profile": "stochastic-v2",
+      "seed": 42,
+      "scenarios": [
+        "normal",
+        "supply_crisis"
+      ],
+      "arms": [
+        "original75",
+        "low25"
+      ],
+      "strategy": "momentum",
+      "policy_seed": 42,
+      "ranking": false
+    },
+    "source_sha": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+    "quote_sha": "acd87c003d51c2ed5c8fce3f9f2d9e821e2485de41a5b5f96d130e0613df8350",
+    "report_sha": "f0e1d00576418815286984f8e9a43ea3aadb137c1d9a6b658f595685fa84cd07",
+    "public_projection_sha": "9389be5e32961d4ee033100e2ddb3e77ab10c3ab39b377c6ca7470a5bf7cd068",
+    "state_fingerprint": "de6a7b49ca1c0e080e723c18c2a7dfd6d71370ae54f4769f6b3a1219cdcbfea8",
+    "two_sided": 3600,
+    "no_new_trade": 0,
+    "no_print": 0,
+    "mean_abs_gap_bps": 7.709788529474269,
+    "mean_spread_bps": 14.433277817256233,
+    "median_min_top_notional_minor": 15864068.5,
+    "quote_change_sd_bps": 7.019434292689168,
+    "ref_change_sd_bps": 5.989218896659117,
+    "quote_ref_change_corr": 0.6354791330550317,
+    "mean_print_gap_bps": 12.3283563474845,
+    "mark_return": 0.004817370000000043,
+    "liq_return": 0.00397143,
+    "mdd": 0.007355740513384242,
+    "fully_executable": true,
+    "background_fills": 6924,
+    "entrant_fills": 295,
+    "db": 3518464,
+    "wall": 37.97380236599997,
+    "recovery": true,
+    "quote_only_opportunities": {
+      "1": {
+        "all_mean_bps": -24.18115390235698,
+        "top_decile_mean_bps": -25.44317538668924,
+        "top_profitable_fraction": 0.00558659217877095,
+        "top_n": 358
+      },
+      "6": {
+        "all_mean_bps": -23.09629813830584,
+        "top_decile_mean_bps": -32.26902835030024,
+        "top_profitable_fraction": 0.10632183908045977,
+        "top_n": 348
+      }
+    }
+  }
+]
