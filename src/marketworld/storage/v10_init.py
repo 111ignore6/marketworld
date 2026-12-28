@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.market.fee_policy import ACCOUNT_CARRY_FEE_POLICY, LEGACY_FEE_POLICY, validate_fee_policy
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import RunManager
 from marketworld.runs.checkpoint import (
@@ -95,6 +96,7 @@ def initialize_v10(
     local_control_request: tuple[bytes, bytes] | None = None,
     engine: ProductEngine = "v10",
     checkpoint_layout: str | None = None,
+    research_fee_policy: str = LEGACY_FEE_POLICY,
 ) -> dict[str, object]:
     """Create, start and verify one run, then publish only its V10 file.
 
@@ -105,6 +107,9 @@ def initialize_v10(
     if engine not in ("v10", "v14-lab"):
         raise ValueError("unsupported product engine")
     lab = engine == "v14-lab"
+    validate_fee_policy(research_fee_policy)
+    if research_fee_policy == ACCOUNT_CARRY_FEE_POLICY and (not lab or local_control_request is not None):
+        raise ValueError("research carry fee only available on explicit standalone V14 Lab initialization")
     layout = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION if lab else DEFAULT_CHECKPOINT_LAYOUT
     if checkpoint_layout is not None:
         if not lab or checkpoint_layout != EQUITY_HISTORY_CHECKPOINT_COMPRESSION:
@@ -115,7 +120,7 @@ def initialize_v10(
     )
     config = ExperimentConfig(
         manifest.run_id, manifest.seed, instruments, manifest.duration_ticks,
-        manifest.fee_bps, manifest.equity_sample_interval_ticks,
+        manifest.fee_bps, manifest.equity_sample_interval_ticks, research_fee_policy,
     )
     instrument_ids = {item.instrument_id for item in manifest.instruments}
     participant_ids = {item.participant_id for item in manifest.participants}
