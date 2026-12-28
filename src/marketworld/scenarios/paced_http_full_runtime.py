@@ -43,6 +43,7 @@ from marketworld.scenarios.network_world import (
     write_network_ledger,
 )
 from marketworld.scenarios.paced_http_full_plan import (
+    ACTOR_REFRESH,
     LADDER_SHAPE,
     MOMENTUM_ANCHOR,
     ROLE_SIZING,
@@ -86,10 +87,15 @@ def run_session(
     market_shape: str | None = None,
     role_sizing: str | None = None,
     momentum_anchor: str | None = None,
+    actor_refresh: str | None = None,
     terminal_receipt_v2: bool = False,
     private_fill_paging_v1: bool = False,
 ) -> dict[str, Any]:
     """Trusted operator engine; never executes a user-supplied entrant program."""
+    if actor_refresh is not None and not (
+        aggregate_top_depth is True and private_fill_paging_v1 is True and terminal_receipt_v2 is True
+    ):
+        raise ValueError("actor-refresh profile requires its committed depth, paging and terminal transport")
     root = output.resolve()
     root.mkdir()
     db = root / "full.sqlite3"
@@ -100,6 +106,7 @@ def run_session(
         market_shape=market_shape,
         role_sizing=role_sizing,
         momentum_anchor=momentum_anchor,
+        actor_refresh=actor_refresh,
     )
     require(
         plan.commitment == expected_plan_sha,
@@ -151,7 +158,13 @@ def run_session(
     anchors: list[dict[str, Any]] = []
     momentum_anchors: dict[str, Any] = {}
     anchor_checks: list[int] = []
-    if momentum_anchor == MOMENTUM_ANCHOR:
+    refresh_roster: tuple[Any, ...] = ()
+    if actor_refresh == ACTOR_REFRESH:
+        from marketworld.scenarios.background_market_actor_refresh_research import (
+            BackgroundTrader as RefreshBackgroundTrader,
+        )
+        refresh_roster = tuple(RefreshBackgroundTrader(**asdict(trader)) for trader in roster)
+    elif momentum_anchor == MOMENTUM_ANCHOR:
         from marketworld.scenarios.background_market_momentum_anchor_research import (
             BackgroundTrader as MomentumBackgroundTrader,
         )
@@ -167,6 +180,7 @@ def run_session(
         market_shape=plan.identity.get("market_shape"),
         role_sizing=plan.identity.get("role_sizing"),
         momentum_anchor=plan.identity.get("momentum_anchor"),
+        actor_refresh=plan.identity.get("actor_refresh"),
         terminal_receipt_v2=terminal_receipt_v2,
         private_fill_paging_v1=private_fill_paging_v1,
     )
@@ -200,6 +214,7 @@ def run_session(
                         {"momentum_anchor": plan.identity["momentum_anchor"]}
                         if momentum_anchor else {}
                     ),
+                    **({"actor_refresh": plan.identity["actor_refresh"]} if actor_refresh else {}),
                     **({
                         "transport_identity": bridge.transport_identity,
                         "transport_commitment": bridge.transport_commitment,
@@ -235,6 +250,7 @@ def run_session(
                 enable_public_sentiment=True,
                 background_role_allocation_policy=ROLE,
                 check_budget=check_budget,
+                actor_refresh_policy=actor_refresh,
             )
             (root / "history-bars.json").write_bytes(canonical(bars) + b"\n")
             bridge.publish_history(
@@ -262,13 +278,18 @@ def run_session(
                         "timed work holds transaction",
                     )
                     if momentum_anchor == MOMENTUM_ANCHOR and (w - 1) % 24 == 0:
-                        from marketworld.scenarios import (
-                            background_market_momentum_anchor_research as momentum_market,
-                        )
-
-                        momentum_anchors = momentum_market.capture_prior_traded_closes(
-                            manager, RUN_ID, tick - 1
-                        )
+                        if actor_refresh == ACTOR_REFRESH:
+                            from marketworld.scenarios import background_market_actor_refresh_research as refresh_market
+                            momentum_anchors = refresh_market.capture_prior_traded_closes(
+                                manager, RUN_ID, tick - 1
+                            )
+                        else:
+                            from marketworld.scenarios import (
+                                background_market_momentum_anchor_research as momentum_market,
+                            )
+                            momentum_anchors = momentum_market.capture_prior_traded_closes(
+                                manager, RUN_ID, tick - 1
+                            )
                         mapping = {
                             symbol: asdict(value) for symbol, value in momentum_anchors.items()
                         }
@@ -302,6 +323,30 @@ def run_session(
                             maker_policy="inventory-ladder-research-v1",
                             maker_quote_anchor_policy="reference-on-untraded-v1",
                             willingness_policy="bounded-willingness-v1",
+                        )
+                    elif actor_refresh == ACTOR_REFRESH:
+                        from marketworld.scenarios import background_market_actor_refresh_research as refresh_market
+
+                        bg = refresh_market.execute_background_window(
+                            manager,
+                            RUN_ID,
+                            refresh_roster,
+                            actors,
+                            dict(public.reference_ticks),
+                            cfg.seed,
+                            tick,
+                            group_traders=16,
+                            sentiments={s: sent[i] for s, i in industry.items()},
+                            maker_policy="inventory-v1",
+                            maker_quote_anchor_policy="reference-on-untraded-v1",
+                            willingness_policy="bounded-willingness-v1",
+                            role_sizing_policy=ROLE_SIZING,
+                            role_sizing_audit=sizing_audit,
+                            momentum_anchor_policy=MOMENTUM_ANCHOR,
+                            momentum_anchors=momentum_anchors,
+                            formal_tick_offset=OFFSET,
+                            windows_per_day=24,
+                            actor_refresh_policy=ACTOR_REFRESH,
                         )
                     elif momentum_anchor == MOMENTUM_ANCHOR:
                         from marketworld.scenarios import (
@@ -482,6 +527,8 @@ def run_session(
                                 n, obs.market_revision, first_head, pages
                             )
                         request["plan_commitment"] = plan.commitment
+                        if actor_refresh:
+                            request["actor_refresh"] = plan.identity["actor_refresh"]
                         if momentum_anchor:
                             request["prior_traded_closes"] = anchors[-1]
                         if n == 1:
@@ -632,6 +679,16 @@ def run_session(
                 expected_digest=quote_digest.hexdigest(),
                 market_windows=WINDOWS,
             )
+            actor_refresh_proof: dict[str, Any] | None = None
+            if actor_refresh:
+                from marketworld.scenarios.paced_actor_refresh_evidence import verify_actor_refresh_order
+                actor_refresh_proof = verify_actor_refresh_order(store, RUN_ID, roster, cfg.seed, OFFSET + WINDOWS)
+                require(
+                    actor_refresh_proof["durable_background_submissions"] == (
+                        history_report["background_counts"]["submitted"]
+                        + sum(row["background"]["submitted"] for row in traces)
+                    ), "actor refresh durable submission count differs",
+                )
             if momentum_anchor:
                 from marketworld.scenarios.paced_momentum_anchor_evidence import verify_anchor_rows
 
@@ -737,6 +794,7 @@ def run_session(
             "full_hour_completed": False,
             "full_logical_session_completed": True,
             "actual_liquidated": False,
+            **({"actor_refresh_evidence": actor_refresh_proof} if actor_refresh else {}),
         }
         ack = bridge.finish(
             DECISIONS,
@@ -772,6 +830,8 @@ def run_session(
         }
     evidence = {
         **depth_summary,
+        **({"actor_refresh": plan.identity["actor_refresh"],
+            "actor_refresh_evidence": actor_refresh_proof} if actor_refresh else {}),
         **({
             "momentum_anchor": plan.identity["momentum_anchor"],
             "momentum_anchor_rows": anchors,
@@ -843,6 +903,8 @@ def run_session(
     (root / "full-evidence.json").write_bytes(canonical(evidence) + b"\n")
     public_result = {
         **depth_summary,
+        **({"actor_refresh": plan.identity["actor_refresh"],
+            "actor_refresh_evidence": actor_refresh_proof} if actor_refresh else {}),
         **({
             "momentum_anchor": plan.identity["momentum_anchor"],
             "momentum_anchor_verified_boundaries": anchor_checks,
@@ -902,6 +964,8 @@ def source_attestation() -> dict[str, Any]:
     return {"module_sha256": hashes, "commitment": digest(hashes)}
 
 
+KNOWN_ACTOR_REFRESH_PLAN = "2979490302199d21d07c8797772fc9fc3254245f62227de495c0f1ed932229f9"
+
 KNOWN_MOMENTUM_PLAN = "161cd3e7eb893aff724a6e729e566c55f011a34238831c733713c2275509d6c3"
 KNOWN_SIZING_MOMENTUM_PLAN = "cd36a1d10e815a7e63af407e44734772e2b7953f23305890f9ce92f74c95d896"
 
@@ -946,6 +1010,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--momentum-anchor", choices=(MOMENTUM_ANCHOR,),
         help="explicit prior actual completed traded close research; v2-scripted without ladder",
     )
+    p.add_argument("--actor-refresh", choices=(ACTOR_REFRESH,), help="opt-in frozen actor refresh profile")
     p.add_argument("--terminal-receipt-v2", action="store_true")
     p.add_argument("--private-fill-paging-v1", action="store_true")
     a = p.parse_args(argv)
@@ -955,7 +1020,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         p.error("role-notional-sizing-v1 requires v2-scripted without maker-ladder-v1")
     if a.momentum_anchor is not None and (a.profile != "v2-scripted" or a.market_shape is not None):
         p.error("prior-traded-close-v1 requires v2-scripted without maker-ladder-v1")
+    if a.actor_refresh is not None and not (
+        a.profile == "v2-scripted" and a.role_sizing == ROLE_SIZING and a.momentum_anchor == MOMENTUM_ANCHOR
+        and a.market_shape is None and a.aggregate_top_depth and a.private_fill_paging_v1
+        and a.terminal_receipt_v2
+    ):
+        p.error("actor-refresh requires v2-scripted, role sizing, prior close, depth, paging and terminal receipt without ladder")
     expected = (
+        KNOWN_ACTOR_REFRESH_PLAN if a.actor_refresh else
         KNOWN_SIZING_MOMENTUM_PLAN
         if a.momentum_anchor and a.role_sizing
         else KNOWN_MOMENTUM_PLAN
@@ -977,6 +1049,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         market_shape=a.market_shape,
         role_sizing=a.role_sizing,
         momentum_anchor=a.momentum_anchor,
+        actor_refresh=a.actor_refresh,
         terminal_receipt_v2=a.terminal_receipt_v2,
         private_fill_paging_v1=a.private_fill_paging_v1,
     )
