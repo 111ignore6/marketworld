@@ -1,0 +1,25 @@
+name: Ordinary Windows paced wheel fixture startup
+on:
+  push:
+    branches: [experiment/paced-wheel-fixture-lf-v1]
+  workflow_dispatch:
+jobs:
+  startup:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install ordinary fresh wheel
+        run: python -m pip install .
+      - name: Verify default fixture and actual history (no ready)
+        shell: pwsh
+        run: python tools/paced_aggregate_depth/wheel_default_startup.py "$env:RUNNER_TEMP\mw-default-wheel"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paced-wheel-default-startup-safe
+          path: ${{ runner.temp }}/mw-default-wheel/safe-result.json
+          if-no-files-found: warn
