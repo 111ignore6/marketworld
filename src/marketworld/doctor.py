@@ -113,10 +113,14 @@ def check_worker_interpreter(executable: str) -> CheckResult:
     Running the import in a subprocess is the only way to see what the worker
     will see.
     """
-    probe = "import marketworld; print(marketworld.__file__)"
+    # Worker admission is importability, not printing its installation path.
+    # A real import may succeed on a Chinese Windows path while stdout uses a
+    # narrow code page; printing __file__ previously made that a false failure.
+    probe = "import marketworld"
     try:
         completed = subprocess.run(
-            [executable, "-c", probe], capture_output=True, text=True, timeout=120,
+            [executable, "-c", probe], capture_output=True, text=True,
+            errors="replace", timeout=120,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return CheckResult("worker", "fail", f"cannot run {executable}: {exc}")
