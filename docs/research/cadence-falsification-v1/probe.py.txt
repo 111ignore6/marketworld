@@ -1,0 +1,83 @@
+import json, hashlib
+from dataclasses import asdict
+from collections import Counter,defaultdict
+from marketworld.scenarios.economic_world import WorldConfig,PublicSentiment
+from marketworld.scenarios.network_world import generate_network_world
+from marketworld.scenarios.economic_trial import _init_manifest,_specs
+from marketworld.scenarios.background_market import build_roster,execute_background_window
+from marketworld.runs.experiment import ExperimentConfig
+from marketworld.participants.service import RunManager
+from marketworld.storage.sqlite import SQLiteStore
+M='inventory-v1';L='notional-v1';A='reference-on-untraded-v1';W='bounded-willingness-v1';R='seeded-stratified-v1';H='continuous-v1'
+def digest(obj):return hashlib.sha256(json.dumps(obj,sort_keys=True,default=str,separators=(',',':')).encode()).hexdigest()
+def f(seed,grid,world):
+    m=_init_manifest(world,liquidity_profile=L,history_mode=H,background_role_allocation_policy=R)
+    specs=_specs(world,H)
+    roster=build_roster(specs,100,seed,liquidity_profile=L,listed_shares={f.symbol:f.shares for f in world.firms},background_role_allocation_policy=R)
+    roles={v.participant_id:v.role for v in roster}; industry={f.symbol:f.industry for f in world.firms}
+    st=SQLiteStore(':memory:'); mgr=RunManager(st,checkpoint_interval_events=None)
+    run=mgr.create_run(ExperimentConfig(m.run_id,seed,specs,m.duration_ticks,5,1))
+    ps={}
+    for p in m.participants:
+        t=mgr.register_participant(m.run_id,p.participant_id,p.cash_minor,p.positions)
+        if p.participant_id in roles: ps[p.participant_id]=mgr.authenticate(m.run_id,t)
+    mgr.start_run(m.run_id)
+    sent=PublicSentiment(grid)
+    def exe(tick,v):
+        mgr.advance_run(m.run_id,tick)
+        sig=dict(sent.update(v))
+        return execute_background_window(mgr,m.run_id,roster,ps,dict(v.reference_ticks),seed,tick,group_traders=1,
+            sentiments={s:sig[i] for s,i in industry.items()},maker_policy=M,maker_quote_anchor_policy=A,willingness_policy=W)
+    counters=Counter()
+    for tick,view in enumerate(world.history,1):counters.update(asdict(exe(tick,view)))
+    boundary=run.export_state()
+    # Different duration is immutable by design; compare actual matched market and equity prefix, not config hashes.
+    hist_digest=digest(boundary['market'])
+    hist_equity=digest(boundary['equity_samples'])
+    print('history',seed,grid,dict(counters),hist_digest,hist_equity,flush=True)
+    def balances():
+        return ({v.participant_id:run.account(v.participant_id).positions.get(v.symbol,0) for v in roster},
+            {v.participant_id:run.account(v.participant_id).cash_minor for v in roster})
+    def market():
+        s={i.instrument_id:run.snapshot(i.instrument_id) for i in specs}
+        return ({k:v.last_price_ticks or next(i.initial_price_ticks for i in specs if i.instrument_id==k) for k,v in s.items()},
+            sum(v.cumulative_volume for v in s.values()),sum(v.cumulative_turnover_minor for v in s.values()),run._market.fee_revenue_minor)
+    history_close=market()
+    days=[]
+    formal_start=balances()
+    for day in range(3):
+        before=balances(); bm=market(); c=Counter()
+        for w in range(grid):
+            i=day*grid+w
+            c.update(asdict(exe(121+i,world.trading[i])))
+        after=balances(); am=market()
+        role_net=Counter(); role_abs=Counter(); role_cash=Counter(); role_cum=Counter(); role_gross=Counter()
+        for p,r in roles.items():
+            delta=after[0][p]-before[0][p]; role_net[r]+=delta;role_abs[r]+=abs(delta);role_cash[r]+=after[1][p]-before[1][p];role_cum[r]+=after[0][p]-formal_start[0][p]
+        assert sum(role_net.values())==0
+        # Actual normalized trade rows, including both buyer and seller sides by role.
+        for record in st.iter_timeline(m.run_id,include_trades=True):
+            if record['tick']<121+day*grid or record['tick']>120+(day+1)*grid: continue
+            for t in record.get('trades',()):
+                role_gross[roles[t['buyer_id']]]+=t['quantity'];role_gross[roles[t['seller_id']]]+=t['quantity']
+        assert sum(role_gross.values())==2*(am[1]-bm[1])
+        d=dict(day=day+1,counts=dict(c),volume=am[1]-bm[1],turnover_minor=am[2]-bm[2],fee_minor=am[3]-bm[3],
+            role_net=dict(role_net),role_abs=dict(role_abs),role_cash=dict(role_cash),role_cumulative_net=dict(role_cum),role_gross=dict(role_gross),
+            mean_abs_daily_price_change_bp=round(sum(abs(am[0][s]/bm[0][s]-1)*10000 for s in am[0])/20,3),
+            mean_daily_price_change_bp=round(sum((am[0][s]/bm[0][s]-1)*10000 for s in am[0])/20,3),
+            closes=am[0])
+        days.append(d); print('day',seed,grid,json.dumps(d,sort_keys=True),flush=True)
+    st.close()
+    return hist_digest,hist_equity,days
+for seed in (101,202):
+    a,b=(generate_network_world(WorldConfig(seed,windows_per_day=g)) for g in (6,24))
+    assert a.firms==b.firms and a.truth==b.truth and a.history==b.history and a.opening==b.opening
+    assert a.summary==b.summary
+    assert all(asdict(v)|{'window':4*v.window}==asdict(b.trading[4*i]) for i,v in enumerate(a.trading))
+    print('matched_truth',seed,digest([asdict(v) for v in a.truth]),'all_daily_and_6_grid_packets_equal',flush=True)
+    x,y=f(seed,6,a),f(seed,24,b)
+    assert x[:2]==y[:2]
+    for day,(u,v) in enumerate(zip(x[2],y[2]),1):
+        gaps={s:round((v['closes'][s]/u['closes'][s]-1)*10000,3) for s in u['closes']}
+        print('pair',seed,day,'close_diff_mean_abs_bp',round(sum(abs(z) for z in gaps.values())/20,3),
+              'max_abs_bp',max(abs(z) for z in gaps.values()),'symbols_different',sum(z!=0 for z in gaps.values()),flush=True)
