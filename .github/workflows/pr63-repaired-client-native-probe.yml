@@ -1,0 +1,32 @@
+name: Independent repaired participant transport native synthetic probe
+on:
+  push:
+    branches: [evidence/pr63-client-repair-native-probe-v1]
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact raw frozen source and run no-market probe
+        shell: pwsh
+        run: |
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\source.zip" HEAD
+          Expand-Archive "$env:RUNNER_TEMP\source.zip" "$env:RUNNER_TEMP\source"
+          $p="$env:RUNNER_TEMP\source\docs\research"
+          Copy-Item "$p\pr63-independent-entrant-b-repair\client.py.txt" "$env:RUNNER_TEMP\client.py"
+          Copy-Item "$p\pr63-independent-entrant-b-repair\probe.py.txt" "$env:RUNNER_TEMP\probe.py"
+          Copy-Item "$p\pr63-independent-entrant-b\client.py.txt" "$env:RUNNER_TEMP\previous.py"
+          Set-Location "$env:RUNNER_TEMP"
+          python -c "import hashlib,pathlib; assert hashlib.sha256(pathlib.Path('client.py').read_bytes()).hexdigest()=='a20327a4617c5751271e4937e81b5394b2d06e97c8542b4823d41d5e36de2bfd'; assert hashlib.sha256(pathlib.Path('previous.py').read_bytes()).hexdigest()=='c9ae46eca95683ea97f18a7b7fde6e871eca7f5dbb501879cb537aba588e8ea2'"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          python -B probe.py | Tee-Object -FilePath native-safe.txt
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr63-client-repair-native-probe
+          path: ${{ runner.temp }}/native-safe.txt
