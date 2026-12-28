@@ -1,0 +1,35 @@
+name: Native preview owner ACL focused diagnostic (no market)
+on:
+  push:
+    branches: [evidence/bound-stage12-preview-acl-diagnostic-one-v1]
+jobs:
+  acl-only:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Actual nested PowerShell ACL query and broad ACL negative
+        shell: pwsh
+        run: |
+          $p="docs/research/bound-stage12-preview-acl-diagnostic-v1/probe_acl.py"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\acl-probe.zip" "c27531c5110c9b613b53c5e06beb6413f3c1969b" $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\acl-probe.zip" "$env:RUNNER_TEMP\acl-probe"
+          $probe="$env:RUNNER_TEMP\acl-probe\$p"
+          if ((Get-FileHash $probe -Algorithm SHA256).Hash.ToLowerInvariant() -ne "8b1d89ef5306b41056991817cde4480813ed95768a9c46c08f3d4e77277a43dc") {throw "exact probe differs"}
+          $python=(Get-Command python.exe).Source
+          $env:PATH="$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          # Match original reduced PATH + inherited PSModulePath through Python.
+          & $python -I -B $probe "$env:RUNNER_TEMP\acl owner diagnostic" "$env:RUNNER_TEMP\safe-acl-diagnostic.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-preview-acl-diagnostic-safe
+          path: ${{ runner.temp }}/safe-acl-diagnostic.json
+          if-no-files-found: warn
