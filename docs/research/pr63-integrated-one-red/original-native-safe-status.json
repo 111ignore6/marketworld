@@ -1,0 +1,6 @@
+{
+  "error": "exact installed source hash mismatch",
+  "precommit_sha256": "e6c8527e98782230eb5e7ea331d0486a15f9bb57fd1f72da1af685b203ef363d",
+  "stage": "preflight",
+  "success": false
+}
