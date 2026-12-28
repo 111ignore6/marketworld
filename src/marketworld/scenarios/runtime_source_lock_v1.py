@@ -320,10 +320,47 @@ def _regular(path: Path,maximum: int) -> Iterator[BinaryIO]:
     flags=os.O_RDONLY|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0)
     fd=os.open(path,flags)
     with os.fdopen(fd,"rb") as stream:
-        _require(_stamp(os.fstat(stream.fileno()))==_stamp(initial),"file changed before read")
+        descriptor=os.fstat(stream.fileno())
+        if os.name!="nt":
+            # POSIX path and descriptor stat expose the same ctime domain.
+            _require(_stamp(descriptor)==_stamp(initial),"file changed before read")
+            yield stream
+            _require(_stamp(os.fstat(stream.fileno()))==_stamp(initial)==_stamp(_no_links(path)),
+                     "file changed during read")
+            return
+
+        # On the supported CPython 3.12.10 Windows runtime, actual native
+        # evidence showed lstat.st_ctime_ns = birth time whereas fstat.st_ctime_ns
+        # = last-write time for the same stable file. Do NOT compare those two
+        # domains. Compare every common identity/mode/size/mtime field, require
+        # a real nonzero file identity, and retain the full timestamp comparison
+        # within each individual stat API. No path or content checks relaxed.
+        path_stamp=_stamp(initial)
+        descriptor_stamp=_stamp(descriptor)
+        _require(initial.st_dev!=0 and initial.st_ino!=0
+                 and descriptor.st_dev!=0 and descriptor.st_ino!=0
+                 and descriptor_stamp[:-1]==path_stamp[:-1],
+                 "file identity or common metadata changed before read")
+        _require(_stamp(_no_links(path))==path_stamp,
+                 "file path changed before read")
         yield stream
-        _require(_stamp(os.fstat(stream.fileno()))==_stamp(initial)==_stamp(_no_links(path)),
+        _require(_stamp(os.fstat(stream.fileno()))==descriptor_stamp
+                 and _stamp(_no_links(path))==path_stamp,
                  "file changed during read")
+        # Reopen the guarded pathname while the original descriptor is still
+        # held. A full same-API descriptor identity comparison protects against
+        # accidentally accepting another file; keep final non-reparse/path and
+        # original-descriptor checks. This remains static trusted-host
+        # verification, not a hostile concurrent filesystem sandbox.
+        reopened=os.open(path,flags)
+        try:
+            _require(_stamp(os.fstat(reopened))==descriptor_stamp,
+                     "file path reopened a different identity or metadata")
+            _require(_stamp(_no_links(path))==path_stamp
+                     and _stamp(os.fstat(stream.fileno()))==descriptor_stamp,
+                     "file changed during read")
+        finally:
+            os.close(reopened)
 
 
 def _stream_sha(stream: BinaryIO,maximum: int) -> str:

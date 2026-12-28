@@ -1,0 +1,25 @@
+# Windows regular-file admission: real ctime mismatch correction
+
+Status: **source-only candidate**, native no-market targeted regression pending. Do not launch an integrated market or treat old preflight RED as success.
+
+Basis: exact Stage11 b129c07f87c99feda8afdce7d12d71bd93e126a2; original runtime lock source SHA256 0f2b1acf24fd0e0d6585e37067179bfcd7a0507868719b751a6e826d060b46d8. Original actual Windows no-market source-closure RED [52359038156](https://github.com/111ignore6/marketworld/actions/runs/52359038156) captured after twenty locked wheels installed offline, pip check and exact 297 source/wheel/install files matched. It failed in `_regular` before reading retained source.zip, with `file changed before read`, not because code or archive changed. Preserve original RED.
+
+Actual Windows field-level diagnosis [52359771650](https://github.com/111ignore6/marketworld/actions/runs/52359771650), safe artifact 18075134520 SHA256 c78e3ed2f2ca418edadd7b8cbd7560188bf05f658ff71c27ccd79c5144b592a9: exact 4,655,790-byte retained source.zip had identical stable `st_dev,st_ino,st_mode,st_size,st_mtime_ns` from path/fd, identical bytes and native GetFileInformationByHandle volume752208168+file index281474976713138 on actual open/reopened handles. Path `st_ctime_ns`1798483038509790000 = creation; descriptor `st_ctime_ns`1798483038970324400 = last-write. Both individual stat sources remained stable, only cross-domain equality was impossible. Fresh same-timestamp file passed old code; symlink/junction/nested guard denied, replacement while open denied WinError5. No evidence of real mutation, no market. [CPython Windows stat documents the ctime domain transition](https://docs.python.org/3.12/library/os.html#os.stat_result).
+
+Minimal correction solely inside `_regular`: POSIX code remains full cross-API stamp equality. On diagnosed Windows target require all common identity/regular mode/bounded size/mtime fields exactly equal, both device and inode nonzero, record complete lstat path stamp and fstat descriptor stamp separately incl original ctime; recheck same API full stamps before/after read; reopen guarded exact path while original descriptor held and require full same-API descriptor identity and metadata, recheck pathname and original descriptor again. `_no_links` ancestor/leaf traversal/reparse rejection, exact content hashes, all package/wheel/installed inventory and metadata/version gates unchanged. This is static trusted-host verification, not a guarantee against malicious concurrent ancestor namespace swaps, read/write races or hostile Windows kernel; external ACL immutable provisioning still mandatory. No native FFI or dropping identity checks.
+
+Corrected source SHA256 72f305aacf16c6b63bcce0b49f6fe1d0c190e2203e24be8522fc63577b22503c. Standalone no-market probe SHA256 97d555bbb33ecf3136b21a7ab87e6fd57eeb5a0006a780455bb337202a425292; uses exact original and corrected raw .py sources and actual retained original source.zip bytes with external SHA values. Run with target Windows CPython3.12.10 and -I -B:
+
+```text
+python -I -B check_runtime_source_ctime.py --original-source <original exact module.py> --original-sha256 0f2b1acf24fd0e0d6585e37067179bfcd7a0507868719b751a6e826d060b46d8 --corrected-source <corrected exact module.py> --corrected-sha256 72f305aacf16c6b63bcce0b49f6fe1d0c190e2203e24be8522fc63577b22503c --artifact <retained exact old raw source.zip> --artifact-sha256 <actual diagnostic exact source ZIP SHA> --output <new safe output.json>
+```
+
+Checks actual stable retained ZIP bytes, records whether the transferred copy preserved the original timestamp-domain discrepancy, actual stable new temp file with birth/write intentionally different (old exactly rejects, corrected exact SHA succeeds), actual native leaf symlink/ancestor junction and size cap exact rejects, append/replace/metadata change while held either blocked by native sharing or rejected by unchanged same-source stamps; stable wrong bytes yield different expected external SHA. Probe imports standalone stdlib source modules, no installed package/market/DB, no solver/SDK code, never modifies the retained artifact. The prior original native RED remains valid even if copying the artifact normalizes timestamps. This source-only candidate does not claim a positive native proof yet, and a successful targeted probe does not qualify a rebuilt complete 297-file runtime or the market. Freeze new source ZIP/wheel/source lock/core/fee/admission commitments only after narrow proof, with exact fully locked dependency closure; do not reuse old expected digest.
+
+Actual source-only Linux check (not Windows acceptance): exact SHA and AST compilation all three source files; read-only normal POSIX stdlib file old vs new hash same; same bounded-size rejection. No file written.
+```
+0f2b1acf24fd0e0d6585e37067179bfcd7a0507868719b751a6e826d060b46d8
+72f305aacf16c6b63bcce0b49f6fe1d0c190e2203e24be8522fc63577b22503c
+97d555bbb33ecf3136b21a7ab87e6fd57eeb5a0006a780455bb337202a425292
+POSIX unchanged: exact readback SHA and same bounded-file rejection in both source versions. No file written.
+```
