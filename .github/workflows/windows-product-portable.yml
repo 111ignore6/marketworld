@@ -1,0 +1,101 @@
+# Original native status checkpoint uses CRLF; preserve its raw authenticated bytes.
+name: Windows exact optional product portable extraction acceptance
+on:
+  push:
+    branches: ["experiment/windows-product-portable-v1"]
+    paths: ["docs/research/exam-cohort-demo-windows-board.json", ".github/workflows/windows-product-portable.yml"]
+  workflow_dispatch:
+    inputs:
+      qualified_host:
+        description: Exact independently qualified unchanged host Git SHA
+        required: true
+        type: string
+      expected_package_head:
+        description: Exact packaging-only descendant Git SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv pytest
+      - name: Exact clean host-source package, no alternate runtime
+        shell: pwsh
+        env:
+          QUALIFIED_HOST: ${{ inputs.qualified_host || '3a3f03018c0801c684f2e74ea9674bfef9693767' }}
+          PACKAGE_HEAD: ${{ inputs.expected_package_head || github.sha }}
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:PACKAGE_HEAD) { throw 'Wrong package source' }
+          git config core.autocrlf false
+          if ($LASTEXITCODE) { throw 'Raw LF configuration failed' }
+          $work = Join-Path $env:RUNNER_TEMP 'MarketWorld exact packaging source'
+          git -c core.autocrlf=false worktree add --detach $work $env:PACKAGE_HEAD
+          if ($LASTEXITCODE) { throw 'Exact detached worktree failed' }
+          Push-Location $work
+          try {
+            if ((git rev-parse HEAD).Trim() -ne $env:PACKAGE_HEAD) { throw 'Wrong worktree source' }
+            $dirty = @(git status --porcelain --untracked-files=all)
+            if ($LASTEXITCODE) { throw 'Clean source check failed' }
+            if ($dirty.Count -ne 0) {
+              $dirty | ForEach-Object { Write-Host $_ }
+              throw 'Dirty exact detached worktree'
+            }
+            python -m pytest -q tests/test_product_portable_builder.py tests/test_native_portable_builder.py
+            if ($LASTEXITCODE) { throw 'Builder regression failed' }
+            $zip = Join-Path $env:RUNNER_TEMP 'MarketWorld-product-win-x64.zip'
+            $board = 'docs/research/exam-cohort-demo-windows-board.json'
+            if ((Get-FileHash -LiteralPath $board -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'bd1f0826bd5ef0c9551a372face31a8eed38e4d109394b441c5110fe552c468f') { throw 'Verified board bytes differ' }
+            python tools/build_windows.py --output $zip --include-product --product-host-source $env:QUALIFIED_HOST --product-board $board --product-board-sha256 '3997f41a3c77f43408485ffb12e592b985c3ecdbf11792ada912e14535a6f507'
+            if ($LASTEXITCODE) { throw 'Exact product package failed' }
+            $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $([IO.Path]::GetFileName($zip))" -Encoding ascii
+          } finally {
+            Pop-Location
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: product-portable-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld-product-win-x64.zip
+            ${{ runner.temp }}/MarketWorld-product-win-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+  fresh:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: product-portable-${{ github.sha }}
+          path: ${{ runner.temp }}/product-package
+      - name: Fresh extraction, no system Python on app PATH, actual scripted reference entrant one-buy
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'product-package/MarketWorld-product-win-x64.zip'
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split ' ')[0]
+          if ($actual -ne $expected) { throw 'Portable ZIP digest differs' }
+          $out = Join-Path $env:RUNNER_TEMP 'product-portable-proof'
+          python tools/test_product_portable.py $zip $out
+          if ($LASTEXITCODE) { throw 'Fresh product portable acceptance failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-portable-public-proof-${{ github.sha }}
+          path: ${{ runner.temp }}/product-portable-proof/public-product-portable-proof.json
+          if-no-files-found: warn
+          retention-days: 14

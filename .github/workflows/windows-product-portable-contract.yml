@@ -1,0 +1,25 @@
+name: Windows optional product portable builder contract
+on:
+  push:
+    branches: ["experiment/windows-product-portable-v1"]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pytest ruff
+      - name: Isolated source and additive launcher contract, no package/market
+        shell: pwsh
+        run: |
+          python -m pytest -q tests/test_product_portable_builder.py tests/test_native_portable_builder.py
+          if ($LASTEXITCODE) { throw 'Builder tests failed' }
+          python -m ruff check tools/build_windows.py tools/portable_product_session.py tools/portable_product_prepare_exam.py tools/portable_product_reference_agent.py tools/test_product_portable.py tests/test_product_portable_builder.py
+          if ($LASTEXITCODE) { throw 'Lint failed' }
