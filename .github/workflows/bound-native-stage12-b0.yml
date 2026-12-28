@@ -1,0 +1,95 @@
+# Root-approved one B0 no-market derivation from exact retained Stage12 bundle.
+name: Bound native B0 - private commitment derivation (no market)
+on:
+  push:
+    branches: [evidence/bound-native-stage12-b0-v1]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  derive-only:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Download exact approved StageA artifact and verify raw ZIP before extraction
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1"
+          if (Test-Path $root) {throw "expected fresh root"}
+          New-Item -ItemType Directory $root | Out-Null
+          $retained="$root\retained.zip"
+          curl.exe --fail --silent --show-error --location --header "Authorization: Bearer $env:GH_TOKEN" --header "Accept: application/vnd.github+json" --output $retained "https://api.github.com/repos/111ignore6/marketworld/actions/artifacts/18076524963/zip"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if ((Get-FileHash $retained -Algorithm SHA256).Hash.ToLowerInvariant() -ne "28283a2cf8e4794644bbd335c1b908c98da4d6b7dd7cf714bfe465ad57e8f41d") {throw "retained bundle raw ZIP differs"}
+          python -I -B -c "import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None and len(z.namelist())==38" $retained
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive $retained "$root\bundle"
+          if ((Get-FileHash "$root\bundle\source.zip" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "96677b94e04344f3d5f2efdd52ebedcc40982944d6b60e0d0662c802275cfee7") {throw "source raw archive differs"}
+          if ((Get-FileHash "$root\bundle\host\marketworld-0.1.0-py3-none-any.whl" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "53fd6bbc579abb29ac7f3076673f3340d803b6287d0feb088511a09ef1af3e62") {throw "host wheel differs"}
+          if ((Get-FileHash "$root\bundle\expected-artifacts.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "1f4bf2f338afb3e889e55957656f3561e10e156ec36d9fbb2abf080f78e22a34") {throw "expected artifact identity differs"}
+      - name: Reinstall exact retained bundle, verify all source and binary bytes
+        shell: pwsh
+        run: |
+          $p="docs/research/bound-native-qualification-v1"
+          $c="e4bdcaf6161d8e45255c2720f45f3274ec00bf9f";$t="a8b12ec57703717fc848050084c0ff78f18d5517"
+          if ((git rev-parse "$c^{tree}") -ne $t) {throw "harness tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-bootstrap.zip" $c $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-bootstrap.zip" "$env:RUNNER_TEMP\bound-bootstrap"
+          $h="$env:RUNNER_TEMP\bound-bootstrap\$p"
+          if ((Get-FileHash "$h\reinstall_native.ps1" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "4c0a3a0e78a8f3266b2ed63acb8cd8e076c91fb21f6950560759318d3758ca55") {throw "bootstrap bytes differ"}
+          $tokens=$null;$parseErrors=$null
+          $null=[System.Management.Automation.Language.Parser]::ParseFile("$h\reinstall_native.ps1",[ref]$tokens,[ref]$parseErrors)
+          if ($parseErrors.Count -ne 0) {throw "reinstall script parser failed"}
+          & "$h\reinstall_native.ps1" -HarnessCommit $c -HarnessTree $t -HarnessMapSha "5da4679d2d8bcff8b9630fcfe4bf533d1577a931a3dfb984d32294811f6677f0" -ApprovedBundleManifestSha "f3621d58d392dd39ed14d160e4dc5aa6a8050ed27ca76abe9ffb5b6a00e410f0" -ApprovedSourceLockSha "2f043d87fb23cd1c96840be30f6b6e3811b4d92b29b88d9b570e89266d949eaa"
+      - name: Derive private canonical inputs and safe commitment map only
+        shell: pwsh
+        run: |
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1"
+          $runtime="$root\runtime\Scripts\python.exe"
+          $h="$root\harness\docs\research\bound-native-qualification-v1"
+          # External SDK/verifier source are exact separate raw inputs; neither executes.
+          $sdkCommit="6257d9c2da6f736d30f68efd69b636af655830df"
+          $sdkPath="docs/research/bound-admission-participant-sdk-terminal-ready-v1/bound_admission_sdk.py.txt"
+          $verifyCommit="b86acdb481017aa20e229afecad399408eff7102"
+          $verifyPath="tools/bound_external_verifier/verify_bound_external.py"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\sdk.zip" $sdkCommit $sdkPath
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\verifier.zip" $verifyCommit $verifyPath
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$root\sdk.zip" "$root\sdk"
+          Expand-Archive "$root\verifier.zip" "$root\verifier"
+          $sdk="$root\sdk\$sdkPath";$verifier="$root\verifier\$verifyPath"
+          $sdkSha="58bf7c2510bd2fe0c70a782708ffa66b29a59e11f288916830b261e2737a73b5"
+          $verifierSha="57c3f7f0a9e121b1051e6edd804bccbe7e17b675fb792d1b0d2696454ac0136c"
+          if ((Get-FileHash $sdk -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sdkSha) {throw "SDK bytes differ"}
+          if ((Get-FileHash $verifier -Algorithm SHA256).Hash.ToLowerInvariant() -ne $verifierSha) {throw "verifier bytes differ"}
+          python -I -B -c "import ast,sys,pathlib;[ast.parse(pathlib.Path(x).read_bytes()) for x in sys.argv[1:]];print('exact external source AST verified')" $sdk $verifier "$h\derive_private_inputs_v1.py"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          @{sdk_sha256=$sdkSha;verifier_sha256=$verifierSha;retained_artifact_id=18076524963;retained_artifact_sha256="28283a2cf8e4794644bbd335c1b908c98da4d6b7dd7cf714bfe465ad57e8f41d"} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-external-inputs.json"
+          # Raw fixture bytes from retained source archive, NOT checkout.
+          python -I -B -c "from pathlib import Path;import zipfile,sys,hashlib; z=zipfile.ZipFile(Path(sys.argv[1])); b=z.read('src/marketworld/scenarios/fixtures/exam_stimulus_known_demo.json'); assert hashlib.sha256(b).hexdigest()=='2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5'; Path(sys.argv[2]).write_bytes(b)" "$root\bundle\source.zip" "$root\known-public-stimulus.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          & $runtime -I -B "$h\derive_private_inputs_v1.py" "$root\bundle" "$root\operator-private" "$root\safe-private-commitments.json" --source-lock-sha "2f043d87fb23cd1c96840be30f6b6e3811b4d92b29b88d9b570e89266d949eaa" --stimulus "$root\known-public-stimulus.json" --stimulus-sha "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5" --seed 314159265
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Get-FileHash "$root\safe-private-commitments.json" -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: bound-native-b0-safe-commitments
+          path: |
+            ${{ runner.temp }}/mw-bound-native-v1/safe-external-inputs.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-private-commitments.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-source-admission.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-preimport.json
+          if-no-files-found: error
+# Never upload operator-private/. No SDK execution or market. Root must independently
+# verify artifact bytes, SDK/launcher/verifier source SHA, seed/scope then approve B1.
