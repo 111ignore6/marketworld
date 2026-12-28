@@ -1,0 +1,96 @@
+{
+  "cross_symbol_projection": {
+    "counterfactual_fee_minor": 3,
+    "counterfactual_gross_minor": 7239,
+    "fully_immediately_executable": true,
+    "hypothetical_final_remainder": 6195,
+    "hypothetical_initial_remainder": 0,
+    "positions": [
+      {
+        "counterfactual_fee_minor": 0,
+        "counterfactual_gross_minor": 1972,
+        "hypothetical_remainder_after": 9860,
+        "hypothetical_remainder_before": 0,
+        "immediate_sale_quantity": 1,
+        "instrument_id": "F01",
+        "residual_unsold_quantity": 0
+      },
+      {
+        "counterfactual_fee_minor": 3,
+        "counterfactual_gross_minor": 5267,
+        "hypothetical_remainder_after": 6195,
+        "hypothetical_remainder_before": 9860,
+        "immediate_sale_quantity": 1,
+        "instrument_id": "F02",
+        "residual_unsold_quantity": 0
+      }
+    ]
+  },
+  "negative_gates": [
+    "invalid_remainder",
+    "legacy_fee_policy",
+    "legacy_offset",
+    "naked_genesis",
+    "non_divisible_windows",
+    "pre_io_wrong_identity",
+    "unknown_fee_denominator",
+    "wrong_cut_account_scope",
+    "wrong_cut_config",
+    "wrong_cut_denominator",
+    "wrong_cut_event_hash",
+    "wrong_cut_fee_pool",
+    "wrong_cut_policy",
+    "wrong_cut_rate",
+    "wrong_cut_seq",
+    "wrong_cut_tick",
+    "wrong_duration",
+    "wrong_economic_plan",
+    "wrong_entrant",
+    "wrong_execution_sha",
+    "wrong_head_hash",
+    "wrong_head_sequence",
+    "wrong_paid_cursor",
+    "wrong_risk_sha",
+    "wrong_source",
+    "wrong_stride",
+    "wrong_trade_count"
+  ],
+  "new_db_market_or_provider_snapshot": false,
+  "policy_sha256": "f473a160756b3811b446449b484b4239b5cec2be71a35010db405eca3b5d9b24",
+  "projection_999": {
+    "counterfactual_fee_minor": 2446,
+    "counterfactual_gross_minor": 4891104,
+    "fully_immediately_executable": false,
+    "hypothetical_final_remainder": 4520,
+    "hypothetical_initial_remainder": 9000,
+    "positions": [
+      {
+        "counterfactual_fee_minor": 2446,
+        "counterfactual_gross_minor": 4891104,
+        "hypothetical_remainder_after": 4520,
+        "hypothetical_remainder_before": 9000,
+        "immediate_sale_quantity": 999,
+        "instrument_id": "F01",
+        "residual_unsold_quantity": 9001
+      }
+    ]
+  },
+  "pure_only": true,
+  "risk_execution_sha256": "330863814ace3c024a1918e0de80f253f32cfb7efefcdffadc71a9c68b7c296c",
+  "synthetic_selected_grid_ticks": [
+    120,
+    121,
+    122,
+    123,
+    124,
+    125,
+    126,
+    127,
+    128,
+    129,
+    130,
+    131,
+    132,
+    133
+  ]
+}
