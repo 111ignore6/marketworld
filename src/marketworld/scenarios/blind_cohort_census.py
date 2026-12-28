@@ -15,17 +15,21 @@ import stat
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
-from typing import Any, Final, Sequence
+from typing import TYPE_CHECKING, Any, Final, Sequence
 
 from marketworld.scenarios.blind_control_admission import PreparedBlindAdmissionV1
 from marketworld.scenarios.blind_client_binding import policy_rng_commitment
 from marketworld.scenarios.blind_control_plan import ARMS, SEED_BLOCKS, BlindPairedPlanV1, BlindStudyCommonV1
 from marketworld.scenarios.bound_policy_core import canonical, digest
 
+if TYPE_CHECKING:
+    from marketworld.scenarios.blind_raw_material_burn import BlindRawMaterialBurnStoreV1
+
 ROSTER_VERSION: Final = "marketworld-bound-blind-cohort-roster-v1"
 BURN_VERSION: Final = "marketworld-bound-blind-burned-market-policy-seed-registry-v1"
 BURN_RESERVATION_VERSION: Final = "marketworld-bound-blind-seed-burn-reservation-v2"
-EVENT_VERSION: Final = "marketworld-bound-blind-census-event-v1"
+EVENT_VERSION: Final = "marketworld-bound-blind-census-event-v2-prelaunch"
+ATTEMPT_VERSION: Final = "bound-blind-prelaunch-attempt-v1"
 VERIFIER_VERSION: Final = "marketworld-bound-blind-independent-verifier-v1"
 VERIFIER_MODULE: Final = "marketworld.evaluation.blind_cohort_independent_verify_v1"
 ARM_RECEIPT_VERSION: Final = "marketworld-bound-blind-independent-arm-evidence-v1"
@@ -304,11 +308,30 @@ def _common_receipt(
              "external independent verifier receipt scope differs")
 
 
+def _attempt_record(roster: BlindCohortRosterV1, value: dict[str, Any]) -> str:
+    _require(set(value) == {
+        "version", "roster_sha256", "burn_reservation_sha256", "raw_material_reservation_sha256",
+        "previous_census_head_sha256", "arm_id", "execution_sha256", "client_binding_sha256",
+        "admission_commitment", "private_artifact_root_sha256", "supervisor_artifact_sha256",
+    } and value["version"] == ATTEMPT_VERSION and value["roster_sha256"] == roster.expected_sha256,
+             "exact external immutable prelaunch intent required")
+    arm = value["arm_id"]
+    row = roster.row(arm)
+    _require(all(value[k] == row[k] for k in (
+        "execution_sha256", "client_binding_sha256", "admission_commitment",
+    )) and all(_hash(value[k]) for k in (
+        "burn_reservation_sha256", "raw_material_reservation_sha256",
+        "previous_census_head_sha256", "private_artifact_root_sha256", "supervisor_artifact_sha256",
+    )), "prelaunch intent arm/source/root/reservation identity differs")
+    return arm
+
+
 def _launch_record(roster: BlindCohortRosterV1, value: dict[str, Any]) -> str:
     _require(set(value) == {"version", "roster_sha256", "arm_id", "execution_sha256",
                             "client_binding_sha256", "sdk_artifact_sha256", "participant_artifact_sha256",
                             "invocation_sha256", "private_policy_rng_commitment", "transport_commitment", "admission_commitment",
-                            "actual_process_identity_sha256", "isolation_evidence_sha256", "launched_at_ns"}
+                            "actual_process_identity_sha256", "isolation_evidence_sha256", "launched_at_ns",
+                            "attempt_intent_sha256"}
              and value["version"] == "bound-blind-actual-launch-retention-v1"
              and value["roster_sha256"] == roster.expected_sha256,
              "exact external retained launch receipt required")
@@ -317,7 +340,7 @@ def _launch_record(roster: BlindCohortRosterV1, value: dict[str, Any]) -> str:
     _require(all(value[k] == row[k] for k in (
         "execution_sha256", "client_binding_sha256", "sdk_artifact_sha256",
         "participant_artifact_sha256", "invocation_sha256", "private_policy_rng_commitment", "transport_commitment", "admission_commitment",
-    )) and all(_hash(value[k]) for k in ("actual_process_identity_sha256", "isolation_evidence_sha256"))
+    )) and all(_hash(value[k]) for k in ("actual_process_identity_sha256", "isolation_evidence_sha256", "attempt_intent_sha256"))
              and _int(value["launched_at_ns"], 1), "retained launch identity/actual process differs")
     return arm_id
 
@@ -339,11 +362,44 @@ def _retention_record(
              "retained actual terminated process/outcome identity differs")
     allowed = {
         "terminal-retained": {"private-blind-arm-sealed-evidence.json"},
-        "failure-retained": {"private-operator-failure.json", "private-terminal-failure-evidence.json"},
+        "failure-retained": {"private-operator-failure.json", "private-terminal-failure-evidence.json",
+                             "private-supervisor-failure.json"},
     }
     _require(value["outcome_kind"] in allowed and value["outcome_evidence_file"] in allowed[value["outcome_kind"]],
              "retained arm must preserve exact actual success or failure evidence")
     return value["arm_id"]
+
+
+def _external_supervisor_failure_record(root: Path, retention: dict[str, Any],
+                                        launch: dict[str, Any]) -> None:
+    """Neutral retained orchestration failure; not a fabricated host result."""
+    name = "private-supervisor-failure.json"
+    if retention["outcome_evidence_file"] != name:
+        return
+    raw = _artifact(root, name).read_bytes()
+    value = _read(raw, retention["outcome_evidence_sha256"])
+    _require(set(value) == {
+        "version", "roster_sha256", "arm_id", "execution_sha256",
+        "attempt_intent_sha256", "launch_scope_sha256", "observed_phase",
+        "failure_class", "host_exit_code", "client_exit_code",
+        "observed_host_process_terminated", "observed_client_process_terminated",
+    } and value["version"] == "bound-blind-external-supervisor-failure-v1"
+             and value["roster_sha256"] == launch["roster_sha256"] and value["arm_id"] == launch["arm_id"]
+             and value["execution_sha256"] == launch["execution_sha256"]
+             and value["attempt_intent_sha256"] == launch["attempt_intent_sha256"]
+             and value["launch_scope_sha256"] == launch["actual_process_identity_sha256"]
+             and value["observed_phase"] in (
+                 "preparation", "host-start", "bridge-ready", "client-start", "formal",
+                 "terminal", "process-settlement", "retention",
+             ) and value["failure_class"] in (
+                 "preflight", "process-start", "nonzero-exit", "deadline", "unexpected-exit",
+                 "resource", "isolation", "artifact-retention", "supervisor-crash",
+             ) and type(value["host_exit_code"]) is int
+             and (value["client_exit_code"] is None or type(value["client_exit_code"]) is int)
+             and value["observed_host_process_terminated"] is True
+             and (value["observed_client_process_terminated"] is True if value["client_exit_code"] is not None
+                  else value["observed_client_process_terminated"] is None),
+             "external supervisor failure actual scope/phase differs")
 
 
 def _artifact_inventory(root: Path, raw: bytes, expected: str, evidence_name: str, evidence_sha: str) -> None:
@@ -493,6 +549,7 @@ def _metric_verified_record(roster: BlindCohortRosterV1, value: dict[str, Any],
 
 @dataclass
 class _Census:
+    attempts: dict[str, tuple[dict[str, Any], str]] = field(default_factory=dict)
     launches: dict[str, tuple[dict[str, Any], str]] = field(default_factory=dict)
     retained: dict[str, tuple[dict[str, Any], str]] = field(default_factory=dict)
     verified: dict[str, tuple[dict[str, Any], str]] = field(default_factory=dict)
@@ -521,7 +578,7 @@ def _receipt_payload(p: dict[str, Any]) -> tuple[dict[str, Any], str]:
 
 
 def _seal_record(roster: BlindCohortRosterV1, state: _Census) -> dict[str, Any]:
-    _require(set(state.launches) == set(state.retained) == set(state.verified),
+    _require(set(state.attempts) == set(state.launches) == set(state.retained) == set(state.verified),
              "cannot seal/reveal any still-active or unverified arm")
     all_ids = [r["arm_id"] for r in roster.record()["expected_arms"]]
     valid = state.valid_arms
@@ -543,7 +600,7 @@ def _seal_record(roster: BlindCohortRosterV1, state: _Census) -> dict[str, Any]:
     return {
         "version": "marketworld-bound-blind-census-seal-v1",
         "roster_sha256": roster.expected_sha256,
-        "maximum_expected_arms": MAX_ARMS, "launched_arms": len(state.launches),
+        "maximum_expected_arms": MAX_ARMS, "attempted_arms": len(state.attempts), "launched_arms": len(state.launches),
         "independently_verified_valid_arms": len(valid),
         "independently_verified_failure_arms": len(state.verified) - len(valid),
         "abandoned_arm_ids": abandoned, "stop_reason": state.stop_reason,
@@ -564,13 +621,25 @@ def _seal_record(roster: BlindCohortRosterV1, state: _Census) -> dict[str, Any]:
 
 def _apply(roster: BlindCohortRosterV1, state: _Census, event_type: str, payload: dict[str, Any]) -> None:
     _require(state.sealed is None, "sealed census cannot resume/reuse/replace any arm")
-    if event_type == "launched":
+    if event_type == "attempt-reserved":
+        receipt, sha = _receipt_payload(payload)
+        arm = _attempt_record(roster, receipt)
+        row = roster.row(arm)
+        slot = row["seed_slot"]
+        _require(state.stop_reason is None and arm not in state.attempts and slot == state.next_slot()
+                 and set(state.attempts) == set(state.verified),
+                 "prelaunch after stop, repeat, outstanding attempted process or out-of-order block")
+        if row["arm_kind"] not in ("H", "H0"):
+            _require(slot in state.valid_pairs, "active entrant cannot reserve before actual control pair verified")
+        state.attempts[arm] = (receipt, sha)
+    elif event_type == "launched":
         receipt, sha = _receipt_payload(payload)
         arm = _launch_record(roster, receipt)
         row = roster.row(arm)
         slot = row["seed_slot"]
-        _require(state.stop_reason is None and arm not in state.launches and slot == state.next_slot(),
-                 "launch after stop, repeat/replacement, or out-of-order seed block")
+        _require(state.stop_reason is None and arm not in state.launches and slot == state.next_slot()
+                 and arm in state.attempts and receipt["attempt_intent_sha256"] == state.attempts[arm][1],
+                 "launch without exact outstanding prelaunch attempt, after stop, repeat/replacement or out-of-order block")
         if row["arm_kind"] not in ("H", "H0"):
             _require(slot in state.valid_pairs, "active entrant cannot launch before actual control pair verified")
         state.launches[arm] = (receipt, sha)
@@ -654,9 +723,9 @@ def replay_census(
         value = _read(raw, digest(raw))
         _require(raw == _event(roster, n, head, value.get("event_type"), value.get("payload")),
                  "private census sequence/hash-chain/canonical record differs")
-        if value["event_type"] == "abort-requested":
+        if value["event_type"] in ("abort-requested", "attempt-reserved"):
             _require(value["payload"]["receipt"]["previous_census_head_sha256"] == head,
-                     "externally authorized abort is not bound to actual current census head")
+                     "externally authorized abort/prelaunch intent is not bound to actual current census head")
         _apply(roster, state, value["event_type"], value["payload"])
         head = digest(raw)
     _require(head == expected_head_sha256, "external census head commitment differs")
@@ -802,7 +871,16 @@ class BlindCohortJournalV1:
     mandatory. There is no generic public append/verified flag/reveal path.
     """
     def __init__(self, root: Path, roster: BlindCohortRosterV1, burn_store: BlindSeedBurnStoreV1,
-                 expected_reservation_sha256: str) -> None:
+                 expected_reservation_sha256: str, *, raw_material_store: BlindRawMaterialBurnStoreV1,
+                 expected_raw_material_reservation_sha256: str) -> None:
+        from marketworld.scenarios.blind_raw_material_burn import BlindRawMaterialBurnStoreV1
+        _require(type(raw_material_store) is BlindRawMaterialBurnStoreV1, "exact global raw-material burn store required")
+        self.raw_material_reservation_sha256 = expected_raw_material_reservation_sha256
+        self.raw_material_reservation = raw_material_store.require_reservation(
+            roster, root, expected_raw_material_reservation_sha256,
+        )
+        _require((root / "raw-material-reservation.json").read_bytes() == self.raw_material_reservation,
+                 "actual private shared raw-material reservation differs")
         self.root, self.roster = root, roster
         self.burn_store, self.reservation_sha256 = burn_store, expected_reservation_sha256
         _require(type(roster) is BlindCohortRosterV1 and not root.is_symlink() and not root.is_junction(),
@@ -814,15 +892,24 @@ class BlindCohortJournalV1:
 
     @classmethod
     def create(cls, root: Path, roster: BlindCohortRosterV1, burn_store: BlindSeedBurnStoreV1,
-               externally_anchored_burn_head: str) -> BlindCohortJournalV1:
+               externally_anchored_burn_head: str, *, raw_material_store: BlindRawMaterialBurnStoreV1,
+               expected_raw_material_reservation_sha256: str) -> BlindCohortJournalV1:
+        from marketworld.scenarios.blind_raw_material_burn import BlindRawMaterialBurnStoreV1
+        _require(type(raw_material_store) is BlindRawMaterialBurnStoreV1, "exact global raw-material burn store required")
+        raw_material_reservation = raw_material_store.require_reservation(
+            roster, root, expected_raw_material_reservation_sha256,
+        )
         _require(type(roster) is BlindCohortRosterV1 and type(burn_store) is BlindSeedBurnStoreV1
                  and not root.exists(), "exact externally frozen roster and new private root required")
         reservation, reservation_sha = burn_store.reserve_for_cohort(roster, root, externally_anchored_burn_head)
         root.mkdir(mode=0o700)
         (root / "events").mkdir(mode=0o700)
+        (root / "host-entry-claims").mkdir(mode=0o700)
+        _exclusive(root / "raw-material-reservation.json", raw_material_reservation)
         _exclusive(root / "roster.json", roster.raw)
         _exclusive(root / "burn-reservation.json", reservation)
-        return cls(root, roster, burn_store, reservation_sha)
+        return cls(root, roster, burn_store, reservation_sha, raw_material_store=raw_material_store,
+                   expected_raw_material_reservation_sha256=expected_raw_material_reservation_sha256)
 
     def _records(self) -> tuple[bytes, ...]:
         directory = self.root / "events"
@@ -837,14 +924,19 @@ class BlindCohortJournalV1:
         return tuple(result)
 
     def snapshot(self, expected_head: str) -> _Census:
-        return replay_census(self.roster, self._records(), expected_head)
+        result = replay_census(self.roster, self._records(), expected_head)
+        _require(all(row["burn_reservation_sha256"] == self.reservation_sha256
+                     and row["raw_material_reservation_sha256"] == self.raw_material_reservation_sha256
+                     for row, _ in result.attempts.values()),
+                 "replayed attempt does not bind actual both immutable burn reservations")
+        return result
 
     def _append(self, expected_head: str, event_type: str, payload: dict[str, Any]) -> str:
         records = self._records()
         state = replay_census(self.roster, records, expected_head)
-        if event_type == "abort-requested":
+        if event_type in ("abort-requested", "attempt-reserved"):
             _require(payload["receipt"]["previous_census_head_sha256"] == expected_head,
-                     "abort authorization stale")
+                     "abort/prelaunch intent authorization stale")
         _apply(self.roster, state, event_type, payload)
         raw = _event(self.roster, len(records) + 1, expected_head, event_type, payload)
         # Exact lease: concurrent writer to same exclusive filename fails, no
@@ -853,18 +945,74 @@ class BlindCohortJournalV1:
         return digest(raw)
 
     def check_launch_eligible(self, expected_head: str, arm_id: str) -> dict[str, Any]:
-        """Preflight only; actual external supervisor owns the one-process launch lease."""
+        """Preflight only; no process may start until reserve_attempt is externally anchored."""
         state = self.snapshot(expected_head)
         row = self.roster.row(arm_id)
         slot = row["seed_slot"]
         _require(state.sealed is None and state.stop_reason is None
-                 and arm_id not in state.launches and slot == state.next_slot(),
+                 and arm_id not in state.attempts and slot == state.next_slot()
+                 and set(state.attempts) == set(state.verified),
                  "launch blocked by sealed/stopped/repeated/out-of-order census")
         if row["arm_kind"] not in ("H", "H0"):
             _require(slot in state.valid_pairs, "actual independently verified control pair required")
         return row
 
+    def reserve_attempt(self, expected_head: str, intent_bytes: bytes,
+                        externally_frozen_intent_sha256: str) -> str:
+        """Durable no-retry reservation before creating any host/client processes."""
+        receipt = _read(intent_bytes, externally_frozen_intent_sha256)
+        arm = _attempt_record(self.roster, receipt)
+        self.check_launch_eligible(expected_head, arm)
+        _require(receipt["burn_reservation_sha256"] == self.reservation_sha256
+                 and receipt["raw_material_reservation_sha256"] == self.raw_material_reservation_sha256,
+                 "prelaunch intent does not bind both actual immutable burn reservations")
+        return self._append(expected_head, "attempt-reserved", {
+            "receipt": receipt, "receipt_sha256": externally_frozen_intent_sha256,
+        })
+
+    def claim_host_entry(self, externally_anchored_attempt_head: str, *, arm_id: str,
+                         attempt_intent_sha256: str, output: Path) -> str:
+        """Exclusive one-use actual host entry BEFORE preparation/DB; crash never retries."""
+        state = self.snapshot(externally_anchored_attempt_head)
+        _require(state.stop_reason is None and arm_id in state.attempts and arm_id not in state.launches,
+                 "host must have exact externally anchored outstanding prelaunch intent")
+        intent, actual = state.attempts[arm_id]
+        _require(actual == attempt_intent_sha256
+                 and intent["private_artifact_root_sha256"] == _census_path_commitment(output)
+                 and intent["burn_reservation_sha256"] == self.reservation_sha256
+                 and intent["raw_material_reservation_sha256"] == self.raw_material_reservation_sha256,
+                 "actual host entry differs from frozen prelaunch intent/root")
+        directory = self.root / "host-entry-claims"
+        _require(not directory.is_symlink() and not directory.is_junction()
+                 and directory.is_dir() and not output.exists(),
+                 "protected exact new host entry scope required")
+        raw = canonical({
+            "version": "bound-blind-one-use-host-entry-claim-v1",
+            "roster_sha256": self.roster.expected_sha256, "arm_id": arm_id,
+            "attempt_intent_sha256": actual, "externally_anchored_attempt_head": externally_anchored_attempt_head,
+            "private_artifact_root_sha256": intent["private_artifact_root_sha256"],
+            "host_pid": os.getpid(),
+        })
+        _exclusive(directory / (arm_id.replace(":", "-") + ".json"), raw)
+        return digest(raw)
+
     def record_launch(self, expected_head: str, launch_bytes: bytes, external_launch_sha256: str) -> str:
+        receipt = _read(launch_bytes, external_launch_sha256)
+        arm = _launch_record(self.roster, receipt)
+        path = self.root / "host-entry-claims" / (arm.replace(":", "-") + ".json")
+        claim_raw = path.read_bytes()
+        claim = _read(claim_raw, digest(claim_raw))
+        state = self.snapshot(expected_head)
+        _require(arm in state.attempts and set(claim) == {
+            "version", "roster_sha256", "arm_id", "attempt_intent_sha256",
+            "externally_anchored_attempt_head", "private_artifact_root_sha256", "host_pid",
+        } and claim["version"] == "bound-blind-one-use-host-entry-claim-v1"
+                 and claim["roster_sha256"] == self.roster.expected_sha256 and claim["arm_id"] == arm
+                 and claim["attempt_intent_sha256"] == receipt["attempt_intent_sha256"]
+                 and claim["externally_anchored_attempt_head"] == expected_head
+                 and claim["private_artifact_root_sha256"] == state.attempts[arm][0]["private_artifact_root_sha256"]
+                 and _int(claim["host_pid"], 1),
+                 "actual one-use host entry claim absent or mismatched")
         return self._append(expected_head, "launched", {
             "receipt": _read(launch_bytes, external_launch_sha256), "receipt_sha256": external_launch_sha256,
         })
@@ -879,6 +1027,7 @@ class BlindCohortJournalV1:
         _require(arm in state.launches, "actual retained outcome not previously launched")
         launch, launch_sha = state.launches[arm]
         _retention_record(self.roster, value, launch, launch_sha)
+        _external_supervisor_failure_record(artifact_root, value, launch)
         _artifact_inventory(artifact_root, inventory_bytes, value["artifact_inventory_sha256"],
                             value["outcome_evidence_file"], value["outcome_evidence_sha256"])
         return self._append(expected_head, "retained", {"receipt": value, "receipt_sha256": external_retention_sha256})
@@ -978,7 +1127,7 @@ class BlindCohortJournalV1:
         arm reveal is accepted; no actual reveal is possible in this increment.
         """
         state = self.snapshot(expected_sealed_head)
-        _require(state.sealed is not None and set(state.launches) == set(state.verified),
+        _require(state.sealed is not None and set(state.attempts) == set(state.launches) == set(state.verified),
                  "cannot reveal active/unverified/unsealed cohort")
         module = _trusted_verifier(self.roster)
         authorization = _read(reveal_authorization_bytes, external_reveal_authorization_sha256)
@@ -987,6 +1136,7 @@ class BlindCohortJournalV1:
             "roster_sha256": self.roster.expected_sha256,
             "sealed_census_head_sha256": expected_sealed_head,
             "burn_reservation_sha256": self.reservation_sha256,
+            "raw_material_reservation_sha256": self.raw_material_reservation_sha256,
             "mode": "complete" if state.sealed["complete_all_40_and_8"] and state.stop_reason is None
                     else "explicit-safe-abort-or-futility",
             "burn_all_seed_commitments": True, "open_all_committed_R_policy_rng_seeds": True,
@@ -996,11 +1146,13 @@ class BlindCohortJournalV1:
         _common_receipt(self.roster, seal_receipt, "bound-blind-independent-cohort-seal-v1")
         _require(set(seal_receipt) == {
             "version", "roster_sha256", "verifier_identity", "sealed_census_head_sha256",
-            "sealed_census_sha256", "burn_reservation_sha256", "independent_arm_receipt_sha256",
+            "sealed_census_sha256", "burn_reservation_sha256", "raw_material_reservation_sha256",
+             "independent_arm_receipt_sha256",
             "independent_pair_receipt_sha256", "independent_metric_receipt_sha256",
         } and seal_receipt.get("sealed_census_head_sha256") == expected_sealed_head
                  and seal_receipt.get("sealed_census_sha256") == digest(canonical(state.sealed))
                  and seal_receipt.get("burn_reservation_sha256") == self.reservation_sha256
+                 and seal_receipt.get("raw_material_reservation_sha256") == self.raw_material_reservation_sha256
                  and all(seal_receipt[k] == state.sealed[k] for k in (
                      "independent_arm_receipt_sha256", "independent_pair_receipt_sha256",
                      "independent_metric_receipt_sha256",
@@ -1010,12 +1162,21 @@ class BlindCohortJournalV1:
             roster_bytes=self.roster.raw, roster_sha256=self.roster.expected_sha256,
             event_records=self._records(), sealed_head_sha256=expected_sealed_head,
             sealed_census=state.sealed, burn_reservation_bytes=self.burn_reservation,
-            burn_reservation_sha256=self.reservation_sha256, independent_verifier=self.roster.verifier.record(),
+            burn_reservation_sha256=self.reservation_sha256,
+            raw_material_reservation_bytes=self.raw_material_reservation,
+            raw_material_reservation_sha256=self.raw_material_reservation_sha256,
+            independent_verifier=self.roster.verifier.record(),
         )
         _require(type(actual) is bytes and actual == independently_verified_seal_bytes,
                  "actual independently verified cohort seal differs")
         _require(len(paired_private_records) == len(private_r_policy_seed_reveals) == SEED_BLOCKS,
                  "reveal requires all frozen paired market and R policy seeds, including abandoned")
+        from marketworld.scenarios.blind_raw_material_burn import collect_raw_material_fingerprints
+        actual_materials = collect_raw_material_fingerprints(self.roster, paired_private_records,
+                                                             private_r_policy_seed_reveals)
+        _require(list(actual_materials) == _read(self.raw_material_reservation,
+                     self.raw_material_reservation_sha256)["private_reserved_material_fingerprints"],
+                 "revealed raw materials differ from actual shared-domain reservation")
         pairs, revealed_random = [], []
         for slot, raw in enumerate(paired_private_records):
             expected = self.roster.row(f"seed-{slot + 1:02d}:H")["pair_commitment"]
@@ -1034,6 +1195,7 @@ class BlindCohortJournalV1:
             "roster_sha256": self.roster.expected_sha256, "sealed_census_head_sha256": expected_sealed_head,
             "independent_seal_evidence_sha256": external_seal_verification_sha256,
             "burn_reservation_sha256": self.reservation_sha256,
+            "raw_material_reservation_sha256": self.raw_material_reservation_sha256,
             "sealed_census": state.sealed, "revealed_private_pairs": pairs,
             "revealed_R_policy_seeds": revealed_random,
             "ranking_eligible": False, "score_eligible": False,

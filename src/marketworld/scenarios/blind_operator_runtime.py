@@ -30,6 +30,7 @@ from marketworld.scenarios.blind_control_evidence import (
     ControlArtifacts, _sha as _file_sha, verify_actual_control_hold,
 )
 from marketworld.scenarios.blind_control_formal import BlindBoundFormalEngineV1
+from marketworld.scenarios.blind_cohort_census import BlindCohortJournalV1
 from marketworld.scenarios.blind_control_plan import prepare_blind_arm_genesis
 from marketworld.scenarios.blind_control_projection_audit import audit_blind_full_projection_tape
 from marketworld.scenarios.bound_fee_history_writer import (
@@ -134,7 +135,9 @@ def _prepare(inputs: FrozenBlindOperatorInputs) -> PreparedBlindAdmissionV1:
 
 def run_blind_bound_operator(
     output: Path, inputs: FrozenBlindOperatorInputs, *,
-    trusted_announce: Callable[[dict[str, Any]], None],
+    journal: BlindCohortJournalV1, arm_id: str, externally_anchored_attempt_head: str,
+    attempt_intent_sha256: str,
+    trusted_announce: Callable[[dict[str, Any]], str],
 ) -> dict[str, Any]:
     """Actual one private blind/control arm; no launch/reveal or rank API.
 
@@ -144,7 +147,31 @@ def run_blind_bound_operator(
     any DB/output creation; there is no auto-approval or fallback old Plan.
     """
     started = time.perf_counter()
+    _require(type(journal) is BlindCohortJournalV1 and type(inputs) is FrozenBlindOperatorInputs,
+             "actual externally anchored private census and frozen input required")
+    row = journal.roster.row(arm_id)
+    _require(inputs.common_sha256 == journal.roster.common.expected_sha256
+             and inputs.arm_sha256 == row["execution_sha256"]
+             and inputs.paired_sha256 == row["pair_commitment"]
+             and inputs.source_lock_sha256 == row["source_lock_sha256"]
+             and inputs.manifest_sha256 == row["manifest_sha256"]
+             and inputs.edition_sha256 == row["fee_edition_sha256"]
+             and inputs.expected_sdk_sha256 == row["sdk_artifact_sha256"]
+             and inputs.expected_participant_sha256 == row["participant_artifact_sha256"]
+             and inputs.expected_invocation_sha256 == row["invocation_sha256"]
+             and inputs.expected_client_binding_sha256 == row["client_binding_sha256"]
+             and inputs.expected_private_policy_rng_commitment == row["private_policy_rng_commitment"]
+             and inputs.transport_commitment == row["transport_commitment"]
+             and inputs.public_contract_core_sha256 == row["public_contract_core_sha256"]
+             and inputs.admission_commitment == row["admission_commitment"]
+             and inputs.risk_execution_sha256 == row["risk_execution_sha256"],
+             "actual host inputs differ from precommitted roster")
+    host_entry_sha = journal.claim_host_entry(
+        externally_anchored_attempt_head, arm_id=arm_id,
+        attempt_intent_sha256=attempt_intent_sha256, output=output,
+    )
     admission = _prepare(inputs)
+    _require(admission.genesis.arm.arm_id == arm_id, "prepared actual host arm differs from attempt")
     prepared = admission.genesis
     fee = prepared.fee
     run_id = fee.config.run_id
@@ -172,6 +199,12 @@ def run_blind_bound_operator(
         peak_workspace_bytes = max(peak_workspace_bytes, workspace_size(root))
 
     try:
+        _write_record(root / "private-attempt-host-entry.json", {
+            "version": "bound-blind-actual-host-entry-v1", "roster_sha256": journal.roster.expected_sha256,
+            "arm_id": arm_id, "attempt_intent_sha256": attempt_intent_sha256,
+            "externally_anchored_attempt_head": externally_anchored_attempt_head,
+            "host_entry_claim_sha256": host_entry_sha,
+        })
         for name, raw in (
             ("private-blind-common.json", inputs.common_bytes),
             ("private-blind-paired-plan.json", inputs.paired_bytes),
@@ -215,7 +248,7 @@ def run_blind_bound_operator(
         fee_cursor = (1, 0)
         with bridge:
             _require(bridge.url is not None, "actual authenticated bridge failed start")
-            trusted_announce({
+            anchored_launch_head = trusted_announce({
                 "url": bridge.url, "entrant_token": bridge.token,
                 "plan_commitment": prepared.arm.commitment,
                 "transport_commitment": admission.transport_commitment,
@@ -224,7 +257,13 @@ def run_blind_bound_operator(
                 "common_commitment": prepared.arm.pair.common.expected_sha256,
                 "client_binding_commitment": admission.client_binding.commitment,
                 "ranking_eligible": False,
+                "attempt_intent_sha256": attempt_intent_sha256,
+                "host_entry_claim_sha256": host_entry_sha,
             })
+            launch_state = journal.snapshot(anchored_launch_head)
+            _require(arm_id in launch_state.launches
+                     and launch_state.launches[arm_id][0]["attempt_intent_sha256"] == attempt_intent_sha256,
+                     "actual externally anchored process launch receipt missing; no formal market")
             with open_hybrid_manager(db) as manager:
                 _require(manager._store is not None, "actual bound writer unavailable")
                 actors = {
@@ -512,6 +551,7 @@ def run_blind_bound_operator(
             _write_record(root / "private-actual-wrapped-terminal.json", bridge.terminal_view)
             evidence = {
                 "version": VERSION, "admission_commitment": admission.admission_commitment,
+                "attempt_intent_sha256": attempt_intent_sha256, "host_entry_claim_sha256": host_entry_sha,
                 "execution_commitment": prepared.arm.commitment,
                 "common_commitment": prepared.arm.pair.common.expected_sha256,
                 "pair_commitment": prepared.arm.pair.commitment,
